@@ -138,7 +138,7 @@ internal sealed class PooledService(
 /// </summary>
 internal sealed class ServicePool
 {
-    private readonly SharedAppProcesses _shared = new(waitForAbandonedStart: true);
+    private readonly SharedProcesses _shared = new(waitForAbandonedStart: true);
     private int _started;
 
     /// <summary>Joins the service <paramref name="key"/> names, or starts it with <paramref name="start"/> once a stop of it still running has finished.</summary>
@@ -155,7 +155,7 @@ internal sealed class ServicePool
             .ConfigureAwait(false);
 
         // The hold carries the service it started or joined, even one that exited and left the pool already.
-        var running = (PooledService)((SharedAppProcesses.Hold)hold).Processes;
+        var running = (PooledService)((SharedProcesses.Hold)hold).Processes;
         return new PooledService(
             running.Order,
             running.Values,

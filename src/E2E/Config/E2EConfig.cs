@@ -113,8 +113,6 @@ public sealed class E2EConfig
         "bundleId",
         "appPath",
         "linkBase",
-        "command",
-        "readyUrl",
         "launchArguments",
         "permissions",
     ];
@@ -125,8 +123,6 @@ public sealed class E2EConfig
         "bundleId",
         "appPath",
         "linkBase",
-        "command",
-        "readyUrl",
         "launchArguments",
         "permissions",
     ];
@@ -137,8 +133,6 @@ public sealed class E2EConfig
         "bundleId",
         "appPath",
         "linkBase",
-        "command",
-        "readyUrl",
         "launchArguments",
     ];
 
@@ -597,7 +591,7 @@ public sealed class E2EConfig
 
     /// <summary>
     /// The services the run starts, in key order (upstream's <c>E2EConfig.services</c>, <c>run-types.ts</c>), each defined with
-    /// <see cref="Define.DefineService{TValue}"/>. They start before the app commands and stop in reverse after them, one instance shared by
+    /// <see cref="Define.DefineService{TValue}"/>. They start before the tests and stop in reverse, one instance shared by
     /// every test.
     /// </summary>
     public IReadOnlyDictionary<string, Service> Services =>
@@ -608,10 +602,6 @@ public sealed class E2EConfig
     internal IReadOnlyList<(string Name, Service Service)> ServiceEntries => _services;
 
     private IReadOnlyList<(string Name, Service Service)> _services = [];
-    private IReadOnlyDictionary<string, CommandEnv> _commandEnvs = ReadOnlyDictionary<string, CommandEnv>.Empty;
-
-    /// <summary>Upstream's <c>app.command.env</c> function by target name: what <see cref="WithCommandEnv"/> set.</summary>
-    internal IReadOnlyDictionary<string, CommandEnv> CommandEnvs => _commandEnvs;
 
     /// <summary>
     /// A copy of the config that also starts <paramref name="service"/> as <paramref name="name"/> (upstream's <c>services: { name: service }</c>).
@@ -631,47 +621,6 @@ public sealed class E2EConfig
         }
 
         copy._services = entries;
-        return copy;
-    }
-
-    /// <summary>
-    /// A copy of the config whose target <paramref name="target"/> starts its app command with the variables <paramref name="env"/> returns
-    /// (upstream's <c>app.command.env</c> as a function of the services). .NET-only: the config file cannot hold a function. The run calls
-    /// it once for each distinct set of services its targets see, after the services start and before any app command starts, and checks what
-    /// it returns like an <c>env</c> object, with
-    /// <c>{port}</c> expanded. Targets whose commands match and whose functions return the same variables share one process. Throws
-    /// <c>INVALID_CONFIG</c> for a target that is not in the config, one with no <c>app.command</c>, or one whose command already sets an
-    /// <c>env</c> object.
-    /// </summary>
-    public E2EConfig WithCommandEnv(string target, CommandEnv env)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(target);
-        ArgumentNullException.ThrowIfNull(env);
-        var declared = Targets.FirstOrDefault(entry => string.Equals(entry.Name, target, StringComparison.Ordinal));
-        if (declared is null)
-        {
-            throw Invalid(
-                "target \""
-                    + target
-                    + "\" is not in the config; targets: "
-                    + string.Join(", ", Targets.Select(t => t.Name))
-            );
-        }
-
-        if (declared.App.Command is not { } command)
-        {
-            throw Invalid("target \"" + target + "\" has no app.command to give an env function");
-        }
-
-        if (command.Env is not null)
-        {
-            throw Invalid(
-                "target \"" + target + "\" app.command.env is an object already; set an object or a function, not both"
-            );
-        }
-
-        var copy = (E2EConfig)MemberwiseClone();
-        copy._commandEnvs = new Dictionary<string, CommandEnv>(_commandEnvs, StringComparer.Ordinal) { [target] = env };
         return copy;
     }
 
@@ -1326,6 +1275,20 @@ public sealed class E2EConfig
                 }
             }
 
+            foreach (var removedKey in new[] { "command", "readyUrl" })
+            {
+                if (Property(rawApp, removedKey) is { })
+                {
+                    throw Invalid(
+                        "target \""
+                            + name
+                            + "\" app."
+                            + removedKey
+                            + " was removed: start the app yourself and point app.url at it, or serve it from a Define.Server service set in code with E2EConfig.WithService and name it in app.service"
+                    );
+                }
+            }
+
             // A pinned-app target (a device or a desktop app) names its app by bundle id and build path, a web target by URL.
             var pinned = platform != "web";
             CheckKeys(
@@ -1353,10 +1316,6 @@ public sealed class E2EConfig
                 BundleId = OptionalString(rawApp, "bundleId", at + ".app.bundleId"),
                 AppPath = OptionalString(rawApp, "appPath", at + ".app.appPath"),
                 LinkBase = OptionalString(rawApp, "linkBase", at + ".app.linkBase"),
-                Command = Property(rawApp, "command") is { } command
-                    ? Command.Normalize(command, "target \"" + name + "\" app.command")
-                    : null,
-                ReadyUrl = OptionalString(rawApp, "readyUrl", at + ".app.readyUrl"),
                 LaunchArguments = launchList,
                 LaunchArgumentValues = launchValues,
                 Permissions = ReadPermissions(Property(rawApp, "permissions"), where + ".permissions"),
@@ -1365,8 +1324,8 @@ public sealed class E2EConfig
                     && all.GetString() == "all",
             };
 
-            // Resolved once here so a bad command, a free port nothing starts on, or a {port} without a URL fails at load, as upstream's resolveConfig does.
-            TargetApps.ResolveTargetApp(name, app, projectRoot, identity: identity, environment: environment ?? "test");
+            // Resolved once here so a bad URL or basicAuth fails at load, as upstream's resolveConfig does.
+            TargetApps.ResolveTargetApp(name, app, identity: identity, environment: environment ?? "test");
         }
 
         return new TargetConfig
@@ -2700,7 +2659,7 @@ public sealed class TargetConfig
         init;
     } = [];
 
-    /// <summary>This target with another app: the one resolved on the port its command was started on.</summary>
+    /// <summary>This target with another app: the one with its service's URL.</summary>
     internal TargetConfig WithApp(AppConfig app) =>
         new()
         {
@@ -2808,16 +2767,6 @@ public sealed class AppConfig
     public string? LinkBase { get; init; }
 
     /// <summary>
-    /// The command that starts the app (upstream's <c>app.command</c>), started before the first test and stopped when the process ends.
-    /// <c>{port}</c> in <see cref="CommandConfig.Args"/> and <see cref="CommandConfig.Env"/> is the port the app is served on. A
-    /// <see cref="Url"/> with port 0 asks for a free one, and needs this.
-    /// </summary>
-    public CommandConfig? Command { get; init; }
-
-    /// <summary>The URL that answers once <see cref="Command"/> has started the app (upstream's <c>app.readyUrl</c>). Unset, <see cref="Url"/>.</summary>
-    public string? ReadyUrl { get; init; }
-
-    /// <summary>
     /// Arguments every fresh launch of the app takes, as a list of strings: process arguments on iOS, <c>am start</c> arguments on Android, the command
     /// line on Windows. Upstream's <c>app.launchArguments</c> takes this list or an object; the object is <see cref="LaunchArgumentValues"/>, and at most one is set.
     /// </summary>
@@ -2844,7 +2793,7 @@ public sealed class AppConfig
     /// </summary>
     public bool AllPermissions { get; init; }
 
-    /// <summary>This app with another URL: the one on the port its command was started on.</summary>
+    /// <summary>This app with another URL: the one of the service that serves it.</summary>
     internal AppConfig WithUrl(string? url) =>
         new()
         {
@@ -2860,8 +2809,6 @@ public sealed class AppConfig
             LaunchArgumentValues = LaunchArgumentValues,
             Permissions = Permissions,
             AllPermissions = AllPermissions,
-            Command = Command,
-            ReadyUrl = ReadyUrl,
         };
 }
 

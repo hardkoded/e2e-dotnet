@@ -379,9 +379,7 @@ public sealed class E2ESession : IAsyncDisposable
             );
         }
 
-        var baseUrl = string.IsNullOrWhiteSpace(options.BaseUrl)
-            ? null
-            : Urls.NormalizeAppUrl(options.BaseUrl, "the base URL").Href;
+        var baseUrl = string.IsNullOrWhiteSpace(options.BaseUrl) ? null : Urls.NormalizeBaseUrl(options.BaseUrl).Href;
         if (baseUrl is not null)
         {
             // A file URL reaches the engine as it does for a configured target: its own validate says whether it can read the disk.
@@ -827,20 +825,20 @@ public sealed class E2ESession : IAsyncDisposable
             // What the engine downloaded while it launched waits here too, and is kept in the order it arrived.
             downloads.Route(download => KeepEngineDownloadAsync(scope, download));
 
-            // The hint an APP_UNREACHABLE error words: the target's app unreachable hint, from its command or service (upstream's unreachableHint).
+            // The hint an APP_UNREACHABLE error words: the target's app unreachable hint, from its URL or service (upstream's unreachableHint).
             string? unreachableHint = null;
             if (options.Config is { } config)
             {
                 var targetConfig = config.Targets.FirstOrDefault(candidate =>
                     string.Equals(candidate.Name, scope.TargetName, StringComparison.Ordinal)
                 );
-                if (targetConfig?.App.Command is { } command)
-                {
-                    unreachableHint = TargetApps.UnreachableHint(command);
-                }
-                else if ((targetConfig?.App.Service ?? targetConfig?.App.ServedBy) is { } service)
+                if ((targetConfig?.App.Service ?? targetConfig?.App.ServedBy) is { } service)
                 {
                     unreachableHint = TargetApps.ServiceUnreachableHint(service);
+                }
+                else if (targetConfig?.App.Url is not null)
+                {
+                    unreachableHint = TargetApps.UnreachableHint;
                 }
             }
 

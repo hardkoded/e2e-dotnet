@@ -186,7 +186,7 @@ public abstract class E2EFixture
         var definition = target.Engine is { } declaredEngine ? EngineDefinitions.Of(declaredEngine) : null;
         var handle = definition is null ? target.EngineHandle : null;
         var engine = handle is null && definition is null ? TargetEngines.Create(target, null, null, null) : null;
-        return SessionTargetRuntime.Resolve(target, engine, handle, definition, ProjectRoot);
+        return SessionTargetRuntime.Resolve(target, engine, handle, definition);
     }
 
     /// <summary><c>agents.default.context</c>: project context told to every model call.</summary>
@@ -567,12 +567,12 @@ public abstract class E2EFixture
         );
         if (
             SessionHandover.HostTarget is null
-            && (declared.App.Command is not null || declared.App.Service is not null)
+            && declared.App.Service is not null
             && string.Equals(baseUrl, declared.App.Url, StringComparison.Ordinal)
         )
         {
-            // A test a host runs uses the app the host started, so no command starts for it.
-            // A fixture that points BaseUrl somewhere else does not use the declared app, so the command does not start for it.
+            // A test a host runs uses the app the host started.
+            // A fixture that points BaseUrl somewhere else does not use the declared app, so its service's URL is not read for it.
             baseUrl = (
                 await RunApps
                     .StartAsync(Config, declared, null, cancellationToken, null, services)
@@ -647,7 +647,6 @@ public abstract class E2EFixture
         var resolvedApp = TargetApps.ResolveTargetApp(
             TargetName,
             declaredApp,
-            ProjectRoot,
             appIdentity: appIdentity,
             identity: declared.Identity,
             environment: declared.Environment
@@ -696,7 +695,7 @@ public abstract class E2EFixture
         var failOnAppError = RunsTestAttempt && (failOnAppErrorOption ?? DeclaredTarget.FailOnAppError);
         // Upstream's prepare runs once per run and target, before any worker starts: what it leaves is the worker's environment, under the run's own.
         HostRun.RedactEngineLinesWith(Config);
-        // What a handle's hooks are told about the app: the one running (a free port is assigned by now) with the fixture's own permissions.
+        // What a handle's hooks are told about the app: the one running, with the fixture's own permissions.
         var hookApp =
             handle is null && definition is null
                 ? null
@@ -714,7 +713,6 @@ public abstract class E2EFixture
                             Permissions = Permissions,
                             AllPermissions = AllPermissions && Permissions is null,
                         },
-                        ProjectRoot,
                         identity: declared.Identity,
                         environment: declared.Environment
                     )

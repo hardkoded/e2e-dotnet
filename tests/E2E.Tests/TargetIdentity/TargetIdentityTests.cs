@@ -38,12 +38,6 @@ public sealed class TargetIdentityTests
         new()
         {
             {
-                "a web app on a free port, keeping the declared :0",
-                """{ "name": "chromium", "platform": "web", "app": { "url": "http://127.0.0.1:0/app/", "command": { "executable": "node", "args": ["server.js", "{port}"] } } }""",
-                "web",
-                "523f3dfa502c50418a9443ae5ceb42dc8d1f671cd5108fd96d0d75270f8c534b"
-            },
-            {
                 "a staging web app",
                 """{ "name": "staging", "platform": "web", "environment": "staging", "app": { "url": "https://staging.shop.dev" } }""",
                 "web",
@@ -91,8 +85,6 @@ public sealed class TargetIdentityTests
         var resolved = TargetApps.ResolveTargetApp(
             target.Name,
             target.App,
-            Root,
-            port: 45678,
             appIdentity: validated,
             identity: target.Identity,
             environment: target.Environment

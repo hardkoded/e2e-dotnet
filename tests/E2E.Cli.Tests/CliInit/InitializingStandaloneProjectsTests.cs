@@ -20,8 +20,8 @@ namespace E2E.Cli.Tests.CliInit;
 public sealed class InitializingStandaloneProjectsTests : CliInitTestBase
 {
     [Fact]
-    // Partial: the config is JSON, so the dev script starts for every CI value, and the production start script has no counterpart.
-    public async Task Partial_Loads_the_Next_js_scaffold_and_starts_the_dev_script()
+    // Partial: the config is JSON, which declares no server(), so the scaffold names the dev server's URL and starts nothing.
+    public async Task Partial_Loads_the_Next_js_scaffold_and_opens_the_dev_server()
     {
         await File.WriteAllTextAsync(
             Path_("package.json"),
@@ -35,9 +35,7 @@ public sealed class InitializingStandaloneProjectsTests : CliInitTestBase
             var config = E2EConfig.Load(Path_("e2e.config.json"), name => name == "CI" ? ci : null);
             var app = config.Targets[0].App;
             Assert.Equal("http://localhost:3100", app.Url?.TrimEnd((char)47));
-            Assert.Equal("pnpm", app.Command?.Executable);
-            Assert.Equal(["run", "dev"], app.Command?.Args);
-            Assert.True(app.Command?.ReuseExisting);
+            Assert.Null(app.Service);
         }
     }
 

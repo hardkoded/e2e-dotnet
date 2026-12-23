@@ -855,7 +855,7 @@ internal class SessionHost : IDisposable
                 gateway: _hints.Gateway
             );
 
-            // The app as the session resolved it: the declared URL on the port its command was started on, keyed on the identity the
+            // The app as the session resolved it: the declared URL or the service's, keyed on the identity the
             // engine that opened it pinned, read back from that engine as it stands now (a test may have replaced it).
             var appIdentity =
                 handle is not null ? TargetApps.ValidateIdentity(target.Name, handle, target.App)
@@ -868,8 +868,6 @@ internal class SessionHost : IDisposable
                     is null
                     ? declared.App
                     : target.App,
-                config.ProjectRoot,
-                Uri.TryCreate(target.App.Url, UriKind.Absolute, out var served) ? served.Port : null,
                 appIdentity,
                 identity: target.Identity,
                 environment: target.Environment

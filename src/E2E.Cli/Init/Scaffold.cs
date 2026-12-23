@@ -24,16 +24,14 @@ internal sealed record ScaffoldTest(string Name, string Content);
 /// <param name="Config">The config file's text.</param>
 /// <param name="Tests">The example test files.</param>
 /// <param name="NeedsAppUrl">Whether the example drives a URL the user's app must answer.</param>
-/// <param name="StartsApp">Whether the config starts the app, which a fresh CI machine needs.</param>
 internal sealed record ScaffoldResult(
     IReadOnlyList<KeyValuePair<string, string>> Dependencies,
     string Config,
     IReadOnlyList<ScaffoldTest> Tests,
-    bool NeedsAppUrl,
-    bool StartsApp
+    bool NeedsAppUrl
 );
 
-/// <summary>A detected app the web target starts with the project's package manager (upstream's <c>ScaffoldApp</c>).</summary>
+/// <summary>A detected app the web target opens, which the project's package manager starts (upstream's <c>ScaffoldApp</c>).</summary>
 /// <param name="App">The app init found.</param>
 /// <param name="Manager">The package manager: <c>npm</c>, <c>pnpm</c>, <c>yarn</c>, or <c>bun</c>.</param>
 internal sealed record ScaffoldApp(FrameworkApp App, string Manager);
@@ -75,33 +73,16 @@ internal static class Scaffold
         return new JsonObject { ["default"] = agent };
     }
 
-    /// <summary>An <c>app.command</c> that runs a package.json script with the project's package manager (upstream's <c>scriptCommand</c>).</summary>
-    private static JsonObject ScriptCommand(string manager, string script, bool reuse)
-    {
-        var command = new JsonObject { ["executable"] = manager, ["args"] = new JsonArray("run", script) };
-        if (reuse)
-        {
-            command["reuseExisting"] = true;
-        }
-
-        return command;
-    }
-
     /// <summary>
-    /// The web target for a detected app (upstream's <c>appTarget</c>): its URL, and the command that starts it. The runner
-    /// starts the dev server or reuses one already on the port. Upstream serves the production build in CI with a
-    /// <c>CI</c> switch the JSON config cannot express, so the dev server runs there too.
+    /// The web target for a detected app (upstream's <c>appTarget</c>): its URL. Upstream also writes a <c>server()</c> service that
+    /// starts it; a JSON config cannot declare a service, so the user starts the app.
     /// </summary>
     private static JsonObject AppTarget(ScaffoldApp scaffoldApp) =>
         new()
         {
             ["name"] = "web",
             ["platform"] = "web",
-            ["app"] = new JsonObject
-            {
-                ["url"] = scaffoldApp.App.Url,
-                ["command"] = ScriptCommand(scaffoldApp.Manager, scaffoldApp.App.Dev, true),
-            },
+            ["app"] = new JsonObject { ["url"] = scaffoldApp.App.Url },
         };
 
     /// <summary>The example test of an engine: its test, and the commented agent example after it when a model is configured.</summary>
@@ -200,8 +181,7 @@ internal static class Scaffold
             config.ToJsonString(Indented) + "\n",
             [new ScaffoldTest("ExampleTests", content)],
             // A detected app's target has its own URL.
-            engines.Any(engine => engine.NeedsAppUrl && !(engine.Id == "web" && webApp is not null)),
-            webApp is not null
+            engines.Any(engine => engine.NeedsAppUrl && !(engine.Id == "web" && webApp is not null))
         );
     }
 }

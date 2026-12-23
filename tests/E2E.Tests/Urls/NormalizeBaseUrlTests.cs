@@ -38,14 +38,12 @@ public sealed class NormalizeBaseUrlTests
     }
 
     [Fact]
-    public void Accepts_port_0_on_a_literal_loopback_address_only_where_the_run_picks_a_free_port()
+    public void Rejects_port_0_everywhere()
     {
-        Assert.Equal("http://127.0.0.1:0", Normalize("http://127.0.0.1:0").Origin);
-        Assert.Equal("http://[::1]:0/app", Normalize("http://[::1]:0/app").Href);
-
-        // A name may resolve to another address than the one the command binds.
-        Rejects("localhost:0/app", @"port 0 .* 127\.0\.0\.1 or \[::1\]");
-        Rejects("https://app.test:0", @"port 0 .* 127\.0\.0\.1 or \[::1\]");
+        Rejects("http://127.0.0.1:0", "port 0 is not supported");
+        Rejects("http://[::1]:0/app", "port 0 is not supported");
+        Rejects("localhost:0/app", "port 0 is not supported");
+        Rejects("https://app.test:0", "port 0 is not supported");
     }
 
     [Fact]

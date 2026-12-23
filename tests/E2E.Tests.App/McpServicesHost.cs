@@ -2,7 +2,6 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Text.Json;
 using E2E;
 using E2E.Cli;
 
@@ -12,7 +11,7 @@ using E2E.Cli;
 /// (<c>McpCommand</c>, stdio, stdin, SIGTERM and all) over a code config that declares the same ones: <c>logged</c> is upstream's <c>CONFIG</c>
 /// (<c>alpha</c> and <c>beta</c> from <c>SERVICES</c>), <c>slow</c> is the config of the test where <c>beta</c> never finishes starting and
 /// <c>alpha</c> takes 3 seconds to stop, <c>held</c> and <c>held-unready</c> are upstream's <c>heldAppProject</c> (the app holds its stop until
-/// <c>release-stop</c> appears, a second target <c>independent</c> shares no app; <c>held-unready</c> adds a <c>readyUrl</c> that never answers). Every event goes to <c>events.log</c> in <paramref name="dir"/>.
+/// <c>release-stop</c> appears, a second target <c>independent</c> shares no app; <c>held-unready</c> polls a path that never answers). Every event goes to <c>events.log</c> in <paramref name="dir"/>.
 /// </summary>
 internal static class McpServicesHost
 {
@@ -43,7 +42,7 @@ internal static class McpServicesHost
 
     private sealed record Alpha(string Url);
 
-    /// <summary>A fresh config for each load, as a config file loads: its env function is its own, so every session calls it once.</summary>
+    /// <summary>A fresh config for each load, as a config file loads.</summary>
     private static E2EConfig Build(
         string dir,
         int port,
@@ -54,45 +53,56 @@ internal static class McpServicesHost
         Action<string> log
     )
     {
+        var name = held ? "fake" : "kiosk";
         var config = E2EConfig.Parse(
-            $$"""
-            { "targets": [{ "name": "{{(
-                held ? "fake" : "kiosk"
-            )}}", "platform": "web", "app": { "url": "http://127.0.0.1:{{port}}",{{(
-                ready ? "" : " \"readyUrl\": \"http://127.0.0.1:1/\","
-            )}}
-              "command": { "executable": {{JsonSerializer.Serialize(executable)}},
-                "args": ["{{(held ? "serve-events-hold" : "serve-events")}}", "{{port}}", {{JsonSerializer.Serialize(
-                Path.Combine(dir, "events.log")
-            )}}],
-                {{(
-                held ? "\"startupTimeout\": 60000, \"shutdownTimeout\": 15000" : "\"shutdownTimeout\": 2000"
-            )}}, "inheritEnv": ["DOTNET_ROOT"] } } }] }
-            """,
+            $$"""{ "targets": [{ "name": "{{name}}", "platform": "web", "app": { "service": "app" } }] }""",
             dir,
             _ => null
         );
-        var name = held ? "fake" : "kiosk";
         config = config.WithTarget(name, new E2E.Cli.Tests.Helpers.FakeEngine().Handle);
         if (held)
         {
             config = config.WithTarget("independent", new E2E.Cli.Tests.Helpers.FakeEngine().Handle);
         }
 
+        var alpha = slow ? Slow(log) : Logged("alpha", log);
         return config
-            .WithService("alpha", slow ? Slow(log) : Logged("alpha", log))
+            .WithService("alpha", alpha)
             .WithService("beta", slow ? Never(log) : Logged("beta", log))
-            .WithCommandEnv(name, (services, _) =>
-            {
-                log("env");
-                return Task.FromResult<IReadOnlyDictionary<string, string?>>(
-                    new Dictionary<string, string?>
+            .WithService(
+                "app",
+                Define.Server(
+                    new ServerOptions
                     {
-                        ["PORT"] = port.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                        ["ALPHA_URL"] = services.Get<Alpha>("alpha").Url,
+                        Executable = executable,
+                        Args =
+                        [
+                            held ? "serve-events-hold" : "serve-events",
+                            port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                            Path.Combine(dir, "events.log"),
+                        ],
+                        Port = port,
+                        ReadyPath = ready ? "/" : "/never-ready",
+                        Needs = new Dictionary<string, Service> { ["alpha"] = alpha },
+                        StartupTimeout = held ? TimeSpan.FromSeconds(60) : null,
+                        ShutdownTimeout = TimeSpan.FromSeconds(held ? 15 : 2),
+                        // As upstream's heldAppProject: only the target that opens the app holds it.
+                        AutoStart = !held,
+                        InheritEnv = ["DOTNET_ROOT"],
+                        EnvFunction = (context, _) =>
+                        {
+                            log("env");
+                            return Task.FromResult<IReadOnlyDictionary<string, string?>>(
+                                new Dictionary<string, string?>
+                                {
+                                    ["PORT"] = context.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                                    ["ALPHA_URL"] = context.Services.Get<Alpha>("alpha").Url,
+                                }
+                            );
+                        },
                     }
-                );
-            });
+                )
+            );
     }
 
     /// <summary>Upstream's <c>logged(name)</c>: logs its start and its stop.</summary>

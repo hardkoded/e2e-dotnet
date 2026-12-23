@@ -114,17 +114,6 @@ public sealed class ServicesWithAutoStartFalseAndTheTargetsThatNeedThemTests
         return config;
     }
 
-    private static string AppJson(Project project, int port, string url, string mode = "serve-events") =>
-        "\"app\": { \"url\": "
-        + JsonSerializer.Serialize(url)
-        + ", \"command\": { \"executable\": "
-        + JsonSerializer.Serialize(AppProgram.Executable)
-        + ", \"args\": "
-        + JsonSerializer.Serialize(
-            new[] { mode, port.ToString(System.Globalization.CultureInfo.InvariantCulture), project.Events }
-        )
-        + ", \"shutdownTimeout\": 2000, \"inheritEnv\": [\"DOTNET_ROOT\"] } }";
-
     private static string[] Sees(E2EConfig config, string targetName)
     {
         var target = config.Targets.First(target => target.Name == targetName);
@@ -298,36 +287,6 @@ public sealed class ServicesWithAutoStartFalseAndTheTargetsThatNeedThemTests
     }
 
     [Fact]
-    public async Task Partial_Starts_no_service_with_autoStart_false_for_a_target_with_no_test_to_run_and_still_starts_its_app_command_without_it()
-    {
-        var project = new Project();
-        var port = AppProgram.FreePort();
-        var config = ConfigOf(
-            project,
-            [("web", ["beta"], AppJson(project, port, $"http://127.0.0.1:{port}")), ("ios", [], null)],
-            LoggedServices(project),
-            selected: "ios"
-        );
-        config = config.WithCommandEnv("web", (services, _) =>
-            Task.FromResult<IReadOnlyDictionary<string, string?>>(
-                new Dictionary<string, string?>
-                {
-                    ["PORT"] = port.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    ["ALPHA_URL"] = string.Join(",", services.Keys),
-                }
-            )
-        );
-
-        var outcome = await RunSeeing(config, project, ["ios"]);
-
-        Assert.Empty(RunErrors(outcome));
-        Assert.Equal(
-            ["start alpha", $"app start {port} alpha", "ios sees alpha", "app stop", "stop alpha"],
-            project.Lines()
-        );
-    }
-
-    [Fact]
     public async Task Partial_Starts_each_service_once_in_key_order_when_several_targets_need_it_and_stops_them_in_reverse()
     {
         var project = new Project();
@@ -397,42 +356,6 @@ public sealed class ServicesWithAutoStartFalseAndTheTargetsThatNeedThemTests
 
         Assert.Empty(RunErrors(outcome));
         Assert.Equal(["beta"], Assert.Single(seen));
-        Assert.Equal(
-            [$"app start {port} shared", "app stop"],
-            project.Lines().Where(line => line.StartsWith("app", StringComparison.Ordinal))
-        );
-    }
-
-    [Fact]
-    public async Task Calls_an_env_function_that_two_targets_share_once_for_each_targets_services()
-    {
-        var project = new Project();
-        var port = AppProgram.FreePort();
-        var seen = new List<string[]>();
-        var app = AppJson(project, port, $"http://127.0.0.1:{port}");
-        var config = ConfigOf(
-            project,
-            [("web", ["beta"], app), ("ios", [], app)],
-            LoggedServices(project),
-            selected: "web"
-        );
-        CommandEnv env = (services, _) =>
-        {
-            seen.Add([.. services.Keys]);
-            return Task.FromResult<IReadOnlyDictionary<string, string?>>(
-                new Dictionary<string, string?>
-                {
-                    ["PORT"] = port.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    ["ALPHA_URL"] = "shared",
-                }
-            );
-        };
-        config = config.WithCommandEnv("web", env).WithCommandEnv("ios", env);
-
-        var outcome = await Runner.RunDiscoveredAsync(config, [Passes], _ => Task.CompletedTask);
-
-        Assert.Empty(RunErrors(outcome));
-        Assert.Equal(["alpha,beta", "alpha"], seen.Select(names => string.Join(",", names)));
         Assert.Equal(
             [$"app start {port} shared", "app stop"],
             project.Lines().Where(line => line.StartsWith("app", StringComparison.Ordinal))

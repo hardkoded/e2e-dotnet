@@ -75,21 +75,6 @@ public sealed class WebAndTheTargetAppTests
         Assert.Equal("INVALID_CONFIG", error.Code);
     }
 
-    // .NET-only: upstream removed `app.command`, which the port keeps until its engine factories take `app` (#4276).
-    [Fact]
-    public void Refuses_app_command_beside_app_service()
-    {
-        var app = new AppConfig
-        {
-            Service = "frontend",
-            Command = new CommandConfig { Executable = "node" },
-        };
-        var error = Assert.Throws<ConfigurationException>(() =>
-            TargetApps.ResolveTargetApp("web", app, Path.GetTempPath())
-        );
-        Assert.Contains("takes no app.command beside it", error.Message, StringComparison.Ordinal);
-    }
-
     // Partial: upstream also reads the started worker's credential scope, which the port's engine keeps to itself (#4276).
     [Fact]
     public async Task Partial_Resolves_each_service_URL_at_startup_and_scopes_credentials_to_its_origin()

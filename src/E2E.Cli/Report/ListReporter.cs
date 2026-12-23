@@ -549,7 +549,7 @@ internal sealed partial class ListReporter
 
         var narrated = _inFlight?.Narrated ?? false;
         _inFlight = null;
-        var process = setup.Step is ServiceSetupStep or AppSetupStep;
+        var process = setup.Step is ServiceSetupStep;
         if (process)
         {
             _startupMs += setup.DurationMs;
@@ -562,7 +562,7 @@ internal sealed partial class ListReporter
         }
 
         var time = Format.FormatTime(TimeSpan.FromMilliseconds(setup.DurationMs));
-        if (setup.Outcome is { } outcome and not SetupOutcome.Reused)
+        if (setup.Outcome is { } outcome)
         {
             Print(
                 $" {_pc.Yellow(Format.Cross)} {subject} {_pc.Yellow($"{(outcome == SetupOutcome.TimedOut ? "timed out" : "failed")} {time}")}"
@@ -570,7 +570,7 @@ internal sealed partial class ListReporter
             return;
         }
 
-        Print($" {_pc.Green(Format.Check)} {subject} {_pc.Dim($"{(setup.Outcome is null ? done : "reused")} {time}")}");
+        Print($" {_pc.Green(Format.Check)} {subject} {_pc.Dim($"{done} {time}")}");
     }
 
     /// <summary>How one setup step is phrased (upstream's <c>setupWording</c>): the verb and subject while it runs, and the word for its completion.</summary>
@@ -585,13 +585,6 @@ internal sealed partial class ListReporter
                 "prepared"
             ),
             ServiceSetupStep service => ("starting", Format.Bounded(service.Label), "ready"),
-            AppSetupStep app => (
-                "starting",
-                app.Url is null
-                    ? Format.Bounded(app.Label)
-                    : $"{Format.Bounded(app.Label)} at {Format.Bounded(app.Url)}",
-                "ready"
-            ),
             _ => throw new ArgumentOutOfRangeException(nameof(step)),
         };
 

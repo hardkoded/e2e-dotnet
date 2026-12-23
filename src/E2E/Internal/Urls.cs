@@ -51,8 +51,8 @@ public static partial class Urls
         {
             throw Invalid(
                 explicitScheme && !IsHttp(text)
-                    ? "app URL must be http(s), or a file: URL of a file on this machine: " + raw
-                    : "invalid app URL: " + raw
+                    ? "app URL must be http(s), or a file: URL of a file on this machine"
+                    : "invalid app URL"
             );
         }
 
@@ -78,42 +78,20 @@ public static partial class Urls
 
         if (url.Scheme is not ("http" or "https"))
         {
-            throw Invalid("app URL must be http(s), or a file: URL of a file on this machine: " + raw);
+            throw Invalid("app URL must be http(s), or a file: URL of a file on this machine");
         }
 
         if (url.Scheme == "http" && !IsLoopbackHost(url.Host))
         {
-            throw Invalid("plain HTTP is allowed only for loopback hosts: " + raw);
+            throw Invalid("plain HTTP is allowed only for loopback hosts");
         }
 
-        if (url.Port == 0 && !IsLoopbackAddress(url.Host))
+        if (url.Port == 0)
         {
-            throw Invalid(
-                "port 0 asks the run for a free port and takes only the loopback address the command will bind, 127.0.0.1 or [::1]; a name like localhost may resolve to another one: "
-                    + raw
-            );
+            throw Invalid("port 0 is not supported; pass a concrete port");
         }
 
         return Describe(url);
-    }
-
-    /// <summary>
-    /// Normalizes an app URL a session will use as given, one set in code. Port 0 asks the run to start the app on a free port with
-    /// <c>app.command</c>, and a session holds the URL the app is already served on, so it is <c>INVALID_CONFIG</c>.
-    /// </summary>
-    internal static NormalizedBaseUrl NormalizeAppUrl(string raw, string where)
-    {
-        var url = NormalizeBaseUrl(raw);
-        if (RequestsFreePort(url))
-        {
-            throw new ConfigurationException(
-                "INVALID_CONFIG",
-                where
-                    + " asks for a free port (port 0), which only app.command can start an app on: give the URL the app is served on"
-            );
-        }
-
-        return url;
     }
 
     /// <summary>The base URL as a test reads it (upstream's <c>baseUrlOf</c>): <paramref name="href"/> without its trailing slash, so <c>$"{BaseUrl}/path"</c> joins with one slash.</summary>
@@ -128,9 +106,6 @@ public static partial class Urls
         var parsed = new Uri(url);
         return $"{parsed.Scheme}://{parsed.Host}{(parsed.IsDefaultPort ? "" : ":" + parsed.Port.ToString(System.Globalization.CultureInfo.InvariantCulture))}{parsed.AbsolutePath}";
     }
-
-    /// <summary>True when the URL was declared with port 0: the run picks a free port on its address and substitutes it.</summary>
-    internal static bool RequestsFreePort(NormalizedBaseUrl url) => new Uri(url.Href).Port == 0;
 
     /// <summary>The port the base URL is served on: the explicit one, else the scheme's default; none for a file. Upstream's <c>portOf</c>.</summary>
     internal static int? PortOf(NormalizedBaseUrl url) => IsFileBase(url) ? null : new Uri(url.Href).Port;
@@ -390,10 +365,6 @@ public static partial class Urls
 
         return url.Scheme is ("http" or "https") ? Describe(url) : null;
     }
-
-    /// <summary>The base URL re-serialized on another port; everything else is kept.</summary>
-    internal static NormalizedBaseUrl WithPort(NormalizedBaseUrl url, int port) =>
-        Describe(new UriBuilder(url.Href) { Port = port }.Uri);
 
     /// <summary>True for loopback hosts where plain HTTP is allowed.</summary>
     public static bool IsLoopbackHost(string hostname)

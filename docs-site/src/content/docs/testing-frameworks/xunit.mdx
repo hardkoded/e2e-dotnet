@@ -51,7 +51,7 @@ xUnit v3 generates the program's entry point, so delete the `Program.cs` the con
 
 ## 2. Point at your app
 
-Put `e2e.config.json` next to the `.csproj`. Step 2 of [Web](/get-started/web/#2-point-at-your-app) has the file and the `CopyToOutputDirectory` item. For this example, use the Ledger target, which starts the demo app:
+Put `e2e.config.json` next to the `.csproj`. Step 2 of [Web](/get-started/web/#2-point-at-your-app) has the file and the `CopyToOutputDirectory` item. For this example, use the Ledger target, whose URL the demo app serves:
 
 ```json
 {
@@ -60,8 +60,7 @@ Put `e2e.config.json` next to the `.csproj`. Step 2 of [Web](/get-started/web/#2
       "name": "ledger",
       "platform": "web",
       "app": {
-        "url": "http://localhost:5198",
-        "command": { "executable": "dotnet", "args": ["run", "--file", "site/server.cs", "--urls", "http://localhost:5198"], "reuseExisting": true }
+        "url": "http://localhost:5198"
       }
     }
   ],
@@ -76,6 +75,28 @@ Put `e2e.config.json` next to the `.csproj`. Step 2 of [Web](/get-started/web/#2
   },
   "cache": { "dir": ".e2e/cache" }
 }
+```
+
+The config file starts nothing, so declare the demo app as a `server()` service in the test class:
+
+```csharp
+private static readonly E2EConfig Ledger = E2EConfig
+    .Discover()
+    .WithService(
+        "ledger",
+        Define.Server(
+            new ServerOptions
+            {
+                Executable = "dotnet",
+                Args = ["run", "--file", "site/server.cs", "--urls", "http://localhost:5198"],
+                Host = "localhost",
+                Port = 5198,
+                ReuseExisting = true,
+            }
+        )
+    );
+
+protected override E2EConfig Config => Ledger;
 ```
 
 ## 3. Write a test

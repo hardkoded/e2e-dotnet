@@ -87,7 +87,7 @@ public sealed record OutputEvent(string Target, OutputPair? Pair, OutputStream S
 /// <summary>
 /// What one setup step is about (upstream's <c>SetupStep</c>, <c>run/events.ts</c>). <c>collect</c> loads the test files; <c>filter</c> is one test
 /// filter, by its name; <c>prepare</c> is one target's engine provisioning; <c>service</c> and <c>app</c> are the processes the run owns, labelled
-/// the way the runner names them (<c>service "postgres"</c>, <c>target "web" command</c>).
+/// the way the runner names them (<c>service "postgres"</c>).
 /// </summary>
 public abstract record SetupStep
 {
@@ -107,18 +107,11 @@ public sealed record PrepareSetupStep(string Target, string Engine) : SetupStep;
 public sealed record ServiceSetupStep(string Name, string Label) : SetupStep;
 
 /// <summary>
-/// Upstream's <c>{ kind: 'app' }</c> step. <paramref name="Url"/> is the one its readiness probe polls, with a free port already assigned and
-/// without userinfo or query; null for a command that is ready when it exits.
-/// </summary>
-public sealed record AppSetupStep(string Label, string? Url = null) : SetupStep;
-
-/// <summary>
-/// How a setup step ended other than plainly done (upstream's <c>SetupOutcome</c>): <c>Reused</c> when a service or app command attached to a process
-/// already serving its URL instead of spawning; <c>Failed</c> and <c>TimedOut</c> for a test filter (upstream's <c>FilterOutcome</c>).
+/// How a setup step ended other than plainly done (upstream's <c>SetupOutcome</c>): <c>Failed</c> and <c>TimedOut</c> for a test filter
+/// (upstream's <c>FilterOutcome</c>).
 /// </summary>
 public enum SetupOutcome
 {
-    Reused,
     Failed,
     TimedOut,
 }

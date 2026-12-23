@@ -33,22 +33,17 @@ public sealed class InANextJsAppTests : CliInitTestBase
     private JsonObject WebApp() => (JsonObject)Json("e2e.config.json")["targets"]![0]!["app"]!;
 
     [Fact]
-    // Partial: the JSON config cannot pick the production build in CI, so the dev script starts there too.
-    public async Task Partial_Starts_next_dev_and_asks_for_no_APP_URL()
+    // Partial: the JSON config declares no server(), so init names the dev server's URL and starts nothing.
+    public async Task Partial_Opens_next_dev_and_asks_for_no_APP_URL()
     {
         NextApp();
         Assert.Equal(0, (await RunInitAsync(yes: true)).ExitCode);
         var app = WebApp();
         Assert.Equal("http://localhost:3000", (string)app["url"]!);
-        Assert.True(
-            JsonNode.DeepEquals(
-                JsonNode.Parse("""{ "executable": "npm", "args": ["run", "dev"], "reuseExisting": true }"""),
-                app["command"]
-            )
-        );
+        Assert.Null(app["service"]);
         Assert.DoesNotContain("APP_URL", Read("e2e.config.json"), StringComparison.Ordinal);
         Assert.Contains(
-            "Found Next.js: the web target starts npm run dev on http://localhost:3000",
+            "Found Next.js: the web target opens http://localhost:3000; start it with npm run dev before the tests",
             Output,
             StringComparison.Ordinal
         );
@@ -65,14 +60,9 @@ public sealed class InANextJsAppTests : CliInitTestBase
         Assert.Equal(0, (await RunInitAsync(yes: true)).ExitCode);
         var app = WebApp();
         Assert.Equal("http://localhost:3100", (string)app["url"]!);
-        Assert.True(
-            JsonNode.DeepEquals(
-                JsonNode.Parse("""{ "executable": "pnpm", "args": ["run", "dev"], "reuseExisting": true }"""),
-                app["command"]
-            )
-        );
+        Assert.Null(app["service"]);
         Assert.Contains(
-            "Found Next.js: the web target starts pnpm dev on http://localhost:3100",
+            "Found Next.js: the web target opens http://localhost:3100; start it with pnpm dev before the tests",
             Output,
             StringComparison.Ordinal
         );
@@ -86,14 +76,9 @@ public sealed class InANextJsAppTests : CliInitTestBase
         Assert.Equal(0, (await RunInitAsync(yes: true)).ExitCode);
         var app = WebApp();
         Assert.Equal("http://localhost:3100", (string)app["url"]!);
-        Assert.True(
-            JsonNode.DeepEquals(
-                JsonNode.Parse("""{ "executable": "npm", "args": ["run", "dev"], "reuseExisting": true }"""),
-                app["command"]
-            )
-        );
+        Assert.Null(app["service"]);
         Assert.Contains(
-            "Found Next.js: the web target starts npm run dev on http://localhost:3100\n",
+            "Found Next.js: the web target opens http://localhost:3100; start it with npm run dev before the tests\n",
             Output.Replace("\r\n", "\n", StringComparison.Ordinal),
             StringComparison.Ordinal
         );
@@ -107,9 +92,9 @@ public sealed class InANextJsAppTests : CliInitTestBase
         Assert.Equal(0, (await RunInitAsync(yes: true)).ExitCode);
         var app = WebApp();
         Assert.Equal("http://localhost:3000", (string)app["url"]!);
-        Assert.Null(app["command"]);
+        Assert.Null(app["service"]);
         Assert.Contains(
-            "Found Next.js, but package.json has no dev script; set app.url and app.command in e2e.config.json, see https://www.hardkoded.com/e2e-dotnet/frameworks/nextjs",
+            "Found Next.js, but package.json has no dev script; set app.url in e2e.config.json, see https://www.hardkoded.com/e2e-dotnet/frameworks/nextjs",
             Output,
             StringComparison.Ordinal
         );
@@ -131,49 +116,4 @@ public sealed class InANextJsAppTests : CliInitTestBase
           <ItemGroup><PackageReference Include="E2E" Version="*" /><PackageReference Include="E2E.NUnit" Version="*" /></ItemGroup>
         </Project>
         """;
-
-    private void ExistingConfig(string config, string scripts = DefaultScripts)
-    {
-        NextApp(scripts);
-        File.WriteAllText(Path_(ProjectFile()), EngineProject);
-        File.WriteAllText(Path_("e2e.config.json"), config);
-    }
-
-    [Fact]
-    // Partial: the config is JSON and runs start everywhere.
-    public async Task Partial_Builds_the_app_in_a_pipeline_added_later_when_the_existing_config_serves_the_start_script()
-    {
-        ExistingConfig(
-            """{ "targets": [{ "platform": "web", "app": { "url": "http://localhost:3000", "command": { "executable": "npm", "args": ["run", "start"] } } }] }"""
-        );
-        Assert.Equal(0, (await RunInitAsync(new InitOptions { Yes = true, Ci = "gitlab" })).ExitCode);
-        Assert.Contains("    - npm run build\n", Read(".gitlab-ci.yml"), StringComparison.Ordinal);
-        Assert.DoesNotContain("Found Next.js", Output, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    // Partial: the config is JSON, so it serves start on the one URL, where upstream's switches both on CI.
-    public async Task Partial_Builds_the_app_for_an_existing_config_that_serves_start_on_another_port_than_dev()
-    {
-        ExistingConfig(
-            """{ "targets": [{ "platform": "web", "app": { "url": "http://localhost:3000", "command": { "executable": "npm", "args": ["run", "start"] } } }] }""",
-            """{ "dev": "next dev -p 3100", "build": "next build", "start": "next start" }"""
-        );
-        Assert.Equal(0, (await RunInitAsync(new InitOptions { Yes = true, Ci = "github-actions" })).ExitCode);
-        Assert.Contains(
-            "      - name: Build the app\n        run: npm run build\n",
-            Read(".github/workflows/e2e.yml"),
-            StringComparison.Ordinal
-        );
-    }
-
-    [Fact]
-    public async Task Builds_nothing_for_an_existing_config_that_runs_only_next_dev()
-    {
-        ExistingConfig(
-            """{ "targets": [{ "platform": "web", "app": { "url": "http://localhost:3000", "command": { "executable": "npm", "args": ["run", "dev"] } } }] }"""
-        );
-        Assert.Equal(0, (await RunInitAsync(new InitOptions { Yes = true, Ci = "github-actions" })).ExitCode);
-        Assert.DoesNotContain("Build the app", Read(".github/workflows/e2e.yml"), StringComparison.Ordinal);
-    }
 }

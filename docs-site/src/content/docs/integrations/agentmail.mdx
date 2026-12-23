@@ -37,7 +37,7 @@ public sealed class SignupTests : E2ETest
 }
 ```
 
-Your app still sends the email through its own provider. If it reads that provider's key from the environment, pass the key with `inheritEnv` on `app.command` in `e2e.config.json` (see [Let the runner start it](/get-started/web/#let-the-runner-start-it)), and register it with `ProviderKeys.RegisterProviderKey` too.
+Your app still sends the email through its own provider. If it reads that provider's key from the environment, pass the key with `InheritEnv` on the `server()` service that starts it (see [Let the runner start it](/get-started/web/#let-the-runner-start-it)), and register it with `ProviderKeys.RegisterProviderKey` too.
 
 ## Create an inbox and read the email
 

@@ -34,9 +34,7 @@ internal static class AppLines
         var lines = new List<string>();
         if (app.Base is { } appBase)
         {
-            lines.Add(
-                $"App: {appBase.Href}{(app.PortRequest?.Port is { } assigned ? $" (port {assigned}, assigned for the declared port 0)" : "")}{(servedBy is null ? "" : $" (served by service \"{servedBy}\")")}."
-            );
+            lines.Add($"App: {appBase.Href}{(servedBy is null ? "" : $" (served by service \"{servedBy}\")")}.");
         }
         else if (launchesPinnedApp && (app.AppIdentity ?? app.BundleId ?? app.AppPath) is { } pinned)
         {
@@ -46,20 +44,12 @@ internal static class AppLines
         if (services.Count > 0)
         {
             lines.Add(
-                $"Services: {string.Join(", ", services)}. Every session open on this config file that uses one of them shares it."
+                $"Services: {string.Join("; ", services)}. Every session open on this config file that uses one of them shares it."
             );
         }
-
-        if (app.Command is { } command && app.ReadyUrl is { } readyUrl)
+        else if (app.Base is not null)
         {
-            var outside = services.Count > 0 ? "" : "; a database or other service the app uses runs outside e2e";
-            lines.Add(
-                $"Process: {DescribeCommand(command, readyUrl)} e2e starts no other app process for this session{outside}."
-            );
-        }
-        else if (app.Base is not null && servedBy is null)
-        {
-            lines.Add("Process: none; the target declares no app.command, so the app runs outside e2e.");
+            lines.Add("Services: none; the app and anything it calls run outside e2e.");
         }
 
         return lines;
@@ -71,36 +61,4 @@ internal static class AppLines
 
     /// <summary>A line that ends a sentence, with a period added when it ends without one. Upstream's <c>sentence</c>.</summary>
     private static string Sentence(string line) => line.Length > 0 && line[^1] is '.' or '!' or '?' ? line : line + ".";
-
-    /// <summary>One app command as the session ran it: its executable, where it answers, and what it was given.</summary>
-    private static string DescribeCommand(CommandConfig command, string readyUrl)
-    {
-        var facts = new List<string> { $"ready at {Urls.PrintableUrl(readyUrl)}" };
-        if (command.ReuseExisting == true)
-        {
-            facts.Add("reuseExisting: a server already answering there is used instead of starting one");
-        }
-
-        if (command.Env is { Count: > 0 } env)
-        {
-            facts.Add($"env {string.Join(", ", env.Keys)}");
-        }
-
-        if (command.InheritEnv is { Count: > 0 } inherited)
-        {
-            facts.Add($"inherits {string.Join(", ", inherited)}");
-        }
-
-        if (command.Cwd is { } cwd)
-        {
-            facts.Add($"cwd {cwd}");
-        }
-
-        if (command.Log is { } log)
-        {
-            facts.Add($"log {log}");
-        }
-
-        return $"app.command {SessionCatalog.Quote(command.Executable)} ({string.Join("; ", facts)}).";
-    }
 }

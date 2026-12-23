@@ -9,7 +9,7 @@ using E2E.Reports;
 namespace E2E;
 
 /// <summary>
-/// What <see cref="RunApps.AcquireAsync"/> hands a session: the target as the run sees it, the hold on its app command and services,
+/// What <see cref="RunApps.AcquireAsync"/> hands a session: the target as the run sees it, the hold on its services,
 /// released when the session closes, and the services the target sees.
 /// </summary>
 internal sealed record AppAcquisition(TargetConfig Target, IAppProcesses Processes, ServiceValues Services)
@@ -23,30 +23,19 @@ internal sealed record AppAcquisition(TargetConfig Target, IAppProcesses Process
 }
 
 /// <summary>
-/// The app commands one process has started (a .NET-only holder: a .NET test framework has no run-level start and finish hooks of its own, where
-/// upstream's runner owns them). Every command goes through <see cref="Provision.StartDeclaredProcessesAsync"/> and one
-/// <see cref="SharedAppProcesses"/> for the process, so a test, <c>e2e explore</c>, and an MCP session that declare the same command share one
-/// instance, and it stops when the last of them releases it.
+/// The services one process has started (a .NET-only holder: a .NET test framework has no run-level start and finish hooks of its own, where
+/// upstream's runner owns them). A test, <c>e2e explore</c>, and an MCP session of one config share one instance of each service, and it
+/// stops when the last of them releases it.
 /// <para>
-/// A test holds its command for the run: <see cref="StartAsync"/> acquires it once per target and keeps the hold until <see cref="StopAllAsync"/>
+/// A test holds the services for the run: <see cref="StartAsync"/> acquires them and keeps the hold until <see cref="StopAllAsync"/>
 /// ends the run (the <c>E2E.NUnit</c> and <c>E2E.XUnit.V3</c> run fixtures call it), or the process ends, where
-/// <see cref="ManagedProcess.KillManagedProcessGroups"/> takes it down. <see cref="AcquireAsync"/> hands the hold to a caller that releases it
-/// itself. A start that failed is not remembered, so the next caller tries again.
+/// <see cref="ManagedProcess.KillManagedProcessGroups"/> takes a server down. <see cref="AcquireAsync"/> hands the hold to a caller that
+/// releases it itself. A start that failed is not remembered, so the next caller tries again.
 /// </para>
 /// </summary>
 internal static class RunApps
 {
-    // Sessions hold services the app depends on, so a cancelled attempt waits for the start it abandoned to stop (upstream's MCP `SessionHost` pool).
-    private static readonly SharedAppProcesses Pool = new(waitForAbandonedStart: true);
     private static readonly ConcurrentDictionary<string, SemaphoreSlim> Gates = new(StringComparer.Ordinal);
-
-    // The target as the run sees it, resolved once per target so every caller reads the one port a free port was assigned.
-    private static readonly ConcurrentDictionary<string, (TargetConfig Target, ResolvedApp App)> Resolved = new(
-        StringComparer.Ordinal
-    );
-
-    // The holds of the tests of this process, released at the end of the run.
-    private static readonly ConcurrentDictionary<string, IAppProcesses> RunHolds = new(StringComparer.Ordinal);
 
     // The services sessions share, each keyed by the config file and the service's name (upstream's MCP `ServicePool`).
     private static readonly ServicePool Services = new();
@@ -68,8 +57,8 @@ internal static class RunApps
     private static readonly Lock ServicesOfGate = new();
 
     /// <summary>
-    /// The target as the run sees it: its app command started and held for the run, if it declares one, and its URL on the port the app is
-    /// served on. A target that declares no command is returned as it is.
+    /// The target as the run sees it: the services it needs started and held for the run, and the URL of the service its
+    /// <c>app.service</c> names.
     /// </summary>
     public static async Task<TargetConfig> StartAsync(
         E2EConfig config,
@@ -84,79 +73,13 @@ internal static class RunApps
         ArgumentNullException.ThrowIfNull(target);
         var activeServices = services
             ?? await StartServicesAsync(config, [target], notice, cancellationToken, stopFailed).ConfigureAwait(false);
-        if (target.App.Service is not null)
-        {
-            return TargetApps.ServedTarget(target, activeServices);
-        }
-
-        if (target.App.Command is null)
-        {
-            return target;
-        }
-
-        var failures = FailuresOf(config);
-        var key = KeyOf(config, target);
-        var gate = Gates.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
-        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            failures.ThrowIfFailed(target.Name);
-            if (RunHolds.TryGetValue(key, out var held))
-            {
-                if (held.Running && Resolved.TryGetValue(key, out var running))
-                {
-                    return running.Target;
-                }
-
-                // The app ended since. One that exited on its own fails the target, once its report is in (upstream's `commandExited`).
-                if (held is IReportingProcesses reporting)
-                {
-                    await Task.WhenAny(reporting.Pending, Task.Delay(TimeSpan.FromSeconds(5), cancellationToken))
-                        .ConfigureAwait(false);
-                    cancellationToken.ThrowIfCancellationRequested();
-                    failures.ThrowIfFailed(target.Name);
-                }
-
-                RunHolds.TryRemove(key, out _);
-                Resolved.TryRemove(key, out _);
-                await held.StopAsync(_ => { }).ConfigureAwait(false);
-            }
-
-            var targetServices = TargetServiceValues.Of(activeServices, config.ServiceEntries, target);
-            var (resolved, processes) = await AcquireLockedAsync(
-                    key,
-                    config,
-                    target,
-                    targetServices,
-                    notice,
-                    cancellationToken
-                )
-                .ConfigureAwait(false);
-            RunHolds[key] = processes;
-            if (processes is IReportingProcesses started)
-            {
-                // Observed until the command stops, which ends the watch of its process. The config's record is read as the exit is
-                // reported: another run of the config may have replaced it.
-                _ = started.Observe(error =>
-                {
-                    var current = FailuresOf(config);
-                    current.Report(new TargetFailure(CommandDependents(config, current.Targets, target), error));
-                });
-            }
-
-            return resolved;
-        }
-        finally
-        {
-            gate.Release();
-        }
+        return TargetApps.ServedTarget(target, activeServices);
     }
 
     /// <summary>
     /// Like <see cref="StartAsync"/>, but the hold is the caller's: it releases it with <see cref="IAppProcesses.StopAsync"/> when it is done
-    /// (<c>e2e explore</c>, an MCP session), and the command stops when the last hold on it is released. A session starts only the services
-    /// its target sees, needs, or whose services those need, and shares each with the sessions that need it. The app command holds the
-    /// services its <c>env</c> function read until it stops, so an edited config that drops one cannot stop it while the command runs.
+    /// (<c>e2e explore</c>, an MCP session). A session starts only the services its target sees, needs, or whose services those need, and
+    /// shares each with the sessions that need it.
     /// </summary>
     public static async Task<AppAcquisition> AcquireAsync(
         E2EConfig config,
@@ -182,90 +105,14 @@ internal static class RunApps
         try
         {
             var visible = TargetServiceValues.Of(lease.Values, config.ServiceEntries, target);
-            // The factories are called now, before the app command starts, so a factory that throws fails the open with the
+            // The factories are called now, so a factory that throws fails the open with the
             // services it started stopped (upstream's `checkAgentTools` in `open-session.ts` and `mcp/session.ts`, before the
             // attempt opens). A hold another session keeps is only decremented, so its services keep running.
             ResolvedAgent.CheckAgentTools(ConfigAgentsOf(config), visible);
-            if (target.App.Command is null)
-            {
-                return new AppAcquisition(TargetApps.ServedTarget(target, visible), lease, visible);
-            }
-
-            // The target sees only the services it needs: the ones that start on their own and the ones it lists in needs (upstream's pickServices).
-            var seen = visible.Keys.ToList();
-            var read = new HashSet<string>(StringComparer.Ordinal);
-            void CleanupFailed(Exception failure) =>
-                (notice ?? (message => Console.Error.WriteLine("e2e: " + message)))(
-                    "cleanup after a failed start: " + failure.Message
-                );
-            IProcessPool appPool = new HoldingServicesPool(
-                Pool,
-                async scope =>
-                {
-                    var kept = new List<PooledService>();
-                    try
-                    {
-                        List<string> names;
-                        lock (read)
-                        {
-                            names = [.. seen.Where(read.Contains)];
-                        }
-
-                        foreach (var name in names)
-                        {
-                            kept.Add(await lease.HoldOneAsync(name, scope).ConfigureAwait(false));
-                        }
-
-                        return kept;
-                    }
-                    catch
-                    {
-                        await ReleaseHeldAsync(kept, CleanupFailed, CancellationToken.None).ConfigureAwait(false);
-                        throw;
-                    }
-                },
-                CleanupFailed
-            );
-            var key = KeyOf(config, target);
-            var gate = Gates.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
-            await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-            try
-            {
-                var (resolved, processes) = await AcquireLockedAsync(
-                        key,
-                        config,
-                        target,
-                        visible,
-                        notice,
-                        cancellationToken,
-                        warning,
-                        appPool,
-                        reads =>
-                        {
-                            lock (read)
-                            {
-                                foreach (var name in reads)
-                                {
-                                    read.Add(name);
-                                }
-                            }
-                        }
-                    )
-                    .ConfigureAwait(false);
-                return new AppAcquisition(
-                    resolved,
-                    new ServicesThenApp(processes, lease, ServicesKey(config)),
-                    visible
-                );
-            }
-            finally
-            {
-                gate.Release();
-            }
+            return new AppAcquisition(TargetApps.ServedTarget(target, visible), lease, visible);
         }
         catch
         {
-            // Services go down after the apps that depended on them, and nothing depends on them now.
             await lease.StopAsync(_ => { }).ConfigureAwait(false);
             throw;
         }
@@ -273,8 +120,8 @@ internal static class RunApps
 
     /// <summary>
     /// Starts the services the <paramref name="targets"/> need, in startup order, and holds them for the run (upstream's <c>startServices</c>
-    /// in <c>runner.ts</c>, before the app commands start). A run without services gets <see cref="ServiceValues.Empty"/>. The services stop in
-    /// <see cref="StopAllAsync"/>, after the apps.
+    /// in <c>runner.ts</c>). A run without services gets <see cref="ServiceValues.Empty"/>. The services stop in
+    /// <see cref="StopAllAsync"/>.
     /// </summary>
     public static async Task<ServiceValues> StartServicesAsync(
         E2EConfig config,
@@ -347,8 +194,8 @@ internal static class RunApps
                 .ConfigureAwait(false);
             ServiceRunHolds[key] = lease;
             ServiceRunValues[key] = lease.Values;
-            // Before any app command starts (upstream's `checkAgentTools` in `runner.ts`): the hold above stays the run's, so
-            // the caller's teardown stops the services when this throws, as it does after a failed app start. Each distinct set of
+            // Before any attempt opens (upstream's `checkAgentTools` in `runner.ts`): the hold above stays the run's, so
+            // the caller's teardown stops the services when this throws. Each distinct set of
             // services a target sees is checked once.
             foreach (var view in ViewsOf(config, targets, lease.Values))
             {
@@ -418,15 +265,11 @@ internal static class RunApps
     }
 
     /// <summary>
-    /// Completes once every stop still running, and every abandoned start's cleanup, has finished in the pools of the commands and of the services
-    /// (upstream's <c>apps.drained()</c> and <c>services.drained()</c> in <c>SessionHost.closeAll</c>). A server that is shutting down waits here, so
+    /// Completes once every stop still running, and every abandoned start's cleanup, has finished in the pool of the services
+    /// (upstream's <c>services.drained()</c> in <c>SessionHost.closeAll</c>). A server that is shutting down waits here, so
     /// an open the shutdown cancelled has stopped what it started before the process exits.
     /// </summary>
-    public static async Task DrainedAsync()
-    {
-        await Pool.DrainedAsync().ConfigureAwait(false);
-        await Services.DrainedAsync().ConfigureAwait(false);
-    }
+    public static Task DrainedAsync() => Services.DrainedAsync();
 
     // The config's agents as options, for `checkAgentTools`: every entry, `default` included, as upstream checks `config.agents`.
     private static Dictionary<string, AgentOptions> ConfigAgentsOf(E2EConfig config) =>
@@ -601,8 +444,6 @@ internal static class RunApps
                                 {
                                     ServiceValuesByKey.TryRemove(key, out _);
                                     ForgetServicesOf(config);
-                                    // An env call cached for a view that includes this service must not retain its stopped values.
-                                    CommandEnvs.ForgetService(ServicesKey(config), service.Name);
                                 }
 
                                 try
@@ -753,26 +594,11 @@ internal static class RunApps
     }
 
     /// <summary>
-    /// Releases every hold <see cref="StartAsync"/> took, so the commands stop at the end of the run instead of when the process exits. A command
-    /// something else still holds keeps running until that is released.
+    /// Releases every hold <see cref="StartAsync"/> took, so the services stop at the end of the run instead of when the process exits. A
+    /// service something else still holds keeps running until that is released.
     /// </summary>
     public static async Task StopAllAsync()
     {
-        foreach (var key in RunHolds.Keys.ToArray())
-        {
-            if (RunHolds.TryRemove(key, out var held))
-            {
-                Resolved.TryRemove(key, out _);
-                await held.StopAsync(failure =>
-                        Console.Error.WriteLine("e2e: stopping the app command failed: " + failure.Message)
-                    )
-                    .ConfigureAwait(false);
-            }
-        }
-
-        CommandEnvs.ForgetAll();
-
-        // Services go down after the apps that depended on them.
         foreach (var key in ServiceRunHolds.Keys.ToArray())
         {
             if (ServiceRunHolds.TryRemove(key, out var held))
@@ -789,24 +615,13 @@ internal static class RunApps
     }
 
     /// <summary>
-    /// Releases the holds <see cref="StartAsync"/> took for this config, the apps first and the services after them (upstream's teardown in
-    /// <c>runner.ts</c>: <c>processes.stop</c>, then <c>services.stop</c>). A failure to stop goes to <paramref name="onFailure"/>, which
+    /// Releases the holds <see cref="StartAsync"/> took for this config (upstream's teardown in <c>runner.ts</c>: <c>services.stop</c>). A failure to stop goes to <paramref name="onFailure"/>, which
     /// records it as a cleanup error of the run, instead of the standard error stream.
     /// </summary>
     public static async Task StopAsync(E2EConfig config, Action<Exception> onFailure, CancellationToken force = default)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(onFailure);
-        foreach (var target in config.Targets)
-        {
-            var key = KeyOf(config, target);
-            if (RunHolds.TryRemove(key, out var held))
-            {
-                Resolved.TryRemove(key, out _);
-                await held.StopAsync(onFailure, force).ConfigureAwait(false);
-            }
-        }
-
         var prefix = ConfigKey(config) + "\0run:";
         foreach (
             var key in ServiceRunHolds.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal)).ToArray()
@@ -839,30 +654,6 @@ internal static class RunApps
         RunFailures.TryRemove(ConfigKey(config), out _);
     }
 
-    // Every target that shares the process of `target`'s command (upstream's `commandExited` names them all). A command on a free port starts
-    // a process of its own for each target, so only that target lost one.
-    private static IReadOnlyList<string> CommandDependents(
-        E2EConfig config,
-        IReadOnlyList<TargetConfig> targets,
-        TargetConfig target
-    )
-    {
-        var apps = targets
-            .Select(each => (each.Name, App: TargetApps.ResolveTargetApp(each.Name, each.App, config.ProjectRoot)))
-            .Where(each => each.App.PortRequest is null)
-            .ToList();
-        var declared = DeclaredProcesses.DeclaredCommands(apps);
-        foreach (var (_, _, _, _, targetNames) in declared)
-        {
-            if (targetNames.Contains(target.Name))
-            {
-                return [.. targetNames];
-            }
-        }
-
-        return [target.Name];
-    }
-
     private static ServiceSetupStep ServiceStep(string name) => new(name, "service \"" + name + "\"");
 
     private static string ConfigKey(E2EConfig config) => config.ConfigPath ?? config.ProjectRoot;
@@ -880,14 +671,6 @@ internal static class RunApps
 
     private static string RunServicesKey(E2EConfig config, IReadOnlyList<TargetConfig> targets) =>
         ConfigKey(config) + "\0run:" + string.Join('\0', targets.Select(target => target.Name));
-
-    private static string ServicesKey(E2EConfig config) => ConfigKey(config) + "\0services";
-
-    // The app command's setup step, named with the URL it answers on (upstream's `appStep` in `runner.ts`).
-    private static AppSetupStep AppStep(string label, string? url) =>
-        new(label, url is null ? null : Urls.PrintableUrl(url));
-
-    private static string KeyOf(E2EConfig config, TargetConfig target) => ConfigKey(config) + "\0" + target.Name;
 
     private static ServiceValues MergeValues(IEnumerable<ServiceValues> parts)
     {
@@ -966,82 +749,6 @@ internal static class RunApps
         return true;
     }
 
-    private static async Task<(TargetConfig Target, IAppProcesses Processes)> AcquireLockedAsync(
-        string key,
-        E2EConfig config,
-        TargetConfig target,
-        ServiceValues services,
-        Action<string>? notice,
-        CancellationToken cancellationToken,
-        Action<string>? warning = null,
-        IProcessPool? appPool = null,
-        Action<IReadOnlySet<string>>? onReads = null
-    )
-    {
-        if (!Resolved.TryGetValue(key, out var resolved))
-        {
-            var app = AppPorts.AllocateTargetPorts(
-                target.Name,
-                target.App,
-                config.ProjectRoot,
-                identity: target.Identity,
-                environment: target.Environment
-            );
-            resolved = (target.WithApp(target.App.WithUrl(app.Base?.Href)), app);
-        }
-
-        // An env function runs after the services start and before the app command does; its variables replace the function in the command.
-        var resolution = await CommandEnvs
-            .ResolveAsync(config, ServicesKey(config), target.Name, resolved.App, services, cancellationToken)
-            .ConfigureAwait(false);
-        onReads?.Invoke(resolution.Reads);
-        var env = resolution.Variables;
-        var declared = env is null ? resolved.App : resolved.App with { Command = resolved.App.Command!.WithEnv(env) };
-
-        // The run's events (upstream's runner emits the same `notice` and `setup` facts); a sink that throws is quarantined, so it cannot fail the start of the app.
-        var say = notice ?? (message => Console.Error.WriteLine("e2e: " + message));
-        var hooks = new ManagedProcessHooks
-        {
-            Ci = config.Ci,
-            Notice = message =>
-            {
-                say(message);
-                RunEvents.Emit(new NoticeEvent("app", message));
-            },
-            // A session on the dead process fails its next step; the warning says why, with recent output when the command sets `log`.
-            CommandExited = (_, cause) => (warning ?? say)(cause.Message),
-            Starting = (label, url) => RunEvents.Emit(new SetupEvent(AppStep(label, url), SetupState.Started)),
-            Ready = (label, url, duration, reused) =>
-                RunEvents.Emit(
-                    new SetupEvent(
-                        AppStep(label, url),
-                        SetupState.Finished,
-                        (long)duration.TotalMilliseconds,
-                        reused ? SetupOutcome.Reused : null
-                    )
-                ),
-        };
-        var processes = await Provision
-            .StartDeclaredProcessesAsync(
-                [(target.Name, declared)],
-                config.ProjectRoot,
-                () => hooks,
-                DebugTrace.Off,
-                cancellationToken,
-                appPool ?? Pool
-            )
-            .ConfigureAwait(false);
-        if (cancellationToken.IsCancellationRequested)
-        {
-            // Provision returns what it held when the token ends, where a caller that remembers the result needs the cancel.
-            await processes.StopAsync(_ => { }).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-        }
-
-        Resolved[key] = resolved;
-        return (resolved.Target, processes);
-    }
-
     // One hold on the services a run started, released in reverse of the order they started, whichever session started each.
     private sealed class ServiceLease(
         ServiceValues values,
@@ -1095,123 +802,6 @@ internal static class RunApps
                 }
 
                 _observing.Clear();
-            }
-        }
-    }
-
-    // The app command's pool, holding the services its env function read until the command stops (upstream's standalone `pool` proxy).
-    private sealed class HoldingServicesPool(
-        IProcessPool inner,
-        Func<CancellationToken, Task<List<PooledService>>> holdRead,
-        Action<Exception> cleanupFailed
-    ) : IProcessPool
-    {
-        public Task<IAppProcesses> AcquireAsync(
-            string key,
-            Func<CancellationToken, Action, Task<IAppProcesses>> start,
-            CancellationToken cancellationToken
-        ) =>
-            inner.AcquireAsync(
-                key,
-                async (scope, exited) =>
-                {
-                    var kept = await holdRead(scope).ConfigureAwait(false);
-                    try
-                    {
-                        var app = await start(scope, exited).ConfigureAwait(false);
-                        return new AppHoldingServices(app, kept);
-                    }
-                    catch
-                    {
-                        await ReleaseHeldAsync(kept, cleanupFailed, CancellationToken.None).ConfigureAwait(false);
-                        throw;
-                    }
-                },
-                cancellationToken
-            );
-    }
-
-    // One app command hold, with the services it read kept until it stops, however often it is stopped (upstream's `stopAll` once).
-    private sealed class AppHoldingServices(IAppProcesses app, IReadOnlyList<PooledService> kept) : IReportingProcesses
-    {
-        private readonly Lock _gate = new();
-        private readonly List<Exception> _failures = [];
-        private Task? _stopping;
-
-        public bool Running => app.Running;
-
-        public Task Pending => (app as IReportingProcesses)?.Pending ?? Task.CompletedTask;
-
-        public IDisposable? Observe(Action<E2EException> observer) => (app as IReportingProcesses)?.Observe(observer);
-
-        public async Task StopAsync(Action<Exception> onFailure, CancellationToken force = default)
-        {
-            Task stopping;
-            lock (_gate)
-            {
-                _stopping ??= StopAllAsync(force);
-                stopping = _stopping;
-            }
-
-            await stopping.ConfigureAwait(false);
-            List<Exception> failures;
-            lock (_gate)
-            {
-                failures = [.. _failures];
-            }
-
-            foreach (var failure in failures)
-            {
-                onFailure(failure);
-            }
-        }
-
-        private async Task StopAllAsync(CancellationToken force)
-        {
-            void Record(Exception cause)
-            {
-                lock (_gate)
-                {
-                    _failures.Add(cause);
-                }
-            }
-
-            try
-            {
-                await app.StopAsync(Record, force).ConfigureAwait(false);
-            }
-            catch (Exception cause)
-            {
-                Record(cause);
-            }
-            finally
-            {
-                await ReleaseHeldAsync(kept, Record, force).ConfigureAwait(false);
-            }
-        }
-    }
-
-    // An app hold and the services hold under it, released in that order (upstream stops services after the apps that depended on them).
-    private sealed class ServicesThenApp(IAppProcesses app, IAppProcesses services, string scope) : IAppProcesses
-    {
-        public bool Running => app.Running;
-
-        public async Task StopAsync(Action<Exception> onFailure, CancellationToken force = default)
-        {
-            try
-            {
-                await app.StopAsync(onFailure, force).ConfigureAwait(false);
-            }
-            finally
-            {
-                try
-                {
-                    await services.StopAsync(onFailure, force).ConfigureAwait(false);
-                }
-                finally
-                {
-                    CommandEnvs.Forget(scope);
-                }
             }
         }
     }

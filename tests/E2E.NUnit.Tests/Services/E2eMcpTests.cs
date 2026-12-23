@@ -81,33 +81,43 @@ public sealed class E2eMcpTests
             AppContext.BaseDirectory,
             "E2E.Tests.App" + (OperatingSystem.IsWindows() ? ".exe" : "")
         );
+        var alpha = ServicesFixture.Logged("alpha");
+        var app = Define.Server(
+            new ServerOptions
+            {
+                Executable = executable,
+                Args = ["serve-events", port.ToString(System.Globalization.CultureInfo.InvariantCulture), log],
+                Port = port,
+                Needs = new Dictionary<string, Service> { ["alpha"] = alpha },
+                ShutdownTimeout = TimeSpan.FromSeconds(2),
+                InheritEnv = ["DOTNET_ROOT"],
+                EnvFunction = (context, _) =>
+                {
+                    File.AppendAllText(log, "env\n");
+                    return Task.FromResult<IReadOnlyDictionary<string, string?>>(
+                        new Dictionary<string, string?>
+                        {
+                            ["PORT"] = context.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                            ["ALPHA_URL"] = context
+                                .Services.Get<Tuple<string, Func<string, Task<string>>>>("alpha")
+                                .Item1,
+                        }
+                    );
+                },
+            }
+        );
         var config = E2EConfig
             .Parse(
                 $$"""
                 { "testAssembly": {{JsonSerializer.Serialize(typeof(E2eMcpTests).Assembly.Location)}},
-                  "targets": [{ "name": "kiosk", "platform": "web", "app": { "url": "http://127.0.0.1:{{port}}",
-                    "command": { "executable": {{JsonSerializer.Serialize(executable)}},
-                      "args": {{JsonSerializer.Serialize(
-                    new[] { "serve-events", port.ToString(System.Globalization.CultureInfo.InvariantCulture), log }
-                )}},
-                      "shutdownTimeout": 2000, "inheritEnv": ["DOTNET_ROOT"] } } }] }
+                  "targets": [{ "name": "kiosk", "platform": "web", "app": { "service": "app" } }] }
                 """,
                 dir,
                 _ => null
             )
-            .WithService("alpha", ServicesFixture.Logged("alpha"))
+            .WithService("alpha", alpha)
             .WithService("beta", ServicesFixture.Logged("beta"))
-            .WithCommandEnv("kiosk", (services, _) =>
-            {
-                File.AppendAllText(log, "env\n");
-                return Task.FromResult<IReadOnlyDictionary<string, string?>>(
-                    new Dictionary<string, string?>
-                    {
-                        ["PORT"] = port.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                        ["ALPHA_URL"] = services.Get<Tuple<string, Func<string, Task<string>>>>("alpha").Item1,
-                    }
-                );
-            });
+            .WithService("app", app);
         return new SessionHost(
             new SessionHostOptions
             {

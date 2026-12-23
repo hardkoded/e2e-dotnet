@@ -223,7 +223,7 @@ The Expo access token `ExpoSimulators` starts and stops simulator sessions with.
 
 ## What app processes inherit
 
-An app `command` receives `PATH`, `HOME`, `TMPDIR`, `TMP`, `TEMP`, `SystemRoot`, and `COMSPEC`, plus the variables `command.inheritEnv` matches and whatever `command.env` sets.
+A `server()` process receives `PATH`, `HOME`, `TMPDIR`, `TMP`, `TEMP`, `SystemRoot`, and `COMSPEC`, plus the variables `InheritEnv` matches and whatever `Env` sets.
 
 ## Not read by the port
 

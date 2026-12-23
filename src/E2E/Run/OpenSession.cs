@@ -204,7 +204,6 @@ public sealed class E2EHost : IAsyncDisposable
                                     TargetApps.ResolveTargetApp(
                                         target.Name,
                                         target.App,
-                                        config.ProjectRoot,
                                         identity: target.Identity,
                                         environment: target.Environment
                                     )
@@ -398,7 +397,6 @@ public sealed class E2EHost : IAsyncDisposable
         var resolvedApp = TargetApps.ResolveTargetApp(
             _target.Name,
             _declared.App,
-            _config.ProjectRoot,
             appIdentity: appIdentity,
             identity: _target.Identity,
             environment: _target.Environment
