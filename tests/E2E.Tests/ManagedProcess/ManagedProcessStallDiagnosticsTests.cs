@@ -97,7 +97,7 @@ public sealed class ManagedProcessStallDiagnosticsTests : IDisposable
             Stalled(["print", "stay", " Image postgres:16.4-alpine Pulling ", " Image redis:7-alpine Pulling "], Log),
             _dir,
             Readiness.WaitForExit,
-            new ManagedProcessHooks { Notice = notices.Add }
+            new ManagedProcessHooks { Notice = (message, _) => notices.Add(message) }
         );
         var failure = await FailureOf(app, "redis");
         Assert.Equal(
@@ -420,7 +420,7 @@ public sealed class ManagedProcessStallDiagnosticsTests : IDisposable
             Readiness.WaitForExit,
             new ManagedProcessHooks
             {
-                Notice = message =>
+                Notice = (message, _) =>
                 {
                     lock (notices)
                     {
@@ -463,7 +463,7 @@ public sealed class ManagedProcessStallDiagnosticsTests : IDisposable
             new Readiness(notReady.Url),
             new ManagedProcessHooks
             {
-                Notice = message =>
+                Notice = (message, _) =>
                 {
                     lock (notices)
                     {

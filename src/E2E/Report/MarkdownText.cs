@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 using E2E.Internal;
+using E2E.Reports;
 
 namespace E2E;
 
@@ -239,6 +240,21 @@ internal static class ReportFormat
     /// <summary>USD with enough precision for sub-cent model calls (upstream's <c>formatCost</c>).</summary>
     public static string FormatCost(double costUsd) =>
         "$" + costUsd.ToString(costUsd < 0.1 ? "F4" : "F2", CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// A notice as one line of text, with the name of its service or filter and a filter's <c>warning:</c> label back in front (upstream's
+    /// <c>noticeLine</c>).
+    /// </summary>
+    public static string NoticeLine(RunNotice notice) =>
+        notice.Source switch
+        {
+            ServiceNoticeSource service => $"service \"{service.Name}\": {notice.Message}",
+            FilterNoticeSource filter when notice.Level == NoticeLevel.Warning => "warning: "
+                + (filter.Name is null ? "" : filter.Name + " ")
+                + notice.Message,
+            FilterNoticeSource { Name: { } name } => $"{name}: {notice.Message}",
+            _ => notice.Message,
+        };
 
     /// <summary>A commit as the notices and the markdown page name it: its first seven characters (upstream's <c>shortCommit</c>).</summary>
     public static string ShortCommit(string commit) => commit.Length <= 7 ? commit : commit[..7];

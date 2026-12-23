@@ -85,7 +85,8 @@ internal static class ServerHelpers
                 {
                     lock (notices)
                     {
-                        notices.Add(notice.Target + ": " + notice.Message);
+                        var source = notice.Source is ServiceNoticeSource service ? $"service({service.Name})" : "";
+                        notices.Add($"{notice.Target}:{source}:{notice.Level}: {notice.Message}");
                     }
                 }
             }));

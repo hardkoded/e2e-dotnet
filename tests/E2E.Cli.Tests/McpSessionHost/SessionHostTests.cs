@@ -1222,6 +1222,73 @@ public sealed class SessionHostTests : IAsyncLifetime
         Assert.DoesNotContain("Recording", closed, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task Logs_a_warning_with_recent_output_when_a_shared_server_exits_and_restarts_it_for_the_next_session()
+    {
+        var port = FreePort();
+        var shared = Host(
+            new FakeEngine(),
+            maxSessions: 2,
+            create: () => new FakeEngine(),
+            config: """{ "cache": "off", "targets": [{ "name": "web", "platform": "web", "app": { "service": "app" } }] }""",
+            configure: (parsed, _) =>
+                parsed.WithService(
+                    "app",
+                    Define.Server(
+                        new ServerOptions
+                        {
+                            Executable = Path.Combine(
+                                AppContext.BaseDirectory,
+                                "E2E.Tests.App" + (OperatingSystem.IsWindows() ? ".exe" : "")
+                            ),
+                            Args = ["serve-crash", port.ToString(CultureInfo.InvariantCulture)],
+                            Port = port,
+                            Log = "app.log",
+                            InheritEnv = ["DOTNET_ROOT"],
+                        }
+                    )
+                )
+        );
+        var first = SessionId(await shared.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()));
+        try
+        {
+            Assert.Contains($"info: service: service \"app\": listening at http://127.0.0.1:{port}/", Logged());
+            var crash = Path.Combine(_dir, "crash");
+            await File.WriteAllTextAsync(crash, "");
+            const string Exited =
+                "warning: service: service \"app\": the server exited with code 1 after becoming ready";
+            await UntilAsync(() => Logged().Any(line => line.StartsWith(Exited, StringComparison.Ordinal)));
+            Assert.Contains(
+                "fatal: boom from shared app",
+                Logged().First(line => line.StartsWith(Exited, StringComparison.Ordinal)),
+                StringComparison.Ordinal
+            );
+            File.Delete(crash);
+            var second = SessionId(await shared.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()));
+            Assert.Equal("app\napp\n", await File.ReadAllTextAsync(Path.Combine(_dir, "startup.log")));
+            await shared.CloseAsync("done", second);
+        }
+        finally
+        {
+            try
+            {
+                await shared.CloseAsync("done", first);
+            }
+#pragma warning disable CA1031 // As upstream: the first session ended with its app, so its close may refuse.
+            catch (Exception)
+#pragma warning restore CA1031
+            { }
+        }
+
+        List<string> Logged()
+        {
+            lock (_logs)
+            {
+                return [.. _logs];
+            }
+        }
+    }
+
     private static int FreePort()
     {
         var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);

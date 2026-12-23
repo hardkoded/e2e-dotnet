@@ -23,6 +23,8 @@ public sealed class RunEventBusTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
+    private static NoticeEvent Notice(string message) => new("app", NoticeLevel.Info, new RunNoticeSource(), message);
+
     [Fact]
     public async Task Numbers_the_events_of_parallel_sessions_in_the_order_every_sink_receives_them()
     {
@@ -82,7 +84,7 @@ public sealed class RunEventBusTests : IDisposable
         Console.SetError(stderr);
         try
         {
-            emitter.Emit(new NoticeEvent("app", "first"));
+            emitter.Emit(Notice("first"));
             emitter.Emit(new RunInterruptedEvent(InterruptMode.Graceful));
             emitter.Emit(new RunStoppedEvent(1, 1));
         }
@@ -107,14 +109,14 @@ public sealed class RunEventBusTests : IDisposable
     {
         var emitter = new RunEventEmitter();
         var seen = new List<RunEvent>();
-        emitter.Emit(new NoticeEvent("app", "before"));
+        emitter.Emit(Notice("before"));
         var subscription = emitter.Subscribe(new RunEventSubscriber("late", seen.Add));
-        emitter.Emit(new NoticeEvent("app", "during"));
+        emitter.Emit(Notice("during"));
         subscription.Dispose();
-        emitter.Emit(new NoticeEvent("app", "after"));
+        emitter.Emit(Notice("after"));
 
         var heard = Assert.Single(seen);
-        Assert.Equal(new NoticeEvent("app", "during"), heard.Fact);
+        Assert.Equal(Notice("during"), heard.Fact);
 
         // Nobody listened to the first event, so nothing numbered it.
         Assert.Equal(1, heard.Seq);
