@@ -212,7 +212,32 @@ public sealed class LocatorEngineResolveRetryContractTests
 
         Assert.Equal("LOCATOR_NOT_FOUND", error.Code);
         Assert.Equal("the window was read only in part", error.InnerException?.Message);
+        Assert.Contains(
+            "node became stale (the window was read only in part)",
+            error.Message,
+            StringComparison.Ordinal
+        );
         Assert.Equal(2, scripted.Resolves);
+    }
+
+    [Fact]
+    public async Task Says_what_a_wait_was_retrying_when_the_deadline_cuts_off_its_last_resolve()
+    {
+        var deadline = new Deadline(TimeSpan.FromMilliseconds(350), TimeProvider.System);
+        ResolveStep cut = _ =>
+            deadline.Remaining(DateTimeOffset.UtcNow) < TimeSpan.FromMilliseconds(50)
+                ? ScriptedLocatorEngine.TimedOut(_)
+                : Task.FromException<IReadOnlyList<SemanticNode>>(
+                    new EngineException(EngineErrorCodes.NodeStale, "the window was read only in part", retryable: true)
+                );
+        var scripted = ScriptedLocatorEngine.Make(Enumerable.Repeat(cut, 50));
+
+        var error = await Assert.ThrowsAsync<TestException>(() =>
+            scripted.Engine.ResolveExactlyOneAsync(ScriptedLocatorEngine.Expression, deadline, CancellationToken.None)
+        );
+
+        Assert.Equal("LOCATOR_NOT_FOUND", error.Code);
+        Assert.Contains("the window was read only in part", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]

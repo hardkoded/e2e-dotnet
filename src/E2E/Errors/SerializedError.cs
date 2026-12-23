@@ -125,7 +125,7 @@ internal static class ErrorSerializer
     /// </summary>
     /// <param name="cause">What the engine threw.</param>
     /// <param name="suffix">Text appended to the message, such as <c>: getByRole("button")</c>.</param>
-    /// <param name="waited">A wait ran out on this failure, so a stale node also says why the engine kept asking to read again.</param>
+    /// <param name="waited">True when the wait ran out on the engine's last retry, so a stale node's message says why.</param>
     public static Exception TranslateEngineError(Exception cause, string suffix = "", bool waited = false)
     {
         // A caller's cancel must surface as cancellation, not as an engine failure (.NET-only).
@@ -148,7 +148,7 @@ internal static class ErrorSerializer
         {
             EngineErrorCodes.NodeStale => new TestException(
                 "LOCATOR_NOT_FOUND",
-                "node became stale" + (waited && engine.Message != "" ? $" ({engine.Message})" : "") + suffix,
+                "node became stale" + StaleReason(engine, waited) + suffix,
                 engine
             ),
             EngineErrorCodes.FrameNotFound => new TestException("LOCATOR_NOT_FOUND", engine.Message + suffix, engine),
@@ -185,6 +185,10 @@ internal static class ErrorSerializer
             _ => new EngineException(EngineErrorCodes.EngineFailure, engine.Message, engine),
         };
     }
+
+    // Upstream's waited && engineError.message !== '': a wait that ran out on a retryable stale node says why the read was waiting for.
+    private static string StaleReason(EngineException engine, bool waited) =>
+        waited && engine.Message != "" ? $" ({engine.Message})" : string.Empty;
 
     /// <summary>Maps a category to its process exit code (upstream's <c>exitCodeForCategory</c>).</summary>
     public static int ExitCodeForCategory(string category) =>
