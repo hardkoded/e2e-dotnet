@@ -902,8 +902,8 @@ Task<BrowserResponse> WaitForResponseAsync(Func<BrowserResponse, Task<bool>> mat
 ```
 
 
-Waits up to `timeout` for a response `matches` accepts, on the active tab (on the
-first page the context opens, before any page exists). `matches` runs per response until it returns
+Waits up to `timeout` for a response `matches` accepts, in any tab (the wait may
+start before any page exists). `matches` runs per response until it returns
 `true`; what it throws fails the wait with that error, untranslated. The timeout bounds the match only: the body
 read starts once the response is known and goes on in [Body](/api/E2E.Engine/BrowserResponse/#E2E_Engine_BrowserResponse_Body). A session that does not
 override it fails with `UNSUPPORTED_CAPABILITY`.

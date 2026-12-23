@@ -808,6 +808,8 @@ public Task<RequestTracker> TrackRequestsAsync(RouteMatcher pattern, TrackReques
 
 Records every matching request the attempt's pages send from now until the tracker is stopped, so a test can act first and wait
 or count afterwards. It covers every tab, and survives navigation, restart, and reset. Service worker fetches are left out.
+A tracker records up to 2,000 requests: further matches are counted but not recorded, so a later wait can fail.
+[Clear()](/api/E2E/RequestTracker/#E2E_RequestTracker_Clear) starts a new history.
 
 **Parameters**
 
@@ -831,6 +833,8 @@ public Task<RequestTracker> TrackRequestsAsync(TrackRequestsOptions? options = n
 
 Records every matching request the attempt's pages send from now until the tracker is stopped, so a test can act first and wait
 or count afterwards. It covers every tab, and survives navigation, restart, and reset. Service worker fetches are left out.
+A tracker records up to 2,000 requests: further matches are counted but not recorded, so a later wait can fail.
+[Clear()](/api/E2E/RequestTracker/#E2E_RequestTracker_Clear) starts a new history.
 
 **Parameters**
 
@@ -853,6 +857,8 @@ public Task<RequestTracker> TrackRequestsAsync(Func<WebRequest, bool> filter, Tr
 
 Records every matching request the attempt's pages send from now until the tracker is stopped, so a test can act first and wait
 or count afterwards. It covers every tab, and survives navigation, restart, and reset. Service worker fetches are left out.
+A tracker records up to 2,000 requests: further matches are counted but not recorded, so a later wait can fail.
+[Clear()](/api/E2E/RequestTracker/#E2E_RequestTracker_Clear) starts a new history.
 
 **Parameters**
 
@@ -876,6 +882,8 @@ public Task<RequestTracker> TrackRequestsAsync(string pattern, TrackRequestsOpti
 
 Records every matching request the attempt's pages send from now until the tracker is stopped, so a test can act first and wait
 or count afterwards. It covers every tab, and survives navigation, restart, and reset. Service worker fetches are left out.
+A tracker records up to 2,000 requests: further matches are counted but not recorded, so a later wait can fail.
+[Clear()](/api/E2E/RequestTracker/#E2E_RequestTracker_Clear) starts a new history.
 
 **Parameters**
 
@@ -899,6 +907,8 @@ public Task<RequestTracker> TrackRequestsAsync(Regex pattern, TrackRequestsOptio
 
 Records every matching request the attempt's pages send from now until the tracker is stopped, so a test can act first and wait
 or count afterwards. It covers every tab, and survives navigation, restart, and reset. Service worker fetches are left out.
+A tracker records up to 2,000 requests: further matches are counted but not recorded, so a later wait can fail.
+[Clear()](/api/E2E/RequestTracker/#E2E_RequestTracker_Clear) starts a new history.
 
 **Parameters**
 
@@ -1075,7 +1085,8 @@ public Task<WebRequest> WaitForRequestAsync(RouteMatcher pattern, TimeSpan? time
 ```
 
 
-Waits for a request whose URL matches `pattern`.
+Waits for a request in any tab of one HTTP method whose URL matches, before any response arrives. The method is case-insensitive,
+and the URL keeps the glob or [Regex](https://learn.microsoft.com/dotnet/api/system.text.regularexpressions.regex) grammar of the plain overloads. The timeout bounds the match only, and defaults to the action timeout; zero waits for the test timeout.
 
 **Parameters**
 
@@ -1097,7 +1108,8 @@ public Task<WebRequest> WaitForRequestAsync(Func<WebRequest, bool> predicate, Ti
 ```
 
 
-Waits for a request whose URL matches `pattern`.
+Waits for a request in any tab that `predicate` accepts, before any response arrives. The predicate runs per
+request until one returns `true`; throwing fails the wait with the predicate's own error. The timeout bounds the match only, and defaults to the action timeout; zero waits for the test timeout.
 
 **Parameters**
 
@@ -1119,7 +1131,9 @@ public Task<WebRequest> WaitForRequestAsync(Func<WebRequest, Task<bool>> predica
 ```
 
 
-Waits for a request whose URL matches `pattern`.
+Waits for a request in any tab that an asynchronous `predicate` accepts, before any response arrives. The
+predicate runs per request until one resolves to `true`; throwing fails the wait with the predicate's own error.
+The timeout bounds the match only, and defaults to the action timeout; zero waits for the test timeout.
 
 **Parameters**
 
@@ -1141,7 +1155,9 @@ public Task<WebRequest> WaitForRequestAsync(string pattern, TimeSpan? timeout = 
 ```
 
 
-Waits for a request whose URL matches `pattern`.
+Waits for a request in any tab whose complete URL matches the glob `pattern`, and resolves when the page
+sends it, before any response arrives. The glob grammar is the one of `WaitForResponseAsync`.
+The timeout bounds the match, and defaults to the action timeout; zero waits for the test timeout.
 
 **Parameters**
 
@@ -1163,7 +1179,7 @@ public Task<WebRequest> WaitForRequestAsync(Regex pattern, TimeSpan? timeout = n
 ```
 
 
-Waits for a request whose URL matches `pattern`.
+Waits for a request in any tab whose URL matches `pattern`, before any response arrives. The timeout bounds the match only, and defaults to the action timeout; zero waits for the test timeout.
 
 **Parameters**
 
@@ -1186,7 +1202,9 @@ public Task<PageResponse> WaitForResponseAsync(RouteMatcher pattern, TimeSpan? t
 ```
 
 
-Waits for a response whose URL matches `pattern`.
+Waits for a response to a request of one HTTP method whose URL matches. The method is case-insensitive, and the URL keeps the glob
+or [Regex](https://learn.microsoft.com/dotnet/api/system.text.regularexpressions.regex) grammar of the plain overloads. The timeout bounds the match only, and defaults to the action timeout; zero
+waits for the test timeout.
 
 **Parameters**
 
@@ -1208,7 +1226,10 @@ public Task<PageResponse> WaitForResponseAsync(Func<PageResponse, bool> predicat
 ```
 
 
-Waits for a response whose URL matches `pattern`.
+Waits for a response in any tab that `predicate` accepts. The predicate runs per response until one
+returns `true`; throwing fails the wait with the predicate's own error. The timeout bounds the match only, and defaults to
+the action timeout; zero waits for the test timeout. A body read inside the predicate is bounded by the wait, not by the action
+timeout, and a read of a response the wait passed over that is still running when the wait ends fails with `CANCELLED`.
 
 **Parameters**
 
@@ -1230,7 +1251,8 @@ public Task<PageResponse> WaitForResponseAsync(Func<PageResponse, Task<bool>> pr
 ```
 
 
-Waits for a response whose URL matches `pattern`.
+Waits for a response in any tab that an asynchronous `predicate` accepts. The predicate runs per response until
+one resolves to `true`; throwing fails the wait with the predicate's own error. The timeout bounds the match only, and defaults to the action timeout; zero waits for the test timeout.
 
 **Parameters**
 
@@ -1252,7 +1274,12 @@ public Task<PageResponse> WaitForResponseAsync(string pattern, TimeSpan? timeout
 ```
 
 
-Waits for a response whose URL matches `pattern`.
+Waits for a response whose complete URL matches the glob `pattern`, in Playwright's URL glob grammar:
+`*` matches within one path segment, `**` crosses `/`, `{a,b}` matches either, and `\` escapes the
+next character. `?` is a literal, so a query string reads as written, and a string with no wildcard matches that URL
+exactly. A relative glob resolves against the base URL, and a character the browser percent-encodes in a URL (non-ASCII text,
+a space, `"`, `<`, `>`) matches written as itself. A glob that nests a `{` or leaves one unmatched is
+`INVALID_ARGUMENT`. The timeout bounds the match only, and defaults to the action timeout; zero waits for the test timeout.
 
 **Parameters**
 
@@ -1274,7 +1301,7 @@ public Task<PageResponse> WaitForResponseAsync(Regex pattern, TimeSpan? timeout 
 ```
 
 
-Waits for a response whose URL matches `pattern`.
+Waits for a response whose URL matches `pattern`. The timeout bounds the match only, and defaults to the action timeout; zero waits for the test timeout.
 
 **Parameters**
 

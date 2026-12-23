@@ -96,70 +96,70 @@ public sealed class WebContext : WindowContext
     public Task<T?> EvaluateAsync<T>(string expression, object? arg, CancellationToken cancellationToken = default) =>
         _browser.EvaluateAsync<T>(expression, arg, cancellationToken);
 
-    /// <summary>Waits for a response whose URL matches <paramref name="pattern"/>.</summary>
+    /// <inheritdoc cref="E2E.Browser.WaitForResponseAsync(string, TimeSpan?, CancellationToken)" />
     public Task<PageResponse> WaitForResponseAsync(
         string pattern,
         TimeSpan? timeout = null,
         CancellationToken cancellationToken = default
     ) => _browser.WaitForResponseAsync(pattern, timeout, cancellationToken);
 
-    /// <inheritdoc cref="WaitForResponseAsync(string, TimeSpan?, CancellationToken)" />
+    /// <inheritdoc cref="E2E.Browser.WaitForResponseAsync(Regex, TimeSpan?, CancellationToken)" />
     public Task<PageResponse> WaitForResponseAsync(
         Regex pattern,
         TimeSpan? timeout = null,
         CancellationToken cancellationToken = default
     ) => _browser.WaitForResponseAsync(pattern, timeout, cancellationToken);
 
-    /// <inheritdoc cref="WaitForResponseAsync(string, TimeSpan?, CancellationToken)" />
+    /// <inheritdoc cref="E2E.Browser.WaitForResponseAsync(RouteMatcher, TimeSpan?, CancellationToken)" />
     public Task<PageResponse> WaitForResponseAsync(
         RouteMatcher pattern,
         TimeSpan? timeout = null,
         CancellationToken cancellationToken = default
     ) => _browser.WaitForResponseAsync(pattern, timeout, cancellationToken);
 
-    /// <inheritdoc cref="WaitForResponseAsync(string, TimeSpan?, CancellationToken)" />
+    /// <inheritdoc cref="E2E.Browser.WaitForResponseAsync(Func{PageResponse, bool}, TimeSpan?, CancellationToken)" />
     public Task<PageResponse> WaitForResponseAsync(
         Func<PageResponse, bool> predicate,
         TimeSpan? timeout = null,
         CancellationToken cancellationToken = default
     ) => _browser.WaitForResponseAsync(predicate, timeout, cancellationToken);
 
-    /// <inheritdoc cref="WaitForResponseAsync(string, TimeSpan?, CancellationToken)" />
+    /// <inheritdoc cref="E2E.Browser.WaitForResponseAsync(Func{PageResponse, Task{bool}}, TimeSpan?, CancellationToken)" />
     public Task<PageResponse> WaitForResponseAsync(
         Func<PageResponse, Task<bool>> predicate,
         TimeSpan? timeout = null,
         CancellationToken cancellationToken = default
     ) => _browser.WaitForResponseAsync(predicate, timeout, cancellationToken);
 
-    /// <summary>Waits for a request whose URL matches <paramref name="pattern"/>.</summary>
+    /// <inheritdoc cref="E2E.Browser.WaitForRequestAsync(string, TimeSpan?, CancellationToken)" />
     public Task<WebRequest> WaitForRequestAsync(
         string pattern,
         TimeSpan? timeout = null,
         CancellationToken cancellationToken = default
     ) => _browser.WaitForRequestAsync(pattern, timeout, cancellationToken);
 
-    /// <inheritdoc cref="WaitForRequestAsync(string, TimeSpan?, CancellationToken)" />
+    /// <inheritdoc cref="E2E.Browser.WaitForRequestAsync(Regex, TimeSpan?, CancellationToken)" />
     public Task<WebRequest> WaitForRequestAsync(
         Regex pattern,
         TimeSpan? timeout = null,
         CancellationToken cancellationToken = default
     ) => _browser.WaitForRequestAsync(pattern, timeout, cancellationToken);
 
-    /// <inheritdoc cref="WaitForRequestAsync(string, TimeSpan?, CancellationToken)" />
+    /// <inheritdoc cref="E2E.Browser.WaitForRequestAsync(RouteMatcher, TimeSpan?, CancellationToken)" />
     public Task<WebRequest> WaitForRequestAsync(
         RouteMatcher pattern,
         TimeSpan? timeout = null,
         CancellationToken cancellationToken = default
     ) => _browser.WaitForRequestAsync(pattern, timeout, cancellationToken);
 
-    /// <inheritdoc cref="WaitForRequestAsync(string, TimeSpan?, CancellationToken)" />
+    /// <inheritdoc cref="E2E.Browser.WaitForRequestAsync(Func{WebRequest, bool}, TimeSpan?, CancellationToken)" />
     public Task<WebRequest> WaitForRequestAsync(
         Func<WebRequest, bool> predicate,
         TimeSpan? timeout = null,
         CancellationToken cancellationToken = default
     ) => _browser.WaitForRequestAsync(predicate, timeout, cancellationToken);
 
-    /// <inheritdoc cref="WaitForRequestAsync(string, TimeSpan?, CancellationToken)" />
+    /// <inheritdoc cref="E2E.Browser.WaitForRequestAsync(Func{WebRequest, Task{bool}}, TimeSpan?, CancellationToken)" />
     public Task<WebRequest> WaitForRequestAsync(
         Func<WebRequest, Task<bool>> predicate,
         TimeSpan? timeout = null,

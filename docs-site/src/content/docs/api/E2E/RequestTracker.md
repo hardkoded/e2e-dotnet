@@ -168,7 +168,8 @@ public Task<TrackedRequest> WaitForAsync(TrackedRequestWaitOptions? options = nu
 
 
 Waits for the next unconsumed matching request. It is cursor-based: it sees requests recorded before the call, and each call
-takes a later one.
+takes a later one. With the default [Settled](/api/E2E/TrackedRequestStage/#E2E_TrackedRequestStage_Settled) stage a still pending request is passed over
+until it settles, so successive waits need not return requests in the order they started.
 
 **Parameters**
 
