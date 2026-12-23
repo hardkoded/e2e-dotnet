@@ -47,6 +47,7 @@ internal enum DescriptorField
     Placeholder,
     InputPurpose,
     Text,
+    Within,
 }
 
 /// <summary>The rung of the matching ladder a <see cref="DescriptorTier"/> is. Upstream types it as the strings <c>strict</c>, <c>semantic</c>, and <c>shape</c>.</summary>
@@ -251,6 +252,7 @@ internal static class Relocate
             DescriptorField.Placeholder => descriptor.Placeholder,
             DescriptorField.InputPurpose => descriptor.InputPurpose,
             DescriptorField.Text => descriptor.Text,
+            DescriptorField.Within => descriptor.Within,
             _ => null,
         };
 

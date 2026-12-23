@@ -20,7 +20,8 @@ internal sealed record ActionDispatcherOptions(
     ActionHook? OnAction = null,
     BeforeActionHook? OnBeforeAction = null,
     bool ReadOnly = false,
-    Func<string, bool>? ReplaysTool = null
+    Func<string, bool>? ReplaysTool = null,
+    IReadOnlyList<ParamTemplate>? Templates = null
 );
 
 /// <summary>
@@ -86,7 +87,8 @@ internal sealed record StepExecution(StepAccounting Accounting, ObservationFeed 
             actions.Instruction,
             actions.Params,
             actions.OnBeforeAction,
-            actions.ReadOnly
+            actions.ReadOnly,
+            actions.Templates
         );
         accounting.ToolRunner = dispatcher;
         return new StepExecution(accounting, feed, new StepExecutionBindings(accounting, dispatcher));

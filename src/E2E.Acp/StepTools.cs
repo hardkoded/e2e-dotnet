@@ -42,6 +42,7 @@ internal static class StepTools
         {
             Kind = ExecutorStepKind.Act,
             Secrets = [new ExecutorSecret("secret", "password")],
+            InputParams = [],
         };
         var actions = AgentTools.CreateGrammarTools(first, widest);
         foreach (var listed in actions)
@@ -508,7 +509,12 @@ internal static class StepTools
     }
 
     private static string Unavailable(string name) =>
-        name == "type_secret" ? "this step declares no secrets" : $"{name} is not available in this step";
+        name switch
+        {
+            "type_param" => "this step declares no fresh inputs",
+            "type_secret" => "this step declares no secrets",
+            _ => $"{name} is not available in this step",
+        };
 
     private static ModelToolCall CallOf(string name, JsonElement arguments) =>
         new()

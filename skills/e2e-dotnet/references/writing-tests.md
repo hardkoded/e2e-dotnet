@@ -163,8 +163,9 @@ Write every test so a failing name says what broke.
   duplicating setup. Define a repeated selector input, value, or prompt once
   as a `const` (or a feature-local helper class as the tests grow) and keep
   a single-use one inline; bind a repeated locator to a local variable. Pass
-  variables to prompts in `Params` (`Values.Unique(...)` for a run-unique
-  value, so the replay cache hits).
+  variables to prompts in `Params` (`Values.Unique(...)` for a fresh value
+  typed into a field, so the replay cache hits; plain values for choices and
+  targets).
 - **Prefer `Agent.ActAsync` when a model is configured.** When
   `e2e.config.json` configures a model, or code sets a model or a custom
   executor (`AgentOptions.Executor`, `E2EConfig.WithExecutor`; the JSON file
@@ -755,7 +756,7 @@ docs/reference/context.mdx.
   `GetByTestId`, which is the last resort.
 - Prefer `Expect.That` with a locator when the check is exact. It needs no
   model and does not flake.
-- Pass data in `Params`. Use `Values.Unique(...)` for fresh emails or names,
+- Pass data in `Params`. Use `Values.Unique(...)` for fresh emails or names typed into fields,
   and a `Secret` for passwords.
 - Never add a sleep: wait for the condition with a matcher, a locator
   `WaitForAsync()`, or `Agent.WaitForAsync(...)`.

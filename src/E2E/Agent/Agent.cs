@@ -1937,7 +1937,7 @@ public sealed class CacheInfo
     /// <summary>Where the replay stopped and why, after a hand-off. After an <c>end-mismatch</c> it names the recorded nodes that did not show, the ones that did not go away, and any alert the recording never saw, or says the outcome already showed before the replay acted. Null when the replay gave no detail.</summary>
     public string? Detail { get; init; }
 
-    /// <summary><c>param-collision</c> when the step passed but its recording was not written, because a <c>unique()</c> value is spelled by another param.</summary>
+    /// <summary><c>param-collision</c> when the step passed but its recording was not written, because a fresh <c>unique()</c> input overlaps another param, or the step cannot replay with it bound to its field fills alone.</summary>
     public string? NotRecorded { get; init; }
 
     /// <summary>The step's cache key, which names its entry file (<c>&lt;directory&gt;/&lt;entry&gt;.json</c> in a <see cref="FileStepCache"/>).</summary>
@@ -2853,8 +2853,6 @@ internal sealed class PendingAct
     public bool Completed { get; set; }
 
     public bool Verified { get; set; }
-
-    public bool ParamCollision { get; set; }
 
     /// <summary>A recording was read and replay ran at least up to its first action.</summary>
     public bool ConsumedReplay { get; set; }

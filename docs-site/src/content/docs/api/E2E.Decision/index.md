@@ -51,7 +51,7 @@ Public types in the `E2E.Decision` namespace.
 | [Target](/api/E2E.Decision/Target/) | One target of an operation: the node it acts on, as data. The model only ever names the key (upstream's Target). |
 | [TargetAnswer](/api/E2E.Decision/TargetAnswer/) | The answer of Target: a short visual description of the control. |
 | [Text](/api/E2E.Decision/Text/) | Upstream's text.ts. |
-| [TextAnswer](/api/E2E.Decision/TextAnswer/) | The answer of TextAsk: the string to enter, or null when the goal supplies none. |
+| [TextAnswer](/api/E2E.Decision/TextAnswer/) | The answer of TextAsk: the string to enter, or null when the goal supplies none. The answer of TextWithInputs may instead name the fresh input to fill, by its pointer in Param. |
 | [WireNames](/api/E2E.Decision/WireNames/) | The names an operation, a control, and a terminal carry in a question and an answer. .NET-only: upstream's are string unions. |
 | [Zoom](/api/E2E.Decision/Zoom/) | A zoomed crop: the image, and where its top-left corner sits in the screenshot's CSS pixels (upstream's Zoom). |
 

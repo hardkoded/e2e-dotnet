@@ -80,11 +80,18 @@ internal static class StepCacheHarness
                 Claim = new ClaimedKey(Key, step ?? ExampleStep),
                 Instruction = "open billing",
                 Params = parameters,
+                Inputs = InputsOf(parameters),
                 Recorder = host.Recorder,
                 Step = stepIndex is { } index ? new TraceStep { Index = index } : null,
                 AppOrigin = appOrigin,
             }
         );
+    }
+
+    private static StepInputs InputsOf(IReadOnlyDictionary<string, object?>? parameters)
+    {
+        var (projected, templates) = ActParams.ValidateParams(parameters, "agent.act");
+        return new StepInputs(templates, "open billing", projected);
     }
 
     public static CacheContext FakeContext(Func<CacheLookup> read) => new(new StubCache(read));
@@ -363,6 +370,12 @@ internal sealed class StepHost : IStepCacheHost
 
         public Task TypeAsync(ExecutorTarget target, string value, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
+
+        public Task<TypeParamResult> TypeParamAsync(
+            ExecutorTarget target,
+            string path,
+            CancellationToken cancellationToken = default
+        ) => Task.FromResult(TypeParamResult.Filled);
 
         public Task TypeSecretAsync(
             ExecutorTarget target,

@@ -74,6 +74,35 @@ public sealed class DeltaMismatchTests
         Assert.False(Holds([saved], [SavedMarker, declined]));
         Assert.True(Holds([saved], [SavedMarker, declined], [declined]));
         Assert.True(Holds([saved, Anchor("alert", text: "Card declined")], [SavedMarker, declined]));
+
+        var rollback = Node("status", text: "Save failed. Transaction rolled back.");
+        List<ParamTemplate> inputs = [new("/name", "Beta123456789")];
+        var failed = Node("status", text: "Failed to save Beta123456789");
+        var mismatch = Anchors.Mismatch(
+            new CacheEntry { Appeared = [saved] },
+            NodeMap([SavedMarker, rollback, failed]),
+            NodeMap([]),
+            inputs
+        );
+        Assert.Equal(
+            [("status", rollback.Text), ("status", failed.Text)],
+            mismatch!.UnrecordedAlerts.Select(anchor => (anchor.Role, anchor.Text))
+        );
+
+        var created = Anchor("alert", text: "Created Beta123456789 at 12:04:31");
+        var current = Node("alert", text: "Created Beta123456789 at 13:05:32");
+        var stale = Node("alert", text: "Created Alpha12345678 at 13:05:32");
+        var replaced = new CacheEntry { Appeared = [created], Gone = [Anchor("alert", text: stale.Text)] };
+        Assert.Null(Anchors.Mismatch(replaced, NodeMap([current]), NodeMap([stale]), inputs));
+        Assert.False(Anchors.Evidenced(replaced, NodeMap([current]), [], inputs));
+        Assert.Equal(
+            replaced.Gone,
+            Anchors.Mismatch(replaced, NodeMap([current, stale]), NodeMap([stale]), inputs)!.Present
+        );
+        Assert.Equal(
+            [created],
+            Anchors.Mismatch(new CacheEntry { Appeared = [created] }, NodeMap([stale]), NodeMap([]), inputs)!.Missing
+        );
     }
 
     [Fact]

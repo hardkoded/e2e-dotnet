@@ -28,6 +28,32 @@ public sealed class FieldTextTests
     }
 
     [Fact]
+    public async Task Passes_an_explicit_fresh_field_reference_through_to_the_runner()
+    {
+        var scripted = ScriptedDecision(Script(call => call == 0 ? "type" : "done"));
+        var text = ScriptedOutputs([new Dictionary<string, object?> { ["param"] = "/reminder/name", ["text"] = null }]);
+        var fixture = Context(
+            new FixtureOptions
+            {
+                Tree = Field,
+                Model = text,
+                Params = new Dictionary<string, JsonElement>
+                {
+                    ["reminder"] = JsonSerializer.SerializeToElement(new { name = "Daily" }),
+                },
+                InputParams = ["/reminder/name"],
+            }
+        );
+
+        var verdict = await RunAsync(scripted.Model, fixture);
+
+        AssertVerdict(verdict, StepVerdictStatus.Passed);
+        Assert.Contains("/reminder/name", text.Prompts);
+        Assert.Equal(["name", "/reminder/name"], fixture.Actions.Of("typeParam").Single());
+        Assert.Equal(0, fixture.Actions.Count("type"));
+    }
+
+    [Fact]
     public async Task Keeps_secret_values_out_of_the_text_prompt()
     {
         var scripted = ScriptedDecision(Script(call => call == 0 ? "type" : "done"));

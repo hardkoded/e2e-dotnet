@@ -71,6 +71,9 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     private readonly List<(int Index, string Value)> _typedRun = [];
     private readonly JsonObject? _params;
 
+    // Upstream's options.templates: the step's fresh inputs, which typeParam fills by JSON Pointer.
+    private readonly IReadOnlyList<ParamTemplate> _templates;
+
     // secrets: what TypeSecretAsync may fill, the secrets the step's params declare. onAction and onBeforeAction: the test's hooks for each completed action
     // and before each action.
     // instruction and parameters: the step's literal input (upstream's options.instruction and options.params), which a typed value is
@@ -84,9 +87,11 @@ internal sealed partial class ActionDispatcher : IExecutorActions
         string instruction = "",
         JsonObject? parameters = null,
         BeforeActionHook? onBeforeAction = null,
-        bool readOnly = false
+        bool readOnly = false,
+        IReadOnlyList<ParamTemplate>? templates = null
     )
     {
+        _templates = templates ?? [];
         _readOnly = readOnly;
         _scope = scope;
         _feed = feed;
@@ -271,18 +276,55 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     public Task TypeAsync(ExecutorTarget target, string value, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(value);
-        return RunAsync(
+        return FillAsync(target, value, null, cancellationToken);
+    }
+
+    public async Task<TypeParamResult> TypeParamAsync(
+        ExecutorTarget target,
+        string path,
+        CancellationToken cancellationToken = default
+    )
+    {
+        var input = DeclaredInput(path);
+        return await Fill.FillWithKeyboardRecoveryAsync(
+                () => FillAsync(target, input.Value, input.Pointer, cancellationToken),
+                this,
+                target,
+                input.Value,
+                !_accounting.ReplayingTrace && _scope.EngineCapabilities.HasFlag(EngineCapabilities.Keyboard),
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+    }
+
+    // Upstream's lookup in typeParam: only a pointer the step lists is filled; live and replay share it.
+    internal ParamTemplate DeclaredInput(string path)
+    {
+        foreach (var template in _templates)
+        {
+            if (string.Equals(template.Pointer, path, StringComparison.Ordinal))
+            {
+                return template;
+            }
+        }
+
+        throw new TestException("INVALID_ARGUMENT", "typeParam requires a JSON Pointer listed in step.inputParams");
+    }
+
+    // Upstream's fill: a literal value, or a fresh input recorded by its pointer.
+    private Task FillAsync(ExecutorTarget target, string value, string? param, CancellationToken cancellationToken) =>
+        RunAsync(
             "type",
             async token =>
             {
                 var node = Resolve(target);
                 await TargetedAsync(node, new LocatorAction.Fill(value, false), token).ConfigureAwait(false);
-                await CommitTypedAsync(Target(node, "fill", PlacementOf(node)), value, node.InputPurpose)
-                    .ConfigureAwait(false);
+                var action = Target(node, "fill", PlacementOf(node));
+                action.Param = param;
+                await CommitTypedAsync(action, value, node.InputPurpose).ConfigureAwait(false);
             },
             cancellationToken
         );
-    }
 
     // The secrets the step's params declare are the only ones typeSecret may fill (upstream's options.secrets.get(name) in typeSecret);
     // live and replay share this lookup, so both give the same code and message.
@@ -1221,7 +1263,8 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     // data and stays: an app that kept the last run's value shows it on the first screen, and no model chose it.
     private Task CommitTypedAsync(RecordedAction action, string value, string? inputPurpose = null)
     {
-        action.Value = value;
+        // A fresh input is recorded by its pointer alone.
+        action.Value = action.Param is null ? value : null;
         var index = _accounting.Recorder.RecordedCount;
         if (
             Derived.DerivedReason(

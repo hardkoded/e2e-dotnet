@@ -240,6 +240,13 @@ public sealed partial class Agent
         {
             _scope.Remember(spec.Params);
         }
+
+        // The fresh inputs typeParam fills and the cache binds; an assert fills nothing.
+        var (inputParams, templates) = ActParams.RedactedInputs(
+            spec.Kind == ExecutorStepKind.Act ? spec.Params : null,
+            _scope.Redactor.Redact,
+            api
+        );
         var (budget, feed, bindings) = StepExecution.CreateStepExecution(
             _scope,
             new StepExecutionOptions(
@@ -261,7 +268,8 @@ public sealed partial class Agent
                     spec.OnBeforeAction,
                     ReadOnly: spec.Kind == ExecutorStepKind.Assert,
                     // A trace replay finds the tools of the agent and of this call; a tool an executor brought itself is a gap.
-                    ReplaysTool: name => StepTools(spec, agent, custom).ContainsKey(name)
+                    ReplaysTool: name => StepTools(spec, agent, custom).ContainsKey(name),
+                    Templates: templates
                 )
             )
         );
@@ -277,7 +285,6 @@ public sealed partial class Agent
         var token = stop.Token;
 
         budget.Attach(_scope, timeout, outer.Token, stop);
-        budget.Templates = spec.Params is null ? [] : CacheKeys.TemplatesOf(spec.Params);
         ActContext? context = null;
         StepTraceSession? session = null;
         // What a tool a replay runs again reads of the step: the same looks the executor will have, over a context of its own.
@@ -374,6 +381,7 @@ public sealed partial class Agent
                         Step = _scope.Steps.TrackCompletion(),
                         Instruction = instruction,
                         Params = spec.Params,
+                        Inputs = new StepInputs(templates, _scope.Redactor.Redact(instruction), inputParams),
                         Recorder = budget.Recorder,
                         AppOrigin = _scope.AppOrigin,
                     }

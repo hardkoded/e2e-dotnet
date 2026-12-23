@@ -15,8 +15,8 @@ public sealed partial class Agent
     /// <summary>
     /// The host an act replays a recording through (upstream builds it in <c>agent/step-cache.ts</c>, as <c>StepCacheHost</c>). Its actions perform one
     /// recorded action on the engine and arm the change wait its settle policy asks for, like the dispatcher's, but take no
-    /// action slot and record nothing: the replay takes the slot and records the action as the recording holds it. Values arrive
-    /// expanded with this call's params, when the entry is read (upstream's <c>expandTrace</c>).
+    /// action slot and record nothing: the replay takes the slot and records the action as the recording holds it. A fresh input is filled
+    /// by its pointer from the dispatcher's templates.
     /// </summary>
     private sealed class ActReplayHost(
         AttemptScope scope,
@@ -92,7 +92,7 @@ public sealed partial class Agent
 
         public Task CommitAsync(RecordedAction action)
         {
-            // The entry was expanded when it was read, so the step records the action as this run read it, and templates it when it finishes.
+            // The step records the action as read, and templates its evidence when it finishes.
             budget.Recorder.Record(action);
             return dispatcher.NotifyAsync(Dispatched(action), ActionSource.Replay);
         }
@@ -143,12 +143,24 @@ public sealed partial class Agent
                 cancellationToken
             );
 
-        // A value is expanded with this call's params before it is read: one that expands to a secret's marker fills that secret.
+        // A recorded secret's marker fills that secret.
         public Task TypeAsync(ExecutorTarget target, string value, CancellationToken cancellationToken = default)
         {
             return value.StartsWith("<secret:", StringComparison.Ordinal) && value.EndsWith('>')
                 ? TypeSecretAsync(target, value["<secret:".Length..^1], cancellationToken, armed: null)
                 : PerformAsync(target, new LocatorAction.Fill(value, false), "fill", cancellationToken);
+        }
+
+        public async Task<TypeParamResult> TypeParamAsync(
+            ExecutorTarget target,
+            string path,
+            CancellationToken cancellationToken = default
+        )
+        {
+            var input = dispatcher.DeclaredInput(path);
+            await PerformAsync(target, new LocatorAction.Fill(input.Value, false), "fill", cancellationToken)
+                .ConfigureAwait(false);
+            return TypeParamResult.Filled;
         }
 
         public Task TypeSecretAsync(
@@ -248,7 +260,7 @@ public sealed partial class Agent
                 ? PerformAsync(target, new LocatorAction.Check(), "check", cancellationToken)
                 : PerformAsync(target, new LocatorAction.Uncheck(), "uncheck", cancellationToken);
 
-        // The recorded paths are expanded with this call's params, then authorized against the project root again, as the recording's were.
+        // The recorded paths are authorized against the project root again, as the recording's were.
         // The replay asks first (AuthorizeUpload), before it takes the slot, and the upload spends that decision.
         private AuthorizedUpload? _authorizedUpload;
 

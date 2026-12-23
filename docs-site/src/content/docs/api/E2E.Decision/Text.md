@@ -89,6 +89,21 @@ The exact string to enter in a field; empty or null when the goal supplies none 
 
 **Value:** `Ask<TextAnswer>`
 
+<a id="E2E_Decision_Text_TextWithInputs_"></a>
+<a id="E2E_Decision_Text_TextWithInputs"></a>
+
+### TextWithInputs
+
+
+```csharp
+public static Ask<TextAnswer> TextWithInputs { get; }
+```
+
+
+[TextAsk](#E2E_Decision_Text_TextAsk) for a step with fresh inputs: a literal, or the pointer of the input to fill (upstream's `TEXT_WITH_INPUTS`).
+
+**Value:** `Ask<TextAnswer>`
+
 ## Methods
 
 <a id="E2E_Decision_Text_AskTextAsync_"></a>
