@@ -1488,7 +1488,7 @@ internal static class ReadSemantics
           };
           // Upstream's controlStateOf: the control state an element holds on its own - value, checked, selected -
           // as the node-mode projection reads them.
-          const controlStateOf = (el, textLimit = null) => {
+          const controlStateOf = (el, textLimit = null, widgetValue = false) => {
             const tag = tagOf(el).toLowerCase();
             let value = null;
             let checked = null;
@@ -1505,7 +1505,7 @@ internal static class ReadSemantics
               const rendered = textOf(el).replace(/\uFEFF/g, "");
               const text = (textContentOf(el) || "").replace(/\uFEFF/g, "");
               value = text.trim() === "" && (rendered === "" || rendered === "\n") ? "" : rendered;
-            } else if (isValueWidget(el)) {
+            } else if (widgetValue && isValueWidget(el)) {
               value = widgetValueOf(el);
             }
             if (checked === null) checked = ariaBoolean(el, "aria-checked");
@@ -1749,9 +1749,11 @@ internal static class ReadSemantics
             // Known by tag, not `instanceof`: a control adopted from another
             // frame keeps that frame's prototypes.
             const control = isHtml(el) ? tagOf(el).toLowerCase() : "";
-            const own = controlStateOf(el, textLimit);
-            const target = state.followLabel === true ? readTargetOf(el) : el;
-            const followed = target === el ? own : controlStateOf(target);
+            // Upstream's projection: a node read follows a label and reads a value widget, a tree read does neither.
+            const nodeRead = state.followLabel === true;
+            const own = controlStateOf(el, textLimit, nodeRead);
+            const target = nodeRead ? readTargetOf(el) : el;
+            const followed = target === el ? own : controlStateOf(target, null, nodeRead);
             // Upstream's value: a nested value widget's own value wins, else the
             // followed control's value.
             let value = target !== el && isValueWidget(el) ? own.value : followed.value;
