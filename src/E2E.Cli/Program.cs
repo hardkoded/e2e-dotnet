@@ -77,6 +77,7 @@ public static partial class Program
             ? null
             : PosixSignalRegistration.Create(PosixSignal.SIGHUP, context =>
             {
+                context.Cancel = true;
                 if (Interlocked.Exchange(ref sighupCount, 1) == 0)
                 {
                     cancel.Cancel();

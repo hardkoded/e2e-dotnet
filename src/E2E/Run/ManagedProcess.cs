@@ -245,9 +245,13 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
                 snapshot = [.. StopTasks];
             }
 
-            await Task.WhenAll(snapshot).ConfigureAwait(false);
+            // A tracked stop can fault or be cancelled; settling waits for the snapshot, without propagating its result.
+            await Task.WhenAll(snapshot.Select(Drain)).ConfigureAwait(false);
         }
     }
+
+    /// <summary>A task that settles when <paramref name="task"/> does, without inheriting its failure or cancellation.</summary>
+    private static Task Drain(Task task) => task.ContinueWith(static _ => { }, TaskScheduler.Default);
 
     /// <summary>
     /// Spawns the process and waits for readiness. A token that is already cancelled spawns nothing; one that is cancelled during the wait

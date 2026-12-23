@@ -192,7 +192,7 @@ public sealed class ManagedProcessTests
     }
 
     [Fact]
-    public async Task Fails_with_APP_UNREACHABLE_when_the_executable_cannot_spawn()
+    public async Task Partial_Fails_with_APP_UNREACHABLE_when_the_executable_cannot_spawn()
     {
         var app = new ManagedProcessUnderTest(
             "app.command",
@@ -208,7 +208,7 @@ public sealed class ManagedProcessTests
         Assert.Contains("failed to start", failure.Message, StringComparison.Ordinal);
         // The launch failure names the executable, as upstream's app-command-exit regression does.
         var executable = Path.Combine(Path.GetTempPath(), "definitely", "not", "a", "real", "binary");
-        Assert.Contains(executable, failure.Message, StringComparison.Ordinal);
+        Assert.Contains("failed to start \"" + executable + "\"", failure.Message, StringComparison.Ordinal);
     }
 
     /// <summary>
