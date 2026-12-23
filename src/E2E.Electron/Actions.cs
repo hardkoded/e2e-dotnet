@@ -965,7 +965,7 @@ internal static class Actions
                 )
                 .ConfigureAwait(false);
             // An app can update the control while the stability wait settles; don't toggle it back if it already matches `want`.
-            if (step.Context.Touchscreen && await ReadCheckedAsync(control).ConfigureAwait(false) == want)
+            if (await ReadCheckedAsync(control).ConfigureAwait(false) == want)
             {
                 return;
             }

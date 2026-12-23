@@ -117,6 +117,24 @@ internal sealed class PublicApp : IAsyncDisposable
         }
     }
 
+    /// <summary>A launched and open app of one hidden window that shows <paramref name="html"/>. Upstream's <c>launchApp(oneWindow(html))</c> then <c>app.open()</c>.</summary>
+    public static async Task<PublicApp> OneWindowAsync(string html)
+    {
+        var app = await LaunchAsync(
+            $"app.whenReady().then(() => new BrowserWindow({{ show: false }}).loadURL({Literal(DataUrl(html))}));"
+        );
+        try
+        {
+            await app.App.OpenAsync();
+            return app;
+        }
+        catch
+        {
+            await app.DisposeAsync();
+            throw;
+        }
+    }
+
     /// <summary>A main-process function, as <c>context.app.evaluate</c>.</summary>
     public async Task<T?> EvaluateAsync<T>(string function, object? arg = null) =>
         JsonSerializer.Deserialize<T>(
