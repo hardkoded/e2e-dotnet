@@ -551,7 +551,7 @@ internal static partial class Runner
                 options.TargetScopedResults ? workerTarget.Name : null
             );
 
-        void AddInterrupted(InMemoryTest test, int index, ReportAttempt? attempt = null) =>
+        void AddInterrupted(InMemoryTest test, int index, IReadOnlyList<ReportAttempt>? attempts = null) =>
             AddSkipped(
                 new ReportResult
                 {
@@ -562,7 +562,7 @@ internal static partial class Runner
                     TargetId = workerTarget.Name,
                     Platform = workerTarget.Platform,
                     Status = ResultStatus.Interrupted,
-                    Attempts = attempt is null ? [] : [attempt],
+                    Attempts = attempts ?? [],
                 }
             );
         // Failures that belong to no test, in the order they happened: a launch failure or a failed teardown (upstream's runErrors, recorded by its runError).
@@ -675,6 +675,7 @@ internal static partial class Runner
         var laterTargets = (options.AllTargets ?? [])
             .SkipWhile(target => target.Name != targetName)
             .Skip(1)
+            .Where(target => TargetIsPlanned(options, target))
             .Select(target => target.Name)
             .ToHashSet(StringComparer.Ordinal);
         var testsDone = false;
@@ -1041,6 +1042,7 @@ internal static partial class Runner
                 var attemptNodes = new List<JsonObject>();
                 Exception? error = null;
                 Exception? hookSkip = null;
+                var cutShort = false;
                 try
                 {
                     for (var attempt = 1; attempt <= (test.Retries ?? config.Retries) + 1; attempt++)
@@ -1064,6 +1066,12 @@ internal static partial class Runner
                         var hookFailure = await realms
                             .EnterScopesAsync(realm, registeredTests[index], targetStopped.Token)
                             .ConfigureAwait(false);
+                        if (hookFailure is not null && TargetCut())
+                        {
+                            // The hook failed because its target did: the test ends interrupted by that, not left out by the hook.
+                            targetStopped.Token.ThrowIfCancellationRequested();
+                        }
+
                         if (hookFailure is not null)
                         {
                             // The failure is a run error of its scope; the tests in the scope are left out with it, and no attempt ran (upstream's `hook-failed` skip).
@@ -1129,13 +1137,22 @@ internal static partial class Runner
                         // An attempt the target's failure broke ends interrupted, and is not retried.
                         if (TargetCut())
                         {
-                            targetStopped.Token.ThrowIfCancellationRequested();
+                            // The attempt just recorded is the one the failure broke.
+                            if (attempts.Count > 0)
+                            {
+                                attempts[^1] = attempts[^1] with { Status = Internal.AttemptStatus.Interrupted };
+                            }
+
+                            AddInterrupted(test, index, [.. attempts]);
+                            cutShort = true;
+                            break;
                         }
                     }
                 }
                 catch (OperationCanceledException) when (TargetCut())
                 {
-                    AddInterrupted(test, index, InterruptedAttempt());
+                    // The attempts that finished before it stay on the result.
+                    AddInterrupted(test, index, [.. attempts, InterruptedAttempt()]);
                     continue;
                 }
                 catch (OperationCanceledException)
@@ -1144,6 +1161,11 @@ internal static partial class Runner
                     // The interrupt cut the attempt short (a service had not started, a hook was waiting): the test ends interrupted, and the run finishes after its teardown.
                     interrupted = true;
                     AddInterrupted(test, index);
+                    continue;
+                }
+
+                if (cutShort)
+                {
                     continue;
                 }
 

@@ -62,11 +62,7 @@ internal static class Provision
                             Starting = declared.Starting,
                             Ready = declared.Ready,
                             // The pool lets go first, so an attempt opened on hearing of the exit starts the command afresh.
-                            Exited = () =>
-                            {
-                                reports.Expect();
-                                exited();
-                            },
+                            Exited = exited,
                             UnexpectedExit = cause =>
                             {
                                 declared.CommandExited?.Invoke(targetNames, cause);
@@ -142,7 +138,8 @@ internal static class Provision
     {
         public bool Running => process.Running;
 
-        public Task Pending => reports.Pending;
+        // The report of an exit is made by the process's watch, which can still be running after the process is gone.
+        public Task Pending => process.Running ? Task.CompletedTask : process.ExitReport;
 
         public IDisposable? Observe(Action<E2EException> observer) => reports.Observe(observer);
 

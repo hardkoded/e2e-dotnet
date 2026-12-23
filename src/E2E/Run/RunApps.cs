@@ -130,10 +130,13 @@ internal static class RunApps
             RunHolds[key] = processes;
             if (processes is IReportingProcesses started)
             {
-                // Observed until the command stops, which ends the watch of its process.
+                // Observed until the command stops, which ends the watch of its process. The config's record is read as the exit is
+                // reported: another run of the config may have replaced it.
                 _ = started.Observe(error =>
-                    failures.Report(new TargetFailure(CommandDependents(config, failures.Targets, target), error))
-                );
+                {
+                    var current = FailuresOf(config);
+                    current.Report(new TargetFailure(CommandDependents(config, current.Targets, target), error));
+                });
             }
 
             return resolved;
@@ -806,18 +809,19 @@ internal static class RunApps
         RunFailures.TryRemove(ConfigKey(config), out _);
     }
 
-    // Every target that declares the same command as `target` (upstream's `commandExited` names them all).
+    // Every target that shares the process of `target`'s command (upstream's `commandExited` names them all). A command on a free port starts
+    // a process of its own for each target, so only that target lost one.
     private static IReadOnlyList<string> CommandDependents(
         E2EConfig config,
         IReadOnlyList<TargetConfig> targets,
         TargetConfig target
     )
     {
-        var declared = DeclaredProcesses.DeclaredCommands([
-            .. targets.Select(each =>
-                (each.Name, TargetApps.ResolveTargetApp(each.Name, each.App, config.ProjectRoot))
-            ),
-        ]);
+        var apps = targets
+            .Select(each => (each.Name, App: TargetApps.ResolveTargetApp(each.Name, each.App, config.ProjectRoot)))
+            .Where(each => each.App.PortRequest is null)
+            .ToList();
+        var declared = DeclaredProcesses.DeclaredCommands(apps);
         foreach (var (_, _, _, _, targetNames) in declared)
         {
             if (targetNames.Contains(target.Name))

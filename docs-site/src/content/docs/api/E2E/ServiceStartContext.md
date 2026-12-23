@@ -96,8 +96,8 @@ public Action<Exception> Fail { get; init; }
 
 
 Reports a failure the service cannot recover from after it yielded, such as its process exiting (upstream's `fail`). Ignored before
-the yield, after the first report, and once the service stops. A session then starts the service again for the next open, and
-`Runner.RunDiscoveredAsync` records it as a run error.
+the yield, after the first report, and once the service stops. `e2e mcp` then starts the service again for the next open. A test run
+does not: the targets that depend on the service run no more tests, and their tests fail with `APP_UNREACHABLE`.
 
 **Value:** [Action&lt;Exception&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
 
