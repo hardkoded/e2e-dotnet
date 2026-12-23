@@ -15,12 +15,14 @@ public partial class AppShell : Shell
                     new ShellContent
                     {
                         Title = "Steps",
+                        AutomationId = "tab-steps",
                         Route = "Steps",
                         ContentTemplate = new DataTemplate(() => new StackStepOne("stack")),
                     },
                     new ShellContent
                     {
                         Title = "Plain",
+                        AutomationId = "tab-plain",
                         Route = "Plain",
                         ContentTemplate = new DataTemplate(() => new StackStepOne("plain")),
                     },

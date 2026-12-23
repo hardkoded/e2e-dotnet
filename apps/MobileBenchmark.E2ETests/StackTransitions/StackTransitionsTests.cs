@@ -22,7 +22,7 @@ public sealed class StackTransitionsTests : BenchmarkTest
     public async Task A_tap_right_after_a_push_without_a_header_reaches_the_pushed_step_whose_bounds_match_the_old_one()
     {
         await OpenScenarioAsync("Stack Transitions");
-        await Screen.GetByTestId("tab-plain").TapAsync();
+        await TapTabAtPointAsync("tab-plain");
         await Screen.GetByTestId("plain-continue").TapAsync();
         await Screen.GetByTestId("plain-continue").Last().TapAsync();
         await Expect.That(Screen.GetByTestId("success-message")).ToHaveTextAsync("Step two complete");

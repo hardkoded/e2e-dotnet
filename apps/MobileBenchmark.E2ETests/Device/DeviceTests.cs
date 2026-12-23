@@ -45,7 +45,7 @@ public sealed class DeviceTests : BenchmarkTest
         );
         await MobileContext.SetPermissionAsync(DevicePermission.Microphone, PermissionState.Grant);
         await Context.Storage.ClearAsync();
-        await OpenScenarioAsync("Permission Prompt");
+        await OpenScenarioAsync("Permission Prompt", () => App.OpenAsync());
         await Screen.GetByTestId("request-permission").TapAsync();
         await MobileContext.AlertAsync(AlertAction.Accept);
         await Expect.That(Screen.GetByTestId("success-message")).ToHaveTextAsync("Microphone enabled");

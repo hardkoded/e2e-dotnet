@@ -516,7 +516,7 @@ public static partial class DeviceErrors
     }
 
     /// <summary>True for a translated failure a device provider refused. Upstream's <c>isProviderRefusal</c>.</summary>
-    public static bool IsProviderRefusal(Exception? error) =>
+    internal static bool IsProviderRefusal(Exception? error) =>
         error?.InnerException is { } cause && Details(cause).GetValueOrDefault("reason") is "provider-refused";
 
     /// <summary>
