@@ -62,7 +62,13 @@ internal static class OpeningRedaction
         return safe.Category switch
         {
             "configuration" => new ConfigurationException(code, safe.Message) { Details = safe.Details },
-            "infrastructure" => new EngineException(code, safe.Message, safe.Retryable) { Details = safe.Details },
+            // Not the constructor that takes `retryable`: it is for engines, and drops the claim of a retryable ENGINE_FAILURE (a busy resource).
+            "infrastructure" => new EngineException(code, safe.Message)
+            {
+                Mapped = true,
+                Retryable = safe.Retryable,
+                Details = safe.Details,
+            },
             "test" => new TestException(code, safe.Message) { Details = safe.Details },
             _ => new E2EException(code, safe.Message) { Details = safe.Details },
         };

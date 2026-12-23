@@ -226,39 +226,51 @@ public sealed class EngineResourcesProvisionTests : IDisposable
     {
         var entered = new TaskCompletionSource();
         var release = new TaskCompletionSource();
-        var toy = new ToyEngine
+        var disposed = 0;
+        var engine = new Engine<object>
         {
-            Limit = 1,
-            OnPrepare = async _ =>
+            Name = "exclusive",
+            Version = "1",
+            Platform = "native",
+            Start = _ =>
+                Task.FromResult(
+                    new EngineWorker
+                    {
+                        Open = _ => Task.FromResult(new EngineSessionHandle { Dispose = _ => Task.CompletedTask }),
+                        Dispose = _ => Task.CompletedTask,
+                    }
+                ),
+            Prepare = async _ =>
             {
                 entered.TrySetResult();
                 await release.Task;
+                return new EnginePrepareResult<object>
+                {
+                    Limit = 1,
+                    Dispose = _ =>
+                    {
+                        disposed++;
+                        return Task.CompletedTask;
+                    },
+                };
             },
         };
-        // A target of its own: hosts other tests hold open in the process's reservations would fill its one slot.
-        var options = StandaloneOptions(toy) with { TargetName = "exclusive" };
+        var options = new LaunchOptions { Cwd = _report.Output };
         using var request = new CancellationTokenSource();
-        var opening = Standalone.OpenAttemptAsync(options, request.Token);
+        var opening = Launch.LaunchAsync(engine, options, request.Token);
         await entered.Task.WaitAsync(Patience);
         await request.CancelAsync();
         release.SetResult();
 
         var cancelled = await Assert.ThrowsAsync<EngineException>(() => opening.WaitAsync(Patience));
         Assert.Equal(EngineErrorCodes.Cancelled, cancelled.Code);
-        Assert.Single(toy.Lifecycle, entry => entry == "finish");
+        Assert.Equal(1, disposed);
 
-        var client = await Standalone.OpenAttemptAsync(options);
-        try
-        {
-            var busy = await Assert.ThrowsAsync<EngineException>(() => Standalone.OpenAttemptAsync(options));
-            Assert.Equal("infrastructure", ErrorSerializer.Classify(busy).Category);
-            Assert.True(busy.Retryable);
-            Assert.Equal(toy.Platform, client.Session.Fixtures.Platform);
-        }
-        finally
-        {
-            await client.DisposeAsync();
-        }
+        await using var client = await Launch.LaunchAsync(engine, options);
+        var busy = await Assert.ThrowsAsync<EngineException>(() => Launch.LaunchAsync(engine, options));
+        Assert.Equal("infrastructure", ErrorSerializer.Classify(busy).Category);
+        Assert.True(busy.Retryable);
+        Assert.Equal("native", client.Platform);
     }
 
     [Fact]
