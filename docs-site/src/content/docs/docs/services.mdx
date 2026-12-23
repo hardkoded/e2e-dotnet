@@ -107,7 +107,7 @@ var config = E2EConfig
 - The service's value must have a string `url`: a `ServerValue`, a dictionary or JSON object with `"url"`, or an object with a `Url` property. It must be an `http` or `https` URL.
 - A target declares exactly one of `app.url` and `app.service`, and no `app.command` or `app.readyUrl` beside `app.service`. The service must be in `services`.
 - A run that uses the target starts the service first, even with `AutoStart = false`, and the target sees its value.
-- The replay cache and saved sessions key on `service:<name>`, not the URL, so a new port every run still replays. Set `app.identity` to override it. `app.environment` defaults to `test`.
+- The replay cache and saved sessions key on `service:<name>`, not the URL, so a new port every run still replays. Set the target's `identity` to override it. The target's `environment` defaults to `test`.
 - `context.create()` cannot open another target that uses `app.service` yet ([#4276](https://github.com/hardkoded/e2e-dotnet/issues/4276)).
 
 ## Add it to the config
