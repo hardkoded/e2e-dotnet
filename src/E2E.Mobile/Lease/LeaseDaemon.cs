@@ -213,6 +213,7 @@ internal sealed class LeaseDaemon : ILeaseHost
 
         var sessionEnded = options?.SessionEnded == true;
         var data = Field(report, "data");
+        var detail = SessionWarningsDetail(data);
         if (Text(Field(data, "mode")) == "not-running")
         {
             if (leaseId is null || sessionEnded)
@@ -221,7 +222,7 @@ internal sealed class LeaseDaemon : ILeaseHost
             }
 
             throw new InvalidOperationException(
-                $"agent-device found no daemon running for lease {leaseId}, so nothing confirms its {label} session ended"
+                $"agent-device found no daemon running for lease {leaseId}, so nothing confirms its {label} session ended{detail}"
             );
         }
 
@@ -240,12 +241,7 @@ internal sealed class LeaseDaemon : ILeaseHost
         // If leases.release already ended the session, unpatched Windows daemon stop may still lack a shutdown report (status: "unknown").
         if (!reportComplete && !(sessionEnded && status == "unknown"))
         {
-            var warnings = Field(data, "warnings") is JsonArray list
-                ? string.Join(' ', list.Select(Text).OfType<string>())
-                : "";
-            throw new InvalidOperationException(
-                $"agent-device could not confirm its {label} sessions ended{(warnings.Length == 0 ? "" : ": " + warnings)}"
-            );
+            throw new InvalidOperationException($"agent-device could not confirm its {label} sessions ended{detail}");
         }
 
         if (leaseId is null || sessionEnded)
@@ -262,8 +258,17 @@ internal sealed class LeaseDaemon : ILeaseHost
         }
 
         throw new InvalidOperationException(
-            $"agent-device stopped without listing lease {leaseId} as released, so nothing confirms its {label} session ended"
+            $"agent-device stopped without listing lease {leaseId} as released, so nothing confirms its {label} session ended{detail}"
         );
+    }
+
+    /// <summary>The shutdown report's warnings, appended to a thrown message as upstream does.</summary>
+    private static string SessionWarningsDetail(JsonNode? data)
+    {
+        var warnings = Field(data, "warnings") is JsonArray list
+            ? string.Join(' ', list.Select(Text).OfType<string>())
+            : "";
+        return warnings.Length == 0 ? "" : $": {warnings}";
     }
 
     /// <summary>A property of a parsed JSON value, or null when the value is not an object.</summary>
