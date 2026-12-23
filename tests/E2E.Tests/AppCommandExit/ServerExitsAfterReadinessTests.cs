@@ -6,6 +6,7 @@ using E2E.Engine;
 using E2E.Reports;
 using E2E.Tests.ManagedProcess;
 using static E2E.Tests.AppCommandExit.ServerExits;
+using static E2E.Tests.FixturePool.FixturePoolSupport;
 
 namespace E2E.Tests.AppCommandExit;
 
@@ -216,28 +217,30 @@ public sealed class ServerExitsAfterReadinessTests
         }
     }
 
+    // The run stops its services before it finishes its engines, so a worker fixture's teardown stands where upstream's engine disposal does: after
+    // the last test, while the server still runs.
     [Fact]
-    public async Task Keeps_a_passing_run_successful_when_the_app_exits_during_engine_disposal()
+    public async Task Partial_Keeps_a_passing_run_successful_when_the_app_exits_during_engine_disposal()
     {
         var project = RunProject.CreateProject();
         try
         {
-            var outcome = await RunProject.RunExistingAsync(
-                project,
-                new RunProjectOptions
+            var disposed = Fixture(
+                "disposed",
+                async (_, use) =>
                 {
-                    Tests = [new InMemoryTest("passes before disposal", _ => Task.CompletedTask)],
-                    Config = ConfigOf(("finished", "app")),
-                    Services = new Dictionary<string, Service> { ["app"] = AppServer(AppProgram.FreePort(), "1", "") },
-                    Engine = new E2E.Tests.EngineContract.FakeEngine(new DocumentEngineAdapter(BillingWorld.Create()))
-                    {
-                        OnDispose = () =>
-                        {
-                            Write(project, "exit-now");
-                            WaitForExit(project, "").GetAwaiter().GetResult();
-                        },
-                    },
-                }
+                    await use("disposed");
+                    Write(project, "exit-now");
+                    await WaitForExit(project, "");
+                },
+                new FixtureOptions(Scope: FixtureScope.Worker)
+            );
+
+            var outcome = await RunAsync(
+                project,
+                ConfigOf(("finished", "app")),
+                new Dictionary<string, Service> { ["app"] = AppServer(AppProgram.FreePort(), "1", "") },
+                new InMemoryTest("passes before disposal", _ => Task.CompletedTask) { WorkerFixtures = [disposed] }
             );
 
             Assert.True(Exists(project, "exit-now"));

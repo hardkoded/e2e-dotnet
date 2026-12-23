@@ -96,8 +96,10 @@ public sealed class RunAppsTests
 
         Assert.Equal(["running"], ran);
         Assert.Equal(
-            [E2E.Reports.ResultStatus.Interrupted, E2E.Reports.ResultStatus.Skipped],
-            outcome.Report.Run.Results.Select(result => result.Status)
+            [("running", E2E.Reports.ResultStatus.Interrupted), ("queued", E2E.Reports.ResultStatus.Skipped)],
+            outcome
+                .Report.Run.Results.OrderByDescending(result => result.TitlePath[^1])
+                .Select(result => (result.TitlePath[^1], result.Status))
         );
         Assert.Equal(["APP_UNREACHABLE"], outcome.Report.Run.Errors.Select(error => error.Code));
         Assert.Equal(3, outcome.ExitCode);
