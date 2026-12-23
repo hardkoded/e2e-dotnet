@@ -288,11 +288,7 @@ internal sealed partial class SessionRecordings
         }
 
         return videos.Count == 0
-            ? throw new EngineException(
-                EngineErrorCodes.EngineFailure,
-                $"recording {span.Index.ToString(CultureInfo.InvariantCulture)} stopped, but the engine wrote no video for it",
-                retryable: false
-            )
+            ? throw new TestException("ACTION_FAILED", "nothing was shown while recording")
             : new StoppedSpan(ids, videos);
     }
 

@@ -9,6 +9,7 @@ namespace E2E.Electron.Tests.Ffmpeg;
 public sealed class EnsureFfmpegTests : IDisposable
 {
     private readonly string _cache = Directory.CreateTempSubdirectory("e2e-electron-ffmpeg-").FullName;
+    private readonly Func<string, bool> _encodesVp9 = E2E.Electron.Ffmpeg.EncodesVp9;
     private int _probes;
 
     public EnsureFfmpegTests()
@@ -27,7 +28,7 @@ public sealed class EnsureFfmpegTests : IDisposable
     {
         E2E.Electron.Ffmpeg.DownloadHandler = null;
         E2E.Electron.Ffmpeg.DownloadTimeout = TimeSpan.FromMilliseconds(300_000);
-        E2E.Electron.Ffmpeg.EncodesVp9 = _ => false;
+        E2E.Electron.Ffmpeg.EncodesVp9 = _encodesVp9;
         E2E.Electron.Ffmpeg.ResetProbe();
         Directory.Delete(_cache, recursive: true);
     }

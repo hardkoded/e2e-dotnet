@@ -103,7 +103,8 @@ debugger to stop at a line.
 `recordings/001-<name>.<ext>` beside `video/`. The engine has one recorder, so a
 start fails with `UNSUPPORTED_CAPABILITY` while the attempt's `video` records,
 and with `INVALID_ARGUMENT` while another recording is running or its stop is
-still finishing.
+still finishing. A stop fails with `ACTION_FAILED` when nothing was shown while
+recording.
 
 A video masks nothing: secrets show. Keep `video` off unless you need it, and
 do not share the files. A mode set on a target is required: an engine that
