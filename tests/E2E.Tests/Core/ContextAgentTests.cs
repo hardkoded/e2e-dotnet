@@ -256,12 +256,11 @@ public sealed class ContextAgentTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Keeps_a_confirmed_recording_when_the_sibling_closes_after_a_failure_the_program_caught()
+    public async Task Keeps_a_confirmed_recording_when_the_context_closes_after_a_failure_the_program_caught()
     {
         var (brain, _) = Scripted();
         var cacheDir = Path.Combine(_dir, "cache");
-        var opened = await HostOf(new DocumentEngineAdapter(Shop()), Cached(brain, cacheDir));
-        var session = await opened.CreateAsync(new ContextOptions { Name = "checkout" });
+        var session = await HostOf(new DocumentEngineAdapter(Shop()), Cached(brain, cacheDir));
         await session.Screen.NavigateAsync("/");
         await session.Agent.ActAsync("checkout with the coupon");
         await session.Screen.GetByRole("button", "Pay now").WaitForAsync();
@@ -271,7 +270,6 @@ public sealed class ContextAgentTests : IAsyncLifetime
                 .WaitForAsync(new LocatorWaitForOptions { Timeout = TimeSpan.FromMilliseconds(100) })
         );
         Assert.Equal("LOCATOR_NOT_FOUND", caught.Code);
-        await opened.CloseAsync();
         await session.CloseAsync();
 
         Assert.Single(Recordings(cacheDir));
@@ -288,10 +286,21 @@ public sealed class ContextAgentTests : IAsyncLifetime
         )
         { };
         var cacheDir = Path.Combine(_dir, "cache");
-        var opened = await HostOf(new DocumentEngineAdapter(Shop()), Cached(flaky, cacheDir));
+        var cached = Cached(flaky, cacheDir);
+        await using var runtime = Launch.Prepare(
+            (IEngine)new DocumentEngineAdapter(Shop()),
+            new PrepareOptions
+            {
+                App = FakeApp,
+                Cwd = _dir,
+                Env = new Dictionary<string, string?>(),
+                Agents = cached.Agents,
+                Cache = cached.Cache,
+            }
+        );
         async Task Round(Func<global::E2E.Agent, Context, Task> steps, string name = "checkout")
         {
-            var session = await opened.CreateAsync(new ContextOptions { Name = name });
+            var session = await Launch.LaunchAsync(runtime, new ContextOptions { Name = name });
             await session.Screen.NavigateAsync("/");
             await steps(session.Agent, session);
             await session.CloseAsync();

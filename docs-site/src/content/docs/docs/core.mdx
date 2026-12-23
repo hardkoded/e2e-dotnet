@@ -247,7 +247,7 @@ Every failure is an `E2EException` with a `Code`. A step that fails in a context
 | `ACTION_FAILED` | The action did not finish. It may still have reached the app, so do not repeat a payment. |
 | `APP_UNREACHABLE` | Nothing answered at the app's URL. |
 | `CANCELLED` | A token aborted the operation, or the context is disposed of (a call still running when it closes fails with `the context was disposed of while <call> was running`): an action, a read, or an app call on a disposed context fails with the message `the context is disposed of`. |
-| `WORKER_PROTOCOL` | `CreateAsync` after a context's cleanup failed, which retires its worker: close the remaining contexts and launch again. |
+| `ENGINE_FAILURE` | A launch or `CreateAsync` after a context's cleanup failed, or after one was cut off while the engine still opened it, which retires the runtime: close the remaining contexts, then launch or prepare again. |
 | `SESSION_MISMATCH` | Storage restored on another engine, engine version, or app. |
 | `SESSION_EXPIRED` | Storage past its expiry. |
 | `SESSION_INVALID` | A `Blob` that holds no storage the engine wrote. |
