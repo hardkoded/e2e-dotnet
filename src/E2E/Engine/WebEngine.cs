@@ -2906,18 +2906,39 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 // matches are read through their handles.
                 var nativeState = ReadSelector.FiltersNativeState(expression);
                 var reading = nativeState ? projected.Locator : projected.Locator.Locator(read.Selector);
-                WebNode?[] taken;
-                while (true)
+                async Task<IReadOnlyList<IElementHandle>> MatchAsync()
                 {
                     if (observed is not null)
                     {
-                        handles = await ObservedFrame
+                        return await ObservedFrame
                             .ProbeMatchesAsync(observed.Target, reading, budget)
                             .ConfigureAwait(false);
                     }
-                    else if (nativeState || projected.DisplayValue is not null || projected.Name is not null)
+
+                    var query = reading.ElementHandlesAsync();
+                    try
                     {
-                        handles = await budget.WithinAsync(reading.ElementHandlesAsync()).ConfigureAwait(false);
+                        return await budget.WithinAsync(query).ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        // The handles of a query the deadline or a cancel abandoned still arrive.
+                        WebSupport.DisposeAllWhenSettled(query);
+                        throw;
+                    }
+                }
+
+                WebNode?[] taken;
+                while (true)
+                {
+                    if (
+                        observed is not null
+                        || nativeState
+                        || projected.DisplayValue is not null
+                        || projected.Name is not null
+                    )
+                    {
+                        handles = await MatchAsync().ConfigureAwait(false);
                     }
 
                     // The reads are data: a missing one is a null in the array, which only a typed read turns into a node.
@@ -2952,13 +2973,41 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         json.ValueKind == System.Text.Json.JsonValueKind.Array
                             ? System.Text.Json.JsonSerializer.Deserialize<WebNode?[]>(json, JsonDefaults.Options)!
                             : [];
-                    if (!nativeState || !taken.Any(raw => raw is null))
+                    if (!nativeState || handles is not { Count: > 0 })
                     {
                         break;
                     }
 
-                    // A match left the document between the query and the read: query again, within the locate's budget.
-                    foreach (var handle in handles ?? [])
+                    // The query and the read are two calls: the reads stand only if the query still matches the very elements read,
+                    // so no match is reported replaced or no longer in the state the selector filters on. The budget bounds the retries.
+                    var again = await MatchAsync().ConfigureAwait(false);
+                    try
+                    {
+                        if (
+                            again.Count == handles.Count
+                            && await budget
+                                .WithinAsync(
+                                    handles[0]
+                                        .EvaluateAsync<bool>(
+                                            "(_, { read, again }) => read.every((element, at) => element === again[at])",
+                                            new { read = handles, again }
+                                        )
+                                )
+                                .ConfigureAwait(false)
+                        )
+                        {
+                            break;
+                        }
+                    }
+                    finally
+                    {
+                        foreach (var handle in again)
+                        {
+                            WebSupport.DisposeQuietly(handle);
+                        }
+                    }
+
+                    foreach (var handle in handles)
                     {
                         WebSupport.DisposeQuietly(handle);
                     }

@@ -57,7 +57,9 @@ internal static partial class ReadSelector
         (
             expression is { Kind: "custom", Type: "selector" }
             && expression.CustomValue?.AsString() is { } selector
-            && WebLocators.SelectorParts(selector).Any(NativeStateRoleSelector().IsMatch)
+            && WebLocators
+                .SelectorParts(selector)
+                .Any(part => NativeStateRoleSelector().IsMatch(QuotedValue().Replace(part, "")))
         ) || Children(expression).Any(HasStateRoleSelector);
 
     // Every other kind is a query, which is composed onto a main-world engine of ours.
@@ -76,16 +78,24 @@ internal static partial class ReadSelector
         }.OfType<LocatorExpression>();
 
     [GeneratedRegex(
-        @"^\s*(internal:)?role=.*\[\s*(checked|selected)\s*[=\]]",
+        @"^\s*\*?(internal:)?role\s*=.*\[\s*(checked|selected)\s*[=\]]",
         RegexOptions.Singleline,
         matchTimeoutMilliseconds: 1000
     )]
     private static partial Regex NativeStateRoleSelector();
 
+    // A quoted or /regex/ attribute value of a role selector, which may spell a state filter without being one.
+    [GeneratedRegex(
+        @"""(?:\\.|[^""\\])*""|'(?:\\.|[^'\\])*'|(?<==\s*)/(?:\\.|[^/\\])*/",
+        RegexOptions.None,
+        matchTimeoutMilliseconds: 1000
+    )]
+    private static partial Regex QuotedValue();
+
     /// <summary>
     /// Reads elements a query already returned, for a locator that <see cref="FiltersNativeState"/>: the same reader as the engine's, run
-    /// in the main world over the handles in <c>elements</c>, in one task. Null for an element that left its document since the query, which
-    /// the caller queries again. Evaluated on the first handle, so it runs in the frame the handles belong to.
+    /// in the main world over the handles in <c>elements</c>, in one task. Evaluated on the first handle, so it runs in the frame the
+    /// handles belong to.
     /// </summary>
     public static readonly string ReadElementsFunction = $$"""
         (first, arg) => {
@@ -95,9 +105,7 @@ internal static partial class ReadSelector
         {{ReadSemantics.NodeMode}}
             return nodeOf;
           };
-          const connected = Object.getOwnPropertyDescriptor(Node.prototype, "isConnected").get;
-          return arg.elements.map((element) =>
-            connected.call(element) ? readerOf()(element, arg.testIdAttribute) : null);
+          return arg.elements.map((element) => readerOf()(element, arg.testIdAttribute));
         }
         """;
 
