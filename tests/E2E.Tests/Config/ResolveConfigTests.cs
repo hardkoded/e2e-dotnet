@@ -1431,32 +1431,59 @@ public sealed class ResolveConfigTests
     }
 
     [Fact]
-    public void Defaults_environment_to_test_for_loopback_localhost_test_hosts_and_production_elsewhere()
+    public void Defaults_environment_to_test_for_every_host()
     {
         Assert.Equal("test", Resolved("""{ "url": "https://app.test" }""").Environment);
         Assert.Equal("test", Resolved("""{ "url": "http://localhost:3000" }""").Environment);
-        Assert.Equal("production", Resolved("""{ "url": "https://staging.example.com" }""").Environment);
-        Assert.Equal(
-            "staging",
-            Resolved("""{ "url": "https://staging.example.com", "environment": "staging" }""").Environment
+        Assert.Equal("test", Resolved("""{ "url": "https://staging.example.com" }""").Environment);
+        var config = AppOn("web", """{ "url": "https://staging.example.com" }""");
+        var target = config.Targets.Single();
+        Assert.Equal("test", target.Environment);
+        var config2 = E2EConfig.Parse(
+            """{ "targets": [{ "environment": "staging", "app": { "url": "https://staging.example.com" } }] }""",
+            Root,
+            Env()
         );
-        Assert.Equal("staging", Resolved("""{ "environment": "staging" }""").Environment);
+        var target2 = config2.Targets.Single();
+        Assert.Equal("staging", target2.Environment);
         var error = Assert.Throws<ConfigurationException>(() =>
-            App("""{ "url": "https://app.test", "environment": "prod" }""")
+            E2EConfig.Parse("""{ "targets": [{ "environment": "prod" }] }""", Root, Env())
         );
         Assert.Equal("INVALID_CONFIG", error.Code);
-        Assert.Contains("app.environment must be one of", error.Message, StringComparison.Ordinal);
+        Assert.Contains("target \"web\" environment must be one of", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Keys_identity_on_the_declared_identity_else_the_URL_origin_and_path_else_the_validates_appIdentity_else_nothing()
+    public void Keys_identity_on_the_targets_identity_else_the_URL_origin_and_path_else_the_validates_appIdentity_else_nothing()
     {
-        Assert.Equal(
-            "checkout-app",
-            Resolved("""{ "url": "https://app.test", "identity": "checkout-app" }""").Identity
+        // A target identity wins over the URL's origin and path.
+        var config = E2EConfig.Parse(
+            """{ "targets": [{ "identity": "checkout-app", "app": { "url": "https://app.test" } }] }""",
+            Root,
+            Env()
         );
-        Assert.Equal("https://app.test/shop/", Resolved("""{ "url": "https://app.test/shop/" }""").Identity);
-        Assert.Equal("com.example.app", Resolved("""{ "identity": "com.example.app" }""").Identity);
+        var target = config.Targets.Single();
+        var resolved = TargetApps.ResolveTargetApp(
+            target.Name,
+            target.App,
+            Root,
+            identity: target.Identity,
+            environment: target.Environment
+        );
+        Assert.Equal("checkout-app", resolved.Identity);
+
+        // Without a target identity, the URL's origin and path keys it.
+        var config2 = AppOn("web", """{ "url": "https://app.test/shop/" }""");
+        var target2 = config2.Targets.Single();
+        var resolved2 = TargetApps.ResolveTargetApp(
+            target2.Name,
+            target2.App,
+            Root,
+            identity: target2.Identity,
+            environment: target2.Environment
+        );
+        Assert.Equal("https://app.test/shop/", resolved2.Identity);
+
         // Without an engine's validate, a bundle id or build path alone keys nothing: naming the pinned app is the engine's to say.
         Assert.Null(ResolvedOn("ios", """{ "bundleId": "dev.shop.app", "appPath": "./build/Shop.app" }""").Identity);
         Assert.Equal(
@@ -1483,9 +1510,9 @@ public sealed class ResolveConfigTests
         );
         Assert.Null(Resolved("{}").Identity);
         var error = Assert.Throws<ConfigurationException>(() =>
-            App("""{ "url": "https://app.test", "identity": "  " }""")
+            E2EConfig.Parse("""{ "targets": [{ "identity": "  " }] }""", Root, Env())
         );
-        Assert.Contains("app.identity must be a non-empty string", error.Message, StringComparison.Ordinal);
+        Assert.Contains("target \"web\" identity must be a non-empty string", error.Message, StringComparison.Ordinal);
     }
 
     /// <summary>Partial: the port names the field as <c>targets[0].app.url</c>, not <c>target "web" app.url</c>, an <c>app</c> that is not an object likewise, and it has no engine to be missing, so "declares app without an engine" is not reachable.</summary>

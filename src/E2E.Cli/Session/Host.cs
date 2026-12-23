@@ -870,7 +870,9 @@ internal class SessionHost : IDisposable
                     : target.App,
                 config.ProjectRoot,
                 Uri.TryCreate(target.App.Url, UriKind.Absolute, out var served) ? served.Port : null,
-                appIdentity
+                appIdentity,
+                identity: target.Identity,
+                environment: target.Environment
             );
             var text = OpeningText(
                 live,

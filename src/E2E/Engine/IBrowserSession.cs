@@ -45,8 +45,8 @@ public interface IBrowserSession : IEngineSession
     Task<JsonElement?> EvaluateAsync(string expression, object? arg, bool hasArg, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Waits up to <paramref name="timeout"/> for a response <paramref name="matches"/> accepts, on the active tab (on the
-    /// first page the context opens, before any page exists). <paramref name="matches"/> runs per response until it returns
+    /// Waits up to <paramref name="timeout"/> for a response <paramref name="matches"/> accepts, in any tab (the wait may
+    /// start before any page exists). <paramref name="matches"/> runs per response until it returns
     /// <c>true</c>; what it throws fails the wait with that error, untranslated. The timeout bounds the match only: the body
     /// read starts once the response is known and goes on in <see cref="BrowserResponse.Body"/>. A session that does not
     /// override it fails with <c>UNSUPPORTED_CAPABILITY</c>.

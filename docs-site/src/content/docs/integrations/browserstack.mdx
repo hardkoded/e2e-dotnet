@@ -94,6 +94,8 @@ public sealed class HomeTests : MobileAppTest
 | `NetworkProfile` | none | A named network condition profile (`"4g-lte-advanced-good"`). Not with `CustomNetwork`. |
 | `CustomNetwork` | none | A custom network shape. Not with `NetworkProfile`. |
 | `NoResignApp` | `false` | iOS only. Keep the uploaded app's signature instead of BrowserStack's re-signing, which strips entitlements such as push notifications. |
+| `Local` | `false` | Route traffic from the leased device through a BrowserStack Local tunnel already running on the runner (`BrowserStackLocal`). |
+| `LocalIdentifier` | none | Named BrowserStack Local tunnel to route through (`BrowserStackLocal --local-identifier <id>`). Requires `Local`. |
 
 Device features are set when the session starts and hold for the whole session. A blank value or a bad combination fails with `INVALID_CONFIG` when the provider is built. Catalog values and platform-specific constraints are checked when the device lease starts.
 

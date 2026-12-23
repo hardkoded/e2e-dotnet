@@ -91,6 +91,8 @@ public sealed class E2EConfig
     [
         "name",
         "platform",
+        "identity",
+        "environment",
         "app",
         "trace",
         "video",
@@ -113,8 +115,6 @@ public sealed class E2EConfig
         "linkBase",
         "command",
         "readyUrl",
-        "identity",
-        "environment",
         "launchArguments",
         "permissions",
     ];
@@ -127,8 +127,6 @@ public sealed class E2EConfig
         "linkBase",
         "command",
         "readyUrl",
-        "identity",
-        "environment",
         "launchArguments",
         "permissions",
     ];
@@ -141,8 +139,6 @@ public sealed class E2EConfig
         "linkBase",
         "command",
         "readyUrl",
-        "identity",
-        "environment",
         "launchArguments",
     ];
 
@@ -1211,6 +1207,7 @@ public sealed class E2EConfig
                     Name = "web",
                     Platform = "web",
                     App = new AppConfig(),
+                    Environment = "test",
                     Trace = trace.For(null),
                     Video = video.For(null),
                     FailOnAppError = failOnAppError,
@@ -1287,6 +1284,21 @@ public sealed class E2EConfig
             defaulted.Add(name);
         }
 
+        // `identity` and `environment` move from the app's declaration onto the target (upstream's resolveTargetIdentity).
+        string? identity = null;
+        if (Property(target, "identity") is { } rawIdentity)
+        {
+            var text = rawIdentity.ValueKind == JsonValueKind.String ? rawIdentity.GetString() : null;
+            if (text is null || text.Trim().Length == 0)
+            {
+                throw Invalid("target \"" + name + "\" identity must be a non-empty string");
+            }
+
+            identity = text;
+        }
+
+        var environment = ReadEnvironment(Property(target, "environment"), "target \"" + name + "\" environment");
+
         var ownTrace = ReadMode(Property(target, "trace"), at + ".trace", RecordingKind.Trace);
         var ownVideo = ReadMode(Property(target, "video"), at + ".video", RecordingKind.Video);
         var ownFailOnAppError = ReadOptionalBoolean(Property(target, "failOnAppError"), at + ".failOnAppError");
@@ -1296,6 +1308,22 @@ public sealed class E2EConfig
             if (rawApp.ValueKind != JsonValueKind.Object)
             {
                 throw Invalid(at + ".app must be an object");
+            }
+
+            foreach (var movedKey in new[] { "identity", "environment" })
+            {
+                if (Property(rawApp, movedKey) is { })
+                {
+                    throw Invalid(
+                        "target \""
+                            + name
+                            + "\" app."
+                            + movedKey
+                            + " belongs on the target: targets: [{ \""
+                            + movedKey
+                            + "\": ... }]"
+                    );
+                }
             }
 
             // A pinned-app target (a device or a desktop app) names its app by bundle id and build path, a web target by URL.
@@ -1329,8 +1357,6 @@ public sealed class E2EConfig
                     ? Command.Normalize(command, "target \"" + name + "\" app.command")
                     : null,
                 ReadyUrl = OptionalString(rawApp, "readyUrl", at + ".app.readyUrl"),
-                Identity = OptionalString(rawApp, "identity", at + ".app.identity"),
-                Environment = ReadEnvironment(Property(rawApp, "environment"), where + ".environment"),
                 LaunchArguments = launchList,
                 LaunchArgumentValues = launchValues,
                 Permissions = ReadPermissions(Property(rawApp, "permissions"), where + ".permissions"),
@@ -1340,7 +1366,7 @@ public sealed class E2EConfig
             };
 
             // Resolved once here so a bad command, a free port nothing starts on, or a {port} without a URL fails at load, as upstream's resolveConfig does.
-            TargetApps.ResolveTargetApp(name, app, projectRoot);
+            TargetApps.ResolveTargetApp(name, app, projectRoot, identity: identity, environment: environment ?? "test");
         }
 
         return new TargetConfig
@@ -1348,6 +1374,8 @@ public sealed class E2EConfig
             Name = name,
             Platform = platform,
             App = app,
+            Identity = identity,
+            Environment = environment ?? "test",
             Trace = trace.For(ownTrace),
             Video = video.For(ownVideo),
             FailOnAppError = ownFailOnAppError ?? failOnAppError,
@@ -2408,7 +2436,7 @@ public sealed class E2EConfig
         return text;
     }
 
-    // Checks app.environment: one of test, staging, production.
+    // Checks environment: one of test, staging, production.
     private static string? ReadEnvironment(JsonElement? raw, string label)
     {
         if (raw is not { } value)
@@ -2655,6 +2683,12 @@ public sealed class TargetConfig
 
     public required AppConfig App { get; init; }
 
+    /// <summary>The target's identity (upstream's <c>identity</c>): keys the replay cache and saved session entries. Null when unset.</summary>
+    public string? Identity { get; init; }
+
+    /// <summary>What the target is: <c>test</c>, <c>staging</c>, or <c>production</c> (upstream's <c>environment</c>). Defaults to <c>test</c>.</summary>
+    public string Environment { get; init; } = "test";
+
     /// <summary>The names of <c>services</c> this target uses (upstream's <c>needs</c>): a service with <c>autoStart: false</c> starts only when a target lists its name here, and only this target sees its value.</summary>
     /// <remarks>The service <see cref="AppConfig.Service"/> names is needed too, and listed first (upstream's <c>resolveNeeds</c>).</remarks>
     public IReadOnlyList<string> Needs
@@ -2673,6 +2707,8 @@ public sealed class TargetConfig
             Name = Name,
             Platform = Platform,
             App = app,
+            Identity = Identity,
+            Environment = Environment,
             Trace = Trace,
             Video = Video,
             FailOnAppError = FailOnAppError,
@@ -2742,8 +2778,8 @@ public sealed class AppConfig
     /// <summary>
     /// The name of a service whose value has a string <c>url</c>, such as a <c>Define.Server</c> (upstream's <c>app.service</c>): the app
     /// opens that URL, and the run starts the service first, even with <c>autoStart: false</c>. A web target declares exactly one of
-    /// <see cref="Url"/> and this. The replay cache and saved sessions key on <c>service:&lt;name&gt;</c>, not on the URL, unless
-    /// <see cref="Identity"/> is set.
+    /// <see cref="Url"/> and this. The replay cache and saved sessions key on <c>service:&lt;name&gt;</c>, not on the URL, unless the
+    /// target's <see cref="TargetConfig.Identity"/> is set.
     /// </summary>
     public string? Service { get; init; }
 
@@ -2780,20 +2816,6 @@ public sealed class AppConfig
 
     /// <summary>The URL that answers once <see cref="Command"/> has started the app (upstream's <c>app.readyUrl</c>). Unset, <see cref="Url"/>.</summary>
     public string? ReadyUrl { get; init; }
-
-    /// <summary>
-    /// The stable identity that keys the replay cache and saved sessions (upstream's <c>app.identity</c>). Unset, the URL's origin and
-    /// path as declared (for an app a service serves, <c>service:&lt;name&gt;</c>), else <see cref="BundleId"/>, else <see cref="AppPath"/>. An ephemeral per-deploy origin (a PR preview) can
-    /// declare the identity of the app it is a deployment of, and so share its entries.
-    /// </summary>
-    public string? Identity { get; init; }
-
-    /// <summary>
-    /// What the app is: <c>test</c>, <c>staging</c>, or <c>production</c> (upstream's <c>app.environment</c>). Unset, <c>test</c> for a
-    /// loopback, <c>.localhost</c>, or <c>.test</c> host, or an app a service serves, and <c>production</c> for any other host. The environment always joins the
-    /// cache key, so an identity never bleeds entries across environments.
-    /// </summary>
-    public string? Environment { get; init; }
 
     /// <summary>
     /// Arguments every fresh launch of the app takes, as a list of strings: process arguments on iOS, <c>am start</c> arguments on Android, the command
@@ -2834,8 +2856,6 @@ public sealed class AppConfig
             BundleId = BundleId,
             AppPath = AppPath,
             LinkBase = LinkBase,
-            Identity = Identity,
-            Environment = Environment,
             LaunchArguments = LaunchArguments,
             LaunchArgumentValues = LaunchArgumentValues,
             Permissions = Permissions,

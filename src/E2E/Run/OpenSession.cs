@@ -201,7 +201,13 @@ public sealed class E2EHost : IAsyncDisposable
                             handle is null && definition is null
                                 ? null
                                 : TargetApps.EngineAppInfoOf(
-                                    TargetApps.ResolveTargetApp(target.Name, target.App, config.ProjectRoot)
+                                    TargetApps.ResolveTargetApp(
+                                        target.Name,
+                                        target.App,
+                                        config.ProjectRoot,
+                                        identity: target.Identity,
+                                        environment: target.Environment
+                                    )
                                 ),
                         TargetName = target.Name,
                         ProjectRoot = config.ProjectRoot,
@@ -393,7 +399,9 @@ public sealed class E2EHost : IAsyncDisposable
             _target.Name,
             _declared.App,
             _config.ProjectRoot,
-            appIdentity: appIdentity
+            appIdentity: appIdentity,
+            identity: _target.Identity,
+            environment: _target.Environment
         );
         var identity = (
             _definition is not null

@@ -36,6 +36,7 @@ public sealed partial class BrowserStackDevices : IDeviceProvider
     private readonly HttpClient _http;
     private readonly bool _noResignApp;
     private readonly object _uploadGate = new();
+    private readonly Dictionary<string, LocalProxy> _localProxies = new();
 
     /// <summary>
     /// The <c>https</c> build's upload for one run, API endpoint, and account, whose <c>bs://</c> id every slot of that run shares.
@@ -80,6 +81,14 @@ public sealed partial class BrowserStackDevices : IDeviceProvider
 
         var credentials = BrowserStackCredentials.FromEnvironment(request.Env);
         cancellationToken.ThrowIfCancellationRequested();
+
+        // With `local: true`, each lease's WebDriver endpoint goes through a BrowserStack Local proxy on this machine.
+        LocalProxy? proxy = null;
+        if (_options.Local == true)
+        {
+            proxy = await LocalProxy.StartAsync(request.Env, _options.LocalIdentifier);
+        }
+
         var appId = await ProviderAppAsync(request, credentials, cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         var sessionName = SlotSessionName(_options.SessionName, request);
@@ -103,16 +112,12 @@ public sealed partial class BrowserStackDevices : IDeviceProvider
             // A flag is allocated only when set.
             ProviderNoResignApp = _noResignApp ? true : null,
         };
-        return await _leases
+        var lease = await _leases
             .AcquireAsync(
                 request,
                 new AgentDeviceLeaseRequest
                 {
-                    Env = new Dictionary<string, string>
-                    {
-                        ["BROWSERSTACK_USERNAME"] = credentials.Username,
-                        ["BROWSERSTACK_ACCESS_KEY"] = credentials.AccessKey,
-                    },
+                    Env = LeaseEnv(credentials, proxy),
                     Selectors = selectors,
                     Summary =
                         $"{_options.Device}, {request.Platform.WireName()} {_options.OsVersion}; session {sessionName} reserved",
@@ -121,10 +126,38 @@ public sealed partial class BrowserStackDevices : IDeviceProvider
                 cancellationToken
             )
             .ConfigureAwait(false);
+
+        if (proxy is not null)
+        {
+            _localProxies[lease.Id] = proxy;
+        }
+
+        return lease;
     }
 
-    public Task ReleaseAsync(DeviceLease lease, DeviceReleaseContext context, CancellationToken cancellationToken) =>
-        _leases.ReleaseAsync(lease, context, cancellationToken);
+    public async Task ReleaseAsync(DeviceLease lease, DeviceReleaseContext context, CancellationToken cancellationToken)
+    {
+        LocalProxy? proxy;
+        lock (_localProxies)
+        {
+            if (_localProxies.TryGetValue(lease.Id, out var found))
+            {
+                _localProxies.Remove(lease.Id);
+                proxy = found;
+            }
+            else
+            {
+                proxy = null;
+            }
+        }
+
+        await _leases.ReleaseAsync(lease, context, cancellationToken).ConfigureAwait(false);
+
+        if (proxy is not null)
+        {
+            await proxy.DisposeAsync().ConfigureAwait(false);
+        }
+    }
 
     /// <summary>Runs in the worker, from the lease alone. BrowserStack records the whole session, so its video starts when the session did.</summary>
     public async Task<ProviderRecording?> RecordAsync(
@@ -286,6 +319,11 @@ public sealed partial class BrowserStackDevices : IDeviceProvider
             throw Invalid("set `NetworkProfile` or `CustomNetwork`, not both");
         }
 
+        if (options.LocalIdentifier is not null && options.Local != true)
+        {
+            throw Invalid("`localIdentifier` requires `local: true`");
+        }
+
         return options;
     }
 
@@ -299,6 +337,22 @@ public sealed partial class BrowserStackDevices : IDeviceProvider
 
     private static ConfigurationException Invalid(string message) =>
         new("INVALID_CONFIG", $"BrowserStackDevices: {message}");
+
+    /// <summary>The lease environment: the credentials, plus the proxy's url when <c>local: true</c>.</summary>
+    private static Dictionary<string, string> LeaseEnv(BrowserStackCredentials credentials, LocalProxy? proxy)
+    {
+        var env = new Dictionary<string, string>
+        {
+            ["BROWSERSTACK_USERNAME"] = credentials.Username,
+            ["BROWSERSTACK_ACCESS_KEY"] = credentials.AccessKey,
+        };
+        if (proxy is not null)
+        {
+            env["BROWSERSTACK_WEBDRIVER_ENDPOINT"] = proxy.Url;
+        }
+
+        return env;
+    }
 
     /// <summary>
     /// The dashboard name of a slot's session, unique among the run's slots of the target so <see cref="RecordAsync"/> can find the

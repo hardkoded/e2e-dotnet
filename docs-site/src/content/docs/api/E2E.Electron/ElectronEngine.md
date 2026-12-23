@@ -126,7 +126,7 @@ public static EngineValidateResult? Validate(EngineAppDeclaration app, EngineVal
 
 An Electron target names the app the Electron binary runs, `app.appPath` (its directory or main script), unless
 `executablePath` names a packaged app that knows its own. It has no URL: the app loads its own pages. The identity
-is the declared `appPath`, relative and with `/` separators; a packaged app gets none, so declare `app.identity` to tell
+is the declared `appPath`, relative and with `/` separators; a packaged app gets none, so declare `identity` to tell
 two packaged apps of one target apart. Upstream's `validate`.
 
 **Parameters**

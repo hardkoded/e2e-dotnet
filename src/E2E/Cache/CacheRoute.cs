@@ -14,7 +14,7 @@ namespace E2E.Cache;
 /// Every other query value is part of the screen. The fragment is dropped, except that an app routing in the
 /// fragment (<c>#/companies/1</c>) routes by that path and its query.
 /// The origin is relative to the app (<see cref="AppLocation"/>): a location on the app's own origin is kept as its path, so a
-/// recording made against one deployment of the app replays on another that shares its <c>app.identity</c>, while a screen on
+/// recording made against one deployment of the app replays on another that shares its <c>identity</c>, while a screen on
 /// any other origin keeps its origin and is another route.
 /// </summary>
 internal static partial class CacheRoute

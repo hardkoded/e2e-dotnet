@@ -11,8 +11,9 @@ namespace E2E;
 
 /// <summary>
 /// The browser the attempt drives, showing one active tab. Navigation, reads, <see cref="Locator(string, BrowserLocatorOptions)"/>, <see cref="FrameLocator(string)"/>,
-/// <see cref="EvaluateAsync{T}(string, CancellationToken)"/>, <see cref="WaitForResponseAsync(string, TimeSpan?, CancellationToken)"/>, <see cref="WaitForRequestAsync(string, TimeSpan?, CancellationToken)"/>,
-/// <see cref="WaitForDownloadAsync"/>, the keyboard and mouse, <c>Expect(browser)</c>, and the screen act on the active tab; cookies, routes,
+/// <see cref="EvaluateAsync{T}(string, CancellationToken)"/>,
+/// the keyboard and mouse, <c>Expect(browser)</c>, and the screen act on the active tab. <see cref="WaitForResponseAsync(string, TimeSpan?, CancellationToken)"/>,
+/// <see cref="WaitForRequestAsync(string, TimeSpan?, CancellationToken)"/>, <see cref="WaitForDownloadAsync"/>, cookies, routes,
 /// and dialog handlers cover the whole browser, every tab included. A tab the app opens (a <c>target="_blank"</c> link,
 /// <c>window.open</c>) joins the context's screens but does not become active on its own. When the active tab closes, the tab that opened it is active again.
 /// It needs an engine
@@ -442,7 +443,7 @@ internal sealed class Browser
     }
 
     /// <summary>
-    /// Waits for a response on the active tab that <paramref name="predicate"/> accepts. The predicate runs per response until one
+    /// Waits for a response in any tab that <paramref name="predicate"/> accepts. The predicate runs per response until one
     /// returns <c>true</c>; throwing fails the wait with the predicate's own error. The timeout bounds the match only, and defaults to
     /// the action timeout; zero waits for the test timeout. A body read inside the predicate is bounded by the wait, not by the action
     /// timeout, and a read of a response the wait passed over that is still running when the wait ends fails with <c>CANCELLED</c>.
@@ -457,7 +458,10 @@ internal sealed class Browser
         return WaitForResponseCoreAsync(predicate, timeout, cancellationToken);
     }
 
-    /// <summary>Waits for a response that an asynchronous <paramref name="predicate"/> accepts. See <see cref="WaitForResponseAsync(Func{PageResponse, bool}, TimeSpan?, CancellationToken)"/>.</summary>
+    /// <summary>
+    /// Waits for a response in any tab that an asynchronous <paramref name="predicate"/> accepts. The predicate runs per response until
+    /// one resolves to <c>true</c>; throwing fails the wait with the predicate's own error. The timeout bounds the match only, and defaults to the action timeout; zero waits for the test timeout.
+    /// </summary>
     public Task<PageResponse> WaitForResponseAsync(
         Func<PageResponse, Task<bool>> predicate,
         TimeSpan? timeout = null,
@@ -469,7 +473,7 @@ internal sealed class Browser
     }
 
     /// <summary>
-    /// Waits for a request on the active tab whose complete URL matches the glob <paramref name="pattern"/>, and resolves when the page
+    /// Waits for a request in any tab whose complete URL matches the glob <paramref name="pattern"/>, and resolves when the page
     /// sends it, before any response arrives. The glob grammar is the one of <see cref="WaitForResponseAsync(string, TimeSpan?, CancellationToken)"/>.
     /// The timeout bounds the match, and defaults to the action timeout; zero waits for the test timeout.
     /// </summary>
@@ -483,7 +487,7 @@ internal sealed class Browser
         return WaitForRequestCoreAsync(pattern, timeout, cancellationToken);
     }
 
-    /// <summary>Waits for a request whose URL matches <paramref name="pattern"/>. See <see cref="WaitForRequestAsync(string, TimeSpan?, CancellationToken)"/>.</summary>
+    /// <summary>Waits for a request in any tab whose URL matches <paramref name="pattern"/>, before any response arrives. The timeout bounds the match only, and defaults to the action timeout; zero waits for the test timeout.</summary>
     public Task<WebRequest> WaitForRequestAsync(
         Regex pattern,
         TimeSpan? timeout = null,
@@ -494,7 +498,10 @@ internal sealed class Browser
         return WaitForRequestCoreAsync(pattern, timeout, cancellationToken);
     }
 
-    /// <summary>Waits for a request of one HTTP method whose URL matches. See <see cref="WaitForResponseAsync(RouteMatcher, TimeSpan?, CancellationToken)"/>.</summary>
+    /// <summary>
+    /// Waits for a request in any tab of one HTTP method whose URL matches, before any response arrives. The method is case-insensitive,
+    /// and the URL keeps the glob or <see cref="Regex"/> grammar of the plain overloads. The timeout bounds the match only, and defaults to the action timeout; zero waits for the test timeout.
+    /// </summary>
     public Task<WebRequest> WaitForRequestAsync(
         RouteMatcher pattern,
         TimeSpan? timeout = null,
@@ -505,7 +512,10 @@ internal sealed class Browser
         return WaitForRequestCoreAsync(pattern, timeout, cancellationToken);
     }
 
-    /// <summary>Waits for a request that <paramref name="predicate"/> accepts. Predicate matching and errors work as in <see cref="WaitForResponseAsync(Func{PageResponse, bool}, TimeSpan?, CancellationToken)"/>.</summary>
+    /// <summary>
+    /// Waits for a request in any tab that <paramref name="predicate"/> accepts, before any response arrives. The predicate runs per
+    /// request until one returns <c>true</c>; throwing fails the wait with the predicate's own error. The timeout bounds the match only, and defaults to the action timeout; zero waits for the test timeout.
+    /// </summary>
     public Task<WebRequest> WaitForRequestAsync(
         Func<WebRequest, bool> predicate,
         TimeSpan? timeout = null,
@@ -516,7 +526,11 @@ internal sealed class Browser
         return WaitForRequestCoreAsync(predicate, timeout, cancellationToken);
     }
 
-    /// <summary>Waits for a request that an asynchronous <paramref name="predicate"/> accepts.</summary>
+    /// <summary>
+    /// Waits for a request in any tab that an asynchronous <paramref name="predicate"/> accepts, before any response arrives. The
+    /// predicate runs per request until one resolves to <c>true</c>; throwing fails the wait with the predicate's own error.
+    /// The timeout bounds the match only, and defaults to the action timeout; zero waits for the test timeout.
+    /// </summary>
     public Task<WebRequest> WaitForRequestAsync(
         Func<WebRequest, Task<bool>> predicate,
         TimeSpan? timeout = null,
@@ -530,6 +544,8 @@ internal sealed class Browser
     /// <summary>
     /// Records every matching request the attempt's pages send from now until the tracker is stopped, so a test can act first and wait
     /// or count afterwards. It covers every tab, and survives navigation, restart, and reset. Service worker fetches are left out.
+    /// A tracker records up to 2,000 requests: further matches are counted but not recorded, so a later wait can fail.
+    /// <see cref="RequestTracker.Clear"/> starts a new history.
     /// </summary>
     public Task<RequestTracker> TrackRequestsAsync(
         TrackRequestsOptions? options = null,

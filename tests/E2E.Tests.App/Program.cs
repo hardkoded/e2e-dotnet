@@ -11,6 +11,8 @@ using System.Text;
 //   serve <port> [ignore-sigterm]  answers every request with 200 on 127.0.0.1 until it is stopped
 //   serve-for <port> <ms>          serves for that long, then exits
 //   spawn <port>                   starts `serve <port>` as a child, then exits at once
+//   serve-exit <port> <mode> <prefix>  upstream's app-command-exit server.cjs: writes its pid to <prefix>pid and <prefix> to `starts`, and serves; once
+//                                  <prefix>exit-now exists it prints 30 lines and `APP_SECRET`, then exits with <mode>, or sends itself SIGTERM for `SIGTERM`
 //   serve-logged <port>            appends `app` to startup.log in the working directory, then serves like `serve`
 //   serve-crash <port>             serve-logged that, once a file named `crash` exists in the working directory, prints `fatal: boom from shared app` to stderr and exits 1
 //   serve-launcher <port>          starts `serve-logged <port>` as a child that outlives it, then exits 0 once a file named `exit-leader` exists in the working directory
@@ -52,6 +54,40 @@ switch (args[0])
         child.ArgumentList.Add(args[1]);
         System.Diagnostics.Process.Start(child);
         return 0;
+    case "serve-exit":
+        var control = args.Length > 3 ? args[3] : "";
+        File.WriteAllText(
+            control + "pid",
+            Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        );
+        File.AppendAllText("starts", control + "\n");
+        _ = Task.Run(async () =>
+        {
+            while (!File.Exists(control + "exit-now"))
+            {
+                await Task.Delay(10);
+            }
+
+            var lines = Enumerable.Range(0, 30).Select(index => "app output " + index);
+            Console.Out.Write(
+                string.Join('\n', lines)
+                    + "\napp exiting intentionally: "
+                    + Environment.GetEnvironmentVariable("APP_SECRET")
+                    + "\n"
+            );
+            Console.Out.Flush();
+            if (args[2] == "SIGTERM")
+            {
+                System.Diagnostics.Process.Start(
+                    "kill",
+                    ["-TERM", Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture)]
+                );
+                return;
+            }
+
+            Environment.Exit(int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture));
+        });
+        return await Serve(int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture), false);
     case "serve-logged":
         File.AppendAllText("startup.log", "app\n");
         return await Serve(int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture), false);

@@ -73,4 +73,10 @@ public sealed record BrowserStackDevicesOptions
     /// notifications.
     /// </summary>
     public bool? NoResignApp { get; init; }
+
+    /// <summary>Route traffic from the leased device through a BrowserStack Local tunnel already running on the runner (<c>BrowserStackLocal</c>).</summary>
+    public bool? Local { get; init; }
+
+    /// <summary>Named BrowserStack Local tunnel to route through (<c>BrowserStackLocal --local-identifier &lt;id&gt;</c>). Requires <see cref="Local"/>.</summary>
+    public string? LocalIdentifier { get; init; }
 }

@@ -385,7 +385,10 @@ public sealed partial class MobileEngineAdapter
             )
         );
         // The declared build path, relative and with `/`, names the same app on every machine and OS.
-        return new EngineValidateResult { AppIdentity = app.BundleId ?? TargetApps.NormalizeAppPath(app.AppPath!) };
+        return new EngineValidateResult
+        {
+            AppIdentity = app.BundleId ?? TargetApps.PortableAppPath(app.AppPath, null)!,
+        };
     }
 
     /// <summary>
