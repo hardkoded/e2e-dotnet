@@ -147,6 +147,9 @@ targets run on one engine object, and its worker shuts down after its tests.
   `aria-labelledby` target, or a `<label>`, not a button's own text. An
   exact label query also matches the label text with zero-width spaces
   (U+200B) and soft hyphens (U+00AD) removed, as e2e-inc/e2e#3624 does.
+  A role query's `Checked` and `Disabled` read the matched element's own state:
+  an icon inside a disabled button matches `Disabled = false`, though
+  `IsDisabledAsync()` on it reads the button.
 - **Screenshots and soft checks:** a locator's `ToHaveScreenshotAsync` scrolls
   into view before every capture and compares a match taller than the viewport
   whole (web and Electron); `Mask` there also covers a hidden match that keeps
