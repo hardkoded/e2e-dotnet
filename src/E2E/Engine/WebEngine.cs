@@ -9802,7 +9802,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 new SemanticNodeStates(
                     Secure: dto.Secure ? true : null,
                     Hidden: dto.Hidden ? true : null,
-                    Checked: dto.CheckedReported ? dto.Checked : null,
+                    Checked: dto.Checked,
                     Disabled: dto.Disabled ? true : null,
                     Selected: dto.Selected ? true : null,
                     Expanded: dto.ExpandedAbsent ? null : dto.Expanded,
@@ -10179,9 +10179,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         public bool Disabled { get; set; }
 
-        public bool Checked { get; set; }
-
-        public bool CheckedReported { get; set; }
+        public bool? Checked { get; set; }
 
         public bool Expanded { get; set; }
 

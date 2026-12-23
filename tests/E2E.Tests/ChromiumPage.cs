@@ -225,7 +225,7 @@ public sealed class ChromiumPage : IAsyncLifetime
             node.GetProperty("secure").GetBoolean(),
             node.GetProperty("hidden").GetBoolean(),
             node.GetProperty("selected").GetBoolean(),
-            node.GetProperty("checked").GetBoolean(),
+            BooleanOf(node, "checked"),
             node.GetProperty("disabled").GetBoolean(),
             node.GetProperty("attributes")
                 .EnumerateObject()
@@ -243,6 +243,12 @@ public sealed class ChromiumPage : IAsyncLifetime
                     rect.GetProperty("height").GetDouble()
                 )
         );
+    }
+
+    private static bool? BooleanOf(JsonElement node, string name)
+    {
+        var value = node.GetProperty(name);
+        return value.ValueKind == JsonValueKind.Null ? null : value.GetBoolean();
     }
 
     private static string? StringOf(JsonElement node, string name)
@@ -266,7 +272,7 @@ public sealed record ReadNode(
     bool Secure,
     bool Hidden,
     bool Selected,
-    bool Checked,
+    bool? Checked,
     bool Disabled,
     IReadOnlyDictionary<string, string> Attributes,
     BoundingBox? Rect

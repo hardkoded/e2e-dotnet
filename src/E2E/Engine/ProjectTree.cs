@@ -183,7 +183,7 @@ internal static class ProjectTree
             new SemanticNodeStates(
                 Secure: raw.Secure ? true : null,
                 Hidden: raw.Hidden ? true : null,
-                Checked: raw.CheckedReported ? raw.Checked : null,
+                Checked: raw.Checked,
                 Disabled: raw.Disabled ? true : null,
                 Selected: raw.Selected ? true : null,
                 Expanded: raw.ExpandedAbsent ? null : raw.Expanded,

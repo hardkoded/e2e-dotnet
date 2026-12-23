@@ -209,9 +209,9 @@ public sealed class CheckedAndSelectedTests(ChromiumPage chromium) : IClassFixtu
         );
         var nodes = await chromium.CaptureAsync();
         var agree = Node(nodes, "agree");
-        Assert.Equal(("checkbox", "Agree", true), (agree.Role, agree.Name, agree.Checked));
+        Assert.Equal(("checkbox", "Agree", (bool?)true), (agree.Role, agree.Name, agree.Checked));
         var large = Node(nodes, "large");
-        Assert.Equal(("radio", "Large", false), (large.Role, large.Name, large.Checked));
+        Assert.Equal(("radio", "Large", (bool?)false), (large.Role, large.Name, large.Checked));
         foreach (var id in new[] { "agree", "large" })
         {
             Assert.False(Node(nodes, id).Hidden, id);
@@ -261,6 +261,45 @@ public sealed class CheckedAndSelectedTests(ChromiumPage chromium) : IClassFixtu
         {
             Assert.DoesNotContain(nodes, node => node.TestId == id);
         }
+    }
+
+    [Fact]
+    public async Task Reads_checked_boolean_values_without_case_sensitivity_while_a_native_control_still_wins()
+    {
+        await chromium.Page.SetContentAsync(
+            """
+            <div role="checkbox" aria-checked="TRUE" tabindex="0" data-testid="upper">Remember me</div>
+            <div role="switch" aria-checked="TrUe" tabindex="0" data-testid="mixed">Dark mode</div>
+            <div role="checkbox" aria-checked="FALSE" tabindex="0" data-testid="off">Newsletter</div>
+            <input type="checkbox" aria-checked="FALSE" checked aria-label="Native" data-testid="native">
+            """
+        );
+        var nodes = await chromium.CaptureAsync();
+        Assert.True(Node(nodes, "upper").Checked);
+        Assert.True(Node(nodes, "mixed").Checked);
+        Assert.False(Node(nodes, "off").Checked);
+        Assert.True(Node(nodes, "native").Checked);
+        foreach (var testId in new[] { "upper", "mixed", "off", "native" })
+        {
+            Assert.True(
+                Node(nodes, testId).Checked == await chromium.Page.GetByTestId(testId).IsCheckedAsync(),
+                testId
+            );
+        }
+
+        Assert.Equal(2, await chromium.Page.GetByRole(AriaRole.Checkbox, new() { Checked = true }).CountAsync());
+        Assert.Equal(1, await chromium.Page.GetByRole(AriaRole.Switch, new() { Checked = true }).CountAsync());
+    }
+
+    [Fact]
+    public async Task Keeps_a_range_widgets_value_out_of_the_tree_which_the_model_and_recordings_read()
+    {
+        await chromium.Page.SetContentAsync(
+            """<div role="slider" aria-label="Volume" aria-valuenow="50" tabindex="0" data-testid="volume" style="width:100px;height:10px"></div>"""
+        );
+        var nodes = await chromium.CaptureAsync();
+        Assert.Equal("slider", Node(nodes, "volume").Role);
+        Assert.Null(Node(nodes, "volume").Value);
     }
 
     private static ReadNode Node(IReadOnlyList<ReadNode> nodes, string testId)
