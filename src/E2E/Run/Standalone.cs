@@ -269,6 +269,9 @@ internal sealed class StandaloneHost
     private Task? _unsettled;
     private bool _closed;
     private bool _unsafeToReuse;
+
+    /// <summary>Whether an open was cut off while the engine still ran it (upstream's <c>needsReplacement</c>).</summary>
+    private bool _retired;
     private readonly bool _concurrent;
 
     internal StandaloneHost(StandaloneHostOptions options, AttemptPolicy? policy = null)
@@ -316,12 +319,13 @@ internal sealed class StandaloneHost
                 );
             }
 
-            if (_unsafeToReuse)
+            // A close that failed, or an open abandoned while the engine still ran it, leaves isolation uncertain. Upstream's `checkAvailable`.
+            if (_unsafeToReuse || _retired)
             {
                 return Task.FromException<StandaloneAttempt>(
                     new EngineException(
-                        "WORKER_PROTOCOL",
-                        "the e2e host cannot open another session after one closed with failures"
+                        EngineErrorCodes.EngineFailure,
+                        "cannot open another context on this runtime after an unfinished launch or failed cleanup"
                     )
                 );
             }
@@ -562,7 +566,25 @@ internal sealed class StandaloneHost
         try
         {
             started = await E2ESession
-                .LaunchAsync(session, _workerEnv, scope.Token, OnCleanupFailure, _workerSessions)
+                .LaunchAsync(
+                    session,
+                    _workerEnv,
+                    scope.Token,
+                    OnCleanupFailure,
+                    _workerSessions,
+                    // A borrowed worker is the run's: upstream's runner replaces it, which is not this host's to refuse.
+                    _options.Borrows
+                        is null
+                    && _options.BorrowsWorker is null
+                        ? () =>
+                        {
+                            lock (_gate)
+                            {
+                                _retired = true;
+                            }
+                        }
+                        : null
+                )
                 .ConfigureAwait(false);
             if (scope.IsCancellationRequested)
             {

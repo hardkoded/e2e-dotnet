@@ -102,7 +102,7 @@ public sealed class OpenHostLifecycleTests : IDisposable
         Assert.Equal(["prepare", "init", "dispose", "finish"], toy.Lifecycle);
 
         var reuse = await Assert.ThrowsAsync<EngineException>(() => opened.OpenAttemptAsync(Options(toy)));
-        Assert.Equal("WORKER_PROTOCOL", reuse.Code);
+        Assert.Equal("ENGINE_FAILURE", reuse.Code);
         Assert.Equal(1, toy.Lifecycle.Count(step => step == "init"));
         Assert.Equal(1, toy.Lifecycle.Count(step => step == "finish"));
         var errors = await opened.CloseAsync();
@@ -151,7 +151,7 @@ public sealed class OpenHostLifecycleTests : IDisposable
         var reuse = await Assert.ThrowsAsync<EngineException>(() =>
             opened.OpenAttemptAsync(Options(fake, "unsafe reuse after failed launch"))
         );
-        Assert.Equal("WORKER_PROTOCOL", reuse.Code);
+        Assert.Equal("ENGINE_FAILURE", reuse.Code);
         Assert.Equal(1, fake.AttemptsStarted);
         Assert.Equal(1, fake.Disposes);
         Assert.Equal(1, fake.Finishes);

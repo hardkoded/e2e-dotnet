@@ -1772,9 +1772,20 @@ internal static class ReadSemantics
               : autocomplete === "one-time-code" ? "one-time-code"
               : null;
             const nodeRect = rectOf(el);
+            const name = isFrame ? cut(getAttr(el, "title") || "", 256) || null : nameOf(el, role, forLocator);
+            const level = levelOf(el, role);
+            // A role query filters on the element's own states, not the ones of the control it stands for.
+            let ariaRead;
+            if (state.allRead === true && target !== el && (role !== null || ariaRoleOf(el) !== null)) {
+              const ownDisabled = disabledOf(el);
+              if (ownDisabled !== disabled || own.checked !== checked) {
+                ariaRead = { role, name, level, states: { disabled: ownDisabled, checked: own.checked ?? false } };
+              }
+            }
             return {
+              ...(ariaRead === undefined ? {} : { ariaRead }),
               role,
-              name: isFrame ? cut(getAttr(el, "title") || "", 256) || null : nameOf(el, role, forLocator),
+              name,
               // A leaf keeps its own text too: a labelled status or button
               // reads its content, not its label, as upstream's node read
               // does. A secure field withholds it. innerText is empty for a
@@ -1791,7 +1802,7 @@ internal static class ReadSemantics
               testId: getAttr(el, testIdAttribute),
               placeholder: getAttr(el, "placeholder"),
               inputPurpose,
-              level: levelOf(el, role),
+              level,
               disabled: disabled,
               checked: checked,
               mixed: isMixed(el, role),
@@ -1987,19 +1998,19 @@ internal static class ReadSemantics
               const ariaRole = ariaRoleOf(el);
               if (ariaRole !== node.role) {
                 const raw = ariaRole === null ? null : nameAs(el, ariaRole, true);
-                node.ariaRead = { role: ariaRole, name: reportedName(el, raw), level: ariaRole === null ? null : levelOf(el, ariaRole) };
+                node.ariaRead = { ...node.ariaRead, role: ariaRole, name: reportedName(el, raw), level: ariaRole === null ? null : levelOf(el, ariaRole) };
                 return;
               }
               if (node.role === null) return;
               if (needsRoleName(el, node.role)) {
                 const name = reportedName(el, nameAs(el, node.role, true));
-                if (name !== node.name) node.ariaRead = { role: node.role, name, level: node.level };
+                if (name !== node.name) node.ariaRead = { ...node.ariaRead, role: node.role, name, level: node.level };
                 return;
               }
             };
             // Each element read as node mode reads it, with the whole href kept in its attributes, as a locator read does.
             const fieldsFor = (el) => {
-              const fields = fieldsOf(el, roleOf(el), { isHidden: hiddenOf(el), focused, testIdAttribute, textLimit: null, forLocator: true, followLabel: true });
+              const fields = fieldsOf(el, roleOf(el), { isHidden: hiddenOf(el), focused, testIdAttribute, textLimit: null, forLocator: true, followLabel: true, allRead: true });
               const href = getAttr(el, "href");
               if (href !== null) fields.attributes.href = href;
               // A locator read keeps every attribute, the test id's too, as upstream's all projection does.
@@ -2053,6 +2064,11 @@ internal static class ReadSemantics
                     return hasAttribute.call(el, testIdAttribute);
                   case "placeholder":
                     return listed && hasAttribute.call(el, "placeholder");
+                  case "displayValue": {
+                    const control = isHtml(el) ? tagOf(el).toLowerCase() : "";
+                    if (control === "input") return el.type !== "checkbox" && el.type !== "radio";
+                    return control === "textarea" || control === "select";
+                  }
                   case "keep":
                     return keep?.has(el) === true;
                 }

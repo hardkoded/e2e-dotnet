@@ -359,7 +359,8 @@ public sealed class E2ESession : IAsyncDisposable
         IReadOnlyDictionary<string, string?>? env,
         CancellationToken cancellationToken,
         Action<Exception>? onCleanupFailure = null,
-        EngineSessions? workerEngineSessions = null
+        EngineSessions? workerEngineSessions = null,
+        Action? onRetired = null
     )
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -625,6 +626,12 @@ public sealed class E2ESession : IAsyncDisposable
         }
         catch
         {
+            // .NET-only: a launch with no worker of the host's keeps the sessions to itself, so the host is told here what they learned.
+            if (engineSessions.NeedsReplacement)
+            {
+                onRetired?.Invoke();
+            }
+
             // A launch that failed after the worker started leaves a worker nobody else ends: it is this launch's own.
             if (OwnsWorker(options, workerEngineSessions))
             {

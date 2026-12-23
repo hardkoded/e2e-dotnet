@@ -242,6 +242,11 @@ internal sealed class EngineSessions
     private Task<EngineWorker>? _worker;
     private bool _workerFailed;
     private Engine<object>? _engine;
+
+    // A start or an open its budget or a cancel abandoned, until what it returns is disposed of: the worker's end waits for them. Upstream's `acquisition`.
+    private Task? _acquisition;
+    private readonly System.Collections.Concurrent.ConcurrentBag<Task> _lateHandles = [];
+    private bool _needsReplacement;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, AttemptOpening> _openings = new();
 
     public EngineSessions(EngineSessionsOptions options)
@@ -269,6 +274,12 @@ internal sealed class EngineSessions
     /// only record it again. Upstream's <c>canRetry</c>.
     /// </summary>
     public bool CanRetry => !Volatile.Read(ref _workerFailed);
+
+    /// <summary>
+    /// Whether an open was abandoned while the engine still ran it, so the worker's isolation is uncertain and a standalone host opens no other
+    /// context on it. Upstream's <c>needsReplacement</c>.
+    /// </summary>
+    public bool NeedsReplacement => Volatile.Read(ref _needsReplacement);
 
     /// <summary>
     /// Starts the engine's worker scope once per worker, before the first session. Boot work is bounded by the launch timeout but never charged
@@ -328,51 +339,11 @@ internal sealed class EngineSessions
                         _options.LaunchTimeout,
                         "launch",
                         _options.InterruptSignal,
-                        async signal =>
+                        signal =>
                         {
-                            var started = await EngineManifest
-                                .StartAsync(
-                                    engine,
-                                    new EngineStartOptions<object>
-                                    {
-                                        App = _options.App,
-                                        ProjectRoot = _options.ProjectRoot,
-                                        Worker = _options.WorkerData,
-                                        Headed = _options.Headed,
-                                        Overrides = _options.Overrides,
-                                        GetReservedResources = _options.ReserveHost is { } reserveHost
-                                            ? async signal =>
-                                            {
-                                                var reservation = reserveHost(engine.Name, _options.TargetName);
-                                                try
-                                                {
-                                                    return (
-                                                        await HostReservations
-                                                            .AvailabilityAsync(reservation, engine.Name, signal)
-                                                            .ConfigureAwait(false)
-                                                    ).ReservedResources;
-                                                }
-                                                finally
-                                                {
-                                                    reservation.Release();
-                                                }
-                                            }
-                                            : null,
-                                        Signal = signal,
-                                        OnNotice = line => _options.OnNotice?.Invoke(line),
-                                    }
-                                )
-                                .ConfigureAwait(false);
-                            ownership.Retain(started);
-
-                            // A start that outlived its budget or an interrupt: the lifecycle already failed, and no one else disposes it.
-                            if (signal.IsCancellationRequested || ownership.Abandoned)
-                            {
-                                await DisposeAbandonedAsync(ownership).ConfigureAwait(false);
-                                signal.ThrowIfCancellationRequested();
-                            }
-
-                            return started;
+                            var acquisition = AcquireAsync(signal);
+                            _acquisition = acquisition;
+                            return acquisition;
                         }
                     )
                 )
@@ -380,6 +351,53 @@ internal sealed class EngineSessions
             // Only the catch below abandons a start, so the transfer of a start that returned cannot lose.
             ownership.TryTransfer();
             return worker;
+
+            async Task<EngineWorker> AcquireAsync(CancellationToken signal)
+            {
+                var started = await EngineManifest
+                    .StartAsync(
+                        engine,
+                        new EngineStartOptions<object>
+                        {
+                            App = _options.App,
+                            ProjectRoot = _options.ProjectRoot,
+                            Worker = _options.WorkerData,
+                            Headed = _options.Headed,
+                            Overrides = _options.Overrides,
+                            GetReservedResources = _options.ReserveHost is { } reserveHost
+                                ? async signal =>
+                                {
+                                    var reservation = reserveHost(engine.Name, _options.TargetName);
+                                    try
+                                    {
+                                        return (
+                                            await HostReservations
+                                                .AvailabilityAsync(reservation, engine.Name, signal)
+                                                .ConfigureAwait(false)
+                                        ).ReservedResources;
+                                    }
+                                    finally
+                                    {
+                                        reservation.Release();
+                                    }
+                                }
+                                : null,
+                            Signal = signal,
+                            OnNotice = line => _options.OnNotice?.Invoke(line),
+                        }
+                    )
+                    .ConfigureAwait(false);
+                ownership.Retain(started);
+
+                // A start that outlived its budget or an interrupt: the lifecycle already failed, and no one else disposes it.
+                if (signal.IsCancellationRequested || ownership.Abandoned)
+                {
+                    await DisposeAbandonedAsync(ownership).ConfigureAwait(false);
+                    signal.ThrowIfCancellationRequested();
+                }
+
+                return started;
+            }
         }
         catch
         {
@@ -490,15 +508,61 @@ internal sealed class EngineSessions
         {
             worker = await started.ConfigureAwait(false);
         }
-#pragma warning disable CA1031 // A worker that failed to start holds nothing.
+#pragma warning disable CA1031 // A worker that failed to start holds nothing, once a start still running has disposed of what it returned.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            if (_acquisition is { } acquisition)
+            {
+                await WaitForAbandonedAsync(acquisition, onFailure).ConfigureAwait(false);
+            }
+
+            return;
+        }
+
+        if (!_lateHandles.IsEmpty)
+        {
+            await WaitForAbandonedAsync(Task.WhenAll(_lateHandles), onFailure).ConfigureAwait(false);
+        }
+
+        await DisposeWithinBudgetAsync(worker.Dispose, "disposing the engine worker", reuseSignal, onFailure)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Waits, within the cleanup budget, for an abandoned start or open to end; one still running then is a cleanup failure.</summary>
+    private Task WaitForAbandonedAsync(Task abandoned, Action<Exception>? onFailure) =>
+        DisposeWithinBudgetAsync(
+            async options =>
+            {
+                await abandoned.WaitAsync(options.Signal).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                // Its own failure was the launch's; only running out of budget is one here.
+                options.Signal.ThrowIfCancellationRequested();
+            },
+            "waiting for what the engine still opens",
+            null,
+            onFailure
+        );
+
+    /// <summary>Disposes the handle an abandoned open returns after all, so it does not stay open. Upstream's <c>createHandleSession</c> close.</summary>
+    private async Task DisposeLateHandleAsync(Task<EngineSessionHandle> opening)
+    {
+        EngineSessionHandle handle;
+        try
+        {
+            handle = await opening.ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // An open that failed holds nothing, and the launch already failed.
         catch (Exception)
 #pragma warning restore CA1031
         {
             return;
         }
 
-        await DisposeWithinBudgetAsync(worker.Dispose, "disposing the engine worker", reuseSignal, onFailure)
-            .ConfigureAwait(false);
+        if (handle?.Dispose is { } dispose)
+        {
+            await DisposeWithinBudgetAsync(dispose, "disposing the handle", null, _options.OnLateCleanupFailure)
+                .ConfigureAwait(false);
+        }
     }
 
     /// <summary>
@@ -620,23 +684,24 @@ internal sealed class EngineSessions
         _openings[attemptId] = opening;
         ITargetSession? target = null;
         EngineSessionHandle? sessionHandle = null;
+        Task<EngineSessionHandle>? pending = null;
+        var openSignal = CancellationToken.None;
         opening.Screen = snapshot => target?.Screens.Push(snapshot);
         try
         {
             var worker = await StartWorkerOnceAsync().ConfigureAwait(false);
-            sessionHandle = await Launch("opening a session on engine " + engineName, signal, launchSignal =>
-                    worker.Open(
-                        new EngineOpenOptions
-                        {
-                            AttemptId = attemptId,
-                            BasicAuth = start.BasicAuth,
-                            Overrides = plan.Overrides,
-                            Traced = plan.Traced,
-                            OnEvent = Route(sinks, opening, plan.Traced),
-                            Signal = launchSignal,
-                        }
-                    )
-                )
+            sessionHandle = await Launch("opening a session on engine " + engineName, signal, launchSignal => pending =
+                        worker.Open(
+                            new EngineOpenOptions
+                            {
+                                AttemptId = attemptId,
+                                BasicAuth = start.BasicAuth,
+                                Overrides = plan.Overrides,
+                                Traced = plan.Traced,
+                                OnEvent = Route(sinks, opening, plan.Traced),
+                                Signal = openSignal = launchSignal,
+                            }
+                        ))
                 .ConfigureAwait(false);
             var started = opening.Started;
             if (definition is not null)
@@ -711,6 +776,29 @@ internal sealed class EngineSessions
         }
         catch
         {
+            // An open the launch's budget or a cancel cut off (not one that failed by itself) may still hold its slot.
+            if (sessionHandle is null && pending is not null && openSignal.IsCancellationRequested)
+            {
+                // A caller's cancel waits for the open to end, as upstream's lifecycle does, so one that stops when told retires nothing.
+                if (signal.IsCancellationRequested && Bounded(_options.CleanupTimeout))
+                {
+                    await ((Task)pending.WaitAsync(_options.CleanupTimeout)).ConfigureAwait(
+                        ConfigureAwaitOptions.SuppressThrowing
+                    );
+                }
+
+                if (!pending.IsCompleted)
+                {
+                    Volatile.Write(ref _needsReplacement, true);
+                }
+
+                // The in-tree bridge's starter ends its own attempt below.
+                if (opening.Starter is null)
+                {
+                    _lateHandles.Add(DisposeLateHandleAsync(pending));
+                }
+            }
+
             // The attempt's isolation is open, or a timed-out start may still open it: end it within the cleanup budget, or the retry opens a
             // second one.
             try
