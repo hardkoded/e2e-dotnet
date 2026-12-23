@@ -95,6 +95,31 @@ internal static class WebSupport
         _ = DisposeWhenSettledAsync(read);
     }
 
+    /// <summary>Releases every handle a query yields once it settles, as <see cref="DisposeWhenSettled"/> does for one.</summary>
+    public static void DisposeAllWhenSettled(Task<IReadOnlyList<IElementHandle>> query)
+    {
+        _ = query.ContinueWith(
+            static done =>
+            {
+                if (done.IsCompletedSuccessfully)
+                {
+                    foreach (var handle in done.Result)
+                    {
+                        DisposeQuietly(handle);
+                    }
+                }
+                else
+                {
+                    // The query failed: there is nothing to release, and its error was the caller's.
+                    _ = done.Exception;
+                }
+            },
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default
+        );
+    }
+
     /// <summary>
     /// Releases the pin of a lookup that settles after the operation abandoned it, so the list is not held for good. .NET-only, as
     /// <see cref="DisposeWhenSettled"/>: the pin is the port's own (see <see cref="RefRegistry.LookupPinnedAsync"/>).

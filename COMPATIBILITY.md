@@ -1460,8 +1460,9 @@ The test fixtures (`E2EFixture`) build one engine per test, so they clear `Dispo
 ### DOM/in-page scripts: role, name and state read fixes (e2e-inc/e2e#3739, #3743, #3790, #3832 and more, issue #4253)
 
 - The shared reader ports e2e-inc/e2e#3739, #3743, #3785, #3790, #3801, #3802, #3808, #3832, #3845, #3848, #3878, #3880, #3883, #3887, #3902, #3907, #3920 and #3921. #3832 also reaches `PageScript`; its `nodeOp` change is in upstream's web `node-ops.ts` only, which has no counterpart here, so the Electron `NodeOps` is unchanged; the retargeting of state reads from a label or button (e2e-inc/e2e#3879, #4288).
-- Not ported: the `[checked]`/`[selected]` raw selectors against page-defined getters, which Playwright's selector engine reads in the main world (#4289). The `node-ops.ts` `querySelectorAllDeep` changes have no counterpart, since the port's role queries are Playwright's.
+- Not ported: the `node-ops.ts` `querySelectorAllDeep` changes have no counterpart, since the port's role queries are Playwright's.
 - Ported later (#4290): the text of `aria-owns` targets in accessible names (upstream's `childrenNameOf`), with e2e-inc/e2e#3918's check that skips a target hidden from the accessibility tree.
+- Raw `role=` state selectors (e2e-inc/e2e#3832, issue #4289). A raw selector with `[checked]` or `[selected]` is matched without `e2e-read` in its chain, so Playwright reads the native states past getters the page defines; its matches are read through their handles (`ReadSelector.FiltersNativeState`). The query and the read are then two calls, so the selector is queried again after the read, and the reads stand only if it matches the very same elements: a page that replaces them continuously ends the locate on its timeout. `GetByRole(Checked: ...)` and `Selected`, and a raw state selector under a semantic locator or a `visible` query, still run in the main world and see the page's getters (#4312).
 
 ### DOM/in-page scripts: role-name, realm, editor and label fixes (e2e-inc/e2e#3419, #3561, #3577, #3597, #3613, #3576, #3621, #3626, #3625, issue #4119)
 
