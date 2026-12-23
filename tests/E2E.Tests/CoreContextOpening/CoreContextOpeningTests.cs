@@ -63,6 +63,17 @@ public sealed class CoreContextOpeningTests : IAsyncLifetime
         return opened;
     }
 
+    private PreparedEngine Prepare(CoreFakeEngine engine) =>
+        Launch.Prepare(
+            (IEngine)engine,
+            new PrepareOptions
+            {
+                App = FakeApp,
+                Cwd = _dir,
+                Env = new Dictionary<string, string?>(),
+            }
+        );
+
     /// <summary>Storage read on a context configured with <c>TOKEN</c>, which is disposed of before the Blob is restored anywhere.</summary>
     private async Task<Blob> SavedStorage()
     {
@@ -107,6 +118,30 @@ public sealed class CoreContextOpeningTests : IAsyncLifetime
         Assert.DoesNotContain(Token, tree, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task RedactsThemAfterStorageSetAndOnAnotherLaunchWithTheSameStorage()
+    {
+        var storage = await SavedStorage();
+        await using var runtime = Prepare(new CoreFakeEngine(Echoing(), state: true));
+        var plain = await Launch.LaunchAsync(runtime);
+        await plain.Screen.NavigateAsync("/");
+        Assert.Contains(Token, await plain.Screen.TreeAsync(), StringComparison.Ordinal);
+
+        var sibling = await Launch.LaunchAsync(runtime, new ContextOptions { Storage = storage });
+        await sibling.Screen.NavigateAsync("/");
+        Assert.DoesNotContain(Token, await sibling.Screen.TreeAsync(), StringComparison.Ordinal);
+        await sibling.CloseAsync();
+        Assert.Contains("signed in as <secret:TOKEN>", await plain.Screen.TreeAsync(), StringComparison.Ordinal);
+        await plain.CloseAsync();
+        await runtime.DisposeAsync();
+
+        var other = await Host(new CoreFakeEngine(Echoing(), state: true), new LaunchOptions { App = FakeApp });
+        await other.Storage.SetAsync(storage);
+        await other.Screen.NavigateAsync("/");
+        Assert.Contains("signed in as <secret:TOKEN>", await other.Screen.TreeAsync(), StringComparison.Ordinal);
+    }
+
+    // .NET-only: the same through context.CreateAsync, which upstream removed.
     [Fact]
     public async Task RedactsThemAfterStorageSetAndInASiblingCreateStorageOpened()
     {
@@ -283,6 +318,57 @@ public sealed class CoreContextOpeningTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task KeepsTheSuccessfulParallelLaunchOpenWhenAnotherRejectsUntilItsCallerClosesIt()
+    {
+        var fake = new CoreFakeEngine
+        {
+            OnOpenAt = index =>
+                index == 1 ? Task.FromException(new InvalidOperationException("open refused")) : Task.CompletedTask,
+        };
+        await using var runtime = Prepare(fake);
+        var first = await Launch.LaunchAsync(runtime);
+        await first.Screen.NavigateAsync("/");
+        var screenshot = await first.Screen.ScreenshotAsync("first");
+        var results = await Task.WhenAll(Settled(Launch.LaunchAsync(runtime)), Settled(Launch.LaunchAsync(runtime)));
+        await first.CloseAsync();
+        Assert.Equal(
+            ["fulfilled", "rejected"],
+            results.Select(result => result.Context is null ? "rejected" : "fulfilled").Order()
+        );
+        foreach (var (context, reason) in results)
+        {
+            if (context is null)
+            {
+                Assert.Contains("open refused", reason!.Message, StringComparison.Ordinal);
+                continue;
+            }
+
+            await using var sibling = context;
+            Assert.Equal((3, 2, 0), (fake.Starts, fake.Disposes, fake.WorkerDisposes));
+            Assert.True(File.Exists(screenshot));
+            await sibling.Screen.NavigateAsync("/");
+        }
+
+        Assert.Equal((3, 0), (fake.Disposes, fake.WorkerDisposes));
+        await runtime.DisposeAsync();
+        Assert.Equal(1, fake.WorkerDisposes);
+        Assert.False(File.Exists(screenshot));
+
+        static async Task<(Context? Context, Exception? Reason)> Settled(Task<Context> opening)
+        {
+            try
+            {
+                return (await opening.WaitAsync(Bound), null);
+            }
+            catch (Exception cause) when (cause is not TimeoutException)
+            {
+                return (null, cause);
+            }
+        }
+    }
+
+    // .NET-only: the same through context.CreateAsync, which upstream removed.
+    [Fact]
     public async Task KeepsTheSuccessfulParallelCreateOpenWhenAnotherRejectsUntilItsCallerClosesIt()
     {
         var fake = new CoreFakeEngine
@@ -333,6 +419,48 @@ public sealed class CoreContextOpeningTests : IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task LetsTheFirstCloseFinishWhileASiblingIsStillClosingAndWaitsForBothBeforeEndingTheRuntime()
+    {
+        var closing = new Gate();
+        var release = new Gate();
+        var fake = new CoreFakeEngine
+        {
+            OnClose = async index =>
+            {
+                if (index != 1)
+                {
+                    return;
+                }
+
+                closing.Open();
+                await release.Task;
+            },
+        };
+        await using var runtime = Prepare(fake);
+        var context = await Launch.LaunchAsync(runtime);
+        var sibling = await Launch.LaunchAsync(runtime);
+        var pending = sibling.CloseAsync();
+        Task ending;
+        try
+        {
+            await closing.Task.WaitAsync(Bound);
+            await context.CloseAsync().WaitAsync(Bound);
+            ending = runtime.DisposeAsync().AsTask();
+            Assert.Equal(0, fake.WorkerDisposes);
+            Assert.Same(pending, sibling.CloseAsync());
+        }
+        finally
+        {
+            release.Open();
+        }
+
+        await pending.WaitAsync(Bound);
+        await ending.WaitAsync(Bound);
+        Assert.Equal((2, 1), (fake.Disposes, fake.WorkerDisposes));
+    }
+
+    // .NET-only: the same through context.CreateAsync, which upstream removed.
     [Fact]
     public async Task LetsTheFirstCloseFinishWhileASiblingIsStillClosingAndWaitsForBothBeforeEndingTheWorker()
     {
@@ -474,6 +602,49 @@ public sealed class CoreContextOpeningTests : IAsyncLifetime
         }
     }
 
+    [Fact]
+    public async Task KeepsTemporaryArtifactsUntilThePreparedRuntimeCloses()
+    {
+        var fake = new CoreFakeEngine();
+        await using var runtime = Prepare(fake);
+        var first = await Launch.LaunchAsync(runtime);
+        await first.Screen.NavigateAsync("/");
+        var screenshot = await first.Screen.ScreenshotAsync("first");
+        {
+            await using var sibling = await Launch.LaunchAsync(runtime);
+            await first.CloseAsync();
+            Assert.True(File.Exists(screenshot));
+            await sibling.Screen.NavigateAsync("/");
+        }
+
+        Assert.True(File.Exists(screenshot));
+        await runtime.DisposeAsync();
+        Assert.False(File.Exists(screenshot));
+        Assert.Equal((2, 1), (fake.Disposes, fake.WorkerDisposes));
+    }
+
+    [Fact]
+    public async Task AllowsAFreshLaunchAfterTheFirstLaunchRejectsStorageFromAnotherApp()
+    {
+        var source = await Host(
+            new CoreFakeEngine(state: true),
+            new LaunchOptions { App = new LaunchApp { Url = "http://127.0.0.1:9/other" } }
+        );
+        var storage = await source.Storage.GetAsync();
+        var fake = new CoreFakeEngine(state: true);
+        await using var runtime = Prepare(fake);
+        var refused = await Assert.ThrowsAnyAsync<E2EException>(() =>
+            Launch.LaunchAsync(runtime, new ContextOptions { Storage = storage })
+        );
+        Assert.Equal("SESSION_MISMATCH", refused.Code);
+        Assert.Empty(fake.Events);
+        await using var context = await Launch.LaunchAsync(runtime);
+        await context.Screen.NavigateAsync("/");
+        Assert.Equal((1, 1), (fake.Stats().Inits, fake.Starts));
+        Assert.Empty(fake.RestoredStates);
+    }
+
+    // .NET-only: the same through context.CreateAsync, which upstream removed.
     [Fact]
     public async Task KeepsTemporaryArtifactsUntilTheLastContextLeavesItsScope()
     {

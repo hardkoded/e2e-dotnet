@@ -196,6 +196,8 @@ internal static class TouchPage
         ["/iframe-list"] =
             """<!doctype html><style>body{margin:0}</style><div style="height:200px"></div><iframe style="border:0;width:300px;height:400px" srcdoc="<style>body{margin:0}</style><div role='list' style='height:400px;overflow:auto'><div style='height:3000px'>Rows</div></div>"></iframe><div style="height:2000px"></div>""",
         ["/mirrored-list"] = FramedList("", "transform:scaleX(-1)"),
+        ["/remount"] =
+            """<!doctype html><div id="host"><button style="width:120px;height:60px">Pay</button></div><script> window.paid = []; const host = document.getElementById('host'); host.addEventListener('click', (event) => window.paid.push(event.target.className)); host.addEventListener('touchstart', () => { host.innerHTML = '<button class="pressed" style="width:120px;height:60px">Pay</button>'; }); </script>""",
         // A fixed bar over the top 500 px of the viewport, which covers where a swipe on the list starts once the frame is
         // scrolled to the viewport's centre.
         ["/covered-frame-list"] = FramedList(

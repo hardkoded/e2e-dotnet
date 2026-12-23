@@ -163,7 +163,7 @@ await using var second = await context.CreateAsync(new ContextOptions { Storage 
 | `SESSION_INVALID` | `Storage` holds no storage the engine wrote. |
 | `CANCELLED` | The context you called `CreateAsync` on is closed or a `Signal` cancelled. |
 | `UNSUPPORTED_CAPABILITY` | The engine can't open another context beside the open ones. |
-| `WORKER_PROTOCOL` | A context failed to clean up and the worker can't open more contexts. Close the remaining contexts and call `LaunchAsync` again. |
+| `ENGINE_FAILURE` | A context failed to clean up, or a launch was cut off while the engine still opened it, and the runtime can't open more contexts. Close the remaining contexts, then launch or prepare again. |
 
 ### CloseAsync
 

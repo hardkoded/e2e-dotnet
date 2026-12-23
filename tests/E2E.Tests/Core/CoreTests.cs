@@ -334,6 +334,46 @@ public sealed class CoreTests : IAsyncLifetime
         Assert.Equal(1, fake.Stats().Disposes);
     }
 
+    // Partial: C# has no way to hand a prepared launch a shared setting such as appIdentity, which ContextOptions lacks. The settings it has that
+    // a client may not give a prepared launch, a test's Target and Session, are refused before the runtime starts.
+    [Fact]
+    public async Task Partial_Rejects_shared_settings_on_a_prepared_launch_before_starting_the_runtime()
+    {
+        var fake = new CoreFakeEngine();
+        await using var runtime = Launch.Prepare(
+            (IEngine)fake,
+            new PrepareOptions
+            {
+                App = FakeApp,
+                Cwd = _dir,
+                Env = new Dictionary<string, string?>(),
+            }
+        );
+        var refused = await Assert.ThrowsAnyAsync<E2EException>(() =>
+            Launch.LaunchAsync(runtime, new ContextOptions { Target = "shop" })
+        );
+        Assert.Equal("INVALID_ARGUMENT", refused.Code);
+        Assert.Empty(fake.Events);
+        await Launch.LaunchAsync(runtime);
+        Assert.Equal((1, 1), (fake.Stats().Inits, fake.Starts));
+    }
+
+    [Fact]
+    public async Task Starts_independent_runtimes_for_two_ordinary_launches_of_the_same_engine()
+    {
+        var fake = new RuntimeFake();
+        var options = new LaunchOptions { Cwd = _dir, Env = new Dictionary<string, string?>() };
+        var first = await Launch.LaunchAsync(fake.Engine, options);
+        _hosts.Add(first);
+        var second = await Launch.LaunchAsync(fake.Engine, options);
+        _hosts.Add(second);
+        Assert.Equal((2, 2, 0), (fake.Starts, fake.Opens, fake.Disposes));
+        await first.CloseAsync();
+        Assert.Equal((2, 2, 1, 1), (fake.Starts, fake.Opens, fake.Closes, fake.Disposes));
+        await second.CloseAsync();
+        Assert.Equal((2, 2), (fake.Closes, fake.Disposes));
+    }
+
     [Fact]
     public async Task Gives_a_context_the_engines_screens_acted_on_and_read_each_by_itself()
     {
@@ -371,7 +411,7 @@ public sealed class CoreTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Retires_the_worker_when_a_launch_whose_fixtures_failed_cannot_end_its_attempt()
+    public async Task Retires_a_runtime_when_a_failed_launch_cannot_dispose_of_its_handle()
     {
         var fake = new LaunchFailureEngine(onEndAttempt: () =>
             throw new InvalidOperationException("isolation did not close")
@@ -397,7 +437,7 @@ public sealed class CoreTests : IAsyncLifetime
         Assert.Contains("fixtures broke", failed.Message, StringComparison.Ordinal);
 
         var reuse = await Assert.ThrowsAsync<EngineException>(() => worker.OpenAttemptAsync(attempt));
-        Assert.Equal("WORKER_PROTOCOL", reuse.Code);
+        Assert.Equal("ENGINE_FAILURE", reuse.Code);
         Assert.Equal((1, 1, 1), (fake.AttemptsStarted, fake.AttemptsEnded, fake.Disposes));
         Assert.Contains(
             "isolation did not close",
