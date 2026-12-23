@@ -6,11 +6,15 @@ using MobileBenchmark.E2ETests.Fixtures;
 
 namespace MobileBenchmark.E2ETests.StackTransitions;
 
-/// <summary>The tests of upstream's <c>stack-transitions.e2e.ts</c>, which sit outside a <c>describe</c>.</summary>
+/// <summary>
+/// The tests of upstream's <c>stack-transitions.e2e.ts</c>, which sit outside a <c>describe</c>. Both are partial: the benchmark
+/// screen pushes its steps where upstream fades between them (issue #4369). The tab is tapped at its centre point, since the iOS
+/// runner refuses a tap on the tab node.
+/// </summary>
 public sealed class StackTransitionsTests : BenchmarkTest
 {
     [Test]
-    public async Task A_tap_right_after_a_push_reaches_the_pushed_step_whose_button_sits_where_the_old_one_was()
+    public async Task Partial_A_tap_right_after_a_push_reaches_the_pushed_step_whose_button_sits_where_the_old_one_was()
     {
         await OpenScenarioAsync("Stack Transitions");
         await Screen.GetByTestId("stack-continue").TapAsync();
@@ -19,7 +23,7 @@ public sealed class StackTransitionsTests : BenchmarkTest
     }
 
     [Test]
-    public async Task A_tap_right_after_a_push_without_a_header_reaches_the_pushed_step_whose_bounds_match_the_old_one()
+    public async Task Partial_A_tap_right_after_a_push_without_a_header_reaches_the_pushed_step_whose_bounds_match_the_old_one()
     {
         await OpenScenarioAsync("Stack Transitions");
         await TapTabAtPointAsync("tab-plain");
