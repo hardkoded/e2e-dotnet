@@ -178,6 +178,10 @@ public sealed class ProviderTests : IDisposable
                 {
                     env[variable] = value;
                 }
+                if (special == "android")
+                {
+                    env["PATH"] = "/nonexistent";
+                }
             },
             platform: special == "android" ? MobilePlatform.Android : MobilePlatform.Ios,
             agentDeviceVersion: special == "version" ? "0.0.1" : null,
@@ -200,6 +204,7 @@ public sealed class ProviderTests : IDisposable
             new ArgentDevicesOptions { ReversePorts = [70_000] },
             new ArgentDevicesOptions { Device = " " },
             new ArgentDevicesOptions { ArgentCloud = " " },
+            new ArgentDevicesOptions { ApiLevel = 0 },
         };
 
     [Theory]
@@ -209,6 +214,19 @@ public sealed class ProviderTests : IDisposable
         var error = Assert.Throws<ConfigurationException>(() => Argent(options));
 
         Assert.Equal("INVALID_CONFIG", error.Code);
+    }
+
+    [Fact]
+    public async Task RefusesApiLevelOnAnIosTargetAsAConfigurationError()
+    {
+        var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            Argent(new ArgentDevicesOptions { ApiLevel = 36 }).AcquireAsync(Request(), CancellationToken.None)
+        );
+
+        Assert.Equal("INVALID_CONFIG", error.Code);
+        Assert.Matches("apiLevel is for Android", error.Message);
+        Assert.Empty(await RecordedAsync());
+        Assert.Empty(LeaseDirs());
     }
 
     [Fact]
@@ -563,7 +581,7 @@ public sealed class ProviderTests : IDisposable
         // The shell shims start the client by this path, so it must be named argent-cloud whatever ARGENT_CLOUD_BIN is called.
         var clientLink = Path.Combine(_root, dir, "argent-cloud");
         var (request, environment) = Assert.Single(_daemon.Started);
-        Assert.Equal(new DriverRequest(Path.Combine(_root, dir, "state"), "U1"), request);
+        Assert.Equal(new DriverRequest(Path.Combine(_root, dir, "state"), MobilePlatform.Ios, "U1"), request);
         Assert.Equal(clientLink, environment["ARGENT_CLOUD_BIN"]);
         Assert.Equal(
             Path.GetFullPath(_client),

@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Mobile;
+
 namespace E2E.Argent.Mobile.Tests.Driver;
 
 /// <summary>Ports <c>packages/argent-cloud/tests/unit/driver.test.ts</c>.</summary>
@@ -24,8 +26,9 @@ public sealed class DriverTests
             return Task.CompletedTask;
         }
 
-        public Task<IReadOnlyList<string>> ListIosDeviceIdsAsync(
+        public Task<IReadOnlyList<string>> ListDeviceIdsAsync(
             string stateDirectory,
+            MobilePlatform platform,
             CancellationToken cancellationToken
         )
         {
@@ -40,7 +43,7 @@ public sealed class DriverTests
         var client = new FakeClient();
 
         await ArgentDriver.StartAsync(
-            new DriverRequest("/daemon", "SIM-1"),
+            new DriverRequest("/daemon", MobilePlatform.Ios, "SIM-1"),
             new Dictionary<string, string?>(),
             CancellationToken.None,
             client
