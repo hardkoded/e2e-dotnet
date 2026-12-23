@@ -111,15 +111,16 @@ internal sealed partial record FailureEvidence
         {
             observation = await Bounded(options.Observe(token), token).ConfigureAwait(false);
         }
-        catch (E2EException cause) when (cause.Code == "POLICY_DENIED")
+#pragma warning disable CA1031 // Evidence is best effort: the session may be gone with the failure (a crashed page, a closed app).
+        catch (Exception cause)
+#pragma warning restore CA1031
         {
             // A screen the engine or the policy blocks is neither written nor pictured (upstream's captureFailureEvidence).
-            return null;
+            if (cause is E2EException { Code: "POLICY_DENIED" })
+            {
+                return null;
+            }
         }
-#pragma warning disable CA1031 // Evidence is best effort: the session may be gone with the failure (a crashed page, a closed app).
-        catch (Exception)
-#pragma warning restore CA1031
-        { }
 
         // The screen withheld from a model is not written beside the report either: only where it was.
         if (observation is not null && Urls.LeftFileApp(observation.Location, options.AppBase) is not null)
