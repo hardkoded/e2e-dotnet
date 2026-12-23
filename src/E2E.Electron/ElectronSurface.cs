@@ -628,9 +628,25 @@ internal sealed partial class ElectronSurface
                 // would make each step of a test whose app crashed take it.
                 var sink = _attempt?.Screen;
                 var wait = Min(s_crashReloadWait, budget.Waits.Remaining(DateTimeOffset.UtcNow));
-                var located = await InTargetAsync(operation.Screen, In(wait), window =>
-                        Locate.LocateInAsync(_devtools, window, expression, ReadContext(), sink is not null)
-                    )
+                var located = await InTargetAsync(operation.Screen, In(wait), async window =>
+                    {
+                        // The agent reads no local file outside the app, before the read or after a navigation during it; a test's own
+                        // locators may (upstream's requireInsideApp).
+                        if (operation.Origin == OperationOrigin.Agent)
+                        {
+                            RequireInsideApp(window);
+                        }
+
+                        var read = await Locate
+                            .LocateInAsync(_devtools, window, expression, ReadContext(), sink is not null)
+                            .ConfigureAwait(false);
+                        if (operation.Origin == OperationOrigin.Agent)
+                        {
+                            RequireInsideApp(window);
+                        }
+
+                        return read;
+                    })
                     .ConfigureAwait(false);
                 if (located is null)
                 {
@@ -1702,6 +1718,14 @@ internal sealed partial class ElectronSurface
     private string? LeftApp(WindowRead raw) => FileBound.OutsideApp(raw.Url, _app.AppDirectory);
 
     private string? LeftApp(AppWindow window) => FileBound.OutsideApp(window.Page.Url(), _app.AppDirectory);
+
+    private void RequireInsideApp(AppWindow window)
+    {
+        if (LeftApp(window) is { } left)
+        {
+            throw new ConfigurationException("POLICY_DENIED", left);
+        }
+    }
 
     /// <summary>
     /// The window an operation's input goes to: the one it names, else the shown one. <c>INVALID_STATE</c> while the app is not running or has no

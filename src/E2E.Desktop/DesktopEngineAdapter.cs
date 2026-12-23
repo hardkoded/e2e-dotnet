@@ -85,8 +85,11 @@ public sealed class DesktopEngineAdapter : IEngine<DesktopFixtures>, IDoctorEngi
     public IReadOnlyCollection<string> PointerActionKinds => DesktopEngine.PointerActionKinds(Options.PhysicalInput);
 
     /// <summary>A desktop target launches an app. Upstream's <c>validate</c>, <see cref="DesktopEngine.Validate"/> here.</summary>
-    EngineValidateResult? IEngine.Validate(EngineAppDeclaration app, EngineValidateOptions options) =>
+    void IEngine.Validate(EngineAppDeclaration app, EngineValidateOptions options) =>
         DesktopEngine.Validate(app, options, Platform);
+
+    string IEngine.AppIdentity(EngineAppDeclaration app, string projectRoot) =>
+        DesktopEngine.AppIdentityOf(app, projectRoot);
 
     /// <summary>Loads the native driver once in the runner, so a machine without it fails before any test starts. Upstream's <c>prepare</c>.</summary>
     public Task<EnginePrepareResult> PrepareAsync(EnginePrepareInfo info, CancellationToken cancellationToken)

@@ -37,7 +37,16 @@ public sealed class AFileAppUrlTests
         Assert.Equal(Url, app.Base?.Href);
         Assert.Null(app.Site);
         Assert.Equal("test", app.Environment);
-        Assert.Equal(Url, app.Identity);
+        Assert.Equal(
+            "site/index.html",
+            TargetApps.ResolveTargetIdentity(
+                "web",
+                new WebEngine(),
+                Path.GetDirectoryName(Path.GetDirectoryName(new Uri(Url).LocalPath))!,
+                null,
+                new AppConfig { Url = Url }
+            )
+        );
         Assert.Equal(
             new EngineAppInfo { Base = E2E.Internal.Urls.NormalizeBaseUrl(Url) },
             TargetApps.EngineAppInfoOf(app)
@@ -58,7 +67,6 @@ public sealed class AFileAppUrlTests
             },
             TargetApps.EngineAppInfoOf(app)
         );
-        Assert.Equal("https://app.example.com/shop", app.Identity);
     }
 
     [Fact]
@@ -70,8 +78,6 @@ public sealed class AFileAppUrlTests
             {
                 throw new Exception("engine \"plain\" opens no app from this machine's disk");
             }
-
-            return null;
         });
         var error = Assert.Throws<ConfigurationException>(() =>
             TargetApps.CheckTargetApp(Target(new AppConfig { Url = Url }), plain.Handle)
@@ -88,7 +94,6 @@ public sealed class AFileAppUrlTests
         var engine = new FilesEngine("files", (_, info) =>
         {
             seen.Add(info);
-            return null;
         });
         foreach (
             var url in new[]

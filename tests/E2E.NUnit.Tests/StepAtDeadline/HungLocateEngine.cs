@@ -13,6 +13,8 @@ namespace E2E.NUnit.Tests.StepAtDeadline;
 /// </summary>
 internal sealed class HungLocateEngine(IEngine inner, List<TimeSpan> locateBudgets) : IEngine
 {
+    public string AppIdentity(EngineAppDeclaration app, string projectRoot) => inner.AppIdentity(app, projectRoot);
+
     /// <summary>Whether a <c>locate</c> is the one the app never answers; before, it is the engine's (the fixture's own set-up reads the screen).</summary>
     public volatile bool NeverAnswers;
 

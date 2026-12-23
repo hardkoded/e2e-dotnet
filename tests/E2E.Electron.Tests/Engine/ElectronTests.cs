@@ -97,28 +97,7 @@ public sealed class ElectronTests
             ElectronEngine.Create().Validate!(new EngineAppDeclaration(), s_info)
         );
         Assert.Contains("needs app.appPath", needs.Message, StringComparison.Ordinal);
-        Assert.Equal(
-            "app/",
-            ElectronEngine.Create().Validate!(new EngineAppDeclaration { AppPath = "./app/" }, s_info)?.AppIdentity
-        );
-        Assert.Equal(
-            "apps/desktop/main.js",
-            ElectronEngine
-                .Create()
-                .Validate!(
-                    new EngineAppDeclaration
-                    {
-                        AppPath =
-                            $"apps{Path.DirectorySeparatorChar}desktop{Path.DirectorySeparatorChar}.{Path.DirectorySeparatorChar}main.js",
-                    },
-                    s_info
-                )
-                ?.AppIdentity
-        );
-        Assert.Equal(
-            ".",
-            ElectronEngine.Create().Validate!(new EngineAppDeclaration { AppPath = "." }, s_info)?.AppIdentity
-        );
+        ElectronEngine.Create().Validate!(new EngineAppDeclaration { AppPath = "./app/" }, s_info);
         ElectronEngine
             .Create(new ElectronOptions { ExecutablePath = "dist/My App" })
             .Validate!(new EngineAppDeclaration(), s_info);

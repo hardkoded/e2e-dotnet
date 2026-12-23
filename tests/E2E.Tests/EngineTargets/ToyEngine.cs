@@ -26,6 +26,8 @@ internal enum ToyPrepare
 /// </summary>
 internal sealed class ToyEngine(ToyPrepare prepare = ToyPrepare.Ok) : IPreparableEngine
 {
+    public string AppIdentity(EngineAppDeclaration app, string projectRoot) => "test-app";
+
     private readonly List<string> _lifecycle = [];
 
     public IReadOnlyList<string> Lifecycle

@@ -451,21 +451,21 @@ internal sealed record ReportEngine(string Name, string Version);
 /// <param name="Index">Its place in the config's targets.</param>
 /// <param name="Platform">Its platform.</param>
 /// <param name="Engine">The engine it runs on.</param>
+/// <param name="AppIdentity">The app the target ran against: its <c>appIdentity</c>, else its engine's default.</param>
 /// <param name="Environment">What the app is: <c>test</c>, <c>staging</c>, or <c>production</c>.</param>
-/// <param name="BaseOrigin">The origin of the target's app URL; null for a surface without one.</param>
 internal sealed record ReportTarget(
     string Id,
     int Index,
     string Platform,
     ReportEngine Engine,
-    string Environment = "test",
-    string? BaseOrigin = null
+    string AppIdentity,
+    string Environment = "test"
 );
 
 /// <summary>The project a run belongs to (upstream's <c>project</c>).</summary>
 /// <param name="Id">The project id.</param>
-/// <param name="ConfigDigest">The digest of the resolved config.</param>
-internal sealed record ReportProject(string Id, string ConfigDigest)
+/// <param name="Digest">A hash of the run's config; what it covers can change in any release.</param>
+internal sealed record ReportProject(string Id, string Digest)
 {
     /// <summary>What upstream reports without a resolved config. The port has no project id, and a run whose config was not resolved here has no config digest.</summary>
     public static ReportProject Unknown { get; } = new("unknown", new string('0', 64));

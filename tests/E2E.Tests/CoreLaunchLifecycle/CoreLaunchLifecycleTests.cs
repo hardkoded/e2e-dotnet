@@ -587,9 +587,11 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
         Assert.Contains(code, await observer.Screen.TreeAsync(), StringComparison.Ordinal);
     }
 
-    // Upstream mocks Date.now to pass the expiry while the engine prepares; the port's launched contexts read LaunchOptions.Clock.
-    [Fact]
-    public async Task RefusesAStorageBlobThatExpiresWhileTheEnginePrepares()
+    // Upstream mocks Date.now to pass the expiry; the port's launched contexts read LaunchOptions.Clock.
+    [Theory]
+    [InlineData("the engine prepares", 0)]
+    [InlineData("the handle opens", 1)]
+    public async Task RefusesAStorageBlobThatExpiresWhile(string label, int opens)
     {
         var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
         var expiring = new CoreFakeEngine(state: true)
@@ -597,21 +599,32 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
             StateExpiresAt = clock.GetUtcNow().AddSeconds(1).ToString("O"),
         };
         var storage = await (await Host(expiring, new LaunchOptions { Clock = clock })).Storage.GetAsync();
-        var prepared = 0;
+        var expired = 0;
+        void Expire()
+        {
+            Interlocked.Increment(ref expired);
+            clock.Advance(TimeSpan.FromMilliseconds(1001));
+        }
+
         var slow = new CoreFakeEngine(state: true)
         {
-            OnPrepare = _ =>
-            {
-                Interlocked.Increment(ref prepared);
-                clock.Advance(TimeSpan.FromMilliseconds(1001));
-            },
+            OnPrepare = label == "the engine prepares" ? _ => Expire() : null,
+            OnOpenAt =
+                label == "the handle opens"
+                    ? _ =>
+                    {
+                        Expire();
+                        return Task.CompletedTask;
+                    }
+                    : null,
         };
         var refused = await Assert.ThrowsAsync<ConfigurationException>(() =>
             Launch.LaunchAsync(slow, Options(new LaunchOptions { Storage = storage, Clock = clock }))
         );
         Assert.Equal("SESSION_EXPIRED", refused.Code);
-        Assert.Equal(1, prepared);
-        Assert.Equal(0, slow.Starts);
+        Assert.Equal(1, expired);
+        Assert.Empty(slow.RestoredStates);
+        Assert.Equal(opens, slow.Starts);
         Assert.Equal(1, slow.Stats().Disposes);
     }
 }

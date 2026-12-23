@@ -139,41 +139,41 @@ public sealed class ManifestTests : StateTestBase
     }
 
     [Fact]
-    public void Requires_a_bundle_id_or_a_build_on_the_target_returns_its_identity_and_refuses_a_URL_or_a_local_file()
+    public void Identifies_an_app_by_its_bundle_id_else_by_its_build_path_relative_to_the_project()
     {
-        var bundle = MobileEngineAdapter.Validate(
+        var first = Path.GetFullPath("/runner/a/repo");
+        var second = Path.GetFullPath("/runner/b/repo");
+        static string Identity(string projectRoot, string? appPath, string? bundleId = null) =>
+            MobileEngineAdapter.AppIdentityOf(
+                null,
+                new EngineAppDeclaration { AppPath = appPath, BundleId = bundleId },
+                projectRoot
+            );
+        foreach (var appPath in new[] { "./build/../Example.app/", Path.Combine(first, "Example.app") })
+        {
+            Assert.Equal("Example.app", Identity(first, appPath));
+        }
+
+        Assert.Equal("Example.app", Identity(second, Path.Combine(second, "Example.app")));
+        Assert.Equal("/build/Example.app", Identity(first, "/build/Example.app/"));
+        Assert.Equal("com.example.app", Identity(first, "/build/Example.app", "com.example.app"));
+    }
+
+    [Fact]
+    public void Requires_a_bundle_id_or_a_build_on_the_target_and_refuses_a_URL_or_a_local_file()
+    {
+        MobileEngineAdapter.Validate(
             new MobileAppDeclaration { BundleId = "com.example.app" },
             null,
             false,
             MobilePlatform.Ios
         );
-        Assert.Equal("com.example.app", bundle?.AppIdentity);
-        var build = MobileEngineAdapter.Validate(
+        MobileEngineAdapter.Validate(
             new MobileAppDeclaration { AppPath = "./build/App.app" },
             null,
             false,
             MobilePlatform.Ios
         );
-        Assert.Equal("build/App.app", build?.AppIdentity);
-        // `/`-separated on every OS, so the cache key and saved sessions travel between machines.
-        var nested = MobileEngineAdapter.Validate(
-            new MobileAppDeclaration
-            {
-                AppPath =
-                    $"build{Path.DirectorySeparatorChar}ios{Path.DirectorySeparatorChar}..{Path.DirectorySeparatorChar}App.app",
-            },
-            null,
-            false,
-            MobilePlatform.Ios
-        );
-        Assert.Equal("build/App.app", nested?.AppIdentity);
-        var both = MobileEngineAdapter.Validate(
-            new MobileAppDeclaration { BundleId = "com.example.app", AppPath = "./build/App.app" },
-            null,
-            false,
-            MobilePlatform.Ios
-        );
-        Assert.Equal("com.example.app", both?.AppIdentity);
         var missing = Assert.Throws<ConfigurationException>(() =>
             MobileEngineAdapter.Validate(new MobileAppDeclaration(), null, false, MobilePlatform.Ios)
         );
@@ -224,13 +224,12 @@ public sealed class ManifestTests : StateTestBase
     {
         foreach (var good in new[] { "shopapp://", "shopapp://shop", "https://shop.example.com/app" })
         {
-            var result = MobileEngineAdapter.Validate(
+            MobileEngineAdapter.Validate(
                 new MobileAppDeclaration { BundleId = "com.example.app", LinkBase = good },
                 null,
                 false,
                 MobilePlatform.Ios
             );
-            Assert.Equal("com.example.app", result?.AppIdentity);
         }
 
         foreach (

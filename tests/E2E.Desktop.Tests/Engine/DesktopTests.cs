@@ -128,33 +128,6 @@ public sealed class DesktopTests : SurfaceTestBase
                 .Throws<ConfigurationException>(Check(new EngineAppDeclaration { AppPath = "build/App.exe.zip" }))
                 .Code
         );
-        Assert.Equal(
-            "com.example.app",
-            engine
-                .Validate!(new EngineAppDeclaration { BundleId = "com.example.app" }, new EngineValidateOptions())
-                ?.AppIdentity
-        );
-        Assert.Equal(
-            "build/App.app",
-            engine
-                .Validate!(new EngineAppDeclaration { AppPath = "./build/App.app/" }, new EngineValidateOptions())
-                ?.AppIdentity
-        );
-        Assert.Equal(
-            "build/App.exe",
-            engine
-                .Validate!(new EngineAppDeclaration { AppPath = "build/App.exe" }, new EngineValidateOptions())
-                ?.AppIdentity
-        );
-        Assert.Equal(
-            "com.example.app",
-            engine
-                .Validate!(
-                    new EngineAppDeclaration { BundleId = "com.example.app", AppPath = "./build/App.app" },
-                    new EngineValidateOptions()
-                )
-                ?.AppIdentity
-        );
     }
 
     [Fact]

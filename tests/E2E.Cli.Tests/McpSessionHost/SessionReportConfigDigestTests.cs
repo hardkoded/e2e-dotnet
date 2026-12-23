@@ -39,11 +39,7 @@ public sealed class SessionReportConfigDigestTests
 
             var path = Assert.Single(Directory.EnumerateFiles(dir, "report.json", SearchOption.AllDirectories));
             using var report = JsonDocument.Parse(await File.ReadAllTextAsync(path));
-            var digest = report
-                .RootElement.GetProperty("run")
-                .GetProperty("project")
-                .GetProperty("configDigest")
-                .GetString();
+            var digest = report.RootElement.GetProperty("run").GetProperty("project").GetProperty("digest").GetString();
             Assert.Equal(HostTestFilters.Resolve(config, []).ConfigDigest, digest);
             Assert.NotEqual(new string('0', 64), digest);
         }

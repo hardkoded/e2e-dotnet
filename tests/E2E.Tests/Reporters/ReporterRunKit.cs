@@ -116,6 +116,7 @@ internal sealed class ReporterRunKit : IDisposable
             EngineManifest.DefineEngine(
                 new EngineSpec
                 {
+                    AppIdentity = (_, _) => "test-app",
                     Name = "document",
                     Version = "test",
                     Platform = "document",

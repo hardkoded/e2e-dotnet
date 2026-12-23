@@ -19,6 +19,7 @@ public sealed class ContextCreateOnAV2EngineTests
     private static Engine<object> EngineOf(List<string> calls, string label, Func<Engine<object>>? sibling = null) =>
         new()
         {
+            AppIdentity = (_, _) => "test-app",
             Name = "v2-sibling",
             Version = "1.0.0",
             Platform = "web",
@@ -225,6 +226,7 @@ public sealed class ContextCreateOnAV2EngineTests
         // An engine for tests that drive no UI: its handle declares nothing beside dispose (EngineManifest.StartEmpty).
         var engine = new Engine<object>
         {
+            AppIdentity = (_, _) => "test-app",
             Name = "v2-empty",
             Version = "1.0.0",
             Platform = "web",

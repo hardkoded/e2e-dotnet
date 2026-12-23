@@ -254,7 +254,10 @@ internal static class Merge
     /// or a suite hook failure whose scope it did not run again (<c>run.carried</c>). Then the page is red, since the suite is not known to pass. A carried
     /// test the first pass interrupted reached no verdict: it leaves the outcome alone and the page reads interrupted, not green. The start is the run
     /// before's, so the footer's duration spans both. The rerun takes the run before's filter records and the change they judged, since the rows those
-    /// filters left out are the run before's too. An <c>e2e explore</c> run before leaves the rerun as it is. The usage adds up both runs.
+    /// filters left out are the run before's too. A target the rerun made no attempt on, as when it left the target out, keeps the run before's
+    /// <c>appIdentity</c>, so a later rerun still sees that its app changed. An <c>e2e explore</c> run before leaves the rerun as it is. So does one
+    /// that ran a target against another app than the rerun did, except that the rerun drops the rows it carried from that run, so a later rerun
+    /// cannot fold them in. The usage adds up both runs.
     /// </summary>
     public static Report FoldLastRun(Report current, Report lastRun)
     {
@@ -265,6 +268,29 @@ internal static class Merge
         if (lastRun.Run.Project.Id != current.Run.Project.Id || lastRun.Run.Explore is not null)
         {
             return current;
+        }
+
+        // A report written before targets carried appIdentity reads it as empty, which says nothing about the app.
+        var lastIdentities = lastRun
+            .Run.Targets.Where(target => target.AppIdentity.Length > 0)
+            .ToDictionary(target => target.Id, target => target.AppIdentity, StringComparer.Ordinal);
+        var attempted = new HashSet<string>(
+            current
+                .Run.Results.Where(result => result.Attempts.Count > 0)
+                .Select(result => result.TargetId)
+                .Concat(
+                    current.Run.SerialGroups.Where(group => group.Attempts.Count > 0).Select(group => group.TargetId)
+                ),
+            StringComparer.Ordinal
+        );
+        var changedApp = current.Run.Targets.Any(target =>
+            attempted.Contains(target.Id)
+            && lastIdentities.TryGetValue(target.Id, out var before)
+            && before != target.AppIdentity
+        );
+        if (changedApp)
+        {
+            return current with { Run = current.Run with { Carried = null } };
         }
 
         var carried = current.Run.Carried;
@@ -401,6 +427,17 @@ internal static class Merge
                         ? ReportRunStatus.Failed
                         : current.Run.Status,
                 ExitCode = carriedFailure && current.Run.ExitCode == 0 ? 1 : current.Run.ExitCode,
+                Targets =
+                [
+                    .. current.Run.Targets.Select(target =>
+                        lastIdentities.TryGetValue(target.Id, out var identity)
+                            ? target with
+                            {
+                                AppIdentity = identity,
+                            }
+                            : target
+                    ),
+                ],
                 StartedAt = lastRun.Run.StartedAt,
                 DurationMs = RunDuration(lastRun.Run) + RunDuration(current.Run),
                 SerialGroups = serialGroups,

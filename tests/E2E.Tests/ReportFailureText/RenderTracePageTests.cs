@@ -30,7 +30,7 @@ public sealed class RenderTracePageTests
             new ReportRun(
                 "run-1",
                 "0.0.0",
-                [new ReportTarget("web", 0, "web", BuildReport.DescribeTarget(null))],
+                [new ReportTarget("web", 0, "web", BuildReport.DescribeTarget(null), "test-app")],
                 [failing]
             )
         );

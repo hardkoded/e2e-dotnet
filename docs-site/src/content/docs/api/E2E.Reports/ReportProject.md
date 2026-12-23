@@ -29,14 +29,14 @@ The project a run belongs to (upstream's `run.project`).
 
 ## Properties
 
-<a id="E2E_Reports_ReportProject_ConfigDigest_"></a>
-<a id="E2E_Reports_ReportProject_ConfigDigest"></a>
+<a id="E2E_Reports_ReportProject_Digest_"></a>
+<a id="E2E_Reports_ReportProject_Digest"></a>
 
-### ConfigDigest
+### Digest
 
 
 ```csharp
-public string ConfigDigest { get; init; }
+public string Digest { get; init; }
 ```
 
 

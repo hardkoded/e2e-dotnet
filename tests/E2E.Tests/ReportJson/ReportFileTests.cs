@@ -70,7 +70,7 @@ public sealed class ReportFileTests : IDisposable
         var flaky = run["results"]!.AsArray().Single(result => (string)result!["status"]! == "flaky")!;
         Assert.Equal(["failed", "passed"], flaky["attempts"]!.AsArray().Select(attempt => (string)attempt!["status"]!));
         Assert.Equal("document", (string)run["targets"]![0]!["platform"]!);
-        Assert.Equal("http://127.0.0.1:4100", (string)run["targets"]![0]!["baseOrigin"]!);
+        Assert.Equal("http://127.0.0.1:4100/", (string)run["targets"]![0]!["appIdentity"]!);
     }
 
     [Fact]
@@ -155,7 +155,7 @@ public sealed class ReportFileTests : IDisposable
         var digest = new string('c', 64);
         await ReportFile.WriteLeftOutAsync(
             selection,
-            new ReportTarget("document", 0, "web", BuildReport.DescribeTarget(null)),
+            new ReportTarget("document", 0, "web", BuildReport.DescribeTarget(null), "test-app"),
             _output,
             Results,
             new ResolvedConfig
@@ -166,7 +166,7 @@ public sealed class ReportFileTests : IDisposable
             }
         );
         var before = Read()["run"]!;
-        Assert.Equal(digest, (string)before["project"]!["configDigest"]!);
+        Assert.Equal(digest, (string)before["project"]!["digest"]!);
         Assert.Equal("skipped", (string)before["results"]![0]!["status"]!);
         Assert.Equal("filtered", (string)before["results"]![0]!["skip"]!["cause"]!);
         Assert.Equal("changed-files", (string)before["results"]![0]!["skip"]!["filter"]!);
@@ -183,7 +183,7 @@ public sealed class ReportFileTests : IDisposable
         Assert.Equal("passed", (string)run["status"]!);
         Assert.Equal(2, run["results"]!.AsArray().Count);
         Assert.Equal(1, (int)run["summary"]!["selected"]!);
-        Assert.Equal(digest, (string)run["project"]!["configDigest"]!);
+        Assert.Equal(digest, (string)run["project"]!["digest"]!);
         Assert.Equal("changed-files", (string)run["filters"]![0]!["name"]!);
         Assert.Equal(1, (int)run["filters"]![0]!["excluded"]!);
         Assert.Equal(1, (int)run["changes"]!["files"]!);
@@ -213,7 +213,7 @@ public sealed class ReportFileTests : IDisposable
         // The config calls the target "web"; the session runs on "document".
         await ReportFile.WriteLeftOutAsync(
             selection,
-            new ReportTarget("web", 0, "web", BuildReport.DescribeTarget(null)),
+            new ReportTarget("web", 0, "web", BuildReport.DescribeTarget(null), "test-app"),
             _output,
             Results
         );
@@ -251,7 +251,7 @@ public sealed class ReportFileTests : IDisposable
             session.Complete();
         }
 
-        Assert.Equal(digest, (string)Read()["run"]!["project"]!["configDigest"]!);
+        Assert.Equal(digest, (string)Read()["run"]!["project"]!["digest"]!);
 
         // A later session that holds no config leaves the digest the run has.
         await using (var other = await StartAsync("shop > browses", 1))
@@ -260,7 +260,7 @@ public sealed class ReportFileTests : IDisposable
             other.Complete();
         }
 
-        Assert.Equal(digest, (string)Read()["run"]!["project"]!["configDigest"]!);
+        Assert.Equal(digest, (string)Read()["run"]!["project"]!["digest"]!);
     }
 
     [Fact]
@@ -287,7 +287,7 @@ public sealed class ReportFileTests : IDisposable
         var selection = new HostSelection(new Dictionary<string, string>(), [], [], null);
         await ReportFile.WriteLeftOutAsync(
             selection,
-            new ReportTarget("document", 0, "web", BuildReport.DescribeTarget(null)),
+            new ReportTarget("document", 0, "web", BuildReport.DescribeTarget(null), "test-app"),
             _output,
             Results,
             new ResolvedConfig
@@ -298,7 +298,7 @@ public sealed class ReportFileTests : IDisposable
             }
         );
 
-        Assert.Equal(session, (string)Read()["run"]!["project"]!["configDigest"]!);
+        Assert.Equal(session, (string)Read()["run"]!["project"]!["digest"]!);
     }
 
     [Fact]
@@ -308,7 +308,7 @@ public sealed class ReportFileTests : IDisposable
             new ReportRun(
                 Guid.CreateVersion7().ToString(),
                 "1.0.0",
-                [new ReportTarget("web", 0, "web", BuildReport.DescribeTarget(null))],
+                [new ReportTarget("web", 0, "web", BuildReport.DescribeTarget(null), "test-app")],
                 [
                     ReportBuilders.Result(
                         id: new string('a', 64),
@@ -348,7 +348,7 @@ public sealed class ReportFileTests : IDisposable
             new ReportRun(
                 Guid.CreateVersion7().ToString(),
                 "1.0.0",
-                [new ReportTarget("web", 0, "web", BuildReport.DescribeTarget(null))],
+                [new ReportTarget("web", 0, "web", BuildReport.DescribeTarget(null), "test-app")],
                 [
                     ReportBuilders.Result(
                         id: new string('a', 64),
@@ -388,7 +388,7 @@ public sealed class ReportFileTests : IDisposable
             new ReportRun(
                 Guid.CreateVersion7().ToString(),
                 "1.0.0",
-                [new ReportTarget("web", 0, "web", BuildReport.DescribeTarget(null))],
+                [new ReportTarget("web", 0, "web", BuildReport.DescribeTarget(null), "test-app")],
                 [
                     ReportBuilders.Result(
                         id: new string('a', 64),
@@ -728,7 +728,7 @@ public sealed class ReportFileTests : IDisposable
             new ReportRun(
                 Guid.CreateVersion7().ToString(),
                 "1.0.0",
-                [new ReportTarget("web", 0, "web", BuildReport.DescribeTarget(null))],
+                [new ReportTarget("web", 0, "web", BuildReport.DescribeTarget(null), "test-app")],
                 [result]
             )
         );
@@ -801,6 +801,7 @@ public sealed class ReportFileTests : IDisposable
             EngineManifest.DefineEngine(
                 new EngineSpec
                 {
+                    AppIdentity = (_, _) => "test-app",
                     Name = "document",
                     Version = "test",
                     Platform = "document",

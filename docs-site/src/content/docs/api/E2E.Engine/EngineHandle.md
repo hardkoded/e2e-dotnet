@@ -43,6 +43,19 @@ The action kinds [Perform](#E2E_Engine_EngineHandle_Perform) honors, or null wit
 
 **Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 
+<a id="E2E_Engine_EngineHandle_AppIdentity_"></a>
+<a id="E2E_Engine_EngineHandle_AppIdentity"></a>
+
+### AppIdentity
+
+
+```csharp
+public Func<EngineAppDeclaration, string, string> AppIdentity { get; }
+```
+
+
+**Value:** [Func&lt;EngineAppDeclaration, string, string&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+
 <a id="E2E_Engine_EngineHandle_Artifacts_"></a>
 <a id="E2E_Engine_EngineHandle_Artifacts"></a>
 
@@ -522,11 +535,11 @@ Whether the tap actions take modifier keys; null when the spec does not declare 
 
 
 ```csharp
-public Func<EngineAppDeclaration, EngineValidateOptions, EngineValidateResult?>? Validate { get; }
+public Action<EngineAppDeclaration, EngineValidateOptions>? Validate { get; }
 ```
 
 
-**Value:** [Func&lt;EngineAppDeclaration, EngineValidateOptions, EngineValidateResult&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+**Value:** [Action&lt;EngineAppDeclaration, EngineValidateOptions&gt;](https://learn.microsoft.com/dotnet/api/system.action-2)
 
 <a id="E2E_Engine_EngineHandle_Version_"></a>
 <a id="E2E_Engine_EngineHandle_Version"></a>

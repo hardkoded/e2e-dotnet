@@ -52,8 +52,11 @@ public record PrepareOptions
     /// <summary>The app: <see cref="LaunchApp.Url"/> on a browser; <see cref="LaunchApp.BundleId"/> or <see cref="LaunchApp.AppPath"/> on a device.</summary>
     public LaunchApp? App { get; init; }
 
-    /// <summary>The stable identity a saved state is bound to (upstream's <c>identity</c>). Unset, the engine's app identity, then the handle's base URL, is used.</summary>
-    public string? Identity { get; init; }
+    /// <summary>
+    /// Names the app under test (upstream's <c>appIdentity</c>). Recordings and storage are reused only for the same app. Unset, the engine's
+    /// <see cref="E2E.Engine.IEngine.AppIdentity"/>.
+    /// </summary>
+    public string? AppIdentity { get; init; }
 
     /// <summary>What the runtime is: <c>test</c>, <c>staging</c>, or <c>production</c> (upstream's <c>environment</c>). Defaults to <c>test</c>.</summary>
     public string? Environment { get; init; } = "test";
@@ -429,15 +432,29 @@ public static class Launch
                 Permissions = app?.Permissions,
                 AllPermissions = app?.AllPermissions ?? false,
             };
+            if (engine is not null)
+            {
+                TargetApps.Validate(target, engine, declaredApp, overrides);
+            }
+            else if (definition is not null)
+            {
+                TargetApps.Validate(target, definition, declaredApp, overrides);
+            }
+            else
+            {
+                TargetApps.Validate(target, handle!, declaredApp, overrides);
+            }
+
             var appIdentity =
-                engine is not null ? TargetApps.Validate(target, engine, declaredApp, overrides)
-                : definition is not null ? TargetApps.Validate(target, definition, declaredApp, overrides)
-                : TargetApps.Validate(target, handle!, declaredApp, overrides);
+                engine is not null
+                    ? TargetApps.ResolveTargetIdentity(null, engine, projectRoot, options.AppIdentity, declaredApp)
+                : definition is not null
+                    ? TargetApps.ResolveTargetIdentity(null, definition, projectRoot, options.AppIdentity, declaredApp)
+                : TargetApps.ResolveTargetIdentity(null, handle!, projectRoot, options.AppIdentity, declaredApp);
             var resolved = TargetApps.ResolveTargetApp(
                 target,
                 declaredApp,
                 appIdentity: appIdentity,
-                identity: options.Identity,
                 environment: options.Environment ?? "test"
             );
             var targetIdentity =
@@ -1400,6 +1417,7 @@ internal sealed class LaunchFamily
             ProjectRoot = _config.ProjectRoot,
             ResultsDirectory = _output.Dir,
             AppIdentity = _config.AppIdentity,
+            TargetAppIdentity = _config.App.AppIdentity,
             ReplayAppIdentity = _config.ReplayAppIdentity(request.Overrides),
             BaseUrl = options.App?.Url,
             BasicAuth = options.App?.BasicAuth,

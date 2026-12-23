@@ -131,6 +131,7 @@ public static class EngineHandleBridge
             Version = version,
             Platform = platform,
             Secrets = handle?.Secrets ?? engine?.Secrets,
+            AppIdentity = handle?.AppIdentity ?? (engine is null ? (_, _) => name : engine.AppIdentity),
             Validate = handle?.Validate,
             Doctor = handle?.Doctor,
             ReplayProfile = handle?.ReplayProfile ?? (engine is null ? null : engine.ReplayProfile),

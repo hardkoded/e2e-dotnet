@@ -38,7 +38,7 @@ public sealed class ReferenceLifetimeAndCancellationTests
         var session = await OpenAttempt(h);
         var before = h.Fake.Methods().Count(method => method == "capture.snapshot");
         var observation = await session.ObserveAsync(CancellationToken.None);
-        Assert.Equal("com.apple.Preferences / General", observation.Route);
+        Assert.Equal("app / General", observation.Route);
         Assert.Equal(before + 1, h.Fake.Methods().Count(method => method == "capture.snapshot"));
     }
 

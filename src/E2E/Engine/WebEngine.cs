@@ -649,12 +649,46 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     }
 
     /// <summary>
+    /// The app's URL as origin and base path, a <c>file:</c> app's path from the project root (its URL when the file is outside the project),
+    /// or <c>service:&lt;name&gt;</c> for a served app; upstream's <c>appIdentity</c> in <c>web/src/definition.ts</c>. A declaration with
+    /// neither a URL nor a service, which <c>validate</c> refuses, names the engine.
+    /// </summary>
+    string IEngine.AppIdentity(EngineAppDeclaration app, string projectRoot)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        return AppIdentityOf(app.Url, app.Service, projectRoot) ?? Platform;
+    }
+
+    /// <summary><see cref="IEngine.AppIdentity"/> of a web app's URL or service; null with neither.</summary>
+    internal static string? AppIdentityOf(string? url, string? service, string projectRoot)
+    {
+        if (service is not null)
+        {
+            return "service:" + service;
+        }
+
+        if (url is null)
+        {
+            return null;
+        }
+
+        var baseUrl = Urls.NormalizeBaseUrl(url);
+        if (!Urls.IsFileBase(baseUrl))
+        {
+            return baseUrl.Origin + baseUrl.BasePath;
+        }
+
+        var filePath = Paths.PortableAppPath(new Uri(baseUrl.Href).LocalPath, projectRoot);
+        return Path.IsPathRooted(filePath) ? baseUrl.Href : filePath;
+    }
+
+    /// <summary>
     /// A web target opens the app at <c>app.url</c>, so the URL is required, and the fields that describe an installed device app
     /// (<c>bundleId</c>, <c>appPath</c>, <c>launchArguments</c>) have nothing to act on. <c>app.permissions</c> must be ones the browser
     /// grants, and only grants. A provider or a CDP attach speaks CDP, so it takes Chromium's names. Upstream's <c>validate</c> in
     /// <c>web/src/engine.ts</c>.
     /// </summary>
-    EngineValidateResult? IEngine.Validate(EngineAppDeclaration app, EngineValidateOptions options)
+    void IEngine.Validate(EngineAppDeclaration app, EngineValidateOptions options)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(options);
@@ -725,9 +759,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         {
             WebPermissions.ValidatePermissions(PermissionBrowser(_options.Connect), permissions);
         }
-
-        // A web target's URL is its identity; the validate names no pinned app.
-        return null;
     }
 
     /// <summary>The web engine grants <c>app.permissions: 'all'</c>: each permission its browser takes (<see cref="WebPermissions.GrantedPermissions"/>).</summary>

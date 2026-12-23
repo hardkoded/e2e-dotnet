@@ -29,7 +29,7 @@ public sealed class ReportFileSharedSecretsTests : IDisposable
             new ReportRun(
                 runId,
                 "1.0.0",
-                [new ReportTarget("web", 0, "web", BuildReport.DescribeTarget(null))],
+                [new ReportTarget("web", 0, "web", BuildReport.DescribeTarget(null), "test-app")],
                 [
                     ReportBuilders.Result(
                         id: id,

@@ -2700,6 +2700,9 @@ internal sealed class AttemptScope : ISecretFillRuntime
 
     private string? _replayAppIdentity;
 
+    /// <summary>The target's app identity as the report names it (upstream's <c>ResolvedTarget.appIdentity</c>).</summary>
+    public string TargetAppIdentity { get; init; } = "";
+
     private static readonly string DefaultAppIdentity = Ids.CanonicalDigest(
         new JsonObject { ["environment"] = "test" }
     );

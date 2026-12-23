@@ -18,6 +18,7 @@ public sealed class EngineSessionsDirectTests
         var calls = new List<string>();
         var engine = new Engine<object>
         {
+            AppIdentity = (_, _) => "test-app",
             Name = "direct",
             Version = "1.0.0",
             Platform = "web",
@@ -92,6 +93,7 @@ public sealed class EngineSessionsDirectTests
             {
                 Definition = new Engine<object>
                 {
+                    AppIdentity = (_, _) => "test-app",
                     Name = "direct",
                     Version = "1.0.0",
                     Platform = "web",
@@ -99,6 +101,7 @@ public sealed class EngineSessionsDirectTests
                 Handle = EngineManifest.DefineEngine(
                     new EngineSpec
                     {
+                        AppIdentity = (_, _) => "test-app",
                         Name = "both",
                         Version = "1.0.0",
                         Platform = "web",

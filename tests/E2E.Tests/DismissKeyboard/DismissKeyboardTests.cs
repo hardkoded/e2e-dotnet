@@ -143,6 +143,7 @@ public sealed class DismissKeyboardTests
             EngineManifest.DefineEngine(
                 new EngineSpec
                 {
+                    AppIdentity = (_, _) => "test-app",
                     Name = "ios",
                     Version = "1",
                     Platform = "ios",

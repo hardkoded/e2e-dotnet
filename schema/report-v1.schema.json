@@ -643,12 +643,12 @@
     "target": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "index", "platform", "environment", "engine"],
+      "required": ["id", "index", "platform", "appIdentity", "environment", "engine"],
       "properties": {
         "id": { "type": "string", "minLength": 1 },
         "index": { "type": "integer", "minimum": 0 },
         "platform": { "type": "string", "minLength": 1 },
-        "baseOrigin": { "type": "string", "format": "uri" },
+        "appIdentity": { "type": "string", "minLength": 1 },
         "environment": { "enum": ["test", "staging", "production"] },
         "engine": {
           "type": "object",
@@ -740,10 +740,10 @@
         "project": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["id", "configDigest"],
+          "required": ["id", "digest"],
           "properties": {
             "id": { "type": "string", "minLength": 1, "maxLength": 256 },
-            "configDigest": { "$ref": "#/$defs/sha256" }
+            "digest": { "$ref": "#/$defs/sha256" }
           }
         },
         "environment": {

@@ -35,6 +35,7 @@ public sealed class EngineMembersTests
         var engine = EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "reader",
                 Version = "1.0.0",
                 Platform = "reader",

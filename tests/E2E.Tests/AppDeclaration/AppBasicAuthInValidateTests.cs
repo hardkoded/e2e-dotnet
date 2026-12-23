@@ -32,13 +32,13 @@ public sealed class AppBasicAuthInValidateTests
         var engine = EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "recording",
                 Version = "1.0.0",
                 Platform = "fake",
                 Validate = (app, _) =>
                 {
                     seen.Add(app);
-                    return null;
                 },
             }
         );
@@ -49,7 +49,7 @@ public sealed class AppBasicAuthInValidateTests
         Assert.Equal("ada", validated.BasicAuth?.Username);
         Assert.Equal("<withheld>", validated.BasicAuth?.Password);
 
-        var resolved = TargetApps.ResolveTargetApp("web", target.App, "/tmp/project");
+        var resolved = TargetApps.ResolveTargetApp("web", target.App);
         Assert.Equal("ada", resolved.BasicAuth?.Username);
         Assert.Equal(Password, resolved.BasicAuth?.Password);
     }
@@ -70,6 +70,7 @@ public sealed class AppBasicAuthInValidateTests
         var echoing = EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "echoing",
                 Version = "1.0.0",
                 Platform = "fake",

@@ -77,21 +77,6 @@ The bundle id, package, or display name `app.open()` launches.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
-<a id="E2E_Mobile_MobileAppDeclaration_Identity_"></a>
-<a id="E2E_Mobile_MobileAppDeclaration_Identity"></a>
-
-### Identity
-
-
-```csharp
-public string? Identity { get; init; }
-```
-
-
-The declared `identity`, which names the pinned app in a screen's location in place of its bundle id. Upstream's `MobileAppDeclaration.identity`.
-
-**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
-
 <a id="E2E_Mobile_MobileAppDeclaration_LaunchArgumentValues_"></a>
 <a id="E2E_Mobile_MobileAppDeclaration_LaunchArgumentValues"></a>
 

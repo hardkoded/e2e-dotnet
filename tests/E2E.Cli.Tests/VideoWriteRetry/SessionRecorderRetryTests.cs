@@ -32,6 +32,7 @@ public sealed class SessionRecorderRetryTests : IDisposable
         var handle = EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "video",
                 Version = "test",
                 Platform = "video",

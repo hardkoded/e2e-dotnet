@@ -91,7 +91,7 @@ public sealed class E2EConfig
     [
         "name",
         "platform",
-        "identity",
+        "appIdentity",
         "environment",
         "app",
         "trace",
@@ -642,6 +642,8 @@ public sealed class E2EConfig
                 Name = name,
                 Platform = engine.Platform,
                 App = existing?.App ?? new AppConfig(),
+                AppIdentity = existing?.AppIdentity,
+                Environment = existing?.Environment ?? "test",
                 Trace = existing?.Trace ?? new(RecordingMode.RetainOnFailure, RecordingSource.Default),
                 Video = existing?.Video ?? new(RecordingMode.Off, RecordingSource.Default),
                 FailOnAppError = existing?.FailOnAppError ?? FailOnAppError,
@@ -667,6 +669,8 @@ public sealed class E2EConfig
                 Name = name,
                 Platform = engine.Platform,
                 App = existing?.App ?? new AppConfig(),
+                AppIdentity = existing?.AppIdentity,
+                Environment = existing?.Environment ?? "test",
                 Trace = existing?.Trace ?? new(RecordingMode.RetainOnFailure, RecordingSource.Default),
                 Video = existing?.Video ?? new(RecordingMode.Off, RecordingSource.Default),
                 FailOnAppError = existing?.FailOnAppError ?? FailOnAppError,
@@ -1233,17 +1237,17 @@ public sealed class E2EConfig
             defaulted.Add(name);
         }
 
-        // `identity` and `environment` move from the app's declaration onto the target (upstream's resolveTargetIdentity).
-        string? identity = null;
-        if (Property(target, "identity") is { } rawIdentity)
+        // `appIdentity` and `environment` belong on the target, not the app's declaration (upstream's resolveTargetIdentity).
+        string? appIdentity = null;
+        if (Property(target, "appIdentity") is { } rawIdentity)
         {
             var text = rawIdentity.ValueKind == JsonValueKind.String ? rawIdentity.GetString() : null;
             if (text is null || text.Trim().Length == 0)
             {
-                throw Invalid("target \"" + name + "\" identity must be a non-empty string");
+                throw Invalid("target \"" + name + "\" appIdentity must be a non-empty string");
             }
 
-            identity = text;
+            appIdentity = text;
         }
 
         var environment = ReadEnvironment(Property(target, "environment"), "target \"" + name + "\" environment");
@@ -1259,7 +1263,14 @@ public sealed class E2EConfig
                 throw Invalid(at + ".app must be an object");
             }
 
-            foreach (var movedKey in new[] { "identity", "environment" })
+            foreach (
+                var (movedKey, targetKey) in new[]
+                {
+                    ("identity", "appIdentity"),
+                    ("appIdentity", "appIdentity"),
+                    ("environment", "environment"),
+                }
+            )
             {
                 if (Property(rawApp, movedKey) is { })
                 {
@@ -1269,7 +1280,7 @@ public sealed class E2EConfig
                             + "\" app."
                             + movedKey
                             + " belongs on the target: targets: [{ \""
-                            + movedKey
+                            + targetKey
                             + "\": ... }]"
                     );
                 }
@@ -1325,7 +1336,7 @@ public sealed class E2EConfig
             };
 
             // Resolved once here so a bad URL or basicAuth fails at load, as upstream's resolveConfig does.
-            TargetApps.ResolveTargetApp(name, app, identity: identity, environment: environment ?? "test");
+            TargetApps.ResolveTargetApp(name, app, environment: environment ?? "test");
         }
 
         return new TargetConfig
@@ -1333,7 +1344,7 @@ public sealed class E2EConfig
             Name = name,
             Platform = platform,
             App = app,
-            Identity = identity,
+            AppIdentity = appIdentity,
             Environment = environment ?? "test",
             Trace = trace.For(ownTrace),
             Video = video.For(ownVideo),
@@ -2642,8 +2653,11 @@ public sealed class TargetConfig
 
     public required AppConfig App { get; init; }
 
-    /// <summary>The target's identity (upstream's <c>identity</c>): keys the replay cache and saved session entries. Null when unset.</summary>
-    public string? Identity { get; init; }
+    /// <summary>
+    /// Names the app under test (upstream's <c>appIdentity</c>): recordings and saved sessions are reused only for the same app. Unset, the
+    /// engine names it: the URL's origin and path, <c>service:&lt;name&gt;</c>, or a bundle id or build path. Never share one across apps.
+    /// </summary>
+    public string? AppIdentity { get; init; }
 
     /// <summary>What the target is: <c>test</c>, <c>staging</c>, or <c>production</c> (upstream's <c>environment</c>). Defaults to <c>test</c>.</summary>
     public string Environment { get; init; } = "test";
@@ -2666,7 +2680,7 @@ public sealed class TargetConfig
             Name = Name,
             Platform = Platform,
             App = app,
-            Identity = Identity,
+            AppIdentity = AppIdentity,
             Environment = Environment,
             Trace = Trace,
             Video = Video,
@@ -2738,7 +2752,7 @@ public sealed class AppConfig
     /// The name of a service whose value has a string <c>url</c>, such as a <c>Define.Server</c> (upstream's <c>app.service</c>): the app
     /// opens that URL, and the run starts the service first, even with <c>autoStart: false</c>. A web target declares exactly one of
     /// <see cref="Url"/> and this. The replay cache and saved sessions key on <c>service:&lt;name&gt;</c>, not on the URL, unless the
-    /// target's <see cref="TargetConfig.Identity"/> is set.
+    /// target's <see cref="TargetConfig.AppIdentity"/> is set.
     /// </summary>
     public string? Service { get; init; }
 

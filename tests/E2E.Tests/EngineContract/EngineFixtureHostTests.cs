@@ -37,6 +37,8 @@ public sealed class EngineFixtureHostTests
     /// <summary>A document engine whose session hosts a fixture, and keeps the context it was given.</summary>
     private sealed class HostingEngine(IEngine inner) : IEngine
     {
+        public string AppIdentity(EngineAppDeclaration app, string projectRoot) => inner.AppIdentity(app, projectRoot);
+
         public EngineFixtureContext? Context { get; private set; }
 
         public string Platform => inner.Platform;

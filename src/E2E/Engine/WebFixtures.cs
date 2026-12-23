@@ -17,10 +17,9 @@ public sealed class WebApp : App
         Func<CancellationToken> token,
         StepRecorder? steps,
         bool pinnedApp,
-        string target,
-        bool hasAppIdentity = false
+        string target
     )
-        : base(session, baseUrl, token, steps, pinnedApp, target, hasAppIdentity) { }
+        : base(session, baseUrl, token, steps, pinnedApp, target) { }
 
     /// <summary>The target's <c>app.url</c> with the run's port and no trailing slash: <c>$"{app.BaseUrl}/api/users"</c>.</summary>
     public new string BaseUrl => base.BaseUrl!;

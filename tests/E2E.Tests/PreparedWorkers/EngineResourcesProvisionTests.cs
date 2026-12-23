@@ -43,6 +43,7 @@ public sealed class EngineResourcesProvisionTests : IDisposable
     ) =>
         new()
         {
+            AppIdentity = (_, _) => "test-app",
             Name = "fake",
             Version = "1.0.0",
             Platform = "fake",
@@ -73,6 +74,7 @@ public sealed class EngineResourcesProvisionTests : IDisposable
     ) =>
         new()
         {
+            AppIdentity = (_, _) => "test-app",
             Name = name,
             Version = "1.0.0",
             Platform = name,
@@ -229,6 +231,7 @@ public sealed class EngineResourcesProvisionTests : IDisposable
         var disposed = 0;
         var engine = new Engine<object>
         {
+            AppIdentity = (_, _) => "test-app",
             Name = "exclusive",
             Version = "1",
             Platform = "native",

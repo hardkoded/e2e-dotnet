@@ -726,6 +726,41 @@ public sealed class SessionHostTests : IAsyncLifetime
         await device.CloseAsync("done");
     }
 
+    [Fact]
+    public async Task Redacts_a_configured_secret_in_the_targets_appIdentity_from_the_opening_text()
+    {
+        var fake = new FakeEngine { Device = true };
+        var device = Host(
+            fake,
+            config: """{ "secrets": { "tenant": "identity-tenant-1" }, "targets": [{ "name": "device", "platform": "ios", "appIdentity": "greeter-identity-tenant-1", "app": { "bundleId": "com.example.greeter" } }] }"""
+        );
+        var text = await device.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
+        Assert.Contains("App: greeter-<secret:tenant>, launched fresh.", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("identity-tenant-1", text, StringComparison.Ordinal);
+        await device.CloseAsync("done");
+    }
+
+    /// <summary>Partial: upstream also reads the screen through <c>run_code</c>, which the port has not (CLAUDE.md, "No run_code").</summary>
+    [Fact]
+    public async Task Partial_refuses_locate_where_the_engine_blocks_only_the_agent_while_run_code_still_reads_the_screen()
+    {
+        var fake = new FakeEngine
+        {
+            OnLocate = origin =>
+            {
+                if (origin == OperationOrigin.Agent)
+                {
+                    throw new ConfigurationException("POLICY_DENIED", "the app hides this screen from the agent");
+                }
+            },
+        };
+        var blocked = Host(fake);
+        var id = SessionId(await blocked.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()));
+        var located = await blocked.CallAsync(id, "locate", Json("""{"role":"button"}"""), CancellationToken.None);
+        Assert.Equal("POLICY_DENIED", located.ErrorCode);
+        await blocked.CloseAsync("done", id);
+    }
+
     /// <summary>.NET-only: upstream's tests do not cancel an <c>open_session</c> while the device launches its app.</summary>
     [Fact]
     public async Task Surfaces_a_cancel_during_the_launch_of_a_pinned_app_as_a_cancel_and_disposes_the_engine()

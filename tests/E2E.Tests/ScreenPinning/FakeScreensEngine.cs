@@ -399,6 +399,7 @@ internal sealed class FakeScreensEngine
     {
         var spec = new EngineSpec
         {
+            AppIdentity = (_, _) => "test-app",
             Name = "fake",
             Version = "1.0.0",
             Platform = "fake",

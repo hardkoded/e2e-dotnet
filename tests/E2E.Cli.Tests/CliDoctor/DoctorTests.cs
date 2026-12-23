@@ -26,6 +26,7 @@ public sealed class DoctorTests : IDisposable
         var slow = E2E.Engine.EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "slow",
                 Version = "1.0.0",
                 Platform = "web",
