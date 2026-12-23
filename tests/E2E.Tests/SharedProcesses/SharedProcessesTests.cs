@@ -72,6 +72,7 @@ public sealed class SharedProcessesTests : IAsyncLifetime
         }
     }
 
+    [SlopwatchSuppress("SW003", "Like allSettled: a failure is the test's to assert, not teardown's.")]
     private static async Task Settled(Task task)
     {
         try

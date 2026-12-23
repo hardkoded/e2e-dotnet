@@ -340,6 +340,7 @@ internal sealed class SharedProcesses
         }
     }
 
+    [SlopwatchSuppress("SW003", "The start failed or was cancelled, so it stopped what it spawned.")]
     private static async Task StopAbandonedAsync(Task<IAppProcesses> started)
     {
         try
