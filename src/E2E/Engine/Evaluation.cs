@@ -2,7 +2,9 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Buffers;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -17,7 +19,9 @@ internal static class Evaluation
     /// The source of a function that builds, in the page, the encoder of an evaluation result into JSON text (upstream's
     /// <c>pageValueEncoder</c>). Called before the caller's code runs, it takes the intrinsics it needs from literals, so code that
     /// deletes or replaces <c>Array</c>, <c>Object</c>, or <c>JSON</c> cannot reach it. Only JSON passes: <c>null</c>, booleans, finite
-    /// numbers, strings, arrays, and plain objects. Anything else throws <c>{ invalid }</c> with the reason.
+    /// numbers, strings, arrays, and plain objects. Anything else throws <c>{ invalid }</c> with the reason. An array is written as
+    /// <c>[0,[item,...]]</c>, an object as <c>[1,[key,value,...]]</c>, and one the result reaches again as <c>[2,at]</c>, the number
+    /// of its first appearance, so a shared object is sent once; <see cref="DecodeEvaluation"/> reads it.
     /// </summary>
     public const string PageValueEncoder = """
         () => {
@@ -36,6 +40,28 @@ internal static class Evaluation
             return `${out}"`;
           };
           const ancestors = [];
+          let seen;
+          const unshared = () => ({ __proto__: null });
+          let started = unshared();
+          let written = 0;
+          const writtenAt = (value) => {
+            try {
+              const at = seen?.get(value);
+              return typeof at === 'number' && started[at] === value ? at : undefined;
+            } catch {
+              seen = undefined;
+              return undefined;
+            }
+          };
+          const start = (value) => {
+            started[written] = value;
+            try {
+              seen?.set(value, written);
+            } catch {
+              seen = undefined;
+            }
+            written += 1;
+          };
           const encode = (value) => {
             if (value === null) return 'null';
             switch (typeof value) {
@@ -57,20 +83,34 @@ internal static class Evaluation
             for (let i = 0; i < ancestors.length; i++) {
               if (ancestors[i] === value) throw invalid('contains a cycle');
             }
+            const at = writtenAt(value);
+            if (at !== undefined) return `[2,${at}]`;
+            start(value);
             ancestors[ancestors.length] = value;
             let text = '';
             if (array) {
               for (let i = 0; i < value.length; i++) text += `${i === 0 ? '' : ','}${encode(value[i])}`;
-              text = `[${text}]`;
+              text = `[0,[${text}]]`;
             } else {
               const names = keys(value);
-              for (let i = 0; i < names.length; i++) text += `${i === 0 ? '' : ','}${quote(names[i])}:${encode(value[names[i]])}`;
-              text = `{${text}}`;
+              for (let i = 0; i < names.length; i++) text += `${i === 0 ? '' : ','}${quote(names[i])},${encode(value[names[i]])}`;
+              text = `[1,[${text}]]`;
             }
             ancestors.length -= 1;
             return text;
           };
-          return (root) => (root === undefined ? undefined : encode(root));
+          return (root) => {
+            if (root === undefined) return undefined;
+            ancestors.length = 0;
+            started = unshared();
+            written = 0;
+            try {
+              seen = new Map();
+            } catch {
+              seen = undefined;
+            }
+            return encode(root);
+          };
         }
         """;
 
@@ -218,17 +258,226 @@ internal static class Evaluation
         }
     }
 
+    /// <summary>The most values a result may hold, counting a shared object at each place it appears (upstream's <c>MAX_RESULT_VALUES</c>).</summary>
+    private const long MaxResultValues = 1L << 28;
+
+    // .NET-only: JsonElement cannot hold two references to one object, so a shared object is written at each place. These bound a
+    // result that holds one: its text, about the longest string a page could return, and its tokens (values, keys, and closing
+    // brackets), since JsonDocument's table of them runs out of array before 89,478,485.
+    private const long MaxResultBytes = 1L << 29;
+
+    private const long MaxResultTokens = 1L << 26;
+
+    // A page's result nests as deep as its own stack allows; JsonDocument reads and writes it without recursion.
+    private static readonly JsonDocumentOptions s_wireOptions = new() { MaxDepth = int.MaxValue };
+
+    private static TestException Unreadable(Exception? cause = null)
+    {
+        const string message = "page evaluation returned an unreadable result";
+        return cause is null ? new("EVALUATE_FAILED", message) : new("EVALUATE_FAILED", message, cause);
+    }
+
+    /// <summary>One array or object of the page's result (upstream's <c>DecodeFrame</c>): its items, or its keys and values in turn.</summary>
+    private sealed class DecodeFrame(bool list, JsonElement body)
+    {
+        public bool IsList { get; } = list;
+
+        public JsonElement.ArrayEnumerator Body = body.EnumerateArray();
+
+        /// <summary>The primitives, keys, and nested frames in order.</summary>
+        public List<object> Parts { get; } = [];
+
+        public long Values { get; set; } = 1;
+
+        /// <summary>The length of the JSON text, with every shared object written out.</summary>
+        public long Length { get; set; } = 2;
+
+        /// <summary>The <see cref="JsonDocument"/> tokens of that text.</summary>
+        public long Tokens { get; set; } = 2;
+
+        public bool Complete { get; set; }
+    }
+
+    private static bool TryGetIndex(JsonElement element, out int index)
+    {
+        index = 0;
+        return element.ValueKind is JsonValueKind.Number && element.TryGetInt32(out index) && index >= 0;
+    }
+
+    // Upstream's decodeValue. It builds the graph of the result and counts it before any of it is written out.
+    private static JsonElement DecodeValue(JsonElement wire)
+    {
+        List<DecodeFrame> built = [];
+        Stack<DecodeFrame> open = new();
+        var shared = false;
+
+        static void Count(DecodeFrame? frame, long values, long length, long tokens)
+        {
+            if (frame is null)
+            {
+                return;
+            }
+
+            frame.Values += values;
+            frame.Length += length + 1;
+            frame.Tokens += tokens;
+            if (frame.Values > MaxResultValues)
+            {
+                throw new TestException(
+                    "INVALID_ARGUMENT",
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"evaluate result holds more than {MaxResultValues} values, counting a shared object at each place it appears"
+                    )
+                );
+            }
+        }
+
+        object Decode(JsonElement node)
+        {
+            var parent = open.TryPeek(out var top) ? top : null;
+            if (node.ValueKind is not JsonValueKind.Array)
+            {
+                Count(parent, 1, JsonMarshal.GetRawUtf8Value(node).Length, 1);
+                return node;
+            }
+
+            if (node.GetArrayLength() != 2 || !TryGetIndex(node[0], out var kind))
+            {
+                throw Unreadable();
+            }
+
+            var body = node[1];
+            if (kind == 2)
+            {
+                if (!TryGetIndex(body, out var at) || at >= built.Count || !built[at].Complete)
+                {
+                    throw Unreadable();
+                }
+
+                shared = true;
+                Count(parent, built[at].Values, built[at].Length, built[at].Tokens);
+                return built[at];
+            }
+
+            if (body.ValueKind is not JsonValueKind.Array || kind is not (0 or 1))
+            {
+                throw Unreadable();
+            }
+
+            var frame = new DecodeFrame(kind == 0, body);
+            built.Add(frame);
+            open.Push(frame);
+            return frame;
+        }
+
+        var root = Decode(wire);
+        while (open.TryPeek(out var frame))
+        {
+            if (!frame.Body.MoveNext())
+            {
+                frame.Complete = true;
+                open.Pop();
+                Count(open.TryPeek(out var parent) ? parent : null, frame.Values, frame.Length, frame.Tokens);
+                continue;
+            }
+
+            if (!frame.IsList)
+            {
+                var key = frame.Body.Current;
+                if (key.ValueKind is not JsonValueKind.String || !frame.Body.MoveNext())
+                {
+                    throw Unreadable();
+                }
+
+                frame.Parts.Add(key);
+                frame.Length += JsonMarshal.GetRawUtf8Value(key).Length + 1;
+                frame.Tokens++;
+            }
+
+            // The part is taken before the nested frame it may open moves to the top.
+            frame.Parts.Add(Decode(frame.Body.Current));
+        }
+
+        if (root is JsonElement primitive)
+        {
+            return primitive.Clone();
+        }
+
+        var top = (DecodeFrame)root;
+        if (shared && (top.Length > MaxResultBytes || top.Tokens > MaxResultTokens))
+        {
+            throw new TestException(
+                "INVALID_ARGUMENT",
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"evaluate result holds a shared object and takes more than {MaxResultBytes} bytes or {MaxResultTokens} JSON tokens, counting a shared object at each place it appears"
+                )
+            );
+        }
+
+        using var document = JsonDocument.Parse(WriteValue(top), s_wireOptions);
+        return document.RootElement.Clone();
+    }
+
+    // .NET-only: the JSON text of the graph, with each primitive as the page wrote it, so a lone surrogate and -0 stay.
+    private static ReadOnlyMemory<byte> WriteValue(DecodeFrame root)
+    {
+        var text = new ArrayBufferWriter<byte>();
+        Stack<(DecodeFrame Frame, int Next)> open = new();
+
+        void Write(object part)
+        {
+            if (part is DecodeFrame frame)
+            {
+                text.Write(frame.IsList ? "["u8 : "{"u8);
+                open.Push((frame, 0));
+                return;
+            }
+
+            text.Write(JsonMarshal.GetRawUtf8Value((JsonElement)part));
+        }
+
+        Write(root);
+        while (open.TryPop(out var current))
+        {
+            var (frame, at) = current;
+            if (at >= frame.Parts.Count)
+            {
+                text.Write(frame.IsList ? "]"u8 : "}"u8);
+                continue;
+            }
+
+            if (at > 0)
+            {
+                text.Write(","u8);
+            }
+
+            if (!frame.IsList)
+            {
+                Write(frame.Parts[at]);
+                text.Write(":"u8);
+                at++;
+            }
+
+            open.Push((frame, at + 1));
+            Write(frame.Parts[at]);
+        }
+
+        return text.WrittenMemory;
+    }
+
     /// <summary>The result of the boundary <see cref="CompileEvaluation"/> compiled, from the JSON text it resolved to; throws what the page threw.</summary>
     public static JsonElement? DecodeEvaluation(string? text)
     {
         JsonDocument report;
         try
         {
-            report = JsonDocument.Parse(text ?? "");
+            report = JsonDocument.Parse(text ?? "", s_wireOptions);
         }
         catch (JsonException ex)
         {
-            throw new TestException("EVALUATE_FAILED", "page evaluation returned an unreadable result", ex);
+            throw Unreadable(ex);
         }
 
         using (report)
@@ -236,7 +485,7 @@ internal static class Evaluation
             var root = report.RootElement;
             if (root.GetProperty("ok").GetBoolean())
             {
-                return root.TryGetProperty("value", out var value) ? value.Clone() : null;
+                return root.TryGetProperty("value", out var value) ? DecodeValue(value) : null;
             }
 
             if (root.TryGetProperty("invalid", out var invalid))

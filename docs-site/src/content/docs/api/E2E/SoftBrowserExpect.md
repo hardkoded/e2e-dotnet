@@ -1,6 +1,6 @@
 ---
 title: "SoftBrowserExpect"
-description: "The browser matchers of BrowserExpect, but an ASSERTION_FAILED is kept on the session instead of thrown, as SoftLocatorExpect does."
+description: "The browser matchers of BrowserExpect, but an ASSERTION_FAILED or LOCATOR_AMBIGUOUS is kept on the session instead of thrown, as SoftLocatorExpect does."
 editUrl: false
 prev: false
 next: false
@@ -20,7 +20,7 @@ public sealed class SoftBrowserExpect
 
 
 The browser matchers of [BrowserExpect](/api/E2E/BrowserExpect/), but an
-`ASSERTION_FAILED` is kept on the session instead of thrown, as [SoftLocatorExpect](/api/E2E/SoftLocatorExpect/) does.
+`ASSERTION_FAILED` or `LOCATOR_AMBIGUOUS` is kept on the session instead of thrown, as [SoftLocatorExpect](/api/E2E/SoftLocatorExpect/) does.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 

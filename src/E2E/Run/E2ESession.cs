@@ -1111,6 +1111,7 @@ public sealed class E2ESession : IAsyncDisposable
                     options.EngineHandle is null && options.Definition is null
                         ? (engineCapabilities & EngineCapabilities.Scroll) != 0
                         : target.Actions.Contains("scrollIntoView"),
+                DomClasses = target.DomClasses,
                 TestFileOf = options.SnapshotTestFileOf,
                 Observe = (observeOptions, budget, token) =>
                     TargetLocatorCalls.ObserveAsync(target, observeOptions, budget, token),

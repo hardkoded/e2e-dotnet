@@ -300,6 +300,26 @@ public sealed class WholeObservationCaptureOwnershipTests
     }
 
     [Fact]
+    public async Task Refuses_a_full_page_observation_past_the_browsers_screenshot_size_with_UNSUPPORTED_CAPABILITY()
+    {
+        await using var fixture = await Fixture.StartAsync(null);
+        fixture.ScreenshotFailure = new PlaywrightException(
+            "page.screenshot: Protocol error (Page.screenshot): Cannot take screenshot larger than 32767"
+        );
+
+        var refused = await Assert.ThrowsAsync<EngineException>(() =>
+            fixture.Session.ObserveAsync(
+                new ObserveOptions { Pixels = true, FullPage = true },
+                Operation,
+                CancellationToken.None
+            )
+        );
+
+        Assert.Equal(EngineErrorCodes.UnsupportedCapability, refused.Code);
+        Assert.Contains("32767", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Does_not_start_a_screenshot_when_cancelled_mask_probes_eventually_finish()
     {
         await using var setup = await SemanticCaptureFallbackTests.SetupAsync();
@@ -398,6 +418,9 @@ public sealed class WholeObservationCaptureOwnershipTests
 
         public bool HoldScreenshot { get; set; }
 
+        /// <summary>What the screenshot throws instead of capturing.</summary>
+        public Exception? ScreenshotFailure { get; set; }
+
         public int Reads => Volatile.Read(ref _reads);
 
         public int Screenshots => Volatile.Read(ref _screenshots);
@@ -470,6 +493,11 @@ public sealed class WholeObservationCaptureOwnershipTests
         private async Task<byte[]> CaptureAsync(IPage page, PageScreenshotOptions options)
         {
             Interlocked.Increment(ref _screenshots);
+            if (ScreenshotFailure is { } failure)
+            {
+                throw failure;
+            }
+
             if (HoldScreenshot)
             {
                 await Gate.Task;

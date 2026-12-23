@@ -174,6 +174,12 @@ public sealed record EngineSessionHandle
     /// </summary>
     public bool? Errors { get; init; }
 
+    /// <summary>
+    /// Located nodes are DOM elements: <c>toHaveScreenshot</c>'s <c>mask</c> covers a match that has a box, hidden ones too, as Playwright's
+    /// in-page overlays cover elements. A match inside a nested document is still skipped while hidden. Upstream's <c>domClasses</c>.
+    /// </summary>
+    public bool? DomClasses { get; init; }
+
     /// <summary>Requires <see cref="Locate"/>. How much of a node <see cref="Locate"/> returned is inside the viewport, without scrolling.</summary>
     public Func<NodeRef, EngineCall, Task<ViewportIntersection>>? MeasureViewportIntersection { get; init; }
 

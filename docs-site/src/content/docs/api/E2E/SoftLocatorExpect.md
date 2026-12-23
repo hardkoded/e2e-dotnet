@@ -1,6 +1,6 @@
 ---
 title: "SoftLocatorExpect"
-description: "The locator matchers of LocatorExpect, but an ASSERTION_FAILED is kept on the session instead of thrown, and the test body runs on. Any other error, such as..."
+description: "The locator matchers of LocatorExpect, but an ASSERTION_FAILED or LOCATOR_AMBIGUOUS is kept on the session instead of thrown, and the test body runs on. Any..."
 editUrl: false
 prev: false
 next: false
@@ -20,8 +20,8 @@ public sealed class SoftLocatorExpect
 
 
 The locator matchers of [LocatorExpect](/api/E2E/LocatorExpect/), but an
-`ASSERTION_FAILED` is kept on the session instead of thrown, and the
-test body runs on. Any other error, such as `LOCATOR_AMBIGUOUS`, still throws.
+`ASSERTION_FAILED` or `LOCATOR_AMBIGUOUS` is kept on the session instead of thrown, and the
+test body runs on. Any other error, such as `INVALID_ARGUMENT`, still throws.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 

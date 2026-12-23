@@ -110,9 +110,12 @@ public sealed class ExpectSoftTests
         Assert.Null(failures.Close());
     }
 
-    /// <summary>Partial: the port softens its locator matchers by method and has no proxy, so no getter or <c>boom()</c> call passes through.</summary>
+    /// <summary>
+    /// Partial: the port softens its locator matchers by method and has no proxy, so no getter or <c>boom()</c> call passes through; a count
+    /// below zero stands for the other error.
+    /// </summary>
     [Fact]
-    public async Task Keeps_an_async_assertion_failure_softens_not_and_lets_other_errors_through()
+    public async Task Partial_Soften_keeps_an_async_assertion_failure_and_an_ambiguous_locator_softens_not_and_lets_other_errors_through()
     {
         var twins = new DocumentWorld().Map("/twins", page =>
         {
@@ -126,14 +129,17 @@ public sealed class ExpectSoftTests
 
         await Expect.Soft(screen.GetByRole("heading", "Billing")).Not.ToBeVisibleAsync();
         await Expect.Soft(screen.GetByRole("heading", "Billing")).ToHaveCountAsync(1);
+        await Expect.Soft(screen.GetByRole("button", "Save")).ToHaveTextAsync("Save");
         var other = await Assert.ThrowsAsync<TestException>(() =>
-            Expect.Soft(screen.GetByRole("button", "Save")).ToBeVisibleAsync()
+            Expect.Soft(screen.GetByRole("heading", "Billing")).ToHaveCountAsync(-1)
         );
-        Assert.Equal("LOCATOR_AMBIGUOUS", other.Code);
+        Assert.Equal("INVALID_ARGUMENT", other.Code);
 
         var error = Assert.IsType<TestException>(session.CloseSoftFailures());
-        Assert.StartsWith("1 soft assertion failed\n1. ", error.Message, StringComparison.Ordinal);
+        Assert.StartsWith("2 soft assertions failed\n1. ", error.Message, StringComparison.Ordinal);
         Assert.Contains("toBeVisible failed", error.Message, StringComparison.Ordinal);
+        Assert.Contains("\n2. ", error.Message, StringComparison.Ordinal);
+        Assert.Contains("matched 2 nodes", error.Message, StringComparison.Ordinal);
     }
 
     private static Task<E2ESession> StartAsync(DocumentWorld? world = null)

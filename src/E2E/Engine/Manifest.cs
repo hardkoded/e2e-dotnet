@@ -187,6 +187,9 @@ public sealed record EngineSpec
     /// <summary>Whether the handle reports each error the app did not catch as a <c>pageError</c> event, which <c>app.Errors</c> reads.</summary>
     public bool? Errors { get; init; }
 
+    /// <summary>Whether located nodes are DOM elements, so <c>toHaveScreenshot</c>'s <c>mask</c> covers a hidden match that keeps its box.</summary>
+    public bool? DomClasses { get; init; }
+
     /// <summary>
     /// <see cref="Prepare"/> binds the target to the device <c>EnginePrepareInfo.Device</c> names, for <c>e2e run --device</c>, over the device
     /// the engine was configured with; needs <see cref="Prepare"/>. Declared and carried in the manifest; the port has no <c>--device</c> flag to read it yet (#2213).
@@ -330,6 +333,9 @@ public sealed class EngineHandle
     /// <summary>Whether the handle reports the errors the app did not catch; null when the spec does not declare it.</summary>
     public bool? Errors => Spec.Errors == true ? true : null;
 
+    /// <summary>True when the engine declares its located nodes are DOM elements.</summary>
+    public bool? DomClasses => Spec.DomClasses == true ? true : null;
+
     /// <summary>The pointer action kinds <see cref="PerformAt"/> honors, or null without the pointer capability.</summary>
     public IReadOnlyList<string>? PointerActions => Spec.PointerActions;
 
@@ -435,6 +441,7 @@ public sealed class EngineHandle
         Add(ref flags, ViewportIntersection is not null, EngineCapabilities.ViewportIntersection);
         Add(ref flags, Logs == true, EngineCapabilities.Logs);
         Add(ref flags, Errors == true, EngineCapabilities.Errors);
+        Add(ref flags, DomClasses == true, EngineCapabilities.DomClasses);
         Add(ref flags, session?.Close is not null, EngineCapabilities.CloseApp);
         return flags;
     }

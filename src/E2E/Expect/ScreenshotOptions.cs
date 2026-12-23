@@ -26,7 +26,10 @@ public sealed class ScreenshotOptions
     /// <summary>What share of the pixels may differ, from 0 to 1. Default 0, or the config's <c>expect.toHaveScreenshot.maxDiffPixelRatio</c> when the call sets no <see cref="MaxDiffPixels"/> either. With <see cref="MaxDiffPixels"/> also set, the smaller count wins.</summary>
     public double? MaxDiffPixelRatio { get; init; }
 
-    /// <summary>Locators painted over before comparing, for content that changes from run to run.</summary>
+    /// <summary>
+    /// Locators painted over before comparing, for content that changes from run to run. On the web and Electron, a hidden match that keeps
+    /// its box is painted over too, unless it is inside a frame.
+    /// </summary>
     public IReadOnlyList<Locator>? Mask { get; init; }
 
     /// <summary>Color of the <see cref="Mask"/> boxes, written <c>#rrggbb</c>. Default <c>#ff00ff</c>.</summary>

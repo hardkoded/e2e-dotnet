@@ -18,7 +18,8 @@ internal static partial class ScreenshotAssertion
     /// <summary>
     /// Captures for one call: the engine's viewport, or the whole page, at one image pixel per CSS pixel, so a
     /// screenshot is the same size on every device density, cut to the subject's box or the clip when there is one,
-    /// the masks painted over. A locator's match is scrolled into view once, the first time it is found; a match
+    /// the masks painted over. A locator's match is scrolled into view before every capture, and one larger than the
+    /// viewport is compared on a full-page capture where the engine takes one; a match
     /// that is not there yet is a capture still missing, so the call's poll keeps waiting and fails as an assertion. A capture the deadline cut short throws,
     /// and the poll judges it as it judges any read it cut off.
     /// </summary>
@@ -31,7 +32,10 @@ internal static partial class ScreenshotAssertion
         ReadWindow reads
     )
     {
-        private bool _scrolled = !store.ScrollsIntoView;
+        private bool _scrolled;
+
+        /// <summary>Null until a locator's match is measured against the viewport; then whether it is compared on a full-page capture.</summary>
+        private bool? _wholePage;
 
         /// <summary>
         /// One engine read on the window's budget, which the read is given and the token also ends: a read that ends on that is the
@@ -80,32 +84,52 @@ internal static partial class ScreenshotAssertion
 
         public async Task<Capture> CaptureAsync(CancellationToken cancellationToken)
         {
-            var cut = subject is not null
+            var first = subject is not null
                 ? await MatchCutAsync(subject, cancellationToken).ConfigureAwait(false)
                 : RegionCut(call.Region!);
-            if (cut.Missing is not null)
+            if (first.Missing is not null)
             {
-                return new Capture(null, cut.Missing);
+                return new Capture(null, first.Missing);
             }
 
-            var observation = await ReadAsync(
-                    (budget, token) =>
-                    {
-                        var options = new ObserveOptions
-                        {
-                            Pixels = true,
-                            Comparable = true,
-                            FullPage = cut.FullPage,
-                            // Upstream: `...(request.scale === 'device' ? { scale: 'device' } : {})`.
-                            Scale = call.Scale == ScreenshotScale.Device ? ScreenshotScale.Device : null,
-                        };
-                        return screen.Engine.Screen is { } named && store.ObserveScreen is { } observeScreen
-                            ? observeScreen(named, options, budget, token)
-                            : store.Observe(options, budget, token);
-                    },
-                    cancellationToken
-                )
-                .ConfigureAwait(false);
+            var cut = first;
+            Observation observation;
+            try
+            {
+                observation = await ObservePixelsAsync(cut.FullPage, cancellationToken).ConfigureAwait(false);
+            }
+            catch (E2EException ex) when (cut.FullPage && subject is not null && Refused(ex))
+            {
+                _wholePage = false;
+                return await CaptureAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            if (
+                subject is not null
+                && _wholePage is null
+                && cut.Keep is { } measured
+                && observation.Viewport is { } viewport
+                && Exceeds(measured.Box, viewport)
+            )
+            {
+                _wholePage = true;
+                var whole = await MatchCutAsync(subject, cancellationToken).ConfigureAwait(false);
+                if (whole.Missing is not null)
+                {
+                    return new Capture(null, whole.Missing);
+                }
+
+                try
+                {
+                    observation = await ObservePixelsAsync(true, cancellationToken).ConfigureAwait(false);
+                    cut = whole;
+                }
+                catch (E2EException ex) when (Refused(ex))
+                {
+                    // The engine captures the viewport only, or the page is past its capture size: keep the part on screen.
+                    _wholePage = false;
+                }
+            }
 
             // Upstream's `pixelsWithheld` check: the session kept no image because it could not prove every secure field on screen masked.
             if (observation.PixelsWithheld is not null)
@@ -155,13 +179,16 @@ internal static partial class ScreenshotAssertion
                 var masks = new List<BoundingBox>();
                 foreach (var mask in call.Masks)
                 {
+                    var hiddenKeepBox = store.DomClasses && !InNestedDocument(mask.Query);
                     masks.AddRange(
                         (
                             await screen
                                 .Engine.ReadAllNowAsync(mask.Query, cancellationToken, reads)
                                 .ConfigureAwait(false)
                         )
-                            .Where(node => node.States?.Hidden is not true && node.Rect is not null)
+                            .Where(node =>
+                                node.Rect is not null && (hiddenKeepBox || LocatorEngine.IsNodeVisible(node))
+                            )
                             .Select(node => ScaleBox(Shift(node.Rect!, scroll), boxScale))
                     );
                 }
@@ -174,10 +201,54 @@ internal static partial class ScreenshotAssertion
                 return new Capture(image, null);
             }
 
-            return ImageOps.ClipBox(image.Width, image.Height, ScaleBox(keep.Box, boxScale)) is { } clipped
+            return ImageOps.ClipBox(image.Width, image.Height, ScaleBox(KeptBox(keep, scroll), boxScale)) is { } clipped
                 ? new Capture(ImageOps.CropImage(image, clipped), null)
                 : keep.Outside(image);
         }
+
+        /// <summary>One observation with its pixels, within the window. Upstream's <c>observePixels</c>.</summary>
+        private Task<Observation> ObservePixelsAsync(bool fullPage, CancellationToken cancellationToken) =>
+            ReadAsync(
+                (budget, token) =>
+                {
+                    var options = new ObserveOptions
+                    {
+                        Pixels = true,
+                        Comparable = true,
+                        FullPage = fullPage,
+                        // Upstream: `...(request.scale === 'device' ? { scale: 'device' } : {})`.
+                        Scale = call.Scale == ScreenshotScale.Device ? ScreenshotScale.Device : null,
+                    };
+                    return screen.Engine.Screen is { } named && store.ObserveScreen is { } observeScreen
+                        ? observeScreen(named, options, budget, token)
+                        : store.Observe(options, budget, token);
+                },
+                cancellationToken
+            );
+
+        /// <summary>Whether the engine refused the capture, as it does a full page it cannot take. Upstream's <c>refused</c>.</summary>
+        private static bool Refused(E2EException cause) => cause.Code == EngineErrorCodes.UnsupportedCapability;
+
+        private static bool Exceeds(BoundingBox box, TraceViewport viewport) =>
+            box.Width > viewport.Width || box.Height > viewport.Height;
+
+        /// <summary>A locator's box is relative to the viewport, so on a full page it moves by how far the page is scrolled. Upstream's <c>keptBox</c>.</summary>
+        private static BoundingBox KeptBox(Keep keep, Point scroll) =>
+            keep.Scrolls ? Shift(keep.Box, scroll) : keep.Box;
+
+        /// <summary>
+        /// Whether the expression reaches into a nested document (an engine's <c>custom</c> node with a source, such as a frame), whose hidden
+        /// frame hides what is under it. Upstream's <c>inNestedDocument</c>.
+        /// </summary>
+        private static bool InNestedDocument(LocatorExpression expression) =>
+            expression.Kind switch
+            {
+                "custom" => expression.Source is not null
+                    || (expression.Parent is { } owner && InNestedDocument(owner)),
+                "filter" or "index" => InNestedDocument(expression.Source!),
+                "union" => InNestedDocument(expression.Left!) || InNestedDocument(expression.Right!),
+                _ => expression.Parent is { } parent && InNestedDocument(parent),
+            };
 
         private static BoundingBox Shift(BoundingBox rect, Point scroll) =>
             rect with
@@ -206,7 +277,7 @@ internal static partial class ScreenshotAssertion
 
             return new Cut(
                 fullPage,
-                new Keep(box, image =>
+                new Keep(box, false, image =>
                     fullPage
                         ? new Capture(
                             null,
@@ -218,14 +289,14 @@ internal static partial class ScreenshotAssertion
             );
         }
 
-        /// <summary>The cut of a locator's one match, scrolled into view the first time it is found; missing while it is not there or not visible. Upstream's <c>matchCut</c>.</summary>
+        /// <summary>The cut of a locator's one match, scrolled into view before every capture; missing while it is not there or not visible. Upstream's <c>matchCut</c>.</summary>
         private async Task<Cut> MatchCutAsync(Locator match, CancellationToken cancellationToken)
         {
             var shown = Subject(match);
             var (node, _) = await screen
                 .Engine.TryReadAsync(match.Query, cancellationToken, reads)
                 .ConfigureAwait(false);
-            if (node is not null && !_scrolled)
+            if (node is not null && store.ScrollsIntoView && !_scrolled)
             {
                 try
                 {
@@ -249,6 +320,39 @@ internal static partial class ScreenshotAssertion
                     .Engine.TryReadAsync(match.Query, cancellationToken, reads)
                     .ConfigureAwait(false);
             }
+            else if (node is not null && store.ScrollsIntoView && !reads.Deadline.Expired(screen.Clock.GetUtcNow()))
+            {
+                // Later content can push the match out of view again.
+                try
+                {
+                    var remaining = reads.Deadline.Remaining(screen.Clock.GetUtcNow());
+                    await screen
+                        .Engine.SessionPerformAsync(
+                            node,
+                            new LocatorAction.ScrollIntoView(),
+                            new Deadline(
+                                remaining < Swipe.ScrollIntoViewLimit ? remaining : Swipe.ScrollIntoViewLimit,
+                                screen.Clock
+                            ),
+                            cancellationToken
+                        )
+                        .ConfigureAwait(false);
+                }
+                catch (Exception cause) when (!cancellationToken.IsCancellationRequested)
+                {
+                    if (
+                        cause is not EngineException { Code: EngineErrorCodes.NodeStale }
+                        && !Swipe.ScrollIntoViewGaveUp(cause)
+                    )
+                    {
+                        throw LocatorEngine.TranslateLocatorError(cause, match.Query);
+                    }
+                }
+
+                (node, _) = await screen
+                    .Engine.TryReadAsync(match.Query, cancellationToken, reads)
+                    .ConfigureAwait(false);
+            }
 
             if (node is null)
             {
@@ -260,11 +364,9 @@ internal static partial class ScreenshotAssertion
                 return Cut.Absent(shown + " is not visible");
             }
 
-            return new Cut(
-                false,
-                new Keep(node.Rect, _ => new Capture(null, shown + " is outside the viewport")),
-                null
-            );
+            var wholePage = _wholePage == true;
+            var outside = shown + " is outside the " + (wholePage ? "page" : "viewport");
+            return new Cut(wholePage, new Keep(node.Rect, wholePage, _ => new Capture(null, outside)), null);
         }
     }
 
@@ -274,6 +376,9 @@ internal static partial class ScreenshotAssertion
         public static Cut Absent(string reason) => new(false, null, reason);
     }
 
-    /// <summary>A box to cut, in the image's CSS pixels, and what a box with nothing in the image comes to.</summary>
-    private sealed record Keep(BoundingBox Box, Func<RgbaImage, Capture> Outside);
+    /// <summary>
+    /// A box to cut, in CSS pixels, whether it is relative to the viewport on a full-page image (<paramref name="Scrolls"/>), and what a box
+    /// with nothing in the image comes to.
+    /// </summary>
+    private sealed record Keep(BoundingBox Box, bool Scrolls, Func<RgbaImage, Capture> Outside);
 }

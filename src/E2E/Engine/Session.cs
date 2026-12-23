@@ -413,6 +413,8 @@ public static class EngineSessionFactory
 
         public bool ReportsErrors => _engine?.Errors == true;
 
+        public bool DomClasses => _engine?.DomClasses == true;
+
         public bool MeasuresViewport => _engine?.MeasureViewportIntersection is not null;
 
         /// <summary>

@@ -95,7 +95,8 @@ public sealed class ElectronEngineAdapter : IEngine<ElectronFixtures>, IDoctorEn
         | EngineCapabilities.CloseTab
         // Each window's console calls and uncaught errors, and the main process's console.
         | EngineCapabilities.Logs
-        | EngineCapabilities.Errors;
+        | EngineCapabilities.Errors
+        | EngineCapabilities.DomClasses;
 
     /// <summary>Each window is a screen: <c>screens.list</c>, <c>activate</c>, and <c>close</c> (no <c>open</c>: only the app opens a window). Upstream's <c>screens</c>.</summary>
     bool IEngine.AddressesScreens => true;

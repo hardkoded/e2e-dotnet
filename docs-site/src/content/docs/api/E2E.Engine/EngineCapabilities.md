@@ -69,6 +69,21 @@ CloseTab = 16384
 
 **Value:** [EngineCapabilities](./)
 
+<a id="E2E_Engine_EngineCapabilities_DomClasses"></a>
+
+### DomClasses
+
+
+```csharp
+DomClasses = 2097152
+```
+
+
+Located nodes are DOM elements: `toHaveScreenshot`'s `mask` covers a match that has a box, hidden ones too, as Playwright's
+in-page overlays cover elements. Upstream's `domClasses` on the handle.
+
+**Value:** [EngineCapabilities](./)
+
 <a id="E2E_Engine_EngineCapabilities_Errors"></a>
 
 ### Errors

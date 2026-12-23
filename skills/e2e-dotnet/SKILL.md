@@ -147,6 +147,11 @@ targets run on one engine object, and its worker shuts down after its tests.
   `aria-labelledby` target, or a `<label>`, not a button's own text. An
   exact label query also matches the label text with zero-width spaces
   (U+200B) and soft hyphens (U+00AD) removed, as e2e-inc/e2e#3624 does.
+- **Screenshots and soft checks:** a locator's `ToHaveScreenshotAsync` scrolls
+  into view before every capture and compares a match taller than the viewport
+  whole (web and Electron); `Mask` there also covers a hidden match that keeps
+  its box, outside frames. `Expect.Soft(locator)` keeps `LOCATOR_AMBIGUOUS` too
+  (topic `writing-tests`).
 - **Popups and windows:** `Screen` and `App` stay on the first tab or window. On a desktop engine, `Screen` stays with the first window even if it briefly disappears from `ScreensAsync()`; a call that names the first screen fails with `ACTION_FAILED` (the first screen, the one `screen` stays on, has closed; `context.screens()` lists the open ones) while the first window is missing, and it works again when the same window id returns. Use `WaitForScreenAsync` (title) to work with another window.
   A popup or a second window is a screen from `Context.Context`
   (`WaitForScreenAsync`, `ScreensAsync`, `NewScreenAsync`); each tab keeps its
@@ -156,7 +161,9 @@ targets run on one engine object, and its worker shuts down after its tests.
   `WaitForDownloadAsync` hear every tab (topic `writing-tests`, "Popups and
   windows"). A `WebResponse` has `Status`, `Ok` (2xx), and `StatusText` (empty if the server sent none).
 - **Page functions, routes, and the clock:** a function given to `EvaluateAsync`
-  or an init script with no argument gets one `undefined` argument. A
+  or an init script with no argument gets one `undefined` argument. An object
+  an `EvaluateAsync` result reaches twice arrives as two equal copies; a very
+  large result of shared objects is `INVALID_ARGUMENT`. A
   `WaitForRequestAsync` result changes to the request a route's `ContinueAsync`
   sent. `Clock.PauseAtAsync` keeps a `SetFixedTimeAsync` time on an open page.
 - **Requests after the fact:** `await using var calls = await WebContext.TrackRequestsAsync("**/api/orders")`
