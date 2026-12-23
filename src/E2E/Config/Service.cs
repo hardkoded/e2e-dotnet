@@ -45,7 +45,8 @@ public sealed record ServiceStartContext(CancellationToken Signal, ServiceValues
 
     // A notice with its level, for `server()`, which alone says which of its lines are warnings (upstream's `ServerStartContext`, internal
     // there too). Null on a context the runner did not make, which hears every line through Notice.
-    internal Action<string, Reports.NoticeLevel>? LeveledNotice { get; init; }
+    // `For` is the Notice it goes with: a service that wraps `server()` and replaces Notice hears every line through its own.
+    internal (Action<string> For, Action<string, Reports.NoticeLevel> Say)? LeveledNotice { get; init; }
 
     // Counts the service as live before its yield, for one whose failure can arrive before the runner sees the yield (.NET-only: upstream's event
     // loop cannot run a report in between).

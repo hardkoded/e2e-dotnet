@@ -75,7 +75,12 @@ public override void OnEvent(RunEvent runEvent)
         return;
     }
 
-    var from = notice.Source is ServiceNoticeSource service ? service.Name + ": " : "";
+    var from = notice.Source switch
+    {
+        ServiceNoticeSource service => service.Name + ": ",
+        FilterNoticeSource { Name: { } name } => name + ": ",
+        _ => "",
+    };
     var warning = notice.Level == NoticeLevel.Warning ? "warning: " : "";
     Console.WriteLine(warning + from + notice.Message);
 }

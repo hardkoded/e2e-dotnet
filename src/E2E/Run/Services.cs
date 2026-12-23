@@ -500,6 +500,7 @@ internal sealed class RunServices : IAppProcesses
         var controller = new CancellationTokenSource();
         IAsyncEnumerator<object> enumerator;
         var live = new LiveState();
+        Action<string> notice = message => hooks.Notice?.Invoke(name, message, NoticeLevel.Info);
         var context = new ServiceStartContext(controller.Token, needed)
         {
             Publishing = live.Publish,
@@ -511,8 +512,8 @@ internal sealed class RunServices : IAppProcesses
                     hooks.Exited?.Invoke(name);
                 }
             },
-            Notice = message => hooks.Notice?.Invoke(name, message, NoticeLevel.Info),
-            LeveledNotice = (message, level) => hooks.Notice?.Invoke(name, message, level),
+            Notice = notice,
+            LeveledNotice = (notice, (message, level) => hooks.Notice?.Invoke(name, message, level)),
             Fail = cause =>
             {
                 if (live.TryFail())

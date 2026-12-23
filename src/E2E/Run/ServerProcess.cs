@@ -167,9 +167,9 @@ internal static class ServerProcess
     // Upstream's `ServerStartContext.notice(message, level?)`: a context the runner made carries the level.
     private static void Say(ServiceStartContext context, string message, NoticeLevel level)
     {
-        if (context.LeveledNotice is { } leveled)
+        if (context.LeveledNotice is { } leveled && leveled.For == context.Notice)
         {
-            leveled(message, level);
+            leveled.Say(message, level);
             return;
         }
 
