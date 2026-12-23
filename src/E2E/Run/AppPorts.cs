@@ -18,15 +18,34 @@ internal static class AppPorts
     /// or has no URL, resolves as it is. A loopback host this machine cannot bind is a bad app URL, reported before anything starts. This is
     /// upstream's <c>allocateTargetPorts</c>, which hands the one target back as it now reads.
     /// </summary>
-    public static ResolvedApp AllocateTargetPorts(string targetName, AppConfig app, string projectRoot)
+    public static ResolvedApp AllocateTargetPorts(
+        string targetName,
+        AppConfig app,
+        string projectRoot,
+        string? identity = null,
+        string environment = "test"
+    )
     {
-        var pending = TargetApps.ResolveTargetApp(targetName, app, projectRoot);
+        var pending = TargetApps.ResolveTargetApp(
+            targetName,
+            app,
+            projectRoot,
+            identity: identity,
+            environment: environment
+        );
         if (pending.PortRequest is not { } request)
         {
             return pending;
         }
 
-        return TargetApps.ResolveTargetApp(targetName, app, projectRoot, Reserve(targetName, request.Host));
+        return TargetApps.ResolveTargetApp(
+            targetName,
+            app,
+            projectRoot,
+            Reserve(targetName, request.Host),
+            identity: identity,
+            environment: environment
+        );
     }
 
     /// <summary>Binds an ephemeral port on <paramref name="host"/> and releases it, so the command can take it.</summary>

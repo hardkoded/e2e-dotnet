@@ -664,7 +664,7 @@ public sealed class CoreTests : IAsyncLifetime
                 (IEngine)new CoreFakeEngine(),
                 new LaunchOptions
                 {
-                    App = new LaunchApp { Url = FakeApp.Url, Environment = "preview" },
+                    Environment = "preview",
                     Cwd = _dir,
                     Env = new Dictionary<string, string?>(),
                 }
@@ -672,7 +672,7 @@ public sealed class CoreTests : IAsyncLifetime
         );
         Assert.Equal("INVALID_CONFIG", badEnvironment.Code);
         Assert.Contains(
-            "app.environment must be one of test, staging, production",
+            "launch environment must be one of test, staging, production",
             badEnvironment.Message,
             StringComparison.Ordinal
         );

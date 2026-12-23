@@ -341,7 +341,7 @@ variables are internal: never set them by hand.
 
 ## App identity and environment
 
-`app.identity` is the stable name that keys the replay cache; `app.environment`
+`identity` is the stable name that keys the replay cache; `environment`
 is `test`, `staging`, or `production`. Defaults and when to declare them:
 docs/reference/config.mdx, "App identity and environment".
 

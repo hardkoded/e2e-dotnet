@@ -125,6 +125,21 @@ The environment the config and its secrets resolve against; default the process 
 
 **Value:** [IReadOnlyDictionary&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 
+<a id="E2E_PrepareOptions_Environment_"></a>
+<a id="E2E_PrepareOptions_Environment"></a>
+
+### Environment
+
+
+```csharp
+public string? Environment { get; init; } = "test";
+```
+
+
+What the runtime is: `test`, `staging`, or `production` (upstream's `environment`). Defaults to `test`.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 <a id="E2E_PrepareOptions_Headed_"></a>
 <a id="E2E_PrepareOptions_Headed"></a>
 
@@ -139,6 +154,21 @@ public bool Headed { get; init; }
 Shows the browser window; default false. Devices ignore it. Upstream's `headed`.
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+<a id="E2E_PrepareOptions_Identity_"></a>
+<a id="E2E_PrepareOptions_Identity"></a>
+
+### Identity
+
+
+```csharp
+public string? Identity { get; init; }
+```
+
+
+The stable identity a saved state is bound to (upstream's `identity`). Unset, the engine's app identity, then the handle's base URL, is used.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 <a id="E2E_PrepareOptions_OnEvent_"></a>
 <a id="E2E_PrepareOptions_OnEvent"></a>
