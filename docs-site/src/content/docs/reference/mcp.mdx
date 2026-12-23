@@ -70,7 +70,7 @@ e2e mcp --max-sessions 8 # default: 4
 
 Starts a new attempt using the config, engine, and app command for the target. The app opens at its URL, or starts fresh on a device from the pinned app. It installs no build, so a local device target needs `app.bundleId`. It returns the session id, the catalog, and one line that names the first screen: its revision, path, and node count. [`observe`](#observe) lists the nodes, and action results report changes against that screen. The summary tells the agent to read the `writing-tests` guide (`e2e://guide/writing-tests`) before it writes or edits a test.
 
-The summary names the app's URL, with the port a free-port `url` was assigned, and the app command: its executable, readiness URL, `env` and `inheritEnv` names, and log file. It prints no `args`, no `env` values, and no URL userinfo or query. e2e starts no other app process, so a database the app uses runs outside it.
+The summary names the app's URL and the services the session sees. It prints no URL userinfo or query. e2e starts no app process from a config file, so start the app and its database yourself.
 
 ```txt
 open_session {target: "web", headed: true}
@@ -248,16 +248,7 @@ A failed `[OneTimeSetUp]` is the outcome, `HOOK_FAILED in beforeAll`, with no sc
 
 ## Running tests beside a session
 
-The server has no tool that runs tests. Run the suite or one test in your own shell with `dotnet test --filter`. A session can stay open meanwhile, so the agent can go to a failing screen afterward. On the web, whether the two can run at once depends on the target's `app`:
-
-| Target's `app` | `dotnet test` while a session is open |
-| --- | --- |
-| No `command` | Both share the server you started yourself. |
-| `url` on port `0` | Each starts its own server. Servers like `next dev` don't allow two instances in the same directory. |
-| `command` with `reuseExisting: true` | The run reuses the session's server. Closing the session stops that server. |
-| `command` on a fixed port without `reuseExisting` | Fails because the port is already in use. |
-
-In CI, e2e ignores `reuseExisting`, so a fixed port behaves like the last row. Close the session before a run that would collide with it on the port or on a mobile device.
+The server has no tool that runs tests. Run the suite or one test in your own shell with `dotnet test --filter`. A session can stay open meanwhile, so the agent can go to a failing screen afterward. The CLI's server starts no app from a config file, so both share the app you started yourself. With a `server()` service that your tests declare in code, give it a fixed `Port` and `ReuseExisting` to reuse an app that already runs; on a free port each run starts its own, and servers like `next dev` don't allow two instances in the same directory. A session on a mobile device can collide with a run that needs the same device, so close it first.
 
 ## Several sessions
 
@@ -274,9 +265,9 @@ Several sessions can be open at once, up to `--max-sessions`, each on its own at
 
 - A session holds its slot from `open_session` until its attempt has closed, so sessions still booting or closing count toward the limit.
 - Sessions open at once share one config. Each session loads it afresh.
-- Sessions on one app command share its process: the first session starts it, and it stops when the last of them closes. A URL declared with port `0` gets its own port in each session, and so its own process.
-- Sessions on one config file share each service they use: a service starts with the first session that sees it, or earlier as a dependency of another service that starts. A service that needs other services holds them until it stops, and an app command that read a service keeps it running until the command stops. The last holder to close stops a service.
-- When a shared app command exits on its own (exit code `0` included), the server stops what is left of the processes the command had started (on macOS and Linux, the children it had when it became ready; one it started later is not found, #3097), logs the exit as a warning (with the command's recent output when the command sets [`log`](/get-started/web#let-the-runner-start-it)), and starts the command again for the next session. Sessions that were already open are not restarted; on a fixed port their next page load reaches the restarted app only while a session opened after the exit stays open, because closing the last newer session stops the restarted command. Close and reopen older sessions to hold the restarted command and start clean.
+- Sessions on one config file that a host opens with a `server()` service share its process: the first session starts it, and it stops when the last of them closes.
+- Sessions on one config file share each service they use: a service starts with the first session that sees it, or earlier as a dependency of another service that starts. A service that needs other services holds them until it stops, The last holder to close stops a service.
+- When a shared server exits on its own after it is ready, the server logs a warning and the next session starts it again. Sessions that were already open are not restarted: close and reopen them.
 - On mobile, each session needs its own simulator or emulator: declare one target per device and open each session on its own target. To drive a device an agent-device session already holds, set `AGENT_DEVICE_SESSION` or `MobileOptions.Session` to that session.
 
 ## Resources

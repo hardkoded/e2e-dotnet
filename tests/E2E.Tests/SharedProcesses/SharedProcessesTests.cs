@@ -6,18 +6,17 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using E2E.Internal;
 using E2E.Tests.ManagedProcess;
-using SharedPool = E2E.SharedAppProcesses;
+using SharedPool = E2E.SharedProcesses;
 
-namespace E2E.Tests.SharedAppProcesses;
+namespace E2E.Tests.SharedProcesses;
 
 /// <summary>
-/// <c>tests/integration/shared-app-processes.test.ts</c>: <c>SharedAppProcesses</c> under <c>StartDeclaredProcessesAsync</c>, the one flow a run
-/// and a live session both start app processes through: attempts on fresh loads of one config share its app command, whatever else each opens, a
-/// process that is stopping is started afresh only once it is gone, and a shared start outlives the attempt that began it. The port runs one
-/// target per config, so a "load" here is the list of targets (a name and a resolved app) that upstream's <c>resolveConfig</c> would give; a
-/// cancelled attempt surfaces as <see cref="OperationCanceledException"/> where upstream throws <c>CANCELLED</c>.
+/// <c>tests/integration/shared-processes.test.ts</c>: <c>SharedProcesses</c> under <c>server()</c> services, so attempts on fresh loads of one
+/// config share its server, whatever page each opens, a process that is stopping is started afresh only once it is gone, and a shared start
+/// outlives the attempt that began it. A cancelled attempt surfaces as <see cref="OperationCanceledException"/> where upstream throws
+/// <c>CANCELLED</c>.
 /// </summary>
-public sealed class SharedAppProcessesTests : IAsyncLifetime
+public sealed class SharedProcessesTests : IAsyncLifetime
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("e2e-shared-apps-").FullName;
     private readonly int _port = AppProgram.FreePort();
@@ -35,9 +34,9 @@ public sealed class SharedAppProcessesTests : IAsyncLifetime
     private readonly CancellationTokenSource _teardown = new();
     private readonly ConcurrentQueue<CancellationTokenSource> _scopes = [];
     private readonly string _url;
-    private readonly CommandConfig _command;
+    private readonly ServerOptions _command;
 
-    public SharedAppProcessesTests()
+    public SharedProcessesTests()
     {
         _url = "http://127.0.0.1:" + _port.ToString(CultureInfo.InvariantCulture);
         _command = Command();
@@ -73,6 +72,7 @@ public sealed class SharedAppProcessesTests : IAsyncLifetime
         }
     }
 
+    [SlopwatchSuppress("SW003", "Like allSettled: a failure is the test's to assert, not teardown's.")]
     private static async Task Settled(Task task)
     {
         try
@@ -86,14 +86,9 @@ public sealed class SharedAppProcessesTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Shares_the_app_command_sessions_on_fresh_loads_both_declare_whatever_page_each_opens()
+    public async Task Shares_the_server_sessions_on_fresh_loads_both_need_whatever_page_each_opens()
     {
-        // A fresh load of one config: t0 opens the app's root, t1 a page of it, on one command.
-        IReadOnlyList<(string Name, ResolvedApp App)> Config() =>
-            Load(
-                new AppConfig { Url = _url, Command = _command },
-                new AppConfig { Url = _url + "/m", Command = _command }
-            );
+        IReadOnlyList<ResolvedService> Config() => Load(_command);
         var pool = new SharedPool();
         var first = await Start(pool, Config());
         var second = await Start(pool, Config(), "t1");
@@ -110,7 +105,7 @@ public sealed class SharedAppProcessesTests : IAsyncLifetime
     [Fact]
     public async Task Waits_for_a_process_that_is_stopping_before_it_starts_it_again()
     {
-        var config = Load(new AppConfig { Url = _url, Command = _command });
+        var config = Load(_command);
         var pool = new SharedPool();
         var first = await Start(pool, config);
         var stopping = first.StopAsync(_ => { });
@@ -125,16 +120,12 @@ public sealed class SharedAppProcessesTests : IAsyncLifetime
     [Fact]
     public async Task Starts_a_process_afresh_once_it_exits_while_sessions_still_hold_it()
     {
-        var config = Load(new AppConfig { Url = _url, Command = Command(args: "serve-crash") });
+        var config = Load(Command(args: "serve-crash"));
         var pool = new SharedPool();
         var exited = new TaskCompletionSource<IReadOnlyList<string>>(
             TaskCreationOptions.RunContinuationsAsynchronously
         );
-        var first = await Start(
-            pool,
-            config,
-            hooks: new ManagedProcessHooks { Ci = false, CommandExited = (targets, _) => exited.TrySetResult(targets) }
-        );
+        var first = await Start(pool, config, commandExited: targets => exited.TrySetResult(targets));
         var second = await Start(pool, config);
         await File.WriteAllTextAsync(Path.Combine(_dir, "crash"), "");
         Assert.Equal(["t0"], await exited.Task.WaitAsync(TimeSpan.FromSeconds(20)));
@@ -152,7 +143,7 @@ public sealed class SharedAppProcessesTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Stops_the_rest_of_a_shared_command_process_group_on_exit_0_before_starting_afresh()
+    public async Task Stops_the_rest_of_a_shared_server_process_group_on_exit_0_before_starting_afresh()
     {
         if (OperatingSystem.IsWindows())
         {
@@ -160,16 +151,12 @@ public sealed class SharedAppProcessesTests : IAsyncLifetime
             return;
         }
 
-        var config = Load(new AppConfig { Url = _url, Command = Command(args: "serve-launcher") });
+        var config = Load(Command(args: "serve-launcher"));
         var pool = new SharedPool();
         var exited = new TaskCompletionSource<IReadOnlyList<string>>(
             TaskCreationOptions.RunContinuationsAsynchronously
         );
-        var first = await Start(
-            pool,
-            config,
-            hooks: new ManagedProcessHooks { Ci = false, CommandExited = (targets, _) => exited.TrySetResult(targets) }
-        );
+        var first = await Start(pool, config, commandExited: targets => exited.TrySetResult(targets));
         Assert.True(await Serving());
         await File.WriteAllTextAsync(Path.Combine(_dir, "exit-leader"), "");
         Assert.Equal(["t0"], await exited.Task.WaitAsync(TimeSpan.FromSeconds(20)));
@@ -279,7 +266,7 @@ public sealed class SharedAppProcessesTests : IAsyncLifetime
     [Fact]
     public async Task Keeps_starting_a_shared_process_when_the_attempt_that_began_it_is_aborted_while_another_waits()
     {
-        var config = Load(new AppConfig { Url = _url, Command = _command });
+        var config = Load(_command);
         var pool = new SharedPool();
         using var aborted = new CancellationTokenSource();
         var first = Start(pool, config, "t0", aborted.Token);
@@ -298,14 +285,7 @@ public sealed class SharedAppProcessesTests : IAsyncLifetime
     public async Task Aborts_a_hung_start_once_every_attempt_waiting_on_it_gave_up_stopping_the_process_it_started()
     {
         // The server answers, but the readiness probe never does: the start hangs with the process up.
-        var config = Load(
-            new AppConfig
-            {
-                Url = _url,
-                ReadyUrl = "http://127.0.0.1:1/",
-                Command = Command(TimeSpan.FromMilliseconds(600_000)),
-            }
-        );
+        var config = Load(Command(TimeSpan.FromMilliseconds(600_000), readyPath: "/never-ready"));
         var pool = new SharedPool();
         using var cancel = new CancellationTokenSource();
         var opening = Start(pool, config, "t0", cancel.Token);
@@ -339,7 +319,7 @@ public sealed class SharedAppProcessesTests : IAsyncLifetime
 
         var stoppingFile = Path.Combine(_dir, "stopping");
         var releaseFile = Path.Combine(_dir, "release-stop");
-        var config = Load(new AppConfig { Url = _url, Command = ShutdownCommand("serve-hold") });
+        var config = Load(ShutdownCommand(["serve-hold"]));
         var first = await Start(new SharedPool(), config);
         var stopping = first.StopAsync(_ => { });
         Task? cleaning = null;
@@ -378,17 +358,10 @@ public sealed class SharedAppProcessesTests : IAsyncLifetime
         // The actual hook is DisposeAsync of a test instance: it runs here as the runner would run it, and the checks follow it.
         var evidence = Directory.CreateTempSubdirectory("e2e-shared-apps-shutdown-").FullName;
         var receipt = Path.Combine(evidence, "shutdown.json");
-        var test = new SharedAppProcessesTests();
+        var test = new SharedProcessesTests();
         try
         {
-            var config = test.Load(
-                new AppConfig
-                {
-                    Url = test._url,
-                    ReadyUrl = "http://127.0.0.1:1/",
-                    Command = test.ShutdownCommand("serve-receipt", receipt, test._dir),
-                }
-            );
+            var config = Load(test.ShutdownCommand(["serve-receipt", receipt, test._dir], readyPath: "/never-ready"));
             _ = test.Start(new SharedPool(), config);
             await test.Poll(true);
             await test.DisposeAsync();
@@ -579,78 +552,88 @@ public sealed class SharedAppProcessesTests : IAsyncLifetime
         public Task StopAsync(Action<Exception> onFailure, CancellationToken force = default) => stop(onFailure);
     }
 
-    private CommandConfig Command(TimeSpan? startupTimeout = null, string args = "serve-logged") =>
+    private ServerOptions Command(
+        TimeSpan? startupTimeout = null,
+        string args = "serve-logged",
+        string readyPath = "/"
+    ) =>
         new()
         {
             Executable = AppProgram.Executable,
             Args = [args, _port.ToString(CultureInfo.InvariantCulture)],
+            Port = _port,
+            ReadyPath = readyPath,
             StartupTimeout = startupTimeout,
             InheritEnv = ["DOTNET_ROOT"],
         };
 
     // A server whose SIGTERM handler holds the shutdown (serve-hold) or records its project (serve-receipt).
-    private CommandConfig ShutdownCommand(params string[] mode) =>
+    private ServerOptions ShutdownCommand(string[] mode, string readyPath = "/") =>
         new()
         {
             Executable = AppProgram.Executable,
             Args = [mode[0], _port.ToString(CultureInfo.InvariantCulture), .. mode.Skip(1)],
+            Port = _port,
+            ReadyPath = readyPath,
             InheritEnv = ["DOTNET_ROOT"],
         };
 
-    // One config load, as a live session loads it: one target per declaration, named t0, t1, and so on.
-    private IReadOnlyList<(string Name, ResolvedApp App)> Load(params AppConfig[] declared) =>
-        [
-            .. declared.Select(
-                (app, index) =>
-                    (
-                        "t" + index.ToString(CultureInfo.InvariantCulture),
-                        TargetApps.ResolveTargetApp("t" + index.ToString(CultureInfo.InvariantCulture), app, _dir)
-                    )
-            ),
-        ];
+    // One config load, as a live session loads it: the service is defined afresh each time.
+    private static IReadOnlyList<ResolvedService> Load(ServerOptions options) =>
+        ResolvedServices.Resolve([("app", Define.Server(options))]);
 
     private async Task<IAppProcesses> Start(
         SharedPool pool,
-        IReadOnlyList<(string Name, ResolvedApp App)> config,
+        IReadOnlyList<ResolvedService> services,
         string name = "t0",
         CancellationToken cancellationToken = default,
-        ManagedProcessHooks? hooks = null
+        Action<IReadOnlyList<string>>? commandExited = null
     )
     {
         var scope = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _teardown.Token);
         _scopes.Enqueue(scope);
-        var opening = Provision.StartDeclaredProcessesAsync(
-            config.Where(target => target.Name == name),
-            _dir,
-            () => hooks ?? new ManagedProcessHooks { Ci = false },
-            new DebugTrace(false),
-            scope.Token,
-            new TrackingPool(pool, this)
+        var opening = pool.AcquireAsync(
+            _dir + "\0app",
+            async (start, exited) =>
+            {
+                var pending = RunServices.StartAsync(
+                    services,
+                    start,
+                    CancellationToken.None,
+                    new ServiceHooks
+                    {
+                        ProjectRoot = _dir,
+                        Ci = false,
+                        Exited = _ => exited(),
+                        Failed = (_, _) =>
+                        {
+                            exited();
+                            commandExited?.Invoke([name]);
+                        },
+                    }
+                );
+                // As `RunApps` does: a start that ended because it was cancelled stops what it started before it reports the cancel.
+                var launch = Stopped(pending, start);
+                _launching.Enqueue(launch);
+                return await launch;
+            },
+            scope.Token
         );
         _starting.Enqueue(opening);
         return await opening;
     }
 
-    // Tracks the pool's actual starts and shares each stop with teardown.
-    private sealed class TrackingPool(SharedPool pool, SharedAppProcessesTests test) : IProcessPool
+    private async Task<IAppProcesses> Stopped(Task<RunServices> pending, CancellationToken start)
     {
-        public Task<IAppProcesses> AcquireAsync(
-            string key,
-            Func<CancellationToken, Action, Task<IAppProcesses>> start,
-            CancellationToken cancellationToken
-        ) =>
-            pool.AcquireAsync(
-                key,
-                async (scope, exited) =>
-                {
-                    var pending = start(scope, exited);
-                    test._launching.Enqueue(pending);
-                    var tracked = new SharedStop(await pending);
-                    test._started.Enqueue(tracked);
-                    return tracked;
-                },
-                cancellationToken
-            );
+        var tracked = new SharedStop(await pending);
+        _started.Enqueue(tracked);
+        if (start.IsCancellationRequested)
+        {
+            await tracked.StopAsync(_ => { });
+            start.ThrowIfCancellationRequested();
+        }
+
+        return tracked;
     }
 
     private sealed class SharedStop(IAppProcesses processes) : IAppProcesses

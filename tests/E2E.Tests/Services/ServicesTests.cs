@@ -18,7 +18,7 @@ namespace E2E.Tests.Services;
 /// <summary>
 /// Upstream's <c>describe('services')</c> in <c>services.test.ts</c>. The port runs a test in the process that started the services, so the
 /// worker-process, copy, and wire-protocol <c>it</c>s have nothing to port (named in the PR report), and the runner's report and exit code
-/// are read from <c>Runner.RunDiscoveredAsync</c>, which starts the services and the app commands before the tests and stops them after.
+/// are read from <c>Runner.RunDiscoveredAsync</c>, which starts the services before the tests and stops them after.
 /// It joins the shared-secrets collection: a test here reads <c>Secrets.Current</c>, the newest registry any session of the process holds, and a session
 /// another test class holds beside it hides the secret this one registered (.NET-only: upstream runs a file's tests one at a time).
 /// </summary>
@@ -28,215 +28,12 @@ public sealed class ServicesTests
     private static readonly IReadOnlyDictionary<string, string?> NoEnv = new Dictionary<string, string?>();
 
     [Fact]
-    public async Task Partial_Calls_an_env_function_once_after_the_services_start_with_port_expanded()
-    {
-        var dir = Directory.CreateTempSubdirectory("e2e-services-").FullName;
-        var log = Path.Combine(dir, "events.log");
-        var seen = new List<ServiceValues>();
-        var calls = 0;
-        var config = CommandConfig(
-                dir,
-                ["serve-env", "{port}", log, "ALPHA_URL"],
-                new Dictionary<string, Service?> { ["alpha"] = Yielding(new Alpha("http://alpha.test")) }
-            )
-            .WithCommandEnv("fake", (services, _) =>
-            {
-                Interlocked.Increment(ref calls);
-                seen.Add(services);
-                return Task.FromResult<IReadOnlyDictionary<string, string?>>(
-                    new Dictionary<string, string?>
-                    {
-                        ["PORT"] = "{port}",
-                        ["ALPHA_URL"] = services.Get<Alpha>("alpha").Url,
-                    }
-                );
-            });
-        var notices = new List<string>();
-        var (target, hold) = await E2E.RunApps.AcquireAsync(config, config.Target, notices.Add, CancellationToken.None);
-        try
-        {
-            Assert.True(await AppProgram.IsReachable(target.App.Url!));
-            Assert.Equal(1, calls);
-            Assert.Equal("http://alpha.test", seen.Single().Get<Alpha>("alpha").Url);
-            Assert.Equal(["ALPHA_URL=http://alpha.test"], File.ReadAllLines(log));
-
-            // The runner started the app itself, so it got the variables and there is nothing to warn about.
-            Assert.DoesNotContain(notices, notice =>
-                notice.Contains("didn't get the variables", StringComparison.Ordinal)
-            );
-        }
-        finally
-        {
-            await hold.StopAsync(_ => { });
-        }
-    }
-
-    // Upstream's it.each has four rows: a number, a string, and a Map are not expressible (an env function returns a dictionary of strings), so only the
-    // throwing row is ported.
-    [Fact]
-    public async Task Partial_Fails_the_run_before_spawning_when_an_env_function_returns_target_fake_app_command_env_threw_no_port_today()
-    {
-        var dir = Directory.CreateTempSubdirectory("e2e-services-").FullName;
-        var log = Path.Combine(dir, "events.log");
-        var config = CommandConfig(dir, ["serve-env", "{port}", log], new Dictionary<string, Service?>())
-            .WithCommandEnv("fake", (_, _) => throw new InvalidOperationException("no port today"));
-        var failure = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            E2E.RunApps.AcquireAsync(config, config.Target, null, CancellationToken.None)
-        );
-        Assert.Equal("INVALID_CONFIG", failure.Code);
-        Assert.Contains(
-            "target \"fake\" app.command.env threw: no port today",
-            failure.Message,
-            StringComparison.Ordinal
-        );
-        Assert.False(File.Exists(log));
-    }
-
-    [Fact]
-    public async Task Keeps_the_code_of_an_error_an_app_command_env_function_throws_with_one()
-    {
-        var dir = Directory.CreateTempSubdirectory("e2e-services-").FullName;
-        var config = CommandConfig(dir, ["serve", "{port}"], new Dictionary<string, Service?>())
-            .WithCommandEnv("fake", (_, _) => throw new EngineException("APP_UNREACHABLE", "the database is down"));
-        var failure = await Assert.ThrowsAsync<EngineException>(() =>
-            E2E.RunApps.AcquireAsync(config, config.Target, null, CancellationToken.None)
-        );
-        Assert.Equal("APP_UNREACHABLE", failure.Code);
-        Assert.Equal("the database is down", failure.Message);
-    }
-
-    [Fact]
-    public async Task Calls_an_env_function_that_two_targets_share_once_and_starts_one_process_when_it_returns_the_same_variables()
-    {
-        var dir = Directory.CreateTempSubdirectory("e2e-services-").FullName;
-        var log = Path.Combine(dir, "events.log");
-        var port = AppProgram.FreePort();
-        var target = (string name) =>
-            $$"""
-                { "name": "{{name}}", "app": { "url": "http://127.0.0.1:{{port}}",
-                  "command": { "executable": {{JsonSerializer.Serialize(AppProgram.Executable)}},
-                    "args": {{JsonSerializer.Serialize(
-                    new[]
-                    {
-                        "serve-env",
-                        port.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                        log,
-                        "ALPHA_URL",
-                    }
-                )}},
-                    "startupTimeout": 20000, "shutdownTimeout": 2000,
-                    "inheritEnv": ["DOTNET_ROOT"] } } }
-                """;
-        var calls = 0;
-        CommandEnv shared = (_, _) =>
-        {
-            Interlocked.Increment(ref calls);
-            return Task.FromResult<IReadOnlyDictionary<string, string?>>(
-                new Dictionary<string, string?> { ["ALPHA_URL"] = "shared" }
-            );
-        };
-        var config = E2EConfig
-            .Parse("{ \"targets\": [" + target("a") + "," + target("b") + "] }", dir, _ => null)
-            .WithCommandEnv("a", shared)
-            .WithCommandEnv("b", shared);
-        var (first, firstHold) = await E2E.RunApps.AcquireAsync(
-            config,
-            config.Targets[0],
-            null,
-            CancellationToken.None
-        );
-        try
-        {
-            var (second, secondHold) = await E2E.RunApps.AcquireAsync(
-                config,
-                config.Targets[1],
-                null,
-                CancellationToken.None
-            );
-            try
-            {
-                Assert.True(await AppProgram.IsReachable(first.App.Url!));
-                Assert.True(await AppProgram.IsReachable(second.App.Url!));
-                Assert.Equal(1, calls);
-                Assert.Equal(["ALPHA_URL=shared"], File.ReadAllLines(log));
-            }
-            finally
-            {
-                await secondHold.StopAsync(_ => { });
-            }
-        }
-        finally
-        {
-            await firstHold.StopAsync(_ => { });
-        }
-    }
-
-    [Fact]
-    public async Task Drops_an_undefined_value_an_env_function_returns_so_the_app_keeps_the_variable_it_inherits()
-    {
-        var dir = Directory.CreateTempSubdirectory("e2e-services-").FullName;
-        var log = Path.Combine(dir, "events.log");
-        var config = CommandConfig(
-                dir,
-                ["serve-env", "{port}", log, "E2E_SERVICES_TEST_ALPHA"],
-                new Dictionary<string, Service?>(),
-                ["E2E_SERVICES_TEST_ALPHA"]
-            )
-            .WithCommandEnv("fake", (_, _) =>
-                Task.FromResult<IReadOnlyDictionary<string, string?>>(
-                    new Dictionary<string, string?> { ["E2E_SERVICES_TEST_ALPHA"] = null }
-                )
-            );
-        Environment.SetEnvironmentVariable("E2E_SERVICES_TEST_ALPHA", "inherited");
-        try
-        {
-            var (target, hold) = await E2E.RunApps.AcquireAsync(config, config.Target, null, CancellationToken.None);
-            try
-            {
-                Assert.True(await AppProgram.IsReachable(target.App.Url!));
-                Assert.Equal(["E2E_SERVICES_TEST_ALPHA=inherited"], File.ReadAllLines(log));
-            }
-            finally
-            {
-                await hold.StopAsync(_ => { });
-            }
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable("E2E_SERVICES_TEST_ALPHA", null);
-        }
-    }
-
-    [Fact]
-    public async Task Fails_with_APP_UNREACHABLE_when_an_env_function_does_not_return_within_startupTimeout_and_stops_the_services()
-    {
-        var dir = Directory.CreateTempSubdirectory("e2e-services-").FullName;
-        var events = new List<string>();
-        var config = CommandConfig(
-                dir,
-                ["serve", "{port}"],
-                new Dictionary<string, Service?> { ["alpha"] = Define.DefineService(_ => StopLogged(events, "alpha")) },
-                startupTimeout: 200
-            )
-            .WithCommandEnv("fake", (_, token) =>
-                Task.Delay(Timeout.Infinite, token).ContinueWith(_ => NoEnv, TaskScheduler.Default)
-            );
-        var outcome = await RunInProcess(config);
-        Assert.Equal(
-            [("APP_UNREACHABLE", "target \"fake\" app.command.env didn't return within 200 ms")],
-            RunErrors(outcome)
-        );
-        Assert.Equal(["stop alpha"], events);
-        Assert.DoesNotContain(outcome.Report.Run.Results, result => result.Status == E2E.Reports.ResultStatus.Passed);
-    }
-
-    [Fact]
-    public async Task Stops_the_services_that_started_when_a_later_one_fails_to_start_and_starts_no_app_command()
+    public async Task Stops_the_services_that_started_when_a_later_one_fails_to_start_and_starts_no_server_after_it()
     {
         var dir = Directory.CreateTempSubdirectory("e2e-services-").FullName;
         var log = Path.Combine(dir, "events.log");
         var events = new List<string>();
-        var config = CommandConfig(
+        var config = ServerAppConfig(
             dir,
             ["serve-env", "{port}", log, "PORT"],
             new Dictionary<string, Service?>
@@ -260,7 +57,7 @@ public sealed class ServicesTests
     [Fact]
     public async Task Reports_a_cleanup_error_for_a_service_that_fails_to_stop_after_a_later_one_fails_to_start()
     {
-        var config = CommandConfig(
+        var config = ServerAppConfig(
             Directory.CreateTempSubdirectory("e2e-services-").FullName,
             ["serve", "{port}"],
             new Dictionary<string, Service?>
@@ -495,7 +292,7 @@ public sealed class ServicesTests
     {
         var events = new List<string>();
         var stuckAborted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var config = CommandConfig(
+        var config = ServerAppConfig(
             Directory.CreateTempSubdirectory("e2e-services-").FullName,
             ["serve", "{port}"],
             new Dictionary<string, Service?>
@@ -533,7 +330,7 @@ public sealed class ServicesTests
     [Fact]
     public void Digests_services_by_name_and_autoStart()
     {
-        var plain = CommandConfig(
+        var plain = ServerAppConfig(
             Directory.CreateTempSubdirectory("e2e-services-").FullName,
             ["serve", "{port}"],
             new Dictionary<string, Service?>()
@@ -598,18 +395,16 @@ public sealed class ServicesTests
         // returns its tool synchronously), and the no-execute row is the Partial_ test below: the tool's constructor refuses
         // a missing execute function inside the factory, so it reads as a throw.
         var dir = Directory.CreateTempSubdirectory("e2e-services-").FullName;
-        var log = Path.Combine(dir, "events.log");
         var events = new List<string>();
         AgentToolFactory factory =
             kind == "no-tool" ? _ => null! : _ => throw new InvalidOperationException("alpha is not ready");
-        var config = CommandConfig(
+        var config = TargetsWithoutAnApp(
                 dir,
-                ["serve-env", "{port}", log, "PORT"],
                 new Dictionary<string, Service?>
                 {
                     ["alpha"] = Define.DefineService(context => Recording(events, "alpha", context)),
                 },
-                agents: kind == "buyer" ? "\"buyer\": {}" : null
+                kind == "buyer" ? "\"buyer\": {}" : null
             )
             .WithToolFactories(
                 new Dictionary<string, AgentToolFactory> { ["record"] = factory },
@@ -619,22 +414,20 @@ public sealed class ServicesTests
         Assert.Equal([("INVALID_CONFIG", message)], RunErrors(outcome));
         Assert.Equal(2, outcome.ExitCode);
         Assert.Equal(["start alpha", "stop alpha"], events);
-        Assert.False(File.Exists(log));
     }
 
     [Fact]
     public async Task Partial_Fails_the_run_before_the_app_command_starts_when_a_factory_returns_a_tool_with_no_execute_function()
     {
         var dir = Directory.CreateTempSubdirectory("e2e-services-").FullName;
-        var log = Path.Combine(dir, "events.log");
         var events = new List<string>();
-        var config = CommandConfig(
+        var config = TargetsWithoutAnApp(
                 dir,
-                ["serve-env", "{port}", log, "PORT"],
                 new Dictionary<string, Service?>
                 {
                     ["alpha"] = Define.DefineService(context => Recording(events, "alpha", context)),
-                }
+                },
+                null
             )
             .WithToolFactories(
                 new Dictionary<string, AgentToolFactory>
@@ -657,7 +450,6 @@ public sealed class ServicesTests
         );
         Assert.Equal(2, outcome.ExitCode);
         Assert.Equal(["start alpha", "stop alpha"], events);
-        Assert.False(File.Exists(log));
     }
 
     // Upstream lists through `e2e list`; the port has no list command, so the selection that lists a run's tests stands in:
@@ -666,7 +458,7 @@ public sealed class ServicesTests
     public async Task Partial_Lists_tests_without_calling_a_tool_factory()
     {
         var calls = 0;
-        var config = CommandConfig(
+        var config = ServerAppConfig(
                 Directory.CreateTempSubdirectory("e2e-services-").FullName,
                 ["serve", "{port}"],
                 new Dictionary<string, Service?>()
@@ -808,7 +600,7 @@ public sealed class ServicesTests
     public async Task Calls_no_tool_factory_when_the_run_has_no_test_to_run()
     {
         var calls = 0;
-        var config = CommandConfig(
+        var config = ServerAppConfig(
                 Directory.CreateTempSubdirectory("e2e-services-").FullName,
                 ["serve", "{port}"],
                 new Dictionary<string, Service?>()
@@ -1891,21 +1683,19 @@ public sealed class ServicesTests
         CancellationTokenSource interrupt,
         params (string Name, Service Service)[] services
     ) =>
-        CommandConfig(
-                Directory.CreateTempSubdirectory("e2e-services-").FullName,
-                ["serve", "{port}"],
-                services.ToDictionary(entry => entry.Name, entry => (Service?)entry.Service)
-            )
-            .WithCommandEnv("fake", (_, _) =>
+        ServerAppConfig(
+            Directory.CreateTempSubdirectory("e2e-services-").FullName,
+            ["serve", "{port}"],
+            services.ToDictionary(entry => entry.Name, entry => (Service?)entry.Service),
+            env: (_, _) =>
             {
                 interrupt.Cancel();
-                return Task.FromResult<IReadOnlyDictionary<string, string?>>(
-                    new Dictionary<string, string?> { ["PORT"] = "{port}" }
-                );
-            });
+                return ServerHelpers.Variables();
+            }
+        );
 
     // Upstream's `runInProcess`: the run the config describes, one passing test, and the report it ends with. The port's run is
-    // `Runner.RunDiscoveredAsync`, which starts the services and the app commands before the tests and stops them after.
+    // `Runner.RunDiscoveredAsync`, which starts the services before the tests and stops them after.
     private static async Task<RunOutcome> RunInProcess(E2EConfig config)
     {
         var passes = new DiscoveredTest("E2E.Tests.Services.a", "E2E.Tests.Services", "a", "passes", []);
@@ -1921,7 +1711,7 @@ public sealed class ServicesTests
     ) => [.. outcome.Report.Run.Errors.Select(error => (error.Code, error.Message, error.Phase))];
 
     private static E2EConfig InboxConfig(Service service, string name = "inbox") =>
-        CommandConfig(
+        ServerAppConfig(
             Directory.CreateTempSubdirectory("e2e-services-").FullName,
             ["serve", "{port}"],
             new Dictionary<string, Service?> { [name] = service }
@@ -1934,24 +1724,37 @@ public sealed class ServicesTests
         events.Add("stop " + name);
     }
 
-    private static E2EConfig CommandConfig(
+    // Upstream's `targets: [{ name: 'fake', engine }]`: a target with no app.
+    private static E2EConfig TargetsWithoutAnApp(
+        string dir,
+        IReadOnlyDictionary<string, Service?> services,
+        string? agents
+    )
+    {
+        var agentsJson = agents is null ? "" : $"\"agents\": {{ {agents} }}, ";
+        var config = E2EConfig.Parse($$"""{ {{agentsJson}}"targets": [{ "name": "fake" }] }""", dir, _ => null);
+        foreach (var (name, service) in services)
+        {
+            config = config.WithService(name, service);
+        }
+
+        return config;
+    }
+
+    // A config whose one target opens the app of a `server()` service, registered after the test's own services so it starts after them.
+    private static E2EConfig ServerAppConfig(
         string dir,
         string[] args,
         IReadOnlyDictionary<string, Service?> services,
         string[]? inheritEnv = null,
-        int startupTimeout = 20000,
-        string? agents = null
+        string? agents = null,
+        ServerEnvFunction? env = null
     )
     {
         var agentsJson = agents is null ? "" : $"\"agents\": {{ {agents} }}, ";
         var config = E2EConfig.Parse(
             $$"""
-            { {{agentsJson}}"targets": [{ "name": "fake", "app": { "url": "http://127.0.0.1:0",
-              "command": { "executable": {{JsonSerializer.Serialize(
-                AppProgram.Executable
-            )}}, "args": {{JsonSerializer.Serialize(args)}},
-                "startupTimeout": {{startupTimeout}}, "shutdownTimeout": 2000,
-                "inheritEnv": {{JsonSerializer.Serialize(new[] { "DOTNET_ROOT" }.Concat(inheritEnv ?? []))}} } } }] }
+            { {{agentsJson}}"targets": [{ "name": "fake", "app": { "service": "app" } }] }
             """,
             dir,
             _ => null
@@ -1961,7 +1764,22 @@ public sealed class ServicesTests
             config = config.WithService(name, service);
         }
 
-        return config;
+        var port = AppProgram.FreePort();
+        return config.WithService(
+            "app",
+            Define.Server(
+                new ServerOptions
+                {
+                    Executable = AppProgram.Executable,
+                    Args = [.. args.Select(arg => arg == "{port}" ? ServerHelpers.Port(port) : arg)],
+                    Port = port,
+                    EnvFunction = env,
+                    StartupTimeout = TimeSpan.FromSeconds(20),
+                    ShutdownTimeout = TimeSpan.FromSeconds(2),
+                    InheritEnv = ["DOTNET_ROOT", .. inheritEnv ?? []],
+                }
+            )
+        );
     }
 
     [Fact]

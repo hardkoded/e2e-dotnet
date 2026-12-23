@@ -64,9 +64,9 @@ with its own command (`claude`, `codex login`) or with `ANTHROPIC_API_KEY` /
   unless `global.json` opts into the Microsoft.Testing.Platform runner.
 - In a new config with the web engine, init reads the `package.json` nearest
   above the test project. With `next` (or `vite`) and a `dev` script, the web
-  target gets `app.url` and an `app.command` that runs `dev`; init prints both,
-  or warns and keeps the default URL when it cannot read a fixed port. The
-  JSON config cannot read `CI`, so serve `next start` in CI with a code config
+  target gets `app.url`, the dev server's; init prints it and the command that
+  starts it, or warns and keeps the default URL when it cannot read a fixed
+  port. The JSON config starts nothing: declare a `server()` service in code
   (docs/frameworks/nextjs.mdx; docs/reference/cli.mdx, "Vite apps").
 
 By hand:
@@ -150,8 +150,8 @@ framework owns both).
 ```
 
 - `targets` holds one or more entries (several need `E2E_TARGET` to pick one for a run), each with `name`, `platform` (`web`, `ios`, `android`,
-  `windows`, or `macos`), and `app`. A web `app` takes `url`, `command`, and
-  `readyUrl`; a device or Windows target takes `appPath` and `bundleId`; any
+  `windows`, or `macos`), and `app`. A web `app` takes `url` or
+  `service`; a device or Windows target takes `appPath` and `bundleId`; any
   target takes `identity` and `environment`; a device target takes
   `linkBase`; `launchArguments` and `permissions` as the platform allows. A
   URL without a scheme gets `https://` (`http://` for localhost); plain HTTP
@@ -224,61 +224,59 @@ The target declares the app's `url`. `Screen.NavigateAsync(path)` resolves a pat
 against it. Without a URL, `Screen.NavigateAsync` takes absolute URLs only on a
 browser target; a device target with `app.linkBase` also opens a path.
 
-### Let the config start the app
+### Start the app
 
-Prefer `app.command` to a hand-started dev server: self-contained locally
-and in CI.
+`e2e.config.json` starts no app: `app.command` and `app.readyUrl` are
+`INVALID_CONFIG`, and port `0` in `app.url` is `INVALID_APP_URL`. Start the app
+yourself, or let the tests start it with a `server()` service set in code:
 
-```json
-{
-  "targets": [{
-    "platform": "web",
-    "app": {
-      "url": "http://127.0.0.1:3000",
-      "command": {
-        "executable": "pnpm",
-        "args": ["dev"],
-        "env": { "PORT": "3000" },
-        "startupTimeout": 120000,
-        "log": ".e2e/logs/app.log"
-      }
-    }
-  }]
-}
+```csharp
+private static readonly E2EConfig WebConfig = E2EConfig
+    .Discover()
+    .WithService(
+        "app",
+        Define.Server(
+            new ServerOptions
+            {
+                Executable = "pnpm",
+                Args = ["dev"],
+                Port = 3000,
+                ReuseExisting = true,
+                Log = ".e2e/logs/app.log",
+            }
+        )
+    );
+
+protected override E2EConfig Config => WebConfig;
 ```
 
-- The first test (or `e2e explore`, or `e2e mcp` session) that needs the app
-  spawns `command`, polls `readyUrl` (default `url`) for a 200 to 499 status
-  within `startupTimeout` (default 60 s), and the later ones share it. Never
-  ready is `APP_UNREACHABLE`, and the test fails before the session opens.
-- The port has no runner, so the tests of a process hold the app until the
+- The first test that runs starts the server and polls `ReadyPath` (default
+  `/`) for a 200 to 499 status within `StartupTimeout` (default 60 s); later
+  ones share it. Never ready is `APP_UNREACHABLE`.
+- The port has no runner, so the tests of a process hold the server until the
   run ends. Add the run fixture to stop it then: in NUnit, a `[SetUpFixture]`
-  outside any namespace, `public sealed class AppCommands : E2ERunFixture;`
+  outside any namespace, `public sealed class AppServers : E2ERunFixture;`
   (`E2E.NUnit`); in xUnit v3, `[assembly:
   AssemblyFixture(typeof(E2E.XUnit.V3.E2ERunFixture))]`; in TUnit, a public
   class with a public parameterless constructor, `public sealed class
-  AppCommands : E2ERunFixture;` (`E2E.TUnit`), which a test-session hook finds
-  by reflection. Two processes, such as `dotnet test` and `e2e mcp`, still
-  start one app each: give a shared app a fixed port and `reuseExisting`
-  (CI ignores `reuseExisting`, so a second process there gets
-  `APP_ALREADY_RUNNING`: start the app outside both and use `url` alone).
-- `executable` is started directly, never through a shell, and each `args`
+  AppServers : E2ERunFixture;` (`E2E.TUnit`), which a test-session hook finds
+  by reflection.
+- `Executable` is started directly, never through a shell, and each `Args`
   entry is passed as it is: name the server itself, not a wrapper script, and
   on Windows `pnpm.cmd` is not `pnpm`.
 - The child gets only `PATH`, `HOME`, the temp-directory variables,
-  `SystemRoot` and `COMSPEC`, and `command.env`. Pass the rest through `env`,
-  or name host variables in `inheritEnv` (`["DATABASE_URL", "STRIPE_*"]`).
-  Model keys and `E2E_USER_*` values are never inherited unless a name or
-  prefix matches them.
-- Output is discarded unless `log` names a file inside the config's directory,
+  `SystemRoot` and `COMSPEC`, and `Env`. Pass the rest through `Env`, or name
+  host variables in `InheritEnv` (`["DATABASE_URL", "STRIPE_*"]`). Model keys
+  and `E2E_USER_*` values are never inherited unless a name or prefix matches
+  them.
+- Output is discarded unless `Log` names a file inside the config's directory,
   such as `.e2e/logs/app.log`; without it a server dying on boot is invisible.
-- A `url` answering before the spawn is `APP_ALREADY_RUNNING`;
-  `command.reuseExisting: true` attaches to a running dev server (CI ignores
-  it).
-- `"url": "http://127.0.0.1:0"` (or `[::1]:0`, never `localhost:0`) takes a
-  free port; the command receives it as `{port}` in `args`, `env`, and
-  `readyUrl`. A fixture's `BaseUrl` and `App.OpenAsync` use the port the app
-  was started on.
+- A URL answering before the spawn is `APP_ALREADY_RUNNING`; `ReuseExisting`
+  attaches to a running dev server (CI ignores it).
+- Without `Port`, each run takes a free one: pass it with `ArgsFunction` or
+  `EnvFunction`, and name the service in the target (`"app": { "service":
+  "app" }`). The CLI (`e2e explore`, `e2e mcp`, `e2e session`) runs no code, so
+  it refuses such a config.
 
 For an app started elsewhere, point `app.url` at it and start it before
 `dotnet test`.

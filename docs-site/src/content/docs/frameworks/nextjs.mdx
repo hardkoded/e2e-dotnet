@@ -12,53 +12,48 @@ Add E2E to an existing Next.js app. E2E starts `next dev` locally and `next star
 `e2e init` finds `next` in the `package.json` above the test project and, in a new config, writes a web target that starts the app, then prints what it wrote:
 
 ```text title="Output"
-Found Next.js: the web target starts npm run dev on http://localhost:3000
+Found Next.js: the web target opens http://localhost:3000; start it with npm run dev before the tests
 ```
 
-The target runs the `dev` script with your package manager and `reuseExisting: true`, on the port of your `dev` script (`--port`, `-p`, or `PORT=` on the `next` command, else 3000). Because `e2e.config.json` can't read `CI`, it runs `dev` in CI too; upstream's `init` writes the `start` command for CI when `build` and `start` scripts serve the same port, which the code config below does.
-
-Set `app.command` yourself so the first test starts your app and waits until `app.url` responds. A fixture base class builds the config in code, with `E2EConfig.IsCi()` choosing the command. It reads `CI` as E2E does: unset, `""`, `0`, and `false` mean a local run.
+`init` writes the URL with the port of your `dev` script (`--port`, `-p`, or `PORT=` on the `next` command, else 3000). `e2e.config.json` can't declare a server, so it starts nothing: start the app yourself, or declare a `server()` service in code, which the fixture base class below does. `E2EConfig.IsCi()` chooses the script. It reads `CI` as E2E does: unset, `""`, `0`, and `false` mean a local run.
 
 ```csharp title="NextTest.cs"
 using E2E.NUnit;
 
 public abstract class NextTest : E2ETest
 {
-    // Keep the `agents` entry your e2e.config.json had.
-    private static readonly Lazy<E2EConfig> NextConfig = new(() =>
-    {
-        // CI serves the production build: run `next build` before `dotnet test`.
-        var command = E2EConfig.IsCi()
-            ? """{ "executable": "npm", "args": ["run", "start"] }"""
-            : """{ "executable": "npm", "args": ["run", "dev"], "reuseExisting": true }""";
-        var json = $$"""
-            {
-              "targets": [{
-                "name": "web",
-                "platform": "web",
-                "app": { "url": "http://localhost:3000", "command": {{command}} }
-              }],
-              "agents": { "default": { "provider": "gateway", "model": "openai/gpt-6-luna-fast" } }
-            }
-            """;
-        return E2EConfig.Parse(json, Directory.GetCurrentDirectory());
-    });
+    private static readonly E2EConfig NextConfig = E2EConfig
+        .Discover()
+        .WithService(
+            "next",
+            Define.Server(
+                new ServerOptions
+                {
+                    Executable = "npm",
+                    // CI serves the production build: run `next build` before `dotnet test`.
+                    Args = ["run", E2EConfig.IsCi() ? "start" : "dev"],
+                    Host = "localhost",
+                    Port = 3000,
+                    ReuseExisting = true,
+                }
+            )
+        );
 
-    protected override E2EConfig Config => NextConfig.Value;
+    protected override E2EConfig Config => NextConfig;
 }
 ```
 
 Derive your test classes from `NextTest`.
 
-- **Locally**, the first test starts `next dev`. With `reuseExisting`, it uses a dev server you already started on that port.
-- **In CI**, it starts `next start`, which serves the build. `reuseExisting` doesn't apply there.
-- **The port** in `app.url` must be the port that `dev` and `start` both listen on. Next.js uses 3000. When one script sets `--port`, set the same port in the other.
+- **Locally**, the run starts `next dev`. With `ReuseExisting`, it uses a dev server you already started on that port.
+- **In CI**, it starts `next start`, which serves the build. `ReuseExisting` is ignored there.
+- **The port** in `app.url` and `Port` must be the port that `dev` and `start` both listen on. Next.js uses 3000.
 
-`command` also takes `env`, `log`, `startupTimeout`, and `shutdownTimeout`, and a `url` with port `0` takes a free port. See [`CommandConfig`](/api/E2E/CommandConfig/) and the [Config](/get-started/core-concepts/#config) section.
+`ServerOptions` also takes `Env`, `Log`, `StartupTimeout`, and `ShutdownTimeout`. See [Run a server as a service](/docs/services/#run-a-server-as-a-service).
 
 ### Let the runner pick the port
 
-Use `http://127.0.0.1:0` (or `http://[::1]:0`, never `localhost:0`) as `app.url` and pass `{port}` to the server in `args` or `env`: `"args": ["run", "dev", "--", "--port", "{port}"]`. A port-0 `url` needs a `command`, and `reuseExisting` beside it is `INVALID_CONFIG`, so drop it from the local command. Next.js then identifies as `localhost` while the target opens `127.0.0.1`, so add the host to `allowedDevOrigins` (see [below](#the-page-renders-but-never-hydrates)).
+Leave out `Port`, pass `context.Port` to the server with `ArgsFunction` or `EnvFunction`, and name the service in the target: `"app": { "service": "next" }`. Next.js then identifies as `localhost` while the target opens `127.0.0.1`, so add the host to `allowedDevOrigins` (see [below](#the-page-renders-but-never-hydrates)).
 
 ## Run in CI
 
@@ -75,7 +70,7 @@ For a full workflow, take the [GitHub Actions](/integrations/github/) job and, i
 
 ### The page renders but never hydrates
 
-Next.js 16 blocks cross-origin requests to its dev resources. When the target opens `127.0.0.1` or `[::1]`, as [port `0`](/get-started/web/) does, `next dev` still identifies as `localhost`. The page renders, locators resolve, and clicks land, but no React handler runs.
+Next.js 16 blocks cross-origin requests to its dev resources. When the target opens `127.0.0.1` or `[::1]`, as [a server on a free port](/get-started/web/#let-the-runner-pick-the-port) does, `next dev` still identifies as `localhost`. The page renders, locators resolve, and clicks land, but no React handler runs.
 
 Add the host the target opens to `allowedDevOrigins`. Use `'[::1]'` when `app.url` opens `http://[::1]:0`:
 

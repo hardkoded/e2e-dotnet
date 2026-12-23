@@ -12,21 +12,21 @@ using E2E.Internal;
 namespace E2E;
 
 /// <summary>
-/// The command a target's <c>app.command</c> starts the app with (upstream's <c>CommandConfig</c>). It is a program and its arguments,
-/// never a shell line: the executable is started directly and each argument is passed as it is.
+/// The command a <c>server()</c> starts: a program and its arguments, never a shell line. The executable is started directly and each
+/// argument is passed as it is.
 /// </summary>
-public sealed class CommandConfig
+internal sealed class CommandConfig
 {
     /// <summary>The program to start. Required.</summary>
     public required string Executable { get; init; }
 
-    /// <summary>Its arguments, passed one by one. <c>{port}</c> is replaced by the port the app is served on.</summary>
+    /// <summary>Its arguments, passed one by one.</summary>
     public IReadOnlyList<string>? Args { get; init; }
 
     /// <summary>The working directory, relative to the config's directory. Unset, that directory.</summary>
     public string? Cwd { get; init; }
 
-    /// <summary>Variables the process gets, on top of <see cref="InheritEnv"/>. <c>{port}</c> in a value is replaced.</summary>
+    /// <summary>Variables the process gets, on top of <see cref="InheritEnv"/>.</summary>
     public IReadOnlyDictionary<string, string>? Env { get; init; }
 
     /// <summary>
@@ -46,157 +46,14 @@ public sealed class CommandConfig
 
     /// <summary>Attach to an app that already answers at the readiness URL instead of failing. Ignored in CI.</summary>
     public bool? ReuseExisting { get; init; }
-
-    /// <summary>This command with <see cref="Env"/> replaced by what an <c>env</c> function returned (upstream's <c>declaredCommands</c> <c>envs</c>).</summary>
-    internal CommandConfig WithEnv(IReadOnlyDictionary<string, string> env) =>
-        new()
-        {
-            Executable = Executable,
-            Args = Args,
-            Cwd = Cwd,
-            Env = env,
-            InheritEnv = InheritEnv,
-            StartupTimeout = StartupTimeout,
-            ShutdownTimeout = ShutdownTimeout,
-            Log = Log,
-            ReuseExisting = ReuseExisting,
-        };
 }
 
 /// <summary>
-/// The shape of an <c>app.command</c>, checked once where it is declared (upstream's <c>config/command.ts</c>), so the rest of the
-/// resolution only ever sees checked values.
+/// The checks of a command's values (upstream's <c>config/command.ts</c>), so the rest only ever sees checked values.
 /// </summary>
 internal static partial class Command
 {
-    private static readonly string[] CommandKeys =
-    [
-        "executable",
-        "args",
-        "cwd",
-        "env",
-        "inheritEnv",
-        "startupTimeout",
-        "shutdownTimeout",
-        "log",
-        "reuseExisting",
-    ];
-
     private const long MaxTimerMs = int.MaxValue;
-
-    /// <summary>
-    /// Checks the shape of one command and returns it (upstream's <c>normalizeCommand</c>): only the keys a command takes, a non-empty
-    /// executable, string args and env values, <c>inheritEnv</c> names and trailing-<c>*</c> prefixes, when set positive integer
-    /// timeouts, a non-empty <c>log</c>, and a boolean <c>reuseExisting</c>. A misspelled key would otherwise be dropped without a word.
-    /// </summary>
-    public static CommandConfig Normalize(JsonElement command, string label)
-    {
-        if (command.ValueKind != JsonValueKind.Object)
-        {
-            throw Invalid(label + " must be an object");
-        }
-
-        RejectUnknownKeys(label, command);
-        if (
-            Get(command, "executable") is not { ValueKind: JsonValueKind.String } executable
-            || string.IsNullOrWhiteSpace(executable.GetString())
-        )
-        {
-            throw Invalid(label + ".executable is required");
-        }
-
-        IReadOnlyList<string>? args = null;
-        if (Get(command, "args") is { } rawArgs)
-        {
-            if (rawArgs.ValueKind != JsonValueKind.Array)
-            {
-                throw Invalid(label + ".args must be an array of strings");
-            }
-
-            args = rawArgs
-                .EnumerateArray()
-                .Select((item, index) => CommandString(item, label + ".args[" + Number(index) + "]"))
-                .ToList()
-                .AsReadOnly();
-        }
-
-        IReadOnlyDictionary<string, string>? env = null;
-        if (Get(command, "env") is { } rawEnv)
-        {
-            if (rawEnv.ValueKind != JsonValueKind.Object)
-            {
-                throw Invalid(label + ".env must be an object of variable name to string");
-            }
-
-            // A null value is dropped, as a process start drops it: a variable that is unset starts the process without it.
-            env = new ReadOnlyDictionary<string, string>(
-                rawEnv
-                    .EnumerateObject()
-                    .Where(entry => entry.Value.ValueKind != JsonValueKind.Null)
-                    .ToDictionary(
-                        entry => entry.Name,
-                        entry => CommandString(entry.Value, label + ".env." + entry.Name),
-                        StringComparer.Ordinal
-                    )
-            );
-        }
-
-        IReadOnlyList<string>? inheritEnv = null;
-        if (Get(command, "inheritEnv") is { } rawInherit)
-        {
-            if (rawInherit.ValueKind != JsonValueKind.Array)
-            {
-                throw Invalid(label + ".inheritEnv must be an array of variable names");
-            }
-
-            inheritEnv = rawInherit
-                .EnumerateArray()
-                .Select((item, index) => InheritPattern(item, label + ".inheritEnv[" + Number(index) + "]"))
-                .ToList()
-                .AsReadOnly();
-        }
-
-        string? cwd = null;
-        if (Get(command, "cwd") is { } rawCwd)
-        {
-            cwd =
-                rawCwd.ValueKind == JsonValueKind.String
-                    ? rawCwd.GetString()
-                    : throw Invalid(label + ".cwd must be a string");
-        }
-
-        var startupTimeout = PositiveMs(Get(command, "startupTimeout"), label + ".startupTimeout");
-        var shutdownTimeout = PositiveMs(Get(command, "shutdownTimeout"), label + ".shutdownTimeout");
-        string? log = null;
-        if (Get(command, "log") is { } rawLog)
-        {
-            log =
-                rawLog.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(rawLog.GetString())
-                    ? rawLog.GetString()
-                    : throw Invalid(label + ".log must be a non-empty path");
-        }
-
-        bool? reuseExisting = null;
-        if (Get(command, "reuseExisting") is { } rawReuse)
-        {
-            reuseExisting = rawReuse.ValueKind is JsonValueKind.True or JsonValueKind.False
-                ? rawReuse.GetBoolean()
-                : throw Invalid(label + ".reuseExisting must be a boolean");
-        }
-
-        return new CommandConfig
-        {
-            Executable = executable.GetString()!,
-            Args = args,
-            Cwd = cwd,
-            Env = env,
-            InheritEnv = inheritEnv,
-            StartupTimeout = startupTimeout,
-            ShutdownTimeout = shutdownTimeout,
-            Log = log,
-            ReuseExisting = reuseExisting,
-        };
-    }
 
     /// <summary>A <c>log</c> must be a file inside the project root: a log outside it would let config write anywhere (upstream's <c>checkLog</c>).</summary>
     public static void CheckLog(CommandConfig command, string label, string projectRoot)
@@ -205,59 +62,6 @@ internal static partial class Command
         {
             throw Invalid(label + ".log must be a file inside the project root, got " + JsonSerializer.Serialize(log));
         }
-    }
-
-    /// <summary>A command as it enters the config digest (upstream's <c>digestCommand</c>): the env values reduced to their names.</summary>
-    public static JsonObject DigestCommand(CommandConfig command)
-    {
-        var digest = new JsonObject { ["executable"] = command.Executable };
-        if (command.Args is not null)
-        {
-            digest["args"] = new JsonArray([.. command.Args.Select(arg => (JsonNode?)JsonValue.Create(arg))]);
-        }
-
-        if (command.Cwd is not null)
-        {
-            digest["cwd"] = command.Cwd;
-        }
-
-        if (command.Env is not null)
-        {
-            digest["env"] = new JsonObject(
-                command.Env.Keys.Select(key =>
-                    KeyValuePair.Create(key, (JsonNode?)new JsonObject { ["envName"] = key })
-                )
-            );
-        }
-
-        if (command.InheritEnv is not null)
-        {
-            digest["inheritEnv"] = new JsonArray([
-                .. command.InheritEnv.Select(name => (JsonNode?)JsonValue.Create(name)),
-            ]);
-        }
-
-        if (command.StartupTimeout is { } startup)
-        {
-            digest["startupTimeout"] = (long)startup.TotalMilliseconds;
-        }
-
-        if (command.ShutdownTimeout is { } shutdown)
-        {
-            digest["shutdownTimeout"] = (long)shutdown.TotalMilliseconds;
-        }
-
-        if (command.Log is not null)
-        {
-            digest["log"] = command.Log;
-        }
-
-        if (command.ReuseExisting is { } reuse)
-        {
-            digest["reuseExisting"] = reuse;
-        }
-
-        return digest;
     }
 
     /// <summary>A value as the author wrote it, for messages that quote the offending input (upstream's <c>describeValue</c>).</summary>
@@ -273,54 +77,15 @@ internal static partial class Command
             _ => "an object",
         };
 
-    private static JsonElement? Get(JsonElement value, string name) =>
-        value.TryGetProperty(name, out var property) ? property : null;
-
     private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
 
     private static ConfigurationException Invalid(string message) => new("INVALID_CONFIG", message);
 
-    /// <summary>Refuses the first key outside the ones a command takes, naming the nearest when it is a plausible typo and every key otherwise.</summary>
-    private static void RejectUnknownKeys(string label, JsonElement command)
-    {
-        foreach (var property in command.EnumerateObject())
-        {
-            if (CommandKeys.Contains(property.Name, StringComparer.Ordinal))
-            {
-                continue;
-            }
-
-            var hint = Suggestions.DidYouMean(property.Name, CommandKeys);
-            throw Invalid(
-                label
-                    + " has unknown key \""
-                    + property.Name
-                    + "\""
-                    + (hint.Length == 0 ? "; expected one of " + string.Join(", ", CommandKeys) : hint)
-            );
-        }
-    }
-
-    private static string CommandString(JsonElement value, string label) =>
-        value.ValueKind == JsonValueKind.String
-            ? value.GetString()!
-            : throw Invalid(label + " must be a string, got " + DescribeValue(value));
-
     /// <summary>
-    /// One <c>inheritEnv</c> entry: a variable name, or a prefix ending in <c>*</c>. A <c>*</c> anywhere else, an <c>=</c> or whitespace,
-    /// and a bare <c>*</c> are <c>INVALID_CONFIG</c>; a bare <c>*</c> would pass every variable, model keys included.
+    /// One <c>inheritEnv</c> entry: a variable name, or a prefix ending in <c>*</c> (upstream's <c>inheritPattern</c>). A <c>*</c> anywhere
+    /// else, an <c>=</c> or whitespace, and a bare <c>*</c> are <c>INVALID_CONFIG</c>; a bare <c>*</c> would pass every variable, model keys
+    /// included.
     /// </summary>
-    private static string InheritPattern(JsonElement value, string label)
-    {
-        if (value.ValueKind != JsonValueKind.String)
-        {
-            throw Invalid(label + " must be a string, got " + DescribeValue(value));
-        }
-
-        return InheritPattern(value.GetString()!, label);
-    }
-
-    /// <summary>One <c>inheritEnv</c> entry given as a string (upstream's <c>inheritPattern</c>).</summary>
     internal static string InheritPattern(string? text, string label)
     {
         if (text is null)

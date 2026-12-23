@@ -436,7 +436,6 @@ public static class Launch
             var resolved = TargetApps.ResolveTargetApp(
                 target,
                 declaredApp,
-                projectRoot,
                 appIdentity: appIdentity,
                 identity: options.Identity,
                 environment: options.Environment ?? "test"

@@ -324,25 +324,35 @@ Don't yield the process or the `EmulateProcess`. Any test could then stop the em
 
 ## Configure e2e
 
-Add the service to the config, then pass the emulator's URL to your app through an `env` function:
+Add the service to the config, then pass the emulator's URL to your app, which a `server()` service starts, through its `EnvFunction`:
 
 <Tabs syncKey="emulator">
   <TabItem label="Resend">
 
 ```csharp
+var resend = Services.Resend();
 var config = E2EConfig.Load("e2e.config.json")
-    .WithService("resend", Services.Resend())
-    .WithCommandEnv(
+    .WithService("resend", resend)
+    .WithService(
         "web",
-        (services, ct) =>
-            Task.FromResult<IReadOnlyDictionary<string, string?>>(
-                new Dictionary<string, string?>
-                {
-                    ["PORT"] = "{port}",
-                    ["RESEND_API_KEY"] = "re_test",
-                    ["RESEND_BASE_URL"] = services.Get<ResendEmulator>("resend").Url,
-                }
-            )
+        Define.Server(
+            new ServerOptions
+            {
+                Executable = "npm",
+                Args = ["run", "dev"],
+                Port = 3000,
+                Needs = new Dictionary<string, Service> { ["resend"] = resend },
+                EnvFunction = (context, _) =>
+                    Task.FromResult<IReadOnlyDictionary<string, string?>>(
+                        new Dictionary<string, string?>
+                        {
+                            ["PORT"] = context.Port.ToString(),
+                            ["RESEND_API_KEY"] = "re_test",
+                            ["RESEND_BASE_URL"] = context.Services.Get<ResendEmulator>("resend").Url,
+                        }
+                    ),
+            }
+        )
     );
 ```
 
@@ -352,19 +362,29 @@ Point your app's Resend client at `RESEND_BASE_URL` instead of `https://api.rese
   <TabItem label="GitHub">
 
 ```csharp
+var github = Services.GitHub();
 var config = E2EConfig.Load("e2e.config.json")
-    .WithService("github", Services.GitHub())
-    .WithCommandEnv(
+    .WithService("github", github)
+    .WithService(
         "web",
-        (services, ct) =>
-            Task.FromResult<IReadOnlyDictionary<string, string?>>(
-                new Dictionary<string, string?>
-                {
-                    ["PORT"] = "{port}",
-                    ["GITHUB_TOKEN"] = services.Get<GitHubEmulator>("github").Token,
-                    ["GITHUB_API_URL"] = services.Get<GitHubEmulator>("github").Url,
-                }
-            )
+        Define.Server(
+            new ServerOptions
+            {
+                Executable = "npm",
+                Args = ["run", "dev"],
+                Port = 3000,
+                Needs = new Dictionary<string, Service> { ["github"] = github },
+                EnvFunction = (context, _) =>
+                    Task.FromResult<IReadOnlyDictionary<string, string?>>(
+                        new Dictionary<string, string?>
+                        {
+                            ["PORT"] = context.Port.ToString(),
+                            ["GITHUB_TOKEN"] = context.Services.Get<GitHubEmulator>("github").Token,
+                            ["GITHUB_API_URL"] = context.Services.Get<GitHubEmulator>("github").Url,
+                        }
+                    ),
+            }
+        )
     );
 ```
 
@@ -374,19 +394,29 @@ Point your app's GitHub client at `GITHUB_API_URL` instead of `https://api.githu
   <TabItem label="Stripe">
 
 ```csharp
+var stripe = Services.Stripe();
 var config = E2EConfig.Load("e2e.config.json")
-    .WithService("stripe", Services.Stripe())
-    .WithCommandEnv(
+    .WithService("stripe", stripe)
+    .WithService(
         "web",
-        (services, ct) =>
-            Task.FromResult<IReadOnlyDictionary<string, string?>>(
-                new Dictionary<string, string?>
-                {
-                    ["PORT"] = "{port}",
-                    ["STRIPE_SECRET_KEY"] = "sk_test_123",
-                    ["STRIPE_API_URL"] = services.Get<StripeEmulator>("stripe").Url,
-                }
-            )
+        Define.Server(
+            new ServerOptions
+            {
+                Executable = "npm",
+                Args = ["run", "dev"],
+                Port = 3000,
+                Needs = new Dictionary<string, Service> { ["stripe"] = stripe },
+                EnvFunction = (context, _) =>
+                    Task.FromResult<IReadOnlyDictionary<string, string?>>(
+                        new Dictionary<string, string?>
+                        {
+                            ["PORT"] = context.Port.ToString(),
+                            ["STRIPE_SECRET_KEY"] = "sk_test_123",
+                            ["STRIPE_API_URL"] = context.Services.Get<StripeEmulator>("stripe").Url,
+                        }
+                    ),
+            }
+        )
     );
 ```
 
@@ -396,20 +426,30 @@ Point your app's Stripe client at `STRIPE_API_URL` instead of `https://api.strip
   <TabItem label="Google">
 
 ```csharp
+var google = Services.Google();
 var config = E2EConfig.Load("e2e.config.json")
-    .WithService("google", Services.Google())
-    .WithCommandEnv(
+    .WithService("google", google)
+    .WithService(
         "web",
-        (services, ct) =>
-            Task.FromResult<IReadOnlyDictionary<string, string?>>(
-                new Dictionary<string, string?>
-                {
-                    ["PORT"] = "{port}",
-                    ["GOOGLE_CLIENT_ID"] = "test-client-id",
-                    ["GOOGLE_CLIENT_SECRET"] = "test-client-secret",
-                    ["GOOGLE_ISSUER"] = services.Get<GoogleEmulator>("google").Url,
-                }
-            )
+        Define.Server(
+            new ServerOptions
+            {
+                Executable = "npm",
+                Args = ["run", "dev"],
+                Port = 3000,
+                Needs = new Dictionary<string, Service> { ["google"] = google },
+                EnvFunction = (context, _) =>
+                    Task.FromResult<IReadOnlyDictionary<string, string?>>(
+                        new Dictionary<string, string?>
+                        {
+                            ["PORT"] = context.Port.ToString(),
+                            ["GOOGLE_CLIENT_ID"] = "test-client-id",
+                            ["GOOGLE_CLIENT_SECRET"] = "test-client-secret",
+                            ["GOOGLE_ISSUER"] = context.Services.Get<GoogleEmulator>("google").Url,
+                        }
+                    ),
+            }
+        )
     );
 ```
 
@@ -419,21 +459,31 @@ Point your app's sign-in client at `GOOGLE_ISSUER` instead of `https://accounts.
   <TabItem label="Twilio">
 
 ```csharp
+var twilio = Services.Twilio();
 var config = E2EConfig.Load("e2e.config.json")
-    .WithService("twilio", Services.Twilio())
-    .WithCommandEnv(
+    .WithService("twilio", twilio)
+    .WithService(
         "web",
-        (services, ct) =>
-            Task.FromResult<IReadOnlyDictionary<string, string?>>(
-                new Dictionary<string, string?>
-                {
-                    ["PORT"] = "{port}",
-                    ["TWILIO_ACCOUNT_SID"] = services.Get<TwilioEmulator>("twilio").AccountSid,
-                    ["TWILIO_AUTH_TOKEN"] = services.Get<TwilioEmulator>("twilio").AuthToken,
-                    ["TWILIO_VERIFY_SERVICE_SID"] = services.Get<TwilioEmulator>("twilio").VerifyServiceSid,
-                    ["TWILIO_API_URL"] = services.Get<TwilioEmulator>("twilio").Url,
-                }
-            )
+        Define.Server(
+            new ServerOptions
+            {
+                Executable = "npm",
+                Args = ["run", "dev"],
+                Port = 3000,
+                Needs = new Dictionary<string, Service> { ["twilio"] = twilio },
+                EnvFunction = (context, _) =>
+                    Task.FromResult<IReadOnlyDictionary<string, string?>>(
+                        new Dictionary<string, string?>
+                        {
+                            ["PORT"] = context.Port.ToString(),
+                            ["TWILIO_ACCOUNT_SID"] = context.Services.Get<TwilioEmulator>("twilio").AccountSid,
+                            ["TWILIO_AUTH_TOKEN"] = context.Services.Get<TwilioEmulator>("twilio").AuthToken,
+                            ["TWILIO_VERIFY_SERVICE_SID"] = context.Services.Get<TwilioEmulator>("twilio").VerifyServiceSid,
+                            ["TWILIO_API_URL"] = context.Services.Get<TwilioEmulator>("twilio").Url,
+                        }
+                    ),
+            }
+        )
     );
 ```
 
@@ -443,19 +493,29 @@ Point your app's Twilio client at `TWILIO_API_URL` instead of `https://api.twili
   <TabItem label="Slack">
 
 ```csharp
+var slack = Services.Slack();
 var config = E2EConfig.Load("e2e.config.json")
-    .WithService("slack", Services.Slack())
-    .WithCommandEnv(
+    .WithService("slack", slack)
+    .WithService(
         "web",
-        (services, ct) =>
-            Task.FromResult<IReadOnlyDictionary<string, string?>>(
-                new Dictionary<string, string?>
-                {
-                    ["PORT"] = "{port}",
-                    ["SLACK_BOT_TOKEN"] = "xoxb-test",
-                    ["SLACK_API_URL"] = $"{services.Get<SlackEmulator>("slack").Url}/api",
-                }
-            )
+        Define.Server(
+            new ServerOptions
+            {
+                Executable = "npm",
+                Args = ["run", "dev"],
+                Port = 3000,
+                Needs = new Dictionary<string, Service> { ["slack"] = slack },
+                EnvFunction = (context, _) =>
+                    Task.FromResult<IReadOnlyDictionary<string, string?>>(
+                        new Dictionary<string, string?>
+                        {
+                            ["PORT"] = context.Port.ToString(),
+                            ["SLACK_BOT_TOKEN"] = "xoxb-test",
+                            ["SLACK_API_URL"] = $"{context.Services.Get<SlackEmulator>("slack").Url}/api",
+                        }
+                    ),
+            }
+        )
     );
 ```
 
@@ -465,19 +525,29 @@ Point your app's Slack client at `SLACK_API_URL` instead of `https://slack.com/a
   <TabItem label="AI providers">
 
 ```csharp
+var ai = Services.Ai();
 var config = E2EConfig.Load("e2e.config.json")
-    .WithService("ai", Services.Ai())
-    .WithCommandEnv(
+    .WithService("ai", ai)
+    .WithService(
         "web",
-        (services, ct) =>
-            Task.FromResult<IReadOnlyDictionary<string, string?>>(
-                new Dictionary<string, string?>
-                {
-                    ["PORT"] = "{port}",
-                    ["OPENAI_API_KEY"] = "test",
-                    ["OPENAI_BASE_URL"] = $"{services.Get<AiEmulator>("ai").Url}/v1",
-                }
-            )
+        Define.Server(
+            new ServerOptions
+            {
+                Executable = "npm",
+                Args = ["run", "dev"],
+                Port = 3000,
+                Needs = new Dictionary<string, Service> { ["ai"] = ai },
+                EnvFunction = (context, _) =>
+                    Task.FromResult<IReadOnlyDictionary<string, string?>>(
+                        new Dictionary<string, string?>
+                        {
+                            ["PORT"] = context.Port.ToString(),
+                            ["OPENAI_API_KEY"] = "test",
+                            ["OPENAI_BASE_URL"] = $"{context.Services.Get<AiEmulator>("ai").Url}/v1",
+                        }
+                    ),
+            }
+        )
     );
 ```
 
@@ -486,7 +556,7 @@ The OpenAI SDK reads `OPENAI_BASE_URL` and `OPENAI_API_KEY` on its own. Any API 
   </TabItem>
 </Tabs>
 
-The target `web` needs an `app.command` without an `env` object. See [Pass the service to the app](/docs/services/#pass-the-service-to-the-app).
+The server listens on the port of the `app.url` of your target (`http://127.0.0.1:3000`). See [Pass the service to the app](/docs/services/#pass-the-service-to-the-app).
 
 ## Write the test
 

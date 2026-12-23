@@ -622,7 +622,7 @@ public async Task A_reviewer_sees_the_comment()
   `default` or `video`.
 - `Target` names another configured target the context opens on (its engine,
   app, and permissions, on an engine worker of its own); left out, the test's
-  own target. That target may not declare `app.command`, and `Session` cannot
+  own target. That target may not declare `app.service`, and `Session` cannot
   be restored there.
 - It closes with the test, or earlier with `reviewer.CloseAsync()`. The test's
   own context throws on `CloseAsync()`.

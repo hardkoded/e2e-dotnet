@@ -31,7 +31,7 @@ To check the body against a schema, call `Response.JsonAsync<T>()` and validate 
 
 ## Where the API runs
 
-A path such as `/api/users` resolves against the target's `app.url`, with the port the run picked when the URL declares port `0`. So one file runs against the `app.command` the config starts and against a deployed preview. A leading `/` starts at the origin: when `app.url` has a path, such as `/shop`, write `Request.GetAsync($"{App.BaseUrl}/api/users")`.
+A path such as `/api/users` resolves against the target's `app.url`, or the URL of the `server()` service `app.service` names. So one file runs against a server the run starts and against a deployed preview. A leading `/` starts at the origin: when `app.url` has a path, such as `/shop`, write `Request.GetAsync($"{App.BaseUrl}/api/users")`.
 
 When the API writes state after it answers, use [`Expect.Poll`](#polling) to read again until a matcher passes.
 

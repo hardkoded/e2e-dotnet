@@ -7,11 +7,31 @@ using E2E.NUnit;
 namespace E2E.Sample;
 
 /// <summary>
-/// End-to-end tests of the Ledger demo in <c>site/server.cs</c>, which the config starts on http://localhost:5199.
+/// End-to-end tests of the Ledger demo in <c>site/server.cs</c>, which <see cref="Config"/> starts on http://localhost:5199.
 /// The app keeps its data in memory, so the tests only read and check its structure.
 /// </summary>
 public sealed class LedgerTests : E2ETest
 {
+    // The site is a server() service, which code declares. To drive it with the e2e CLI, start it yourself first:
+    // dotnet run --file site/server.cs --urls http://localhost:5199
+    private static readonly E2EConfig Ledger = E2EConfig
+        .Discover()
+        .WithService(
+            "ledger",
+            Define.Server(
+                new ServerOptions
+                {
+                    Executable = "dotnet",
+                    Args = ["run", "--file", "site/server.cs", "--urls", "http://localhost:5199"],
+                    Host = "localhost",
+                    Port = 5199,
+                    ReuseExisting = true,
+                }
+            )
+        );
+
+    protected override E2EConfig Config => Ledger;
+
     [Test]
     public async Task The_dashboard_links_to_the_transaction_register()
     {

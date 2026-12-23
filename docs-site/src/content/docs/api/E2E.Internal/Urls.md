@@ -48,27 +48,6 @@ The base URL as a test reads it (upstream's `baseUrlOf`): `href` without its tra
 
 **Returns:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
-<a id="E2E_Internal_Urls_IsImplicitTestHost_"></a>
-<a id="E2E_Internal_Urls_IsImplicitTestHost_System_String_"></a>
-
-### IsImplicitTestHost(string)
-
-
-```csharp
-public static bool IsImplicitTestHost(string hostname)
-```
-
-
-True when environment may default to `test` (loopback, `.localhost`, and `.test` hosts).
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `hostname` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
-
-**Returns:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
-
 <a id="E2E_Internal_Urls_IsLoopbackHost_"></a>
 <a id="E2E_Internal_Urls_IsLoopbackHost_System_String_"></a>
 

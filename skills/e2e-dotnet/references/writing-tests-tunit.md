@@ -160,7 +160,7 @@ public sealed class Dashboard : E2ETest
 ## The run fixture
 
 A run-level hook calls the `reporters` of `e2e.config.json` when the run ends,
-stops the app commands that the targets declare when the last test is done (not
+stops the app servers that the tests started when the last test is done (not
 when the process exits), and carries the `Filters`, `ChangedSince`, and
 `LastFailed` selection (topic `running`). TUnit has no assembly fixture to
 register, and a hook that a library declares runs in every project that

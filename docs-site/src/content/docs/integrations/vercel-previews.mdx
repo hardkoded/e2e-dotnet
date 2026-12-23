@@ -32,24 +32,37 @@ public abstract class VercelTest : E2ETest
 
     private static readonly Lazy<E2EConfig> VercelConfig = new(() =>
     {
-        var app = AppUrl is { Length: > 0 }
-            ? $$"""{ "url": "{{AppUrl}}", "identity": "my-app", "environment": "{{AppEnvironment}}" }"""
-            : $$"""
-                {
-                  "url": "http://localhost:3000",
-                  "identity": "my-app",
-                  "environment": "{{AppEnvironment}}",
-                  "command": { "executable": "npm", "args": ["run", "dev"], "reuseExisting": true }
-                }
-                """;
+        var url = AppUrl is { Length: > 0 } ? AppUrl : "http://localhost:3000";
         var json = $$"""
             {
-              "targets": [{ "name": "web", "platform": "web", "app": {{app}} }],
+              "targets": [{
+                "name": "web",
+                "platform": "web",
+                "identity": "my-app",
+                "environment": "{{AppEnvironment}}",
+                "app": { "url": "{{url}}" }
+              }],
               "agents": { "default": { "provider": "gateway", "model": "openai/gpt-6-luna-fast" } }
             }
             """;
         return E2EConfig
             .Parse(json, Directory.GetCurrentDirectory())
+            // Without a deployment URL, the run starts the dev server, or uses one you already started.
+            .WithService(
+                "app",
+                AppUrl is { Length: > 0 }
+                    ? null
+                    : Define.Server(
+                        new ServerOptions
+                        {
+                            Executable = "npm",
+                            Args = ["run", "dev"],
+                            Host = "localhost",
+                            Port = 3000,
+                            ReuseExisting = true,
+                        }
+                    )
+            )
             .WithTarget(
                 "web",
                 new WebEngine(

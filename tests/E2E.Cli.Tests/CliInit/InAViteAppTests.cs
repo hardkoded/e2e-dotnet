@@ -26,21 +26,16 @@ public sealed class InAViteAppTests : CliInitTestBase
 
     [Fact]
     // Partial: the JSON config has no comment on the target, and the next steps are .NET ones.
-    public async Task Partial_Starts_the_Vite_dev_server_on_its_port_and_asks_for_no_APP_URL()
+    public async Task Partial_Opens_the_Vite_dev_server_on_its_port_and_asks_for_no_APP_URL()
     {
         ViteApp();
         Assert.Equal(0, (await RunInitAsync(yes: true)).ExitCode);
         var app = WebApp();
         Assert.Equal("http://localhost:5173", (string)app["url"]!);
-        Assert.True(
-            JsonNode.DeepEquals(
-                JsonNode.Parse("""{ "executable": "npm", "args": ["run", "dev"], "reuseExisting": true }"""),
-                app["command"]
-            )
-        );
+        Assert.Null(app["service"]);
         Assert.DoesNotContain("APP_URL", Read("e2e.config.json"), StringComparison.Ordinal);
         Assert.Contains(
-            "Found Vite: the web target starts npm run dev on http://localhost:5173",
+            "Found Vite: the web target opens http://localhost:5173; start it with npm run dev before the tests",
             Output.Replace("\r\n", "\n", StringComparison.Ordinal),
             StringComparison.Ordinal
         );
@@ -55,9 +50,9 @@ public sealed class InAViteAppTests : CliInitTestBase
         Assert.Equal(0, (await RunInitAsync(yes: true)).ExitCode);
         var app = WebApp();
         Assert.Equal("http://localhost:3000", (string)app["url"]!);
-        Assert.Null(app["command"]);
+        Assert.Null(app["service"]);
         Assert.Contains(
-            "Found Vite, but vite.config.ts sets a port other than 5173; set app.url and app.command in e2e.config.json, see https://www.hardkoded.com/e2e-dotnet/reference/cli#vite-apps",
+            "Found Vite, but vite.config.ts sets a port other than 5173; set app.url in e2e.config.json, see https://www.hardkoded.com/e2e-dotnet/reference/cli#vite-apps",
             Output,
             StringComparison.Ordinal
         );
@@ -68,7 +63,7 @@ public sealed class InAViteAppTests : CliInitTestBase
     {
         ViteApp("""{ "dev": "vite build --watch", "build": "vite build" }""");
         Assert.Equal(0, (await RunInitAsync(yes: true)).ExitCode);
-        Assert.Null(WebApp()["command"]);
+        Assert.Null(WebApp()["service"]);
         Assert.Contains(
             "Found Vite, but the dev script does not start the Vite dev server",
             Output,
@@ -77,11 +72,12 @@ public sealed class InAViteAppTests : CliInitTestBase
     }
 
     [Fact]
-    public async Task Starts_the_dev_server_in_CI_too_with_no_build_step_and_nothing_missing()
+    public async Task Partial_Starts_the_dev_server_in_CI_too_with_no_build_step_and_nothing_missing()
     {
         ViteApp();
         Assert.Equal(0, (await RunInitAsync(new InitOptions { Yes = true, Ci = "github-actions" })).ExitCode);
         Assert.DoesNotContain("Build the app", Read(".github/workflows/e2e.yml"), StringComparison.Ordinal);
-        Assert.DoesNotContain("Nothing starts the app in CI", Output, StringComparison.Ordinal);
+        // A JSON config declares no server(), so the pipeline needs a step that starts the app.
+        Assert.Contains("Nothing starts the app in CI", Output, StringComparison.Ordinal);
     }
 }

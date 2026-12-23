@@ -27,7 +27,7 @@ If a skill directory is a symlink, `init` asks before it replaces the link, and 
 
 In a Vite app, the web target starts the `dev` script on the `vite` command's `--port`, else 5173; see [Vite apps](/reference/cli/#vite-apps).
 
-In a Next.js app (`next` in the `package.json` nearest above the test project), a new config's web target starts the app: `app.url` is `http://localhost:<port>`, with the port from the `dev` script, else 3000 (never `127.0.0.1`, which [doesn't hydrate](/frameworks/nextjs/#the-page-renders-but-never-hydrates) on `next dev`), and `app.command` runs `dev` with the project's package manager and `reuseExisting: true`. The target runs `dev` in CI as well; see [Next.js](/frameworks/nextjs/) to serve the production build there. Without a `dev` script, or with a port that isn't a fixed number, `init` keeps the default URL and says what to set.
+In a Next.js app (`next` in the `package.json` nearest above the test project), a new config's web target opens the app: `app.url` is `http://localhost:<port>`, with the port from the `dev` script, else 3000 (never `127.0.0.1`, which [doesn't hydrate](/frameworks/nextjs/#the-page-renders-but-never-hydrates) on `next dev`). The JSON config starts nothing, so run `dev` yourself, or declare a `server()` service in code; see [Next.js](/frameworks/nextjs/). Without a `dev` script, or with a port that isn't a fixed number, `init` keeps the default URL and says what to set.
 
 The closing line points at `dotnet test` (`dotnet run` for a TUnit project, because on .NET SDK 10 and later `dotnet test` refuses a TUnit project unless `global.json` opts into the Microsoft.Testing.Platform runner).
 
@@ -75,7 +75,7 @@ For a subscription gateway, sign in before the first run with `e2e login <provid
 - The mobile jobs build your app when it is an Expo or a bare React Native app, with the package manager its lockfile names. For any other app, the job gets a build step that fails until you replace it, and `init` names the file to edit. The jobs name the device they booted in `E2E_DEVICE`; read it where the target sets its device.
 - GitLab's hosted runners cannot run a simulator or an emulator, so its mobile jobs need self-managed runners: set their `tags`. See [GitLab CI/CD](/integrations/gitlab/#ios-and-android).
 - The jobs keep `.e2e/report.json`, `.e2e/results/`, and `.e2e/junit.xml`. The JUnit report comes from the [JunitXml.TestLogger](https://github.com/spekt/junit.testlogger) package, which `init` adds to the test project. A TUnit project writes no JUnit report. A project with central package versions (`ManagePackageVersionsCentrally`) is left unchanged with a warning: add the package and the `--logger` option yourself.
-- `init` names the secret or variable to add, such as `AI_GATEWAY_API_KEY`, with the `gh` or `glab` command that adds it. It warns when the config has no `app.command`, and about a subscription gateway or a local OpenAI-compatible `baseUrl`, which fail agent steps in CI.
+- `init` names the secret or variable to add, such as `AI_GATEWAY_API_KEY`, with the `gh` or `glab` command that adds it. It warns when the config starts no app (no `app.service`), and about a subscription gateway or a local OpenAI-compatible `baseUrl`, which fail agent steps in CI.
 - An existing pipeline file stays unchanged. Beside an existing `.gitlab-ci.yml`, `init` writes `.gitlab/e2e.gitlab-ci.yml` and prints the `include:` lines to add. `init` never writes through a symlinked `.github` or `.gitlab` folder.
 
 ## Install the skill

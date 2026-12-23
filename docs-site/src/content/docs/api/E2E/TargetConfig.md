@@ -75,6 +75,21 @@ target, whose engine its platform chooses. `WithTarget` sets it. The runner,
 
 **Value:** [EngineHandle](/api/E2E.Engine/EngineHandle/)
 
+<a id="E2E_TargetConfig_Environment_"></a>
+<a id="E2E_TargetConfig_Environment"></a>
+
+### Environment
+
+
+```csharp
+public string Environment { get; init; }
+```
+
+
+What the target is: `test`, `staging`, or `production` (upstream's `environment`). Defaults to `test`.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 <a id="E2E_TargetConfig_FailOnAppError_"></a>
 <a id="E2E_TargetConfig_FailOnAppError"></a>
 
@@ -90,6 +105,21 @@ Whether a test on this target fails when the app threw an error nothing caught (
 own, else the config's, else false. A test's or group's own wins over it.
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+<a id="E2E_TargetConfig_Identity_"></a>
+<a id="E2E_TargetConfig_Identity"></a>
+
+### Identity
+
+
+```csharp
+public string? Identity { get; init; }
+```
+
+
+The target's identity (upstream's `identity`): keys the replay cache and saved session entries. Null when unset.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 <a id="E2E_TargetConfig_Name_"></a>
 <a id="E2E_TargetConfig_Name"></a>

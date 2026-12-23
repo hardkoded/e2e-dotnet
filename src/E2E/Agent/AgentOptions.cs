@@ -181,7 +181,7 @@ internal sealed class ResolvedAgent
 
     /// <summary>
     /// Upstream's <c>checkAgentTools</c>: calls the tool factories of every agent in <paramref name="agents"/> with
-    /// <paramref name="services"/>, so a factory that throws or returns no tool fails once, before any app command starts, rather
+    /// <paramref name="services"/>, so a factory that throws or returns no tool fails once, before any session opens, rather
     /// than in every test that runs the agent. The built tools are kept per factories and services object, as
     /// <see cref="WithServices"/> keeps them, so the session that follows builds none again.
     /// </summary>

@@ -7,7 +7,7 @@ using E2E.Internal;
 namespace E2E;
 
 /// <summary>
-/// The targets that can no longer run their tests, and why: a <c>server()</c> or <c>app.command</c> exited, or a service they need reported a
+/// The targets that can no longer run their tests, and why: a <c>server()</c> exited, or a service they need reported a
 /// failure (upstream's <c>TargetFailure</c>, <c>run/scheduler.ts</c>).
 /// </summary>
 internal sealed record TargetFailure(IReadOnlyList<string> TargetNames, E2EException Error);

@@ -183,7 +183,7 @@ An engine that cannot capture the whole scrollable page refuses it itself: `IEng
 
 `EngineScreenshotOptions(FullPage, Clip)` (upstream's `EngineScreenshotOptions`) carries `FullPage`, the whole scrollable page, and `Clip`, the part of the page to keep in CSS pixels from the page's top-left corner: finite, with a width and height above 0, as the harness checked. Throw `UNSUPPORTED_CAPABILITY` when the engine cannot capture `FullPage`. Keep the part of the clip on the page and throw `INVALID_ARGUMENT` when none of it is. `EngineArtifactsSpec.Screenshot` takes the options as its first argument (and the protocol's `artifacts/screenshot` `{ label?, operation, options? }`, options `{ fullPage?, clip? }`).
 
-A file app has no origin, site, or port: `EngineAppInfo.Origin` and `EngineAppInfo.Site` are unset, `{port}` in `app.command` is `INVALID_CONFIG`, and `app.command` beside it needs `app.readyUrl` (`APP_URL_REQUIRED`), since a file answers no readiness poll. The `environment` defaults to `test`, and the identity is the file's URL.
+A file app has no origin, site, or port: `EngineAppInfo.Origin` and `EngineAppInfo.Site` are unset, The `environment` defaults to `test`, and the identity is the file's URL.
 
 Selection also grades a target by the kind of app it declares: a target with `app.url` has `browser`, and one with `bundleId` or `appPath` has `native-app`.
 
@@ -496,7 +496,6 @@ The app under test is declared on the target (`targets[].app`); an engine only d
 | `permissions` | `EngineStartOptions.Permissions`. |
 | `allPermissions` | `EngineStartOptions.AllPermissions`. |
 | `bundleId`, `appPath`, `launchArguments` | The port's `MobileEngine` and `WinAppEngine` take them from their own options; a custom engine's options carry them. They are not on `EngineStartOptions`. |
-| `command`, `readyUrl` | Never. The host starts the app. |
 
 `EngineAppInfo` (`Site`, `BundleId`, `AppPath`, `LaunchArguments`, `LaunchArgumentValues`, `Permissions`, `AllPermissions`) is what `EngineDoctorInfo.App` carries; `Site` is the registrable domain of the app URL. `AppPermissionState` is `Grant`, `Deny`, or `Reset`: held, refused, or not asked for yet, so the OS asks again.
 
@@ -535,7 +534,7 @@ An engine throws `EngineException` with one code of a closed set (`EngineErrorCo
 | `CANCELLED` | infrastructure `CANCELLED` | no |
 | `UNSUPPORTED_CAPABILITY` | configuration `UNSUPPORTED_CAPABILITY` | no |
 | `INVALID_STATE` | `APP_NOT_OPEN` | no |
-| `APP_UNREACHABLE` | infrastructure `APP_UNREACHABLE` (the runner attaches the `app.url` / `app.command` hint) | no |
+| `APP_UNREACHABLE` | infrastructure `APP_UNREACHABLE` (the runner attaches the `app.url` / service hint) | no |
 | `ENGINE_FAILURE`, any other exception | infrastructure `ENGINE_FAILURE` | no |
 
 #### EngineException
@@ -871,5 +870,4 @@ An engine that has more than one tab or window declares `EngineSpec.Screens` (up
   A page that leaves that directory by a link is refused in place of its screen
  : no model observation, trace screen, or failure
   screen text. A file app gets no pixels: `VisionMode.Only` is `POLICY_DENIED`, and
-  `Agent.AssertAsync` and a failure keep no screenshot. A file has no origin, site, or port, so `{port}` in `app.command` is
-  `INVALID_CONFIG` and a command beside it needs `app.readyUrl` (`APP_URL_REQUIRED`).
+  `Agent.AssertAsync` and a failure keep no screenshot.

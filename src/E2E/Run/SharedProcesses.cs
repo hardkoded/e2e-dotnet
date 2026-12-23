@@ -5,43 +5,6 @@
 namespace E2E;
 
 /// <summary>
-/// Who starts the app processes an attempt declares (upstream's <c>ProcessPool</c> in <c>run/process-pool.ts</c>). <see cref="ProcessPools.Unshared"/>
-/// starts each one for the attempt alone, as a run does; <see cref="SharedAppProcesses"/> hands every attempt that declares the same process one
-/// instance of it, so live sessions on one dev server share it. Either way the attempt starts and stops through
-/// <see cref="Provision.StartDeclaredProcessesAsync"/>: the pool only decides whether a process is started or reused.
-/// </summary>
-internal interface IProcessPool
-{
-    /// <summary>
-    /// One hold on the process <paramref name="key"/> names, released by the returned <see cref="IAppProcesses.StopAsync"/>. <paramref name="start"/>
-    /// starts a fresh instance under the token it is given: the attempt's <paramref name="cancellationToken"/>, or for a shared process one that is
-    /// cancelled once no attempt waits on the start any more. It calls the <c>exited</c> action when what it started exits on its own after it was
-    /// ready, so a shared pool stops handing out the dead process.
-    /// </summary>
-    Task<IAppProcesses> AcquireAsync(
-        string key,
-        Func<CancellationToken, Action, Task<IAppProcesses>> start,
-        CancellationToken cancellationToken
-    );
-}
-
-/// <summary>The pools a run can start its processes through (upstream's <c>UNSHARED</c>).</summary>
-internal static class ProcessPools
-{
-    /// <summary>Every attempt starts its own processes, under its own token.</summary>
-    public static IProcessPool Unshared { get; } = new UnsharedPool();
-
-    private sealed class UnsharedPool : IProcessPool
-    {
-        public Task<IAppProcesses> AcquireAsync(
-            string key,
-            Func<CancellationToken, Action, Task<IAppProcesses>> start,
-            CancellationToken cancellationToken
-        ) => start(cancellationToken, static () => { });
-    }
-}
-
-/// <summary>
 /// One instance per process across attempts: the first attempt that declares one starts it, and it stops when the last attempt holding it
 /// releases it, so closing one live session never takes the dev server out from under another. A shared start outlives the attempt that began it
 /// while another still waits on it, and is cancelled once every attempt waiting on it gave up (a cancelled request, a server shutting down), so a
@@ -49,7 +12,7 @@ internal static class ProcessPools
 /// one once the stop is done. An attempt that gives up while an earlier stop still drains never calls <c>start</c>. A process that exits on its own
 /// leaves the pool at once: the attempts holding it keep their hold until they release it, and the next attempt starts it afresh.
 /// </summary>
-internal sealed class SharedAppProcesses : IProcessPool
+internal sealed class SharedProcesses
 {
     private readonly Lock _gate = new();
     private readonly Dictionary<string, SharedEntry> _entries = new(StringComparer.Ordinal);
@@ -59,7 +22,7 @@ internal sealed class SharedAppProcesses : IProcessPool
     private readonly bool _waitForAbandonedStart;
 
     /// <summary>Wait on cancellation when the caller still holds dependencies of the process it abandons (upstream's <c>waitForAbandonedStart</c>).</summary>
-    public SharedAppProcesses(bool waitForAbandonedStart = false) => _waitForAbandonedStart = waitForAbandonedStart;
+    public SharedProcesses(bool waitForAbandonedStart = false) => _waitForAbandonedStart = waitForAbandonedStart;
 
     // .NET-only test seam: continuations run inline here, so a test cannot make a cancel land between the start settling and the wait ending
     // the way upstream's microtask ordering does. A test replaces the wait to hold it.
@@ -377,6 +340,7 @@ internal sealed class SharedAppProcesses : IProcessPool
         }
     }
 
+    [SlopwatchSuppress("SW003", "The start failed or was cancelled, so it stopped what it spawned.")]
     private static async Task StopAbandonedAsync(Task<IAppProcesses> started)
     {
         try
@@ -461,15 +425,10 @@ internal sealed class SharedAppProcesses : IProcessPool
     }
 
     /// <summary>One hold, with what the shared start returned (upstream's <c>acquire</c> returns that object itself).</summary>
-    internal sealed class Hold(SharedAppProcesses pool, string key, SharedEntry shared, IAppProcesses processes)
-        : IReportingProcesses
+    internal sealed class Hold(SharedProcesses pool, string key, SharedEntry shared, IAppProcesses processes)
+        : IAppProcesses
     {
         public IAppProcesses Processes => processes;
-
-        public Task Pending => (processes as IReportingProcesses)?.Pending ?? Task.CompletedTask;
-
-        public IDisposable? Observe(Action<E2EException> observer) =>
-            (processes as IReportingProcesses)?.Observe(observer);
 
         private int _released;
 

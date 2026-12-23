@@ -20,16 +20,8 @@ prove each bug. Report confirmed bugs only, each with its failing test.
 
 - A config with a target and an agent that holds a model (topic `setup`),
   and authentication for its provider.
-- The app must serve several explorers at once: start it once and set
-  `reuseExisting: true` on the target's `app.command`, or declare the URL with
-  port `0` so each run starts its own app on a free port. `reuseExisting` is
-  ignored when `CI` is set, as in many agent sandboxes: use port `0` or
-  unset `CI`. A fixed port that is not reused fails every run after the first.
-- When the target's `app.command` brings up a stack of its own (a database
-  it starts and removes on exit), the first explorer to finish removes the
-  database under the rest. Start the stack once yourself with the config's
-  command and environment, and explore with a bug-bash config that declares
-  no command (below).
+- The app must serve several explorers at once: start it yourself, once, and
+  point the target's `app.url` at it. The config file starts no app.
 - Explore a production build when the project has one. A dev server that
   compiles a route on first visit reads to the explorer as a dead link.
 - Seed one disposable workspace or user per charter with the project's own
@@ -95,7 +87,7 @@ Save it as `e2e.bugbash.config.json`:
 }
 ```
 
-The target declares no `app.command`, because the app already runs. The
+The config starts no app, because the app already runs. The
 `credentials` hold no password: set `E2E_USER_BB_CART_PASSWORD` and
 `E2E_USER_BB_ACCOUNT_PASSWORD` (the seed script's password, 6 or more
 characters) in the environment, so the file stays free of secrets. A shorter

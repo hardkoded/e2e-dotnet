@@ -10,34 +10,28 @@ Details moved out of the agent skill. [Setup](/get-started/) has the first steps
 Services are dependencies of the app (an email API, an OAuth provider, a database), defined in code:
 `config.WithService(name, Define.DefineService(ctx => Start(ctx)))`, where `Start` is an async iterator that starts the
 dependency, `yield return`s one object, and stops it after the yield (`finally`). They start in the order set, before the
-app commands, and stop in reverse after them; the same holds in `e2e explore`, `e2e mcp` and `E2EHost.OpenAsync`. A test
+tests, and stop in reverse; the same holds in `e2e explore`, `e2e mcp` and `E2EHost.OpenAsync`. A test
 reads the values with `Context.Services.Get<T>(name)`.
-`config.WithCommandEnv(target, (services, ct) => ...)` makes `app.command.env` a function of them: it runs once for each distinct set of services its targets see, after the
-services start and before the app command, and `null` values drop. `SERVICE_START_FAILED`, `SERVICE_STOP_FAILED` and
+`SERVICE_START_FAILED`, `SERVICE_STOP_FAILED` and
 `INVALID_SERVICE_VALUE` are the failures. A service can list other services in `needs` (`Define.DefineService(Start, needs: ...)`, keyed by their config names, each the same object the config has): they start first, even with `autoStart: false`, stop after it, and `Start` reads their values with `context.Services.Get<T>(name)`; a wrong key, a copy, or a cycle is `INVALID_CONFIG`. Details: docs page `services`.
 
-`Define.Server(new ServerOptions { Executable = "node", ArgsFunction = ... })` is a service that spawns a process, waits for `ReadyPath`, and yields a `ServerValue` (`Url`, `Port`); without `Port` it takes a free one each run. A web target opens it with `"app": { "service": "name" }` in place of `url`: exactly one of the two, no `command` or `readyUrl` beside `service`, and the service's value needs a string `url`. A run starts that service even with `autoStart: false`, and the replay cache and saved sessions key on `service:<name>`. Details: docs page `services`.
+`Define.Server(new ServerOptions { Executable = "node", ArgsFunction = ... })` is a service that spawns a process, waits for `ReadyPath`, and yields a `ServerValue` (`Url`, `Port`); without `Port` it takes a free one each run. A web target opens it with `"app": { "service": "name" }` in place of `url`: exactly one of the two, and the service's value needs a string `url`. A run starts that service even with `autoStart: false`, and the replay cache and saved sessions key on `service:<name>`. Details: docs page `services`.
 
-The first test (or `e2e explore`, or `e2e mcp` session) that needs the app
-spawns `app.command` and polls `app.readyUrl` (default `app.url`) for a 200 to
-499 status within `startupTimeout` (default 60 s); later ones find it running
-and share it. It stops when the last of them lets go: a test's hold lasts until
-the run fixture stops it (`E2ERunFixture`, topic `setup`; it also calls the
-`reporters` of `e2e.config.json`), or until the test
-process ends. Never ready is `APP_UNREACHABLE`, with
-the output of `log` quoted: its first and last lines when it is long. A `url` answering before the spawn is
-`APP_ALREADY_RUNNING` unless `reuseExisting` is `true` (CI ignores it). The `executable` is resolved with `PATH` and never shell-interpreted. On native Windows that rules out a `.cmd` command shim, such as the ones `npm`, `npx`, and a `pnpm` installed through npm use, which starts only through a shell; start the server with `node` and its script instead, such as `"executable": "node", "args": ["server.mjs"]`. The
-process gets only `PATH`, `HOME`, the temp variables, `SystemRoot` and
-`COMSPEC`, `command.env`, and the host variables `inheritEnv` names. A `url` on port `0` (`http://127.0.0.1:0`, or
-`[::1]:0`) takes a free port, which `{port}` carries into `args`, `env`, and
-`readyUrl`; port `0` needs a `command`. A target takes `identity` and
+The config file starts no app: `app.command` and `app.readyUrl` are `INVALID_CONFIG`, and a `url` on port `0` is
+`INVALID_APP_URL`. Start the app yourself and point `app.url` at it, or serve it from a `Define.Server` service set in
+code. A server is ready once its `ReadyPath` answers with a 200 to 499 status within `StartupTimeout` (default 60 s), is
+shared by the tests of a process, and stops when the run fixture stops it (`E2ERunFixture`; it also calls the
+`reporters` of `e2e.config.json`) or the process ends. Never ready is `APP_UNREACHABLE`, with the output of `Log` quoted;
+a URL that already answers is `APP_ALREADY_RUNNING` unless `ReuseExisting` is set (CI ignores it). The process starts
+without a shell and gets only `PATH`, `HOME`, the temp variables, `SystemRoot`, `COMSPEC`, `Env`, and the host
+variables `InheritEnv` names. A target takes `identity` and
 `environment` (`test`, `staging`, `production`) to key the replay cache beside
 the target; a device target also takes `app.launchArguments` (a list of strings, or an object of argument name to string, number, boolean, or list of strings, set as `LaunchArgumentValues` in code; at most one of the two) and `app.permissions`, and `app.linkBase` (an absolute URL or a scheme such as `shopapp://`, no query or fragment), which the device engine joins a path to and opens in the pinned app (checked in its `Validate`; an engine that opens no links refuses it there); a web target takes `app.permissions` too (`grant` only, held by every page). `"permissions": "all"` (`AppConfig.AllPermissions`, upstream's `app.permissions: 'all'`) grants every permission the engine can, in place of the map: a web target grants each name its browser takes (an older Chrome's unknown name is left out), a device target makes one agent-device `all` grant before each fresh launch, and an engine whose `IEngine.GrantsAllPermissions` is false refuses it with `INVALID_CONFIG` at config load; the engine receives it as `EngineStartOptions.AllPermissions` and `EngineAppInfo.AllPermissions`. `WebEngine` refuses an undefined `BrowserName` and a `Viewport` or `Screencast.Size` side below 1 with `INVALID_CONFIG` when it is built. `IEngine.Validate` (upstream's `validate`) checks a target's `app` at config load: `WebEngine` requires `app.url`, refuses device-app fields, and takes the permissions the browser grants; `MobileEngine` and `WinAppEngine` check their own app. Engines outside the assembly implement it with `EngineAppDeclaration` and `EngineValidateOptions`. The engine helpers (`KeyGrammar.ParseKey`, `ExpressionResolution.ResolveExpression`, `Urls.SameSite`, `Time.PollConditionAsync`, and the rest) are public for the same reason. Topic
 `setup` has the full rules.
 
 `targets` may list several entries, each with a unique `name` (default: its platform). A fixture names its target by overriding `E2EFixture.TargetName`, or a run names it with `E2E_TARGET=<name>` (upstream's `e2e run --target`, one name; `e2e init --ci` sets it in each pipeline job that runs one target); `E2EHost.OpenAsync` takes `Target`, `e2e mcp` takes `--target`, and `e2e explore` takes `--target` or the first target. A host or an MCP session with several targets and no name fails with `TARGET_REQUIRED`.
 
-`App.BaseUrl` is `app.url` with the run's port and no trailing slash, so
+`App.BaseUrl` is the app's URL with no trailing slash, so
 `$"{App.BaseUrl}/api/users"` joins with one slash; it is `null` when the target
 declares no `app.url`. The base URL is the target's `app.url`: a relative `WebContext.GotoAsync` without it is `APP_URL_REQUIRED`. `Screen.NavigateAsync(path)` on a device without `app.url` uses `app.linkBase`, and `App.OpenAsync()` can launch a pinned mobile, Electron, or desktop app without a URL. The runner reads no `APP_URL` variable. `Screen.NavigateAsync("settings")` still resolves against the
 URL as declared: a base path that ends in `/` (`http://127.0.0.1:3000/app/`)
@@ -46,10 +40,8 @@ does. A `--config` path (`e2e explore`, `e2e mcp`, `open_session {config}`) is
 absolute or relative to the working directory of that process; a missing file
 is `CONFIG_NOT_FOUND`, naming the resolved path and, for a relative path, the
 working directory it resolved against.
-`open_session` ends with one line that names the first screen (revision, path, node count, "not listed") instead of listing it: `observe` lists the nodes, and action results report changes against that screen. It names the app URL, the port a free-port `url` was assigned, the
-services the session sees (sessions on that config file share each service they use), and the
-app command (its executable, readiness URL, and `env` and `inheritEnv` names; no
-`args`, no `env` values). The config reads the MCP server's environment, not
+`open_session` ends with one line that names the first screen (revision, path, node count, "not listed") instead of listing it: `observe` lists the nodes, and action results report changes against that screen. It names the app URL and the
+services the session sees (sessions on that config file share each service they use). The config reads the MCP server's environment, not
 
 ## Matcher defaults
 

@@ -104,7 +104,6 @@ internal sealed record CiTarget(string Name, string Platform);
 /// <param name="YarnBerry">Yarn 2 or later, whose frozen install is <c>--immutable</c> (upstream's <c>yarnBerry</c>).</param>
 /// <param name="NpmLockfile">Whether an npm lockfile is committed, which <c>npm ci</c> needs; without one the install is <c>npm install</c>.</param>
 /// <param name="Junit">Whether the test project writes a JUnit report with the <c>junit</c> logger (upstream's <c>--reporter list,junit</c>).</param>
-/// <param name="WebBuild">The package.json script the web job runs before the tests: the app's production build, which the config serves in CI (upstream's <c>webBuild</c>).</param>
 internal sealed record WorkflowContext(
     string ProjectFile,
     string DotnetVersion,
@@ -115,8 +114,7 @@ internal sealed record WorkflowContext(
     string Manager = "npm",
     bool YarnBerry = false,
     bool Junit = true,
-    bool NpmLockfile = true,
-    string? WebBuild = null
+    bool NpmLockfile = true
 );
 
 /// <summary>One CI service <c>e2e init --ci</c> writes a pipeline for (upstream's <c>CiService</c>).</summary>
@@ -812,31 +810,15 @@ internal static partial class Ci
             && Urls.IsLoopbackHost(parsed.Host)
         );
 
-    /// <summary>Whether a config sets an <c>app.command</c>, so the runner can start the app on a fresh CI machine (upstream's <c>configStartsApp</c>).</summary>
-    internal static bool ConfigStartsApp(JsonObject config) =>
-        (config["app"] as JsonObject)?.ContainsKey("command") == true
-        || (config["targets"] as JsonArray)?.Any(target =>
-            (target?["app"] as JsonObject)?.ContainsKey("command") == true
-        ) == true;
-
     /// <summary>
-    /// Whether a config runs the package.json script <paramref name="script"/> as an app command, as in
-    /// <c>"args": ["run", "start"]</c> (upstream's <c>configRunsScript</c>, which reads the text of <c>e2e.config.ts</c> outside comments).
+    /// Whether a config names a service that serves the app (<c>app.service</c>), so the runner can start it on a fresh CI machine
+    /// (upstream's <c>configStartsApp</c>, which looks for <c>server(</c>).
     /// </summary>
-    internal static bool ConfigRunsScript(JsonObject config, string script)
-    {
-        static bool Runs(JsonNode? app, string script) =>
-            app?["command"]?["args"] is JsonArray { Count: >= 2 } args
-            && args[0] is JsonValue first
-            && first.TryGetValue<string>(out var run)
-            && run == "run"
-            && args[1] is JsonValue second
-            && second.TryGetValue<string>(out var name)
-            && name == script;
-
-        return Runs(config["app"], script)
-            || (config["targets"] as JsonArray)?.Any(target => Runs(target?["app"], script)) == true;
-    }
+    internal static bool ConfigStartsApp(JsonObject config) =>
+        (config["app"] as JsonObject)?.ContainsKey("service") == true
+        || (config["targets"] as JsonArray)?.Any(target =>
+            (target?["app"] as JsonObject)?.ContainsKey("service") == true
+        ) == true;
 
     /// <summary>Reads an existing config as the runner does, with comments and trailing commas allowed; null when it is not a JSON object.</summary>
     internal static JsonObject? ReadConfig(string text)
@@ -980,44 +962,6 @@ internal static partial class Ci
         }
     }
 
-    /// <summary>
-    /// Builds the app right before the web job runs the tests (upstream's <c>Build the app</c> step in <c>renderGithubWorkflow</c>).
-    /// The port's web job has no Node, so the same Node setup and install the phone jobs use come first, taken from the template.
-    /// </summary>
-    private static void AddGithubWebBuild(YamlMap job, WorkflowContext context, string webBuild, YamlMap run)
-    {
-        var steps = job.Get<YamlSeq>("steps");
-        var phoneSteps = ((YamlMap)ReadTemplate("github-actions.yml").Contents!)
-            .Get<YamlMap>("jobs")
-            .Get<YamlMap>("ios")
-            .Get<YamlSeq>("steps")
-            .Items;
-        var setupNode = FindItem(phoneSteps, "uses", uses =>
-            uses.StartsWith("actions/setup-node@", StringComparison.Ordinal)
-        );
-        var install = FindItem(phoneSteps, "name", name => name == "Install JavaScript dependencies");
-        var build = (YamlMap)
-            YamlNode.Create(
-                new KeyValuePair<string, object>[]
-                {
-                    new("name", "Build the app"),
-                    new("run", RunScriptCommand(context.Manager, webBuild)),
-                }
-            );
-        install.Set("run", RunValue(InstallLines(context)));
-        if (context.AppDir.Length > 0)
-        {
-            SetBefore(install, "working-directory", context.AppDir, "run");
-            SetBefore(build, "working-directory", context.AppDir, "run");
-        }
-
-        build.CommentBefore = $"{E2EConfig.FileName} serves this build in CI.";
-        build.SpaceBefore = true;
-        run.SpaceBefore = true;
-        var at = steps.Items.IndexOf(run);
-        steps.Items.InsertRange(at, [setupNode, install, build]);
-    }
-
     /// <summary>Replaces a phone job's app steps with the project's: Node and the install, then the build in the app's folder; a custom app gets the build step that fails until it is replaced.</summary>
     private static void SetGithubBuild(YamlMap job, WorkflowContext context, AppBuild build, bool custom)
     {
@@ -1088,11 +1032,6 @@ internal static partial class Ci
             ByName(job, "Install browsers")
                 .Set("run", $"pwsh {PlaywrightScript(context)} install --with-deps chromium");
             var run = ByName(job, "Run e2e");
-            if (context.WebBuild is { } webBuild)
-            {
-                AddGithubWebBuild(job, context, webBuild, run);
-            }
-
             FinishGithubJob(job, context, run, web.Targets);
         }
 
@@ -1319,26 +1258,6 @@ internal static partial class Ci
         script.Items.AddRange(rest);
     }
 
-    /// <summary>
-    /// Builds the app right before the web job runs the tests (upstream's <c>webBuild</c> line in <c>renderGitlabPipeline</c>).
-    /// The job's <c>dotnet/sdk</c> image has no Node, so Node and the install come first, in the app's folder.
-    /// </summary>
-    private static void AddGitlabWebBuild(YamlMap job, WorkflowContext context, string webBuild)
-    {
-        var script = job.Get<YamlSeq>("script");
-        var enter = context.AppDir.Length == 0 ? [] : new[] { $"cd \"$CI_PROJECT_DIR/{context.AppDir}\"" };
-        string[] leave = context.AppDir.Length == 0 ? [] : ["cd \"$CI_PROJECT_DIR\""];
-        string[] lines =
-        [
-            "command -v node || (apt-get update -qq && apt-get install -y -qq nodejs npm)",
-            .. enter,
-            .. InstallLines(context),
-            RunScriptCommand(context.Manager, webBuild),
-            .. leave,
-        ];
-        script.Items.InsertRange(script.Items.Count - 1, lines.Select(line => (YamlNode)new YamlScalar(line)));
-    }
-
     private static string GitlabTestCommand(WorkflowContext context) =>
         $"dotnet test -c Release --no-build {Quote(context.ProjectFile)}"
         + (context.Junit ? " --logger \"junit;LogFilePath=$CI_PROJECT_DIR/.e2e/junit.xml\"" : "");
@@ -1366,11 +1285,6 @@ internal static partial class Ci
             script[0].Value = BuildCommand(context);
             script[1].Value = $"pwsh {PlaywrightScript(context)} install --with-deps chromium";
             script[2].Value = GitlabTestCommand(context);
-            if (context.WebBuild is { } webBuild)
-            {
-                AddGitlabWebBuild(job, context, webBuild);
-            }
-
             SetUpGitlabArtifacts(job, context);
         }
 

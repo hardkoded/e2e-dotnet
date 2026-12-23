@@ -182,7 +182,7 @@ public sealed class E2EHost : IAsyncDisposable
                 ? line => OpenSession.Notify(onNotice, declared.Name, line)
                 : null;
 
-            // The target's app command starts before the host opens, and the URL is on the port it was started on.
+            // The target's services start before the host opens, and a served app's URL is the service's.
             var acquisition = await RunApps
                 .AcquireAsync(config, declared, notice, cancellationToken)
                 .ConfigureAwait(false);
@@ -204,7 +204,6 @@ public sealed class E2EHost : IAsyncDisposable
                                     TargetApps.ResolveTargetApp(
                                         target.Name,
                                         target.App,
-                                        config.ProjectRoot,
                                         identity: target.Identity,
                                         environment: target.Environment
                                     )
@@ -398,7 +397,6 @@ public sealed class E2EHost : IAsyncDisposable
         var resolvedApp = TargetApps.ResolveTargetApp(
             _target.Name,
             _declared.App,
-            _config.ProjectRoot,
             appIdentity: appIdentity,
             identity: _target.Identity,
             environment: _target.Environment

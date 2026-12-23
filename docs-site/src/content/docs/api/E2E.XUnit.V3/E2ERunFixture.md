@@ -1,6 +1,6 @@
 ---
 title: "E2ERunFixture"
-description: "A .NET-only run-level hook (upstream's runner stops the app commands and calls the reporters when the run ends; xUnit has no such owner). Register it as an a..."
+description: "A .NET-only run-level hook (upstream's runner stops its processes and calls the reporters when the run ends; xUnit has no such owner). Register it as an asse..."
 editUrl: false
 prev: false
 next: false
@@ -19,8 +19,8 @@ public class E2ERunFixture : IAsyncLifetime, IAsyncDisposable
 ```
 
 
-A .NET-only run-level hook (upstream's runner stops the app commands and calls the reporters when the run ends; xUnit has no such owner). Register it as an assembly
-fixture, and the app commands that the targets declare stop when the last test of the assembly is done, not when the test process exits, and the reporters run (see `E2E.Reports.Reporter`):
+A .NET-only run-level hook (upstream's runner stops its processes and calls the reporters when the run ends; xUnit has no such owner). Register it as an assembly
+fixture, and the services the tests started stop when the last test of the assembly is done, not when the test process exits, and the reporters run (see `E2E.Reports.Reporter`):
 
 
 ```csharp
@@ -134,7 +134,7 @@ public ValueTask DisposeAsync()
 
 
 Finishes the engines the run prepared, ends the run's events and runs the reporters that [Config](#E2E_XUnit_V3_E2ERunFixture_Config) lists in `reporters` once `report.json` is final, then
-stops the app commands that the tests of this process started, and deletes the sessions that setup tests saved (see `E2ESetupAttribute`).
+stops the services that the tests of this process started, and deletes the sessions that setup tests saved (see `E2ESetupAttribute`).
 
 **Returns:** [ValueTask](https://learn.microsoft.com/dotnet/api/system.threading.tasks.valuetask)
 

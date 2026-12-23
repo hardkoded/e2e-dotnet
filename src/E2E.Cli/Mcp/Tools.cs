@@ -78,7 +78,7 @@ internal static class McpTools
         {
             Name = "open_session",
             Description =
-                "Open a live session on one target of an e2e project, or on an app with no project. The reply has the session ID and its tools. The target's config decides the engine, the app URL or pinned app, and any app command. In a project without an e2e config file, pass engine and app: {engine: \"@e2e-dev/web\", app: {url: \"http://localhost:3000\"}}, or, for a desktop app on this computer, {engine: {package: \"@e2e-dev/desktop\", options: {platform: \"macos\"}}, app: {bundleId: \"<app>\"}} (platform \"windows\" on Windows). Pass path to open on one page of the app URL. Pass test to run one test first; the session opens on the screen where it passed or failed, and a failure and its line lead the reply.",
+                "Open a live session on one target of an e2e project, or on an app with no project. The reply has the session ID and its tools. The target's config decides the engine, the app URL or pinned app, and the services it starts. In a project without an e2e config file, pass engine and app: {engine: \"@e2e-dev/web\", app: {url: \"http://localhost:3000\"}}, or, for a desktop app on this computer, {engine: {package: \"@e2e-dev/desktop\", options: {platform: \"macos\"}}, app: {bundleId: \"<app>\"}} (platform \"windows\" on Windows). Pass path to open on one page of the app URL. Pass test to run one test first; the session opens on the screen where it passed or failed, and a failure and its line lead the reply.",
             InputSchema = OpenSessionSchema.ArgsSchema,
             ReadOnly = false,
             OpenWorld = true,
@@ -173,7 +173,7 @@ internal static class McpTools
         {
             Name = "close_session",
             Description =
-                "Close a session: saves a running recording and stops the engine and the app processes started for it.",
+                "Close a session: saves a running recording and stops the engine and the services started for it.",
             InputSchema = CloseSchema,
             ReadOnly = false,
             OpenWorld = true,

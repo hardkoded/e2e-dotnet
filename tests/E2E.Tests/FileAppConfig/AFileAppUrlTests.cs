@@ -19,7 +19,7 @@ public sealed class AFileAppUrlTests
     private static ResolvedApp Resolve(AppConfig declared)
     {
         TargetApps.CheckTargetApp(Target(declared), FileEngine.Handle);
-        return TargetApps.ResolveTargetApp("web", declared, "/tmp/project");
+        return TargetApps.ResolveTargetApp("web", declared);
     }
 
     private static TargetConfig Target(AppConfig app) =>
@@ -38,7 +38,6 @@ public sealed class AFileAppUrlTests
         Assert.Null(app.Site);
         Assert.Equal("test", app.Environment);
         Assert.Equal(Url, app.Identity);
-        Assert.Null(app.PortRequest);
         Assert.Equal(
             new EngineAppInfo { Base = E2E.Internal.Urls.NormalizeBaseUrl(Url) },
             TargetApps.EngineAppInfoOf(app)
@@ -60,32 +59,6 @@ public sealed class AFileAppUrlTests
             TargetApps.EngineAppInfoOf(app)
         );
         Assert.Equal("https://app.example.com/shop", app.Identity);
-    }
-
-    [Fact]
-    public void Needs_a_readyUrl_beside_a_command_since_a_file_answers_no_poll()
-    {
-        var command = new CommandConfig { Executable = "npm", Args = ["run", "api"] };
-        var error = Assert.Throws<ConfigurationException>(() =>
-            Resolve(new AppConfig { Url = Url, Command = command })
-        );
-        Assert.Equal("APP_URL_REQUIRED", error.Code);
-        Assert.Contains(
-            "a file answers no readiness poll: declare app.readyUrl",
-            error.Message,
-            StringComparison.Ordinal
-        );
-        Assert.Equal(
-            "http://localhost:4000/health",
-            Resolve(
-                new AppConfig
-                {
-                    Url = Url,
-                    Command = command,
-                    ReadyUrl = "http://localhost:4000/health",
-                }
-            ).ReadyUrl
-        );
     }
 
     [Fact]
@@ -150,24 +123,8 @@ public sealed class AFileAppUrlTests
         );
         var declared = new AppConfig { Url = "file:8443/report" };
         TargetApps.CheckTargetApp(Target(declared), web);
-        var app = TargetApps.ResolveTargetApp("web", declared, "/tmp/project");
+        var app = TargetApps.ResolveTargetApp("web", declared);
         Assert.Equal("https://file:8443/report", app.Base?.Href);
         Assert.Equal("https://file:8443", TargetApps.EngineAppInfoOf(app).Origin);
-    }
-
-    [Fact]
-    public void Refuses_port_in_a_command_having_no_port_to_give()
-    {
-        var error = Assert.Throws<ConfigurationException>(() =>
-            Resolve(
-                new AppConfig
-                {
-                    Url = Url,
-                    ReadyUrl = "http://localhost:4000",
-                    Command = new CommandConfig { Executable = "serve", Args = ["-p", "{port}"] },
-                }
-            )
-        );
-        Assert.Equal("INVALID_CONFIG", error.Code);
     }
 }

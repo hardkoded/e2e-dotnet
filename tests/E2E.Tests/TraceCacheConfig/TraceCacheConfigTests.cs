@@ -23,7 +23,7 @@ public sealed class TraceCacheConfigTests
                 Root
             )
             .Target;
-        var resolved = TargetApps.ResolveTargetApp(target.Name, target.App, Root, port: 45678);
+        var resolved = TargetApps.ResolveTargetApp(target.Name, target.App);
         return (target, resolved);
     }
 
