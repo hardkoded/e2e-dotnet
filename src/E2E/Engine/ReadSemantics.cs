@@ -1748,7 +1748,8 @@ internal static class ReadSemantics
             if (checked === null && target !== el && ARIA_CHECKED_ROLES.indexOf(implicitRole(target) ?? "") !== -1) checked = false;
             let checkedReported = checkedReportedOf(el);
             if (target !== el) checkedReported = checkedReportedOf(target) || checked !== null;
-            // The node's checked state is a boolean in this engine's node contract.
+            // The node's checked state is a boolean in this engine's node contract; upstream
+            // keeps null for elements with no checked state (follow-up #4316).
             if (checked === null) checked = false;
             let disabled = target === el ? disabledOf(el) : disabledOf(target);
             let readonly = target === el ? readOnlyOf(el, role) : readOnlyOf(target, roleOf(target));
