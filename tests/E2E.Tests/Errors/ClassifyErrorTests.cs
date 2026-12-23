@@ -79,6 +79,26 @@ public sealed class ClassifyErrorTests
     }
 
     [Fact]
+    public void Says_why_an_engine_kept_asking_to_read_again_only_for_a_wait_that_ran_out_on_that()
+    {
+        var reason = "the window was read only in part";
+        var suffix = ": getByRole(\"button\")";
+        var stale = (string message, bool waited) =>
+            ErrorSerializer.TranslateEngineError(
+                new EngineException(EngineErrorCodes.NodeStale, message, retryable: true),
+                suffix,
+                waited
+            );
+        var waited = Assert.IsType<TestException>(stale(reason, true));
+        Assert.Equal("LOCATOR_NOT_FOUND", waited.Code);
+        Assert.Equal($"node became stale ({reason}){suffix}", waited.Message);
+        var notWaited = Assert.IsType<TestException>(stale(reason, false));
+        Assert.Equal($"node became stale{suffix}", notWaited.Message);
+        var empty = Assert.IsType<TestException>(stale("", true));
+        Assert.Equal($"node became stale{suffix}", empty.Message);
+    }
+
+    [Fact]
     public void Maps_a_stale_node_and_a_not_actionable_node_without_a_retry_claim()
     {
         // .NET-only: upstream's translateEngineError cases, reached through classifyError (the port had them in TranslateEngineError only).
