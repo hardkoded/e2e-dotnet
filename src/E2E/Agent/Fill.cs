@@ -30,12 +30,11 @@ internal static partial class Fill
         }
         catch (E2EException ex) when (keyboard && !StepExecutors.IsRuntimeHardStop(ex) && IsNotFillable(ex))
         {
-            // The node is no input: the keyboard takes over below.
+            // The node is no input: tap it so it holds focus, then type through the keyboard.
+            await actions.TapAsync(target, token).ConfigureAwait(false);
+            await actions.TypeTextAsync(value, new TypeTextOptions { Replace = false }, token).ConfigureAwait(false);
+            return TypeParamResult.Keyboard;
         }
-
-        await actions.TapAsync(target, token).ConfigureAwait(false);
-        await actions.TypeTextAsync(value, new TypeTextOptions { Replace = false }, token).ConfigureAwait(false);
-        return TypeParamResult.Keyboard;
     }
 
     // An engine's refusal to fill a node that is not a text input. The engine codes it NOT_ACTIONABLE; the harness may hand the executor an
