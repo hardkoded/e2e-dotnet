@@ -311,7 +311,7 @@ public Task<IReadOnlyList<EngineDoctorCheck>> DoctorAsync(EngineDoctorInfo info,
 
 #### ReplayProfile
 
-Use `IEngine.ReplayProfile()` (`Engine<T>.ReplayProfile`, `EngineSpec.ReplayProfile`) to identify settings that change what the agent sees. Return a `JsonObject` containing only non-secret values after applying the engine defaults, or `null` for the default settings. The replay cache folds the profile into the app identity its entries key on, so a recording made with one profile never serves another. `WebEngine` includes the browser, viewport, locale, timezone, and `Touchscreen` when they differ from the defaults; `ElectronEngine` includes `Touchscreen` when it is on. This hook only affects agent replay. It doesn't restrict storage transfer. The port has no per-launch overrides, so the hook takes none.
+Use `IEngine.ReplayProfile()` (`Engine<T>.ReplayProfile`, `EngineSpec.ReplayProfile`) to identify settings that change what the agent sees. Return a `JsonObject` containing only non-secret values after applying the engine defaults, or `null` for the default settings. The replay cache folds the profile into the app identity its entries key on, so a recording made with one profile never serves another. `WebEngine` includes the browser, viewport, locale, timezone, and `Touchscreen` when they differ from the defaults, and `ColorScheme` and `ReducedMotion` when they are set; `ElectronEngine` includes `Touchscreen` when it is on. This hook only affects agent replay. It doesn't restrict storage transfer. The port has no per-launch overrides, so the hook takes none.
 
 #### StartAsync
 
@@ -546,6 +546,8 @@ throw new EngineException(EngineErrorCodes.NodeStale, $"node {node.Ref} is gone"
 A `NODE_STALE` the engine throws with `retryable: false` is never retried: an agent action does not re-find the node and tap again, and `ToBeInViewportAsync` fails instead of sampling again, since the engine said the action or measure must not repeat. `EngineException.Code` is the code and `Retryable` says whether the harness may re-resolve and retry. Only `NODE_STALE` and `FRAME_NOT_FOUND` can be retryable: both describe a repeatable read. Any other retryable claim is coerced to a non-retryable `ENGINE_FAILURE`, so an engine can never ask for an action that may have committed to run again. `EngineErrorCodes` holds the codes as constants; there is no public list of them.
 
 A caller's cancellation surfaces as `OperationCanceledException`, which `TranslateEngineError` returns as it is.
+
+A locator read whose deadline runs out on a retryable `NODE_STALE` fails with `node became stale (<your message>)`, so write the message as what the read was waiting for.
 
 #### Timeouts at a deadline
 

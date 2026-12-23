@@ -36,6 +36,29 @@ public sealed class WebColorSchemeReducedMotionTests
         );
     }
 
+    [Fact]
+    public void Includes_colorScheme_and_reducedMotion_in_ReplayProfile_when_set()
+    {
+        var profile = new WebEngine(new WebEngineOptions { ColorScheme = WebColorScheme.Dark }).ReplayProfile();
+        Assert.NotNull(profile);
+        Assert.Equal("dark", (string?)profile["colorScheme"]);
+
+        profile = new WebEngine(new WebEngineOptions { ReducedMotion = WebReducedMotion.Reduce }).ReplayProfile();
+        Assert.NotNull(profile);
+        Assert.Equal("reduce", (string?)profile["reducedMotion"]);
+
+        profile = new WebEngine(
+            new WebEngineOptions
+            {
+                ColorScheme = WebColorScheme.NoPreference,
+                ReducedMotion = WebReducedMotion.NoPreference,
+            }
+        ).ReplayProfile();
+        Assert.NotNull(profile);
+        Assert.Equal("no-preference", (string?)profile["colorScheme"]);
+        Assert.Equal("no-preference", (string?)profile["reducedMotion"]);
+    }
+
     /// <summary>Partial: a .NET enum takes only its members, so a value outside them is a cast number, where upstream's is any string or other type.</summary>
     [Fact]
     public void Rejects_a_value_outside_the_ones_it_takes_as_INVALID_CONFIG_listing_the_ones_it_takes()
