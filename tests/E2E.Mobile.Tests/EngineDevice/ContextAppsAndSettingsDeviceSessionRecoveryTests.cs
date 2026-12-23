@@ -301,6 +301,7 @@ public sealed class ContextAppsAndSettingsDeviceSessionRecoveryTests
     public async Task Serializes_concurrent_device_calls_before_app_open_so_apps_open_runs_only_once()
     {
         var h = Harness.Create(options => options with { Device = "iPhone 16e" });
+        h.Fake.Immediate = true;
         var openGate = new TaskCompletionSource<JsonNode?>(TaskCreationOptions.RunContinuationsAsynchronously);
         int active = 0;
         h.Fake.RespondAsync(DeviceMethods.AppsOpen, async (_, _) =>
@@ -334,6 +335,15 @@ public sealed class ContextAppsAndSettingsDeviceSessionRecoveryTests
         var first = device.SetOrientationAsync(DeviceOrientation.Portrait);
         var second = device.HomeAsync();
         await Eventually(() => h.Fake.Calls.Skip(before).Count(call => call.Method == DeviceMethods.AppsOpen) == 1);
+        // Both concurrent device calls must have been dispatched (and refused for the missing session) before the
+        // single recovery open is released, so they share that open instead of opening a second one.
+        await Eventually(
+            () =>
+            {
+                var methods = h.Fake.Calls.Skip(before).Select(call => call.Method).ToList();
+                return methods.Contains(DeviceMethods.CommandOrientation) && methods.Contains(DeviceMethods.CommandHome);
+            }
+        );
         openGate.SetResult(new JsonObject { ["session"] = "s", ["identifiers"] = new JsonObject() });
         await Task.WhenAll(first, second);
 
