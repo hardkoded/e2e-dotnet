@@ -90,8 +90,7 @@ public sealed class ExitIfStoppedTests
         await using var stderr = new BackedUpWriter("stderr", pending);
         var exits = 0;
         AbandonedWork.Reset();
-        // Upstream's first code is `undefined`, which an int exit code cannot be.
-        foreach (var code in new[] { 0, 1, 3 })
+        foreach (var code in new int?[] { null, 0, 1, 3 })
         {
             await RunOutput.ExitIfStopped(code, stdout, stderr, () => exits++, () => { });
         }

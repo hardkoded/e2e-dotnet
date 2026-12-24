@@ -15,13 +15,13 @@ internal static class RunOutput
     /// (<see cref="ManagedProcess.StopsSettled"/>), flushes <paramref name="stdout"/> and <paramref name="stderr"/>, and calls
     /// <paramref name="exit"/>. Otherwise does nothing.
     /// </summary>
-    /// <param name="exitCode">The command's exit code.</param>
+    /// <param name="exitCode">The command's exit code; null when it set none (upstream's <c>undefined</c> <c>process.exitCode</c>).</param>
     /// <param name="stdout">The command's standard output.</param>
     /// <param name="stderr">The command's standard error.</param>
     /// <param name="exit">Ends the process.</param>
     /// <param name="killManagedProcessGroups">A test seam; <see cref="ManagedProcess.KillManagedProcessGroups"/> by default.</param>
     public static async Task ExitIfStopped(
-        int exitCode,
+        int? exitCode,
         TextWriter stdout,
         TextWriter stderr,
         Action exit,
