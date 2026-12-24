@@ -30,9 +30,6 @@ public sealed class Harness : IAsyncDisposable
 
     public FakeWindowDriver Driver { get; }
 
-    /// <summary>The artifact directory the next session starts with; null starts it without one.</summary>
-    public string? ArtifactsDir { get; set; }
-
     public WinAppEngineAdapter Engine { get; }
 
     public FakeTimeProvider Clock { get; } = new();
@@ -66,19 +63,28 @@ public sealed class Harness : IAsyncDisposable
 
     public async Task<WindowSession> StartAsync(CancellationToken cancellationToken = default)
     {
-        var session = (WindowSession)
-            await Engine.StartAsync(
-                new EngineStartOptions
+        var session = await Engine.StartAsync(
+            Root,
+            @event =>
+            {
+                if (@event is EngineEvent.Console console)
                 {
-                    ProjectRoot = Root,
-                    ArtifactsDir = ArtifactsDir,
-                    AppLog = AppLog.Add,
-                    Environment = Environment.Add,
-                },
-                cancellationToken
-            );
+                    AppLog.Add(new AppLogEntry(AppLogSource.Console, console.Level, console.Text));
+                }
+            },
+            cancellationToken
+        );
         Session = session;
         return session;
+    }
+
+    /// <summary>The worker and the handle the v2 engine opens over this harness's engine; the handle's dispose closes the session.</summary>
+    public async Task<EngineSessionHandle> OpenHandleAsync()
+    {
+        var worker = await WinAppEngine
+            .Create(Engine)
+            .Start!(new EngineStartOptions<WinAppWorkerData> { ProjectRoot = Root, OnNotice = _ => { } });
+        return await worker.Open(new EngineOpenOptions { AttemptId = "a1" });
     }
 
     /// <summary>Starts a session and opens the app on the scripted settings window.</summary>

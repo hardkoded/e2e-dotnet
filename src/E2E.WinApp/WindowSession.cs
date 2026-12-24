@@ -31,7 +31,7 @@ public sealed record NodeBinding(
 /// contract's vocabulary and the driver's calls. The actions themselves are <see cref="WindowActions"/>. The mobile engine's
 /// <c>DeviceSession</c>, for Windows.
 /// </summary>
-public sealed partial class WindowSession : IEngineSession
+public sealed partial class WindowSession
 {
     /// <summary>How many bindings a session keeps; the oldest goes first. Upstream's <c>MAX_LOCATED_REFS</c>.</summary>
     private const int MaxBindings = 2048;
@@ -41,9 +41,6 @@ public sealed partial class WindowSession : IEngineSession
 
     private readonly WinAppEngineAdapter _engine;
     private readonly string _projectRoot;
-    private readonly string? _artifactsDir;
-    private readonly Action<AppLogEntry>? _appLog;
-    private readonly Action<IReadOnlyDictionary<string, string>>? _environment;
 
     /// <summary>Bindings of every node reported, newest last, independent of the observation they came from: UI Automation identity is stable across observations, so an older ref is still actionable until its element is gone.</summary>
     private readonly OrderedDictionary<string, NodeBinding> _bindings = [];
@@ -56,14 +53,19 @@ public sealed partial class WindowSession : IEngineSession
     private ViewportSize? _viewport;
     private double _scale = 1;
 
-    private WindowSession(WinAppEngineAdapter engine, EngineStartOptions options, IWindowDriver driver)
+    private readonly Action<EngineEvent>? _onEvent;
+
+    private WindowSession(
+        WinAppEngineAdapter engine,
+        string projectRoot,
+        IWindowDriver driver,
+        Action<EngineEvent>? onEvent
+    )
     {
         _engine = engine;
         _driver = driver;
-        _projectRoot = options.ProjectRoot ?? Directory.GetCurrentDirectory();
-        _artifactsDir = options.ArtifactsDir;
-        _appLog = options.AppLog;
-        _environment = options.Environment;
+        _projectRoot = projectRoot;
+        _onEvent = onEvent;
     }
 
     public string Route { get; private set; } = "";
@@ -100,15 +102,15 @@ public sealed partial class WindowSession : IEngineSession
     internal static async Task<WindowSession> StartAsync(
         WinAppEngineAdapter engine,
         Func<IWindowDriver> createDriver,
-        EngineStartOptions options,
+        string projectRoot,
+        Action<EngineEvent>? onEvent,
         CancellationToken cancellationToken
     )
     {
         cancellationToken.ThrowIfCancellationRequested();
         var driver = createDriver();
-        var session = new WindowSession(engine, options, driver);
+        var session = new WindowSession(engine, projectRoot, driver, onEvent);
         engine.Register(session);
-        session.TellEnvironment();
         return session;
     }
 
@@ -232,7 +234,6 @@ public sealed partial class WindowSession : IEngineSession
             );
         }
 
-        _ = _artifactsDir ?? throw WinAppSupport.InvalidState("screenshot outside an attempt");
         var masked = await ScreenshotAsync(cancellationToken).ConfigureAwait(false);
         return Blob.FromBytes(masked.Png, "image/png");
     }
@@ -365,35 +366,42 @@ public sealed partial class WindowSession : IEngineSession
         }
     }
 
-    /// <summary>Tells the trace what the attempt runs on. The trace is a reader of the attempt, so a hook that throws never fails it.</summary>
-    private void TellEnvironment()
-    {
-        var facts = new Dictionary<string, string>
+    /// <summary>Facts about what the session runs on, for the trace page. Upstream's <c>info</c> of the handle.</summary>
+    internal static IReadOnlyDictionary<string, string> Info() =>
+        new Dictionary<string, string>
         {
             ["platform"] = "windows",
             ["os"] = RuntimeInformation.OSDescription,
             ["uiAutomation"] = WinAppEngineAdapter.LibraryVersion,
         };
-        try
-        {
-            _environment?.Invoke(facts);
-        }
-        catch (Exception)
-        {
-            // The trace is a reader of the attempt, never a reason it fails.
-        }
-    }
 
-    /// <summary>One line of what the app wrote, for the attempt's trace. A sink that throws never fails the attempt.</summary>
+    /// <summary>One line of what the app wrote, for the attempt's app log. A sink that throws never fails the attempt.</summary>
     private void Log(AppLogEntry entry)
     {
         try
         {
-            _appLog?.Invoke(entry);
+            _onEvent?.Invoke(
+                entry.Source == AppLogSource.Error
+                    ? new EngineEvent.PageError(
+                        entry.Text,
+                        entry.Error,
+                        entry.ScreenId,
+                        entry.FirstScreen,
+                        entry.TraceOnly
+                    )
+                    : new EngineEvent.Console(
+                        entry.Level,
+                        entry.Text,
+                        entry.Location,
+                        entry.ScreenId,
+                        entry.FirstScreen,
+                        entry.TraceOnly
+                    )
+            );
         }
         catch (Exception)
         {
-            // The trace is a reader of the attempt, never a reason it fails.
+            // The log is a reader of the attempt, never a reason it fails.
         }
     }
 }

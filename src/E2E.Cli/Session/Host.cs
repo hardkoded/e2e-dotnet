@@ -51,8 +51,7 @@ internal sealed class SessionHostOptions
 
     /// <summary>Creates the engine of one session: the target's, and whether the session shows its UI. The platform of the target picks the engine.</summary>
     public Func<TargetConfig, bool, IEngine> CreateEngine { get; init; } =
-        (target, headed) =>
-            TargetEngines.Create(target, !headed, DeviceTargets.Create, WindowsTargets.Create, MacosTargets.Create);
+        (target, headed) => TargetEngines.Create(target, !headed, DeviceTargets.Create, MacosTargets.Create);
 
     /// <summary>Creates the device engine of a session whose <c>engine.options.device</c> names a hosted provider (<c>limrun</c> or <c>devflow</c>).</summary>
     public Func<TargetConfig, ProviderCall, IEngine> CreateDeviceEngine { get; init; } = DeviceTargets.Create;
@@ -539,9 +538,15 @@ internal class SessionHost : IDisposable
             // A target that holds an engine handle is driven as it is, as upstream drives every engine: no IEngine stands in for it.
             // An engine of contract v2 the target declares is driven as it is too, with no handle in between.
             var definition =
-                source.Engine is null && target.Engine is { } declaredEngine
-                    ? EngineDefinitions.Of(declaredEngine)
-                    : null;
+                source.Engine is null && target.Engine is { } declaredEngine ? EngineDefinitions.Of(declaredEngine)
+                : target is { Engine: null, EngineHandle: null, Platform: "windows" }
+                    ? EngineDefinitions.Of(
+                        WindowsTargets.Create(
+                            target,
+                            physicalInput: source.Engine is { } windows && Config.WindowsPhysicalInputOf(windows.Engine)
+                        )
+                    )
+                : null;
             var handle = source.Engine is null && definition is null ? target.EngineHandle : null;
             if (definition is not null)
             {
@@ -674,8 +679,6 @@ internal class SessionHost : IDisposable
                     : source.Engine is { } hosted
                     && Config.BrowserProviderOf(hosted.Engine, _hints.Gateway) is { } browser
                         ? _options.CreateBrowserEngine(target, browser, !headed)
-                    : source.Engine is { } windows && Config.WindowsPhysicalInputOf(windows.Engine)
-                        ? WindowsTargets.Create(target, physicalInput: true)
                     : source.Engine is { } desktop && Config.DesktopOptionsOf(desktop.Engine) is { } desktopOptions
                         ? MacosTargets.Create(target, desktopOptions)
                     : _options.CreateEngine(target, headed);

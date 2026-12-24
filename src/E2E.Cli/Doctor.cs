@@ -440,13 +440,7 @@ internal static partial class Doctor
         var create = options.CreateEngine
             ?? (
                 (target, headed) =>
-                    TargetEngines.Create(
-                        target,
-                        headed ? false : null,
-                        DeviceTargets.Create,
-                        WindowsTargets.Create,
-                        MacosTargets.Create
-                    )
+                    TargetEngines.Create(target, headed ? false : null, DeviceTargets.Create, MacosTargets.Create)
             );
         var items = new List<TargetItem>();
         foreach (var selected in Selector.SelectTargets(declared, options.Targets))
@@ -460,7 +454,12 @@ internal static partial class Doctor
             try
             {
                 // An explicit CreateEngine stays ahead of every engine the target declares, as it was before handles could be built here.
-                definition = options.CreateEngine is null ? target.Engine : null;
+                definition = options.CreateEngine is null
+                    ? target.Engine
+                        ?? (
+                            target is { EngineHandle: null, Platform: "windows" } ? WindowsTargets.Create(target) : null
+                        )
+                    : null;
                 held =
                     options.CreateEngine is null && definition is null
                         ? target.EngineHandle ?? options.CreateEngineHandle?.Invoke(target, options.Headed)

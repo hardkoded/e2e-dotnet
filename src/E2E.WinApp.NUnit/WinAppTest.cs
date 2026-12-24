@@ -17,42 +17,29 @@ namespace E2E.WinApp.NUnit;
 /// </summary>
 public abstract class WinAppTest : E2ETest
 {
-    private WinAppEngineAdapter? _engine;
-
-    // The fixture reads AgentTools before it creates the engine (it checks the agents' tools before any app starts), so the
-    // tools bind to the adapter that CreateEngine hands out next.
-    private WinAppEngineAdapter? _next;
+    private E2EConfig? _config;
 
     /// <summary>The app's process name: <c>targets[0].app.bundleId</c>. Null when the target names the executable alone.</summary>
-    protected virtual string? AppId => WinAppHost.AppId(Config);
+    protected virtual string? AppId => WinAppHost.AppId(base.Config);
 
     /// <summary>The executable the run launches, relative to the folder of <c>e2e.config.json</c>: <c>E2E_WINAPP_APP_PATH</c>, else <c>targets[0].app.appPath</c>. Null attaches to the running app <see cref="AppId"/> names.</summary>
-    protected virtual string? AppPath => WinAppHost.AppPath(Config);
-
-    /// <summary>The test's window session: the pointer and scroll actions the locator API does not carry (<c>SwipeAsync</c>, <c>LongPressAsync</c>, <c>HoverAsync</c>, <c>DragToAsync</c>).</summary>
-    protected WindowSession Session =>
-        (
-            _engine ?? throw new InvalidOperationException("The engine starts with the test session.")
-        ).ActiveSessions.Single();
+    protected virtual string? AppPath => WinAppHost.AppPath(base.Config);
 
     /// <summary>The window fixture of the test's session: open and close the app, resize and maximize its window, answer a dialog.</summary>
-    protected Window Window => Session.Window;
+    protected Window Window =>
+        (
+            Context.Context ?? throw new InvalidOperationException("The engine starts with the test session.")
+        ).Members<Window>();
+
+    /// <summary>The test's window session: the pointer and scroll actions the locator API does not carry (<c>SwipeAsync</c>, <c>LongPressAsync</c>, <c>HoverAsync</c>, <c>DragToAsync</c>).</summary>
+    protected WindowSession Session => Window.Session;
 
     /// <summary>The options of the engine.</summary>
-    protected virtual WinAppOptions CreateWinAppOptions() => WinAppHost.Options(Config, AppId, AppPath);
+    protected virtual WinAppOptions CreateWinAppOptions() => WinAppHost.Options(base.Config, AppId, AppPath);
 
-    /// <summary>A <see cref="WinAppEngineAdapter"/> over the app the target names.</summary>
-    protected override IEngine CreateEngine()
-    {
-        _engine = NextEngine;
-        _next = null;
-        return _engine;
-    }
-
-    /// <summary>The agent can open another app and answer a dialog.</summary>
-    protected override IReadOnlyDictionary<string, AgentTool>? AgentTools => WinAppTools.Create(NextEngine);
-
-    private WinAppEngineAdapter NextEngine => _next ??= new WinAppEngineAdapter(CreateWinAppOptions());
+    /// <summary>The config with the target's engine set to the <see cref="WinAppEngine"/> over the app the target names.</summary>
+    protected override E2EConfig Config =>
+        _config ??= base.Config.WithTarget(base.Config.Target.Name, WinAppEngine.Create(CreateWinAppOptions()));
 
     /// <summary>A desktop app is slower than a browser: each action waits for the window to settle, and the model sees a new tree after it.</summary>
     protected override TimeSpan StepTimeout => TimeSpan.FromSeconds(90);

@@ -41,9 +41,9 @@ public interface IWindowActions
 /// launch of the executable the target names, or attaches to the running app it names. There is no upstream counterpart:
 /// upstream has no desktop engine. The surface follows upstream's <c>@e2e-dev/mobile</c>, the other pinned-app engine.
 /// </summary>
-public sealed class WinAppEngineAdapter : IEngine
+public sealed class WinAppEngineAdapter
 {
-    /// <inheritdoc/>
+    /// <summary>The locator action kinds the engine declares.</summary>
     public IReadOnlyCollection<string> ActionKinds => WindowActions.ActionKindsOf(Options);
 
     /// <summary>The version of the engine.</summary>
@@ -102,32 +102,16 @@ public sealed class WinAppEngineAdapter : IEngine
         }
     }
 
-    /// <summary>Every top-level window of the app is a screen: listed, activated, and closed through the session, never opened (only the app opens a window).</summary>
-    bool IEngine.AddressesScreens => true;
-
+    /// <summary>The platform the engine drives.</summary>
     public string Platform => "windows";
 
+    /// <summary>The version of the engine.</summary>
     public string Version => EngineVersion;
-
-    /// <summary>
-    /// Locators resolve in the session (<see cref="WindowSession.LocateAsync(LocatorExpression, TimeSpan, OperationContext, CancellationToken)"/>). No history: a
-    /// desktop app has no back stack the engine can see. No video. No tap modifiers: a pattern invoke holds no keys.
-    /// </summary>
-    public EngineCapabilities Capabilities =>
-        EngineCapabilities.Observation
-        | EngineCapabilities.Actions
-        | EngineCapabilities.Location
-        | EngineCapabilities.Keyboard
-        | EngineCapabilities.Scroll
-        | EngineCapabilities.Screenshot
-        | EngineCapabilities.PinnedApp;
 
     /// <summary>
     /// A Windows target launches an executable or attaches to a running app: one of the build path and the app name is required.
     /// A URL is a website, which a desktop app engine cannot open.
     /// </summary>
-    string IEngine.AppIdentity(EngineAppDeclaration app, string projectRoot) => AppIdentityOf(app, projectRoot);
-
     /// <summary>The bundle id, else the build path from the project root (upstream's desktop <c>appIdentity</c>).</summary>
     internal static string AppIdentityOf(EngineAppDeclaration app, string projectRoot)
     {
@@ -136,7 +120,7 @@ public sealed class WinAppEngineAdapter : IEngine
             ?? (app.AppPath is null ? WinAppEngine.Name : Paths.PortableAppPath(app.AppPath, projectRoot));
     }
 
-    void IEngine.Validate(EngineAppDeclaration app, EngineValidateOptions options)
+    internal static void Validate(EngineAppDeclaration app, EngineValidateOptions options)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(options);
@@ -161,7 +145,7 @@ public sealed class WinAppEngineAdapter : IEngine
     }
 
     /// <summary>
-    /// The desktop-app checks of <see cref="IEngine.Validate"/>, over the target's app and URL.
+    /// The desktop-app checks of <see cref="Engine{TWorkerData}.Validate"/>, over the target's app and URL.
     /// </summary>
     internal static void Validate(WinAppApp app, string? url, bool fileApp)
     {
@@ -224,12 +208,18 @@ public sealed class WinAppEngineAdapter : IEngine
         }
     }
 
-    /// <summary>Starts one attempt: a session over a fresh driver. The app is launched by <c>app.open()</c>, as on a device.</summary>
-    public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
+    /// <summary>Starts one session over a fresh driver. The app is launched by <c>app.open()</c>, as on a device.</summary>
+    internal async Task<WindowSession> StartAsync(
+        string projectRoot,
+        Action<EngineEvent>? onEvent,
+        CancellationToken cancellationToken
+    )
     {
-        ArgumentNullException.ThrowIfNull(options);
-        Validate(Options.App, options.BaseUrl, options.BaseUrl is { } baseUrl && E2E.Internal.Urls.NamesFile(baseUrl));
-        return await WindowSession.StartAsync(this, _createDriver, options, cancellationToken).ConfigureAwait(false);
+        ArgumentNullException.ThrowIfNull(projectRoot);
+        Validate(Options.App, null, false);
+        return await WindowSession
+            .StartAsync(this, _createDriver, projectRoot, onEvent, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     internal void Register(WindowSession session)

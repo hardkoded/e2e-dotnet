@@ -11,28 +11,57 @@ namespace E2E.WinApp.Tests.Engine;
 /// <summary>.NET-only: upstream has no Windows engine. <see cref="WinAppEngine.Create(WinAppOptions)"/> is an engine handle: its hooks drive one attempt, scripted on the driver seam.</summary>
 public sealed class HandleTests
 {
-    private static EngineInitInfo Init() =>
-        new()
-        {
-            RunId = "run",
-            TargetName = "desk",
-            WorkerSlot = 0,
-            Env = new Dictionary<string, string?>(),
-            ProjectRoot = Harness.Root,
-            Log = _ => { },
-        };
+    private static EngineStartOptions<WinAppWorkerData> Start() =>
+        new() { ProjectRoot = Harness.Root, OnNotice = _ => { } };
+
+    private static EngineOpenOptions Open(CancellationToken signal = default) =>
+        new() { AttemptId = "a1", Signal = signal };
+
+    private static readonly EngineDisposeOptions Dispose = new() { Timeout = TimeSpan.FromSeconds(5) };
 
     [Fact]
-    public void Declares_a_pinned_app_handle_with_the_window_fixture()
+    public void Declares_a_pinned_app_engine_with_the_window_fixture()
     {
-        var handle = WinAppEngine.Create(Harness.Options());
-        Assert.Equal("windows", handle.Platform);
-        Assert.Equal(1, handle.Workers);
-        Assert.Contains("tap", handle.Actions!);
+        var engine = WinAppEngine.Create(Harness.Options());
+        Assert.Equal("windows", engine.Platform);
+        Assert.NotNull(engine.Start);
+        Assert.NotNull(engine.Prepare);
+    }
+
+    [Fact]
+    public async Task Prepares_one_worker()
+    {
+        var engine = WinAppEngine.Create(Harness.Options());
+        var prepared = await engine.Prepare!(
+            new EnginePrepareOptions
+            {
+                RunId = "run",
+                TargetName = "desk",
+                MaxWorkers = 4,
+                OnNotice = _ => { },
+            }
+        );
+        Assert.Single(prepared.Workers!);
+    }
+
+    [Fact]
+    public async Task Opens_a_handle_that_launches_the_pinned_app_and_declares_the_window_fixture()
+    {
+        await using var harness = new Harness();
+        var engine = WinAppEngine.Create(harness.Engine);
+        var worker = await engine.Start!(Start());
+        var handle = await worker.Open(Open());
+        Assert.Contains("tap", handle.Actions!.Kinds);
         Assert.Null(handle.PointerActions);
-        Assert.NotNull(handle.Session?.Restart);
-        Assert.Null(handle.Session?.Back);
-        Assert.Contains(WinAppEngine.FixtureName, handle.Fixtures!.Keys);
+        Assert.Null(handle.Navigate);
+        Assert.NotNull(handle.OpenApp);
+        Assert.NotNull(handle.Restart);
+        Assert.Null(handle.Back);
+        var extension = handle.Extend!(null!, null!);
+        Assert.IsType<Window>(extension.Context);
+        Assert.Contains(WinAppEngine.FixtureName, extension.Aliases!.Keys);
+        await handle.Dispose!(Dispose);
+        await worker.Dispose(Dispose);
     }
 
     [Fact]
@@ -49,91 +78,62 @@ public sealed class HandleTests
     }
 
     [Fact]
-    public async Task Runs_an_attempt_through_its_hooks()
+    public async Task Runs_an_attempt_through_its_handle()
     {
         await using var harness = new Harness();
         harness.Driver.Trees[FakeWindowDriver.MainHandle] = RawElements.Settings();
-        var handle = WinAppEngine.Create(harness.Engine);
-        await handle.Init!(Init());
-        await handle.StartAttempt!(
-            new EngineAttemptContext
-            {
-                AttemptId = "a1",
-                ArtifactsDir = Path.Combine(Harness.Root, "artifacts"),
-                ResolveSecret = (_, _) => throw new InvalidOperationException("no secrets"),
-                AppLog = _ => { },
-                Navigation = _ => { },
-                Environment = _ => { },
-            }
-        );
-        var operation = OperationContext.Agent;
-        await handle.Session!.Restart!(operation);
-        var snapshot = await handle.Observe!(operation, null);
+        var worker = await WinAppEngine.Create(harness.Engine).Start!(Start());
+        var handle = await worker.Open(Open());
+        var call = new EngineCall(CancellationToken.None, TimeSpan.FromSeconds(5), OperationOrigin.Agent);
+        await handle.Restart!(call);
+        var snapshot = await handle.Observe!(null, call);
         Assert.NotNull(snapshot.Root);
         Assert.Single(harness.Engine.ActiveSessions);
-        await handle.EndAttempt!(new EngineCleanupContext(CancellationToken.None, TimeSpan.FromSeconds(5)));
+        await handle.Dispose!(Dispose);
         Assert.Empty(harness.Engine.ActiveSessions);
+        await worker.Dispose(Dispose);
     }
 
     [Fact]
-    public async Task Refuses_an_overlapping_attempt_without_closing_the_active_one_and_serves_the_next()
+    public async Task Refuses_an_overlapping_context_without_closing_the_open_one_and_serves_the_next()
     {
         await using var harness = new Harness();
         harness.Driver.Trees[FakeWindowDriver.MainHandle] = RawElements.Settings();
-        var handle = WinAppEngine.Create(harness.Engine);
-        var context = new EngineAttemptContext
-        {
-            AttemptId = "a1",
-            ArtifactsDir = Path.Combine(Harness.Root, "artifacts"),
-            ResolveSecret = (_, _) => throw new InvalidOperationException("no secrets"),
-            AppLog = _ => { },
-            Navigation = _ => { },
-            Environment = _ => { },
-        };
-        var cleanup = new EngineCleanupContext(CancellationToken.None, TimeSpan.FromSeconds(5));
-        await handle.Init!(Init());
-        await handle.StartAttempt!(context);
-        var refused = await Assert.ThrowsAsync<EngineException>(() => handle.StartAttempt!(context));
-        Assert.Equal(EngineErrorCodes.InvalidState, refused.Code);
-        // The runner ends the start it was refused: the active attempt stays open.
-        await handle.EndAttempt!(cleanup);
+        var worker = await WinAppEngine.Create(harness.Engine).Start!(Start());
+        var first = await worker.Open(Open());
+        var refused = await Assert.ThrowsAsync<EngineException>(() => worker.Open(Open()));
+        Assert.Equal(EngineErrorCodes.UnsupportedCapability, refused.Code);
         Assert.Single(harness.Engine.ActiveSessions);
-        await handle.EndAttempt!(cleanup);
+        await first.Dispose!(Dispose);
         Assert.Empty(harness.Engine.ActiveSessions);
-        await handle.StartAttempt!(context);
+        var next = await worker.Open(Open());
         Assert.Single(harness.Engine.ActiveSessions);
-        await handle.EndAttempt!(cleanup);
+        await next.Dispose!(Dispose);
+        await worker.Dispose(Dispose);
     }
 
     [Fact]
-    public async Task Holds_the_handle_until_the_end_of_an_attempt_whose_start_failed()
+    public async Task Frees_the_worker_when_an_open_failed()
     {
         await using var harness = new Harness();
         harness.Driver.Trees[FakeWindowDriver.MainHandle] = RawElements.Settings();
-        var handle = WinAppEngine.Create(harness.Engine);
-        EngineAttemptContext Context(CancellationToken signal) =>
-            new()
-            {
-                AttemptId = "a",
-                ArtifactsDir = Path.Combine(Harness.Root, "artifacts"),
-                ResolveSecret = (_, _) => throw new InvalidOperationException("no secrets"),
-                AppLog = _ => { },
-                Navigation = _ => { },
-                Environment = _ => { },
-                Signal = signal,
-            };
-        var cleanup = new EngineCleanupContext(CancellationToken.None, TimeSpan.FromSeconds(5));
-        await handle.Init!(Init());
+        var worker = await WinAppEngine.Create(harness.Engine).Start!(Start());
         using var canceled = new CancellationTokenSource();
         await canceled.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => handle.StartAttempt!(Context(canceled.Token)));
-        // A start before the failed one's end is refused, whichever end runs first.
-        await Assert.ThrowsAsync<EngineException>(() => handle.StartAttempt!(Context(CancellationToken.None)));
-        await handle.EndAttempt!(cleanup);
-        await handle.EndAttempt!(cleanup);
-        await handle.StartAttempt!(Context(CancellationToken.None));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => worker.Open(Open(canceled.Token)));
+        var next = await worker.Open(Open());
         Assert.Single(harness.Engine.ActiveSessions);
-        await handle.EndAttempt!(cleanup);
-        Assert.Empty(harness.Engine.ActiveSessions);
+        await next.Dispose!(Dispose);
+        await worker.Dispose(Dispose);
+    }
+
+    [Fact]
+    public async Task Refuses_an_open_once_the_worker_is_disposed()
+    {
+        await using var harness = new Harness();
+        var worker = await WinAppEngine.Create(harness.Engine).Start!(Start());
+        await worker.Dispose(Dispose);
+        var refused = await Assert.ThrowsAsync<EngineException>(() => worker.Open(Open()));
+        Assert.Equal(EngineErrorCodes.InvalidState, refused.Code);
     }
 }
