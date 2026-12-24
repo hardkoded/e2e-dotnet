@@ -18,7 +18,7 @@ namespace E2E;
 /// Upstream's action dispatcher (<c>agent/action-dispatcher.ts</c>): the <see cref="IExecutorActions"/> of one act step. Each
 /// verb performs the action on the engine, records it in the step's accounting, and arms the change wait its settle policy
 /// asks for. Upstream's <c>commitTargeted</c> is <see cref="CommitAsync(RecordedAction)"/>, and its private <c>targeted</c> is
-/// <see cref="TargetedAsync(SemanticNode, CancellationToken, Func{SemanticNode, int, Task})"/>.
+/// <see cref="TargetedAsync(SemanticNode, CancellationToken, Func{SemanticNode, int, Task}, ExecutorTarget?)"/>.
 /// </summary>
 internal sealed partial class ActionDispatcher : IExecutorActions
 {
@@ -1709,7 +1709,8 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     internal async Task<SemanticNode> TargetedAsync(
         SemanticNode node,
         CancellationToken token,
-        Func<SemanticNode, int, Task> perform
+        Func<SemanticNode, int, Task> perform,
+        ExecutorTarget? target = null
     )
     {
         var observation = _feed.LastSeen(node.Ref.Id)?.Observation ?? RequireLatest();
@@ -1766,7 +1767,15 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                 var relocated =
                     relocations < ErrorSerializer.MaxStaleRelocations
                         ? await _feed
-                            .Relocate(node, observation, _scope.Redactor, token, retryPlacement, allowGlobalStrict)
+                            .Relocate(
+                                node,
+                                target,
+                                observation,
+                                _scope.Redactor,
+                                token,
+                                retryPlacement,
+                                allowGlobalStrict
+                            )
                             .ConfigureAwait(false)
                         : null;
                 if (relocated is null)

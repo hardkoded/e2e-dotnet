@@ -322,9 +322,13 @@ continues from the current screen when the app no longer matches.
   until the point lands inside that control on screen, and a drag that
   waits for one end stops if a control named like the other end appears
   meanwhile, or leaves while the recorded point has to pick between them.
-  While it waits for a control it found by test ID, it never falls back to
-  a same-named control without that ID, and a drag whose drop point is
-  ambiguous stops even while a source already on screen is still loading
+  Once replay matches a control by test ID, it keeps that ID while waiting
+  or retrying the action; a same-named replacement without that ID can't
+  take its place. Retries also check the control's observed role, name,
+  placeholder, and input purpose, including details absent from the
+  recording. If the control had a test ID and same-named controls were on
+  screen, the retry needs that test ID too. A drag with an ambiguous drop
+  point stops even while a source already on screen is still loading
   (hidden, without a box, or out of view); a source not on screen yet
   still waits.
 

@@ -121,11 +121,23 @@ public sealed partial class Agent
         public Task HoverAsync(ExecutorTarget target, CancellationToken cancellationToken = default) =>
             PerformAsync(target, new LocatorAction.Hover(), "hover", cancellationToken);
 
-        public Task DragAsync(
+        // Upstream's dragOnto: the destination is resolved beside the source on every attempt, so both come from the same look.
+        public async Task DragAsync(
             ExecutorTarget source,
             ExecutorTarget destination,
             CancellationToken cancellationToken = default
-        ) => PerformAsync(source, new LocatorAction.DragTo(Resolve(destination).Ref), "drag", cancellationToken);
+        )
+        {
+            var reached = await TargetedAsync(source, cancellationToken, found =>
+                    scope.Target.PerformAsync(
+                        found.Ref,
+                        new LocatorAction.DragTo(Resolve(destination).Ref),
+                        budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout, cancellationToken)
+                    )
+                )
+                .ConfigureAwait(false);
+            feed.ArmAfter(new RecordedAction { Kind = "drag" }, reached, replaying: true);
+        }
 
         private Task ClickAsync(
             string kind,
@@ -180,8 +192,7 @@ public sealed partial class Agent
             // Recorded by stable name only; replay re-runs the full authorization (upstream's replay calls the dispatcher's typeSecret).
             // It runs before the provider is asked, for the node as it is now; a provider's value joins redaction before it is typed.
             // Authorization runs again for each attempt, on the node as a relocation found it, as the dispatcher's typeSecret does.
-            await dispatcher
-                .TargetedAsync(Resolve(target), cancellationToken, async (found, _) =>
+            await TargetedAsync(target, cancellationToken, async found =>
                 {
                     var resolved = await SecretFill
                         .AuthorizeSecretFillAsync(dispatcher.PolicyHost, scope, secret, found, cancellationToken)
@@ -317,11 +328,12 @@ public sealed partial class Agent
                 }
                 else
                 {
-                    await scope
-                        .Target.PerformAsync(
-                            Resolve(list).Ref,
-                            new LocatorAction.Swipe(direction, Swipe.DefaultDistance, Swipe.DefaultDuration),
-                            budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout, cancellationToken)
+                    await TargetedAsync(list, cancellationToken, found =>
+                            scope.Target.PerformAsync(
+                                found.Ref,
+                                new LocatorAction.Swipe(direction, Swipe.DefaultDistance, Swipe.DefaultDuration),
+                                budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout, cancellationToken)
+                            )
                         )
                         .ConfigureAwait(false);
                 }
@@ -455,8 +467,19 @@ public sealed partial class Agent
         public Task<PointHit> HitTestAsync(Point point, CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("A replay never hit-tests a point.");
 
-        private static SemanticNode Resolve(ExecutorTarget target) =>
-            target.Node ?? throw new InvalidOperationException("A replayed target holds the node it was found as.");
+        // Upstream's feed.resolve for a replayed target, which the newest screen must still match; a target the replay did not build holds its node.
+        private SemanticNode Resolve(ExecutorTarget target) =>
+            target.Replay is not null
+                ? feed.Resolve(target).Node
+                : target.Node
+                    ?? throw new InvalidOperationException("A replayed target holds the node it was found as.");
+
+        // Upstream's replay acts through the dispatcher, so a node gone stale is found again and the action retried (its targeted loop).
+        private Task<SemanticNode> TargetedAsync(
+            ExecutorTarget target,
+            CancellationToken cancellationToken,
+            Func<SemanticNode, Task> perform
+        ) => dispatcher.TargetedAsync(Resolve(target), cancellationToken, (found, _) => perform(found), target);
 
         private async Task PerformAsync(
             ExecutorTarget target,
@@ -472,11 +495,12 @@ public sealed partial class Agent
                 Keys.RequireKey(press.Key);
             }
 
-            await scope
-                .Target.PerformAsync(
-                    Resolve(target).Ref,
-                    action,
-                    budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout, cancellationToken)
+            var reached = await TargetedAsync(target, cancellationToken, found =>
+                    scope.Target.PerformAsync(
+                        found.Ref,
+                        action,
+                        budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout, cancellationToken)
+                    )
                 )
                 .ConfigureAwait(false);
             // Upstream's replay acts through the dispatcher, whose armAfter reads the key and the node it acted on: a caret key on the focused
@@ -488,7 +512,7 @@ public sealed partial class Agent
                     Value = value,
                     Key = (action as LocatorAction.Press)?.Key,
                 },
-                Resolve(target),
+                reached,
                 replaying: true
             );
         }
