@@ -145,7 +145,7 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
     }
 
     [Fact]
-    public async Task Partial_Reads_aria_labelledby_before_aria_label_and_either_before_a_label_element()
+    public async Task Reads_aria_labelledby_before_aria_label_and_either_before_a_label_element()
     {
         await AssertNamesAsync(
             $$"""
@@ -154,11 +154,27 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
             <label for="named">Label text</label><input id="named" aria-label="Aria text" data-testid="labelled">
             <span id="first">First</span><span id="second"><img src="{{Pixel}}" alt="Pic"></span>
             <button aria-labelledby="first second" data-testid="two-references">x</button>
+            <span id="delivery">Recovery code delivery</span>
+            <label for="destination" aria-labelledby="delivery">Delivery method</label><input id="destination" data-testid="label-referenced">
+            <fieldset data-testid="legend-labelled"><legend aria-label="Account recovery">Backup settings</legend></fieldset>
+            <label for="email" title="Email"></label><input id="email" data-testid="label-titled">
+            <fieldset id="address"><legend>Home address</legend><label>Street <input value="12 Ocean Dr"></label></fieldset>
+            <button aria-labelledby="edit-label address" data-testid="fieldset-referenced"><span id="edit-label">Edit</span></button>
+            <fieldset id="billing"><legend hidden>Billing address</legend><label>Street <input value="1 Bay Rd"></label></fieldset>
+            <button aria-labelledby="billing" data-testid="hidden-legend-referenced">Edit</button>
+            <span id="contact-note">Note</span><fieldset id="contact" aria-labelledby="contact-note"><legend>Contact</legend>Details</fieldset>
+            <button aria-labelledby="contact" data-testid="labelled-fieldset-referenced">Edit</button>
             """,
             [
                 ("referenced", "textbox", "Shipping address"),
                 ("labelled", "textbox", "Aria text"),
                 ("two-references", "button", "First Pic"),
+                ("label-referenced", "textbox", "Recovery code delivery"),
+                ("legend-labelled", "group", "Account recovery"),
+                ("label-titled", "textbox", "Email"),
+                ("fieldset-referenced", "button", "Edit Home address"),
+                ("hidden-legend-referenced", "button", "Billing address"),
+                ("labelled-fieldset-referenced", "button", "Contact Details"),
             ],
             async playwright =>
                 Assert.Equal(
@@ -171,7 +187,7 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
     }
 
     [Fact]
-    public async Task Partial_Reads_a_referenced_target_whole_when_it_is_hidden_by_its_own_aria_label_and_drops_hidden_parts_of_a_shown_one()
+    public async Task Reads_a_referenced_target_whole_when_it_is_hidden_by_its_own_aria_label_and_drops_hidden_parts_of_a_shown_one()
     {
         await AssertNamesAsync(
             """
@@ -181,10 +197,26 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
             <div hidden><span id="l3">Deep <i style="display:none">gone</i>label</span></div>
             <button aria-labelledby="l4" data-testid="shown-reference">x</button>
             <span id="l4">Shown <i style="display:none">gone</i></span>
+            <button aria-labelledby="l9" data-testid="zero-size-reference">x</button>
+            <span id="l9" style="position:absolute;width:0;height:0">Permissions<span aria-hidden="true"> gear</span></span>
+            <button aria-labelledby="l10" data-testid="aria-hidden-contents-reference">x</button>
+            <span id="l10" style="display:contents" aria-hidden="true">Hidden contents</span>
             <button aria-labelledby="l5" data-testid="labelled-reference">x</button>
             <span id="l5" aria-label="Own label">Text</span>
             <button aria-labelledby="l6" data-testid="aria-hidden-ancestor-reference">x</button>
             <div aria-hidden="true"><span id="l6">Label <i style="display:none">gone</i></span></div>
+            <button aria-labelledby="l7" data-testid="unslotted-reference">Copy</button>
+            <x-tip id="l7" hidden>Copy link</x-tip>
+            <button aria-labelledby="l8" data-testid="shown-unslotted-reference">x</button>
+            <x-tip id="l8">Unslotted</x-tip>
+            <button aria-labelledby="l11" data-testid="hidden-svg-reference">Details</button>
+            <svg id="l11" style="display:none"><desc>Sales</desc><text>Up 20%</text></svg>
+            <button aria-labelledby="l12" data-testid="shown-svg-reference">Details</button>
+            <svg id="l12" width="10" height="10"><desc>Costs</desc><text>Down 5%</text></svg>
+            <script>
+              document.getElementById('l7').attachShadow({ mode: 'open' });
+              document.getElementById('l8').attachShadow({ mode: 'open' }).innerHTML = 'Drawn';
+            </script>
             """,
             [
                 ("hidden-reference", "button", "Delete account"),
@@ -194,6 +226,12 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
                 ("labelled-reference", "button", "Own label"),
                 // An aria-hidden ancestor hides the target as its own attribute would, so it is read whole.
                 ("aria-hidden-ancestor-reference", "button", "Label gone"),
+                ("zero-size-reference", "button", "Permissions"),
+                ("aria-hidden-contents-reference", "button", "Hidden contents"),
+                ("unslotted-reference", "button", "Copy link"),
+                ("shown-unslotted-reference", "button", "Drawn"),
+                ("hidden-svg-reference", "button", "Sales Up 20%"),
+                ("shown-svg-reference", "button", "Down 5%"),
             ]
         );
     }
@@ -268,6 +306,7 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
             <a href="#" data-testid="structure"><p>Read <strong>more</strong></p><ul><li>about it</li></ul></a>
             <button aria-labelledby="reference" data-testid="reference">x</button><span id="reference">Sent <span role="status">4</span></span>
             <table><tr><td data-testid="nested-table"><table><caption>Tracking events</caption><tr><td>Delivered</td></tr></table></td></tr></table>
+            <table><tr><td data-testid="hidden-figcaption">ACME<figure><figcaption hidden>Rising</figcaption><canvas></canvas></figure></td></tr></table>
             """,
             [
                 ("parent", "treeitem", "src"),
@@ -282,6 +321,7 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
                 ("structure", "link", "Read more about it"),
                 ("reference", "button", "Sent 4"),
                 ("nested-table", "cell", "Tracking events"),
+                ("hidden-figcaption", "cell", "ACME Rising"),
             ]
         );
     }

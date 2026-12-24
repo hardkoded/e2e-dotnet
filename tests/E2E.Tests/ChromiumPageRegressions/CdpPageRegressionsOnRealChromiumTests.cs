@@ -234,7 +234,8 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         await page.EvaluateAsync(
             """
             () => {
-              document.body.innerHTML = '<input type="checkbox" id="all"><select id="plan"><option>Basic</option><option id="pro" value="pro">Pro</option></select>';
+              customElements.define('digest-switch', class extends HTMLInputElement { get type() { return 'switch'; } }, { extends: 'input' });
+              document.body.innerHTML = '<input type="checkbox" id="all"><input is="digest-switch" type="checkbox" id="digest"><select id="plan"><option>Basic</option><option id="pro" value="pro">Pro</option></select>';
               const all = document.querySelector('#all');
               all.indeterminate = true;
               const checked = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'checked');
@@ -255,21 +256,46 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
                 )
             );
         await engine.PerformAsync(await OnlyNodeAsync("#all"), new LocatorAction.Check(), CancellationToken.None);
+        await engine.PerformAsync(await OnlyNodeAsync("#digest"), new LocatorAction.Check(), CancellationToken.None);
         await engine.PerformAsync(
             await OnlyNodeAsync("#plan"),
             new LocatorAction.Select(new SelectOption { Value = "pro" }),
             CancellationToken.None
         );
         Assert.Equal(
-            "[true,1,0]",
+            "[true,true,1,0]",
             await page.EvaluateAsync<string>(
                 """
                 () => JSON.stringify([
                   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'checked').get.call(document.querySelector('#all')),
+                  document.querySelector('#digest').checked,
                   Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'selectedIndex').get.call(document.querySelector('#plan')),
                   window.indexWrites,
                 ])
                 """
+            )
+        );
+    }
+
+    [Fact]
+    public async Task Refuses_to_check_the_text_inside_a_non_button_switch_as_Playwright_retargets_only_to_buttons_checkboxes_and_radios()
+    {
+        await using var own = await TabAsync("/plain");
+        await own.SetBodyAsync(
+            """<div role="switch" tabindex="0" aria-checked="false" onclick="this.setAttribute('aria-checked', 'true')"><span id="wifi">Wi-Fi</span></div>"""
+        );
+        var wifi = await own.OnlyAsync("#wifi");
+
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            own.PerformAsync(wifi, new LocatorAction.Check(), 500)
+        );
+
+        Assert.Equal("NOT_ACTIONABLE", failure.Code);
+        Assert.Contains("checkbox or radio", failure.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(
+            "false",
+            await own.Page.EvaluateAsync<string>(
+                "() => document.querySelector('[role=switch]').getAttribute('aria-checked')"
             )
         );
     }
@@ -477,13 +503,20 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         Assert.Equal(0, await own.Page.EvaluateAsync<double>("() => scrollY"));
     }
 
-    [Fact]
-    public async Task Partial_Waits_for_the_disabled_control_of_a_tapped_label_before_it_taps()
+    [Theory]
+    [InlineData("a label", """<label for="alerts">Send alerts</label><input type="checkbox" id="alerts" disabled>""")]
+    [InlineData(
+        "a switch label",
+        """<label role="switch" aria-checked="false"><input type="checkbox" id="alerts" disabled hidden>Send alerts</label>"""
+    )]
+    public async Task Partial_Waits_for_the_disabled_control_of_a_tapped_label_before_it_taps(
+        string kind,
+        string markup
+    )
     {
+        _ = kind;
         await using var own = await TabAsync("/plain");
-        await own.SetBodyAsync(
-            """<label for="alerts">Send alerts</label><input type="checkbox" id="alerts" disabled>"""
-        );
+        await own.SetBodyAsync(markup);
         var tapped = own.PerformAsync(await own.OnlyAsync("label"), new LocatorAction.Tap());
         await Task.Delay(300);
         Assert.False(tapped.IsCompleted);

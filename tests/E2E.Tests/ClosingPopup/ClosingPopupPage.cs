@@ -22,7 +22,6 @@ internal static class ClosingPopupPage
             <button onclick="window.open('/covered', '_blank')">Open covered</button>
             <button onclick="window.open('/disabled', '_blank')">Open disabled</button>
             <button onclick="window.open('/pointer', '_blank')">Open pointer</button>
-            <label><input type="checkbox" checked><span role="switch" aria-checked="false">Stuck switch</span></label>
             """,
         ["/pointer"] = """
             <!doctype html>
@@ -64,7 +63,6 @@ internal static class ClosingPopupPage
             <label><input type="checkbox" onchange="window.close()">Done</label>
             <label><input type="checkbox" onchange="window.close()"><span>Span done</span></label>
             <label><input type="radio" name="pick" onchange="window.close()">Radio done</label>
-            <label><input type="checkbox" onchange="window.close()"><span role="switch" aria-checked="false">Switch done</span></label>
             <label><input type="checkbox" checked onchange="window.close()">Keep open</label>
             <label><input type="checkbox" onclick="event.preventDefault(); setTimeout(() => window.close(), 300)">Refuse</label>
             <label><input type="checkbox" onclick="event.preventDefault(); window.close()">Refuse now</label>
