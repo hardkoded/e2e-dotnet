@@ -58,6 +58,23 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
         });
     }
 
+    [Fact]
+    public async Task Reads_the_body_of_a_link_rel_prefetch_response_that_Chromium_does_not_keep()
+    {
+        await RunAsync(TimeSpan.FromSeconds(2), async (session, site) =>
+        {
+            await session.Screen.NavigateAsync("/");
+            var waiting = session.Web().WaitForResponseAsync("**/api/prefetched");
+            await FireAsync(
+                session,
+                "const link = document.createElement('link'); link.rel = 'prefetch'; link.href = '/api/prefetched'; document.head.append(link);"
+            );
+            var response = await waiting.WaitAsync(TimeSpan.FromSeconds(3));
+            Assert.Equal(200, response.Status);
+            Assert.Equal("B", (await response.JsonAsync<Dictionary<string, string>>())!["sku"]);
+        });
+    }
+
     [Theory]
     [InlineData("/api/empty", 200)]
     [InlineData("/api/no-content", 204)]
@@ -428,6 +445,29 @@ public sealed class BrowserWaitForResponseAndWaitForRequestTests
             Assert.Equal(site.Origin + "/api/orders", predicate.Url);
             Assert.Equal("POST", predicate.Method);
             Assert.Equal("text/plain;charset=UTF-8", predicate.Headers["content-type"]);
+        });
+    }
+
+    [Fact]
+    public async Task Gives_a_POST_with_an_empty_body_no_postData_with_or_without_a_route()
+    {
+        await RunAsync(TimeSpan.FromSeconds(2), async (session, site) =>
+        {
+            await session.Screen.NavigateAsync("/");
+            async Task<WebRequest> PostAsync()
+            {
+                var waiting = session
+                    .Web()
+                    .WaitForRequestAsync(new RouteMatcher { Method = "post", Url = "**/api/orders" });
+                await FireAsync(session, "await fetch('/api/orders', { method: 'POST', body: '' });");
+                return await waiting.WaitAsync(TimeSpan.FromSeconds(3));
+            }
+
+            var bare = await PostAsync();
+            await session.Web().RouteAsync("**/api/orders", route => route.ContinueAsync());
+            var routed = await PostAsync();
+            Assert.Null(bare.PostData);
+            Assert.Null(routed.PostData);
         });
     }
 

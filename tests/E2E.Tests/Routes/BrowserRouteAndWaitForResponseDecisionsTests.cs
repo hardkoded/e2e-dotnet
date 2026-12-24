@@ -405,6 +405,28 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             Assert.Equal(1, routes.Site.HitsOf("/api/quote"));
         });
 
+    [Fact]
+    public Task Continue_with_headers_keeps_the_page_Authorization_on_a_same_origin_redirect() =>
+        WithRoutesAsync(async routes =>
+        {
+            await routes.Browser.RouteAsync("**/redirect", route =>
+                route.ContinueAsync(
+                    new RouteContinueOverrides
+                    {
+                        Headers = new Dictionary<string, string>(route.Request.Headers) { ["x-test"] = "yes" },
+                    }
+                )
+            );
+            var echo = await routes.FetchEchoAsync(
+                routes.Site.Origin + "/redirect",
+                new { headers = new Dictionary<string, string> { ["Authorization"] = "Bearer demo" } }
+            );
+            Assert.Equal(
+                ("/echo", "Bearer demo", "yes"),
+                (echo.Path, echo.Headers["authorization"], echo.Headers["x-test"])
+            );
+        });
+
     // Partial: upstream also expects the cookie in the views of a redirected request. Its own network layer merges the headers the
     // browser added; Playwright does not report them for a request no route intercepts.
     [Theory]

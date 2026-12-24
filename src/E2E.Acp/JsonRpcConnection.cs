@@ -83,22 +83,52 @@ internal sealed class JsonRpcConnection : IDisposable
                 throw failure;
             }
 
-            await SendAsync(
-                    new JsonObject
-                    {
-                        ["jsonrpc"] = "2.0",
-                        ["id"] = id,
-                        ["method"] = method,
-                        ["params"] = parameters,
-                    },
-                    cancellationToken
-                )
-                .ConfigureAwait(false);
+            try
+            {
+                await SendAsync(
+                        new JsonObject
+                        {
+                            ["jsonrpc"] = "2.0",
+                            ["id"] = id,
+                            ["method"] = method,
+                            ["params"] = parameters,
+                        },
+                        cancellationToken
+                    )
+                    .ConfigureAwait(false);
+            }
+            catch (Exception error) when (IsTransportGone(error))
+            {
+                // The write failed because the transport is gone. Settle the exit reason first, so a call that lost
+                // the write race sees the connection's first failure, as the read loop's input-closed hook does.
+                await SettleAfterTransportGoneAsync().ConfigureAwait(false);
+                if (_failure is { } firstFailure)
+                {
+                    throw firstFailure;
+                }
+
+                throw;
+            }
+
             return await waiting.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
         {
             _pending.TryRemove(id, out _);
+        }
+    }
+
+    /// <summary>Whether the error closed the transport, so the exit settlement may still produce the connection's first failure.</summary>
+    private static bool IsTransportGone(Exception error) =>
+        error is IOException or ObjectDisposedException or InvalidOperationException;
+
+    /// <summary>Waits for the exit settlement after the transport went away, so the connection's first failure, the exit reason, is seen.</summary>
+    private async Task SettleAfterTransportGoneAsync()
+    {
+        var inputClosed = InputClosed;
+        if (inputClosed is not null)
+        {
+            await inputClosed().ConfigureAwait(false);
         }
     }
 

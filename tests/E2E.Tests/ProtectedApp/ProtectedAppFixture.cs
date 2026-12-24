@@ -74,12 +74,14 @@ internal static class ProtectedAppFixture
             case "/protected":
                 if (request.Headers["Authorization"] == Authorization)
                 {
+                    context.Response.AddHeader("x-fixture-cookie", request.Headers["Cookie"] ?? "");
                     await TinySite.RespondAsync(context, Page("Fixture Protected", "Protected"));
                     return;
                 }
 
                 context.Response.StatusCode = 401;
                 context.Response.AddHeader("WWW-Authenticate", "Basic realm=\"fixture\"");
+                context.Response.AddHeader("Set-Cookie", "affinity=blue; Path=/; HttpOnly");
                 await TinySite.RespondAsync(context, Page("Fixture Unauthorized", "Unauthorized"));
                 return;
             case "/fresh":

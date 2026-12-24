@@ -206,7 +206,7 @@ A child process that inherits the server's stdio writes past this.
 
 A session is one attempt on one target. A `call` before any session is open fails with `NO_SESSION`.
 
-A session closes on `close_session`, after 30 idle minutes, after 4 hours, when the client disconnects (it closes the server's stdin or dies), and on SIGINT or SIGTERM. Then every session closes, the app commands the sessions started stop, and the server exits.
+A session closes on `close_session`, after 30 idle minutes, after 4 hours, when the client disconnects (it closes the server's stdin or dies), and on SIGINT, SIGTERM, or SIGHUP (a closed terminal). Then every session closes, the app commands the sessions started stop, and the server exits.
 
 Sessions enforce what tests enforce:
 
@@ -284,7 +284,7 @@ Several sessions can be open at once, up to `--max-sessions`, each on its own at
 | `0` | The client disconnects, with or without a session open, or a first signal shuts it down cleanly. |
 | `1` | An uncaught error shuts the server down. |
 | `2` | The command line is invalid. |
-| `130` | A second `SIGINT` or `SIGTERM` interrupts shutdown after killing the app processes the server started. |
+| `130` | After an earlier `SIGINT`, `SIGTERM`, or `SIGHUP`, a `SIGINT` or `SIGTERM` kills the app processes the server started and interrupts shutdown. A repeated `SIGHUP` is ignored, because shells send it twice when a terminal closes. |
 | The error's [category code](/reference/cli/#exit-codes) | A startup failure. |
 
 Config and engine failures come back as tool errors with the same codes the CLI prints.
