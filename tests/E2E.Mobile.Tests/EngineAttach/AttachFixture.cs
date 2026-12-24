@@ -124,7 +124,7 @@ internal static class AttachFixture
         Func<Task<IReadOnlyList<string>>>? getReservedResources = null
     )
     {
-        var handle = MobileEngine.BuildEngine(h.Engine.Runtime);
+        var handle = MobileEngine.BuildHandle(h.Engine.Runtime);
         await handle.Init!(
             new EngineInitInfo
             {

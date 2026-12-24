@@ -11,7 +11,7 @@ namespace E2E.Mobile;
 /// ended by its last. Upstream's <c>MobileWorkerScope</c> (<c>mobile/src/worker.ts</c>), which <c>startWorker</c>
 /// returns from a worker's <c>start</c>. .NET-only differences: a handle here serves one attempt at a time (the
 /// engine adapter's handle did as well). A second handle beside the first (<c>context.create()</c>, upstream's <c>openAnother</c>) is a
-/// <see cref="MobileEngine.BuildEngine"/> <c>Sibling</c>: a scope with a <paramref name="parent"/> that starts its surface on another free
+/// <see cref="MobileEngine.BuildHandle"/> <c>Sibling</c>: a scope with a <paramref name="parent"/> that starts its surface on another free
 /// device under a session named after the parent's. The surface itself outlives the attempt on a leased device, as
 /// upstream's does: ending an attempt keeps its worker booted for the next one on the slot.
 /// </summary>

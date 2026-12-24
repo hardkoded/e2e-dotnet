@@ -16,7 +16,7 @@ public sealed class RevokedContextTests
     public async Task A_context_kept_past_its_attempt_fails_with_INVALID_STATE_and_never_reaches_the_next_attempt()
     {
         var harness = Harness.Create();
-        var handle = MobileEngine.BuildEngine(harness.Engine.Runtime);
+        var handle = MobileEngine.BuildHandle(harness.Engine.Runtime);
         await handle.Init!(
             new EngineInitInfo
             {

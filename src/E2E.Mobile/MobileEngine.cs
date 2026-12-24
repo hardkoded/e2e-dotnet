@@ -39,14 +39,51 @@ public static class MobileEngine
     public static EngineHandle Create(MobileOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        return BuildEngine(new MobileRuntime(options));
+        return BuildHandle(new MobileRuntime(options));
     }
 
-    /// <summary>Assembles the engine for one runtime: the seam unit tests script. Upstream's <c>buildEngine</c>.</summary>
-    internal static EngineHandle BuildEngine(MobileRuntime runtime, MobileWorkerScope? parent = null)
+    /// <summary>
+    /// Assembles the v2 engine for one runtime, which <see cref="Create"/> returns once the <c>device</c> members run on the step factory (#3462): the seam unit tests script. Upstream's <c>buildEngine</c>: <c>Prepare</c> binds a device per worker
+    /// slot and hands each worker its <see cref="MobileWorkerData"/>, <c>Start</c> starts one worker scope on it, and each <c>Open</c> of that worker
+    /// is one attempt's handle (the first on the worker's own device, a further one, as upstream's <c>openAnother</c>, on another free device).
+    /// </summary>
+    internal static Engine<MobileWorkerData> BuildEngine(MobileRuntime runtime)
     {
         ArgumentNullException.ThrowIfNull(runtime);
-        var scope = new MobileWorkerScope(runtime, parent);
+        var platform = runtime.Options.Platform.WireName();
+        return new Engine<MobileWorkerData>
+        {
+            Name = Name,
+            Version = EngineVersion,
+            Platform = platform,
+            AppIdentity = (app, projectRoot) =>
+                MobileEngineAdapter.AppIdentityOf(runtime.Options.App, app, projectRoot),
+            Validate = (app, info) =>
+            {
+                runtime.Pool.LaunchDevice(info.Overrides);
+                MobileEngineAdapter.Validate(app, info, runtime.Options.Platform);
+            },
+            Doctor = info => runtime.DoctorAsync(info, info.Signal),
+            Prepare = options => MobileWorker.PrepareAsync(runtime, options),
+            Start = options => MobileWorker.StartAsync(runtime, options),
+        };
+    }
+
+    /// <summary>
+    /// Assembles the handle one worker scope drives, which the v2 engine's <c>Open</c> expresses as an <see cref="EngineSessionHandle"/>. .NET-only, temporary:
+    /// the in-tree <see cref="EngineSpec"/> every hook below is declared on goes with <see cref="EngineHandle"/> (#3735).
+    /// </summary>
+    internal static EngineHandle BuildHandle(MobileRuntime runtime, MobileWorkerScope? parent = null)
+    {
+        ArgumentNullException.ThrowIfNull(runtime);
+        return HandleOver(runtime, new MobileWorkerScope(runtime, parent));
+    }
+
+    /// <summary>The handle over <paramref name="scope"/>, a worker scope the caller made and started.</summary>
+    internal static EngineHandle HandleOver(MobileRuntime runtime, MobileWorkerScope scope)
+    {
+        ArgumentNullException.ThrowIfNull(runtime);
+        ArgumentNullException.ThrowIfNull(scope);
         MobileSurface Surface() => scope.Require();
         Device DeviceOf(EngineFixtureContext context) => scope.DeviceOf(context);
         return EngineManifest.DefineEngine(
@@ -64,7 +101,7 @@ public static class MobileEngine
                 // are worker fixtures: `beforeAll` and `afterAll` can drive them.
                 Isolation = EngineIsolation.Worker,
                 // A context beside the test's drives another free device of the target's pool, under a session named after this worker's.
-                Sibling = () => BuildEngine(runtime, scope),
+                Sibling = () => BuildHandle(runtime, scope),
                 AppIdentity = (app, projectRoot) =>
                     MobileEngineAdapter.AppIdentityOf(runtime.Options.App, app, projectRoot),
                 Validate = (app, info) =>
