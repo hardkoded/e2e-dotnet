@@ -30,10 +30,9 @@ internal static class Sessions
 {
     /// <summary>
     /// The identity session and replay cache entries key on for one target (upstream's <c>targetIdentity</c>). It comes from the engine's
-    /// name and version and the target's resolved app, so an engine swap never restores another engine's state. The app's declared
-    /// identity (else its URL, bundle id, or build path) keys entries, so an ephemeral per-deploy origin (a PR preview) can share them
-    /// with the app it is a deployment of. The environment always joins the digest: an identity must never bleed entries across
-    /// environments.
+    /// name and version and the target's resolved app, so an engine swap never restores another engine's state. The app's identity (the
+    /// target's, else the engine's) keys entries, so an ephemeral per-deploy origin (a PR preview) can share them with the app it is a
+    /// deployment of. The environment always joins the digest: an identity must never bleed entries across environments.
     /// </summary>
     public static SessionIdentity TargetIdentity(string targetName, string platform, IEngine engine, ResolvedApp app)
     {
@@ -126,13 +125,12 @@ internal static class Sessions
     )
     {
         ArgumentNullException.ThrowIfNull(app);
-        var identity = new JsonObject();
-        if (app.Identity is not null)
+        var identity = new JsonObject
         {
-            identity["identity"] = app.Identity;
-        }
-
-        identity["environment"] = app.Environment;
+            ["identity"] = app.AppIdentity
+                ?? throw new InvalidOperationException("the app was resolved without its identity"),
+            ["environment"] = app.Environment,
+        };
         return new SessionIdentity(targetName, engineName, engineVersion, platform, Ids.CanonicalDigest(identity));
     }
 }

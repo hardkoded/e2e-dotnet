@@ -124,6 +124,7 @@ public sealed class ContextDeviceMembersTests
             ["state"] = "unlocked",
             ["message"] = "Screen is unlocked",
         });
+        h.Clock.Advance(TimeSpan.FromMilliseconds(100));
         await device.ClipboardAsync();
         Assert.False(await device.IsLockedAsync());
         var read = h.Delays.Count;

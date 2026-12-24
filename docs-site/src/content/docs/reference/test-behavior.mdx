@@ -37,6 +37,13 @@ Text downloads are redacted only when they are UTF-8 without NUL bytes; other fi
   empty name. A checkbox or radio with no size is hidden. `aria-disabled` counts
   only on a role that supports it, so a `<div>`, a `<li>`, or an `<a>` without
   `href` stays enabled.
+- On the web and in Electron, a role query filters on the matched element's own
+  `checked` and `disabled` state. An icon inside a disabled button matches
+  `GetByRole("img", new RoleOptions { Disabled = false })`, while
+  `IsDisabledAsync()` on that locator reads the button and returns `true`. A
+  read follows a `<label>` to its control and an element inside a button to the
+  button; a widget with its own value, such as a meter inside a radio, keeps
+  that value.
 - On the web the observation reads an empty painted rectangle (no children, no text, no role, a background, border, or
   outline, at least 12 CSS pixels on each side: a canvas node, a drop zone, a swatch) as role `box`. It is for the agent and
   for `GetByTestId`; `GetByRole` has no `box`.

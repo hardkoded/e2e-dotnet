@@ -4,9 +4,90 @@
 
 namespace E2E.Internal;
 
-/// <summary>Upstream's <c>internal/paths.ts</c>: the part the test filters read.</summary>
-internal static class Paths
+/// <summary>Upstream's <c>internal/paths.ts</c>. <see cref="PortableAppPath"/> is what an engine names an app by.</summary>
+public static class Paths
 {
+    /// <summary>
+    /// Normalizes a declared build path for the app's identity (upstream's <c>portableAppPath</c>). A path inside the project, relative or
+    /// absolute, becomes relative to <paramref name="projectRoot"/>, so checkouts in different directories agree. A path outside the project
+    /// stays as declared. Symbolic links count only when the path is outside as written. Without a project root the path is only normalized.
+    /// </summary>
+    public static string PortableAppPath(string appPath, string? projectRoot)
+    {
+        ArgumentNullException.ThrowIfNull(appPath);
+        string? relative = null;
+        if (!string.IsNullOrEmpty(projectRoot))
+        {
+            var root = Path.GetFullPath(projectRoot);
+            var resolved = Path.GetFullPath(appPath, root);
+            relative = RelativeWithin(root, resolved) ?? RelativeWithin(Urls.RealPath(root), Urls.RealPath(resolved));
+        }
+
+        var posix = (relative ?? appPath).Replace('\\', '/');
+        var normalized = NormalizePosixPath(posix) is { Length: > 0 } collapsed ? collapsed : ".";
+        return posix.Length > 2 && posix.StartsWith("//", StringComparison.Ordinal) && posix[2] != '/'
+            ? "/" + normalized
+            : normalized;
+    }
+
+    private static string? RelativeWithin(string directory, string target)
+    {
+        var relative = Path.GetRelativePath(directory, target);
+        if (relative == ".")
+        {
+            return "";
+        }
+
+        return
+            Path.IsPathRooted(relative)
+            || relative == ".."
+            || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            ? null
+            : relative;
+    }
+
+    /// <summary>Collapses <c>.</c> and empty segments and resolves <c>..</c>, like <c>path.posix.normalize</c>.</summary>
+    private static string NormalizePosixPath(string posix)
+    {
+        var stack = new List<string>();
+        foreach (var segment in posix.Split('/'))
+        {
+            if (segment.Length == 0 || segment == ".")
+            {
+                continue;
+            }
+
+            if (segment == "..")
+            {
+                if (stack.Count > 0 && stack[^1] != "..")
+                {
+                    stack.RemoveAt(stack.Count - 1);
+                }
+                else
+                {
+                    stack.Add("..");
+                }
+            }
+            else
+            {
+                stack.Add(segment);
+            }
+        }
+
+        var normalized = string.Join('/', stack);
+        if (posix.StartsWith('/'))
+        {
+            normalized = "/" + normalized;
+        }
+
+        if (normalized.Length > 1 && normalized.EndsWith("/"))
+        {
+            normalized = normalized.TrimEnd('/');
+        }
+
+        return normalized;
+    }
+
     private const int MaxLinkHops = 40;
 
     /// <summary>
@@ -14,14 +95,14 @@ internal static class Paths
     /// <c>onDiskPath</c>): symlinks resolved and, on a case-insensitive filesystem, each name in its on-disk case, with a short
     /// Windows name read as the long one. A part that does not exist is kept as typed.
     /// </summary>
-    public static string OnDiskPath(string target) => OnDiskPath(target, 0);
+    internal static string OnDiskPath(string target) => OnDiskPath(target, 0);
 
     /// <summary>
     /// <paramref name="target"/> relative to the project root once both are resolved through the filesystem, or null when it is not strictly
     /// below the root (upstream's <c>relativeToProjectRoot</c>): an in-project symlink pointing outside is refused, a symlinked project root
     /// still counts as the root, and a name that merely starts with <c>..</c> is an ordinary entry.
     /// </summary>
-    public static string? RelativeToProjectRoot(string projectRoot, string target)
+    internal static string? RelativeToProjectRoot(string projectRoot, string target)
     {
         var relative = Path.GetRelativePath(OnDiskPath(projectRoot), OnDiskPath(target));
         return StrictlyRelative(relative);
@@ -35,7 +116,7 @@ internal static class Paths
     /// hop limit, a link the OS would refuse to follow, a directory the process cannot search, a malformed name). The upload and MCP
     /// screenshot policies share it.
     /// </summary>
-    public static ProjectEntry ProjectEntry(string projectRoot, string target)
+    internal static ProjectEntry ProjectEntry(string projectRoot, string target)
     {
         var root = OnDiskPath(projectRoot);
         var resolved = StrictRealPath(target);
@@ -64,7 +145,7 @@ internal static class Paths
     /// a <c>..</c> that climbs above <paramref name="directory"/> even if it comes back down, one that leads out, or one with a NUL byte,
     /// which no file can be named. For a path someone else reported, such as an engine's artifact path (upstream's <c>joinInside</c>).
     /// </summary>
-    public static string? JoinInside(string directory, string relative)
+    internal static string? JoinInside(string directory, string relative)
     {
         if (relative.Contains('\0') || Path.IsPathRooted(relative) || !StaysBelow(relative))
         {
@@ -86,7 +167,7 @@ internal static class Paths
     /// Whether <paramref name="target"/> is a path strictly below <paramref name="directory"/> (upstream's <c>isStrictlyInside</c>). A
     /// name that merely starts with <c>..</c> is an ordinary entry, not a way out.
     /// </summary>
-    public static bool IsStrictlyInside(string directory, string target) =>
+    internal static bool IsStrictlyInside(string directory, string target) =>
         StrictlyRelative(Path.GetRelativePath(directory, target)) is not null;
 
     /// <summary>
@@ -94,14 +175,14 @@ internal static class Paths
     /// (upstream's <c>realpathOfExisting</c>). A symlink whose target does not exist yet is followed too, since a write through it lands
     /// where it points.
     /// </summary>
-    public static string RealPathOfExisting(string target) => RealPathOfExisting(target, 0);
+    internal static string RealPathOfExisting(string target) => RealPathOfExisting(target, 0);
 
     /// <summary><paramref name="target"/> as a message shows it, with <c>/</c> separators: relative to the project root when strictly below it (see <see cref="RelativeToProjectRoot"/>), else absolute (upstream's <c>displayPath</c>).</summary>
-    public static string DisplayPath(string projectRoot, string target) =>
+    internal static string DisplayPath(string projectRoot, string target) =>
         (RelativeToProjectRoot(projectRoot, target) ?? target).Replace(Path.DirectorySeparatorChar, '/');
 
     /// <summary>Whether <paramref name="target"/> is a path strictly below the project root; see <see cref="RelativeToProjectRoot"/>.</summary>
-    public static bool InsideProjectRoot(string projectRoot, string target) =>
+    internal static bool InsideProjectRoot(string projectRoot, string target) =>
         RelativeToProjectRoot(projectRoot, target) is not null;
 
     // `strictlyRelative(path.normalize(relative))`: a `..` that finds nothing to pop climbs out, and nothing left names the directory itself.

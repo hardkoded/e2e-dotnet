@@ -28,6 +28,7 @@ internal sealed class ScreenEngine
         _handle ??= EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "fake",
                 Version = "0",
                 Platform = "fake",

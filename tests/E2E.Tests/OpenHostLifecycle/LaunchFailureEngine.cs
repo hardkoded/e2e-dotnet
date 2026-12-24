@@ -79,6 +79,7 @@ internal sealed class LaunchFailureEngine
         extra(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "toy",
                 Version = "1.0.0",
                 Platform = "toy",

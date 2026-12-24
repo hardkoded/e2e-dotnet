@@ -12,6 +12,8 @@ namespace E2E.Acp.Tests.Executor;
 /// </summary>
 internal sealed class HookedEngine(IEngine inner) : IEngine
 {
+    public string AppIdentity(EngineAppDeclaration app, string projectRoot) => inner.AppIdentity(app, projectRoot);
+
     private int _observations;
     private Task? _hold;
 

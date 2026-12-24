@@ -69,6 +69,7 @@ public sealed class AgentActionOnAStaleNodeTests
         var engine = EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "fake",
                 Version = "1",
                 Platform = "custom",
@@ -132,6 +133,7 @@ public sealed class AgentActionOnAStaleNodeTests
         var engine = EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "fake",
                 Version = "1",
                 Platform = "custom",
@@ -197,6 +199,7 @@ public sealed class AgentActionOnAStaleNodeTests
             var engine = EngineManifest.DefineEngine(
                 new EngineSpec
                 {
+                    AppIdentity = (_, _) => "test-app",
                     Name = "fake",
                     Version = "1",
                     Platform = "custom",
@@ -275,6 +278,7 @@ public sealed class AgentActionOnAStaleNodeTests
         var engine = EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "fake",
                 Version = "1",
                 Platform = "custom",
@@ -377,6 +381,7 @@ public sealed class AgentActionOnAStaleNodeTests
         var engine = EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "fake",
                 Version = "1",
                 Platform = "custom",
@@ -438,6 +443,7 @@ public sealed class AgentActionOnAStaleNodeTests
         var engine = EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "fake",
                 Version = "1",
                 Platform = "custom",
@@ -499,6 +505,7 @@ public sealed class AgentActionOnAStaleNodeTests
         var engine = EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "fake",
                 Version = "1",
                 Platform = "custom",
@@ -560,6 +567,7 @@ public sealed class AgentActionOnAStaleNodeTests
         var engine = EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "fake",
                 Version = "1",
                 Platform = "custom",
@@ -621,6 +629,7 @@ public sealed class AgentActionOnAStaleNodeTests
         var engine = EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "fake",
                 Version = "1",
                 Platform = "custom",
@@ -682,6 +691,7 @@ public sealed class AgentActionOnAStaleNodeTests
         var engine = EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "fake",
                 Version = "1",
                 Platform = "custom",
@@ -742,6 +752,7 @@ public sealed class AgentActionOnAStaleNodeTests
         var engine = EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "fake",
                 Version = "1",
                 Platform = "custom",
@@ -798,6 +809,7 @@ public sealed class AgentActionOnAStaleNodeTests
         var engine = EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "fake",
                 Version = "1",
                 Platform = "custom",
@@ -865,6 +877,7 @@ public sealed class AgentActionOnAStaleNodeTests
         var engine = EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "fake",
                 Version = "1",
                 Platform = "custom",
@@ -926,6 +939,7 @@ public sealed class AgentActionOnAStaleNodeTests
         var engine = EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "fake",
                 Version = "1",
                 Platform = "custom",
@@ -989,6 +1003,7 @@ public sealed class AgentActionOnAStaleNodeTests
             var engine = EngineManifest.DefineEngine(
                 new EngineSpec
                 {
+                    AppIdentity = (_, _) => "test-app",
                     Name = "fake",
                     Version = "1",
                     Platform = "custom",
@@ -1051,6 +1066,7 @@ public sealed class AgentActionOnAStaleNodeTests
         var engine = EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "fake",
                 Version = "1",
                 Platform = "custom",
@@ -1110,6 +1126,7 @@ public sealed class AgentActionOnAStaleNodeTests
         var engine = EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "fake",
                 Version = "1",
                 Platform = "custom",
@@ -1166,6 +1183,7 @@ public sealed class AgentActionOnAStaleNodeTests
         var engine = EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "fake",
                 Version = "1",
                 Platform = "custom",
@@ -1301,6 +1319,7 @@ public sealed class AgentActionOnAStaleNodeTests
             Handle = EngineManifest.DefineEngine(
                 new EngineSpec
                 {
+                    AppIdentity = (_, _) => "test-app",
                     Name = "fake",
                     Version = "1",
                     Platform = "custom",

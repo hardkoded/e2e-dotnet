@@ -114,7 +114,6 @@ Public types in the `E2E.Engine` namespace.
 | [EngineTabs](/api/E2E.Engine/EngineTabs/) | Upstream's EngineTabs (engine/index.ts): the tabs a surface has open, as a snapshot reports them. |
 | [EngineTypeOptions](/api/E2E.Engine/EngineTypeOptions/) | Upstream's EngineTypeOptions. |
 | [EngineValidateOptions](/api/E2E.Engine/EngineValidateOptions/) | Handed to Validate beside the declaration. Upstream's EngineValidateOptions. |
-| [EngineValidateResult](/api/E2E.Engine/EngineValidateResult/) | What Validate may return. Upstream's EngineValidateResult. |
 | [EngineWorker](/api/E2E.Engine/EngineWorker/) | One worker or host scope, as Start returns it (upstream's EngineWorker). |
 | [EnvironmentFacts](/api/E2E.Engine/EnvironmentFacts/) | Upstream's EnvironmentFacts (engine/session.ts): what the engine said the attempt runs on, bounded to eight facts, with each name and value redacted before it is clipped. |
 | [ErrorParts](/api/E2E.Engine/ErrorParts/) | The parts of an error nothing in the app caught: upstream's inline { name, message, stack } of a pageError event. |

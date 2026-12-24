@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Electron.Tests.Support;
 using E2E.Engine;
 
 namespace E2E.Electron.Tests.IntegrationLaunch;
@@ -119,5 +120,29 @@ public sealed class CheckTests : IAsyncLifetime
             "NOT_ACTIONABLE",
             "did not check it: it left the page unchecked"
         );
+    }
+
+    [Fact]
+    public async Task Clicks_nothing_when_the_app_sets_the_wanted_state_while_the_check_waits_for_the_box()
+    {
+        await using var app = await PublicApp.OneWindowAsync(
+            """<body><label><input type="checkbox" disabled onchange="window.saved = this.checked">Notify</label></body>"""
+        );
+        await app.ScreenEvaluateAsync<object>(
+            """
+            () => {
+              setTimeout(() => {
+                const loaded = document.querySelector('input');
+                loaded.checked = true;
+                loaded.disabled = false;
+              }, 300);
+            }
+            """
+        );
+
+        await app.Screen.GetByRole("checkbox", "Notify").CheckAsync();
+
+        await Expect.That(app.Screen.GetByRole("checkbox", "Notify")).ToBeCheckedAsync();
+        Assert.Null(await app.ScreenEvaluateAsync<bool?>("() => Reflect.get(window, 'saved') ?? null"));
     }
 }

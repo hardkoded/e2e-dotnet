@@ -37,18 +37,15 @@ public sealed class DeterministicActionsTests
     private static int Snapshots(Harness h) => h.Fake.Methods().Count(method => method == "capture.snapshot");
 
     [Fact]
-    public async Task Acts_at_once_and_without_settling_on_a_control_that_was_already_on_screen_before_the_last_action()
+    public async Task Acts_at_once_when_the_screens_layout_did_not_change()
     {
         var h = Harness.Create();
         var session = await OpenAttempt(h);
-
-        // Two looks at the screen: the second is the one the action resolves from, the first stands for the screen before the launch.
         await Observed(session, "About");
         await Tap(session, await Observed(session, "Back"));
+        Sleep(h, 100);
         var looks = Snapshots(h);
         await TapsAtOnce(h, session, await Observed(session, "About"), """{"ref":"@e4"}""");
-
-        // The observation the tap resolves from is the only new look: nothing is waited out or found again.
         Assert.Equal(looks + 1, Snapshots(h));
     }
 
@@ -330,6 +327,7 @@ public sealed class DeterministicActionsTests
                     break;
             }
 
+            h.Clock.Advance(TimeSpan.FromMilliseconds(100));
             await TapsAtOnce(h, session, await Observed(session, "About"), """{"ref":"@e4"}""");
         }
     }
@@ -650,6 +648,7 @@ public sealed class DeterministicActionsTests
         Assert.Equal(0, Presses(h));
         await Tap(session, field);
         JsonAssert.Args("""{"ref":"@e7"}""", h.Fake.LastArgs("interactions.press"));
+        h.Clock.Advance(TimeSpan.FromMilliseconds(100));
 
         var subject = await Observed(session, "Subject");
         var delays = h.Delays.Count;
@@ -1371,9 +1370,8 @@ public sealed class DeterministicActionsTests
         await session.PerformAsync(root, Swipe(), OperationContext.Test, CancellationToken.None);
         await session.PerformAsync(scroller, Swipe(), OperationContext.Test, CancellationToken.None);
 
-        // The control moved from y 320 to 350 after the gesture, then rested; the
-        // third read is the swipe's own read of the keyboard-aware region.
-        Assert.Equal(3, reads);
+        // The control moved from y 320 to 350 after the gesture, then rested.
+        Assert.Equal(2, reads);
         JsonAssert.Args("""{"x":195,"y":650,"dx":0,"dy":-200,"durationMs":400}""", h.Fake.LastArgs("interactions.pan"));
     }
 
@@ -1611,5 +1609,1151 @@ public sealed class DeterministicActionsTests
         await session.PerformAsync(about, new LocatorAction.Tap(), OperationContext.Agent, CancellationToken.None);
 
         Assert.Equal(before, Snapshots(h));
+    }
+
+    private static void Sleep(Harness h, int milliseconds) => h.Clock.Advance(TimeSpan.FromMilliseconds(milliseconds));
+
+    private static TimeSpan Ms(double milliseconds) => TimeSpan.FromMilliseconds(milliseconds);
+
+    private static TimeSpan Since(Harness h, DateTimeOffset start) => h.Clock.GetUtcNow() - start;
+
+    private static void Answer(Harness h, Func<JsonObject> snapshot) =>
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => snapshot());
+
+    private static JsonObject SettingsWith(params RawNode[] extra) => FakeDeviceClient.SettingsSnapshotWith(extra);
+
+    private static RawNode SheetButton(string type = "button", int index = 11, int parentIndex = 0, int depth = 1) =>
+        RawNodes.N(
+            "@e11",
+            index: index,
+            parentIndex: parentIndex,
+            depth: depth,
+            type: type,
+            label: "Submit",
+            rect: new Rect(0, 600, 390, 44)
+        );
+
+    private static Task Perform(
+        DeviceSession session,
+        SemanticNode node,
+        LocatorAction action,
+        int? timeoutMs = null
+    ) =>
+        session.PerformAsync(
+            node,
+            action,
+            timeoutMs is { } timeout ? OperationContext.Test with { Timeout = Ms(timeout) } : OperationContext.Test,
+            CancellationToken.None
+        );
+
+    private static Task Swipe(DeviceSession session, SemanticNode node, OperationContext context) =>
+        session.PerformAsync(node, Swipe(), context, CancellationToken.None);
+
+    private static Task PointTap(DeviceSession session) =>
+        session.PerformAtAsync(
+            new Point(10, 20),
+            new PointerAction.Tap(),
+            OperationContext.Test,
+            CancellationToken.None
+        );
+
+    /// <summary>A screen of Settings with its About cell at <paramref name="y"/>, under a ref that names where it is.</summary>
+    private static JsonObject AboutAt(double y) =>
+        Snapshot("@e4", node =>
+            node with
+            {
+                Ref = FormattableString.Invariant($"@a{y}"),
+                Rect = new Rect(0, y, 390, 44),
+            }
+        );
+
+    /// <summary>Makes each capture take <paramref name="milliseconds"/> off the clock and off the budgets under way.</summary>
+    private static void AnswerSlowly(Harness h, int milliseconds, Func<JsonObject> snapshot) => Answer(h, () =>
+        {
+            h.Clock.Spend(Ms(milliseconds));
+            return snapshot();
+        });
+
+    private static JsonObject Golden(string platform, string scenario) =>
+        (JsonObject)
+            JsonNode.Parse(
+                File.ReadAllText(
+                    Path.Combine(AppContext.BaseDirectory, "Fixtures", "snapshots", platform, $"{scenario}.json")
+                )
+            )!;
+
+    private static Harness OnPlatform(string platform, int transition) =>
+        Harness.Create(options =>
+            options with
+            {
+                Platform = platform == "android" ? MobilePlatform.Android : MobilePlatform.Ios,
+                TransitionMilliseconds = transition,
+            }
+        );
+
+    private static Harness Android(int transition) => OnPlatform("android", transition);
+
+    /// <summary>Opens with a 120 ms transition, waits it out, taps the named control, and answers when the tap returned.</summary>
+    private static async Task<(Harness H, DeviceSession Session, DateTimeOffset TappedAt)> Tapped(
+        string name = "Back",
+        int transition = 120,
+        Harness? harness = null
+    )
+    {
+        var h = harness ?? WithTransition(transition);
+        var session = await OpenAttempt(h);
+        Sleep(h, transition + 30);
+        await Tap(session, await Observed(session, name));
+        return (h, session, h.Clock.GetUtcNow());
+    }
+
+    [Fact]
+    public async Task Waits_out_the_transition_before_a_point_when_only_a_keyboard_check_read_the_screen_after_the_last_action()
+    {
+        var (h, session, tappedAt) = await Tapped("About");
+        Answer(h, () => FakeDeviceClient.SnapshotOf(SettingsNodes, ("keyboard", AbsentKeyboard.DeepClone())));
+        Assert.False(await session.Device.IsKeyboardShownAsync());
+
+        await PointTap(session);
+
+        Assert.Equal(Ms(120), Since(h, tappedAt));
+        Assert.Equal(2, Presses(h));
+    }
+
+    [Fact]
+    public async Task Holds_a_tap_on_an_unchanged_screen_until_100_ms_after_the_last_action_when_the_control_was_located_sooner()
+    {
+        var (h, session, tappedAt) = await Tapped();
+        var about = await Observed(session, "About");
+        var looks = Snapshots(h);
+
+        await Tap(session, about);
+
+        Assert.Equal(Ms(100), Since(h, tappedAt));
+        Assert.Equal(looks + 1, Snapshots(h));
+        JsonAssert.Args("""{"ref":"@e4"}""", h.Fake.LastArgs("interactions.press"));
+    }
+
+    [Fact]
+    public async Task Waits_out_the_transition_when_a_read_right_after_the_last_action_still_listed_the_screen_before_it()
+    {
+        var (h, session, tappedAt) = await Tapped();
+        var about = await Observed(session, "About");
+        Answer(h, () => SettingsWith(SheetButton()));
+
+        await Tap(session, about);
+
+        Assert.Equal(Ms(120), Since(h, tappedAt));
+        JsonAssert.Args("""{"ref":"@e4"}""", h.Fake.LastArgs("interactions.press"));
+    }
+
+    [Theory]
+    [InlineData("role")]
+    [InlineData("test id")]
+    public async Task Waits_out_the_transition_when_a_control_in_an_unchanged_place_has_another(string name)
+    {
+        var (h, session, tappedAt) = await Tapped("About");
+        Answer(h, () =>
+            Snapshot("@e3", node =>
+                name == "role" ? node with { Type = "switch" } : node with { Identifier = "CloseButton" }
+            )
+        );
+        Sleep(h, 100);
+
+        await Tap(session, await Observed(session, "About"));
+
+        Assert.Equal(Ms(120), Since(h, tappedAt));
+    }
+
+    [Theory]
+    [InlineData("fill")]
+    [InlineData("swipe")]
+    public async Task Decides_the_wait_on_the_read_a_x_takes_for_itself_so_a_control_that_arrived_during_it_is_not_missed(
+        string kind
+    )
+    {
+        var (h, session, tappedAt) = await Tapped();
+        Sleep(h, 100);
+        var target = await Observed(session, kind == "fill" ? "Search" : "Scroller");
+        Answer(h, () => SettingsWith(SheetButton()));
+
+        await Perform(session, target, kind == "fill" ? new LocatorAction.Fill("wifi") : Swipe(ScrollDirection.Up));
+
+        Assert.Equal(Ms(120), Since(h, tappedAt));
+    }
+
+    [Theory]
+    [InlineData("back()")]
+    [InlineData("alert('dismiss')")]
+    public async Task Waits_out_the_transition_before_a_tap_after_x_when_the_only_read_since_the_tap_before_came_within_100_ms_of_it(
+        string kind
+    )
+    {
+        var (h, session, _) = await Tapped("About");
+        await Observed(session, "About");
+        if (kind == "back()")
+        {
+            await session.BackAsync(OperationContext.Test, CancellationToken.None);
+        }
+        else
+        {
+            await session.Device.AlertAsync(AlertAction.Dismiss);
+        }
+
+        var closedAt = h.Clock.GetUtcNow();
+
+        await Tap(session, await Observed(session, "Back"));
+
+        Assert.Equal(Ms(120), Since(h, closedAt));
+    }
+
+    [Fact]
+    public async Task Reads_the_screen_again_before_acting_at_once_when_the_only_read_since_the_last_action_started_right_after_it_however_long_it_took()
+    {
+        var (h, session, tappedAt) = await Tapped(transition: 500);
+        AnswerSlowly(h, 300, FakeDeviceClient.SettingsSnapshot);
+        var about = await Observed(session, "About");
+
+        await Tap(session, about);
+
+        Assert.Equal(Ms(600), Since(h, tappedAt));
+        JsonAssert.Args("""{"ref":"@e4"}""", h.Fake.LastArgs("interactions.press"));
+    }
+
+    [Fact]
+    public async Task Waits_out_the_transition_before_a_point_tap_when_the_only_read_since_the_last_action_started_before_it()
+    {
+        var h = WithTransition(500);
+        var session = await OpenAttempt(h);
+        Sleep(h, 600);
+        var about = await Observed(session, "About");
+        var answer = new TaskCompletionSource();
+        h.Fake.RespondAsync(DeviceMethods.CaptureSnapshot, async (_, _) =>
+        {
+            await answer.Task;
+            return FakeDeviceClient.SettingsSnapshot();
+        });
+        var reading = Observed(session, "About");
+        Sleep(h, 10);
+        await Tap(session, about);
+        var tappedAt = h.Clock.GetUtcNow();
+        Sleep(h, 290);
+        answer.SetResult();
+        await reading;
+
+        await PointTap(session);
+
+        Assert.Equal(Ms(500), Since(h, tappedAt));
+    }
+
+    [Fact]
+    public async Task Waits_out_the_transition_when_the_reads_after_a_swipe_show_a_sheet_that_arrived_after_the_control_was_located()
+    {
+        var h = WithTransition(600);
+        var session = await OpenAttempt(h);
+        Sleep(h, 700);
+        await Swipe(session, await RootOf(session), OperationContext.Test);
+        var swipedAt = h.Clock.GetUtcNow();
+        Sleep(h, 100);
+        var about = await Observed(session, "About");
+        Answer(h, () => SettingsWith(SheetButton()));
+
+        await Tap(session, about);
+
+        Assert.Equal(Ms(600), Since(h, swipedAt));
+        JsonAssert.Args("""{"ref":"@e4"}""", h.Fake.LastArgs("interactions.press"));
+    }
+
+    [Fact]
+    public async Task Decides_a_drags_wait_on_the_read_its_target_was_located_on_where_a_sheet_arrived()
+    {
+        var h = WithTransition(600);
+        var generation = 0;
+        JsonObject Generation(JsonObject snapshot)
+        {
+            snapshot["refsGeneration"] = ++generation;
+            return snapshot;
+        }
+
+        Answer(h, () => Generation(FakeDeviceClient.SettingsSnapshot()));
+        var session = await OpenAttempt(h);
+        Sleep(h, 700);
+        await Tap(session, await Observed(session, "Back"));
+        var tappedAt = h.Clock.GetUtcNow();
+        Sleep(h, 100);
+        var source = Assert.Single(await Located(session, TestIdQuery("ABOUT")));
+        Answer(h, () => Generation(SettingsWith(SheetButton())));
+        var destination = Assert.Single(await Located(session, TestIdQuery("BackButton")));
+
+        await Perform(session, source, new LocatorAction.DragTo(destination.Ref));
+
+        Assert.Equal(Ms(600), Since(h, tappedAt));
+    }
+
+    [Fact]
+    public async Task Sends_no_scroll_and_asks_for_the_locator_again_when_the_screen_changed_between_the_transition_check_and_the_scrolls_first_read()
+    {
+        var h = WithTransition(600);
+        var session = await OpenAttempt(h);
+        Sleep(h, 700);
+        await Tap(session, await Observed(session, "Back"));
+        Sleep(h, 100);
+        var scroller = await Observed(session, "Scroller");
+        Answer(h, () => SettingsWith(SheetButton()));
+
+        var stale = await Assert.ThrowsAsync<EngineException>(() =>
+            Perform(session, scroller, new LocatorAction.ScrollTo(ScrollEdge.Bottom))
+        );
+
+        Assert.Equal("NODE_STALE", stale.Code);
+        Assert.True(stale.Retryable);
+        Assert.DoesNotContain("interactions.swipe", h.Fake.Methods());
+    }
+
+    [Theory]
+    [InlineData("left nodes out")]
+    [InlineData("shows the keyboard")]
+    public async Task Sends_no_scroll_and_asks_for_the_locator_again_when_the_scrolls_first_read_x_with_the_same_layout(
+        string name
+    )
+    {
+        var h = WithTransition(600);
+        var session = await OpenAttempt(h);
+        Sleep(h, 700);
+        await Tap(session, await Observed(session, "Back"));
+        Sleep(h, 100);
+        var scroller = await Observed(session, "Scroller");
+        Answer(h, () =>
+            name == "left nodes out"
+                ? FakeDeviceClient.SnapshotOf(SettingsNodes, ("truncated", true))
+                : FakeDeviceClient.SnapshotOf(SettingsNodes, ("keyboard", VisibleKeyboard.DeepClone()))
+        );
+        h.Fake.Respond("interactions.swipe", _ => throw new InvalidOperationException("scrolled"));
+
+        var stale = await Assert.ThrowsAsync<EngineException>(() =>
+            Perform(session, scroller, new LocatorAction.ScrollTo(ScrollEdge.Bottom))
+        );
+
+        Assert.Equal("NODE_STALE", stale.Code);
+        Assert.True(stale.Retryable);
+        Assert.DoesNotContain("interactions.swipe", h.Fake.Methods());
+    }
+
+    [Fact]
+    public async Task Waits_out_the_transition_when_the_read_after_the_last_action_left_nodes_out()
+    {
+        var (h, session, tappedAt) = await Tapped();
+        Sleep(h, 100);
+        Answer(h, () => FakeDeviceClient.SnapshotOf(SettingsNodes, ("truncated", true)));
+
+        await Tap(session, await Observed(session, "About"));
+
+        Assert.Equal(Ms(120), Since(h, tappedAt));
+    }
+
+    [Fact]
+    public async Task Acts_at_once_after_alert_dismiss_when_a_read_while_the_alert_was_up_shows_the_screen_it_leaves()
+    {
+        var (h, session, _) = await Tapped("About");
+        Sleep(h, 100);
+        await Observed(session, "About");
+        await session.Device.AlertAsync(AlertAction.Dismiss);
+        Sleep(h, 100);
+
+        await TapsAtOnce(h, session, await Observed(session, "About"), """{"ref":"@e4"}""");
+    }
+
+    [Fact]
+    public async Task Acts_on_the_alike_control_nearest_where_it_was_when_the_list_around_it_changed()
+    {
+        static RawNode Remove(string reference, double y, int index = 10) =>
+            RawNodes.N(
+                reference,
+                index: index,
+                parentIndex: 0,
+                depth: 1,
+                type: "button",
+                label: "Delete",
+                identifier: "delete",
+                rect: new Rect(0, y, 390, 44)
+            );
+        var (h, session, _) = await Tapped();
+        Sleep(h, 100);
+        Answer(h, () => SettingsWith(Remove("@e11", 200), Remove("@e12", 300, 11)));
+        var rows = await Located(session, TestIdQuery("delete"));
+        var rowB = rows[1];
+        Answer(h, () => SettingsWith(Remove("@e20", 310), Remove("@e21", 410, 11)));
+
+        await Tap(session, rowB);
+
+        JsonAssert.Args("""{"ref":"@e20"}""", h.Fake.LastArgs("interactions.press"));
+    }
+
+    [Fact]
+    public async Task Swipes_an_Android_scroll_view_when_only_an_unrelated_control_moved_while_the_screen_settled_after_a_launch()
+    {
+        var h = Android(0);
+        // A wait takes its time off the action's budget, as a real one does; the clock has already moved.
+        h.Waits.Wait = (span, _) =>
+        {
+            h.Clock.Spend(span);
+            h.Clock.Advance(-span);
+            return Task.CompletedTask;
+        };
+        var captured = Golden("android", "choice-controls");
+        var captures = 0;
+        AnswerSlowly(h, 55, () =>
+        {
+            var snapshot = (JsonObject)captured.DeepClone();
+            if (++captures >= 4)
+            {
+                var moved = snapshot["nodes"]!
+                    .AsArray()
+                    .Single(node => node!["identifier"]?.GetValue<string>() == "size-small")!;
+                moved["rect"]!["y"] = moved["rect"]!["y"]!.GetValue<double>() + 12;
+            }
+
+            return snapshot;
+        });
+        var session = await OpenAttempt(h);
+        var scroller = Walk(await RootOf(session))
+            .First(node =>
+                node.Attributes?.GetValueOrDefault("class") == "android.widget.ScrollView" && node.Rect?.Y == 80
+            );
+
+        await Perform(session, scroller, new LocatorAction.Swipe(ScrollDirection.Up, 0.5, Ms(50)), timeoutMs: 430);
+
+        Assert.Contains("interactions.pan", h.Fake.Methods());
+    }
+
+    [Fact]
+    public async Task Taps_an_iOS_text_listed_inside_an_alike_StaticText_at_the_same_bounds()
+    {
+        var h = WithTransition(120);
+        Answer(h, () => Golden("ios", "login-form"));
+        var session = await OpenAttempt(h);
+        var hint = await Observed(session, "Use tester@tester.army / benchmark123");
+
+        await Tap(session, hint);
+
+        var reference = h.Fake.LastArgs("interactions.press")!["ref"]!.GetValue<string>();
+        Assert.Matches(@"^@e[56]\z", reference);
+    }
+
+    public static TheoryData<string, string, string, bool> AlikeSwipes()
+    {
+        var data = new TheoryData<string, string, string, bool>();
+        foreach (var test in new[] { true, false })
+        {
+            data.Add("an iOS text inside an alike StaticText", "ios", "login-form", test);
+            data.Add("an Android scroll view inside unnamed wrappers", "android", "choice-controls", test);
+        }
+
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(AlikeSwipes))]
+    public async Task Swipes_x_at_the_same_bounds_for_origin(string name, string platform, string scenario, bool test)
+    {
+        Assert.NotEmpty(name);
+        var h = OnPlatform(platform, 0);
+        Answer(h, () => Golden(platform, scenario));
+        var session = await OpenAttempt(h);
+        var target = Walk(await RootOf(session))
+            .First(node =>
+                platform == "ios"
+                    ? node.Name == "Use tester@tester.army / benchmark123"
+                    : node.Attributes?.GetValueOrDefault("class") == "android.widget.ScrollView" && node.Rect?.Y == 80
+            );
+
+        await Perform(session, target, test);
+
+        Assert.Contains("interactions.pan", h.Fake.Methods());
+
+        static Task Perform(DeviceSession session, SemanticNode node, bool test) =>
+            session.PerformAsync(
+                node,
+                Swipe(ScrollDirection.Up),
+                test ? OperationContext.Test : OperationContext.Agent,
+                CancellationToken.None
+            );
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Refuses_a_node_swipe_for_x_aimed_from_a_capture_without_the_window_origin_even_when_the_re_read_places_it(
+        bool test
+    )
+    {
+        var h = Resting();
+        var session = await OpenAttempt(h);
+        Answer(h, OriginUnknownSnapshot);
+        var scroller = await Observed(session, "Scroller");
+        Answer(h, FakeDeviceClient.SettingsSnapshot);
+
+        await RefusesNodeSwipe(session, scroller, test ? OperationContext.Test : OperationContext.Agent);
+        Assert.DoesNotContain("interactions.pan", h.Fake.Methods());
+    }
+
+    [Fact]
+    public async Task Waits_before_tapping_a_control_that_stayed_in_place_when_the_last_action_added_controls_to_the_screen()
+    {
+        var (h, session, tappedAt) = await Tapped();
+        Answer(h, () => SettingsWith(SheetButton()));
+
+        await Tap(session, await Observed(session, "About"));
+
+        Assert.Equal(Ms(120), Since(h, tappedAt));
+        JsonAssert.Args("""{"ref":"@e4"}""", h.Fake.LastArgs("interactions.press"));
+    }
+
+    [Fact]
+    public async Task Waits_before_tapping_a_control_that_stayed_in_place_after_an_alerts_controls_went_away()
+    {
+        var h = WithTransition(120);
+        var session = await OpenAttempt(h);
+        Answer(h, () =>
+            SettingsWith(
+                RawNodes.N(
+                    "@e12",
+                    index: 11,
+                    parentIndex: 0,
+                    depth: 1,
+                    type: "alert",
+                    label: "Saved",
+                    rect: new Rect(40, 300, 310, 160)
+                ),
+                RawNodes.N(
+                    "@e13",
+                    index: 12,
+                    parentIndex: 11,
+                    depth: 2,
+                    type: "button",
+                    label: "OK",
+                    rect: new Rect(40, 410, 310, 50)
+                )
+            )
+        );
+        Sleep(h, 150);
+        await Tap(session, await Observed(session, "OK"));
+        var dismissedAt = h.Clock.GetUtcNow();
+        Answer(h, FakeDeviceClient.SettingsSnapshot);
+
+        await Tap(session, await Observed(session, "About"));
+
+        Assert.Equal(Ms(120), Since(h, dismissedAt));
+        JsonAssert.Args("""{"ref":"@e4"}""", h.Fake.LastArgs("interactions.press"));
+    }
+
+    /// <summary>Two taps on Back, each after the transition of what came before, on a screen that stays as it is.</summary>
+    private static async Task<DateTimeOffset> TappedBackTwice(Harness h, DeviceSession session)
+    {
+        Sleep(h, 150);
+        await Tap(session, await Observed(session, "Back"));
+        Sleep(h, 150);
+        await Tap(session, await Observed(session, "Back"));
+        return h.Clock.GetUtcNow();
+    }
+
+    [Fact]
+    public async Task Waits_before_tapping_a_control_that_stayed_in_place_on_Android_when_the_old_screen_stays_in_the_tree_under_a_pushed_one()
+    {
+        var h = Android(120);
+        var session = await OpenAttempt(h);
+        var pushedAt = await TappedBackTwice(h, session);
+        Answer(h, () =>
+            SettingsWith(
+                RawNodes.N(
+                    "@e14",
+                    index: 11,
+                    parentIndex: 0,
+                    depth: 1,
+                    type: "android.widget.FrameLayout",
+                    rect: new Rect(0, 0, 390, 844)
+                ),
+                SheetButton("android.widget.Button", index: 12, parentIndex: 11, depth: 2)
+            )
+        );
+
+        await Tap(session, await Observed(session, "About"));
+
+        Assert.Equal(Ms(120), Since(h, pushedAt));
+        JsonAssert.Args("""{"ref":"@e4"}""", h.Fake.LastArgs("interactions.press"));
+    }
+
+    private static RawNode TextRow(
+        string reference,
+        string identifier,
+        double y = 600,
+        string label = "Inbox",
+        double width = 390
+    ) =>
+        RawNodes.N(
+            reference,
+            index: 11,
+            parentIndex: 0,
+            depth: 1,
+            type: "android.widget.TextView",
+            label: label,
+            identifier: identifier,
+            rect: new Rect(0, y, width, 44)
+        );
+
+    [Fact]
+    public async Task Waits_before_tapping_a_control_that_stayed_in_place_on_Android_when_the_last_action_swapped_a_text_row_for_one_with_another_test_id()
+    {
+        var h = Android(120);
+        Answer(h, () => SettingsWith(TextRow("@row-a", "row-a")));
+        var session = await OpenAttempt(h);
+        var pushedAt = await TappedBackTwice(h, session);
+        Answer(h, () => SettingsWith(TextRow("@row-b", "row-b")));
+
+        await Tap(session, await Observed(session, "About"));
+
+        Assert.Equal(Ms(120), Since(h, pushedAt));
+        JsonAssert.Args("""{"ref":"@e4"}""", h.Fake.LastArgs("interactions.press"));
+    }
+
+    [Fact]
+    public async Task Waits_before_tapping_a_control_that_stayed_in_place_on_Android_when_the_last_action_moved_a_text_row_with_a_test_id()
+    {
+        var h = Android(120);
+        Answer(h, () => SettingsWith(TextRow("@row", "inbox")));
+        var session = await OpenAttempt(h);
+        var pushedAt = await TappedBackTwice(h, session);
+        Answer(h, () => SettingsWith(TextRow("@row", "inbox", y: 650)));
+
+        await Tap(session, await Observed(session, "About"));
+
+        Assert.Equal(Ms(120), Since(h, pushedAt));
+        JsonAssert.Args("""{"ref":"@e4"}""", h.Fake.LastArgs("interactions.press"));
+    }
+
+    [Fact]
+    public async Task Acts_at_once_on_Android_when_only_the_text_and_width_of_a_text_row_with_a_test_id_changed_with_the_last_action()
+    {
+        var h = Android(120);
+        Answer(h, () => SettingsWith(TextRow("@row", "count", label: "Count 1", width: 80)));
+        var session = await OpenAttempt(h);
+        await TappedBackTwice(h, session);
+        Answer(h, () => SettingsWith(TextRow("@row", "count", label: "Count 10", width: 96)));
+        Sleep(h, 100);
+
+        await TapsAtOnce(h, session, await Observed(session, "About"), """{"ref":"@e4"}""");
+    }
+
+    private static RawNode ContinueAt(string reference, int index, string label = "Continue", double y = 700) =>
+        RawNodes.N(
+            reference,
+            index: index,
+            parentIndex: 0,
+            depth: 1,
+            type: "button",
+            label: label,
+            identifier: "go",
+            rect: new Rect(0, y, 390, 44)
+        );
+
+    private static RawNode Banner() =>
+        RawNodes.N(
+            "@b1",
+            index: 11,
+            parentIndex: 0,
+            depth: 1,
+            type: "text",
+            label: "Saved",
+            rect: new Rect(0, 650, 390, 20)
+        );
+
+    /// <summary>Taps Back on <paramref name="before"/>, picks a Continue from the read right after, and taps it on <paramref name="after"/>.</summary>
+    private static async Task<JsonObject?> TapContinue(
+        RawNode[] before,
+        Func<List<SemanticNode>, SemanticNode> pick,
+        RawNode[]? after = null
+    )
+    {
+        var h = WithTransition(500);
+        Answer(h, () => SettingsWith(before));
+        var session = await OpenAttempt(h);
+        Sleep(h, 600);
+        await Tap(session, await Observed(session, "Back"));
+        var picked = pick([.. Walk(await RootOf(session)).Where(node => node.Name == "Continue")]);
+        if (after is not null)
+        {
+            Answer(h, () => SettingsWith(after));
+        }
+
+        await Tap(session, picked);
+        return h.Fake.LastArgs("interactions.press");
+    }
+
+    [Fact]
+    public async Task Taps_the_last_of_two_identical_controls_at_the_same_place_when_the_read_that_picked_it_came_right_after_an_action()
+    {
+        var press = await TapContinue([ContinueAt("@b1", 11), ContinueAt("@b2", 12)], found => found[^1]);
+
+        JsonAssert.Args("""{"ref":"@b2"}""", press);
+    }
+
+    [Fact]
+    public async Task Taps_the_first_of_two_identical_controls_at_the_same_place_when_a_node_before_them_left_the_screen_after_the_read_that_picked_it()
+    {
+        var press = await TapContinue(
+            [Banner(), ContinueAt("@b2", 12), ContinueAt("@b3", 13)],
+            found => found[0],
+            [ContinueAt("@b1", 11), ContinueAt("@b2", 12)]
+        );
+
+        JsonAssert.Args("""{"ref":"@b1"}""", press);
+    }
+
+    [Fact]
+    public async Task Taps_the_last_of_two_identical_controls_at_the_same_place_when_a_node_before_them_left_the_screen_after_the_read_that_picked_it()
+    {
+        var press = await TapContinue(
+            [Banner(), ContinueAt("@b2", 12), ContinueAt("@b3", 13)],
+            found => found[^1],
+            [ContinueAt("@b1", 11), ContinueAt("@b2", 12)]
+        );
+
+        JsonAssert.Args("""{"ref":"@b2"}""", press);
+    }
+
+    [Fact]
+    public async Task Taps_the_first_nearest_of_identical_controls_at_the_same_place_when_one_of_them_left_the_screen_after_the_read_that_picked_the_second()
+    {
+        var press = await TapContinue(
+            [ContinueAt("@b1", 11), ContinueAt("@b2", 12), ContinueAt("@b3", 13)],
+            found => found[1],
+            [ContinueAt("@b1", 11), ContinueAt("@b2", 12)]
+        );
+
+        JsonAssert.Args("""{"ref":"@b1"}""", press);
+    }
+
+    [Fact]
+    public async Task Taps_the_first_nearest_of_identical_controls_when_one_of_them_changed_its_name_after_the_read_that_picked_the_middle_one()
+    {
+        var press = await TapContinue(
+            [ContinueAt("@b1", 11, y: 20), ContinueAt("@b2", 12, y: 300), ContinueAt("@b3", 13, y: 500)],
+            found => found[1],
+            [ContinueAt("@b1", 11, "Done", 20), ContinueAt("@b2", 12, y: 250), ContinueAt("@b3", 13, y: 350)]
+        );
+
+        JsonAssert.Args("""{"ref":"@b2"}""", press);
+    }
+
+    [Fact]
+    public async Task Acts_at_once_when_only_text_changed_with_the_last_action()
+    {
+        var (h, session, _) = await Tapped();
+        Answer(h, () => Snapshot("@e2t", node => node with { Label = "General 10", Rect = new Rect(0, 47, 120, 44) }));
+        Sleep(h, 100);
+
+        await TapsAtOnce(h, session, await Observed(session, "About"), """{"ref":"@e4"}""");
+    }
+
+    [Fact]
+    public async Task Sends_nothing_when_the_actions_timeout_cannot_fit_the_wait_for_a_changed_screen()
+    {
+        var (h, session, _) = await Tapped(transition: 160);
+        Answer(h, () => SettingsWith(SheetButton()));
+        var about = await Observed(session, "About");
+        var presses = Presses(h);
+
+        var timeout = await Assert.ThrowsAsync<EngineException>(() =>
+            Perform(session, about, new LocatorAction.Tap(), timeoutMs: 20)
+        );
+
+        Assert.Equal("OPERATION_TIMEOUT", timeout.Code);
+        Assert.Equal(presses, Presses(h));
+    }
+
+    [Fact]
+    public async Task Taps_the_first_control_after_an_Android_launch_once_two_reads_agree_on_the_screen()
+    {
+        var h = Android(0);
+        var ys = new Queue<double>([500, 400, 300, 200, 120]);
+        Answer(h, () => AboutAt(ys.Count > 1 ? ys.Dequeue() : ys.Peek()));
+        var session = await OpenAttempt(h);
+        var startedAt = h.Clock.GetUtcNow();
+
+        await Tap(session, await Observed(session, "About"));
+
+        JsonAssert.Args("""{"ref":"@a120"}""", h.Fake.LastArgs("interactions.press"));
+        Assert.Equal(Ms(400), Since(h, startedAt));
+        var reads = Snapshots(h);
+        await TapsAtOnce(h, session, await Observed(session, "About"), """{"ref":"@a120"}""");
+        Assert.Equal(reads + 1, Snapshots(h));
+    }
+
+    [Fact]
+    public async Task Taps_the_first_control_after_an_Android_launch_on_its_latest_finished_read_when_the_screen_does_not_rest_within_2_seconds_of_the_checks_start()
+    {
+        var h = Android(0);
+        double y = 120;
+        AnswerSlowly(h, 300, () => AboutAt(++y));
+        var session = await OpenAttempt(h);
+        var about = await Observed(session, "About");
+        var startedAt = h.Clock.GetUtcNow();
+
+        await Tap(session, about);
+
+        Assert.Equal(Ms(2_000), Since(h, startedAt));
+        JsonAssert.Args($$"""{"ref":"@a{{y}}"}""", h.Fake.LastArgs("interactions.press"));
+    }
+
+    [Fact]
+    public async Task Reads_an_Android_screen_again_after_a_launch_when_its_first_read_took_most_of_the_2_seconds()
+    {
+        var h = Android(0);
+        var session = await OpenAttempt(h);
+        var ys = new Queue<double>([500, 120, 120]);
+        Answer(h, () =>
+        {
+            var y = ys.Count > 0 ? ys.Dequeue() : 120;
+            if (y == 500)
+            {
+                h.Clock.Spend(Ms(1_900));
+            }
+
+            return AboutAt(y);
+        });
+        var about = await Observed(session, "About");
+        var startedAt = h.Clock.GetUtcNow();
+
+        await Tap(session, about);
+
+        Assert.Equal(Ms(200), Since(h, startedAt));
+        JsonAssert.Args("""{"ref":"@a120"}""", h.Fake.LastArgs("interactions.press"));
+    }
+
+    [Fact]
+    public async Task Sends_nothing_when_the_actions_timeout_ends_before_the_2_seconds_an_Android_screen_gets_to_rest_after_a_launch()
+    {
+        var h = Android(0);
+        // A wait takes its time off the action's budget, as a real one does; the clock has already moved.
+        h.Waits.Wait = (span, _) =>
+        {
+            h.Clock.Spend(span);
+            h.Clock.Advance(-span);
+            return Task.CompletedTask;
+        };
+        double y = 120;
+        AnswerSlowly(h, 300, () => AboutAt(++y));
+        var session = await OpenAttempt(h);
+        var about = await Observed(session, "About");
+
+        var timeout = await Assert.ThrowsAsync<EngineException>(() =>
+            Perform(session, about, new LocatorAction.Tap(), timeoutMs: 1_800)
+        );
+
+        Assert.Equal("OPERATION_TIMEOUT", timeout.Code);
+        Assert.DoesNotContain("interactions.press", h.Fake.Methods());
+    }
+
+    [Fact]
+    public async Task Fails_the_first_tap_after_an_Android_launch_at_once_with_nothing_sent_when_its_timeout_cannot_fit_the_check_that_the_screen_rests()
+    {
+        var h = Android(0);
+        AnswerSlowly(h, 300, FakeDeviceClient.SettingsSnapshot);
+        var session = await OpenAttempt(h);
+        var about = await Observed(session, "About");
+        var startedAt = h.Clock.GetUtcNow();
+
+        var timeout = await Assert.ThrowsAsync<EngineException>(() =>
+            Perform(session, about, new LocatorAction.Tap(), timeoutMs: 350)
+        );
+
+        Assert.Equal("OPERATION_TIMEOUT", timeout.Code);
+        Assert.Equal(TimeSpan.Zero, Since(h, startedAt));
+        Assert.DoesNotContain("interactions.press", h.Fake.Methods());
+    }
+
+    [Fact]
+    public async Task Keeps_the_first_tap_after_an_Android_launch_waiting_the_full_2_seconds_when_no_read_measures_the_controls_bounds()
+    {
+        var h = Android(0);
+        Answer(h, () =>
+            FakeDeviceClient.SnapshotOf(SettingsNodes.Select(n => n.Ref == "@e4" ? n with { Rect = null } : n))
+        );
+        var session = await OpenAttempt(h);
+        var about = await Observed(session, "About");
+        var startedAt = h.Clock.GetUtcNow();
+
+        await Tap(session, about);
+
+        Assert.Equal(Ms(1_900), Since(h, startedAt));
+        JsonAssert.Args("""{"ref":"@e4"}""", h.Fake.LastArgs("interactions.press"));
+    }
+
+    [Fact]
+    public async Task Taps_within_2_seconds_of_an_Android_launch_even_while_the_app_is_still_drawing()
+    {
+        var h = Android(0);
+        var captures = 0;
+        Answer(h, () =>
+            ++captures == 3
+                ? FakeDeviceClient.SnapshotOf(
+                    [],
+                    ("truncated", true),
+                    ("snapshotQuality", new JsonObject { ["state"] = "sparse" })
+                )
+                : FakeDeviceClient.SettingsSnapshot()
+        );
+        var session = await OpenAttempt(h);
+        var about = await Observed(session, "About");
+        var startedAt = h.Clock.GetUtcNow();
+
+        await Tap(session, about);
+
+        Assert.Equal(Ms(1_300), Since(h, startedAt));
+        Assert.Equal(4, captures);
+        JsonAssert.Args("""{"ref":"@e4"}""", h.Fake.LastArgs("interactions.press"));
+    }
+
+    [Fact]
+    public async Task Sends_nothing_when_the_actions_timeout_runs_out_before_an_Android_screen_rests_after_a_launch()
+    {
+        var h = Android(0);
+        // A wait takes its time off the action's budget, as a real one does; the clock has already moved.
+        h.Waits.Wait = (span, _) =>
+        {
+            h.Clock.Spend(span);
+            h.Clock.Advance(-span);
+            return Task.CompletedTask;
+        };
+        double y = 120;
+        Answer(h, () => AboutAt(++y));
+        var session = await OpenAttempt(h);
+        var about = await Observed(session, "About");
+
+        var timeout = await Assert.ThrowsAsync<EngineException>(() =>
+            Perform(session, about, new LocatorAction.Tap(), timeoutMs: 500)
+        );
+
+        Assert.Equal("OPERATION_TIMEOUT", timeout.Code);
+        Assert.DoesNotContain("interactions.press", h.Fake.Methods());
+    }
+
+    [Fact]
+    public async Task Still_waits_for_the_Android_screen_to_rest_when_the_first_tap_after_a_launch_is_tried_again()
+    {
+        var h = Android(0);
+        var captures = 0;
+        Answer(h, () =>
+            ++captures == 3
+                ? FakeDeviceClient.SnapshotOf(SettingsNodes.Where(n => n.Ref != "@e4"))
+                : FakeDeviceClient.SettingsSnapshot()
+        );
+        var session = await OpenAttempt(h);
+        var first = await Observed(session, "About");
+        var stale = await Assert.ThrowsAsync<EngineException>(() => Tap(session, first));
+        Assert.Equal("NODE_STALE", stale.Code);
+        Assert.True(stale.Retryable);
+        var about = await Observed(session, "About");
+        var startedAt = h.Clock.GetUtcNow();
+        var reads = captures;
+
+        await Tap(session, about);
+
+        Assert.Equal(Ms(100), Since(h, startedAt));
+        Assert.Equal(reads + 1, captures);
+        JsonAssert.Args("""{"ref":"@e4"}""", h.Fake.LastArgs("interactions.press"));
+    }
+
+    [Fact]
+    public async Task Taps_a_text_row_after_an_Android_launch_only_once_the_row_itself_stops_moving()
+    {
+        var h = Android(0);
+        var ys = new Queue<double>([500, 400, 300, 200, 120]);
+        Answer(h, () =>
+        {
+            var y = ys.Count > 1 ? ys.Dequeue() : ys.Peek();
+            return FakeDeviceClient.SnapshotOf([
+                RawNodes.N(
+                    "@f1",
+                    index: 0,
+                    depth: 0,
+                    type: "android.widget.FrameLayout",
+                    rect: new Rect(0, 0, 390, 844)
+                ),
+                RawNodes.N(
+                    FormattableString.Invariant($"@t{y}"),
+                    index: 1,
+                    parentIndex: 0,
+                    depth: 1,
+                    type: "android.widget.TextView",
+                    label: "Inbox",
+                    rect: new Rect(0, y, 390, 44)
+                ),
+            ]);
+        });
+        var session = await OpenAttempt(h);
+
+        await Tap(session, await Observed(session, "Inbox"));
+
+        JsonAssert.Args("""{"ref":"@t120"}""", h.Fake.LastArgs("interactions.press"));
+    }
+
+    [Fact]
+    public async Task Taps_at_once_after_a_waited_tap_once_the_screen_came_to_rest()
+    {
+        var (h, session, _) = await Tapped();
+        JsonObject Sheet(double y) =>
+            SettingsWith(SheetButton("android.widget.Button") with { Rect = new Rect(0, y, 390, 44) });
+        Answer(h, () => Sheet(2000));
+        var about = await Observed(session, "About");
+        Answer(h, () => Sheet(600));
+        await Tap(session, about);
+        Sleep(h, 100);
+
+        await TapsAtOnce(h, session, await Observed(session, "About"), """{"ref":"@e4"}""");
+    }
+
+    [Fact]
+    public async Task Waits_before_a_tap_after_an_alert_closed_when_nothing_read_the_screen_in_between()
+    {
+        var (h, session, _) = await Tapped("About");
+        Sleep(h, 150);
+        await session.Device.AlertAsync(AlertAction.Dismiss);
+        var dismissedAt = h.Clock.GetUtcNow();
+
+        await Tap(session, await Observed(session, "Back"));
+
+        Assert.Equal(Ms(120), Since(h, dismissedAt));
+    }
+
+    [Fact]
+    public async Task Acts_at_once_with_the_keyboard_up_when_only_its_keys_changed()
+    {
+        var h = WithTransition(120);
+        var session = await OpenAttempt(h);
+        JsonObject Keyboard(double keyWidth) =>
+            SettingsWith(
+                RawNodes.N(
+                    "@k0",
+                    index: 11,
+                    parentIndex: 0,
+                    depth: 1,
+                    type: "keyboard",
+                    rect: new Rect(0, 583, 390, 261)
+                ),
+                RawNodes.N(
+                    "@k1",
+                    index: 12,
+                    parentIndex: 11,
+                    depth: 2,
+                    type: "key",
+                    label: "1",
+                    rect: new Rect(0, 640, keyWidth, 44)
+                ),
+                RawNodes.N(
+                    "@k2",
+                    index: 13,
+                    parentIndex: 0,
+                    depth: 1,
+                    type: "other",
+                    identifier: "SystemInputAssistantView",
+                    rect: new Rect(0, 540, 390, keyWidth == 39 ? 44 : 0)
+                )
+            );
+        Answer(h, () => Keyboard(39));
+        Sleep(h, 150);
+        await Tap(session, await Observed(session, "Search"));
+        Answer(h, () => Keyboard(130));
+        Sleep(h, 100);
+
+        await TapsAtOnce(h, session, await Observed(session, "About"), """{"ref":"@e4"}""");
+    }
+
+    [Theory]
+    [InlineData("fill")]
+    [InlineData("clear")]
+    public async Task Waits_before_a_x_on_a_field_that_stayed_in_place_when_the_last_action_added_controls(string kind)
+    {
+        var (h, session, tappedAt) = await Tapped();
+        Answer(h, () => SettingsWith(SheetButton()));
+
+        await Perform(
+            session,
+            await Observed(session, "Search"),
+            kind == "fill" ? new LocatorAction.Fill("wifi") : new LocatorAction.Clear()
+        );
+
+        Assert.Equal(Ms(120), Since(h, tappedAt));
+        JsonAssert.Args(
+            kind == "fill" ? """{"ref":"@e7","text":"wifi"}""" : """{"ref":"@e7","text":""}""",
+            h.Fake.LastArgs("interactions.fill")
+        );
+    }
+
+    [Fact]
+    public async Task Runs_no_launch_check_on_iOS_so_with_no_transition_budget_the_first_tap_after_a_launch_reads_nothing()
+    {
+        var h = WithTransition(0);
+        var session = await OpenAttempt(h);
+        var about = await Observed(session, "About");
+        var reads = Snapshots(h);
+
+        await TapsAtOnce(h, session, about, """{"ref":"@e4"}""");
+
+        Assert.Equal(reads, Snapshots(h));
+    }
+
+    [Fact]
+    public async Task Holds_the_first_tap_after_an_Android_launch_100_ms_past_the_transition_budget_until_the_screen_reads_as_resting()
+    {
+        var h = Android(120);
+        var session = await OpenAttempt(h);
+        Sleep(h, 100);
+        var about = await Observed(session, "About");
+        var startedAt = h.Clock.GetUtcNow();
+
+        await Tap(session, about);
+
+        Assert.Equal(Ms(120), Since(h, startedAt));
+    }
+
+    [Fact]
+    public async Task Reads_the_screen_100_ms_after_a_tap_before_tapping_the_same_control_again_when_nothing_read_it_in_between()
+    {
+        var h = WithTransition(120);
+        var session = await OpenAttempt(h);
+        Sleep(h, 150);
+        var about = await Observed(session, "About");
+        await Tap(session, about);
+        var tappedAt = h.Clock.GetUtcNow();
+
+        await Tap(session, about);
+
+        Assert.Equal(Ms(100), Since(h, tappedAt));
+        Assert.Equal(2, Presses(h));
+    }
+
+    [Fact]
+    public async Task Acts_at_once_on_a_control_located_before_the_newest_read_when_the_screens_layout_did_not_change()
+    {
+        var (h, session, _) = await Tapped();
+        Sleep(h, 100);
+        var about = Assert.Single(await Located(session, TestIdQuery("ABOUT")));
+        await Located(session, TestIdQuery("BackButton"));
+
+        await TapsAtOnce(h, session, about, """{"ref":"@e4"}""");
+    }
+
+    [Fact]
+    public async Task Skips_the_Android_launch_check_when_the_first_action_after_a_launch_is_a_fill_and_for_the_tap_after_it()
+    {
+        var h = Android(0);
+        var session = await OpenAttempt(h);
+        var search = await Observed(session, "Search");
+        var beforeFill = Snapshots(h);
+        await Perform(session, search, new LocatorAction.Fill("wifi"));
+        Assert.Equal(beforeFill + 1, Snapshots(h));
+
+        await TapsAtOnce(h, session, await Observed(session, "About"), """{"ref":"@e4"}""");
     }
 }

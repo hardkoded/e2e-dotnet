@@ -412,6 +412,54 @@ public sealed class ConsoleMessagesAndUncaughtErrorsTests
         }
     }
 
+    // Partial: a logged DOM node reads `JSHandle@node` in Playwright's console text where upstream, which formats the protocol's arguments
+    // itself, reads the node's description (`clicked body`), so that line is left out (#4363).
+    [Fact]
+    public async Task Partial_Reports_a_plain_object_or_array_by_its_properties_and_any_other_object_as_the_browser_describes_it()
+    {
+        await using var opened = await StartAsync();
+        await opened.GotoAsync("/");
+        var date = (
+            await opened.Session.EvaluateAsync(
+                """
+                () => {
+                  const at = new Date(Date.UTC(2026, 0, 2, 3, 4, 5));
+                  console.log('plain', { id: 7 }, [1, 'two']);
+                  console.info('Filled', { qty: 10, price: 100, get value() { return this.qty * this.price; } });
+                  console.log('at', at);
+                  console.log('pattern', /^\d+$/g);
+                  console.log('cache', new Map([['user', 1]]), new Set(['a', 'b']));
+                  console.log('request', new URL('https://api.example.test/v1/orders?id=7'));
+                      console.log('pending', Promise.resolve(1));
+                  console.log('wide', { a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7 }, Array.from({ length: 101 }, () => 0));
+                  document.body.className = 'a b';
+                  console.log('indexed', '2026-10-03'.match(/(\d+)-(\d+)/), document.body.classList);
+                  return String(at);
+                }
+                """,
+                null,
+                false,
+                CancellationToken.None
+            )
+        )!.Value.GetString();
+
+        await PollAsync(() => opened.Console.Count >= 9);
+        Assert.Equal(
+            [
+                "Filled {qty: 10, price: 100, value: undefined}",
+                $"at {date}",
+                "cache Map(1) Set(2)",
+                "indexed [2026-10, 2026, 10] [a, b]",
+                "pattern /^\\d+$/g",
+                "pending Promise",
+                "plain {id: 7} [1, two]",
+                "request URL",
+                $"wide {{a: 1, b: 2, c: 3, d: 4, e: 5}} [{string.Join(", ", Enumerable.Repeat("0", 100))}]",
+            ],
+            SortedTexts(opened.Console)
+        );
+    }
+
     [Fact]
     public async Task Reports_an_Error_with_no_stack_frames_in_Chromium_at_once()
     {

@@ -119,6 +119,7 @@ public sealed class PressKeyGrammarTests
             EngineManifest.DefineEngine(
                 new EngineSpec
                 {
+                    AppIdentity = (_, _) => "test-app",
                     Name = "fake",
                     Version = "1",
                     Platform = "fake",

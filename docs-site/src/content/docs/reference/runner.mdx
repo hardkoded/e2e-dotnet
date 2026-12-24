@@ -131,6 +131,7 @@ Only one hosted attempt may be opening, live, or closing per host. Await `sessio
 | Throws | When |
 | --- | --- |
 | `WORKER_PROTOCOL` | An overlapping hosted attempt, or a call on a closed host. |
+| `ENGINE_FAILURE` | A cleanup failed, or a launch was cut off while the engine still opened it, so the host opens no other session. |
 
 #### `host.OpenSessionAsync`
 
@@ -169,6 +170,7 @@ var session = await host.OpenSessionAsync(new OpenSessionOptions
 | `INVALID_CONFIG` | `Name` is blank, or `Timeout` is not positive and finite. |
 | cancellation | The session's or the host's token was cancelled before or during opening. |
 | `WORKER_PROTOCOL` | Another hosted attempt is opening, live, or closing, or the host is closed. |
+| `ENGINE_FAILURE` | A cleanup failed, or a launch was cut off while the engine still opened it, so the host opens no other session. |
 
 #### `host.CloseAsync`
 

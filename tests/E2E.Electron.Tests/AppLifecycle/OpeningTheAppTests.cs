@@ -329,8 +329,14 @@ public sealed class OpeningTheAppTests
                 App = new Core.LaunchApp { AppPath = ".", LaunchArguments = ["--lang=de"] },
             }
         );
-        await app.App.OpenAsync();
+        await app.App.OpenAsync(
+            new ElectronAppOpenOptions
+            {
+                Env = new Dictionary<string, string> { ["LANGUAGE"] = "", ["LC_ALL"] = "en_US.UTF-8" },
+            }
+        );
 
         Assert.Equal("de", await app.ScreenEvaluateAsync<string>("() => navigator.language"));
+        Assert.Equal("de", await app.EvaluateAsync<string>("({ app }) => app.commandLine.getSwitchValue('lang')"));
     }
 }

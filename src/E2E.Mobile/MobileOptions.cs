@@ -124,9 +124,6 @@ public sealed record MobileAppDeclaration
     /// <c>MobileAppDeclaration.linkBase</c>.
     /// </summary>
     public string? LinkBase { get; init; }
-
-    /// <summary>The declared <c>identity</c>, which names the pinned app in a screen's location in place of its bundle id. Upstream's <c>MobileAppDeclaration.identity</c>.</summary>
-    public string? Identity { get; init; }
 }
 
 /// <summary>
@@ -197,13 +194,10 @@ public sealed record MobileOptions
     public bool Settle { get; init; } = true;
 
     /// <summary>
-    /// How long a control that appeared or moved with the last action is given to finish arriving before a test
-    /// acts on it, in milliseconds. Default 500, the length of a modal or screen transition. If the control changes during the
-    /// wait, the action fails with a retryable <c>NODE_STALE</c> and a locator resolves it again. Unmoved controls are acted
-    /// on immediately only when keyboard visibility is unchanged. Opening or closing the keyboard also uses the remaining
-    /// budget. A test's screen swipe waits out the remaining budget. Within one <c>Screen.ScrollUntilVisibleAsync</c> call, only the first
-    /// swipe uses the full budget: repeat swipes cap it at 500 ms. Actions at a point chosen blind, with no read since the last action, wait out
-    /// the remaining budget first in tests. Raise it for slower transitions.
+    /// Milliseconds a test step may wait after the last action for the screen to finish changing before acting on a control.
+    /// Default 500. Raise it for slower transitions, or set it to 0 to turn off transition waits. Setting 0 does not turn off the
+    /// 2-second checks after an Android launch or a gesture. The mobile guide
+    /// lists when a step waits and when it acts at once.
     /// </summary>
     public int TransitionMilliseconds { get; init; } = DefaultTransitionMilliseconds;
 

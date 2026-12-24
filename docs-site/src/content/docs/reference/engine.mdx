@@ -12,6 +12,8 @@ A sketch of the smallest engine (the [guide](/docs/writing-an-engine/) builds a 
 ```csharp
 public sealed class KioskEngine(string host) : IEngine
 {
+    public string AppIdentity(EngineAppDeclaration app, string projectRoot) => "kiosk";
+
     public string Platform => "kiosk";
 
     public string Version => "1.0.0";
@@ -183,7 +185,7 @@ An engine that cannot capture the whole scrollable page refuses it itself: `IEng
 
 `EngineScreenshotOptions(FullPage, Clip)` (upstream's `EngineScreenshotOptions`) carries `FullPage`, the whole scrollable page, and `Clip`, the part of the page to keep in CSS pixels from the page's top-left corner: finite, with a width and height above 0, as the harness checked. Throw `UNSUPPORTED_CAPABILITY` when the engine cannot capture `FullPage`. Keep the part of the clip on the page and throw `INVALID_ARGUMENT` when none of it is. `EngineArtifactsSpec.Screenshot` takes the options as its first argument (and the protocol's `artifacts/screenshot` `{ label?, operation, options? }`, options `{ fullPage?, clip? }`).
 
-A file app has no origin, site, or port: `EngineAppInfo.Origin` and `EngineAppInfo.Site` are unset, The `environment` defaults to `test`, and the identity is the file's URL.
+A file app has no origin, site, or port: `EngineAppInfo.Origin` and `EngineAppInfo.Site` are unset, The `environment` defaults to `test`, and a web app's identity is the file's path from the project root (its URL when the file is outside the project).
 
 Selection also grades a target by the kind of app it declares: a target with `app.url` has `browser`, and one with `bundleId` or `appPath` has `native-app`.
 
@@ -375,18 +377,30 @@ Runs after each attempt, within the cleanup timeout, and tears down what `StartA
 
 ### Validate
 
-`Validate` checks the app a target declares against what the engine can drive, at config load: it throws `INVALID_CONFIG` for a field the platform needs and the target left out (a URL, a bundle id), or one it cannot drive, and the harness prefixes the target's name (`target "<name>": ...`, keeping a runner error's code). Upstream's `validate(app, { fileApp })`. The default checks nothing and returns null, as upstream's `void`. It may return an `EngineValidateResult` whose `AppIdentity` is a stable, non-secret identity of the pinned app (a bundle id, a resolved build path): it binds saved sessions when the app has no `url`, and the harness refuses an empty one with `INVALID_CONFIG`. The harness calls it once per target, before any session starts (`TargetEngines.Create`), and the app it passes is the `EngineAppDeclaration` the target declared: `Url`, `LinkBase`, `Site`, `BundleId`, `AppPath`, `LaunchArguments`, `LaunchArgumentValues`, and `Permissions`, with `basicAuth`'s password withheld. Core checks `url`, `basicAuth`, `identity`, and `environment` itself and passes every other field through as written (`linkBase` among them), so `Validate` is the only check they get: an engine that opens links checks `linkBase` there, and one that opens none refuses it. `EngineValidateOptions.FileApp` (upstream's `fileApp`) is true when the app's `url` names a file on the runner's disk, so refuse here what cannot read that disk, such as a browser on another machine. `EngineValidateOptions.Overrides` (upstream's `overrides`) carries the client's engine-specific settings, so an engine checks them here as it does at prepare and launch.
+`Validate` checks the app a target declares against what the engine can drive, at config load: it throws `INVALID_CONFIG` for a field the platform needs and the target left out (a URL, a bundle id), or one it cannot drive, and the harness prefixes the target's name (`target "<name>": ...`, keeping a runner error's code). Upstream's `validate(app, { fileApp })`. The default checks nothing. The harness calls it once per target, before any session starts (`TargetEngines.Create`), and the app it passes is the `EngineAppDeclaration` the target declared: `Url`, `LinkBase`, `Site`, `BundleId`, `AppPath`, `LaunchArguments`, `LaunchArgumentValues`, and `Permissions`, with `basicAuth`'s password withheld. Core checks `url`, `basicAuth`, `appIdentity`, and `environment` itself and passes every other field through as written (`linkBase` among them), so `Validate` is the only check they get: an engine that opens links checks `linkBase` there, and one that opens none refuses it. `EngineValidateOptions.FileApp` (upstream's `fileApp`) is true when the app's `url` names a file on the runner's disk, so refuse here what cannot read that disk, such as a browser on another machine. `EngineValidateOptions.Overrides` (upstream's `overrides`) carries the client's engine-specific settings, so an engine checks them here as it does at prepare and launch.
 
 ```csharp
-EngineValidateResult? IEngine.Validate(EngineAppDeclaration app, EngineValidateOptions options)
+void IEngine.Validate(EngineAppDeclaration app, EngineValidateOptions options)
 {
     if (app.Url is null)
     {
         throw new ConfigurationException("INVALID_CONFIG", "needs app.url");
     }
-
-    return null;
 }
+```
+
+### AppIdentity
+
+`AppIdentity(EngineAppDeclaration app, string projectRoot)` (upstream's `appIdentity({ projectRoot })`) names the app under test. It is required: an engine without it does not compile, and `EngineSpec.AppIdentity` and `Engine<T>.AppIdentity` are required members. Core reuses recordings, saved sessions, and storage only for the same app. A target's or `launch()`'s `appIdentity` replaces it, and the engine is not asked.
+
+- Return the same value in every process and checkout, such as a bundle id, a URL's origin and path, or `service:<name>`. Return a constant when the engine drives no app.
+- Reports show this value, so leave out credentials, query strings, and fragments.
+- For an app named by a path, return `Paths.PortableAppPath(appPath, projectRoot)` (upstream's `portableAppPath`, in `E2E.Internal`). It makes a path inside the project relative, with `/` separators, so checkouts in different directories agree, and leaves a path outside as given.
+
+A blank value is `INVALID_CONFIG`. Upstream's engines own their app settings and take `projectRoot` alone; the port's engines are handed the target's declaration.
+
+```csharp
+string IEngine.AppIdentity(EngineAppDeclaration app, string projectRoot) => app.BundleId ?? "kiosk";
 ```
 
 ### Observation

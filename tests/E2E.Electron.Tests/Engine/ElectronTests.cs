@@ -97,28 +97,7 @@ public sealed class ElectronTests
             ElectronEngine.Create().Validate!(new EngineAppDeclaration(), s_info)
         );
         Assert.Contains("needs app.appPath", needs.Message, StringComparison.Ordinal);
-        Assert.Equal(
-            "app/",
-            ElectronEngine.Create().Validate!(new EngineAppDeclaration { AppPath = "./app/" }, s_info)?.AppIdentity
-        );
-        Assert.Equal(
-            "apps/desktop/main.js",
-            ElectronEngine
-                .Create()
-                .Validate!(
-                    new EngineAppDeclaration
-                    {
-                        AppPath =
-                            $"apps{Path.DirectorySeparatorChar}desktop{Path.DirectorySeparatorChar}.{Path.DirectorySeparatorChar}main.js",
-                    },
-                    s_info
-                )
-                ?.AppIdentity
-        );
-        Assert.Equal(
-            ".",
-            ElectronEngine.Create().Validate!(new EngineAppDeclaration { AppPath = "." }, s_info)?.AppIdentity
-        );
+        ElectronEngine.Create().Validate!(new EngineAppDeclaration { AppPath = "./app/" }, s_info);
         ElectronEngine
             .Create(new ElectronOptions { ExecutablePath = "dist/My App" })
             .Validate!(new EngineAppDeclaration(), s_info);
@@ -269,6 +248,62 @@ public sealed class ElectronTests
         {
             File.SetUnixFileMode(stuck, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             Directory.Delete(Path.GetDirectoryName(stuck)!, true);
+        }
+    }
+
+    [Fact]
+    public void Identifies_an_app_by_its_path_else_its_executable_relative_to_the_project()
+    {
+        var first = Path.GetFullPath("/runner/a/repo");
+        var second = Path.GetFullPath("/runner/b/repo");
+        const string Executable = ".\\dist\\App";
+        foreach (
+            var (appPath, executablePath, projectRoot, identity) in new (string?, string?, string, string)[]
+            {
+                ("./build/../main.js", Executable, first, "main.js"),
+                (Path.Combine(first, "main.js"), null, first, "main.js"),
+                (Path.Combine(second, "main.js"), null, second, "main.js"),
+                (null, Executable, first, "dist/App"),
+                (null, Path.Combine(second, "dist", "App"), second, "dist/App"),
+                (null, "/opt/App", first, "/opt/App"),
+            }
+        )
+        {
+            var engine = ElectronEngine.Create(new ElectronOptions { ExecutablePath = executablePath });
+            Assert.Equal(identity, engine.AppIdentity(new EngineAppDeclaration { AppPath = appPath }, projectRoot));
+        }
+    }
+
+    [Fact]
+    public void Identifies_an_app_the_same_when_either_path_reaches_the_project_through_a_symlink()
+    {
+        // Upstream links with a junction, which .NET cannot make; a symlink needs rights a Windows runner may not have.
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var root = Directory.CreateTempSubdirectory("e2e-electron-identity-").FullName;
+        try
+        {
+            var project = Path.Combine(root, "project");
+            var linked = Path.Combine(root, "linked");
+            var outside = Path.Combine(root, "outside.js");
+            Directory.CreateDirectory(project);
+            File.WriteAllText(outside, "");
+            Directory.CreateSymbolicLink(linked, project);
+            string Identity(string appPath, string projectRoot) =>
+                ElectronEngine.Create().AppIdentity(new EngineAppDeclaration { AppPath = appPath }, projectRoot);
+
+            Assert.Equal("build/main.js", Identity(Path.Combine(project, "build", "main.js"), linked));
+            Assert.Equal("build/main.js", Identity(Path.Combine(linked, "build", "main.js"), project));
+            Assert.Equal("../outside.js", Identity("../outside.js", linked));
+            File.CreateSymbolicLink(Path.Combine(project, "main.js"), outside);
+            Assert.Equal("main.js", Identity(Path.Combine(project, "main.js"), project));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
         }
     }
 }

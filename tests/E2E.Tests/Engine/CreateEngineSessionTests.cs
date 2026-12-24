@@ -100,6 +100,7 @@ public sealed class CreateEngineSessionTests
     private static EngineSpec Toy() =>
         new()
         {
+            AppIdentity = (_, _) => "test-app",
             Name = "toy",
             Version = "1.0.0",
             Platform = "toy",

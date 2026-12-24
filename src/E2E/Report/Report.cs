@@ -113,7 +113,7 @@ public sealed record ReportProject
     public string Id { get; init; } = "";
 
     /// <summary>The digest of the resolved config: 64 hexadecimal characters.</summary>
-    public string ConfigDigest { get; init; } = "";
+    public string Digest { get; init; } = "";
 }
 
 /// <summary>What a run ran on (upstream's <c>run.environment</c>).</summary>
@@ -201,8 +201,8 @@ public sealed record ReportTarget
 
     public string Platform { get; init; } = "";
 
-    /// <summary>Origin of the target's declared app URL; null for a surface without one.</summary>
-    public string? BaseOrigin { get; init; }
+    /// <summary>The app the target ran against: its <c>appIdentity</c>, else its engine's default.</summary>
+    public string AppIdentity { get; init; } = "";
 
     public TargetEnvironment Environment { get; init; }
 

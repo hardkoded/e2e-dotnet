@@ -27,7 +27,6 @@ public sealed class AWindowClosedByItsOwnInputOnElectronTests : IAsyncLifetime
     // Quit keeps its window busy after it asks the app to quit, so the input is still on its way when the app closes the
     // window.
     private const string Popup = """
-        <title>Popup</title>
         <style>body { margin: 0 } button { display: block; border: 0; width: 200px; height: 60px }</style>
         <button onclick="window.close()">CloseOnClick</button>
         <button onmousedown="window.close()">CloseOnMouseDown</button>
@@ -62,6 +61,7 @@ public sealed class AWindowClosedByItsOwnInputOnElectronTests : IAsyncLifetime
           const end = Date.now() + 1000;
           while (Date.now() < end);
         }
+        document.title = 'Popup';
         </script>
         """;
 
@@ -120,8 +120,11 @@ public sealed class AWindowClosedByItsOwnInputOnElectronTests : IAsyncLifetime
         }
     }
 
-    private static Task<WindowScreen> OpenPopupAsync(Core.WindowContext session) =>
-        session.WaitForScreenAsync(() => session.Screen.GetByRole("button", "Open").ClickAsync());
+    private static async Task<WindowScreen> OpenPopupAsync(Core.WindowContext session)
+    {
+        await session.Screen.GetByRole("button", "Open").ClickAsync();
+        return await session.WaitForScreenAsync(new ScreenMatcher { Title = "Popup" });
+    }
 
     private static Task<int> OpenScreensAsync(Core.WindowContext session) =>
         session.ScreensAsync().ContinueWith(listed => listed.Result.Count, TaskScheduler.Default);
@@ -239,7 +242,7 @@ public sealed class AWindowClosedByItsOwnInputOnElectronTests : IAsyncLifetime
     public async Task Fails_a_key_press_on_a_window_that_the_input_before_it_closed()
     {
         await using var session = await LaunchAsync();
-        var popup = await OpenPopupAsync(session);
+        var popup = await session.WaitForScreenAsync(() => session.Screen.GetByRole("button", "Open").ClickAsync());
         await popup.GetByRole("button", "CloseOnClick").ClickAsync();
         // Before the engine hears the window closed, the press finds it closing; after, it finds the screen gone.
         var error = await Assert.ThrowsAnyAsync<E2EException>(() => popup.Keyboard.PressAsync("a"));

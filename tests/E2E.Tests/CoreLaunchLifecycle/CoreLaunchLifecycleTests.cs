@@ -5,6 +5,7 @@
 using E2E.Engine;
 using E2E.Tests.AgentAct;
 using E2E.Tests.Core;
+using E2E.Tests.StepRecorderKit;
 
 namespace E2E.Tests.CoreLaunchLifecycle;
 
@@ -86,6 +87,19 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
         throw new Xunit.Sdk.XunitException("the call did not fail");
     }
 
+    private static string CodeOf(Exception failure) => Assert.IsAssignableFrom<E2EException>(failure).Code;
+
+    private PreparedEngine Prepare(RuntimeFake fake, TimeSpan timeout) =>
+        Launch.Prepare(
+            fake.Engine,
+            new PrepareOptions
+            {
+                Cwd = _dir,
+                Env = new Dictionary<string, string?>(),
+                Timeout = timeout,
+            }
+        );
+
     private PreparedEngine Prepare(CoreFakeEngine engine) =>
         Launch.Prepare(
             (IEngine)engine,
@@ -115,6 +129,107 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
         Assert.Empty(fake.Events);
         await Launch.LaunchAsync(runtime);
         Assert.Equal(1, fake.Starts);
+    }
+
+    [Fact]
+    public async Task BlocksReuseWhileATimedOutLaunchStillHoldsItsSlot()
+    {
+        var resume = new Gate();
+        var fake = new RuntimeFake { OnOpen = _ => resume.Task };
+        var runtime = Prepare(fake, TimeSpan.FromMilliseconds(100));
+        try
+        {
+            Assert.Equal("ENVIRONMENT_UNAVAILABLE", CodeOf(await FailureOf(Launch.LaunchAsync(runtime))));
+            Assert.Equal("ENGINE_FAILURE", CodeOf(await FailureOf(Launch.LaunchAsync(runtime))));
+            Assert.Equal(1, fake.Opens);
+        }
+        finally
+        {
+            resume.Open();
+            await runtime.DisposeAsync();
+        }
+
+        Assert.Equal(1, fake.Closes);
+    }
+
+    // .NET-only: the same for an engine that is an IEngine, whose sessions the host does not keep between attempts.
+    [Fact]
+    public async Task BlocksReuseWhileATimedOutLaunchOfAnInTreeEngineStillHoldsItsSlot()
+    {
+        var resume = new Gate();
+        var fake = new CoreFakeEngine { OnOpenAt = _ => resume.Task };
+        var runtime = Launch.Prepare(
+            (IEngine)fake,
+            new PrepareOptions
+            {
+                App = FakeApp,
+                Cwd = _dir,
+                Env = new Dictionary<string, string?>(),
+                Timeout = TimeSpan.FromMilliseconds(100),
+            }
+        );
+        try
+        {
+            await FailureOf(Launch.LaunchAsync(runtime));
+            Assert.Equal("ENGINE_FAILURE", CodeOf(await FailureOf(Launch.LaunchAsync(runtime))));
+            Assert.Equal(1, fake.Starts);
+        }
+        finally
+        {
+            resume.Open();
+            // The cut-off attempt's own end is not what this test checks.
+            await Record.ExceptionAsync(() => runtime.DisposeAsync().AsTask());
+        }
+    }
+
+    [Fact]
+    public async Task ReportsAFailedCloseWhenTheRuntimeArrivesAfterTheLaunchTimeout()
+    {
+        var fake = new RuntimeFake
+        {
+            // The start outlasts the launch timeout and hands the runtime over once its token is cancelled.
+            OnStart = async token =>
+            {
+                var aborted = new Gate();
+                await using var registration = token.Register(aborted.Open);
+                await aborted.Task;
+            },
+            OnDispose = () => throw new InvalidOperationException("late close failed"),
+        };
+        var runtime = Prepare(fake, TimeSpan.FromMilliseconds(200));
+        Assert.Equal("ENVIRONMENT_UNAVAILABLE", CodeOf(await FailureOf(Launch.LaunchAsync(runtime))));
+        var disposal = await FailureOf(runtime.DisposeAsync().AsTask());
+        Assert.Contains(ErrorsOf(disposal), message => message.Contains("late close failed", StringComparison.Ordinal));
+    }
+
+    // .NET-only: upstream's lifecycle waits for an open a caller cancelled, so one that stops when told leaves the runtime usable.
+    [Fact]
+    public async Task KeepsTheRuntimeUsableWhenACancelledOpenStops()
+    {
+        var opening = new Gate();
+        var block = true;
+        var fake = new RuntimeFake
+        {
+            OnOpen = async token =>
+            {
+                if (!block)
+                {
+                    return;
+                }
+
+                opening.Open();
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            },
+        };
+        await using var runtime = Prepare(fake, TimeSpan.FromSeconds(30));
+        using var caller = new CancellationTokenSource();
+        var first = Launch.LaunchAsync(runtime, new ContextOptions { Signal = caller.Token });
+        await opening.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        block = false;
+        await caller.CancelAsync();
+        await FailureOf(first);
+        await using var second = await Launch.LaunchAsync(runtime);
+        Assert.Equal(2, fake.Opens);
     }
 
     [Fact]
@@ -402,7 +517,7 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
             Assert.Contains("members refused", refused.Message, StringComparison.Ordinal);
             await context.Screen.NavigateAsync("/");
             var protocol = await Assert.ThrowsAnyAsync<E2EException>(() => context.CreateAsync(new ContextOptions()));
-            Assert.Equal("WORKER_PROTOCOL", protocol.Code);
+            Assert.Equal("ENGINE_FAILURE", protocol.Code);
             var errors = ErrorsOf(await FailureOf(context.CloseAsync()));
             Assert.Single(errors);
             Assert.Contains("the handle did not close", errors[0], StringComparison.Ordinal);
@@ -587,9 +702,11 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
         Assert.Contains(code, await observer.Screen.TreeAsync(), StringComparison.Ordinal);
     }
 
-    // Upstream mocks Date.now to pass the expiry while the engine prepares; the port's launched contexts read LaunchOptions.Clock.
-    [Fact]
-    public async Task RefusesAStorageBlobThatExpiresWhileTheEnginePrepares()
+    // Upstream mocks Date.now to pass the expiry; the port's launched contexts read LaunchOptions.Clock.
+    [Theory]
+    [InlineData("the engine prepares", 0)]
+    [InlineData("the handle opens", 1)]
+    public async Task RefusesAStorageBlobThatExpiresWhile(string label, int opens)
     {
         var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
         var expiring = new CoreFakeEngine(state: true)
@@ -597,21 +714,32 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
             StateExpiresAt = clock.GetUtcNow().AddSeconds(1).ToString("O"),
         };
         var storage = await (await Host(expiring, new LaunchOptions { Clock = clock })).Storage.GetAsync();
-        var prepared = 0;
+        var expired = 0;
+        void Expire()
+        {
+            Interlocked.Increment(ref expired);
+            clock.Advance(TimeSpan.FromMilliseconds(1001));
+        }
+
         var slow = new CoreFakeEngine(state: true)
         {
-            OnPrepare = _ =>
-            {
-                Interlocked.Increment(ref prepared);
-                clock.Advance(TimeSpan.FromMilliseconds(1001));
-            },
+            OnPrepare = label == "the engine prepares" ? _ => Expire() : null,
+            OnOpenAt =
+                label == "the handle opens"
+                    ? _ =>
+                    {
+                        Expire();
+                        return Task.CompletedTask;
+                    }
+                    : null,
         };
         var refused = await Assert.ThrowsAsync<ConfigurationException>(() =>
             Launch.LaunchAsync(slow, Options(new LaunchOptions { Storage = storage, Clock = clock }))
         );
         Assert.Equal("SESSION_EXPIRED", refused.Code);
-        Assert.Equal(1, prepared);
-        Assert.Equal(0, slow.Starts);
+        Assert.Equal(1, expired);
+        Assert.Empty(slow.RestoredStates);
+        Assert.Equal(opens, slow.Starts);
         Assert.Equal(1, slow.Stats().Disposes);
     }
 }

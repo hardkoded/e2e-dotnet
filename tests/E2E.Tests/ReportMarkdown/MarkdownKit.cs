@@ -18,7 +18,7 @@ internal static class MarkdownKit
 
     /// <summary>Upstream's <c>reportTarget()</c>: a web target.</summary>
     public static ReportTarget Target(string id = "web", int index = 0) =>
-        new(id, index, "web", BuildReport.DescribeTarget(null));
+        new(id, index, "web", BuildReport.DescribeTarget(null), "test-app");
 
     /// <summary>A document the page has something to say about: a version, a duration, one target.</summary>
     public static Report1Document Page(

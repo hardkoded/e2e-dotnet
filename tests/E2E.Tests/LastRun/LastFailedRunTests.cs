@@ -171,7 +171,13 @@ public sealed class LastFailedRunTests : IDisposable
     {
         // The run before: one test failed, one passed. Its report is the one the rerun reads.
         var first = Project();
-        var target = new ReportTarget(first.Target.Name, 0, first.Target.Platform, BuildReport.DescribeTarget(null));
+        var target = new ReportTarget(
+            first.Target.Name,
+            0,
+            first.Target.Platform,
+            BuildReport.DescribeTarget(null),
+            "test-app"
+        );
         var failed = ReportBuilders.Result(
             id: new string('a', 64),
             titlePath: ["fails"],

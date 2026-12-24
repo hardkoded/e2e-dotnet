@@ -28,7 +28,8 @@ internal record WindowRead(
 /// <param name="Read">The read of every element.</param>
 /// <param name="Selected">The node ids each selector matched, by selector; the tree gives their order.</param>
 /// <param name="Labels">The labels the reader found for each labelled node, by node id, for label queries to match.</param>
-/// <param name="AriaReads">The strict ARIA role, name, and level a role query reads a node by when they differ from the observation's, by node id.</param>
+/// <param name="AriaReads">The strict ARIA role, name, level, and own states a role query reads a node by when they differ from the observation's, by node id.</param>
+/// <param name="Valued">The elements that show a value of their own, which alone a display-value query matches; empty unless the read asked.</param>
 /// <param name="AriaHidden">The ids of the nodes under <c>aria-hidden</c>.</param>
 /// <param name="RoleHidden">The ids of the nodes a role query leaves out as hidden.</param>
 /// <param name="Mixed">The ids of the nodes whose <c>checked</c> or <c>pressed</c> state is mixed.</param>
@@ -41,6 +42,7 @@ internal sealed record LocateRead(
     IReadOnlySet<string> Mixed,
     IReadOnlyDictionary<string, IReadOnlyList<string>> Labels,
     IReadOnlyDictionary<string, RawAriaRead> AriaReads,
+    IReadOnlySet<string> Valued,
     WindowRead? Screen
 );
 
@@ -88,7 +90,7 @@ internal static class Locate
         ArgumentNullException.ThrowIfNull(context);
         if (mode == ReadMode.All)
         {
-            return (await ReadAllAsync(devtools, window, context, null, false).ConfigureAwait(false)).Read;
+            return (await ReadAllAsync(devtools, window, context, null, false, false).ConfigureAwait(false)).Read;
         }
 
         var page = window.Page;
@@ -130,6 +132,7 @@ internal static class Locate
             "testid" => new AllCandidateFilter("testId"),
             "label" => new AllCandidateFilter("label"),
             "placeholder" => new AllCandidateFilter("placeholder"),
+            "displayValue" => new AllCandidateFilter("displayValue"),
             "role" when core.Role is { Length: > 0 } role => new AllCandidateFilter("role", role),
             _ => null,
         };
@@ -145,7 +148,8 @@ internal static class Locate
         AppWindow window,
         ReadContext context,
         LocatorExpression? expression,
-        bool withScreen
+        bool withScreen,
+        bool valued
     )
     {
         var filter = FilterFor(expression);
@@ -164,7 +168,10 @@ internal static class Locate
                             CountSkipped: filter is null ? null : true
                         ),
                         withScreen ? TreeMode(page) : null
-                    ),
+                    ) with
+                    {
+                        Valued = valued,
+                    },
                     expression is null ? [] : ExpressionSelectors(expression)
                 )
             )
@@ -201,6 +208,7 @@ internal static class Locate
             // The labels the reader found for each labelled node, for label queries to match.
             LabelsOf(answer, IdOf),
             AriaReadsOf(answer, IdOf),
+            (answer.Valued ?? []).Select(IdOf).ToHashSet(StringComparer.Ordinal),
             answer.Screen is null ? null : Built(window, generation, answer, answer.Screen, true)
         );
     }
@@ -342,6 +350,46 @@ internal static class Locate
     /// <summary>The <c>custom</c> node type of a role query answered in advance by the strict role read. Upstream's <c>ROLE_MARK</c>.</summary>
     private const string RoleMark = "\0role";
 
+    /// <summary>The <c>custom</c> node type that keeps a display-value query to the elements that show a value. Upstream's <c>VALUED_TYPE</c>.</summary>
+    private const string ValuedType = "\0valued";
+
+    /// <summary>
+    /// Wraps each display-value query so it matches only an element that shows a value of its own, not a label read as its control. Upstream's
+    /// <c>markDisplayValues</c>.
+    /// </summary>
+    private static LocatorExpression MarkDisplayValues(LocatorExpression expression)
+    {
+        LocatorExpression? Mark(LocatorExpression? part) => part is null ? null : MarkDisplayValues(part);
+
+        if (expression.Kind == "displayValue")
+        {
+            return new LocatorExpression
+            {
+                Kind = "custom",
+                Type = ValuedType,
+                Source = expression with { Parent = null },
+                Parent = Mark(expression.Parent),
+            };
+        }
+
+        return expression with
+        {
+            Parent = Mark(expression.Parent),
+            Source = Mark(expression.Source),
+            Has = Mark(expression.Has),
+            HasNot = Mark(expression.HasNot),
+            Left = Mark(expression.Left),
+            Right = Mark(expression.Right),
+        };
+    }
+
+    /// <summary>Whether an expression holds a display-value query at any depth. .NET-only: upstream compares the marked expression with its source.</summary>
+    private static bool HasDisplayValueQuery(LocatorExpression part) =>
+        part.Kind == "displayValue"
+        || new[] { part.Parent, part.Source, part.Has, part.HasNot, part.Left, part.Right }.Any(inner =>
+            inner is not null && HasDisplayValueQuery(inner)
+        );
+
     /// <summary>A CSS selector as a locator expression node. Upstream's <c>selectorExpression</c>.</summary>
     public static LocatorExpression SelectorExpression(string selector) =>
         new()
@@ -412,7 +460,9 @@ internal static class Locate
         ArgumentNullException.ThrowIfNull(window);
         ArgumentNullException.ThrowIfNull(expression);
         ArgumentNullException.ThrowIfNull(context);
-        var located = await ReadAllAsync(devtools, window, context, expression, withScreen).ConfigureAwait(false);
+        var valued = HasDisplayValueQuery(expression);
+        var located = await ReadAllAsync(devtools, window, context, expression, withScreen, valued)
+            .ConfigureAwait(false);
         var roleMarks = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         var options = new ResolveExpressionOptions
         {
@@ -423,8 +473,13 @@ internal static class Locate
             RoleHidden = node => located.RoleHidden.Contains(node.Ref.Id),
             Labels = node => located.Labels.GetValueOrDefault(node.Ref.Id),
             // In the tree's order, which a role query answers in too, so `nth()` picks the same element in both.
-            Custom = (node, candidates, _) =>
+            Custom = (node, candidates, resolve) =>
             {
+                if (node.Type == ValuedType && node.Source is not null)
+                {
+                    return resolve(node.Source).Where(candidate => located.Valued.Contains(candidate.Ref.Id)).ToList();
+                }
+
                 if (node.Type == RoleMark && node.CustomValue?.AsString() is { } mark)
                 {
                     return roleMarks.TryGetValue(mark, out var marked)
@@ -446,7 +501,7 @@ internal static class Locate
                     : [];
             },
         };
-        var resolved = expression;
+        var resolved = valued ? MarkDisplayValues(expression) : expression;
         if (located.AriaReads.Count > 0 && HasRoleQuery(expression))
         {
             // A role query reads the strict ARIA role, name, and level the reader marked, as the web's role selector does.
@@ -458,6 +513,17 @@ internal static class Locate
                 if (located.AriaReads.TryGetValue(node.Ref.Id, out var aria))
                 {
                     adjusted = node with { Role = aria.Role, Name = aria.Name, Level = aria.Level };
+                    if (aria.States is { } own)
+                    {
+                        adjusted = adjusted with
+                        {
+                            States = (node.States ?? new SemanticNodeStates()) with
+                            {
+                                Disabled = own.Disabled,
+                                Checked = own.Checked,
+                            },
+                        };
+                    }
                 }
 
                 if (children is not null)
@@ -596,7 +662,7 @@ internal static class Locate
                 }
             }
 
-            resolved = RewriteRoles(expression, [located.Read.Root]);
+            resolved = RewriteRoles(resolved, [located.Read.Root]);
         }
 
         var nodes = ExpressionResolution.ResolveExpression(resolved, [located.Read.Root], options);

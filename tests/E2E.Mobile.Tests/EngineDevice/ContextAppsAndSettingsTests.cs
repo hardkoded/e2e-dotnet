@@ -264,6 +264,12 @@ public sealed class ContextAppsAndSettingsTests
                 "settings.update",
                 "{" + selection + ",\"setting\":\"clear-app-state\",\"state\":\"clear\",\"app\":\"Settings\"}"
             ),
+            (
+                "settings.update",
+                "{"
+                    + selection
+                    + ",\"setting\":\"permission\",\"permission\":\"all\",\"state\":\"reset\",\"app\":\"Settings\"}"
+            ),
             ("apps.open", "{" + selection + ",\"snapshot\":false,\"app\":\"Settings\",\"relaunch\":true}"),
             ("capture.snapshot", """{"interactiveOnly":true}"""),
             ("command.appState", "{}"),
@@ -696,7 +702,7 @@ public sealed class ContextAppsAndSettingsTests
                 """{"snapshot":false,"platform":"ios","app":"com.apple.mobilesafari","url":"https://example.com/verify"}"""
             )
         );
-        Assert.Equal("dev.e2e.benchmark / General", (await session.ObserveAsync(CancellationToken.None)).Route);
+        Assert.Equal("app / General", (await session.ObserveAsync(CancellationToken.None)).Route);
     }
 
     [Fact]
@@ -990,7 +996,9 @@ public sealed class ContextAppsAndSettingsTests
         }
 
         await selected.CloseAppAsync();
+        var beforeReset = h.Fake.Calls.Count;
         await session.ClearStateAsync(CancellationToken.None);
+        var resetCalls = h.Fake.Calls.Skip(beforeReset).ToList();
         await session.RestartAsync(CancellationToken.None);
         var reset = new JsonObject
         {
@@ -1010,7 +1018,13 @@ public sealed class ContextAppsAndSettingsTests
             open[key] = value.DeepClone();
         }
 
-        JsonAssert.Args(reset.ToJsonString(), h.Fake.LastArgs("settings.update"));
+        JsonAssert.Args(reset.ToJsonString(), resetCalls[0].Args);
+        var resetSelection = (JsonObject)selection.DeepClone();
+        resetSelection["app"] = "com.example.app";
+        foreach (var call in resetCalls)
+        {
+            AssertSelected(resetSelection, call.Args);
+        }
         JsonAssert.Args(open.ToJsonString(), h.Fake.LastArgs("apps.open"));
     }
 
@@ -1084,6 +1098,7 @@ public sealed class ContextAppsAndSettingsTests
                     "settings.update",
                     """{"platform":"ios","setting":"clear-app-state","state":"clear","app":"com.example.app"}"""
                 ),
+                Permission("all", "reset"),
                 Permission("camera", "grant"),
                 Permission("location", "deny"),
                 .. fresh,
@@ -1125,10 +1140,10 @@ public sealed class ContextAppsAndSettingsTests
         await device.OpenAppAsync("com.other", new OpenAppOptions { Relaunch = true, AllPermissions = true });
 
         // agent-device expands `all` itself: the app's declared permissions on Android, each privacy service on iOS.
-        (string Method, string Args) All(string app) =>
+        (string Method, string Args) All(string app, string state = "grant") =>
             (
                 "settings.update",
-                $$"""{"setting":"permission","permission":"all","state":"grant","platform":"{{wire}}","app":"{{app}}"}"""
+                $$"""{"setting":"permission","permission":"all","state":"{{state}}","platform":"{{wire}}","app":"{{app}}"}"""
             );
         (string Method, string Args)[] Open(string app) =>
             [
@@ -1146,12 +1161,81 @@ public sealed class ContextAppsAndSettingsTests
                     "settings.update",
                     $$"""{"platform":"{{wire}}","setting":"clear-app-state","state":"clear","app":"com.example.app"}"""
                 ),
+                .. platform == MobilePlatform.Ios
+                    ? new[] { All("com.example.app", "reset") }
+                    : Array.Empty<(string Method, string Args)>(),
                 All("com.example.app"),
                 .. fresh,
                 All("com.other"),
                 .. Open("com.other"),
             ]
         );
+    }
+
+    private static async Task<(Harness H, DeviceSession Session)> WithPermissionFailure(Func<Exception> failure)
+    {
+        var h = Harness.Create(app: app => app with { BundleId = "com.example.app" });
+        var session = await h.Boot();
+        h.Fake.Respond(DeviceMethods.SettingsUpdate, args =>
+            (string?)args?["setting"] == "permission" ? throw failure() : new JsonObject()
+        );
+        return (h, session);
+    }
+
+    private static void AssertResetSent(Harness h)
+    {
+        var sent = h.Fake.LastArgs("settings.update")!;
+        Assert.Equal("all", sent["permission"]!.GetValue<string>());
+        Assert.Equal("reset", sent["state"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Clears_storage_on_an_iOS_simulator_runtime_that_refuses_the_permission_reset()
+    {
+        var (h, session) = await WithPermissionFailure(() =>
+            new AgentDeviceError("UNSUPPORTED_OPERATION", "cannot reset all permission on this runtime")
+        );
+        await session.ClearStateAsync(CancellationToken.None);
+        AssertResetSent(h);
+    }
+
+    [Fact]
+    public async Task Clears_storage_on_a_hosted_iOS_simulator_whose_provider_refuses_the_permission_reset()
+    {
+        var (h, session) = await WithPermissionFailure(() =>
+            new AgentDeviceError(
+                "COMMAND_FAILED",
+                "Revyl rejected the set_permissions action",
+                new Dictionary<string, object?> { ["reason"] = "provider-refused" }
+            )
+        );
+        await session.ClearStateAsync(CancellationToken.None);
+        AssertResetSent(h);
+    }
+
+    [Fact]
+    public async Task Launches_fresh_after_a_storage_clear_whose_iOS_permission_reset_failed()
+    {
+        var h = Harness.Create(app: app => app with { BundleId = "com.example.app" });
+        h.Fake.Respond(DeviceMethods.AppsOpen, _ => new JsonObject
+        {
+            ["session"] = "s",
+            ["appName"] = "Example",
+            ["appBundleId"] = "com.example.app",
+        });
+        var session = await h.Boot();
+        await session.RestartAsync(CancellationToken.None);
+        h.Fake.Respond(DeviceMethods.SettingsUpdate, args =>
+            (string?)args?["setting"] == "permission"
+                ? throw new InvalidOperationException("simctl privacy failed")
+                : new JsonObject()
+        );
+        var failure = await Assert.ThrowsAsync<EngineException>(() => session.ClearStateAsync(CancellationToken.None));
+        Assert.Equal("ENGINE_FAILURE", failure.Code);
+        await session.RestartAsync(CancellationToken.None);
+        var opened = h.Fake.LastArgs("apps.open")!;
+        Assert.Equal("com.example.app", opened["app"]!.GetValue<string>());
+        Assert.True(opened["relaunch"]!.GetValue<bool>());
     }
 
     [Fact]

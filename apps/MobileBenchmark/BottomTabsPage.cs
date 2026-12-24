@@ -1,7 +1,7 @@
 namespace MobileBenchmark;
 
 /// <summary>
-/// The base of the three Bottom Tabs pages. The tab bar is a top-level Shell item, so the example list is not on the navigation
+/// The base of the Bottom Tabs pages and of the Stack Transitions tab roots. The tab bar is a top-level Shell item, so the example list is not on the navigation
 /// stack below it; the system Back button returns to the list explicitly.
 /// </summary>
 public abstract class BottomTabsPage : ContentPage
@@ -16,18 +16,18 @@ public abstract class BottomTabsPage : ContentPage
 
 #if IOS
     /// <summary>
-    /// Gives the three Shell tab bar items their scenario test ids. MAUI does not map <c>ShellContent.AutomationId</c> onto the
+    /// Gives the Shell tab bar items their scenario test ids. MAUI does not map <c>ShellContent.AutomationId</c> onto the
     /// <c>UITabBarItem</c> on iOS, and the Shell has another tab bar controller for the home item, so the one whose tab bar
     /// holds the scenario's tabs is named on both its items and its platform buttons.
     /// </summary>
-    private static void NameTheTabBarItems()
+    private void NameTheTabBarItems()
     {
-        string[] ids = ["tab-home", "tab-feed", "tab-actions"];
+        var ids = Tabs.Select(tab => tab.Id).ToArray();
         var current = Microsoft.Maui.ApplicationModel.Platform.GetCurrentUIViewController();
         var root = current?.View?.Window?.RootViewController ?? current;
         foreach (var tab in TabBarControllers(root))
         {
-            if (tab.TabBar?.Items is not { Length: 3 } items)
+            if (tab.TabBar?.Items is not { } items || items.Length != ids.Length)
             {
                 continue;
             }
@@ -37,7 +37,7 @@ public abstract class BottomTabsPage : ContentPage
                 items[index].AccessibilityIdentifier = ids[index];
             }
 
-            NameTabBarViews(tab.TabBar, ids);
+            NameTabBarViews(tab.TabBar, Tabs);
             return;
         }
     }
@@ -69,25 +69,26 @@ public abstract class BottomTabsPage : ContentPage
     }
 
     /// <summary>Names the tab bar's own buttons too: XCUITest reads the button view's identifier, which a tab bar item does not always set.</summary>
-    private static void NameTabBarViews(UIKit.UIView view, string[] ids)
+    private static void NameTabBarViews(UIKit.UIView view, (string Label, string Id)[] tabs)
     {
-        var labels = new Dictionary<string, string>(StringComparer.Ordinal)
+        foreach (var (label, id) in tabs)
         {
-            ["Home"] = ids[0],
-            ["Feed (3)"] = ids[1],
-            ["Actions"] = ids[2],
-        };
-        if (view.AccessibilityLabel is { } label && labels.TryGetValue(label, out var id))
-        {
-            view.AccessibilityIdentifier = id;
+            if (view.AccessibilityLabel == label)
+            {
+                view.AccessibilityIdentifier = id;
+            }
         }
 
         foreach (var child in view.Subviews)
         {
-            NameTabBarViews(child, ids);
+            NameTabBarViews(child, tabs);
         }
     }
 #endif
+
+    /// <summary>The labels and scenario test ids of the tab bar this page sits in, in tab order.</summary>
+    protected virtual (string Label, string Id)[] Tabs =>
+        [("Home", "tab-home"), ("Feed (3)", "tab-feed"), ("Actions", "tab-actions")];
 
     protected override bool OnBackButtonPressed()
     {

@@ -99,6 +99,9 @@ internal sealed class FakeEngine
     /// <summary>When set, answers a locator, given the budget left; otherwise the engine resolves it over its observation.</summary>
     public Func<LocatorExpression, TimeSpan, IReadOnlyList<SemanticNode>>? Locate { get; init; }
 
+    /// <summary>Runs before a locator is answered, given who asks; a throw refuses it. Upstream's <c>locate</c> option reads <c>call.origin</c>.</summary>
+    public Action<OperationOrigin>? OnLocate { get; init; }
+
     public int AttemptsStarted => Volatile.Read(ref _started);
 
     public int Disposes => Volatile.Read(ref _disposed);
@@ -122,6 +125,7 @@ internal sealed class FakeEngine
         _handle ??= EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (app, _) => app.BundleId ?? "test-app",
                 Name = PlatformName,
                 Version = "1.0.0",
                 Platform = PlatformName,
@@ -162,6 +166,7 @@ internal sealed class FakeEngine
                 },
                 Locate = (expression, context) =>
                 {
+                    OnLocate?.Invoke(context.Origin);
                     if (Locate is { } locate)
                     {
                         return Task.FromResult<IReadOnlyList<SemanticNode>>([

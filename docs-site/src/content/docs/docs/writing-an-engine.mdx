@@ -36,6 +36,8 @@ public sealed class HyperdriveEngine(string device, string bundleId) : IEngine
 {
     public string Name => "hyperdrive";
 
+    public string AppIdentity(EngineAppDeclaration app, string projectRoot) => bundleId;
+
     public string Platform => "ios";
 
     public string Version => "1.0.0";
@@ -203,7 +205,11 @@ For platform operations the action set lacks, ship tools the way `MobileTools` a
 
 ## Check the target's app
 
-`Validate` runs once per target at config load, before any session starts. Refuse a field the platform needs and the target left out, or one it cannot drive, with `INVALID_CONFIG` (the harness prefixes the target's name), and return an `EngineValidateResult` naming the pinned app's `AppIdentity` when there is one. See [Validate](/reference/engine/#validate).
+`Validate` runs once per target at config load, before any session starts. Refuse a field the platform needs and the target left out, or one it cannot drive, with `INVALID_CONFIG` (the harness prefixes the target's name). See [Validate](/reference/engine/#validate).
+
+## Name the app
+
+`AppIdentity` returns the name recordings and saved sessions key on when the target sets no `appIdentity`, such as a bundle id or a constant for an engine that drives no app. See [AppIdentity](/reference/engine/#appidentity).
 
 ## Verify it
 

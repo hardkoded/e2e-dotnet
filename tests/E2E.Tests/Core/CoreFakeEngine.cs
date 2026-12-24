@@ -16,6 +16,11 @@ namespace E2E.Tests.Core;
 /// </summary>
 internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEngine, IDisposableEngine
 {
+    /// <summary>The app's name; unset, its URL, as a web engine names it.</summary>
+    public string? AppName { get; init; }
+
+    public string AppIdentity(EngineAppDeclaration app, string projectRoot) => AppName ?? app.Url ?? "test-app";
+
     private readonly List<EngineStorageData> _restored = [];
     private readonly List<(SemanticNode Node, LocatorAction Action)> _performed = [];
     private readonly bool _fills;

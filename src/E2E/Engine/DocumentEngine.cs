@@ -63,6 +63,7 @@ public static class DocumentEngine
             new EngineSpec
             {
                 Name = Name,
+                AppIdentity = (_, _) => Name,
                 Version = EngineVersion,
                 Platform = Name,
                 StartAttempt = context =>
@@ -596,6 +597,9 @@ internal sealed class DocumentEngineAdapter(DocumentWorld world) : IEngine
 
     /// <inheritdoc/>
     public IReadOnlyCollection<string> ActionKinds => DocumentEngine.DocumentActionKinds;
+
+    /// <summary>The document engine drives no app of a target's: one name for every process.</summary>
+    public string AppIdentity(EngineAppDeclaration app, string projectRoot) => DocumentEngine.Name;
 
     public EngineCapabilities Capabilities =>
         EngineCapabilities.Observation

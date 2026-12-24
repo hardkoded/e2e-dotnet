@@ -43,6 +43,7 @@ internal sealed record SessionTargetRuntime(
     Engine<object>? Definition,
     EngineAppInfo? HookApp,
     string? AppIdentity,
+    string? TargetAppIdentity,
     CacheTargetIdentity? CacheTarget = null
 )
 {
@@ -51,25 +52,27 @@ internal sealed record SessionTargetRuntime(
         TargetConfig target,
         IEngine? engine,
         EngineHandle? handle,
-        Engine<object>? definition
+        Engine<object>? definition,
+        string projectRoot
     )
     {
         ArgumentNullException.ThrowIfNull(target);
         if (target.App.Service is not null)
         {
             // context.create() on another target refuses an app.service target before resolving its app, as upstream checks it first.
-            return new SessionTargetRuntime(target, engine, handle, definition, null, null);
+            return new SessionTargetRuntime(target, engine, handle, definition, null, null, null);
         }
 
         var appIdentity =
-            definition is not null ? TargetApps.ValidateIdentity(target.Name, definition, target.App)
-            : handle is not null ? TargetApps.ValidateIdentity(target.Name, handle, target.App)
-            : TargetApps.ValidateIdentity(target.Name, engine!, target.App);
+            definition is not null
+                ? TargetApps.ResolveTargetIdentity(target.Name, definition, projectRoot, target.AppIdentity, target.App)
+            : handle is not null
+                ? TargetApps.ResolveTargetIdentity(target.Name, handle, projectRoot, target.AppIdentity, target.App)
+            : TargetApps.ResolveTargetIdentity(target.Name, engine!, projectRoot, target.AppIdentity, target.App);
         var resolvedApp = TargetApps.ResolveTargetApp(
             target.Name,
             target.App,
             appIdentity: appIdentity,
-            identity: target.Identity,
             environment: target.Environment
         );
         var hookApp = definition is not null || handle is not null ? TargetApps.EngineAppInfoOf(resolvedApp) : null;
@@ -88,6 +91,7 @@ internal sealed record SessionTargetRuntime(
             definition,
             hookApp,
             identity.AppIdentity,
+            appIdentity,
             new CacheTargetIdentity(
                 replayIdentity.TargetId,
                 replayIdentity.Platform,
@@ -420,6 +424,7 @@ internal sealed class MadeContexts : IContextMaker
                 LaunchArgumentValues = LaunchArgumentsJson.WithoutNulls(dest.App.LaunchArgumentValues),
                 HookApp = destination.HookApp,
                 AppIdentity = destination.AppIdentity,
+                TargetAppIdentity = destination.TargetAppIdentity,
                 ReplayAppIdentity = destination.CacheTarget?.AppIdentity,
             };
         }

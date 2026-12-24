@@ -155,7 +155,7 @@ public sealed class HostOpenSessionTests : IDisposable
         var unsafeReuse = await Assert.ThrowsAsync<EngineException>(() =>
             host.OpenSessionAsync(new OpenSessionOptions { Name = "unsafe reuse" })
         );
-        Assert.Equal("WORKER_PROTOCOL", unsafeReuse.Code);
+        Assert.Equal("ENGINE_FAILURE", unsafeReuse.Code);
     }
 
     [Fact]

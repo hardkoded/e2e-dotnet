@@ -38,7 +38,7 @@ internal sealed partial class WindowsChild : IElectronChild
     private readonly SafeFileHandle _job;
     private readonly FileStream _commands;
     private readonly FileStream _answers;
-    private readonly StreamReader _stderr;
+    private readonly Stream _stderr;
     private readonly ManualResetEvent _exitEvent;
     private readonly RegisteredWaitHandle _exitWait;
     private int _disposed;
@@ -51,7 +51,7 @@ internal sealed partial class WindowsChild : IElectronChild
         SafeFileHandle job,
         FileStream commands,
         FileStream answers,
-        StreamReader stderr,
+        Stream stderr,
         Action onExited
     )
     {
@@ -78,7 +78,7 @@ internal sealed partial class WindowsChild : IElectronChild
 
     public Stream StandardOutput => _answers;
 
-    public TextReader StandardError => _stderr;
+    public Stream StandardError => _stderr;
 
     // The exit code 259 (STILL_ACTIVE) is also a code a process can exit with, so the process handle's signal says whether it ended.
     public int? ExitCode =>
@@ -169,7 +169,7 @@ internal sealed partial class WindowsChild : IElectronChild
 
             var commands = new FileStream(commandsWrite, FileAccess.Write, 4096, false);
             var answers = new FileStream(answersRead, FileAccess.Read, 4096, false);
-            var stderr = new StreamReader(new FileStream(stderrRead, FileAccess.Read, 4096, false), Encoding.UTF8);
+            var stderr = new FileStream(stderrRead, FileAccess.Read, 4096, false);
             return new WindowsChild(process.Handle, process.Pid, job, commands, answers, stderr, onExited);
         }
         catch

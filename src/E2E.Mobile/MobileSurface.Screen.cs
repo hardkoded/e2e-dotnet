@@ -3,6 +3,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Nodes;
 using E2E.Engine;
 
@@ -36,9 +39,25 @@ internal sealed record NodeBinding(
     IReadOnlyDictionary<string, bool> States,
     long? RefsGeneration,
     bool TakesText,
-    bool KeyboardVisible,
     bool OriginUnknown,
-    ViewportSize? CaptureViewport
+    ViewportSize? CaptureViewport,
+    int Ordinal,
+    int Lookalikes,
+    ScreenRead Read
+);
+
+/// <summary>
+/// What a read of the screen says about itself: when it started and how long it took, the actions sent before it, whether it lists the
+/// whole screen, a digest of where things are on it, and its keyboard. Upstream's <c>ScreenRead</c>.
+/// </summary>
+internal sealed record ScreenRead(
+    DateTimeOffset StartedAt,
+    TimeSpan Duration,
+    int Action,
+    bool Complete,
+    string Layout,
+    bool KeyboardVisible,
+    double? KeyboardTop
 );
 
 internal sealed partial class MobileSurface
@@ -97,27 +116,49 @@ internal sealed partial class MobileSurface
     /// <summary>When this session last acted on the device (an input or an app launch). The screen may be in transition for a while after.</summary>
     private DateTimeOffset _lastActionAt = DateTimeOffset.MinValue;
 
-    /// <summary>Whether the screen was projected since the last action, so a point placed from it is current (upstream's <c>observedSinceAction</c>).</summary>
-    private bool _observedSinceAction;
+    /// <summary>How many actions this session has sent. A read records it, so a later check knows whether an action went out since. Upstream's <c>actions</c>.</summary>
+    private int _actions;
+
+    /// <summary>The action count of the newest read a caller saw, so a point placed from it is current. Null before the first read. Upstream's <c>screenReadAction</c>.</summary>
+    private int? _screenReadAction;
+
+    /// <summary>
+    /// Until when the next action on a control after an Android launch checks that the screen stopped moving: unbounded until the first
+    /// such action starts its two seconds. Null once an input went out, and on iOS. Upstream's <c>launchRestUntil</c>.
+    /// </summary>
+    private DateTimeOffset? _launchRestUntil;
 
     /// <summary>When a test's swipe or scroll last went out without agent-device's stabilization wait; <see cref="DateTimeOffset.MinValue"/> when nothing is pending.</summary>
     private DateTimeOffset _skippedStabilizationAt = DateTimeOffset.MinValue;
 
     /// <summary>
-    /// How long after a test's swipe or scroll skipped agent-device's stabilization wait the next action on a control
-    /// first confirms the control stopped moving. A list still coasting swallows a tap to stop itself, so the press
-    /// would report success and change nothing. Upstream's <c>GESTURE_STEADY_MS</c>.
+    /// How long after the last action a read must start to be compared with the screen before it: a transition can start shortly after
+    /// a tap. Upstream's <c>SAME_SCREEN_READ_MS</c>.
     /// </summary>
-    private static readonly TimeSpan GestureSteady = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan SameScreenRead = TimeSpan.FromMilliseconds(100);
 
-    /// <summary>Pause between the reads that confirm a control stopped moving after a gesture. Upstream's <c>GESTURE_STEADY_POLL_MS</c>.</summary>
-    private static readonly TimeSpan GestureSteadyPoll = TimeSpan.FromMilliseconds(100);
+    /// <summary>
+    /// How long after a test's swipe or scroll skipped agent-device's stabilization wait, or after the first control action of an
+    /// Android launch, an action first confirms the screen stopped moving. A list still coasting swallows a tap to stop itself, so the
+    /// press would report success and change nothing. Upstream's <c>STEADY_MS</c>.
+    /// </summary>
+    private static readonly TimeSpan Steady = TimeSpan.FromSeconds(2);
+
+    /// <summary>Pause between the reads that confirm the screen stopped moving. Upstream's <c>STEADY_POLL_MS</c>.</summary>
+    private static readonly TimeSpan SteadyPoll = TimeSpan.FromMilliseconds(100);
 
     /// <summary>Pause between the reads that confirm a toggle took the state a check or uncheck tapped it into. Upstream's <c>CHECKED_POLL_MS</c>.</summary>
     private static readonly TimeSpan CheckedPoll = TimeSpan.FromMilliseconds(100);
 
     /// <summary>Time left below which a read-back stops, so the last read is not begun just to be cut off. Upstream's <c>CHECKED_MARGIN_MS</c>.</summary>
     private static readonly TimeSpan CheckedMargin = TimeSpan.FromMilliseconds(50);
+
+    /// <summary>The screen size this session learned, when it has one. Upstream's <c>knownViewport</c>.</summary>
+    internal ViewportSize? KnownViewport => _knownViewport;
+
+    /// <summary>Whether the last action is still within the transition budget.</summary>
+    internal bool InTransition =>
+        _runtime.Clock.GetUtcNow() - _lastActionAt < TimeSpan.FromMilliseconds(Options.TransitionMilliseconds);
 
     /// <summary>The screen as the last look projected it. An action records it as the screen before the action.</summary>
     internal ProjectedSnapshot? LatestScreen => _latestScreen;
@@ -180,20 +221,12 @@ internal sealed partial class MobileSurface
     /// </summary>
     internal void MarkAction(ProjectedSnapshot? before)
     {
-        _screenBeforeAction = before;
+        _screenBeforeAction = before is not null && ReadsLastAction(before.Read) ? before : null;
+        _actions++;
         _lastActionAt = _runtime.Clock.GetUtcNow();
-        _observedSinceAction = false;
         _unchangedCapture = null;
+        _launchRestUntil = null;
     }
-
-    /// <summary>
-    /// The transition wait of a test's point action, only for a point placed blind: with nothing read since the last action, the test
-    /// chose the point without seeing what the action did. A point placed from a read after it (a percentage resolved on the viewport, a
-    /// <c>position</c> inside a control's box, a replayed <c>tap_at</c>) is current, and waiting would send it late. Upstream's
-    /// <c>waitOutTransitionAtPoint</c>.
-    /// </summary>
-    private Task WaitOutTransitionAtPointAsync(InputBudget input, CancellationToken cancellationToken) =>
-        _observedSinceAction ? Task.CompletedTask : WaitOutTransitionAsync(input, cancellationToken);
 
     /// <summary>
     /// Forgets the screen after a launch or a close. There is no screen before it worth matching against: every
@@ -461,8 +494,10 @@ internal sealed partial class MobileSurface
     }
 
     /// <summary>Copies the fields actions use and pre-resolves a toggle's inner control.</summary>
-    private static NodeBinding Bind(ProjectedNode entry, ProjectedSnapshot snapshot) =>
-        new(
+    private static NodeBinding Bind(ProjectedNode entry, ProjectedSnapshot snapshot)
+    {
+        var placed = LookalikesIn(snapshot.Index).Places.TryGetValue(entry, out var place);
+        return new(
             entry.Id,
             entry.Ref,
             entry.Node,
@@ -470,22 +505,57 @@ internal sealed partial class MobileSurface
             entry.States,
             snapshot.RefsGeneration,
             SnapshotProjection.MayTakeText(entry.Node),
-            snapshot.KeyboardVisible,
             snapshot.OriginUnknown,
-            snapshot.Screen
+            snapshot.Screen,
+            placed ? place.Ordinal : -1,
+            placed ? place.Group.Count : 0,
+            snapshot.Read
         );
+    }
+
+    private static (string? Role, string? TestId, string? Name, string? Text) LookalikeKey(SemanticNode node) =>
+        (node.Role, node.TestId, node.Name, node.Text);
+
+    /// <summary>A read's nodes grouped by role, test id, name, and text, and each node's place in its group. Upstream's <c>Lookalikes</c>.</summary>
+    private sealed record LookalikeGroups(
+        IReadOnlyDictionary<(string?, string?, string?, string?), List<ProjectedNode>> Groups,
+        IReadOnlyDictionary<ProjectedNode, (int Ordinal, List<ProjectedNode> Group)> Places
+    );
+
+    private static readonly ConditionalWeakTable<IReadOnlyList<ProjectedNode>, LookalikeGroups> LookalikesByIndex = [];
+
+    /// <summary>Upstream's <c>lookalikesIn</c>.</summary>
+    private static LookalikeGroups LookalikesIn(IReadOnlyList<ProjectedNode> index) =>
+        LookalikesByIndex.GetValue(index, static nodes =>
+        {
+            var groups = new Dictionary<(string?, string?, string?, string?), List<ProjectedNode>>();
+            var places = new Dictionary<ProjectedNode, (int, List<ProjectedNode>)>();
+            foreach (var entry in nodes)
+            {
+                var key = LookalikeKey(entry.Node);
+                if (!groups.TryGetValue(key, out var group))
+                {
+                    groups[key] = group = [];
+                }
+
+                places[entry] = (group.Count, group);
+                group.Add(entry);
+            }
+
+            return new LookalikeGroups(groups, places);
+        });
 
     /// <summary>The nodes of a read that share the entry's role and test id (<c>Named</c>), and also its name and text (<c>Alike</c>). Upstream's <c>lookalikes</c>.</summary>
     private static (
         Func<IReadOnlyList<ProjectedNode>, List<ProjectedNode>> Named,
-        Func<IReadOnlyList<ProjectedNode>, List<ProjectedNode>> Alike
+        Func<IReadOnlyList<ProjectedNode>, IReadOnlyList<ProjectedNode>> Alike
     ) Lookalikes(NodeBinding entry)
     {
         var node = entry.Node;
         List<ProjectedNode> Named(IReadOnlyList<ProjectedNode> nodes) =>
             [.. nodes.Where(candidate => candidate.Node.Role == node.Role && candidate.Node.TestId == node.TestId)];
-        List<ProjectedNode> Alike(IReadOnlyList<ProjectedNode> nodes) =>
-            [.. Named(nodes).Where(candidate => candidate.Node.Name == node.Name && candidate.Node.Text == node.Text)];
+        IReadOnlyList<ProjectedNode> Alike(IReadOnlyList<ProjectedNode> nodes) =>
+            LookalikesIn(nodes).Groups.TryGetValue(LookalikeKey(node), out var group) ? group : [];
         return (Named, Alike);
     }
 
@@ -677,14 +747,7 @@ internal sealed partial class MobileSurface
     /// <summary>The node a binding stands for, in a fresh snapshot: same role, test id, name, and text, and of those the one closest to where it was.</summary>
     private static ProjectedNode? Refind(NodeBinding entry, IReadOnlyList<ProjectedNode> index)
     {
-        var candidates = index
-            .Where(candidate =>
-                candidate.Node.Role == entry.Node.Role
-                && candidate.Node.TestId == entry.Node.TestId
-                && candidate.Node.Name == entry.Node.Name
-                && candidate.Node.Text == entry.Node.Text
-            )
-            .ToList();
+        var candidates = Lookalikes(entry).Alike(index);
         if (candidates.Count <= 1 || entry.Node.Rect is not { } rect)
         {
             return candidates.Count == 0 ? null : candidates[0];
@@ -693,8 +756,11 @@ internal sealed partial class MobileSurface
         var was = CentreOf(rect);
         var best = candidates[0];
         var bestDistance = double.PositiveInfinity;
-        foreach (var candidate in candidates)
+        // Of equally near lookalikes, the one in the same place in document order, when as many stand there as did.
+        var ordered = candidates.Count == entry.Lookalikes;
+        for (var position = 0; position < candidates.Count; position++)
         {
+            var candidate = candidates[position];
             if (candidate.Node.Rect is not { } box)
             {
                 continue;
@@ -702,7 +768,7 @@ internal sealed partial class MobileSurface
 
             var at = CentreOf(box);
             var distance = Math.Sqrt(Math.Pow(at.X - was.X, 2) + Math.Pow(at.Y - was.Y, 2));
-            if (distance < bestDistance)
+            if (distance < bestDistance || (distance == bestDistance && ordered && position == entry.Ordinal))
             {
                 best = candidate;
                 bestDistance = distance;
@@ -723,39 +789,242 @@ internal sealed partial class MobileSurface
         && Math.Abs(a.Width - b.Width) < 1
         && Math.Abs(a.Height - b.Height) < 1;
 
+    /// <summary>Whether a read started long enough after the last action to speak for the screen it left. Upstream's <c>readsLastAction</c>.</summary>
+    private bool ReadsLastAction(ScreenRead read) =>
+        read.Action == _actions && read.StartedAt - _lastActionAt >= SameScreenRead;
+
     /// <summary>
-    /// Lets a control that came with the last action finish arriving before a test acts on it, and answers the
-    /// binding to act on. A control already present at the same place in the snapshot the last action was resolved
-    /// from is acted on at once only when keyboard state also stayed the same: a keyboard change can precede the app's
-    /// relayout. Anything else waits out the remainder of the transition budget since that action and is then found
-    /// again in a fresh snapshot. The budget is the only signal that the
-    /// transition is over, since the tree cannot tell a sliding control from a landed one. The fresh snapshot is where
-    /// the control landed: Android reports a window's frames while it slides in, so a ref resolved mid-flight would
-    /// send the action where the control was. When the input's budget cannot cover the rest of the transition, it throws
-    /// <c>OPERATION_TIMEOUT</c> and sends nothing.
+    /// How long after the last action a test still waits before acting on a control, zero to act now. Once the transition budget has
+    /// passed, nothing waits. Within it, the control is acted on only when a read taken at least <see cref="SameScreenRead"/> after the
+    /// action shows the screen and the control where they were before it, with the keyboard unchanged; an older read is taken again
+    /// after that long, and a changed screen waits out the whole budget. Upstream's <c>transitionWait</c>.
     /// </summary>
-    internal async Task<NodeBinding> SettledAsync(
+    private TimeSpan TransitionWait(NodeBinding entry)
+    {
+        var transition = TimeSpan.FromMilliseconds(Options.TransitionMilliseconds);
+        if (_runtime.Clock.GetUtcNow() - _lastActionAt >= transition)
+        {
+            return TimeSpan.Zero;
+        }
+
+        if (_screenBeforeAction is not { } before)
+        {
+            return transition;
+        }
+
+        if (!ReadsLastAction(entry.Read))
+        {
+            return SameScreenRead < transition ? SameScreenRead : transition;
+        }
+
+        var unchanged =
+            before.Read.Complete
+            && entry.Read.Complete
+            && before.Read.KeyboardVisible == entry.Read.KeyboardVisible
+            && before.Read.Layout == entry.Read.Layout
+            && SamePlace(entry, before.Index) is not null;
+        return unchanged ? TimeSpan.Zero : transition;
+    }
+
+    /// <summary>
+    /// A digest of where things are on the screen, the keyboard aside. Text counts only by test id and position, so a counter or a
+    /// status label that changes in place is no change. Upstream's <c>layoutOf</c>.
+    /// </summary>
+    private static string LayoutOf(IReadOnlyList<ProjectedNode> index)
+    {
+        static string Round(double value) => Invariant(Math.Floor(value + 0.5));
+        var rects = new List<string>();
+        foreach (var entry in index)
+        {
+            if (entry.OnKeyboard)
+            {
+                continue;
+            }
+
+            var node = entry.Node;
+            if (node.Role == "text")
+            {
+                if (node.TestId is { } id)
+                {
+                    rects.Add(node.Rect is { } at ? $"text {id} {Round(at.X)},{Round(at.Y)}" : $"text {id}");
+                }
+            }
+            else if (node.Rect is { } box)
+            {
+                rects.Add(
+                    $"{node.Role} {node.TestId} {Round(box.X)},{Round(box.Y)},{Round(box.Width)},{Round(box.Height)}"
+                );
+            }
+        }
+
+        rects.Sort(StringComparer.Ordinal);
+        return Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\n', rects))));
+    }
+
+    /// <summary>
+    /// Waits until the control may be acted on (<see cref="TransitionWait"/>) and finds it again after each wait, since the screen
+    /// can move while it waits. <paramref name="read"/> asks for a fresh read even when there is nothing to wait for. The budget is the
+    /// only signal that a transition is over, since the tree cannot tell a sliding control from a landed one: Android reports a window's
+    /// frames while it slides in. When the input's budget cannot cover the wait, it throws <c>OPERATION_TIMEOUT</c> and sends nothing.
+    /// Upstream's <c>settled</c>.
+    /// </summary>
+    private async Task<NodeBinding> SettledAsync(
         NodeBinding entry,
         InputBudget input,
         CancellationToken cancellationToken,
-        LocatorAction? action = null
+        bool forInput,
+        bool read
     )
     {
-        if (action is LocatorAction.Focus && FieldFocus(entry) == FieldFocusState.Pending)
+        var current = entry;
+        var fresh = !read;
+        while (true)
+        {
+            var wait = TransitionWait(current);
+            if (wait == TimeSpan.Zero && fresh)
+            {
+                return current;
+            }
+
+            await WaitOutTransitionAsync(input, wait, cancellationToken).ConfigureAwait(false);
+            current = await RelocatedAsync(current, input, cancellationToken, forInput).ConfigureAwait(false);
+            fresh = true;
+        }
+    }
+
+    /// <summary>
+    /// Re-reads the control until two complete reads show the same screen layout and the control in the same place, or the
+    /// <paramref name="deadline"/> passes, so an action does not land on a screen still moving. An input action keeps the checks
+    /// <see cref="RelocatedAsync"/> makes on every read, and a check the action's budget cannot fit fails. Upstream's <c>steadied</c>.
+    /// </summary>
+    private async Task<NodeBinding> SteadiedAsync(
+        NodeBinding entry,
+        InputBudget input,
+        CancellationToken cancellationToken,
+        bool forInput,
+        DateTimeOffset deadline
+    )
+    {
+        var current = entry;
+        while (true)
+        {
+            var startsAt = _runtime.Clock.GetUtcNow() + SteadyPoll;
+            if (startsAt >= deadline)
+            {
+                return current;
+            }
+
+            if (SteadyPoll + current.Read.Duration >= input.Remaining)
+            {
+                throw new EngineException(
+                    EngineErrorCodes.OperationTimeout,
+                    "the action budget cannot fit the check that the screen stopped moving",
+                    retryable: false
+                );
+            }
+
+            try
+            {
+                await TimedAsync("wait.stability", () => _runtime.Delay(SteadyPoll, cancellationToken))
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw DeviceSupport.Cancelled("stability wait cancelled");
+            }
+
+            if (cancellationToken.IsCancellationRequested)
+            {
+                throw DeviceSupport.Cancelled("stability wait cancelled");
+            }
+
+            var next = await RelocatedAsync(current, input, cancellationToken, forInput).ConfigureAwait(false);
+            var steady =
+                current.Read.Complete
+                && next.Read.Complete
+                && next.Read.Layout == current.Read.Layout
+                && SameRect(current.Node.Rect, next.Node.Rect);
+            current = next;
+            if (steady)
+            {
+                return current;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The binding an action lands on: the control found again where a test or an input needs a fresh read, after the screen it came
+    /// with has arrived and, after a launch or a gesture, stopped moving. <paramref name="refuseFill"/> refuses a <c>fill</c> or
+    /// <c>clear</c> whose field no longer takes text. Upstream's <c>aimed</c>.
+    /// </summary>
+    internal async Task<NodeBinding> AimedAsync(
+        NodeBinding entry,
+        string kind,
+        OperationContext context,
+        InputBudget input,
+        Func<NodeBinding, EngineException> refuseFill,
+        CancellationToken cancellationToken
+    )
+    {
+        var deterministic = context.Origin == OperationOrigin.Test;
+        var filling = kind is "fill" or "clear";
+        var reads = filling || kind == "swipe";
+        var target = kind == "dragTo" ? Current(entry) : entry;
+        if (deterministic && kind == "focus" && FieldFocus(target) == FieldFocusState.Pending)
         {
             await WaitOutTransitionAsync(input, cancellationToken).ConfigureAwait(false);
 
             // Only the locator knows the scope. An identical field can move into the old position.
             throw new EngineException(
                 EngineErrorCodes.NodeStale,
-                $"recheck focus on node {entry.Id} after the transition",
+                $"recheck focus on node {target.Id} after the transition",
                 retryable: true
             );
         }
 
-        return await WaitForTransitionAsync(entry, input, cancellationToken).ConfigureAwait(false)
-            ? await RelocatedAsync(entry, input, cancellationToken).ConfigureAwait(false)
-            : entry;
+        if (deterministic)
+        {
+            target = await SettledAsync(target, input, cancellationToken, filling, reads).ConfigureAwait(false);
+        }
+        else if (reads)
+        {
+            target = await RelocatedAsync(target, input, cancellationToken, filling).ConfigureAwait(false);
+        }
+
+        if (filling && !target.TakesText)
+        {
+            throw refuseFill(target);
+        }
+
+        if (!deterministic)
+        {
+            return target;
+        }
+
+        var now = _runtime.Clock.GetUtcNow();
+        if (_launchRestUntil is { } rest && !filling && now + Steady < rest)
+        {
+            _launchRestUntil = now + Steady;
+        }
+
+        var afterGesture =
+            _skippedStabilizationAt == DateTimeOffset.MinValue
+                ? DateTimeOffset.MinValue
+                : _skippedStabilizationAt + Steady;
+        var launch = filling ? DateTimeOffset.MinValue : _launchRestUntil ?? DateTimeOffset.MinValue;
+        var deadline = afterGesture > launch ? afterGesture : launch;
+        if (deadline > now)
+        {
+            target = await SteadiedAsync(target, input, cancellationToken, filling, deadline).ConfigureAwait(false);
+            target = await SettledAsync(target, input, cancellationToken, filling, read: false).ConfigureAwait(false);
+            if (filling && !target.TakesText)
+            {
+                throw refuseFill(target);
+            }
+        }
+
+        _skippedStabilizationAt = DateTimeOffset.MinValue;
+        return target;
     }
 
     /// <summary>Tapping a focused field a second time can select the last word before typing. Upstream's <c>focusField</c>.</summary>
@@ -848,105 +1117,6 @@ internal sealed partial class MobileSurface
     }
 
     /// <summary>
-    /// After a gesture that skipped the stabilization wait, re-reads the control until two reads agree on where it is,
-    /// so an action does not land on a list still coasting. Costs one extra snapshot when the screen already rests, and
-    /// nothing once two seconds have passed. An input action keeps the checks <see cref="RelocatedAsync"/> makes on
-    /// every read, and the poll never outlasts the action's budget. Upstream's <c>steadied</c>.
-    /// </summary>
-    internal async Task<NodeBinding> SteadiedAsync(
-        NodeBinding entry,
-        InputBudget input,
-        CancellationToken cancellationToken,
-        bool forInput = false
-    )
-    {
-        if (_skippedStabilizationAt == DateTimeOffset.MinValue)
-        {
-            return entry;
-        }
-
-        var deadline = _skippedStabilizationAt + GestureSteady;
-        if (_runtime.Clock.GetUtcNow() >= deadline)
-        {
-            return entry;
-        }
-
-        var current = entry;
-        while (true)
-        {
-            var next = await RelocatedAsync(current, input, cancellationToken, forInput).ConfigureAwait(false);
-            var steady = SameBounds(current.Node.Rect, next.Node.Rect);
-            current = next;
-            if (steady || _runtime.Clock.GetUtcNow() >= deadline)
-            {
-                break;
-            }
-
-            if (input.Remaining <= GestureSteadyPoll)
-            {
-                throw new EngineException(
-                    EngineErrorCodes.OperationTimeout,
-                    "the control kept moving until the action budget ran out",
-                    retryable: false
-                );
-            }
-
-            try
-            {
-                await TimedAsync("wait.stability", () => _runtime.Delay(GestureSteadyPoll, cancellationToken))
-                    .ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                throw DeviceSupport.Cancelled("gesture wait cancelled");
-            }
-
-            if (cancellationToken.IsCancellationRequested)
-            {
-                throw DeviceSupport.Cancelled("gesture wait cancelled");
-            }
-        }
-
-        _skippedStabilizationAt = DateTimeOffset.MinValue;
-        return current;
-    }
-
-    /// <summary>True when two bounds are the same; a control without bounds has nothing to compare, so it counts as unmoved. Upstream's <c>sameBounds</c>.</summary>
-    private static bool SameBounds(BoundingBox? a, BoundingBox? b) =>
-        a is null || b is null || (a.X == b.X && a.Y == b.Y && a.Width == b.Width && a.Height == b.Height);
-
-    /// <summary>
-    /// Waits out the remainder of the transition budget when the control came with the last action. True when it waited,
-    /// so the binding may be stale; false when the control was already in place. It throws <c>OPERATION_TIMEOUT</c> when the
-    /// input's budget cannot cover the rest of the transition, and sends nothing in that case.
-    /// </summary>
-    internal async Task<bool> WaitForTransitionAsync(
-        NodeBinding entry,
-        InputBudget? input,
-        CancellationToken cancellationToken
-    )
-    {
-        var since = _runtime.Clock.GetUtcNow() - _lastActionAt;
-        var remaining = TimeSpan.FromMilliseconds(Options.TransitionMilliseconds) - since;
-        if (remaining <= TimeSpan.Zero)
-        {
-            return false;
-        }
-
-        if (
-            _screenBeforeAction is { } before
-            && before.KeyboardVisible == entry.KeyboardVisible
-            && SamePlace(entry, before.Index) is not null
-        )
-        {
-            return false;
-        }
-
-        await WaitOutTransitionAsync(input, cancellationToken).ConfigureAwait(false);
-        return true;
-    }
-
-    /// <summary>
     /// Waits out the remainder of the transition budget without outlasting the input's own budget. When the input's budget
     /// cannot cover the rest of the transition, it throws <c>OPERATION_TIMEOUT</c> rather than sending an input the
     /// transition has not finished for. Upstream's <c>waitOutTransition</c>.
@@ -986,8 +1156,16 @@ internal sealed partial class MobileSurface
         {
             try
             {
-                await TimedAsync("wait.transition", () =>
-                        _runtime.Delay(available < remaining ? available : remaining, cancellationToken)
+                await TimedAsync(
+                        "wait.transition",
+                        () =>
+                            // A whole wait is rounded up to the millisecond a timer counts in, so it never ends short of the interval.
+                            _runtime.Delay(
+                                available < remaining
+                                    ? available
+                                    : TimeSpan.FromMilliseconds(Math.Ceiling(remaining.TotalMilliseconds)),
+                                cancellationToken
+                            )
                     )
                     .ConfigureAwait(false);
             }
@@ -1095,7 +1273,8 @@ internal sealed partial class MobileSurface
         NodeBinding? entry,
         ScrollEdge edge,
         InputBudget input,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        bool recheck = false
     )
     {
         async Task<(RawSnapshot Raw, ProjectedSnapshot Projected)> CaptureAsync()
@@ -1105,7 +1284,51 @@ internal sealed partial class MobileSurface
         }
 
         var first = await CaptureAsync().ConfigureAwait(false);
-        var region = ScrollRegion(entry, first.Raw, first.Projected);
+        var viewport = _knownViewport ?? first.Projected.Screen;
+        Rect? rect;
+        if (entry is null)
+        {
+            rect = viewport is { } screen ? new Rect(0, 0, screen.Width, screen.Height) : null;
+        }
+        else
+        {
+            var found = Refind(entry, first.Projected.Index)
+                ?? throw new EngineException(
+                    EngineErrorCodes.NodeStale,
+                    $"node {entry.Id} is gone from the screen; re-resolve",
+                    retryable: true
+                );
+            var read = first.Projected.Read;
+            var unchanged =
+                read.Complete
+                && read.Layout == entry.Read.Layout
+                && read.KeyboardVisible == entry.Read.KeyboardVisible
+                && SameRect(found.Node.Rect, entry.Node.Rect);
+            if (recheck && !unchanged)
+            {
+                throw new EngineException(
+                    EngineErrorCodes.NodeStale,
+                    "the screen changed after the transition check; re-resolve",
+                    retryable: true
+                );
+            }
+
+            if (first.Projected.OriginUnknown)
+            {
+                throw DeviceSupport.NotActionable(
+                    $"perform scrollTo failed: the {DeviceErrors.OriginUnknownBounds} Nothing was sent. Scroll the screen with screen.scrollTo(edge)."
+                );
+            }
+
+            rect = found.Node.Rect is { } box ? new Rect(box.X, box.Y, box.Width, box.Height) : null;
+        }
+
+        var region = ScrollRegion(
+            rect,
+            viewport,
+            first.Projected.Read,
+            entry is null ? "the screen" : $"node {entry.Id}"
+        );
         // A capture that leaves nodes out never reads as unchanged, so it never ends the scroll.
         string? Signature((RawSnapshot Raw, ProjectedSnapshot Projected) capture) =>
             IsTruncated(capture.Raw) ? null : ScrollTo.RegionSignature(capture.Projected.Index, region);
@@ -1306,99 +1529,29 @@ internal sealed partial class MobileSurface
     }
 
     /// <summary>
-    /// Where a node swipe runs: the region <c>scrollTo</c> drags, read from a fresh capture. A capture that lost the window origin is
-    /// refused with the swipe's own message. .NET-only helper: upstream reads this inline in the <c>swipe</c> case of <c>perform</c>, but the capture and projection members are private here.
+    /// Returns the drag region for <c>scrollTo</c> and <c>swipe</c>: <paramref name="bounds"/> clipped to the screen and cut off above
+    /// the soft keyboard of <paramref name="read"/>. Refuses, with nothing sent, a region with no area, and a keyboard that is up with
+    /// bounds the capture does not give. Upstream's <c>scrollRegion</c>.
     /// </summary>
-    internal async Task<Rect> SwipeRegionAsync(
-        NodeBinding target,
-        InputBudget? input,
-        CancellationToken cancellationToken
-    )
+    internal static Rect ScrollRegion(Rect? bounds, ViewportSize? viewport, ScreenRead read, string target)
     {
-        static EngineException RefuseUnknownOrigin() =>
-            DeviceSupport.NotActionable(
-                $"perform swipe failed: the {DeviceErrors.OriginUnknownBounds} Nothing was sent. Swipe the screen with screen.swipe({{ direction }}), or between screen points with screen.swipe({{ from, to }}) not taken from those bounds."
-            );
-
-        if (target.OriginUnknown)
-        {
-            throw RefuseUnknownOrigin();
-        }
-
-        var raw = await SnapshotOrEmptyAsync(false, input, cancellationToken).ConfigureAwait(false);
-        var projected = Project(raw);
-        return projected.OriginUnknown ? throw RefuseUnknownOrigin() : ScrollRegion(target, raw, projected);
-    }
-
-    /// <summary>
-    /// Returns the drag region for <c>scrollTo</c> and <c>swipe</c>: the node's bounds, or the screen for the root, clipped to the screen and
-    /// cut off above the soft keyboard. When <paramref name="swipeDirection"/> is set on the root, prefers the scroll container under the
-    /// screen's centre that scrolls that way. Refuses, with nothing sent, a node whose bounds may be window-local, a region with no area, and a
-    /// keyboard that is up with bounds the capture does not give. Upstream's <c>scrollRegion</c>.
-    /// </summary>
-    internal Rect ScrollRegion(
-        NodeBinding? entry,
-        RawSnapshot raw,
-        ProjectedSnapshot projected,
-        ScrollDirection? swipeDirection = null
-    )
-    {
-        var viewport = projected.Screen ?? _knownViewport;
-        Rect? rect;
-        if (entry is null)
-        {
-            var screen = viewport is { } known ? new Rect(0, 0, known.Width, known.Height) : (Rect?)null;
-            // Ignore containers when the capture couldn't place the window on screen, because their bounds are in a different coordinate space.
-            var container =
-                screen is { } whole && swipeDirection is { } direction && !projected.OriginUnknown
-                    ? SnapshotProjection.ScrollBoxAt(
-                        projected.Index,
-                        new Point(whole.Width / 2, whole.Height / 2),
-                        direction
-                    )
-                    : null;
-            rect = container?.Rect ?? screen;
-        }
-        else
-        {
-            var found = Refind(entry, projected.Index)
-                ?? throw new EngineException(
-                    EngineErrorCodes.NodeStale,
-                    $"node {entry.Id} is gone from the screen; re-resolve",
-                    retryable: true
-                );
-            if (projected.OriginUnknown)
-            {
-                throw DeviceSupport.NotActionable(
-                    $"perform scrollTo failed: the {DeviceErrors.OriginUnknownBounds} Nothing was sent. Scroll the screen with screen.scrollTo(edge)."
-                );
-            }
-
-            rect = found.Node.Rect is { } box ? new Rect(box.X, box.Y, box.Width, box.Height) : null;
-        }
-
-        var target = entry is null ? "the screen" : $"node {entry.Id}";
-        if (rect is { } measured && viewport is { } size)
-        {
-            rect = ScrollTo.ClipTo(measured, size);
-        }
-
+        var rect = bounds is { } measured && viewport is { } size ? ScrollTo.ClipTo(measured, size) : bounds;
         if (rect is not { Width: >= 1, Height: >= 1 } area)
         {
             throw DeviceSupport.NotActionable($"{target} has no bounds on screen to scroll within");
         }
 
-        var region = AboveKeyboard(area, raw, viewport);
-        if (region is null)
+        if (read.KeyboardTop is null && read.KeyboardVisible)
         {
             throw DeviceSupport.NotActionable(
                 "the soft keyboard is up and its bounds are unknown, so a drag could land on it; dismiss it first"
             );
         }
 
-        return region.Value.Height < 1
+        var region = ScrollTo.Above(area, read.KeyboardTop);
+        return region.Height < 1
             ? throw DeviceSupport.NotActionable($"the soft keyboard covers {target}; dismiss it first")
-            : region.Value;
+            : region;
     }
 
     /// <summary>
@@ -1494,7 +1647,8 @@ internal sealed partial class MobileSurface
 
             var startedAt = _runtime.Clock.GetTimestamp();
             var raw = await SnapshotAsync(false, input, cancellationToken).ConfigureAwait(false);
-            // Drop the cached capture since this raw snapshot supersedes it without being projected.
+            Project(raw, keyboardCheck: true);
+            // Drop the cached capture: a keyboard check is not a read a screen swipe places itself on.
             _unchangedCapture = null;
             captured = _runtime.Clock.GetElapsedTime(startedAt);
             reading = (raw, Keyboard.KeyboardShownIn(raw, IsTruncated(raw)));

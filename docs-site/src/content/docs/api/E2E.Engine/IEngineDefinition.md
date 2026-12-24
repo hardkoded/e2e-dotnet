@@ -29,6 +29,21 @@ and its optional `Validate` and `Doctor`. A
 
 ## Properties
 
+<a id="E2E_Engine_IEngineDefinition_AppIdentity_"></a>
+<a id="E2E_Engine_IEngineDefinition_AppIdentity"></a>
+
+### AppIdentity
+
+
+```csharp
+Func<EngineAppDeclaration, string, string> AppIdentity { get; }
+```
+
+
+Names the app under test; see `AppIdentity`.
+
+**Value:** [Func&lt;EngineAppDeclaration, string, string&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+
 <a id="E2E_Engine_IEngineDefinition_Doctor_"></a>
 <a id="E2E_Engine_IEngineDefinition_Doctor"></a>
 
@@ -111,13 +126,13 @@ The secrets the engine's options hold, as handles; each name is kept once.
 
 
 ```csharp
-Func<EngineAppDeclaration, EngineValidateOptions, EngineValidateResult?>? Validate { get; }
+Action<EngineAppDeclaration, EngineValidateOptions>? Validate { get; }
 ```
 
 
 Checks the app a target declares, at config load.
 
-**Value:** [Func&lt;EngineAppDeclaration, EngineValidateOptions, EngineValidateResult&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
+**Value:** [Action&lt;EngineAppDeclaration, EngineValidateOptions&gt;](https://learn.microsoft.com/dotnet/api/system.action-2)
 
 <a id="E2E_Engine_IEngineDefinition_Version_"></a>
 <a id="E2E_Engine_IEngineDefinition_Version"></a>

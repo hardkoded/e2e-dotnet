@@ -25,8 +25,11 @@ public interface IEngineDefinition
     /// <summary>The secrets the engine's options hold, as handles; each name is kept once.</summary>
     IReadOnlyList<Secret>? Secrets { get; }
 
+    /// <summary>Names the app under test; see <see cref="IEngine.AppIdentity"/>.</summary>
+    Func<EngineAppDeclaration, string, string> AppIdentity { get; }
+
     /// <summary>Checks the app a target declares, at config load.</summary>
-    Func<EngineAppDeclaration, EngineValidateOptions, EngineValidateResult?>? Validate { get; }
+    Action<EngineAppDeclaration, EngineValidateOptions>? Validate { get; }
 
     /// <summary>Read-only checks of this machine for <c>e2e doctor</c>.</summary>
     Func<EngineDoctorInfo, Task<IReadOnlyList<EngineDoctorCheck>>>? Doctor { get; }

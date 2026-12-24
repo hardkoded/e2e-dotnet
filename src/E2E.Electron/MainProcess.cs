@@ -34,6 +34,11 @@ public sealed class MainProcess
             var root = connection.Root;
             root.On("Runtime.consoleAPICalled", @event =>
             {
+                if (@event.TryGetProperty("args", out var released))
+                {
+                    ConsoleTexts.ReleaseArguments(root, released);
+                }
+
                 // Context 0 is the inspector's own; the app's console calls come from its default context.
                 if (@event.TryGetProperty("executionContextId", out var context) && context.GetInt32() == 0)
                 {

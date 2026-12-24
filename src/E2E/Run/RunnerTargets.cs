@@ -196,12 +196,17 @@ internal static partial class Runner
             : RunStatus.Passed;
 
         var engines = new Dictionary<string, ReportEngine>(StringComparer.Ordinal);
+        var appIdentities = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var entry in outcomes)
         {
             var reported = entry
                 .Outcome.Model!.Run.Targets.FirstOrDefault(target => target.Id == entry.Target.Name)
                 ?.Engine;
             engines[entry.Target.Name] = reported ?? EngineDescription(entry.Target, entry.Runtime);
+            if (entry.Outcome.Model!.Run.Targets.FirstOrDefault(target => target.Id == entry.Target.Name) is { } ran)
+            {
+                appIdentities[entry.Target.Name] = ran.AppIdentity;
+            }
         }
 
         var resolved = HostTestFilters.Resolve(config, [], options.Agents, config.Targets[0]);
@@ -218,6 +223,7 @@ internal static partial class Runner
                 SerialGroups = serialGroups,
                 Targets = config.Targets,
                 Engines = engines,
+                AppIdentities = appIdentities,
                 RunErrors = runErrors,
                 Limits = first.Run.Limits,
                 Redact = Redactor.For(config.AllSecrets).Redact,
@@ -283,12 +289,7 @@ internal static partial class Runner
 
             // What the hooks of a definition or handle are told about the app: the target's own, as upstream's `engineApp(target.app)`.
             var app = TargetApps.EngineAppInfoOf(
-                TargetApps.ResolveTargetApp(
-                    target.Name,
-                    target.App,
-                    identity: target.Identity,
-                    environment: target.Environment
-                )
+                TargetApps.ResolveTargetApp(target.Name, target.App, environment: target.Environment)
             );
 
             // A prepare that fails ends the run, as upstream's `recordFailure(cause, 'launch')` does; the run's finish still releases what it started.

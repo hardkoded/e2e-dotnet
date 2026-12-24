@@ -54,6 +54,7 @@ public partial class App : Application
             "control-inventory" => nameof(ControlInventory),
             "modal-flow" => nameof(ModalFlow),
             "bottom-tabs" => "//BottomTabs",
+            "stack-transitions" => "//StackTransitions",
             "text-input-variations" => nameof(TextInputs),
             "debounced-search" => nameof(DebouncedSearch),
             "error-recovery" => nameof(ErrorRecovery),
