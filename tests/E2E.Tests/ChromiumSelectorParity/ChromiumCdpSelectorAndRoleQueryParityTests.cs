@@ -1387,11 +1387,8 @@ public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
         await ExpectSameAsPlaywrightAsync("""role=button[name="Down 5%"s]""", ["shown-chart-ref"]);
     }
 
-    // Partial: the port's semantic and raw selectors run Playwright's engines in the page's main world (they read the recorded closed
-    // shadow roots), so they see the page's value getter. Upstream's locate, filter, and raw selector assertions are not checked
-    // (issue #4386). The reader's own name of the button reads the native value.
     [Fact]
-    public async Task Partial_Reads_a_button_inputs_text_from_its_native_value_not_a_value_getter_the_page_defines_on_it_as_Playwright_does()
+    public async Task Reads_a_button_inputs_text_from_its_native_value_not_a_value_getter_the_page_defines_on_it_as_Playwright_does()
     {
         await SetContentAsync(
             """
@@ -1417,8 +1414,44 @@ public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
             Assert.Equal(1, await _page.Locator(selector).CountAsync());
         }
 
-        var located = await LocateNodesAsync(new LocatorExpression { Kind = "testid", Value = "visa" });
-        Assert.Equal(["Visa ending 1234"], located.Select(node => node.Name!));
+        Assert.Equal(
+            ["visa"],
+            await LocatedIdsAsync(
+                new LocatorExpression
+                {
+                    Kind = "text",
+                    Value = "Visa ending 1234",
+                    Exact = true,
+                }
+            )
+        );
+        Assert.Equal(
+            ["visa"],
+            await LocatedIdsAsync(
+                new LocatorExpression
+                {
+                    Kind = "filter",
+                    Source = ByRole("button"),
+                    HasText = new Regex("Visa"),
+                }
+            )
+        );
+        Assert.Empty(
+            await LocatedIdsAsync(
+                new LocatorExpression
+                {
+                    Kind = "filter",
+                    Source = ByRole("button"),
+                    HasText = "pm_1",
+                }
+            )
+        );
+        foreach (var selector in new[] { "text=\"Visa ending 1234\"", """role=button[name="Visa ending 1234"]""" })
+        {
+            // Counted as Playwright counts, in its utility world: EvaluateAll queries in the page's main world, past the getter.
+            Assert.Equal(1, await _page.Locator(selector).CountAsync());
+            Assert.Equal(["visa"], await RawIdsAsync(selector));
+        }
     }
 
     [Fact]

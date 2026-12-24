@@ -438,6 +438,10 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
   or `Selected`, and a raw selector under a role locator or a `visible` query.
   There, a page that replaces or deletes the browser's own prototype getters can
   still decide the match.
+  Text, role, placeholder, test-id, substring-label, and raw-selector queries
+  also match past a getter the page defines on an element (a button input's
+  `value`). A `Visible` query, and any query in a document with a closed shadow
+  root, still sees such getters.
 - `Visible = true` (on `TextMatchOptions` or `RoleOptions`) drops nodes the
   page hides (a closed drawer) before the exactly-one rule, as
   `ToBeVisibleAsync` reads visibility: `display: none`, `visibility` other than
