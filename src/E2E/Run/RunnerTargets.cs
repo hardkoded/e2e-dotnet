@@ -342,7 +342,10 @@ internal static partial class Runner
                     (
                         test.Trace ?? entry.Target.Trace.Mode,
                         test.Video ?? entry.Target.Video.Mode,
-                        test.Retries ?? config.Retries
+                        // A serial group retries as one, by the config's retries.
+                        test.Scopes.Any(scope => scope.Serial)
+                            ? config.Retries
+                            : test.Retries ?? config.Retries
                     )
                 )
             )

@@ -978,7 +978,8 @@ internal sealed class PreparedEngines
             .ConfigureAwait(false);
         lock (_targets)
         {
-            _finishers[key] = result.Dispose;
+            // The bridge's Dispose logs where the prepare did; a release's lines are no part of the prepare.
+            _finishers[key] = EngineHandleBridge.FinishOf(handle, engine, start, FinishLog(scope, targetName));
         }
 
         ValidateLimit(result.Limit);

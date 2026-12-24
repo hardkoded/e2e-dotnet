@@ -531,6 +531,9 @@ public sealed class E2ESession : IAsyncDisposable
 
         var events = SessionEvents.For(options, targetName);
 
+        // An engine's lines lose what the session's startup ledger knows before they leave: the listener's own redaction has no derived secret.
+        Action<string>? notice = options.OnNotice is { } heardLine ? line => heardLine(RedactNow(line)) : null;
+
         // The worker-scoped instance the caller holds (upstream's one EngineSessions per worker) is used when given, so the attempt's
         // launch, settle and close run on the worker's instance; otherwise a fresh one is built for the attempt.
         var attemptStart = new EngineStartOptions
@@ -539,7 +542,7 @@ public sealed class E2ESession : IAsyncDisposable
             TargetName = options.TargetName,
             HostId = options.HostId,
             Headed = options.Headed,
-            Log = options.OnNotice,
+            Log = notice,
             RunId = AttemptReport.RunId,
             Permissions = options.Permissions,
             AllPermissions = options.AllPermissions,
@@ -568,7 +571,7 @@ public sealed class E2ESession : IAsyncDisposable
                     LaunchTimeout = options.LaunchTimeout,
                     CleanupTimeout = options.CleanupTimeout,
                     Overrides = options.Overrides,
-                    OnNotice = options.OnNotice,
+                    OnNotice = notice,
                     Start = attemptStart,
                     Debug = new DebugTrace(options.Debug),
                     Services = options.Services,
@@ -606,9 +609,7 @@ public sealed class E2ESession : IAsyncDisposable
                                 Download = downloads.Push,
                                 Screen = screens.Push,
                                 // A notice after the engine started, and a failure no call awaited, which the next step or the settle fails with.
-                                Notice = tell is null
-                                    ? options.OnNotice
-                                    : message => tell(new SessionEvent.Notice(message)),
+                                Notice = tell is null ? notice : message => tell(new SessionEvent.Notice(message)),
                                 Failure = tell is null ? null : cause => tell(new SessionEvent.Failure(cause)),
                                 UnkeptDownload = cause =>
                                 {
