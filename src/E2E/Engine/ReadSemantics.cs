@@ -2093,7 +2093,7 @@ internal static class ReadSemantics
                 if (ariaHiddenNow) node.ariaHidden = true;
                 markRoleRead(node, el);
                 markRoleHidden(node, el, style, isDropped(el));
-                if (tag === "iframe") markFrame(node, el, style);
+                if (tag === "iframe" || tag === "frame") markFrame(node, el, style);
                 return index;
               };
               const rootTag = tagOf(element).toLowerCase();
@@ -2179,7 +2179,7 @@ internal static class ReadSemantics
                 if (ariaHiddenNow) node.ariaHidden = true;
                 markRoleRead(node, el);
                 markRoleHidden(node, el, style, dropped);
-                if (tag === "iframe") {
+                if (tag === "iframe" || tag === "frame") {
                   markFrame(node, el, style);
                   return;
                 }

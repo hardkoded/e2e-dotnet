@@ -226,7 +226,7 @@ Upstream's refusals of a second argument that is not an options object, and of a
 
 #### `FrameLocator`
 
-`screen.FrameLocator(css)` scopes queries to a frame, and a plain `Screen` query never enters one:
+`screen.FrameLocator(css)` scopes queries to a frame, an `<iframe>` or a frameset's `<frame>`, and a plain `Screen` query never enters one:
 
 ```csharp
 var payment = screen.FrameLocator("#payment-frame");

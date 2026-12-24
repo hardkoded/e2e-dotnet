@@ -141,6 +141,40 @@ public sealed class NestedFrameLocatorsTests
     }
 
     [Fact]
+    public async Task Enters_each_frame_of_a_frameset_page_and_taps_inside_one()
+    {
+        static string Frame(string name, string html) =>
+            $"<frame name=\"{name}\" src=\"data:text/html,{Uri.EscapeDataString(html)}\">";
+        await using var host = await HostAsync(
+            $"<frameset cols=\"200,*\">{Frame("menu", "<button onclick=\"this.textContent = 'Opened'\">Orders</button>")}{Frame("main", "<h1>Dashboard</h1>")}</frameset>"
+        );
+        var orders = await host.Session.LocateAsync(
+            WithinFrames(["frame[name=menu]"], ButtonNamed("Orders")),
+            Timeout,
+            CancellationToken.None
+        );
+        await host.Session.PerformAsync(orders[0], new LocatorAction.Tap(), CancellationToken.None);
+        Assert.Single(
+            await host.Session.LocateAsync(
+                WithinFrames(["frame[name=menu]"], ButtonNamed("Opened")),
+                Timeout,
+                CancellationToken.None
+            )
+        );
+        var heading = new LocatorExpression { Kind = "role", Role = "heading" };
+        Assert.Equal(
+            ["Dashboard"],
+            (
+                await host.Session.LocateAsync(
+                    WithinFrames(["frame[name=main]"], heading),
+                    Timeout,
+                    CancellationToken.None
+                )
+            ).Select(node => node.Name)
+        );
+    }
+
+    [Fact]
     public async Task Reads_a_has_or_hasNot_locator_from_the_same_frame_chain_inside_each_match_and_refuses_one_through_other_frames()
     {
         var notes = "<ul><li><strong>Call recap</strong></li><li>Draft</li></ul>";

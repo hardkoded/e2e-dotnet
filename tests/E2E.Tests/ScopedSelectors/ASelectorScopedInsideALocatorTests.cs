@@ -34,13 +34,17 @@ public sealed class ASelectorScopedInsideALocatorTests : IAsyncLifetime
         <iframe id="frame" srcdoc="<ul aria-label='Framed'><li class='x' data-testid='f1'>fig</li></ul>"></iframe>
         <iframe id="hidden" style="visibility: hidden" srcdoc="<ul aria-label='Hidden'><li class='x' data-testid='h1'>hidden</li></ul>"></iframe>
         <article data-testid="outer"><article data-testid="inner"><p class="direct" data-testid="early">early</p></article><p class="direct" data-testid="late">late</p></article>
-        <ol id="plans" aria-label="Plans"><li data-testid="basic">Basic</li><style>li { margin: 0 }</style><li data-testid="pro">Pro</li><li data-testid="team">Team</li></ol>
+        <ol id="plans" aria-label="Plans" data-testid="plans"><li data-testid="basic">Basic</li><style>li { margin: 0 }</style><li data-testid="pro">Pro</li><li data-testid="team">Team</li></ol>
         <div id="host" data-testid="host"></div>
         <section class="pair" data-testid="pair-1"><div class="wrapper"><div class="inner"><button>One</button></div></div></section>
         <section class="pair" data-testid="pair-2"><div class="wrapper"><div class="inner"><button>Two</button></div></div></section>
         <section data-testid="deck"><div><button data-testid="d1">D1</button></div></section>
         <seat-map data-testid="seats"></seat-map><button class="seat" data-testid="9a">9A</button>
+        <h2>Orders</h2>
+        <article><order-action></order-action><a href="#receipt" data-testid="receipt">Receipt</a></article>
+        <article><button data-testid="cancel">Cancel</button></article>
         <script>
+          document.querySelector('order-action').attachShadow({ mode: 'open' }).innerHTML = '<button data-testid="refund">Refund</button>';
           document.querySelector('seat-map').attachShadow({ mode: 'open' }).innerHTML = '<div id="row" data-testid="row"><button class="seat" data-testid="3a">3A</button></div>';
         </script>
         <script>
@@ -69,7 +73,14 @@ public sealed class ASelectorScopedInsideALocatorTests : IAsyncLifetime
             { "CSS under nested and repeated scope matches", "ul", "li.x", ["a1", "a2", "a2-inner", "b1"] },
             { "a leading // XPath, read from the scope", "#b", "//li", ["b1"] },
             { ":scope, the scope element itself", "#a", ":scope > li", ["a1", "a2"] },
+            {
+                ":is() with a :scope branch, whose other branches skip the scope itself",
+                "#a",
+                ":is(:scope > li, ul)",
+                ["a1", "a2", "a2-list"]
+            },
             { "an XPath parent step, which leaves the scope", "[data-testid=\"a1\"]", "xpath=..", ["a"] },
+            { ":scope inside :nth-child(of), the scope element itself", "#a", ":nth-child(1 of :scope > li)", ["a1"] },
             { "a >> chain", "#a", "li >> nth=1 >> li", ["a2-inner"] },
             {
                 "nested scope matches, in scope order rather than document order",
@@ -85,6 +96,18 @@ public sealed class ASelectorScopedInsideALocatorTests : IAsyncLifetime
                 ["basic", null!, "pro", "team"]
             },
             { "a light-tree selector, from a scope inside an open shadow root", "#row", "css:light=button", ["3a"] },
+            {
+                "a leading ~, with the light DOM of every later sibling before their shadow roots",
+                "h2",
+                ":scope ~ article button",
+                ["cancel", "refund"]
+            },
+            {
+                "a leading + in a selector list, in document order through a shadow root",
+                "h2",
+                ":scope + article button, :scope + article a",
+                ["refund", "receipt"]
+            },
         };
 
     private static TextMatch Exact(string value) => TextMatch.FromString(value);
@@ -308,6 +331,42 @@ public sealed class ASelectorScopedInsideALocatorTests : IAsyncLifetime
         );
         Assert.Equal(["pair-1", "pair-2"], await LocatedAsync(withButton));
         Assert.Empty(await LocatedAsync(Filter(Css("section.pair"), hasNot: buttonInFirstInner)));
+        var ownWrapperButton = Filter(Css("section"), ByRole("button") with { Parent = Css(":scope > .wrapper") });
+        Assert.Equal(
+            await PlaywrightAsync(
+                _page
+                    .Locator("section")
+                    .Filter(new() { Has = _page.Locator(":scope > .wrapper").GetByRole(AriaRole.Button) })
+            ),
+            await LocatedAsync(ownWrapperButton)
+        );
+        Assert.Equal(["pair-1", "pair-2"], await LocatedAsync(ownWrapperButton));
+        var ownWrapperCss = Filter(Css("section"), Css("button", Css(":scope > .wrapper")));
+        Assert.Equal(
+            await PlaywrightAsync(
+                _page.Locator("section").Filter(new() { Has = _page.Locator(":scope > .wrapper").Locator("button") })
+            ),
+            await LocatedAsync(ownWrapperCss)
+        );
+        Assert.Equal(["pair-1", "pair-2"], await LocatedAsync(ownWrapperCss));
+        var childWrapperButton = Filter(Css("section"), ByRole("button") with { Parent = Css("> .wrapper") });
+        Assert.Equal(
+            await PlaywrightAsync(
+                _page.Locator("section").Filter(new() { Has = _page.Locator("> .wrapper").GetByRole(AriaRole.Button) })
+            ),
+            await LocatedAsync(childWrapperButton)
+        );
+        Assert.Equal(["pair-1", "pair-2"], await LocatedAsync(childWrapperButton));
+    }
+
+    [Fact]
+    public async Task Keeps_children_the_page_does_not_render_under_a_semantic_scope_as_Playwright_does()
+    {
+        string[] children = ["basic", null!, "pro", "team"];
+        Assert.Equal(children, await PlaywrightAsync(_page.GetByTestId("plans").Locator(":scope > *")));
+        var byTestId = new LocatorExpression { Kind = "testid", Value = "plans" };
+        Assert.Equal(children, await LocatedAsync(Css(":scope > *", byTestId)));
+        Assert.Equal(children, await LocatedAsync(Css(":scope > *", ByRole("list", "Plans"))));
     }
 
     [Fact]
