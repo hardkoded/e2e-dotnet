@@ -6378,7 +6378,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 _viewport = new ViewportSize { Width = width, Height = height };
                 if (_page is not null)
                 {
-                    await budget.WithinAsync(SetViewportAsync(_page, width, height)).ConfigureAwait(false);
+                    await budget.WithinAsync(SetViewportAsync(_page, width, height, budget)).ConfigureAwait(false);
                 }
 
                 // The size is the attempt's: a tab in the background is sized now when a call names it, and the others when shown or named.
@@ -6526,15 +6526,15 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private Task ApplyMediaAsync(IPage page) =>
             _media.IsEmpty ? Task.CompletedTask : page.EmulateMediaAsync(_media.ToPageOptions());
 
-        private async Task SetViewportAsync(IPage page, int width, int height)
+        private async Task SetViewportAsync(IPage page, int width, int height, OperationBudget? budget = null)
         {
             await page.SetViewportSizeAsync(width, height).ConfigureAwait(false);
-            await SizeWindowAsync(page).ConfigureAwait(false);
+            await SizeWindowAsync(page, budget).ConfigureAwait(false);
         }
 
         // Upstream's sizeWindow. Playwright takes a browser it did not launch for a headed one, and adds a window frame to the
         // viewport, so a headless remote's window is sized again here. A browser this engine launched is already right.
-        private async Task SizeWindowAsync(IPage page)
+        private async Task SizeWindowAsync(IPage page, OperationBudget? budget = null)
         {
             if ((_options.Connect is null && _options.Browser is null) || page.ViewportSize is null)
             {
@@ -6546,6 +6546,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 _actionTimeout > TimeSpan.Zero && _actionTimeout / 2 < MaxSizeWindowWait
                     ? _actionTimeout / 2
                     : MaxSizeWindowWait;
+
+            // Nor more than half of what a call with its own deadline has left.
+            if (budget is not null && budget.Left / 2 < bound)
+            {
+                bound = budget.Left / 2;
+            }
+
             try
             {
                 // Waited for as a whole: a sizing left behind still ends, and detaches its session.
