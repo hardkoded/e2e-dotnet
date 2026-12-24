@@ -29,6 +29,9 @@ internal sealed record EasSessionParams
     /// <summary>An iOS device name or UDID, or an Android AVD hardware profile.</summary>
     public string? DeviceIdentifier { get; init; }
 
+    /// <summary>The Android system image package the emulator boots, as <c>sdkmanager</c> names it (<c>system-images;android-36;google_apis;x86_64</c>); Expo has no such field for iOS and rejects it there.</summary>
+    public string? SystemImagePackage { get; init; }
+
     public int? MaxIdleTimeMinutes { get; init; }
 
     public int? MaxRunTimeMinutes { get; init; }
@@ -121,9 +124,20 @@ internal sealed class EasSessions(ExpoCredentials credentials, HttpClient http)
         Set(input, "maxIdleTimeMinutes", session.MaxIdleTimeMinutes);
         Set(input, "maxRunTimeMinutes", session.MaxRunTimeMinutes);
         Set(input, "packageVersion", session.PackageVersion);
+        var device = new JsonObject();
         if (session.DeviceIdentifier is not null)
         {
-            input[session.Platform.WireName()] = new JsonObject { ["deviceIdentifier"] = session.DeviceIdentifier };
+            device["deviceIdentifier"] = session.DeviceIdentifier;
+        }
+
+        if (session.SystemImagePackage is not null)
+        {
+            device["systemImagePackage"] = session.SystemImagePackage;
+        }
+
+        if (device.Count > 0)
+        {
+            input[session.Platform.WireName()] = device;
         }
 
         var data = await GraphqlAsync(Create, new JsonObject { ["input"] = input }, cancellationToken)

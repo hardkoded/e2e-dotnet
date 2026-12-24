@@ -228,6 +228,7 @@ internal static class StrayRejections
     private sealed record Origin(string? Id, Action<string, Exception>? Between);
 
     private static Action<Exception>? _inTurn;
+    private static Action<Exception>? _process;
     private static string? _lastTest;
     private static bool _installed;
     private static int _looking;
@@ -351,6 +352,28 @@ internal static class StrayRejections
         });
     }
 
+    /// <summary>
+    /// Sends what no turn, run, or attempt takes to <paramref name="take"/> instead of warning, until the returned scope is disposed
+    /// (upstream's <c>process.on('unhandledRejection')</c> of <c>run/uncaught.ts</c>, which the runner holds while it catches uncaught errors).
+    /// </summary>
+    public static IDisposable OnProcess(Action<Exception> take)
+    {
+        ArgumentNullException.ThrowIfNull(take);
+        Install();
+        lock (Gate)
+        {
+            _process += take;
+        }
+
+        return new Ended(() =>
+        {
+            lock (Gate)
+            {
+                _process -= take;
+            }
+        });
+    }
+
     // The exception itself, else the first of the exceptions a task wrapped (a task with several faults reports an aggregate of its own).
     private static Origin? OriginOf(Exception cause)
     {
@@ -378,17 +401,21 @@ internal static class StrayRejections
     {
         ArgumentNullException.ThrowIfNull(cause);
         Action<Exception>? inTurn;
+        Action<Exception>? process;
         Action<Exception>? attempt;
         (string Test, Action<string, Exception>? Between) finished = default;
         LiveRun? newest;
         string? last;
+        var ownFlow = false;
         lock (Gate)
         {
             inTurn = _inTurn;
+            process = _process;
             // Charged to the attempt whose flow threw it; a rejection nobody's flow threw is no attempt's.
             attempt = null;
             if (OriginOf(cause) is { } origin)
             {
+                ownFlow = origin.Id is not null;
                 attempt = origin.Id is null ? null : Attempts.FindLast(each => each.Id == origin.Id).Take;
                 if (attempt is null && origin.Id is not null)
                 {
@@ -423,6 +450,7 @@ internal static class StrayRejections
                 || attempt is not null
                 || newest is not null
                 || finished.Between is not null
+                || process is not null
                 || last is not null;
         }
 
@@ -449,6 +477,21 @@ internal static class StrayRejections
         if (finished.Between is { } between)
         {
             between(finished.Test!, cause);
+            return true;
+        }
+
+        // What an attempt's own flow left is that attempt's and not the process's (upstream's runner ignores what lands while its worker is alive).
+        if (process is not null)
+        {
+            if (ownFlow)
+            {
+                Warn("a promise rejected during the run: " + ErrorRedaction.Redact(cause.Message));
+            }
+            else
+            {
+                process(cause);
+            }
+
             return true;
         }
 

@@ -23,7 +23,7 @@ var options = new MobileOptions
 };
 ```
 
-Set `EXPO_TOKEN` in the environment that starts the tests, or log in with eas-cli. `ExpoSimulatorsOptions` sets the build, the app archive URL, the device, and the session limits. A dynamic app config (`app.config.ts`) needs Node on the path.
+Set `EXPO_TOKEN` in the environment that starts the tests, or log in with eas-cli. `ExpoSimulatorsOptions` sets the build, the app archive URL, the device, the Android system image, and the session limits. The `SystemImage` option picks the Android system image the emulator boots (`system-images;android-36;google_apis;x86_64`); it's Android only. A dynamic app config (`app.config.ts`) needs Node on the path.
 
 Set `E2E_IOS_BUILD_ID` to the ID of a simulator build, and read it into `BuildId` as above. Don't read `EAS_BUILD_ID`: in an Expo Workflows job, Expo sets it to the ID of the running job. In a workflow, set the variable in the test job's `env`, from the output of the build job it needs:
 

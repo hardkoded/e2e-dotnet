@@ -216,7 +216,7 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
         {
             async Task<EngineHandle> Started(EngineHandle? parent, string id)
             {
-                var handle = parent is null ? MobileEngine.BuildEngine(_engine.Runtime) : parent.Sibling!();
+                var handle = parent is null ? MobileEngine.BuildHandle(_engine.Runtime) : parent.Sibling!();
                 await handle.Init!(
                     new EngineInitInfo
                     {

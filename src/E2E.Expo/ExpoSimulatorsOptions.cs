@@ -27,6 +27,12 @@ public sealed record ExpoSimulatorsOptions
     public string? Device { get; init; }
 
     /// <summary>
+    /// Android system image package the emulator boots, as <c>sdkmanager</c> names it
+    /// (<c>system-images;android-36;google_apis;x86_64</c>). Android only: a lease for an iOS target fails. Absent, Expo picks.
+    /// </summary>
+    public string? SystemImage { get; init; }
+
+    /// <summary>
     /// Minutes without an agent-device command after which Expo stops the session. A non-negative integer; zero omits the idle limit. Defaults to 10, or one less than
     /// <see cref="MaxDurationMinutes"/> when that is shorter, since Expo wants it below the duration. A session still
     /// queued once another session of the run has been ready for that one's limit fails the lease: Expo is stopping that one.

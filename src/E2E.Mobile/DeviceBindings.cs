@@ -11,6 +11,29 @@ using E2E.Engine;
 
 namespace E2E.Mobile;
 
+/// <summary>
+/// What <see cref="MobileEngine"/>'s <c>Prepare</c> hands one worker's <c>Start</c> (upstream's <c>MobileWorkerData</c>, <c>mobile/src/bindings.ts</c>): the run and
+/// target the worker belongs to, its slot, and the environment the pool's binding of the target travels in. .NET-only shape: upstream's worker data is the
+/// slot's resource itself; this port's pool keeps its bindings behind <see cref="DeviceBindings.Variable"/>, so the worker data names them.
+/// </summary>
+internal sealed record MobileWorkerData
+{
+    /// <summary>The run <c>Prepare</c> bound the devices for.</summary>
+    public required string RunId { get; init; }
+
+    /// <summary>The target <c>Prepare</c> bound the devices for.</summary>
+    public required string TargetName { get; init; }
+
+    /// <summary>A token no other <c>launch()</c> host holds, which keeps two hosts of one target off each other's bindings.</summary>
+    public string? HostId { get; init; }
+
+    /// <summary>The worker slot, the index of this worker's device among those <c>Prepare</c> bound.</summary>
+    public int WorkerSlot { get; init; }
+
+    /// <summary>The variables <c>Prepare</c> left: the encoded bindings of the target, which the worker's start resolves its device from.</summary>
+    public IReadOnlyDictionary<string, string> Env { get; init; } = new Dictionary<string, string>();
+}
+
 /// <summary>An agent-device daemon other than the local one.</summary>
 /// <param name="BaseUrl">Base URL answering agent-device's <c>GET /health</c> and <c>POST /rpc</c>.</param>
 /// <param name="AuthToken">Bearer token the daemon expects, when it wants one.</param>

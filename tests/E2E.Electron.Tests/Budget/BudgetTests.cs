@@ -101,6 +101,73 @@ public sealed class BudgetTests
     }
 
     [Fact]
+    public async Task Reports_the_calls_own_timeout_abort_as_a_timeout_never_a_cancellation_and_keeps_input_that_went_out_uncertain()
+    {
+        // How core ends a call whose budget ran out: its signal cancels with the timeout signal already cancelled.
+        var sources = new List<CancellationTokenSource>();
+        OperationContext TimingOut()
+        {
+            var timeout = new CancellationTokenSource();
+            var signal = new CancellationTokenSource();
+            sources.AddRange([timeout, signal]);
+            _ = Task.Delay(20)
+                .ContinueWith(
+                    _ =>
+                    {
+                        timeout.Cancel();
+                        signal.Cancel();
+                    },
+                    TaskScheduler.Default
+                );
+            return Operation(5000, signal.Token) with { TimeoutSignal = timeout.Token };
+        }
+
+        try
+        {
+            Assert.Equal(
+                "OPERATION_TIMEOUT",
+                await CodeOf(Budgets.WithBudgetAsync(TimingOut(), "tap", _ => Task.Delay(200)))
+            );
+            // A wait inside the work that the same signal ended, too.
+            Assert.Equal(
+                "OPERATION_TIMEOUT",
+                await CodeOf(Budgets.WithBudgetAsync(TimingOut(), "tap", budget => Task.Delay(200, budget.Call.Signal)))
+            );
+            var committed = Budgets.WithBudgetAsync(TimingOut(), "tap", async budget =>
+            {
+                await budget.SendAsync(() => Task.CompletedTask);
+                await Task.Delay(200, budget.Call.Signal);
+            });
+            Assert.Equal("ACTION_MAY_HAVE_COMMITTED", await CodeOf(committed));
+            using var cancelled = new CancellationTokenSource();
+            cancelled.CancelAfter(20);
+            Assert.Equal(
+                "CANCELLED",
+                await CodeOf(Budgets.WithBudgetAsync(Operation(5000, cancelled.Token), "tap", _ => Task.Delay(200)))
+            );
+            using var spentTimeout = new CancellationTokenSource();
+            using var spent = new CancellationTokenSource();
+            spentTimeout.Cancel();
+            spent.Cancel();
+            using var budget = new global::E2E.Electron.Budget(
+                Operation(5000, spent.Token) with
+                {
+                    TimeoutSignal = spentTimeout.Token,
+                },
+                "type"
+            );
+            Assert.Equal("OPERATION_TIMEOUT", Assert.Throws<EngineException>(budget.Check).Code);
+        }
+        finally
+        {
+            foreach (var source in sources)
+            {
+                source.Dispose();
+            }
+        }
+    }
+
+    [Fact]
     public void Ends_its_waits_a_little_before_its_own_end_so_a_wait_says_what_it_waited_for()
     {
         var budget = new global::E2E.Electron.Budget(Operation(5000), "tap");

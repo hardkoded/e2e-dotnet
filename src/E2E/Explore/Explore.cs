@@ -87,6 +87,12 @@ public sealed class ExploreOptions
     public IEngineDefinition? EngineDefinition { get; init; }
 
     /// <summary>
+    /// Ends the exploration on an uncaught exception or unhandled rejection in this process, so services still stop. For a caller that owns
+    /// the process (<c>e2e explore</c>); anyone else keeps their own handlers. Upstream's <c>catchUncaught</c>.
+    /// </summary>
+    internal bool CatchUncaught { get; init; }
+
+    /// <summary>
     /// Builds the engine of an <c>ios</c> or <c>android</c> target when <see cref="Engine"/> is not set. .NET-only: <c>E2E</c> cannot reference
     /// <c>E2E.Mobile</c>, so the host (<c>e2e explore</c>) supplies it.
     /// </summary>
@@ -332,6 +338,9 @@ public static class Explore
         var video = options.Video is { } videoFlag
             ? new ResolvedRecording(videoFlag, RecordingSource.Run)
             : target.Video;
+        using var uncaught = new UncaughtRun(options.CatchUncaught, redactor.Redact, cancellationToken);
+        var runToken = uncaught.Token;
+
         // The exploration is a run of one test on one target: its start is announced before the services' setup, its plan after it.
         await HostRun.StartedAsync(config, [target.Name], agentName).ConfigureAwait(false);
         foreach (var message in earlyNotices)
@@ -345,9 +354,19 @@ public static class Explore
         }
 
         // The target's services start before the session opens, and a served app's URL is the service's.
-        var acquisition = await RunApps
-            .AcquireAsync(config, target, (line, _) => options.Notice?.Invoke(line), cancellationToken)
-            .ConfigureAwait(false);
+        AppAcquisition acquisition;
+        try
+        {
+            acquisition = await RunApps
+                .AcquireAsync(config, target, (line, _) => options.Notice?.Invoke(line), runToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            await ThrowUncaughtAsync(uncaught, ex, config, cancellationToken).ConfigureAwait(false);
+            throw;
+        }
+
         var (appTarget, appProcesses) = acquisition;
         target = appTarget;
         RunEvents.Emit(new PlanEvent(1, [(ExploreFile, target.Name, 1)]));
@@ -410,18 +429,20 @@ public static class Explore
                 AiTrace = options.AiTrace || E2EFixture.IsOn("E2E_AI_TRACE"),
             };
 
-            attempt = await Standalone.OpenAttemptAsync(sessionOptions, cancellationToken).ConfigureAwait(false);
+            attempt = await Standalone.OpenAttemptAsync(sessionOptions, runToken).ConfigureAwait(false);
         }
-        catch
+        catch (Exception ex)
         {
             // The app this exploration started stops with it, whichever way the open failed.
             await appProcesses.StopAsync(appFailures.Add).ConfigureAwait(false);
+            await ThrowUncaughtAsync(uncaught, ex, config, cancellationToken).ConfigureAwait(false);
             throw;
         }
 
         E2EException? error = null;
         ReportExplore record;
         IReadOnlyList<Exception> cleanup;
+        InfrastructureException? uncaughtError = null;
         try
         {
             var session = attempt.Session;
@@ -445,15 +466,22 @@ public static class Explore
                     Change: change is null ? null : new PlanChange(change.Brief.Complete && givenGoal is null)
                 )
             );
+            Exception? cut = null;
             try
             {
                 await body(
                         new ExploreFixtures(new SessionAgent(session.Agent), token =>
                             session.App.OpenInitialAsync(token)
                         ),
-                        cancellationToken
+                        runToken
                     )
                     .ConfigureAwait(false);
+            }
+            catch (Exception ex)
+                when (uncaught.Error is not null && !cancellationToken.IsCancellationRequested && IsCutShort(ex))
+            {
+                // The uncaught error cut the exploration short: its attempt is interrupted, and that error is the run's.
+                cut = ex;
             }
             catch (E2EException ex)
             {
@@ -465,7 +493,7 @@ public static class Explore
                 session.Exploration = state.Snapshot();
             }
 
-            session.Complete(error, cancellationToken);
+            session.Complete(cut ?? error, cut is null ? cancellationToken : runToken);
             record = state.Snapshot();
         }
         finally
@@ -483,6 +511,19 @@ public static class Explore
             }
 
             cleanup = [.. closed, .. appFailures];
+            uncaughtError = await uncaught.ReleaseAsync().ConfigureAwait(false);
+            if (uncaughtError is not null)
+            {
+                HostRun.Failed(config, uncaughtError);
+                await ReportFile
+                    .RecordRunErrorAsync(
+                        resultsDirectory,
+                        ReportError.Of(ErrorSerializer.Serialize(uncaughtError, config.ProjectRoot, redactor.Redact)),
+                        !cancellationToken.IsCancellationRequested,
+                        CancellationToken.None
+                    )
+                    .ConfigureAwait(false);
+            }
         }
 
         var cleanupErrors = cleanup
@@ -495,18 +536,48 @@ public static class Explore
             )
             .Select(failure => (E2EException)ErrorRedaction.Cause(failure, redactor.Redact)!)
             .ToList();
+        E2EException[] runErrors = uncaughtError is null ? [] : [uncaughtError];
         var exitCode = ErrorSerializer.CombineExitCodes(
             cleanupErrors
+                .Concat(runErrors)
                 .Select(failure => ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category))
                 .Append(Runner.ExitCodeOf(error))
         );
-        var status = cleanupErrors.Count > 0 ? RunStatus.Failed : Runner.StatusOf(error);
-        return new ExploreOutcome(status, exitCode, error ?? cleanupErrors.FirstOrDefault(), record)
+        var status = cleanupErrors.Count > 0 || runErrors.Length > 0 ? RunStatus.Failed : Runner.StatusOf(error);
+        return new ExploreOutcome(status, exitCode, error ?? uncaughtError ?? cleanupErrors.FirstOrDefault(), record)
         {
             Artifacts = attempt.Session.Artifacts,
             ArtifactsRoot = Path.GetFullPath(resultsDirectory),
         };
     }
+
+    // Before a test started there is no report: an uncaught error that cut the start short is what the exploration throws, and one beside a
+    // failure of its own is told to the run's events while that failure is thrown.
+    private static async Task ThrowUncaughtAsync(
+        UncaughtRun uncaught,
+        Exception failure,
+        E2EConfig config,
+        CancellationToken cancellationToken
+    )
+    {
+        if (
+            await uncaught.ReleaseAsync().ConfigureAwait(false) is not { } cause
+            || cancellationToken.IsCancellationRequested
+        )
+        {
+            return;
+        }
+
+        if (IsCutShort(failure))
+        {
+            throw cause;
+        }
+
+        HostRun.Failed(config, cause);
+    }
+
+    private static bool IsCutShort(Exception failure) =>
+        failure is OperationCanceledException or E2EException { Code: EngineErrorCodes.Cancelled };
 
     private static E2EConfig LoadConfig(ExploreOptions options)
     {

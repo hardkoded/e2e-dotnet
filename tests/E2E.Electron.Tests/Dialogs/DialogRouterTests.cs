@@ -8,6 +8,39 @@ namespace E2E.Electron.Tests.Dialogs;
 public sealed class DialogRouterTests
 {
     [Fact]
+    public async Task Reports_an_automatic_answer_the_page_refused_and_dismisses_the_dialog_but_not_one_whose_window_closed()
+    {
+        List<Exception> errors = [];
+        List<bool> answers = [];
+        var router = new DialogRouter(errors.Add);
+        OpenDialog Refusing(string reason) =>
+            new()
+            {
+                Type = DialogType.Alert,
+                Message = "Heads up",
+                Answer = accept =>
+                {
+                    if (accept)
+                    {
+                        throw new InvalidOperationException(reason);
+                    }
+
+                    answers.Add(accept);
+                    return Task.CompletedTask;
+                },
+            };
+        router.Add(DialogHandler.Accept);
+        router.Dispatch(Refusing("Not attached to an active page"));
+        router.Dispatch(Refusing("Session with given id not found"));
+        await router.SettledAsync();
+
+        var error = Assert.IsType<EngineException>(Assert.Single(errors));
+        Assert.Equal("ENGINE_FAILURE", error.Code);
+        Assert.Contains("accept the alert dialog: Not attached", error.Message, StringComparison.Ordinal);
+        Assert.Equal([false, false], answers);
+    }
+
+    [Fact]
     public async Task Reports_a_handler_that_failed_answering_the_dialog_all_the_same_and_survives_a_listener_that_throws()
     {
         List<bool> answers = [];

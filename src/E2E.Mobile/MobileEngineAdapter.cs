@@ -219,7 +219,7 @@ public sealed partial class MobileEngineAdapter
         Runtime = new MobileRuntime(options, createClient);
     }
 
-    /// <summary>What every worker of this engine shares: its options, client factory, pool, and the surfaces with an attempt open. The handle <see cref="MobileEngine.BuildEngine"/> is built over the same runtime.</summary>
+    /// <summary>What every worker of this engine shares: its options, client factory, pool, and the surfaces with an attempt open. The handle <see cref="MobileEngine.BuildHandle"/> is built over the same runtime.</summary>
     internal MobileRuntime Runtime { get; }
 
     public MobileOptions Options => Runtime.Options;
