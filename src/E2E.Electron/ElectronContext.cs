@@ -7,7 +7,7 @@ using E2E.Engine;
 namespace E2E.Electron;
 
 /// <summary>
-/// What <see cref="ElectronContext.Metadata"/> names about the app an Electron context runs: the versions the app's last launch reported, else the
+/// What <c>context.Metadata</c> names about the app an Electron context runs: the versions the app's last launch reported, else the
 /// installed binary's. Upstream's <c>ElectronMetadata</c> (<c>electron/fixtures.ts</c>).
 /// </summary>
 public sealed class ElectronMetadata
@@ -26,22 +26,16 @@ public sealed class ElectronMetadata
 }
 
 /// <summary>
-/// The context of an Electron target: the app, each of its windows as a screen, and what the app does, flat on it: <c>context.EvaluateAsync()</c>, <c>context.Expect</c>. The window calls are left out, since <see cref="WindowContext.ScreensAsync"/> and
-/// <c>WaitForScreenAsync</c> replace them, and so is <c>Locator</c>: <c>screen.Locator()</c> queries one window. Each call is a
-/// <c>context.&lt;method&gt;</c> step. Upstream's <c>ElectronContext</c> (<c>electron/fixtures.ts</c>).
+/// What an Electron target adds to its <c>context</c>, read with <c>context.Members&lt;ElectronContextMembers&gt;()</c>: the app and what the app does,
+/// <c>EvaluateAsync()</c>, <c>Expect</c>. The window calls are left out, since the core context's <c>ScreensAsync</c> and <c>WaitForScreenAsync</c>
+/// replace them, and so is <c>Locator</c>: <c>screen.Locator()</c> queries one window. Each call is a <c>context.&lt;method&gt;</c> step. Upstream's
+/// <c>ElectronContextMembers</c> (<c>electron/fixtures.ts</c>); upstream copies these onto <c>context</c>, which a C# object cannot take at run time.
 /// </summary>
-public sealed class ElectronContext : WindowContext
+public sealed class ElectronContextMembers
 {
-    internal ElectronContext(ContextInit init)
-        : base(init) { }
+    internal ElectronContextMembers(Electron electron) => Electron = electron;
 
-    /// <summary>The engine's <see cref="EngineMembersSpec.ContextFactory"/>: what the harness builds an Electron target's context with.</summary>
-    internal static Context Create(ContextInit init) => new ElectronContext(init);
-
-    /// <summary>The versions of the app: its last launch's, else the installed binary's. Read on each access.</summary>
-    public override ElectronMetadata Metadata => new(Electron.Surface.Info);
-
-    internal Electron Electron => Members<Electron>();
+    internal Electron Electron { get; }
 
     /// <inheritdoc cref="E2E.Electron.Electron.Expect"/>
     public IElectronExpectation Expect => Electron.Expect;

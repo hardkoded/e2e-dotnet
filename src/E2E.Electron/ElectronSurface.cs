@@ -221,6 +221,29 @@ internal sealed partial class ElectronSurface
         return Task.CompletedTask;
     }
 
+    /// <summary>What a worker resolved once, for every handle it opens: the project, the app, the binary. Upstream's <c>startWorker</c> reads the same facts once and hands them to each <c>ElectronSurface</c>.</summary>
+    internal sealed record WorkerFacts(
+        string ProjectRoot,
+        EngineAppInfo App,
+        IReadOnlyDictionary<string, string?> Env,
+        string? Executable,
+        string? Installed
+    );
+
+    /// <summary>The facts <see cref="InitAsync"/> resolved. Upstream's <c>startWorker</c> keeps them in its closure.</summary>
+    internal WorkerFacts Worker() => new(_projectRoot, _appInfo, _runEnv, _executable, _installed);
+
+    /// <summary>Takes the facts a worker resolved, as upstream's surface takes <c>projectRoot</c>, <c>app</c>, <c>executable</c>, <c>env</c> and <c>installed</c> from its options.</summary>
+    internal void Adopt(WorkerFacts facts)
+    {
+        ArgumentNullException.ThrowIfNull(facts);
+        _projectRoot = facts.ProjectRoot;
+        _appInfo = facts.App;
+        _runEnv = facts.Env;
+        _executable = facts.Executable;
+        _installed = facts.Installed;
+    }
+
     /// <summary>Facts about what the handle runs on: the versions of its last launch, else the installed binary's. Upstream's <c>info()</c>.</summary>
     internal IReadOnlyDictionary<string, string> Info() =>
         _app.Versions

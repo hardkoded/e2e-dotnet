@@ -16,20 +16,30 @@ namespace E2E.Electron.NUnit;
 /// </summary>
 public abstract class ElectronTest : E2ETest
 {
-    private ElectronEngineAdapter? _engine;
+    private Engine<object>? _engine;
 
     /// <summary>
-    /// The test's context on this engine's target, with the app's members flat on it. .NET-only: upstream's <c>context</c>
-    /// narrows to the engine's context type, which a C# base class cannot do through <see cref="E2EFixture.Context"/>.
+    /// The test's context on this engine's target: its screens (one per window), its app, and its steps. .NET-only: upstream's <c>context</c> narrows to the
+    /// engine's context type, which a C# base class cannot do through <see cref="E2EFixture.Context"/>.
     /// </summary>
-    protected ElectronContext ElectronContext =>
-        (ElectronContext)(
+    protected WindowContext WindowContext =>
+        (WindowContext)(
             Context.Context ?? throw new InvalidOperationException("The engine starts with the test session.")
         );
+
+    /// <summary>
+    /// What the Electron engine adds to the test's context: the app's members, <c>context.Members&lt;ElectronContextMembers&gt;()</c>. .NET-only: upstream's
+    /// <c>context</c> carries them flat, which a C# object cannot do at run time.
+    /// </summary>
+    protected ElectronContextMembers ElectronContext =>
+        (
+            Context.Context ?? throw new InvalidOperationException("The engine starts with the test session.")
+        ).Members<ElectronContextMembers>();
 
     /// <summary>The options of the engine: the executable, the environment, the working directory, the test id attribute, how long to settle.</summary>
     protected virtual ElectronOptions CreateElectronOptions() => new();
 
-    /// <summary>An <see cref="ElectronEngineAdapter"/> over the app the target names.</summary>
-    protected override IEngine CreateEngine() => _engine = new ElectronEngineAdapter(CreateElectronOptions());
+    /// <summary>The <see cref="ElectronEngine"/> over the app the target names, one for the test's whole run.</summary>
+    protected override IEngineDefinition? CreateEngineDefinition() =>
+        _engine ??= ElectronEngine.Create(CreateElectronOptions());
 }

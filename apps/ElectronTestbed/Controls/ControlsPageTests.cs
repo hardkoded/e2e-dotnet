@@ -144,15 +144,11 @@ public sealed class ControlsPageTests : TestbedTest
         await Expect.That(Screen.GetByTestId("ada-row")).ToHaveTextAsync("Ada 36");
         await Expect.That(Screen.GetByText("SHOUTY TEXT")).ToHaveTextAsync("SHOUTY TEXT");
         await Expect
-            .That(
-                ElectronContext
-                    .Screen.Members<ElectronScreenMembers>()
-                    .Locator("[data-testid=\"size\"] option[value=\"s\"]")
-            )
+            .That(Context.Screen.Members<ElectronScreenMembers>().Locator("[data-testid=\"size\"] option[value=\"s\"]"))
             .ToHaveTextAsync("Small");
         await Expect.That(Screen.GetByTestId("invisible")).ToBeHiddenAsync();
         await Expect
-            .That(ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("[data-testid=\"invisible\"]"))
+            .That(Context.Screen.Members<ElectronScreenMembers>().Locator("[data-testid=\"invisible\"]"))
             .ToBeHiddenAsync();
     }
 
@@ -166,9 +162,7 @@ public sealed class ControlsPageTests : TestbedTest
         Assert.Equal(
             "INVALID_LOCATOR",
             (
-                await RefusedAsync(() =>
-                    ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("div[[").CountAsync()
-                )
+                await RefusedAsync(() => Context.Screen.Members<ElectronScreenMembers>().Locator("div[[").CountAsync())
             ).Code
         );
     }

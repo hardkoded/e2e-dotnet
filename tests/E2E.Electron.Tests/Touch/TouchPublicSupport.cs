@@ -13,20 +13,20 @@ namespace E2E.Electron.Tests.Touch;
 
 /// <summary>
 /// A session on an app showing a served page route, opened through the public <c>Launch.LaunchAsync</c> with
-/// <see cref="ElectronEngineAdapter"/>. Upstream's <c>openOn</c> in <c>integration/touch.test.ts</c>.
+/// <see cref="ElectronEngine"/>. Upstream's <c>openOn</c> in <c>integration/touch.test.ts</c>.
 /// </summary>
 internal sealed class TouchPublicApp : IAsyncDisposable
 {
     public TouchPublicApp(Core.Context context, string directory)
     {
         Context = context;
-        Electron = Assert.IsType<ElectronContext>(context);
+        Electron = context.Members<ElectronContextMembers>();
         Directory = directory;
     }
 
     public Core.Context Context { get; }
 
-    public ElectronContext Electron { get; }
+    public ElectronContextMembers Electron { get; }
 
     public Core.Screen Screen => Context.Screen;
 
@@ -84,7 +84,7 @@ internal static class TouchPublic
         Core.Context? context = null;
         try
         {
-            var engine = new ElectronEngineAdapter(
+            var engine = ElectronEngine.Create(
                 new ElectronOptions
                 {
                     ExecutablePath = ElectronBinary.Binary(),
@@ -93,7 +93,7 @@ internal static class TouchPublic
                 }
             );
             context = await Core
-                .Launch.LaunchAsync<ElectronFixtures>(
+                .Launch.LaunchAsync(
                     engine,
                     new Core.LaunchOptions
                     {

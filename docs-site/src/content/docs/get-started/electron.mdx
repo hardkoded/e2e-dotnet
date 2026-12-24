@@ -65,7 +65,7 @@ public sealed class SignInTests : ElectronTest
         await Screen.GetByRole("button", new() { Name = "Sign in" }).TapAsync();
         await Expect.That(Screen.GetByTestId("status")).ToContainTextAsync("Signed in as ada");
 
-        var settings = await ElectronContext.WaitForScreenAsync(() =>
+        var settings = await WindowContext.WaitForScreenAsync(() =>
             Screen.GetByRole("button", new() { Name = "Open settings" }).TapAsync());
         await Expect.That(settings.GetByRole("heading", new() { Name = "Settings" })).ToBeVisibleAsync();
 
@@ -101,14 +101,14 @@ public async Task Opens_on_saved_settings()
 
 ## Work with several windows
 
-Windows work like [tabs in a browser test](/reference/web/): each open window is a screen of the context. `Screen` stays on the first window. A window the app opens doesn't become the active one on its own: `ElectronContext.WaitForScreenAsync()` runs the step that opens it and returns it as a screen, and `ActivateAsync()` makes a screen the active one, the one the agent acts on. When the active window closes, the window that opened it is active again, or else the one active before it.
+Windows work like [tabs in a browser test](/reference/web/): each open window is a screen of the context. `Screen` stays on the first window. A window the app opens doesn't become the active one on its own: `WindowContext.WaitForScreenAsync()` runs the step that opens it and returns it as a screen, and `ActivateAsync()` makes a screen the active one, the one the agent acts on. When the active window closes, the window that opened it is active again, or else the one active before it.
 
 ```csharp
-var settings = await ElectronContext.WaitForScreenAsync(() =>
+var settings = await WindowContext.WaitForScreenAsync(() =>
     Screen.GetByRole("button", new() { Name = "Open settings" }).TapAsync());
 await Expect.That(settings.GetByRole("heading", new() { Name = "Settings" })).ToBeVisibleAsync();
 
-var main = (await ElectronContext.ScreensAsync())[0];
+var main = (await WindowContext.ScreensAsync())[0];
 await main.ActivateAsync();
 await settings.CloseAsync();
 ```
@@ -116,7 +116,7 @@ await settings.CloseAsync();
 For a window the app opens by itself, such as the main window after a splash screen, wait for it by title or URL:
 
 ```csharp
-var main = await ElectronContext.WaitForScreenAsync(new ScreenMatcher { Title = "My App" });
+var main = await WindowContext.WaitForScreenAsync(new ScreenMatcher { Title = "My App" });
 await main.ActivateAsync();
 ```
 
@@ -140,7 +140,7 @@ The function is JavaScript sent as text, so it can't close over variables from t
 `Members<ElectronScreenMembers>().EvaluateAsync()` on a window's screen runs a function in the window's page, where the app's own globals are. It follows the same rules as `ElectronContext.EvaluateAsync()`: the function is sent as text, and the argument and the result are plain JSON.
 
 ```csharp
-var window = (await ElectronContext.ScreensAsync())[0].Members<ElectronScreenMembers>();
+var window = (await WindowContext.ScreensAsync())[0].Members<ElectronScreenMembers>();
 var theme = (string?)await window.EvaluateAsync("(key) => localStorage.getItem(key)", "theme");
 await window.ReloadAsync();
 ```

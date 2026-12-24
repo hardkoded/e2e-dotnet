@@ -16,20 +16,25 @@ internal sealed class PublicApp : IAsyncDisposable
 {
     private readonly string _directory;
 
-    private PublicApp(ElectronContext context, string directory)
+    private PublicApp(Core.WindowContext context, string directory)
     {
         Context = context;
+        Electron = context.Members<ElectronContextMembers>();
         _directory = directory;
     }
 
-    public ElectronContext Context { get; }
+    /// <summary>The core context of the app's target: its screens and its app.</summary>
+    public Core.WindowContext Context { get; }
+
+    /// <summary>What the Electron engine adds to the context. Upstream's members, flat on <c>context</c>.</summary>
+    public ElectronContextMembers Electron { get; }
 
     public Core.App App => Context.App;
 
     public WindowScreen Screen => Context.Screen;
 
     /// <summary>The user-data directory of the app, which every process it starts gets on its command line.</summary>
-    public string UserDataDir => Context.UserDataDir;
+    public string UserDataDir => Electron.UserDataDir;
 
     /// <summary>Upstream's <c>dataUrl</c>: a URL that shows <paramref name="html"/>.</summary>
     public static string DataUrl(string html) => "data:text/html," + Uri.EscapeDataString(html);
@@ -83,11 +88,11 @@ internal sealed class PublicApp : IAsyncDisposable
                 }
             }
 
-            var engine = new ElectronEngineAdapter(
+            var engine = ElectronEngine.Create(
                 new ElectronOptions { ExecutablePath = executablePath, Env = ElectronBinary.LaunchEnvironment() }
             );
             context = await Core
-                .Launch.LaunchAsync<ElectronFixtures>(
+                .Launch.LaunchAsync(
                     engine,
                     (options ?? new Core.LaunchOptions()) with
                     {
@@ -97,7 +102,7 @@ internal sealed class PublicApp : IAsyncDisposable
                     }
                 )
                 .ConfigureAwait(false);
-            return new PublicApp(Assert.IsType<ElectronContext>(context), directory);
+            return new PublicApp(Assert.IsType<Core.WindowContext>(context), directory);
         }
         catch
         {
@@ -138,7 +143,7 @@ internal sealed class PublicApp : IAsyncDisposable
     /// <summary>A main-process function, as <c>context.app.evaluate</c>.</summary>
     public async Task<T?> EvaluateAsync<T>(string function, object? arg = null) =>
         JsonSerializer.Deserialize<T>(
-            JsonSerializer.Serialize(await Context.EvaluateAsync(function, arg).ConfigureAwait(false))
+            JsonSerializer.Serialize(await Electron.EvaluateAsync(function, arg).ConfigureAwait(false))
         );
 
     /// <summary>A function in the page of the active window, as <c>context.screen.evaluate</c>.</summary>

@@ -89,9 +89,3 @@ public record ElectronAppOpenOptions : AppOpenOptions
     /// <summary>The directory the app's process starts in, over the engine's <c>cwd</c>: absolute, or relative to the project root.</summary>
     public string? Cwd { get; init; }
 }
-
-/// <summary>What a session on an <see cref="ElectronEngineAdapter"/> holds beside <c>Screen</c> and <c>App</c>: nothing of its own, since the app's members are flat on <see cref="ElectronContext"/>. Upstream's <c>ElectronFixtures</c>.</summary>
-public sealed class ElectronFixtures
-{
-    internal ElectronFixtures() { }
-}

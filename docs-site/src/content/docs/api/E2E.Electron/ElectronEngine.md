@@ -96,7 +96,7 @@ The platform the engine drives. Upstream's `platform`.
 
 
 ```csharp
-public static EngineHandle Create(ElectronOptions? options = null)
+public static Engine<object> Create(ElectronOptions? options = null)
 ```
 
 
@@ -111,7 +111,7 @@ on the first, whichever one is active. Upstream's `electron()`.
 | --- | --- | --- |
 | `options` | [ElectronOptions](/api/E2E.Electron/ElectronOptions/) | The engine's options. |
 
-**Returns:** [EngineHandle](/api/E2E.Engine/EngineHandle/)
+**Returns:** `Engine<object>`
 
 <a id="E2E_Electron_ElectronEngine_Validate_"></a>
 <a id="E2E_Electron_ElectronEngine_Validate_E2E_Engine_EngineAppDeclaration_E2E_Engine_EngineValidateOptions_System_String_"></a>

@@ -257,7 +257,7 @@ public sealed class ExpectElectronAndTheFixturesWaitsTests : TestbedTest
         // A class read goes through the same wait, and ends the same way.
         var classRead = await RefusedAsync(() =>
             ElectronContext.Expect.ToHaveClassAsync(
-                ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("body"),
+                Context.Screen.Members<ElectronScreenMembers>().Locator("body"),
                 "x",
                 Within(20_000)
             )
@@ -322,11 +322,11 @@ public sealed class ExpectElectronAndTheFixturesWaitsTests : TestbedTest
         await Expect.That(Screen.GetByRole("heading", "Controls")).ToBeVisibleAsync();
         var scan = Screen.GetByTestId("glyph-button");
         await ElectronContext.Expect.ToHaveClassAsync(
-            ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("i.glyph"),
+            Context.Screen.Members<ElectronScreenMembers>().Locator("i.glyph"),
             "glyph"
         );
         await ElectronContext.Expect.ToHaveClassAsync(
-            ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("i.glyph"),
+            Context.Screen.Members<ElectronScreenMembers>().Locator("i.glyph"),
             new Regex("^gly")
         );
         await ElectronContext.Expect.Not.ToHaveClassAsync(scan, "glyph");
@@ -352,7 +352,7 @@ public sealed class ExpectElectronAndTheFixturesWaitsTests : TestbedTest
         // A node that never comes is the assertion's failure; several are the locator's.
         var none = await RefusedAsync(() =>
             ElectronContext.Expect.ToHaveClassAsync(
-                ElectronContext.Screen.Members<ElectronScreenMembers>().Locator(".no-such"),
+                Context.Screen.Members<ElectronScreenMembers>().Locator(".no-such"),
                 "x",
                 Within(300)
             )
@@ -364,7 +364,7 @@ public sealed class ExpectElectronAndTheFixturesWaitsTests : TestbedTest
             (
                 await RefusedAsync(() =>
                     ElectronContext.Expect.ToHaveClassAsync(
-                        ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("button"),
+                        Context.Screen.Members<ElectronScreenMembers>().Locator("button"),
                         "x"
                     )
                 )

@@ -87,9 +87,8 @@ public abstract class E2EFixture
     protected virtual EngineHandle? CreateEngineHandle() => null;
 
     /// <summary>
-    /// The v2 engine (<see cref="Engine{TWorkerData}"/>) this fixture runs, served as it is, when the target declares none. Override to supply
-    /// one instead of <see cref="CreateEngine()"/>, as <c>WinAppTest</c> does. .NET-only: upstream's config holds the engine, and a C# test
-    /// base class builds it from its own options.
+    /// The v2 engine this fixture runs, served as it is, when the target declares none. Override to supply an <see cref="Engine{TWorkerData}"/> instead of
+    /// <see cref="CreateEngine()"/>. .NET-only: upstream's target holds its engine, and a test base class has no config to put one in.
     /// </summary>
     protected virtual IEngineDefinition? CreateEngineDefinition() => null;
 
@@ -549,8 +548,7 @@ public abstract class E2EFixture
         // A target that declares an engine runs it as it is (upstream's target.engine is always an engine).
         var definition =
             declared.Engine is { } declaredEngine ? EngineDefinitions.Of(declaredEngine)
-            : declared.EngineHandle is null && CreateEngineDefinition() is { } madeEngine
-                ? EngineDefinitions.Of(madeEngine)
+            : declared.EngineHandle is null && CreateEngineDefinition() is { } created ? EngineDefinitions.Of(created)
             : null;
         var handle = definition is null ? declared.EngineHandle ?? CreateEngineHandle() : null;
 
