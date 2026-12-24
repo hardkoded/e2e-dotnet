@@ -44,30 +44,20 @@ internal sealed partial class MobileSurface
             return array.Deserialize<List<RawNode>>(NodeJson) ?? [];
         }
 
-        var copy = new JsonArray();
+        var copy = (JsonArray)array.DeepClone();
         var mixed = new HashSet<int>();
-        for (var index = 0; index < array.Count; index++)
+        for (var index = 0; index < copy.Count; index++)
         {
             if (
-                array[index] is JsonObject node
+                copy[index] is JsonObject node
                 && node["checked"] is JsonValue { } flag
                 && flag.TryGetValue<string>(out var text)
                 && text == "mixed"
             )
             {
-                var withoutChecked = new JsonObject();
-                foreach (var entry in node)
-                {
-                    withoutChecked[entry.Key] = entry.Value;
-                }
-
-                withoutChecked.Remove("checked");
+                node.Remove("checked");
                 mixed.Add(index);
-                copy.Add(withoutChecked);
-                continue;
             }
-
-            copy.Add(array[index]);
         }
 
         var nodes = copy.Deserialize<List<RawNode>>(NodeJson) ?? [];

@@ -1690,4 +1690,30 @@ public sealed class SnapshotProjectionTests
         Assert.Equal("radio", projected.Index[1].Node.Role);
         Assert.Equal(S(("checked", true)), projected.Index[1].States);
     }
+
+    /// <summary>
+    /// A node the device reported as `checked: "mixed"` keeps no checked state even when its React Native
+    /// accessibility value spells a checked state.
+    /// </summary>
+    [Fact]
+    public void Keeps_a_mixed_node_without_checked_state_even_when_its_value_spell_states_it()
+    {
+        var projected = Project(
+            N("@e1", index: 0, depth: 0, type: "application", label: "Shop", rect: R(0, 0, 390, 844)),
+            N(
+                "@e2",
+                index: 1,
+                parentIndex: 0,
+                depth: 1,
+                type: "Other",
+                label: "Choose",
+                value: "checkbox, unchecked"
+            ) with
+            {
+                CheckedIsMixed = true,
+            }
+        );
+        var node = projected.Index.Single(entry => entry.Raw.Ref == "@e2");
+        Assert.DoesNotContain("checked", node.States.Keys);
+    }
 }
