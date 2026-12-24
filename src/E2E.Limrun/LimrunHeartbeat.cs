@@ -80,9 +80,10 @@ internal static class LimrunHeartbeat
                 {
                     log($"driver lease renewal failed: {cause.Message}");
                 }
-                catch (Exception)
+                catch (Exception cause)
                 {
                     // Stopped: a renewal cancelled in flight is the expected end.
+                    System.Diagnostics.Debug.WriteLine(cause.Message);
                 }
             }
         });

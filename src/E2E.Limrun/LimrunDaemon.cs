@@ -181,9 +181,10 @@ internal static class LimrunDaemon
                     : host.StopDaemonAsync(stateDirectory, started.Environment, bound.Token)
             ).ConfigureAwait(false);
         }
-        catch (Exception)
+        catch (Exception cause)
         {
             // The cleanup that gave up already reported the state it kept.
+            System.Diagnostics.Debug.WriteLine(cause.Message);
         }
     }
 
