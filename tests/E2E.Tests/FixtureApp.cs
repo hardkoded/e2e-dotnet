@@ -13,18 +13,6 @@ namespace E2E.Tests;
 /// <summary>The pages of upstream's <c>tests/helpers/fixture-app.ts</c> that the CDP, media, clock, and scroll tests use.</summary>
 internal static class FixtureApp
 {
-    private const string Home = """
-        <!doctype html>
-        <html>
-        <head><title>Fixture Home</title></head>
-        <body>
-        <h1>Home</h1>
-        <input id="readonly" readonly>
-        <div id="class-card" class="card active" data-extra="node-only">Card</div>
-        </body>
-        </html>
-        """;
-
     private const string Values = """
         <!doctype html>
         <html>
@@ -215,7 +203,7 @@ internal static class FixtureApp
             """;
     }
 
-    /// <summary>Starts the fixture app: <c>/</c>, <c>/login</c>, <c>/form</c>, <c>/values</c>, <c>/page-errors</c>, <c>/media</c>, <c>/clock</c>, <c>/smooth-scroll</c>, <c>/pwa</c>, <c>/events</c>, and <c>/fresh</c>. A path in <paramref name="redirects"/> answers <c>302</c> to its value.</summary>
+    /// <summary>Starts the fixture app: <c>/login</c> (and any unknown path), <c>/form</c>, <c>/values</c>, <c>/page-errors</c>, <c>/media</c>, <c>/clock</c>, <c>/smooth-scroll</c>, <c>/pwa</c>, <c>/events</c>, and <c>/fresh</c>. A path in <paramref name="redirects"/> answers <c>302</c> to its value.</summary>
     public static Task<TinySite> StartAsync(IDictionary<string, string>? redirects = null)
     {
         return TinySite.StartAsync(async context =>
@@ -231,9 +219,6 @@ internal static class FixtureApp
 
             switch (url.AbsolutePath)
             {
-                case "/":
-                    await TinySite.RespondAsync(context, Home);
-                    return;
                 case "/values":
                     await TinySite.RespondAsync(context, Values);
                     return;
