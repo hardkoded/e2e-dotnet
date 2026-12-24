@@ -24,7 +24,7 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
     private RevocableHandle<MobileSurface>? _held;
     private Task? _disposal;
     private volatile bool _disposed;
-    private readonly CancellationTokenSource _closing = new();
+    private CancellationTokenSource _closing = new();
     private readonly HashSet<Task> _pending = [];
 
     /// <summary>What the worker's <c>init</c> named: its target, slot, and the environment <c>prepare</c> left. Upstream's worker data of <c>startWorker</c>.</summary>
@@ -32,6 +32,20 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
     {
         ArgumentNullException.ThrowIfNull(info);
         _init = info;
+
+        // .NET-only, temporary (#4431): the in-tree handle the engine bridge starts a worker on again after a dispose is one scope, so a start makes
+        // it a live worker again. A v2 worker is a scope of its own.
+        if (parent is null && _disposed)
+        {
+            lock (_pending)
+            {
+                _disposed = false;
+                _siblings.Clear();
+            }
+
+            _closing.Dispose();
+            _closing = new CancellationTokenSource();
+        }
     }
 
     /// <summary>The surface of the attempt running on this worker, if one is.</summary>
@@ -111,16 +125,31 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
         _target = _init?.TargetName ?? runtime.Options.TargetName;
         if (parent is null)
         {
+            // Upstream applies its disposal check and closing signal to every open: one under way when the worker is disposed stops, and
+            // one after it never starts.
+            if (_disposed)
+            {
+                throw DisposedWorker();
+            }
+
             _slot = _init?.WorkerSlot ?? 0;
-            Bind(
-                await StartSurfaceAsync(
-                        context,
-                        await UnpreparedAsync(context, device).ConfigureAwait(false),
-                        context.Signal
-                    )
-                    .ConfigureAwait(false),
-                context.AttemptId
-            );
+            using var starting = CancellationTokenSource.CreateLinkedTokenSource(context.Signal, _closing.Token);
+            var start = StartPrimaryAsync(context, device, starting.Token);
+            if (!Track(start))
+            {
+                await start.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                throw DisposedWorker();
+            }
+
+            try
+            {
+                await start.ConfigureAwait(false);
+            }
+            catch (Exception) when (_disposed)
+            {
+                throw DisposedWorker();
+            }
+
             return;
         }
 
@@ -130,6 +159,7 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
             throw DisposedWorker();
         }
 
+        parent.Adopt(this);
         using var opening = CancellationTokenSource.CreateLinkedTokenSource(context.Signal, parent._closing.Token);
         var open = OpenAnotherAsync(context, device, opening.Token);
         if (!parent.Track(open))
@@ -226,6 +256,47 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
                 retryable: false
             )
             : (binding, session);
+    }
+
+    private async Task StartPrimaryAsync(
+        EngineAttemptContext context,
+        string? device,
+        CancellationToken cancellationToken
+    )
+    {
+        var surface = await StartSurfaceAsync(
+                context,
+                await UnpreparedAsync(context, device).ConfigureAwait(false),
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+        if (_disposed)
+        {
+            // A dispose that ran while this opened ends the worker's device: nothing to hand out.
+            try
+            {
+                await surface.DisposeAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+#pragma warning disable CA2219
+                throw DisposedWorker();
+#pragma warning restore CA2219
+            }
+        }
+
+        Bind(surface, context.AttemptId);
+    }
+
+    private readonly List<MobileWorkerScope> _siblings = [];
+
+    /// <summary>Remembers a scope opened beside this worker's, so this worker's dispose ends its device too.</summary>
+    private void Adopt(MobileWorkerScope sibling)
+    {
+        lock (_pending)
+        {
+            _siblings.Add(sibling);
+        }
     }
 
     private bool Track(Task open)
@@ -440,6 +511,21 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
         budget.Cancel();
         if (finished != _disposal)
         {
+            // The surface stays owned until its end finishes; once it does, the worker is free for the next attempt.
+            var abandoned = _disposal;
+            _ = abandoned.ContinueWith(
+                _ =>
+                {
+                    if (ReferenceEquals(_disposal, abandoned))
+                    {
+                        _disposal = null;
+                        _surface = null;
+                    }
+                },
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default
+            );
             throw new EngineException(
                 "CLEANUP_TIMEOUT",
                 $"the engine session did not end within {context.Timeout.TotalMilliseconds:0} ms."
@@ -496,11 +582,24 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
                 _init?.Log("a context still opening did not stop within the dispose budget");
             }
 
-            await runtime.DisposeEngineAsync(context, context.Signal).ConfigureAwait(false);
+            // Only this worker's own devices: its own, and each one a context beside it still holds. Another worker of the runtime keeps its.
+            MobileWorkerScope[] scopes;
+            lock (_pending)
+            {
+                scopes = [this, .. _siblings];
+            }
+
+            await Task.WhenAll(scopes.Select(scope => scope.DisposeOwnDeviceAsync(context))).ConfigureAwait(false);
             return;
         }
 
         // A context beside a worker's disposes its own device alone: the worker's, and the runtime's others, stay.
+        await DisposeOwnDeviceAsync(context).ConfigureAwait(false);
+    }
+
+    /// <summary>Gives back the device of this scope's slot, with the reuse permission the context carries.</summary>
+    private async Task DisposeOwnDeviceAsync(EngineDisposeContext context)
+    {
         if (runtime.TakeWorker(_target, _slot) is { } worker)
         {
             CancellationToken? reuse = context.ReuseSignal is { IsCancellationRequested: false } live ? live : null;

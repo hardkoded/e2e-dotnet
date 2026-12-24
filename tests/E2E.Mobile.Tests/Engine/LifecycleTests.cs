@@ -272,7 +272,7 @@ public sealed class LifecycleTests
         single.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "U-17", "iPhone 17", true)));
         var onlyEngine = MobileEngine.BuildEngine(single.Engine.Runtime);
         var only = await StartWorker(onlyEngine, single);
-        await only.Open(new EngineOpenOptions { AttemptId = "a1" });
+        var onlyHandle = await only.Open(new EngineOpenOptions { AttemptId = "a1" });
         var refused = await Assert.ThrowsAsync<EngineException>(async () =>
             await only.Open(new EngineOpenOptions { AttemptId = "a2" })
         );
@@ -312,6 +312,7 @@ public sealed class LifecycleTests
         await leasedWorker.Dispose(Cleanup());
         await preparedLease.Dispose!(Cleanup());
         await first.Dispose!(Cleanup());
+        await onlyHandle.Dispose!(Cleanup());
         await root.Dispose(Cleanup());
         await only.Dispose(Cleanup());
     }

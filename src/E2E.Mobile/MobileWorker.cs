@@ -150,28 +150,34 @@ internal static class MobileWorker
             // The worker's own device serves one handle at a time; a handle beside it is a scope of its own on another device.
             var primary = Interlocked.CompareExchange(ref _primaryTaken, 1, 0) == 0;
             var scope = primary ? root : new MobileWorkerScope(runtime, root);
-            var artifacts = Directory.CreateTempSubdirectory("e2e-mobile-").FullName;
+            var artifacts = "";
             IReadOnlyDictionary<string, string> facts = new Dictionary<string, string>();
             var release = () =>
             {
                 try
                 {
-                    Directory.Delete(artifacts, recursive: true);
+                    if (artifacts.Length > 0)
+                    {
+                        Directory.Delete(artifacts, recursive: true);
+                    }
                 }
                 catch (Exception cause) when (cause is IOException or UnauthorizedAccessException)
                 {
                     // A scratch directory a recording still holds is the system's to clean: say so, and go on.
                     init.Log($"could not remove the scratch directory {artifacts}: {cause.GetType().Name}");
                 }
-
-                if (primary)
+                finally
                 {
-                    Interlocked.Exchange(ref _primaryTaken, 0);
+                    if (primary)
+                    {
+                        Interlocked.Exchange(ref _primaryTaken, 0);
+                    }
                 }
             };
             EngineSessionHandle session;
             try
             {
+                artifacts = Directory.CreateTempSubdirectory("e2e-mobile-").FullName;
                 if (!primary)
                 {
                     scope.Init(init);
