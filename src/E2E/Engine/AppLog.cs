@@ -418,8 +418,10 @@ internal static class AppLog
     {
         string text;
         string? own = null;
+        var fromException = false;
         if (details.TryGetProperty("exception", out var exception))
         {
+            fromException = true;
             text =
                 exception.TryGetProperty("description", out var description)
                 && description.GetString() is { Length: > 0 } described
@@ -463,6 +465,12 @@ internal static class AppLog
         var lines = text.Split('\n');
         var frames = Array.FindIndex(lines, static line => line.StartsWith("    at", StringComparison.Ordinal));
         if (frames != -1)
+        {
+            return text;
+        }
+
+        // A thrown value that is no Error is given whole, even one that reads like an error's `name: message`.
+        if (!fromException)
         {
             return text;
         }
