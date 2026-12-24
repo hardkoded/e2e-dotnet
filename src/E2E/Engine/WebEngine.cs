@@ -4095,52 +4095,91 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             OperationBudget budget
         )
         {
-            await source
-                .HoverAsync(new ElementHandleHoverOptions { Timeout = budget.PlaywrightTimeout })
+            var from = await WebTouch
+                .ActionableTargetAsync(Page, source, budget, enabled: false, scroll: true, () => _dialogs.HasOpenDialog)
                 .ConfigureAwait(false);
+            await Page.Mouse.MoveAsync((float)from.Point.X, (float)from.Point.Y).ConfigureAwait(false);
             await Page.Mouse.DownAsync().ConfigureAwait(false);
             try
             {
-                // Upstream's locator drag resolves the drop locator after the press: a second match then is a strict mode violation the
-                // input has already gone out for, so possibly committed (retryable: false), not stale.
+                // Upstream's dragTo checks whether an HTML5 drag starts before it moves to the target. A pointer drag ends at the target
+                // point found before the first move, so a target that move shifts (a column resize) is still dropped on; an HTML5 drag
+                // finds a moved or covered drop zone again.
+                var htmlDrag = true;
                 try
                 {
-                    await RequireNoNewTwinAsync(dropNode, budget).ConfigureAwait(false);
+                    htmlDrag = await source
+                        .EvaluateAsync<bool>(
+                            PageScript.StartsHtmlDrag,
+                            new Dictionary<string, object?>
+                            {
+                                ["x"] = from.Local.X,
+                                ["y"] = from.Local.Y,
+                                ["closedRootsKey"] = DocumentScripts.ClosedShadowRootsKey,
+                            }
+                        )
+                        .ConfigureAwait(false);
                 }
-                catch (EngineException ex) when (ex.Code == EngineErrorCodes.NodeStale)
-                {
-                    throw new EngineException(
-                        EngineErrorCodes.ActionMayHaveCommitted,
-                        "dragTo matched more than one element after its input was dispatched: " + ex.Message,
-                        retryable: false,
-                        ex
-                    );
-                }
+                catch (Exception ex) when (WebErrors.IsPlaywright(ex)) { }
 
-                try
+                if (!htmlDrag)
                 {
-                    if (targetLocator is null)
-                    {
-                        await target
-                            .HoverAsync(new ElementHandleHoverOptions { Timeout = budget.PlaywrightTimeout })
-                            .ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        await targetLocator
-                            .HoverAsync(new LocatorHoverOptions { Timeout = budget.PlaywrightTimeout })
-                            .ConfigureAwait(false);
-                    }
+                    var drop = await WebTouch
+                        .DropTargetAsync(
+                            Page,
+                            target,
+                            () => RequireNoNewTwinAsync(dropNode, budget),
+                            budget,
+                            scroll: true,
+                            pressed: true,
+                            () => _dialogs.HasOpenDialog
+                        )
+                        .ConfigureAwait(false);
+                    await Page.Mouse.MoveAsync((float)drop.Point.X, (float)drop.Point.Y).ConfigureAwait(false);
                 }
-                catch (Exception ex) when (WebErrors.IsPlaywright(ex) && !Page.IsClosed)
+                else
                 {
-                    // The press went out, so a retry could drag twice (upstream's one `dragTo` call reports it so).
-                    throw new EngineException(
-                        EngineErrorCodes.ActionMayHaveCommitted,
-                        "dragTo failed after its input was dispatched: " + ex.Message,
-                        retryable: false,
-                        ex
-                    );
+                    // Upstream's locator drag resolves the drop locator after the press: a second match then is a strict mode violation the
+                    // input has already gone out for, so possibly committed (retryable: false), not stale.
+                    try
+                    {
+                        await RequireNoNewTwinAsync(dropNode, budget).ConfigureAwait(false);
+                    }
+                    catch (EngineException ex) when (ex.Code == EngineErrorCodes.NodeStale)
+                    {
+                        throw new EngineException(
+                            EngineErrorCodes.ActionMayHaveCommitted,
+                            "dragTo matched more than one element after its input was dispatched: " + ex.Message,
+                            retryable: false,
+                            ex
+                        );
+                    }
+
+                    try
+                    {
+                        if (targetLocator is null)
+                        {
+                            await target
+                                .HoverAsync(new ElementHandleHoverOptions { Timeout = budget.PlaywrightTimeout })
+                                .ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            await targetLocator
+                                .HoverAsync(new LocatorHoverOptions { Timeout = budget.PlaywrightTimeout })
+                                .ConfigureAwait(false);
+                        }
+                    }
+                    catch (Exception ex) when (WebErrors.IsPlaywright(ex) && !Page.IsClosed)
+                    {
+                        // The press went out, so a retry could drag twice (upstream's one `dragTo` call reports it so).
+                        throw new EngineException(
+                            EngineErrorCodes.ActionMayHaveCommitted,
+                            "dragTo failed after its input was dispatched: " + ex.Message,
+                            retryable: false,
+                            ex
+                        );
+                    }
                 }
             }
             catch

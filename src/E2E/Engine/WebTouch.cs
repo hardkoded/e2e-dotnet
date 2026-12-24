@@ -716,7 +716,7 @@ internal static class WebTouch
         IReadOnlyList<IFrame> Ancestors
     );
 
-    private sealed record ActionableTarget(Point Point, Point Local);
+    internal sealed record ActionableTarget(Point Point, Point Local);
 
     private static async Task<IFrame> ElementFrameAsync(IElementHandle element)
     {
@@ -835,7 +835,7 @@ internal static class WebTouch
         return false;
     }
 
-    private static async Task<ActionableTarget> ActionableTargetAsync(
+    internal static async Task<ActionableTarget> ActionableTargetAsync(
         IPage page,
         IElementHandle element,
         OperationBudget budget,
@@ -1399,7 +1399,7 @@ internal static class WebTouch
         );
     }
 
-    private static async Task<ActionableTarget> DropTargetAsync(
+    internal static async Task<ActionableTarget> DropTargetAsync(
         IPage page,
         IElementHandle target,
         Func<Task> verifyUnique,
