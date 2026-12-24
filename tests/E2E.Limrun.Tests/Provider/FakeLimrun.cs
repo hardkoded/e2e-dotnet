@@ -102,45 +102,72 @@ internal sealed class FakeLimrun : HttpMessageHandler
 /// <summary>The machine the provider runs on, faked: it records the daemons started and stopped and answers what a test scripts.</summary>
 internal sealed class FakeLimrunHost : ILimrunHost
 {
-    public List<(LimrunDriverRequest Request, IReadOnlyDictionary<string, string?> Environment)> Started { get; } = [];
+    /// <summary>The daemons asked to start.</summary>
+    public List<(string StateDirectory, IReadOnlyDictionary<string, string?> Environment)> Ensured { get; } = [];
 
-    public List<string> Stopped { get; } = [];
+    /// <summary>The attaches asked for, with the daemon's directory and environment.</summary>
+    public List<(
+        string StateDirectory,
+        AttachRequest Request,
+        IReadOnlyDictionary<string, string?> Environment
+    )> Started { get; } = [];
+
+    public List<(string StateDirectory, bool Cancelled)> Stopped { get; } = [];
 
     public int HeartbeatsStopped { get; private set; }
 
     public Exception? AndroidToolsFailure { get; set; }
 
-    /// <summary>The binding the next start answers with, in place of the default one.</summary>
-    public Func<LimrunDriverRequest, LimrunBinding>? OnStart { get; set; }
+    /// <summary>Answers the next daemon start with this instead, once.</summary>
+    public Queue<Func<string, Task>> NextEnsures { get; } = [];
+
+    /// <summary>The binding the next attach answers with, in place of the default one.</summary>
+    public Func<AttachRequest, LeaseBinding>? OnAttach { get; set; }
 
     public Queue<Exception> StopFailures { get; } = [];
+
+    /// <summary>Whether a successful stop leaves <c>daemon.json</c> behind.</summary>
+    public bool LeavesRegistration { get; set; }
 
     public Task AssertAndroidToolsAsync(
         IReadOnlyDictionary<string, string?> environment,
         CancellationToken cancellationToken
     ) => AndroidToolsFailure is null ? Task.CompletedTask : Task.FromException(AndroidToolsFailure);
 
-    public Task<LimrunBinding> StartDriverAsync(
-        LimrunDriverRequest request,
-        IReadOnlyDictionary<string, string?> environment,
+    public async Task EnsureDaemonAsync(string stateDirectory, IReadOnlyDictionary<string, string?> environment)
+    {
+        lock (Ensured)
+        {
+            Ensured.Add((stateDirectory, environment));
+        }
+
+        if (NextEnsures.TryDequeue(out var next))
+        {
+            await next(stateDirectory);
+        }
+    }
+
+    public Task<LeaseBinding> AttachAsync(
+        string stateDirectory,
+        AttachRequest request,
         CancellationToken cancellationToken
     )
     {
-        lock (Started)
+        lock (Ensured)
         {
-            Started.Add((request, environment));
+            Started.Add((stateDirectory, request, Ensured.Last(e => e.StateDirectory == stateDirectory).Environment));
         }
 
         return Task.FromResult(
-            OnStart?.Invoke(request)
-                ?? new LimrunBinding(
+            OnAttach?.Invoke(request)
+                ?? new LeaseBinding(
                     new JsonObject { ["stateDir"] = "/state", ["leaseId"] = "driver-lease" },
                     "limrun:ios:driver-lease"
                 )
         );
     }
 
-    public Task StopDriverAsync(
+    public Task StopDaemonAsync(
         string stateDirectory,
         IReadOnlyDictionary<string, string?> environment,
         CancellationToken cancellationToken
@@ -148,14 +175,24 @@ internal sealed class FakeLimrunHost : ILimrunHost
     {
         lock (Stopped)
         {
-            Stopped.Add(stateDirectory);
+            Stopped.Add((stateDirectory, cancellationToken.IsCancellationRequested));
         }
 
-        return StopFailures.Count > 0 ? Task.FromException(StopFailures.Dequeue()) : Task.CompletedTask;
+        if (StopFailures.Count > 0)
+        {
+            return Task.FromException(StopFailures.Dequeue());
+        }
+
+        if (!LeavesRegistration && File.Exists(Path.Combine(stateDirectory, "daemon.json")))
+        {
+            File.Delete(Path.Combine(stateDirectory, "daemon.json"));
+        }
+
+        return Task.CompletedTask;
     }
 
     public Task<Func<Task>> StartHeartbeatAsync(
-        LimrunBinding binding,
+        LeaseBinding binding,
         Action<string> log,
         CancellationToken cancellationToken
     ) =>

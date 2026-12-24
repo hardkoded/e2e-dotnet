@@ -53,6 +53,15 @@ public sealed class ClientBindingTests
         Assert.Equal(remote ? "https://leased.example" : "", config.DaemonBaseUrl);
         Assert.Equal(remote ? "lease-token" : "", config.DaemonAuthToken);
         Assert.Equal(remote ? null : "auto", config.DaemonTransport);
+        // The environment a daemon of this machine starts with carries none of the ambient remote daemon settings.
+        var local = Environment
+            .GetEnvironmentVariables()
+            .Cast<System.Collections.DictionaryEntry>()
+            .ToDictionary(entry => (string)entry.Key, entry => (string?)entry.Value);
+        LocalHost.Apply(local);
+        Assert.All(["BASE_URL", "AUTH_TOKEN", "TRANSPORT", "SERVER_MODE"], setting =>
+            Assert.False(local.ContainsKey($"AGENT_DEVICE_DAEMON_{setting}"))
+        );
         Assert.Equal("http://127.0.0.1:1", Environment.GetEnvironmentVariable("AGENT_DEVICE_DAEMON_BASE_URL"));
     }
 
@@ -90,10 +99,12 @@ public sealed class ClientBindingTests
                 Get("AGENT_DEVICE_DAEMON_BASE_URL"),
                 Get("AGENT_DEVICE_DAEMON_AUTH_TOKEN"),
                 Get("AGENT_DEVICE_DAEMON_TRANSPORT"),
+                Get("AGENT_DEVICE_DAEMON_SERVER_MODE"),
             ];
             Environment.SetEnvironmentVariable("AGENT_DEVICE_DAEMON_BASE_URL", baseUrl);
             Environment.SetEnvironmentVariable("AGENT_DEVICE_DAEMON_AUTH_TOKEN", token);
             Environment.SetEnvironmentVariable("AGENT_DEVICE_DAEMON_TRANSPORT", transport);
+            Environment.SetEnvironmentVariable("AGENT_DEVICE_DAEMON_SERVER_MODE", transport);
         }
 
         public void Dispose()
@@ -101,6 +112,7 @@ public sealed class ClientBindingTests
             Environment.SetEnvironmentVariable("AGENT_DEVICE_DAEMON_BASE_URL", _before[0]);
             Environment.SetEnvironmentVariable("AGENT_DEVICE_DAEMON_AUTH_TOKEN", _before[1]);
             Environment.SetEnvironmentVariable("AGENT_DEVICE_DAEMON_TRANSPORT", _before[2]);
+            Environment.SetEnvironmentVariable("AGENT_DEVICE_DAEMON_SERVER_MODE", _before[3]);
         }
 
         private static string? Get(string name) => Environment.GetEnvironmentVariable(name);

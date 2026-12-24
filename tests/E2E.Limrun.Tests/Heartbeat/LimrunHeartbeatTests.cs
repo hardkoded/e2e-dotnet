@@ -56,7 +56,7 @@ public sealed class LimrunHeartbeatTests
         {
             var daemon = new FakeDaemon();
             var clock = new ManualDelay();
-            var binding = new LimrunBinding(
+            var binding = new LeaseBinding(
                 new JsonObject
                 {
                     ["stateDir"] = "/worker-2",
@@ -140,7 +140,7 @@ public sealed class LimrunHeartbeatTests
             }
         });
         var stop = await LimrunHeartbeat.StartAsync(
-            new LimrunBinding(new JsonObject { ["stateDir"] = "/daemon", ["leaseId"] = "lease" }, "device"),
+            new LeaseBinding(new JsonObject { ["stateDir"] = "/daemon", ["leaseId"] = "lease" }, "device"),
             (_, _) => client,
             log.Add,
             clock.Delay,
@@ -170,7 +170,7 @@ public sealed class LimrunHeartbeatTests
     public async Task Refuses_a_scope_without_a_state_directory_or_lease_id_before_creating_a_client(string client)
     {
         var created = 0;
-        var binding = new LimrunBinding(JsonNode.Parse(client)!.AsObject(), "device");
+        var binding = new LeaseBinding(JsonNode.Parse(client)!.AsObject(), "device");
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             LimrunHeartbeat.StartAsync(
@@ -186,7 +186,7 @@ public sealed class LimrunHeartbeatTests
             )
         );
 
-        Assert.Equal("Limrun driver returned no agent-device state directory or lease id", error.Message);
+        Assert.Equal("Limrun lease has no agent-device state directory or lease id", error.Message);
         Assert.Equal(0, created);
     }
 }

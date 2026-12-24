@@ -366,6 +366,52 @@ internal static partial class Runner
         }
     }
 
+    // Upstream's runner starts the services of every target with tests before the first test, so a context another target's test makes
+    // finds them. A target run starts its own, and every service that starts on its own; only the opt-in ones of the other targets are
+    // missing, and those are held here for the run. Each target's are held on their own, so one that fails releases no other's.
+    private static async Task HoldOptInServicesAsync(
+        RunOptions options,
+        E2EConfig config,
+        List<IAppProcesses> holds,
+        TargetFailures targetFailures,
+        CancellationToken cancellationToken
+    )
+    {
+        var optIn = config
+            .ServiceEntries.Where(entry => !entry.Service.StartsOnItsOwn)
+            .Select(entry => entry.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (var target in options.AllTargets ?? [])
+        {
+            if (!TargetIsPlanned(options, target) || !target.Needs.Any(optIn.Contains))
+            {
+                continue;
+            }
+
+            try
+            {
+                holds.Add(
+                    await RunApps
+                        .HoldServicesAsync(
+                            config,
+                            [target],
+                            cancellationToken,
+                            targetFailures.ServiceFailed,
+                            options.ForceSignal
+                        )
+                        .ConfigureAwait(false)
+                );
+            }
+            catch (E2EException cause)
+            {
+                // The target that needs the service starts it again in its own run, which reports the failure as its own.
+                Console.Error.WriteLine(
+                    $"e2e: target \"{target.Name}\": {Redactor.For(config.AllSecrets).Redact(cause.Message)}"
+                );
+            }
+        }
+    }
+
     // Upstream plans work only for a target some test selects.
     private static bool TargetIsPlanned(RunOptions options, TargetConfig target) =>
         options.Tests.Tests.Any(test =>
