@@ -7,24 +7,35 @@ using System.Text.Json.Nodes;
 
 namespace E2E.Mobile.Lease;
 
-/// <summary>Options for <c>StopDriverAsync</c> and <c>AssertSessionsEnded</c> (upstream's <c>StopDriverOptions</c>).</summary>
+/// <summary>Options for <c>StopLeaseDaemonAsync</c> and <c>AssertSessionsEnded</c> (upstream's <c>StopLeaseDaemonOptions</c>).</summary>
 /// <param name="SessionEnded">True when <c>leases.release</c> already confirmed the daemon ended the lease's session.</param>
-internal sealed record StopDriverOptions(bool SessionEnded = false);
+internal sealed record StopLeaseDaemonOptions(bool SessionEnded = false);
+
+/// <summary>What the daemon granted (upstream's <c>LeaseGrant</c>).</summary>
+internal sealed record LeaseGrant(string LeaseId, string TenantId, string RunId, bool RetainOnClose);
 
 /// <summary>Thrown when <c>leases.release</c> ran provider teardown and the cloud service rejected or warned on it (upstream's <c>ProviderReleaseWarningError</c>).</summary>
 internal sealed class ProviderReleaseWarningError(string message) : Exception(message);
 
 /// <summary>
 /// What a lease needs of the machine it runs on: the daemon beside it, its renewals, and its directory. A test swaps it for a fake.
-/// .NET-only: upstream's tests replace the functions of <c>daemon.ts</c> and <c>heartbeat.ts</c> by mocking their modules.
+/// .NET-only: upstream's tests replace the functions of <c>daemon.ts</c>, <c>heartbeat.ts</c>, and agent-device by mocking their modules.
 /// </summary>
 internal interface ILeaseHost
 {
-    /// <summary>Starts the daemon of <paramref name="request"/> with <paramref name="environment"/> and allocates a lease from it.</summary>
-    Task<DriverGrant> StartDriverAsync(
-        DriverRequest request,
+    /// <summary>
+    /// Starts the daemon in <paramref name="stateDirectory"/> with <paramref name="environment"/> (upstream's <c>ensureDaemon</c>). It takes
+    /// no token: a start that was abandoned half way could leave a daemon behind after its lease's cleanup ran.
+    /// </summary>
+    Task EnsureDaemonAsync(string stateDirectory, IReadOnlyDictionary<string, string?> environment);
+
+    /// <summary>Allocates a lease from the daemon (upstream's <c>allocateLease</c>).</summary>
+    Task<LeaseGrant> AllocateLeaseAsync(string stateDirectory, JsonObject allocate, string label);
+
+    /// <summary>Stops the daemon and answers its shutdown report, as <c>daemon stop --json</c> prints it (upstream's <c>stopDaemon</c>).</summary>
+    Task<string> StopDaemonAsync(
+        string stateDirectory,
         IReadOnlyDictionary<string, string?> environment,
-        string label,
         CancellationToken cancellationToken
     );
 
@@ -34,14 +45,14 @@ internal interface ILeaseHost
     /// </summary>
     Task<bool> ReleaseLeaseAsync(string stateDirectory, JsonObject scope, CancellationToken cancellationToken);
 
-    /// <summary>Stops the daemon, which ends its leases' sessions, and throws unless it confirms they ended.</summary>
-    Task StopDriverAsync(
+    /// <summary>Stops the daemon, which ends its leases' sessions, and throws unless it confirms they ended (upstream's <c>stopLeaseDaemon</c>).</summary>
+    Task StopLeaseDaemonAsync(
         string stateDirectory,
         IReadOnlyDictionary<string, string?> environment,
         string? leaseId,
         string label,
         CancellationToken cancellationToken,
-        StopDriverOptions? options = null
+        StopLeaseDaemonOptions? options = null
     );
 
     /// <summary>Starts renewing the lease; the function it returns stops that and waits for it.</summary>
@@ -62,32 +73,100 @@ internal sealed class LeaseDaemon : ILeaseHost
     public static LeaseDaemon Instance { get; } = new();
 
     /// <summary>
-    /// Allocates a lease from a fresh daemon, which gets its own credentials and home without changing the runner's environment.
-    /// Not cancellable once the allocation starts: an interrupted allocation can still grant a lease, which the caller then releases.
+    /// Stops whatever daemon a failed start left registered in <paramref name="stateDirectory"/>, and does nothing when none registered
+    /// (upstream's <c>stopAfterFailedStart</c>). Throws, naming the retained state, unless the daemon is gone.
     /// </summary>
-    public async Task<DriverGrant> StartDriverAsync(
-        DriverRequest request,
-        IReadOnlyDictionary<string, string?> environment,
-        string label,
+    public static async Task StopAfterFailedStartAsync(
+        string stateDirectory,
+        Func<CancellationToken, Task<string>> stopDaemon,
         CancellationToken cancellationToken
     )
     {
-        await AgentDeviceDaemon
-            .LocalAsync(request.StateDirectory, cancellationToken, environment)
-            .ConfigureAwait(false);
-        using var bound = new CancellationTokenSource(AllocateTimeout);
+        var registration = Path.Combine(stateDirectory, "daemon.json");
         try
         {
-            return await LeaseDriver.AllocateAsync(request, Connect, bound.Token).ConfigureAwait(false);
+            if (!File.Exists(registration))
+            {
+                return;
+            }
+
+            var report = JsonNode.Parse(await stopDaemon(cancellationToken).ConfigureAwait(false));
+            var stopped =
+                Field(Field(report, "data"), "stopped") is JsonValue flag
+                && flag.TryGetValue<bool>(out var value)
+                && value;
+            if (!stopped && File.Exists(registration))
+            {
+                throw new InvalidOperationException("A daemon is still registered");
+            }
         }
-        catch (OperationCanceledException cause) when (bound.IsCancellationRequested)
+        catch (Exception cause)
         {
-            throw new TimeoutException(
-                $"{label} driver did not finish allocating within {AllocateTimeout.TotalMinutes:0} minutes",
+            throw new InvalidOperationException(
+                $"Could not confirm daemon exit: {cause.Message}. Retained state at {stateDirectory}",
                 cause
             );
         }
     }
+
+    public async Task EnsureDaemonAsync(string stateDirectory, IReadOnlyDictionary<string, string?> environment) =>
+        await AgentDeviceDaemon.LocalAsync(stateDirectory, CancellationToken.None, environment).ConfigureAwait(false);
+
+    /// <summary>
+    /// Allocates a lease from the daemon in <paramref name="stateDirectory"/>. Not cancellable once it starts: an interrupted allocation can
+    /// still grant a lease, which the caller then releases.
+    /// </summary>
+    public async Task<LeaseGrant> AllocateLeaseAsync(string stateDirectory, JsonObject allocate, string label)
+    {
+        using var bound = new CancellationTokenSource(AllocateTimeout);
+        try
+        {
+            return await AllocateLeaseAsync(stateDirectory, allocate, Connect, bound.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException cause) when (bound.IsCancellationRequested)
+        {
+            throw new TimeoutException(
+                $"{label} lease was not allocated within {AllocateTimeout.TotalMinutes:0} minutes",
+                cause
+            );
+        }
+    }
+
+    /// <summary>Allocates a lease through a client of <paramref name="connect"/>, under the daemon's lease session.</summary>
+    internal static async Task<LeaseGrant> AllocateLeaseAsync(
+        string stateDirectory,
+        JsonObject allocate,
+        DeviceClientFactory connect,
+        CancellationToken cancellationToken
+    )
+    {
+        var client = connect(
+            LeaseSessions.LeaseSession(stateDirectory),
+            new DeviceConnection { Client = new JsonObject { ["stateDir"] = stateDirectory } }
+        );
+        var lease =
+            await client
+                .CallAsync(DeviceMethods.LeasesAllocate, (JsonObject)allocate.DeepClone(), cancellationToken)
+                .ConfigureAwait(false) as JsonObject
+            ?? throw new InvalidOperationException("agent-device returned no lease");
+        return new LeaseGrant(
+            Required(lease, "leaseId"),
+            Required(lease, "tenantId"),
+            Required(lease, "runId"),
+            lease["retainOnClose"] is JsonValue retained && retained.TryGetValue<bool>(out var keep) && keep
+        );
+    }
+
+    private static string Required(JsonObject lease, string name) =>
+        Text(lease[name]) is { Length: > 0 } text
+            ? text
+            : throw new InvalidOperationException($"Invalid lease response from daemon: no {name}");
+
+    public Task<string> StopDaemonAsync(
+        string stateDirectory,
+        IReadOnlyDictionary<string, string?> environment,
+        CancellationToken cancellationToken
+    ) => AgentDeviceDaemon.StopReportAsync(stateDirectory, environment, cancellationToken);
 
     public async Task<bool> ReleaseLeaseAsync(
         string stateDirectory,
@@ -152,18 +231,16 @@ internal sealed class LeaseDaemon : ILeaseHost
     /// Stops the daemon, which releases its leases and so ends their sessions at the service, and throws unless it confirms they
     /// ended. <paramref name="leaseId"/> is the lease the daemon granted, when it granted one.
     /// </summary>
-    public async Task StopDriverAsync(
+    public async Task StopLeaseDaemonAsync(
         string stateDirectory,
         IReadOnlyDictionary<string, string?> environment,
         string? leaseId,
         string label,
         CancellationToken cancellationToken,
-        StopDriverOptions? options = null
+        StopLeaseDaemonOptions? options = null
     )
     {
-        var report = await AgentDeviceDaemon
-            .StopReportAsync(stateDirectory, environment, cancellationToken)
-            .ConfigureAwait(false);
+        var report = await StopDaemonAsync(stateDirectory, environment, cancellationToken).ConfigureAwait(false);
         AssertSessionsEnded(report, leaseId, label, options);
     }
 
@@ -188,15 +265,15 @@ internal sealed class LeaseDaemon : ILeaseHost
     /// <para>
     /// A granted lease also needs the report to list it as released. A daemon that is not running (<c>mode: "not-running"</c>)
     /// reports nothing pending and ends nothing: without a granted <paramref name="leaseId"/> and without
-    /// <see cref="StopDriverOptions.SessionEnded"/> it is accepted, and with a granted <paramref name="leaseId"/> it throws.
-    /// Unless <see cref="StopDriverOptions.SessionEnded"/> confirms an earlier <c>leases.release</c> already ended the session.
+    /// <see cref="StopLeaseDaemonOptions.SessionEnded"/> it is accepted, and with a granted <paramref name="leaseId"/> it throws.
+    /// Unless <see cref="StopLeaseDaemonOptions.SessionEnded"/> confirms an earlier <c>leases.release</c> already ended the session.
     /// </para>
     /// </summary>
     public static void AssertSessionsEnded(
         string stdout,
         string? leaseId,
         string label,
-        StopDriverOptions? options = null
+        StopLeaseDaemonOptions? options = null
     )
     {
         JsonNode? report;

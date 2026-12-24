@@ -20,7 +20,7 @@ internal static class LimrunHeartbeat
     /// cancels a renewal still in flight and returns when it has ended, so it can run before the daemon stops.
     /// </summary>
     public static async Task<Func<Task>> StartAsync(
-        LimrunBinding binding,
+        LeaseBinding binding,
         DeviceClientFactory connect,
         Action<string> log,
         Func<TimeSpan, CancellationToken, Task> delay,
@@ -35,7 +35,7 @@ internal static class LimrunHeartbeat
                 : null;
         if (string.IsNullOrEmpty(stateDirectory) || string.IsNullOrEmpty(leaseId))
         {
-            throw new InvalidOperationException("Limrun driver returned no agent-device state directory or lease id");
+            throw new InvalidOperationException("Limrun lease has no agent-device state directory or lease id");
         }
 
         var client = connect(
@@ -80,9 +80,10 @@ internal static class LimrunHeartbeat
                 {
                     log($"driver lease renewal failed: {cause.Message}");
                 }
-                catch (Exception)
+                catch (Exception cause)
                 {
                     // Stopped: a renewal cancelled in flight is the expected end.
+                    System.Diagnostics.Debug.WriteLine(cause.Message);
                 }
             }
         });
