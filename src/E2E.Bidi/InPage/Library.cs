@@ -123,6 +123,100 @@ internal static class InPageLibrary
             return packed;
           };
           const REF_KEY = Symbol.for('e2e.observation.ref');
+          const PREPARED_DRAGS_KEY = Symbol.for('e2e.bidi.preparedDrags');
+          const getPreparedDrags = () => {
+            let store = Reflect.get(globalThis, PREPARED_DRAGS_KEY);
+            if (store === undefined) {
+              store = { seq: 0, map: new Map() };
+              Reflect.set(globalThis, PREPARED_DRAGS_KEY, store);
+            }
+            return store;
+          };
+          const deepAt = (x, y) => {
+            let at = document.elementFromPoint(x, y);
+            const visited = new Set();
+            while (at !== null && !visited.has(at)) {
+              visited.add(at);
+              const shadow = at.shadowRoot ?? closedRoots?.get(at);
+              const inner = shadow?.elementFromPoint(x, y) ?? null;
+              if (inner === null || inner === at) break;
+              at = inner;
+            }
+            return at;
+          };
+          const dragParentOf = (el) => {
+            const root = typeof el.getRootNode === 'function' ? el.getRootNode() : null;
+            return el.assignedSlot ?? el.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+          };
+          const isContainedIn = (child, ancestor) => {
+            for (let at = child; at !== null; at = dragParentOf(at)) {
+              if (at === ancestor) return true;
+            }
+            return false;
+          };
+          const findDraggable = (start, explicitOnly) => {
+            for (let at = start; at !== null; at = dragParentOf(at)) {
+              if (explicitOnly ? at.getAttribute?.('draggable')?.toLowerCase() === 'true' : at.draggable === true) return at;
+            }
+            return null;
+          };
+          const clippedCenter = (el) => {
+            if (typeof el.getBoundingClientRect !== 'function') return null;
+            const rect = el.getBoundingClientRect();
+            if (rect.width <= 0 || rect.height <= 0) return null;
+            const vw = typeof innerWidth === 'number' && innerWidth > 0 ? innerWidth : Number.POSITIVE_INFINITY;
+            const vh = typeof innerHeight === 'number' && innerHeight > 0 ? innerHeight : Number.POSITIVE_INFINITY;
+            const left = Math.max(0, rect.left);
+            const top = Math.max(0, rect.top);
+            const right = Math.min(vw, rect.left + rect.width);
+            const bottom = Math.min(vh, rect.top + rect.height);
+            if (right > left && bottom > top) return { x: left + (right - left) / 2, y: top + (bottom - top) / 2 };
+            return null;
+          };
+          const MIN_POINTER_DRAG_DISTANCE = 5;
+          const enclosingLink = (el) => {
+            for (let at = el; at !== null; at = dragParentOf(at)) {
+              if (at.localName === 'a' && (typeof at.hasAttribute !== 'function' || at.hasAttribute('href'))) return at;
+            }
+            return null;
+          };
+          const elementPoint = (el) => {
+            const center = clippedCenter(el);
+            if (center !== null) return center;
+            if (typeof el.getBoundingClientRect === 'function') {
+              const rect = el.getBoundingClientRect();
+              if (rect.width > 0 && rect.height > 0) return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+            }
+            return null;
+          };
+          const resolveHtmlDragSource = (fromX, fromY, sourceId) => {
+            const located = sourceId === undefined ? deepAt(fromX, fromY) : element(sourceId);
+            // An iframe's document gets its own drag; the pointer drags into it.
+            if (located?.localName === 'iframe') return null;
+            let startX = fromX;
+            let startY = fromY;
+            // Re-measure `located` (not the walked-up draggable ancestor) clipped to the visible viewport so offscreen target
+            // scrolling refreshes the press point without moving it outside the viewport or shifting a handle to its outer card.
+            if (sourceId !== undefined && located !== null) {
+              const pt = clippedCenter(located);
+              if (pt !== null) {
+                startX = pt.x;
+                startY = pt.y;
+              }
+            }
+            let source = null;
+            if (sourceId !== undefined && located !== null) {
+              // Prefer an explicit draggable="true" descendant at the press point inside `located` before walking out to an
+              // outer draggable ancestor, while skipping default-draggable `<a>`/`<img>` descendants so pointer cards fall back.
+              const hit = deepAt(startX, startY);
+              if (hit !== null && isContainedIn(hit, located)) {
+                const child = findDraggable(hit, true);
+                if (child !== null && isContainedIn(child, located)) source = child;
+              }
+            }
+            source ??= findDraggable(located, false);
+            return source === null ? null : { source, located, startX, startY };
+          };
           return {
             read(options, selectors, base64) {
               // No prototype: __proto__ is a selector too, and an entry like any other.
@@ -215,30 +309,58 @@ internal static class InPageLibrary
             readyState() {
               return document.readyState;
             },
-            htmlDrag(fromX, fromY, toX, toY) {
-              const closed = Reflect.get(globalThis, Symbol.for(closedShadowRootsKey));
-              const deepAt = (x, y) => {
-                let at = document.elementFromPoint(x, y);
-                for (let depth = 0; at !== null && depth < 32; depth += 1) {
-                  const shadow = at.shadowRoot ?? closed?.get(at);
-                  const inner = shadow?.elementFromPoint(x, y) ?? null;
-                  if (inner === null || inner === at) break;
-                  at = inner;
-                }
-                return at;
-              };
-              let source = deepAt(fromX, fromY);
-              // An iframe's document gets its own drag; the pointer drags into it.
-              if (source?.localName === 'iframe') return 'none';
-              while (source !== null && source.draggable !== true) {
-                const root = source.getRootNode();
-                source = source.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+            prepareHtmlDrag(fromX, fromY, sourceId) {
+              const resolved = resolveHtmlDragSource(fromX, fromY, sourceId);
+              if (resolved === null) return 'none';
+              const store = getPreparedDrags();
+              if (store.map.size >= 16) store.map.clear();
+              store.seq += 1;
+              const token = `e2e-drag:${String(store.seq)}`;
+              store.map.set(token, {
+                source: new WeakRef(resolved.source),
+                // Preserve the caller's supplied origin for coordinate-based drags (`sourceId === undefined`) instead of
+                // re-centering on the hit element's bounding box.
+                located: sourceId === undefined || resolved.located === null ? null : new WeakRef(resolved.located),
+                startX: resolved.startX,
+                startY: resolved.startY,
+              });
+              return token;
+            },
+            htmlDrag(fromX, fromY, toX, toY, sourceId) {
+              let source;
+              let startX;
+              let startY;
+              let originX;
+              let originY;
+              const store = getPreparedDrags();
+              if (sourceId !== undefined && store.map.has(sourceId)) {
+                const entry = store.map.get(sourceId);
+                store.map.delete(sourceId);
+                const liveSource = entry.source.deref();
+                if (liveSource === undefined || !liveSource.isConnected) throw new Error('Node is detached: it is no longer in the document');
+                source = liveSource;
+                const liveLocated = entry.located?.deref();
+                const connected = liveLocated !== undefined && liveLocated.isConnected ? liveLocated : null;
+                // Keep the captured viewport press point for `dragstart` when offscreen target scrolling moves the source out
+                // of view, and measure fallback distance separately against the element's current bounding box.
+                const refreshed = connected === null ? null : clippedCenter(connected);
+                startX = refreshed?.x ?? entry.startX;
+                startY = refreshed?.y ?? entry.startY;
+                const distanceOrigin = connected === null ? null : elementPoint(connected);
+                originX = distanceOrigin?.x ?? startX;
+                originY = distanceOrigin?.y ?? startY;
+              } else {
+                const resolved = resolveHtmlDragSource(fromX, fromY, sourceId);
+                if (resolved === null) return 'none';
+                ({ source, startX, startY } = resolved);
+                const distanceOrigin = sourceId !== undefined && resolved.located !== null ? elementPoint(resolved.located) : null;
+                originX = distanceOrigin?.x ?? startX;
+                originY = distanceOrigin?.y ?? startY;
               }
-              if (source === null) return 'none';
               const data = new DataTransfer();
               const fire = (target, type, x, y) =>
                 target.dispatchEvent(new DragEvent(type, { bubbles: true, composed: true, cancelable: type !== 'dragleave' && type !== 'dragend', clientX: x, clientY: y, screenX: x, screenY: y, dataTransfer: data }));
-              if (!fire(source, 'dragstart', fromX, fromY)) return 'cancelled';
+              if (!fire(source, 'dragstart', startX, startY)) return 'cancelled';
               fire(source, 'drag', toX, toY);
               const target = deepAt(toX, toY);
               let result = 'refused';
@@ -251,6 +373,17 @@ internal static class InPageLibrary
                 } else fire(target, 'dragleave', toX, toY);
               }
               fire(source, 'dragend', toX, toY);
+              // When a default-draggable <a> or <img> without explicit draggable="true" is refused by HTML5 drop targets and
+              // dragged past the browser drag threshold outside the same link, fall back to pointer drag so pointer-driven
+              // link/image cards still work without triggering a click/navigation on sub-threshold or in-link drags.
+              const isDefaultDraggable =
+                (source.localName === 'a' || source.localName === 'img') &&
+                source.getAttribute?.('draggable')?.toLowerCase() !== 'true';
+              const sourceLink = enclosingLink(source);
+              const landsInSameLink = sourceLink !== null && target !== null && enclosingLink(target) === sourceLink;
+              if (result === 'refused' && isDefaultDraggable && !landsInSameLink && Math.hypot(toX - originX, toY - originY) >= MIN_POINTER_DRAG_DISTANCE) {
+                return 'none';
+              }
               return result;
             },
           };

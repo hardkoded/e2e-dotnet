@@ -159,7 +159,16 @@ internal static class Actions
                 await LongPressAsync(budget, tab, at, longPress.Duration).ConfigureAwait(false);
                 break;
             case PointerAction.DragTo dragTo:
-                await DragAsync(budget, tab, at, () => Task.FromResult(Whole(dragTo.Target)), null, true)
+                await DragAsync(
+                        budget,
+                        tab,
+                        at,
+                        () => Task.FromResult(Whole(dragTo.Target)),
+                        null,
+                        tab.Context,
+                        null,
+                        null
+                    )
                     .ConfigureAwait(false);
                 break;
             case PointerAction.SwipeTo swipeTo:
@@ -169,7 +178,9 @@ internal static class Actions
                         at,
                         () => Task.FromResult(Whole(swipeTo.Target)),
                         swipeTo.Duration ?? s_swipeTo,
-                        true
+                        tab.Context,
+                        null,
+                        null
                     )
                     .ConfigureAwait(false);
                 break;
@@ -952,7 +963,9 @@ internal static class Actions
                     }
                 },
                 null,
-                true
+                step.Home.Context == target.Context ? step.Home.Context : null,
+                step.Home.Context == target.Context ? step.Home.PageId : null,
+                () => ActionablePointAsync(step, true)
             )
             .ConfigureAwait(false);
     }
@@ -1062,10 +1075,10 @@ internal static class Actions
 
     /// <summary>
     /// Presses at <paramref name="from"/> and drags to the point <paramref name="target"/> answers once the pointer is down, through a move in
-    /// between so drag handlers see motion before the drop. With <paramref name="html"/>, a drag that starts on a <c>draggable</c> element is
-    /// an HTML drag instead: the page fires its drag events, since the protocol's pointer input starts no HTML drag in Chromium, nor in
-    /// Firefox for a paced swipe. Those events are not trusted, so an app that checks <c>isTrusted</c> on them ignores the drop. Upstream's
-    /// <c>drag</c>.
+    /// between so drag handlers see motion before the drop. With <paramref name="htmlContext"/>, a drag that starts on a <c>draggable</c>
+    /// element in that browsing context is an HTML drag instead: the page fires its drag events, since the protocol's pointer input
+    /// starts no HTML drag in Chromium, nor in Firefox for a paced swipe or inside an iframe. Those events are not trusted, so an
+    /// app that checks <c>isTrusted</c> on them ignores the drop. Upstream's <c>drag</c>.
     /// </summary>
     private static async Task DragAsync(
         Budget budget,
@@ -1073,21 +1086,70 @@ internal static class Actions
         Point from,
         Func<Task<Point>> target,
         TimeSpan? duration,
-        bool html
+        string? htmlContext,
+        string? htmlSourceId,
+        Func<Task<Point>>? reacquireFrom
     )
     {
         var (mouse, signal) = (tab.Mouse, budget.Call.Signal);
-        await budget.SendAsync(() => mouse.MoveAsync(from.X, from.Y, null, signal)).ConfigureAwait(false);
-        if (html)
+        var start = from;
+        await budget.SendAsync(() => mouse.MoveAsync(start.X, start.Y, null, signal)).ConfigureAwait(false);
+        if (htmlContext is not null)
         {
-            var to = await target().ConfigureAwait(false);
-            var dragged = await budget
-                .SendAsync(() => tab.CallAsync<string>("htmlDrag", [from.X, from.Y, to.X, to.Y], signal))
-                .ConfigureAwait(false);
-            if (dragged is "dropped" or "refused")
+            var fromOffset =
+                htmlContext == tab.Context
+                    ? new FrameOffset(0, 0, true)
+                    : await tab.OffsetOfAsync(htmlContext).ConfigureAwait(false);
+            if (fromOffset is null)
             {
-                await budget.SendAsync(() => mouse.MoveAsync(to.X, to.Y, null, signal)).ConfigureAwait(false);
-                return;
+                throw BidiErrors.Stale("the frame the element is in went away");
+            }
+
+            var localFromX = start.X - fromOffset.X;
+            var localFromY = start.Y - fromOffset.Y;
+            // Capture the actual draggable source element before `target()` can scroll a located wrapper offscreen.
+            var prepareArgs = htmlSourceId is null
+                ? new object?[] { localFromX, localFromY }
+                : new object?[] { localFromX, localFromY, htmlSourceId };
+            var prepared = await budget
+                .SendAsync(() =>
+                    PageLib.PageCallAsync<string>(tab.Driver, htmlContext, "prepareHtmlDrag", prepareArgs, signal)
+                )
+                .ConfigureAwait(false);
+            if (prepared != "none")
+            {
+                var to = await target().ConfigureAwait(false);
+                var toOffset =
+                    htmlContext == tab.Context
+                        ? new FrameOffset(0, 0, true)
+                        : await tab.OffsetOfAsync(htmlContext).ConfigureAwait(false);
+                if (toOffset is null)
+                {
+                    throw BidiErrors.Stale("the frame the element is in went away");
+                }
+
+                var dragSource = prepared;
+                var dragArgs = dragSource is null
+                    ? new object?[] { localFromX, localFromY, to.X - toOffset.X, to.Y - toOffset.Y }
+                    : new object?[] { localFromX, localFromY, to.X - toOffset.X, to.Y - toOffset.Y, dragSource };
+                var dragged = await budget
+                    .SendAsync(() =>
+                        PageLib.PageCallAsync<string>(tab.Driver, htmlContext, "htmlDrag", dragArgs, signal)
+                    )
+                    .ConfigureAwait(false);
+                if (dragged is "dropped" or "refused")
+                {
+                    await budget.SendAsync(() => mouse.MoveAsync(to.X, to.Y, null, signal)).ConfigureAwait(false);
+                    return;
+                }
+
+                // `target()` above may have scrolled an offscreen drop zone into view and moved the source away from `start`.
+                // Reacquire the source point before pressing down for the pointer-drag fallback.
+                if (reacquireFrom is not null)
+                {
+                    start = await reacquireFrom().ConfigureAwait(false);
+                    await budget.SendAsync(() => mouse.MoveAsync(start.X, start.Y, null, signal)).ConfigureAwait(false);
+                }
             }
 
             // An app that cancels `dragstart` follows the pointer itself (a sortable list), so the drag is the pointer's. The pointer's own
@@ -1108,8 +1170,8 @@ internal static class Actions
                 await budget
                     .SendAsync(() =>
                         mouse.MoveAsync(
-                            from.X + ((to.X - from.X) * at / steps),
-                            from.Y + ((to.Y - from.Y) * at / steps),
+                            start.X + ((to.X - start.X) * at / steps),
+                            start.Y + ((to.Y - start.Y) * at / steps),
                             null,
                             signal
                         )

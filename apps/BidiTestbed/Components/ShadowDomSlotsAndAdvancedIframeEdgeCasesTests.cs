@@ -83,4 +83,58 @@ public sealed class ShadowDomSlotsAndAdvancedIframeEdgeCasesTests : TestbedTest
         await cross.GetByRole("button", "Cross submit").TapAsync();
         await Expect.That(cross.GetByRole("status", "Cross-origin status")).ToHaveTextAsync("cross:replaced-cross");
     }
+
+    [Fact]
+    public async Task Supports_pointer_drag_on_link_image_cards_same_point_link_drag_safety_offscreen_nested_wrapper_drag_and_iframe_HTML5_DnD()
+    {
+        var dropZone = Screen.GetByLabel("Pointer link drop zone");
+        var status = Screen.GetByRole("status", "Pointer link drag status");
+        var componentsUrl = new Regex(@"/components$");
+
+        // Pointer-driven wrapper cards holding default-draggable <a> and <img> fall back to pointer drag cleanly.
+        await Screen.GetByTestId("pointer-link-card").DragToAsync(dropZone);
+        await Expect.That(status).ToHaveTextAsync("dropped-pointer-link-card");
+
+        await Screen.GetByTestId("pointer-img-card").DragToAsync(dropZone);
+        await Expect.That(status).ToHaveTextAsync("dropped-pointer-img-card");
+
+        // Direct default-draggable <a> and <img> pointer-driven cards also fall back to pointer drag cleanly.
+        await Screen.GetByTestId("direct-pointer-link").DragToAsync(dropZone);
+        await Expect.That(status).ToHaveTextAsync("dropped-direct-pointer-link");
+
+        await Screen.GetByTestId("direct-pointer-img").DragToAsync(dropZone);
+        await Expect.That(status).ToHaveTextAsync("dropped-direct-pointer-img");
+
+        // Plain <a href> dragged to the same point, 1px away, farther inside the same link, or across to another box must not navigate.
+        var plainLink = Screen.GetByTestId("plain-nav-link");
+        await plainLink.DragToAsync(Screen.GetByTestId("plain-nav-link-target"));
+        await BidiContext.Expect.ToHaveUrlAsync(componentsUrl);
+        await plainLink.DragToAsync(Screen.GetByTestId("plain-nav-link-1px"));
+        await BidiContext.Expect.ToHaveUrlAsync(componentsUrl);
+        await plainLink.DragToAsync(Screen.GetByTestId("plain-nav-link-far"));
+        await BidiContext.Expect.ToHaveUrlAsync(componentsUrl);
+        await plainLink.DragToAsync(dropZone);
+        await BidiContext.Expect.ToHaveUrlAsync(componentsUrl);
+
+        // Same-origin and cross-origin iframe HTML5 dragTo run inside their shared frame document.
+        var sameDnd = ScreenMembers.FrameLocator("#iframe-dnd");
+        await sameDnd.GetByTestId("frame-drag-card").DragToAsync(sameDnd.GetByLabel("Frame drop zone"));
+        await Expect.That(sameDnd.GetByRole("status", "Frame DnD status")).ToHaveTextAsync("dropped:frame-item");
+
+        var crossDnd = ScreenMembers.FrameLocator("#cross-iframe-dnd");
+        await crossDnd.GetByTestId("frame-drag-card").DragToAsync(crossDnd.GetByLabel("Frame drop zone"));
+        await Expect.That(crossDnd.GetByRole("status", "Frame DnD status")).ToHaveTextAsync("dropped:frame-item");
+
+        // Wrapper inside an outer draggable card holding an explicit draggable="true" child dragged to an offscreen target:
+        // source capture before target scrolling must drop inner-card, not outer-card.
+        await Screen.GetByTestId("nested-offscreen-wrap").DragToAsync(Screen.GetByTestId("offscreen-html-drop"));
+        await Expect
+            .That(Screen.GetByRole("status", "Nested offscreen drag status"))
+            .ToHaveTextAsync("dropped:inner-card");
+
+        // Direct default-draggable <a> pointer card dragged to an offscreen pointer drop zone:
+        // target scrolling during htmlDrag must not leave pointer fallback pressing at stale source coordinates.
+        await Screen.GetByTestId("direct-pointer-link").DragToAsync(Screen.GetByTestId("offscreen-pointer-drop"));
+        await Expect.That(status).ToHaveTextAsync("dropped-offscreen-direct-pointer-link");
+    }
 }
