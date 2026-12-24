@@ -38,7 +38,7 @@ public sealed class DialogsTests : IAsyncDisposable
             first =>
             {
                 Assert.Equal("INVALID_STATE", Assert.IsAssignableFrom<E2EException>(first).Code);
-                Assert.Matches(@"^unhandled alert dialog: Heads up; answer it with electron\.onDialog", first.Message);
+                Assert.Matches(@"^unhandled alert dialog: Heads up; answer it with context\.onDialog", first.Message);
             },
             second =>
             {

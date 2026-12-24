@@ -1198,18 +1198,7 @@ internal sealed partial class ElectronSurface
             throw failure;
         }
 
-        // The version the launch reported, not the page's user agent, which an app can set: undefined until one reports it.
-        var chromiumMajor =
-            _app.Versions is { } versions
-            && versions.TryGetValue("chromium", out var chromium)
-            && int.TryParse(
-                chromium,
-                System.Globalization.NumberStyles.Integer,
-                System.Globalization.CultureInfo.InvariantCulture,
-                out var major
-            )
-                ? major
-                : (int?)null;
+        var chromiumMajor = ChromiumMajor();
         return await Budgets
             .WithBudgetAsync(operation, "measure viewport intersection", async _ =>
                 await _devtools
@@ -1222,6 +1211,17 @@ internal sealed partial class ElectronSurface
             )
             .ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// The major of the Chromium the launch reported, not of the page's user agent, which an app can set: null until one reports it.
+    /// Upstream's <c>chromiumMajor</c>, whose <c>parseInt</c> reads the major off a full version such as <c>156.0.8078.159</c>.
+    /// </summary>
+    private int? ChromiumMajor() =>
+        _app.Versions is { } versions
+        && versions.TryGetValue("chromium", out var chromium)
+        && int.TryParse(chromium.Split('.')[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var major)
+            ? major
+            : null;
 
     // --- history ---
 
