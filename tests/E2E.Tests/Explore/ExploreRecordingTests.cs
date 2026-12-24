@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Reports;
+using E2E.Tests.RunEvents;
 using static E2E.Tests.Explore.ExploreHarness;
 using Explorer = E2E.Explore;
 
@@ -70,32 +72,25 @@ public sealed class ExploreRecordingTests
     [Fact]
     public async Task Says_nothing_of_a_video_the_engine_cannot_record_unless_the_flag_asked_for_it()
     {
-        var quiet = new List<string>();
-        await Explorer.ExploreAsync(Options(TempRoot(), Finishing().Model, quiet));
-        Assert.Empty(quiet);
+        using var capture = new NoticeCapture();
+        await Explorer.ExploreAsync(Options(TempRoot(), Finishing().Model, []));
+        Assert.Empty(capture.Notices);
 
-        var asked = new List<string>();
-        await Explorer.ExploreAsync(Options(TempRoot(), Finishing().Model, asked, video: RecordingMode.On));
+        await Explorer.ExploreAsync(Options(TempRoot(), Finishing().Model, [], video: RecordingMode.On));
+        var notice = Assert.Single(capture.Notices);
+        Assert.Equal(new WorkerNoticeSource("web"), notice.Source);
         Assert.Equal(
-            [
-                "video records only on targets whose engine can record it; target \"web\" (engine "
-                    + ExploreHarness.Engine().Handle.Platform
-                    + ") records no video",
-            ],
-            asked
+            "video records only on targets whose engine can record it; target \"web\" (engine "
+                + ExploreHarness.Engine().Handle.Platform
+                + ") records no video",
+            notice.Message
         );
     }
 
     [Fact]
     public void Says_to_pass_trace_on_when_a_retry_mode_would_keep_nothing()
     {
-        var notices = Explorer.RecordingNotices(
-            RecordingMode.OnAllRetries,
-            new ResolvedRecording(RecordingMode.Off, RecordingSource.Default),
-            recordsVideo: true,
-            "web",
-            "web"
-        );
+        var notices = RecordingNotices.Of([(RecordingMode.OnAllRetries, RecordingMode.Off, 0)], explore: true);
 
         Assert.Equal(
             [

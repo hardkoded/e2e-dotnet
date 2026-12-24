@@ -433,7 +433,7 @@ internal sealed class StandaloneHost
             HostId = _options.HostId,
             ProjectRoot = _options.ProjectRoot,
             Env = _env,
-            Notice = Notice,
+            Notice = (target, line, _) => Notice(target, line),
             Headed = _options.Headed,
             ReservedResources = held.ReservedResources,
             Overrides = _options.Overrides,

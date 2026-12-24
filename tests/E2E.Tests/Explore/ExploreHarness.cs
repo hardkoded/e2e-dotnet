@@ -125,7 +125,7 @@ internal static class ExploreHarness
     public static ExploreOptions Options(
         string root,
         IAgentModel? model,
-        List<string> notices,
+        List<string>? notices,
         string? goal = "Explore the home page and find bugs",
         string? changedSince = null,
         int maxSteps = 2,
@@ -154,7 +154,7 @@ internal static class ExploreHarness
             ChangedSince = changedSince,
             MaxSteps = maxSteps,
             Timeout = timeout ?? TimeSpan.FromMinutes(3),
-            Notice = notices.Add,
+            Notice = notices is null ? null : notices.Add,
             Credentials = credentials,
             Agent = agentName,
             Target = target,

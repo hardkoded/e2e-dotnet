@@ -100,8 +100,10 @@ Full reference: docs/features/caching.md, docs/reference/environment.mdx.
   `AttemptFinishedEvent` around each ordinary attempt (serial members report
   through `SerialGroupEvent`).
 - A `NoticeEvent` has `Level` (`Info` or `Warning`), `Source` (such as
-  `ServiceNoticeSource(Name)` or `FilterNoticeSource(Name)`), and a `Message`
-  without that name or a `warning:` label in front. Read those, not the text.
+  `ServiceNoticeSource(Name)`, `FilterNoticeSource(Name)`,
+  `PrepareNoticeSource(Target)`, `WorkerNoticeSource(Target)` or
+  `RunNoticeSource`), and a `Message` without that name or a `warning:` label
+  in front. Read those, not the text.
 - An `IArtifactStore` gets `StoredArtifact.File`, the finished file's path:
   stream it. `Bytes` is deprecated (read lazily; removed no earlier than April
   1, 2027). Each `PutAsync` or `PutLinkAsync` call has 5 minutes; then its
