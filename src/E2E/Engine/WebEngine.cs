@@ -6553,14 +6553,15 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 bound = budget.Left / 2;
             }
 
-            try
-            {
-                // Waited for as a whole: a sizing left behind still ends, and detaches its session.
-                await SendWindowBoundsAsync(page).WaitAsync(bound).ConfigureAwait(false);
-            }
-            catch (TimeoutException) { }
+            // Waited for as a whole: a sizing left behind still ends, and detaches its session. It never faults, so only the bound
+            // running out is suppressed.
+            await SendWindowBoundsAsync(page).WaitAsync(bound).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
 
+        [SlopwatchSuppress(
+            "SW003",
+            "Sizing the window is best effort, as upstream has it: the viewport is already set"
+        )]
         private async Task SendWindowBoundsAsync(IPage page)
         {
             try
