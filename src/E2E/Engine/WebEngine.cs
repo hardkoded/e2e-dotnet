@@ -6565,10 +6565,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         {
             try
             {
+                // The attach has no cap of its own, so a session that attaches late still reaches the detach below.
                 var session = await page.Context.NewCDPSessionAsync(page).ConfigureAwait(false);
                 try
                 {
-                    var version = (await session.SendAsync("Browser.getVersion").ConfigureAwait(false))!.Value;
+                    var version = (
+                        await session.SendAsync("Browser.getVersion").WaitAsync(MaxSizeWindowWait).ConfigureAwait(false)
+                    )!.Value;
                     if (
                         !version
                             .GetProperty("userAgent")
@@ -6579,7 +6582,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         return;
                     }
 
-                    var window = (await session.SendAsync("Browser.getWindowForTarget").ConfigureAwait(false))!.Value;
+                    var window = (
+                        await session
+                            .SendAsync("Browser.getWindowForTarget")
+                            .WaitAsync(MaxSizeWindowWait)
+                            .ConfigureAwait(false)
+                    )!.Value;
                     Task sent;
 
                     // Read and sent as one step, so of two sizings in flight the newest viewport is sent last.
@@ -6604,7 +6612,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         );
                     }
 
-                    await sent.ConfigureAwait(false);
+                    await sent.WaitAsync(MaxSizeWindowWait).ConfigureAwait(false);
                 }
                 finally
                 {
