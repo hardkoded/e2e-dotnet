@@ -139,6 +139,28 @@ public sealed class ElectronTests
     }
 
     [Fact]
+    public async Task Checks_the_executable_without_reserving_resources_or_limiting_concurrency()
+    {
+        var engine = ElectronEngine.Create(new ElectronOptions { ExecutablePath = Environment.ProcessPath });
+        var prepared = await engine.Prepare!(
+            new EnginePrepareOptions
+            {
+                RunId = "run",
+                TargetName = "electron",
+                ProjectRoot = Directory.GetCurrentDirectory(),
+                Headed = false,
+                MaxWorkers = 4,
+                Signal = CancellationToken.None,
+                OnNotice = _ => { },
+            }
+        );
+        Assert.Null(prepared.Workers);
+        Assert.Null(prepared.Dispose);
+        Assert.Null(prepared.ReservedResources);
+        Assert.Null(prepared.Limit);
+    }
+
+    [Fact]
     public async Task Partial_Rejects_unsupported_launch_options_before_opening_a_handle()
     {
         await using var started = await Started.StartAsync();
