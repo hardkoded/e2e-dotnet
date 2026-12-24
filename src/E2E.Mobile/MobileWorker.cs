@@ -204,7 +204,7 @@ internal static class MobileWorker
                     )
                     .ConfigureAwait(false);
                 session = EngineHandleBridge.ToSessionHandle(
-                    MobileEngine.HandleOver(runtime, scope),
+                    MobileEngine.HandleOver(runtime, scope, attemptId),
                     init.RunId,
                     attemptId
                 );

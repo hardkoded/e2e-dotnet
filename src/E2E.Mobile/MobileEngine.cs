@@ -79,12 +79,12 @@ public static class MobileEngine
         return HandleOver(runtime, new MobileWorkerScope(runtime, parent));
     }
 
-    /// <summary>The handle over <paramref name="scope"/>, a worker scope the caller made and started.</summary>
-    internal static EngineHandle HandleOver(MobileRuntime runtime, MobileWorkerScope scope)
+    /// <summary>The handle over <paramref name="scope"/>, a worker scope the caller made and started. With an <paramref name="attemptId"/> it drives the surface of that attempt only: once the attempt ends, or a later one replaced it, every call fails with <c>INVALID_STATE</c> (upstream's <c>RevocableHandle</c>).</summary>
+    internal static EngineHandle HandleOver(MobileRuntime runtime, MobileWorkerScope scope, string? attemptId = null)
     {
         ArgumentNullException.ThrowIfNull(runtime);
         ArgumentNullException.ThrowIfNull(scope);
-        MobileSurface Surface() => scope.Require();
+        MobileSurface Surface() => attemptId is null ? scope.Require() : scope.RequireFor(attemptId);
         Device DeviceOf(EngineFixtureContext context) => scope.DeviceOf(context);
         return EngineManifest.DefineEngine(
             new EngineSpec

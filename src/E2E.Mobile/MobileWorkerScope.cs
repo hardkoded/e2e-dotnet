@@ -42,6 +42,15 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
         _surface ?? throw new EngineException("ENGINE_FAILURE", "the engine has no attempt started.");
 
     /// <summary>
+    /// The surface of attempt <paramref name="attemptId"/>, or <c>INVALID_STATE</c> once that attempt ended or a later one took the worker's
+    /// device: a handle kept past its attempt never drives the next attempt's surface. Upstream's <c>RevocableHandle.value</c>.
+    /// </summary>
+    internal MobileSurface RequireFor(string attemptId) =>
+        _surface is { } surface && _held is { } held && held.AttemptId == attemptId
+            ? surface
+            : throw new EngineException("INVALID_STATE", "this mobile handle was disposed", retryable: false);
+
+    /// <summary>
     /// The device of the attempt <paramref name="context"/> was made for, read through that attempt's handle: a context kept past its attempt, and first
     /// read after the next one started, fails with <c>INVALID_STATE</c> instead of driving the next attempt's surface. Upstream binds the members to
     /// the handle's <c>RevocableHandle</c> when the handle is made (<c>extend</c>); the members here are built on first read, so the context names its attempt.

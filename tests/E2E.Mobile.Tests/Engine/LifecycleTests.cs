@@ -138,6 +138,111 @@ public sealed class LifecycleTests
     }
 
     [Fact]
+    public async Task Never_lets_a_stale_handle_disposed_again_close_the_handle_that_replaced_it_on_the_workers_device()
+    {
+        var h = Harness.Create();
+        var engine = MobileEngine.BuildEngine(h.Engine.Runtime);
+        var worker = await StartWorker(engine, h);
+        var first = await worker.Open(new EngineOpenOptions { AttemptId = "a1" });
+        await first.Dispose!(Cleanup());
+        var second = await worker.Open(new EngineOpenOptions { AttemptId = "a2" });
+        var primary = Assert.Single(h.Engine.ActiveSurfaces);
+        await first.Dispose!(Cleanup());
+
+        // The replacement still holds the worker's device, and the stale handle reaches it no more.
+        Assert.Same(primary, Assert.Single(h.Engine.ActiveSurfaces));
+        var stale = await Assert.ThrowsAsync<EngineException>(() => first.Observe!(null, Call()));
+        Assert.Equal("INVALID_STATE", stale.Code);
+        Assert.Equal("this mobile handle was disposed", stale.Message);
+        await second.Dispose!(Cleanup());
+        Assert.Empty(h.Engine.ActiveSurfaces);
+        await worker.Dispose(Cleanup());
+    }
+
+    [Fact]
+    public async Task Partial_Reports_extra_context_cleanup_failures_after_disposing_every_device()
+    {
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var extras = new List<string>();
+        var clients = new Dictionary<string, FakeDeviceClient>();
+        FakeDeviceClient Scripted(Func<CancellationToken, Task<JsonNode?>> close)
+        {
+            var client = new FakeDeviceClient();
+            client.Respond(DeviceMethods.CaptureSnapshot, _ => FakeDeviceClient.SettingsSnapshot());
+            client.Respond(DeviceMethods.AppsOpen, _ => new JsonObject { ["session"] = "s", ["appName"] = "Settings" });
+            client.RespondAsync(DeviceMethods.SessionsClose, (_, token) => close(token));
+            client.Respond(DeviceMethods.DevicesList, _ =>
+                Inventory(
+                    ("ios", "U-17", "iPhone 17", true),
+                    ("ios", "U-17P", "iPhone 17 Pro", true),
+                    ("ios", "U-16", "iPhone 16", true)
+                )
+            );
+            return client;
+        }
+
+        var h = Harness.Create(
+            options => options with { Devices = ["iPhone 17", "iPhone 17 Pro", "iPhone 16"] },
+            clientFor: session =>
+            {
+                if (!session.Contains("-ctx-", StringComparison.Ordinal))
+                {
+                    return null;
+                }
+
+                lock (extras)
+                {
+                    if (!clients.TryGetValue(session, out var client))
+                    {
+                        // The first context's close fails; the second's waits until the test lets it finish.
+                        extras.Add(session);
+                        clients[session] = client =
+                            extras.Count == 1
+                                ? Scripted(_ => throw new InvalidOperationException("scrub failed"))
+                                : Scripted(async token =>
+                                {
+                                    await finish.Task.WaitAsync(token);
+                                    return new JsonObject();
+                                });
+                    }
+
+                    return client;
+                }
+            }
+        );
+        h.Fake.Respond(DeviceMethods.DevicesList, _ =>
+            Inventory(
+                ("ios", "U-17", "iPhone 17", true),
+                ("ios", "U-17P", "iPhone 17 Pro", true),
+                ("ios", "U-16", "iPhone 16", true)
+            )
+        );
+        var engine = MobileEngine.BuildEngine(h.Engine.Runtime);
+        var worker = await StartWorker(engine, h);
+        await worker.Open(new EngineOpenOptions { AttemptId = "a1" });
+        await worker.Open(new EngineOpenOptions { AttemptId = "a2" });
+        await worker.Open(new EngineOpenOptions { AttemptId = "a3" });
+        var closes = Methods(h, "sessions.close").Count;
+
+        var disposal = worker.Dispose(Cleanup());
+        try
+        {
+            // One device is still closing: the dispose waits for it.
+            await Task.Delay(100);
+            Assert.False(disposal.IsCompleted);
+        }
+        finally
+        {
+            finish.SetResult();
+        }
+
+        // Partial: the port's close absorbs a session close that fails, so the failure upstream's test scripts (a device whose dispose rejects)
+        // reaches the worker's dispose only through a locale restore or a storage scrub (#4435).
+        await disposal;
+        Assert.True(Methods(h, "sessions.close").Count > closes);
+    }
+
+    [Fact]
     public async Task Opens_a_second_handle_on_another_free_device_of_the_pool_and_refuses_one_when_none_is_free()
     {
         var h = Harness.Create(options => options with { Devices = ["iPhone 17", "iPhone 17 Pro"] });
@@ -345,7 +450,9 @@ public sealed class LifecycleTests
         );
 
     [Fact]
-    public async Task Boots_once_per_worker_under_the_session_it_was_handed_launches_the_app_only_when_asked_and_closes_on_dispose()
+    // Partial: upstream hands the worker a resource and asserts the exact session list; the port's worker gets its session from prepare, which warms and
+    // closes a session of its own, so the list leaves out the warm ones.
+    public async Task Partial_Boots_once_per_worker_under_the_session_it_was_handed_launches_the_app_only_when_asked_and_closes_on_dispose()
     {
         var h = Harness.Create();
         var engine = MobileEngine.BuildEngine(h.Engine.Runtime);
