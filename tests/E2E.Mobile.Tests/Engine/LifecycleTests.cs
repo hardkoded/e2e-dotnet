@@ -245,76 +245,84 @@ public sealed class LifecycleTests
     [Fact]
     public async Task Opens_a_second_handle_on_another_free_device_of_the_pool_and_refuses_one_when_none_is_free()
     {
-        var h = Harness.Create(options => options with { Devices = ["iPhone 17", "iPhone 17 Pro"] });
-        h.Fake.Respond(DeviceMethods.DevicesList, _ =>
-            Inventory(("ios", "U-17", "iPhone 17", true), ("ios", "U-17P", "iPhone 17 Pro", true))
-        );
-        var engine = MobileEngine.BuildEngine(h.Engine.Runtime);
-        var root = await StartWorker(engine, h);
-        var first = await root.Open(new EngineOpenOptions { AttemptId = "a1" });
-        var second = await root.Open(new EngineOpenOptions { AttemptId = "a2" });
+        var cleanups = new List<Func<Task>>();
+        try
+        {
+            var h = Harness.Create(options => options with { Devices = ["iPhone 17", "iPhone 17 Pro"] });
+            h.Fake.Respond(DeviceMethods.DevicesList, _ =>
+                Inventory(("ios", "U-17", "iPhone 17", true), ("ios", "U-17P", "iPhone 17 Pro", true))
+            );
+            var engine = MobileEngine.BuildEngine(h.Engine.Runtime);
+            var root = await StartWorker(engine, h);
+            var first = await root.Open(new EngineOpenOptions { AttemptId = "a1" });
+            cleanups.Add(() => first.Dispose!(Cleanup()));
+            cleanups.Add(() => root.Dispose(Cleanup()));
+            var second = await root.Open(new EngineOpenOptions { AttemptId = "a2" });
 
-        // A session of its own, named after the worker's, so it never resumes another worker's or run's.
-        Assert.Matches("-ctx-[0-9a-f]{8}$", h.Sessions[^1]);
-        Assert.Contains(h.Fake.Calls, call =>
-            call.Method == "devices.boot" && call.Args?["udid"]?.GetValue<string>() == "U-17P"
-        );
-        var closes = h.Fake.Methods().Count(method => method == "sessions.close");
+            // A session of its own, named after the worker's, so it never resumes another worker's or run's.
+            Assert.Matches("-ctx-[0-9a-f]{8}$", h.Sessions[^1]);
+            Assert.Contains(h.Fake.Calls, call =>
+                call.Method == "devices.boot" && call.Args?["udid"]?.GetValue<string>() == "U-17P"
+            );
+            var closes = h.Fake.Methods().Count(method => method == "sessions.close");
 
-        // Closing it ends its session, which frees the device; the first handle stays open.
-        await second.Dispose!(Cleanup());
-        Assert.Equal(closes + 1, h.Fake.Methods().Count(method => method == "sessions.close"));
-        var again = await root.Open(new EngineOpenOptions { AttemptId = "a3" });
-        await again.Dispose!(Cleanup());
+            // Closing it ends its session, which frees the device; the first handle stays open.
+            await second.Dispose!(Cleanup());
+            Assert.Equal(closes + 1, h.Fake.Methods().Count(method => method == "sessions.close"));
+            var again = await root.Open(new EngineOpenOptions { AttemptId = "a3" });
+            await again.Dispose!(Cleanup());
 
-        // One device, already driven: another context has nowhere to run.
-        var single = Harness.Create(options => options with { Device = "iPhone 17" });
-        single.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "U-17", "iPhone 17", true)));
-        var onlyEngine = MobileEngine.BuildEngine(single.Engine.Runtime);
-        var only = await StartWorker(onlyEngine, single);
-        var onlyHandle = await only.Open(new EngineOpenOptions { AttemptId = "a1" });
-        var refused = await Assert.ThrowsAsync<EngineException>(async () =>
-            await only.Open(new EngineOpenOptions { AttemptId = "a2" })
-        );
-        Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
-        Assert.Contains("another context needs another ios device", refused.Message, StringComparison.Ordinal);
+            // One device, already driven: another context has nowhere to run.
+            var single = Harness.Create(options => options with { Device = "iPhone 17" });
+            single.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "U-17", "iPhone 17", true)));
+            var onlyEngine = MobileEngine.BuildEngine(single.Engine.Runtime);
+            var only = await StartWorker(onlyEngine, single);
+            cleanups.Add(() => only.Dispose(Cleanup()));
+            var onlyHandle = await only.Open(new EngineOpenOptions { AttemptId = "a1" });
+            cleanups.Add(() => onlyHandle.Dispose!(Cleanup()));
+            var refused = await Assert.ThrowsAsync<EngineException>(async () =>
+                await only.Open(new EngineOpenOptions { AttemptId = "a2" })
+            );
+            Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
+            Assert.Contains("another context needs another ios device", refused.Message, StringComparison.Ordinal);
 
-        // A provider's lease is the only device a worker may drive, and it never queries local reservations.
-        var leased = Harness.Create(options => options with { Provider = EngineAttach.AttachFixture.Farm() });
-        var leasedEngine = MobileEngine.BuildEngine(leased.Engine.Runtime);
-        var preparedLease = await leasedEngine.Prepare!(
-            new EnginePrepareOptions
-            {
-                RunId = "run-1",
-                TargetName = "ios",
-                ProjectRoot = leased.Root,
-                App = new EngineAppInfo { BundleId = "Settings" },
-                MaxWorkers = 1,
-                OnNotice = _ => { },
-            }
-        );
-        var leasedWorker = await leasedEngine.Start!(
-            new EngineStartOptions<MobileWorkerData>
-            {
-                ProjectRoot = leased.Root,
-                Worker = Assert.Single(preparedLease.Workers!),
-                GetReservedResources = _ =>
-                    throw new InvalidOperationException("leased devices never query local reservations"),
-                OnNotice = _ => { },
-            }
-        );
-        var leasedHandle = await leasedWorker.Open(new EngineOpenOptions { AttemptId = "a1" });
-        var leaseRefused = await Assert.ThrowsAsync<EngineException>(async () =>
-            await leasedWorker.Open(new EngineOpenOptions { AttemptId = "a2" })
-        );
-        Assert.Equal("UNSUPPORTED_CAPABILITY", leaseRefused.Code);
-        await leasedHandle.Dispose!(Cleanup());
-        await leasedWorker.Dispose(Cleanup());
-        await preparedLease.Dispose!(Cleanup());
-        await first.Dispose!(Cleanup());
-        await onlyHandle.Dispose!(Cleanup());
-        await root.Dispose(Cleanup());
-        await only.Dispose(Cleanup());
+            // A provider's lease is the only device a worker may drive, and it never queries local reservations.
+            var leased = Harness.Create(options => options with { Provider = EngineAttach.AttachFixture.Farm() });
+            var leasedEngine = MobileEngine.BuildEngine(leased.Engine.Runtime);
+            var preparedLease = await leasedEngine.Prepare!(
+                new EnginePrepareOptions
+                {
+                    RunId = "run-1",
+                    TargetName = "ios",
+                    ProjectRoot = leased.Root,
+                    App = new EngineAppInfo { BundleId = "Settings" },
+                    MaxWorkers = 1,
+                    OnNotice = _ => { },
+                }
+            );
+            var leasedWorker = await leasedEngine.Start!(
+                new EngineStartOptions<MobileWorkerData>
+                {
+                    ProjectRoot = leased.Root,
+                    Worker = Assert.Single(preparedLease.Workers!),
+                    GetReservedResources = _ =>
+                        throw new InvalidOperationException("leased devices never query local reservations"),
+                    OnNotice = _ => { },
+                }
+            );
+            cleanups.Add(() => leasedWorker.Dispose(Cleanup()));
+            cleanups.Add(() => preparedLease.Dispose!(Cleanup()));
+            var leasedHandle = await leasedWorker.Open(new EngineOpenOptions { AttemptId = "a1" });
+            cleanups.Add(() => leasedHandle.Dispose!(Cleanup()));
+            var leaseRefused = await Assert.ThrowsAsync<EngineException>(async () =>
+                await leasedWorker.Open(new EngineOpenOptions { AttemptId = "a2" })
+            );
+            Assert.Equal("UNSUPPORTED_CAPABILITY", leaseRefused.Code);
+        }
+        finally
+        {
+            await DisposeAllAsync(cleanups);
+        }
     }
 
     [Fact]
@@ -429,6 +437,28 @@ public sealed class LifecycleTests
         );
         await EndAttempt(opened);
         await EndAttempt(root);
+    }
+
+    /// <summary>Runs every cleanup, the last registered first, whatever one of them throws; the failures come out together.</summary>
+    private static async Task DisposeAllAsync(List<Func<Task>> cleanups)
+    {
+        List<Exception> failures = [];
+        for (var index = cleanups.Count - 1; index >= 0; index--)
+        {
+            try
+            {
+                await cleanups[index]();
+            }
+            catch (Exception cause)
+            {
+                failures.Add(cause);
+            }
+        }
+
+        if (failures.Count > 0)
+        {
+            throw new AggregateException(failures);
+        }
     }
 
     private static EngineCall Call() => new(CancellationToken.None, TimeSpan.FromSeconds(5), OperationOrigin.Test);

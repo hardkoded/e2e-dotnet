@@ -159,7 +159,6 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
             throw DisposedWorker();
         }
 
-        parent.Adopt(this);
         using var opening = CancellationTokenSource.CreateLinkedTokenSource(context.Signal, parent._closing.Token);
         var open = OpenAnotherAsync(context, device, opening.Token);
         if (!parent.Track(open))
@@ -347,6 +346,8 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
                     .AcquireAnotherAsync(this, refused, device, cancellationToken)
                     .ConfigureAwait(false);
                 _slot = runtime.NextContextSlot();
+                // From here the slot is this scope's own: the worker's dispose may take the device that boots on it.
+                parent!.Adopt(this);
                 try
                 {
                     surface = await StartSurfaceAsync(context, another, cancellationToken).ConfigureAwait(false);
