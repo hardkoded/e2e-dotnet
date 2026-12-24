@@ -102,6 +102,11 @@ internal sealed class JsonRpcConnection : IDisposable
                 // The write failed because the transport is gone. Settle the exit reason first, so a call that lost
                 // the write race sees the connection's first failure, as the read loop's input-closed hook does.
                 await SettleAfterTransportGoneAsync().ConfigureAwait(false);
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    throw new OperationCanceledException(cancellationToken);
+                }
+
                 if (_failure is { } firstFailure)
                 {
                     throw firstFailure;
