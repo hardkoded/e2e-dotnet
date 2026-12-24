@@ -64,6 +64,7 @@ public sealed class ManifestTests : StateTestBase
     public async Task Declares_storage_on_opened_handles_only_when_a_DeviceProvider_implements_storage_or_a_local_device_supports_it()
     {
         var cleanups = new List<Func<Task>>();
+        var releaseFailures = new List<Exception>();
         var cleanup = new EngineDisposeOptions { Timeout = TimeSpan.FromSeconds(10) };
 
         async Task<EngineSessionHandle> Opened(Engine<MobileWorkerData> engine, MobileWorkerData data, string root)
@@ -143,9 +144,15 @@ public sealed class ManifestTests : StateTestBase
             // In order: a handle goes before its worker, and the worker before what prepare bound.
             foreach (var release in Enumerable.Reverse(cleanups))
             {
-                await Record.ExceptionAsync(release);
+                if (await Record.ExceptionAsync(release) is { } failure)
+                {
+                    releaseFailures.Add(failure);
+                }
             }
         }
+
+        // Outside the finally, so a failed assertion surfaces as itself.
+        Assert.Empty(releaseFailures);
     }
 
     [Fact]

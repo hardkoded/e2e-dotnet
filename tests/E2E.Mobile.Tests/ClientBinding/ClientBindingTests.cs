@@ -95,11 +95,17 @@ public sealed class ClientBindingTests
             try
             {
                 Assert.Null(handle.Storage);
-                await handle.Dispose!(cleanup);
             }
             finally
             {
-                await worker.Dispose(cleanup);
+                try
+                {
+                    await handle.Dispose!(cleanup);
+                }
+                finally
+                {
+                    await worker.Dispose(cleanup);
+                }
             }
         }
         finally
