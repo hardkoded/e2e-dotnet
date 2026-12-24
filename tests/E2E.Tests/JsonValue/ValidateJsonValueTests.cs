@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json;
 using E2E.Internal;
 
 namespace E2E.Tests.JsonValue;
@@ -72,5 +73,24 @@ public sealed class ValidateJsonValueTests
         var error = Assert.Throws<TestException>(() => ActParams.Validate(Nested(ActParams.MaxDepth + 2), "agent.act"));
         Assert.Contains("levels", error.Message);
         ActParams.Validate(Nested(ActParams.MaxDepth), "agent.act");
+    }
+
+    /// <summary>.NET-only: an evaluate returns a <see cref="JsonElement"/>, which upstream's plain values go back as.</summary>
+    [Fact]
+    public void Accepts_a_JsonElement_as_an_evaluate_returns_it()
+    {
+        static JsonElement Parse(string json) => JsonSerializer.Deserialize<JsonElement>(json);
+
+        foreach (var json in new[] { "\"text\"", "1", "true", "null", "[1,{\"a\":null}]" })
+        {
+            JsonValueValidation.ValidateJsonValue(Parse(json), "params");
+        }
+
+        var rules = new JsonValueRules { MaxDepth = 1 };
+        var deep = Assert.Throws<TestException>(() =>
+            JsonValueValidation.ValidateJsonValue(Parse("{\"a\":{\"b\":1}}"), "params", rules)
+        );
+        Assert.Contains("levels", deep.Message);
+        Assert.Throws<TestException>(() => JsonValueValidation.ValidateJsonValue(default(JsonElement), "params"));
     }
 }
