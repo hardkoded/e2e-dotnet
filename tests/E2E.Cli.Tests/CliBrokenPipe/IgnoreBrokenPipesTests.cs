@@ -30,9 +30,10 @@ public sealed class IgnoreBrokenPipesTests
         Assert.Equal("write EIO", error.Message);
     }
 
-    // Upstream's listener is the MCP server's `error` handler; in .NET it is the writer's caller that catches.
+    // Partial: upstream adds a second `error` listener, which stops the rethrow. A .NET writer has no listeners; the error
+    // reaches the caller that catches it, which is all this checks.
     [Fact(DisplayName = "leaves any other error to a listener of its own, as the MCP server has")]
-    public void Leaves_any_other_error_to_a_listener_of_its_own_as_the_MCP_server_has()
+    public void Partial_Leaves_any_other_error_to_a_listener_of_its_own_as_the_MCP_server_has()
     {
         var error = Errno(5);
         using var stream = BrokenPipe.IgnoreBrokenPipes(new FailingWriter(error), isTty: false);

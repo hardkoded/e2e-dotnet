@@ -10,9 +10,10 @@ namespace E2E.Cli;
 internal static class RunOutput
 {
     /// <summary>
-    /// After an interrupted command (exit code 130): kills the app process trees still running, waits for the stops in flight
-    /// (<see cref="ManagedProcess.StopsSettled"/>), flushes <paramref name="stdout"/> and <paramref name="stderr"/>, then calls
-    /// <paramref name="exit"/>. Does nothing for any other exit code.
+    /// After an interrupted command (exit code 130), or one that left work behind (<see cref="AbandonedWork.LeftWorkBehind"/>):
+    /// on 130 kills the app process trees still running; then waits for the stops in flight
+    /// (<see cref="ManagedProcess.StopsSettled"/>), flushes <paramref name="stdout"/> and <paramref name="stderr"/>, and calls
+    /// <paramref name="exit"/>. Otherwise does nothing.
     /// </summary>
     /// <param name="exitCode">The command's exit code.</param>
     /// <param name="stdout">The command's standard output.</param>
@@ -27,12 +28,16 @@ internal static class RunOutput
         Action? killManagedProcessGroups = null
     )
     {
-        if (exitCode != 130)
+        if (exitCode != 130 && !AbandonedWork.LeftWorkBehind)
         {
             return;
         }
 
-        (killManagedProcessGroups ?? ManagedProcess.KillManagedProcessGroups)();
+        if (exitCode == 130)
+        {
+            (killManagedProcessGroups ?? ManagedProcess.KillManagedProcessGroups)();
+        }
+
         await ManagedProcess.StopsSettled().ConfigureAwait(false);
         await Task.WhenAll(stdout.FlushAsync(), stderr.FlushAsync()).ConfigureAwait(false);
         exit();

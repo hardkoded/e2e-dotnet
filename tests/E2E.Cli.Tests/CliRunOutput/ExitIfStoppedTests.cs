@@ -17,27 +17,41 @@ public sealed class ExitIfStoppedTests
     private static readonly TimeSpan Settle = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan Bound = TimeSpan.FromSeconds(30);
 
-    // Partial: upstream also exits for exit codes 0 and 3 when work was left behind. A .NET process ends when Main returns, so
-    // left-behind work does not hold it open and the port has no `leftWorkBehind`.
     [Fact(
         DisplayName = "exits once stdout and stderr took what was written when work was left behind, whatever the exit code, or after Ctrl-C"
     )]
-    public async Task Partial_Exits_once_stdout_and_stderr_took_what_was_written_after_Ctrl_C()
+    public async Task Exits_once_stdout_and_stderr_took_what_was_written_when_work_was_left_behind_or_after_Ctrl_C()
     {
-        var pending = new ConcurrentQueue<string>();
-        await using var stdout = new BackedUpWriter("stdout", pending);
-        await using var stderr = new BackedUpWriter("stderr", pending);
-        var exits = 0;
-        var exited = RunOutput.ExitIfStopped(130, stdout, stderr, () => exits++, () => { });
-        await WaitForFlushesAsync(pending);
-        Assert.Equal(["stdout", "stderr"], pending);
+        foreach (var (code, behind) in new[] { (0, true), (3, true), (130, false) })
+        {
+            AbandonedWork.Reset();
+            var pending = new ConcurrentQueue<string>();
+            await using var stdout = new BackedUpWriter("stdout", pending);
+            await using var stderr = new BackedUpWriter("stderr", pending);
+            var exits = 0;
+            try
+            {
+                if (behind)
+                {
+                    AbandonedWork.LeaveWorkBehind();
+                }
 
-        stdout.Release();
-        await Task.Delay(Settle);
-        Assert.Equal(0, exits);
-        stderr.Release();
-        await exited.WaitAsync(Bound);
-        Assert.Equal(1, exits);
+                var exited = RunOutput.ExitIfStopped(code, stdout, stderr, () => exits++, () => { });
+                await WaitForFlushesAsync(pending);
+                Assert.Equal(["stdout", "stderr"], pending);
+
+                stdout.Release();
+                await Task.Delay(Settle);
+                Assert.Equal(0, exits);
+                stderr.Release();
+                await exited.WaitAsync(Bound);
+                Assert.Equal(1, exits);
+            }
+            finally
+            {
+                AbandonedWork.Reset();
+            }
+        }
     }
 
     [Fact(DisplayName = "lets a release still in flight finish before it exits after Ctrl-C")]
@@ -75,6 +89,8 @@ public sealed class ExitIfStoppedTests
         await using var stdout = new BackedUpWriter("stdout", pending);
         await using var stderr = new BackedUpWriter("stderr", pending);
         var exits = 0;
+        AbandonedWork.Reset();
+        // Upstream's first code is `undefined`, which an int exit code cannot be.
         foreach (var code in new[] { 0, 1, 3 })
         {
             await RunOutput.ExitIfStopped(code, stdout, stderr, () => exits++, () => { });
