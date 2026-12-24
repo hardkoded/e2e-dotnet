@@ -195,6 +195,7 @@ internal static partial class ExploreCommand
             {
                 Live = false,
                 Colors = interactive && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NO_COLOR")),
+                Redact = redactor.Redact,
             }
         );
         // The config's reporters run for the exploration as they do for a test run (upstream passes `reporters` to the run it builds), so the GitHub reporter posts its comment.

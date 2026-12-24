@@ -68,6 +68,14 @@ dotnet test
 
 `WebEngine` installs the Chromium build that Playwright expects on its first launch in a process. So the Chromium tests in `tests/E2E.Tests` need network access the first time, and fail if the install fails. `E2E_SKIP_BROWSER_INSTALL=1` skips the install.
 
+CI does not run the Electron integration tests (`tests/E2E.Electron.Tests`, `TestCategory=RealModel`; they call no model). Run them after a change to `src/E2E.Electron` or to the shared DOM reads. They need an Electron package, named by `ELECTRON_TEST_ROOT` or found in a `node_modules` above the test binaries (`npm i electron`). On headless Linux, raise the X client limit, or a full run ends in `Maximum number of clients reached`:
+
+```bash
+ELECTRON_TEST_ROOT=/path/with/node_modules xvfb-run -a -s "-maxclients 2048" dotnet test tests/E2E.Electron.Tests -p:TargetFrameworks=net10.0
+```
+
+A test that fails with `the app opened no window` and `inotify_init() failed: Too many open files` in the app's stderr ran out of the machine's inotify instances (`fs.inotify.max_user_instances`).
+
 Style is enforced at build time through `.editorconfig` and `Directory.Build.props` (`EnforceCodeStyleInBuild`, `TreatWarningsAsErrors`). C# files use the Apache file header.
 
 [CSharpier](https://csharpier.com/) formats C# and the MSBuild files. It is a local tool in `dotnet-tools.json`, with its settings in `.csharpierrc.json`. Run `dotnet csharpier format .` before you commit. CI runs `dotnet csharpier check .` and fails on unformatted files. `dotnet format` in CI checks only code style and analyzers, because CSharpier owns the whitespace.

@@ -19,6 +19,7 @@ internal sealed class SessionProcessGuard : IDisposable
     private readonly Action<string> _onStop;
     private readonly PosixSignalRegistration _sigint;
     private readonly PosixSignalRegistration _sigterm;
+    private readonly PosixSignalRegistration _sighup;
     private int _signalled;
     private volatile bool _crashed;
 
@@ -32,6 +33,7 @@ internal sealed class SessionProcessGuard : IDisposable
         _onStop = onStop;
         _sigint = PosixSignalRegistration.Create(PosixSignal.SIGINT, OnSignal);
         _sigterm = PosixSignalRegistration.Create(PosixSignal.SIGTERM, OnSignal);
+        _sighup = PosixSignalRegistration.Create(PosixSignal.SIGHUP, OnSignal);
         TaskScheduler.UnobservedTaskException += OnUnobserved;
         AppDomain.CurrentDomain.UnhandledException += OnUnhandled;
     }
@@ -47,6 +49,12 @@ internal sealed class SessionProcessGuard : IDisposable
         if (Interlocked.Exchange(ref _signalled, 1) == 0)
         {
             _onStop("signal received");
+            return;
+        }
+
+        // A repeated SIGHUP is ignored: shells send it twice when a terminal closes.
+        if (context.Signal == PosixSignal.SIGHUP)
+        {
             return;
         }
 
@@ -78,6 +86,7 @@ internal sealed class SessionProcessGuard : IDisposable
         AppDomain.CurrentDomain.UnhandledException -= OnUnhandled;
         _sigint.Dispose();
         _sigterm.Dispose();
+        _sighup.Dispose();
     }
 
     /// <summary>Logs an error nobody caught, redacted and held like what user code prints (upstream's <c>onUncaught</c>).</summary>
