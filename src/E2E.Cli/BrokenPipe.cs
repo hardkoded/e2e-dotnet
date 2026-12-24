@@ -104,6 +104,7 @@ internal static class BrokenPipe
             catch (IOException ex) when (ex.HResult == Epipe || (ex.HResult == Eio && isTty))
             {
                 // Nobody reads this stream any more.
+                return;
             }
         }
     }
