@@ -347,7 +347,9 @@ public static partial class SnapshotProjection
             // iOS names a secure field by class; UIAutomator flags a password `EditText` by attribute, the
             // class being the plain one.
             var secure = SecureKinds.Contains(kind) || source.Password == true;
-            var checkedState = spelled?.States.Checked ?? source.Checked ?? CheckedOf(role, value);
+            var checkedState = source.CheckedIsMixed
+                ? null
+                : spelled?.States.Checked ?? (source.Checked ?? CheckedOf(role, value));
             var expanded = spelled?.States.Expanded;
             var reported = new Dictionary<string, bool>(StringComparer.Ordinal);
             // An echoing link span takes the disabled state of its `Text`, which React Native sets on the

@@ -130,6 +130,32 @@ public sealed class LocatorExpressionsOverADeviceSnapshotTests
     }
 
     [Fact]
+    public void Matches_a_mixed_checkbox_on_neither_checked_state()
+    {
+        var all = N("@e2", index: 1, parentIndex: 0, depth: 1, type: "checkbox", label: "All") with
+        {
+            CheckedIsMixed = true,
+        };
+        RawNode[] nodes =
+        [
+            N("@e1", index: 0, depth: 0, type: "application", label: "Shop", rect: R(0, 0, 390, 844)),
+            all,
+            N("@e3", index: 2, parentIndex: 0, depth: 1, type: "checkbox", label: "Milk", @checked: false),
+        ];
+        var counter = 0;
+        var index = SnapshotProjection.ProjectSnapshot(nodes, () => $"n{++counter}").Index;
+        List<string> Boxes(RoleOptions options) =>
+            [
+                .. DeviceLocator
+                    .ResolveExpression(Role("checkbox", options: options), index, MobilePlatform.Ios)
+                    .Select(entry => entry.Node.Name ?? ""),
+            ];
+        Assert.Equal(["Milk"], Boxes(new RoleOptions { Checked = false }));
+        Assert.Empty(Boxes(new RoleOptions { Checked = true }));
+        Assert.Equal(["All", "Milk"], Boxes(new RoleOptions()));
+    }
+
+    [Fact]
     public void Drops_hidden_nodes_from_any_query_kind_when_it_says_visible()
     {
         Assert.Equal(["Hidden"], Names(Text("text", "Hidden")));

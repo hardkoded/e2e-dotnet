@@ -53,6 +53,9 @@ public sealed record RawNode
     /// <summary>The checked state of a checkable control (switch, checkbox, radio); null means not checkable or unavailable.</summary>
     public bool? Checked { get; init; }
 
+    /// <summary>Whether agent-device reported the checked state as <c>"mixed"</c>; then <see cref="Checked"/> is null.</summary>
+    internal bool CheckedIsMixed { get; init; }
+
     public bool? Focused { get; init; }
 
     /// <summary>The accessibility heading flag an app set on the node.</summary>

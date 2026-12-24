@@ -89,8 +89,8 @@ public sealed class DeviceTests : BenchmarkTest
         await Screen.GetByTestId("email-input").FillAsync("jane@example.com");
         await Expect.Poll(() => ((MobileKeyboard)Screen.Keyboard).IsShownAsync()).ToBeAsync(true);
         await Screen.Keyboard.DismissAsync();
-        // Proving the keyboard absent needs agent-device 0.22.6's keyboard reading (#4064).
-        Assume.That(false, "a false keyboard.isShown read needs agent-device 0.22.6 (#4064)");
+        // Proving the keyboard absent needs agent-device 0.22.9's keyboard reading (#4064).
+        Assume.That(false, "a false keyboard.isShown read needs agent-device 0.22.9 (#4064)");
         await Expect.Poll(() => ((MobileKeyboard)Screen.Keyboard).IsShownAsync()).ToBeAsync(false);
     }
 
