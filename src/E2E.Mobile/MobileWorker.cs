@@ -119,27 +119,28 @@ internal static class MobileWorker
         var root = new MobileWorkerScope(runtime);
         root.Init(init);
         var worker = new Worker(runtime, root, init);
-        return Task.FromResult(
-            new EngineWorker
-            {
-                Open = worker.OpenAsync,
-                Dispose = dispose =>
-                    root.DisposeAsync(
-                        new EngineDisposeContext
-                        {
-                            CleanupTimeout = dispose.Timeout ?? E2EDefaults.CleanupTimeout,
-                            Signal = dispose.Signal,
-                            ReuseSignal = dispose.ReuseSignal,
-                        }
-                    ),
-            }
-        );
+        return Task.FromResult(new EngineWorker { Open = worker.OpenAsync, Dispose = worker.DisposeAsync });
     }
 
     /// <summary>One started worker: its scope, and whether the first handle has taken the worker's own device.</summary>
     private sealed class Worker(MobileRuntime runtime, MobileWorkerScope root, EngineInitInfo init)
     {
         private int _primaryTaken;
+        private volatile bool _disposed;
+
+        /// <summary>Ends the worker: an open still under way stops, and none starts after. Upstream's <c>dispose</c>.</summary>
+        public Task DisposeAsync(EngineDisposeOptions dispose)
+        {
+            _disposed = true;
+            return root.DisposeAsync(
+                new EngineDisposeContext
+                {
+                    CleanupTimeout = dispose.Timeout ?? E2EDefaults.CleanupTimeout,
+                    Signal = dispose.Signal,
+                    ReuseSignal = dispose.ReuseSignal,
+                }
+            );
+        }
 
         /// <summary>Opens one handle: an app on one device. Upstream's <c>launch</c> of <c>MobileWorkerScope</c>.</summary>
         public async Task<EngineSessionHandle> OpenAsync(EngineOpenOptions open)
@@ -209,6 +210,17 @@ internal static class MobileWorker
                         }
                     )
                     .ConfigureAwait(false);
+
+                // A dispose that ran while this opened has ended the worker: no handle comes out of it.
+                if (_disposed)
+                {
+                    throw new EngineException(
+                        "INVALID_STATE",
+                        "this mobile worker was disposed while a context opened on it",
+                        retryable: false
+                    );
+                }
+
                 session = EngineHandleBridge.ToSessionHandle(
                     MobileEngine.HandleOver(runtime, scope, attemptId),
                     init.RunId,

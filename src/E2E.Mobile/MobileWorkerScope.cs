@@ -543,6 +543,7 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
     internal async Task DisposeAsync(EngineDisposeContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+        var running = _surface;
         _surface = null;
         _disposal = null;
         if (parent is null)
@@ -590,17 +591,27 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
                 scopes = [this, .. _siblings];
             }
 
-            await Task.WhenAll(scopes.Select(scope => scope.DisposeOwnDeviceAsync(context))).ConfigureAwait(false);
+            await Task.WhenAll(
+                    scopes.Select(scope => scope.DisposeOwnDeviceAsync(context, scope == this ? running : null))
+                )
+                .ConfigureAwait(false);
             return;
         }
 
         // A context beside a worker's disposes its own device alone: the worker's, and the runtime's others, stay.
-        await DisposeOwnDeviceAsync(context).ConfigureAwait(false);
+        await DisposeOwnDeviceAsync(context, running).ConfigureAwait(false);
     }
 
     /// <summary>Gives back the device of this scope's slot, with the reuse permission the context carries.</summary>
-    private async Task DisposeOwnDeviceAsync(EngineDisposeContext context)
+    private async Task DisposeOwnDeviceAsync(EngineDisposeContext context, MobileSurface? running)
     {
+        // An attempt still running on it ends with the device: its slot is free for the next worker on it.
+        running ??= _surface;
+        if (running is not null && runtime.Unregister(running))
+        {
+            runtime.ReleaseSlot(running.Slot.Target, running.Slot.Slot);
+        }
+
         if (runtime.TakeWorker(_target, _slot) is { } worker)
         {
             CancellationToken? reuse = context.ReuseSignal is { IsCancellationRequested: false } live ? live : null;
