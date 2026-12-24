@@ -39,7 +39,7 @@ public sealed record OpenHostOptions
 
     /// <summary>
     /// .NET-only: builds the engine of the selected target. Upstream's config holds a live engine handle; <c>e2e.config.json</c> names a platform
-    /// instead, so the host would build a <see cref="WebEngine"/> for a <c>web</c> target and fail for the others. A device or Windows target, or a
+    /// instead, so the host would build a <see cref="WebEngineAdapter"/> for a <c>web</c> target and fail for the others. A device or Windows target, or a
     /// test engine, comes from here, and a factory builds a fresh engine for each host.
     /// </summary>
     public Func<TargetConfig, IEngine>? EngineFactory { get; init; }

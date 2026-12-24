@@ -153,14 +153,14 @@ public sealed class ScreenshotCaretTests
 
     private static async Task<(IEngineSession Session, IPage Page)> OpenAsync(string url)
     {
-        var session = await new WebEngine(new WebEngineOptions()).StartAsync(
+        var session = await new WebEngineAdapter(new WebEngineOptions()).StartAsync(
             new EngineStartOptions { BaseUrl = url, ActionTimeout = TimeSpan.FromSeconds(30) },
             CancellationToken.None
         );
         try
         {
             await session.OpenAsync(url, CancellationToken.None);
-            var page = WebEngine.SurfaceOf(session)!.Page();
+            var page = WebEngineAdapter.SurfaceOf(session)!.Page();
             await page.SetViewportSizeAsync(Width, Height);
             return (session, page);
         }

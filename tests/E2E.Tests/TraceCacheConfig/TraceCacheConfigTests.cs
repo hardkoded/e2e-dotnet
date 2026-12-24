@@ -31,8 +31,8 @@ public sealed class TraceCacheConfigTests
     public void Partial_keys_web_replays_by_effective_settings_and_keeps_saved_storage_independent_of_the_profile()
     {
         var (target, app) = Resolve();
-        var web = new WebEngine();
-        var narrow = new WebEngine(
+        var web = new WebEngineAdapter();
+        var narrow = new WebEngineAdapter(
             new WebEngineOptions
             {
                 Viewport = new WebViewport(390, 844),
@@ -40,7 +40,7 @@ public sealed class TraceCacheConfigTests
                 TimezoneId = "Europe/Warsaw",
             }
         );
-        string Key(WebEngine engine) => Sessions.ReplayIdentity(target.Name, target.Platform, engine, app).AppIdentity;
+        string Key(WebEngineAdapter engine) => Sessions.ReplayIdentity(target.Name, target.Platform, engine, app).AppIdentity;
 
         var key = Key(narrow);
         Assert.NotEqual(Key(web), key);
@@ -69,7 +69,7 @@ public sealed class TraceCacheConfigTests
             }
         )
         {
-            Assert.NotEqual(key, Key(new WebEngine(change)));
+            Assert.NotEqual(key, Key(new WebEngineAdapter(change)));
         }
 
         Assert.Equal(

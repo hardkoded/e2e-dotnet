@@ -211,12 +211,12 @@ public sealed class ScrollingTests
     public async Task A_screen_swipe_scrolls_the_container_under_the_screen_centre_like_a_mouse_wheel()
     {
         using var site = await TinySite.StartAsync(ScrollPage);
-        await using var session = await new WebEngine(headless: true).StartAsync(
+        await using var session = await new WebEngineAdapter(headless: true).StartAsync(
             new EngineStartOptions(),
             CancellationToken.None
         );
         await session.OpenAsync(site.Url, CancellationToken.None);
-        var page = WebEngine.SurfaceOf(session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         await session.ObserveAsync(CancellationToken.None);
         // The pane is under the screen's centre, so it scrolls half of its 200 px. The page doesn't scroll.
         await session.SwipeAsync(

@@ -103,7 +103,7 @@ public sealed class FrameScreenTests
                 TimeSpan.FromSeconds(1),
                 TimeSpan.FromSeconds(1)
             );
-            var members = new WebScreenMembers(WebEngine.PageMembersOf(session)!, new EngineFixtureContext(screen));
+            var members = new WebScreenMembers(WebEngineAdapter.PageMembersOf(session)!, new EngineFixtureContext(screen));
             return new Host(session, members);
         }
         catch

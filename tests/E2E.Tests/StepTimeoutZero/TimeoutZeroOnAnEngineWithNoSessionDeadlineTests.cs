@@ -124,7 +124,7 @@ public sealed class TimeoutZeroOnAnEngineWithNoSessionDeadlineTests
         try
         {
             await using var context = await Launch.LaunchAsync(
-                new WebEngine(headless: true),
+                new WebEngineAdapter(headless: true),
                 new LaunchOptions
                 {
                     App = new LaunchApp { Url = site.Url },
@@ -164,7 +164,7 @@ public sealed class TimeoutZeroOnAnEngineWithNoSessionDeadlineTests
                             await guest.Screen.GetByRole("button", "Increment").TapAsync(NoDeadline);
                             await Expect.That(guest.Screen.GetByRole("status", "Counter")).ToHaveTextAsync("1");
                         })],
-                    EngineHandle = EngineHandleAdapter.ToHandle(new WebEngine(headless: true)),
+                    EngineHandle = EngineHandleAdapter.ToHandle(new WebEngineAdapter(headless: true)),
                     BaseUrl = site.Url,
                     Config = """{ "cache": { "mode": "off" }, "timeout": 60000 }""",
                 }

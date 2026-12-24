@@ -73,7 +73,7 @@ public sealed class PlaywrightProtocolTests
         using var app = await TinySite.StartAsync(Probe);
         await using var grid = await RemotePlaywrightServer.StartAsync();
         var cloud = new ToyCloud { OnAcquire = (request, token) => Task.FromResult(Lease("session-1", grid.Endpoint)) };
-        var engine = new WebEngine(
+        var engine = new WebEngineAdapter(
             new WebEngineOptions
             {
                 Browser = cloud,
@@ -105,8 +105,8 @@ public sealed class PlaywrightProtocolTests
     {
         using var app = await TinySite.StartAsync(Probe);
         var grids = new List<RemotePlaywrightServer>();
-        WebEngine? runner = null;
-        WebEngine? worker = null;
+        WebEngineAdapter? runner = null;
+        WebEngineAdapter? worker = null;
         IEngineSession? first = null;
         var finished = false;
         try
@@ -122,7 +122,7 @@ public sealed class PlaywrightProtocolTests
             };
             Dictionary<string, string?> env;
             (runner, env) = await Runner.PreparedAsync(cloud, 1);
-            worker = new WebEngine(
+            worker = new WebEngineAdapter(
                 new WebEngineOptions
                 {
                     Browser = cloud,

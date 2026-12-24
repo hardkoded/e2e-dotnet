@@ -22,7 +22,7 @@ public sealed class WebEngineOverCdpTests
         using var app = await LifecycleApp.StartAsync();
         await using var remote = await RemoteChrome.LaunchAsync();
         var resolved = 0;
-        var engine = new WebEngine(
+        var engine = new WebEngineAdapter(
             new WebEngineOptions
             {
                 Connect = new WebConnectOptions
@@ -61,7 +61,7 @@ public sealed class WebEngineOverCdpTests
     {
         using var app = await LifecycleApp.StartAsync();
         await using var remote = await RemoteChrome.LaunchAsync();
-        var engine = new WebEngine(
+        var engine = new WebEngineAdapter(
             new WebEngineOptions
             {
                 Connect = new WebConnectOptions { CdpEndpoint = _ => Task.FromResult<CdpTarget>(remote.Endpoint) },
@@ -87,7 +87,7 @@ public sealed class WebEngineOverCdpTests
         );
         await browser.SetViewportAsync(1000, 700);
         Assert.Equal("[1000,700,1000]", await browser.EvaluateAsync<string>(Sizes));
-        await WebEngine
+        await WebEngineAdapter
             .SurfaceOf(session)!
             .Page()
             .WaitForFunctionAsync(
@@ -103,7 +103,7 @@ public sealed class WebEngineOverCdpTests
         using var app = await LifecycleApp.StartAsync();
         var current = await RemoteChrome.LaunchAsync();
         var resolved = 0;
-        var engine = new WebEngine(
+        var engine = new WebEngineAdapter(
             new WebEngineOptions
             {
                 Connect = new WebConnectOptions
@@ -149,7 +149,7 @@ public sealed class WebEngineOverCdpTests
         await using var remote = await RemoteChrome.LaunchAsync();
         var resolved = 0;
         using var controller = new CancellationTokenSource();
-        var engine = new WebEngine(
+        var engine = new WebEngineAdapter(
             new WebEngineOptions
             {
                 Connect = new WebConnectOptions
@@ -181,7 +181,7 @@ public sealed class WebEngineOverCdpTests
         Assert.True(remote.Running);
     }
 
-    private static Task<IEngineSession> StartAsync(WebEngine engine, string url) =>
+    private static Task<IEngineSession> StartAsync(WebEngineAdapter engine, string url) =>
         engine.StartAsync(
             new EngineStartOptions { BaseUrl = url, ActionTimeout = TimeSpan.FromSeconds(30) },
             CancellationToken.None

@@ -23,7 +23,7 @@ public sealed class ATouchGestureOnAnObservedElementThatLeftThePageTests
         using var site = await TinySite.StartAsync(
             """<button id="go" style="width:120px;height:60px">Go</button>""" + Listen
         );
-        await using var session = await new WebEngine(
+        await using var session = await new WebEngineAdapter(
             new WebEngineOptions { Headless = true, Touchscreen = true }
         ).StartAsync(new EngineStartOptions(), CancellationToken.None);
         await session.OpenAsync(site.Url, CancellationToken.None);

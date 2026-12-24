@@ -143,7 +143,7 @@ public sealed class TabsTests : IAsyncLifetime
     /// <summary>Runs <paramref name="body"/> on one engine in a running attempt opened at <c>/opener</c>, with the <c>browser</c> fixture.</summary>
     private async Task WithAttemptAsync(Func<IEngineSession, Browser, Task> body)
     {
-        await using var session = await new WebEngine(headless: true).StartAsync(
+        await using var session = await new WebEngineAdapter(headless: true).StartAsync(
             new EngineStartOptions
             {
                 BaseUrl = _site.Url,

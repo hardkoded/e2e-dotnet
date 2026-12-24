@@ -46,7 +46,7 @@ public sealed class ExpectedVerdictAttribute(Type error, string? part = null) : 
 /// <summary>A body that passes, and a derived <c>[After(Test)]</c> hook that throws.</summary>
 public sealed class FailingDerivedTeardownFixture : SessionFixtureBase
 {
-    private static readonly StateSpyEngine Engine = new(new WebEngine(new WebEngineOptions()));
+    private static readonly StateSpyEngine Engine = new(new WebEngineAdapter(new WebEngineOptions()));
 
     internal override StateSpyEngine Spy => Engine;
 
@@ -64,7 +64,7 @@ public sealed class FailingDerivedTeardownFixture : SessionFixtureBase
 /// <summary>A body that passes while the engine's settle ends cancelled: the verdict is a cancellation, not a pass.</summary>
 public sealed class CancelledSettleFixture : SessionFixtureBase
 {
-    private static readonly StateSpyEngine Engine = new(new WebEngine(new WebEngineOptions())) { CancelSettle = true };
+    private static readonly StateSpyEngine Engine = new(new WebEngineAdapter(new WebEngineOptions())) { CancelSettle = true };
 
     internal override StateSpyEngine Spy => Engine;
 
@@ -79,7 +79,7 @@ public sealed class CancelledSettleFixture : SessionFixtureBase
 /// <summary>A body whose soft assertion failed, and a derived teardown that records how many looks at the app were taken before it ran.</summary>
 public sealed class SoftEvidenceFixture : SessionFixtureBase
 {
-    private static readonly StateSpyEngine Engine = new(new WebEngine(new WebEngineOptions()));
+    private static readonly StateSpyEngine Engine = new(new WebEngineAdapter(new WebEngineOptions()));
 
     internal override StateSpyEngine Spy => Engine;
 

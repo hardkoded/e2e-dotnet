@@ -11,7 +11,7 @@ namespace E2E.Engine;
 /// from one of the attempt's tabs (a <c>target="_blank"</c> link, <c>window.open</c>), or one a test opened. The object outlives a CDP
 /// reconnect, which hands it the page of the same target on the new connection.
 /// </summary>
-internal sealed class AttemptTab(IPage page, AttemptTab? opener, WebEngine.TargetIdentity? target, RefIds ids)
+internal sealed class AttemptTab(IPage page, AttemptTab? opener, WebEngineAdapter.TargetIdentity? target, RefIds ids)
     : IAttemptTab
 {
     /// <summary>The tab's page; a reconnect replaces it with the page of the same target.</summary>
@@ -21,7 +21,7 @@ internal sealed class AttemptTab(IPage page, AttemptTab? opener, WebEngine.Targe
     public AttemptTab? Opener { get; } = opener;
 
     /// <summary>The page's CDP target on a persistent browser, which a reconnect finds it by.</summary>
-    public WebEngine.TargetIdentity? Target { get; set; } = target;
+    public WebEngineAdapter.TargetIdentity? Target { get; set; } = target;
 
     /// <summary>When the tab was last shown, in the attempt's order; 0 for never.</summary>
     public long ShownAt { get; set; }
@@ -47,7 +47,7 @@ internal sealed class AttemptTab(IPage page, AttemptTab? opener, WebEngine.Targe
 /// <c>showTab</c>, <c>newTab</c>, <c>closeTab</c>, and <c>nextPopup</c>): the attempt's open tabs in the order they opened, the one shown, and the
 /// changes between them.
 /// </summary>
-public sealed partial class WebEngine
+public sealed partial class WebEngineAdapter
 {
     private sealed partial class WebSession
     {
@@ -1382,7 +1382,7 @@ public sealed partial class WebEngine
     internal sealed record PopupWait(Task<AttemptTab> Opened, Func<string?> Loading);
 }
 
-public sealed partial class WebEngine
+public sealed partial class WebEngineAdapter
 {
     /// <summary>The tab an operation names, taken by the first guard it enters, which sets <see cref="Target"/> once it has resolved it.</summary>
     private sealed class ScopeRequest(string? screen, bool openPage, TimeSpan? timeout, bool requireOpenTab = false)

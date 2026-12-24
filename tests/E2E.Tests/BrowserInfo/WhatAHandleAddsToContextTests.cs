@@ -22,7 +22,7 @@ public sealed class WhatAHandleAddsToContextTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new E2E.Engine.WebEngine(headless: true)),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new E2E.Engine.WebEngineAdapter(headless: true)),
                 Model = new ScriptedModel(_ => ModelResponses.Done("passed", "unused")),
                 BaseUrl = site.Url,
                 TestTitle = "what a handle adds to context",

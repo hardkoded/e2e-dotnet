@@ -51,7 +51,7 @@ public sealed class ExpectSoftInARunTests
     {
         // Partial: NUnit reports the timeout as the CancelAfter message, not as a TEST_TIMEOUT code.
         // NUnit's timer also covers SetUp, which opens the page. The first session in a process also checks the Chromium install
-        // (a static, once-per-process step in WebEngine), so run another body first. That check is then done when this test's timer starts.
+        // (a static, once-per-process step in WebEngineAdapter), so run another body first. That check is then done when this test's timer starts.
         Assert.That(
             NestedRun.Run(nameof(SoftSuiteFixture.A_body_error_stays_primary_over_the_soft_failures)).Message,
             Does.Contain("the body gave up")

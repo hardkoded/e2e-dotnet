@@ -51,7 +51,7 @@ public sealed class TargetEngineChoiceTests
             mobile: _ => throw new InvalidOperationException("no device engine for web"),
             windows: _ => throw new InvalidOperationException("no Windows engine for web")
         );
-        Assert.IsType<WebEngine>(engine);
+        Assert.IsType<WebEngineAdapter>(engine);
     }
 
     [Theory]

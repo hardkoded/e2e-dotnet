@@ -9,7 +9,7 @@ namespace E2E.Engine;
 /// <summary>
 /// The web screen's URL wait (upstream's <c>web/src/page-reads.ts</c>): <c>screen.waitForURL</c> polls
 /// <see cref="IPageMembers.GetUrlAsync(OperationContext, CancellationToken)"/> on the screen's own tab. The no-open-tab check before
-/// the read lives in <see cref="WebEngine"/>, as upstream's <c>readTab</c> does.
+/// the read lives in <see cref="WebEngineAdapter"/>, as upstream's <c>readTab</c> does.
 /// </summary>
 internal static class PageReads
 {

@@ -353,7 +353,7 @@ public sealed class WebSemanticsTests
             "INVALID_CONFIG",
             Assert
                 .Throws<EngineException>(() =>
-                    new WebEngine(new WebEngineOptions { Viewport = new WebViewport(0, 10) })
+                    new WebEngineAdapter(new WebEngineOptions { Viewport = new WebViewport(0, 10) })
                 )
                 .Code
         );
@@ -407,7 +407,7 @@ public sealed class WebSemanticsTests
         EngineBasicAuth? basicAuth = null
     )
     {
-        var session = await new WebEngine(options).StartAsync(
+        var session = await new WebEngineAdapter(options).StartAsync(
             new EngineStartOptions
             {
                 BaseUrl = url,
@@ -434,7 +434,7 @@ public sealed class WebSemanticsTests
         return await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new WebEngine(headless: true)),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new WebEngineAdapter(headless: true)),
                 BaseUrl = url,
                 TestTitle = "web > semantics",
                 AssertionTimeout = TimeSpan.FromSeconds(5),

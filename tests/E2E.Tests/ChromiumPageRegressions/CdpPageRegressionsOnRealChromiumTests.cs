@@ -210,7 +210,7 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         {
             await AttemptAsync(async session =>
             {
-                var page = WebEngine.SurfaceOf(session.Engine)!.Page();
+                var page = WebEngineAdapter.SurfaceOf(session.Engine)!.Page();
                 await page.GotoAsync(
                     _site.Url.TrimEnd('/') + path,
                     new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded }
@@ -230,7 +230,7 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
     {
         await AttemptAsync(async session =>
         {
-            var page = WebEngine.SurfaceOf(session.Engine)!.Page();
+            var page = WebEngineAdapter.SurfaceOf(session.Engine)!.Page();
             await page.EvaluateAsync(
                 "() => { customElements.define('product-viewer', class extends HTMLElement { getAnimations() { return { Spin: [] }; } }); document.body.innerHTML = '<product-viewer><button onclick=\"this.textContent = \\'Spinning\\'\">Spin</button></product-viewer>'; }"
             );
@@ -257,7 +257,7 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
                 );
             Assert.Equal(
                 "interactive",
-                await WebEngine.SurfaceOf(session.Engine)!.Page().EvaluateAsync<string>("document.readyState")
+                await WebEngineAdapter.SurfaceOf(session.Engine)!.Page().EvaluateAsync<string>("document.readyState")
             );
         });
     }
@@ -269,7 +269,7 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         {
             var options = new GotoOptions { WaitUntil = GotoWaitUntil.NetworkIdle, Timeout = TimeSpan.FromSeconds(5) };
             await session.Web().GotoAsync("/open-frame", options);
-            var page = WebEngine.SurfaceOf(session.Engine)!.Page();
+            var page = WebEngineAdapter.SurfaceOf(session.Engine)!.Page();
             await page.EvaluateAsync("() => { fetch('/stream').then(response => response.body.getReader().read()); }");
             await session.Web().GotoAsync("/open-frame#shipments", options);
             Assert.Equal(_site.Url.TrimEnd('/') + "/open-frame#shipments", page.Url);
@@ -281,7 +281,7 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
     {
         await AttemptAsync(async session =>
         {
-            var page = WebEngine.SurfaceOf(session.Engine)!.Page();
+            var page = WebEngineAdapter.SurfaceOf(session.Engine)!.Page();
             await session.Web().GotoAsync("/plain");
             await page.WaitForLoadStateAsync(
                 LoadState.NetworkIdle,
@@ -357,7 +357,7 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = EngineHandleAdapter.ToHandle(new WebEngine(headless: true)),
+                EngineHandle = EngineHandleAdapter.ToHandle(new WebEngineAdapter(headless: true)),
                 BaseUrl = _site.Url,
                 TestTitle = "web > WebKeyboard",
                 AssertionTimeout = TimeSpan.FromSeconds(5),
@@ -378,7 +378,7 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
             "about:blank",
             new WebEngineOptions { Headless = true }
         );
-        var page = WebEngine.SurfaceOf(engine)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(engine)!.Page();
         await page.EvaluateAsync(
             """
             () => {
@@ -1535,7 +1535,7 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
             // The navigation that can fail runs once the session is owned here.
             session = await WebSemanticsTests.OpenAsync("about:blank", new WebEngineOptions { Headless = true });
             await session.OpenAsync(site.Url + path.TrimStart('/'), CancellationToken.None);
-            return new Tab(site, session, WebEngine.SurfaceOf(session)!.Page());
+            return new Tab(site, session, WebEngineAdapter.SurfaceOf(session)!.Page());
         }
         catch
         {

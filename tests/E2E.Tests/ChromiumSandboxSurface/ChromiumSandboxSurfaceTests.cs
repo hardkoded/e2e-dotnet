@@ -26,7 +26,7 @@ public sealed class ChromiumSandboxSurfaceTests
     private static async Task<bool> LaunchedSandboxAsync(WebEngineOptions options)
     {
         BrowserAcquireOptions? launched = null;
-        var engine = new WebEngine(options)
+        var engine = new WebEngineAdapter(options)
         {
             CreatePlaywright = FakeRemote.Playwright,
             EnsureBrowser = (_, _, _) => Task.CompletedTask,

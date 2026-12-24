@@ -52,7 +52,7 @@ public sealed class RunnerEngineContractTests
     [Test]
     public void Partial_A_session_saved_on_a_handle_without_storage_fails_its_setup_test_and_the_test_that_consumes_it_is_skipped()
     {
-        SessionFixtureBase.Spy = new StateSpyEngine(new WebEngine(new WebEngineOptions()), state: false);
+        SessionFixtureBase.Spy = new StateSpyEngine(new WebEngineAdapter(new WebEngineOptions()), state: false);
 
         var results = NestedSessionRun.Run("capture session", nameof(SessionContractFixture.Consumes_session));
 
@@ -79,7 +79,7 @@ public sealed class RunnerEngineContractTests
     {
         // Partial: the engine is the real web engine behind a recording wrapper, so the state is a real browser state ("playwright-storage-state")
         // and the check that the dependent sees the cookie replaces upstream's check of the fake state's data.
-        var spy = SessionFixtureBase.Spy = new StateSpyEngine(new WebEngine(new WebEngineOptions()));
+        var spy = SessionFixtureBase.Spy = new StateSpyEngine(new WebEngineAdapter(new WebEngineOptions()));
         SessionContractFixture.Seen = null;
 
         var results = NestedSessionRun.Run("capture session", nameof(SessionContractFixture.Consumes_session));
@@ -106,7 +106,7 @@ public sealed class RunnerEngineContractTests
     [Test]
     public void Ends_the_attempt_when_session_restore_fails_after_it_started()
     {
-        var spy = SessionFixtureBase.Spy = new StateSpyEngine(new WebEngine(new WebEngineOptions()), failRestore: true);
+        var spy = SessionFixtureBase.Spy = new StateSpyEngine(new WebEngineAdapter(new WebEngineOptions()), failRestore: true);
 
         var results = NestedSessionRun.Run("capture session", nameof(SessionContractFixture.Consumes_session));
 
@@ -121,7 +121,7 @@ public sealed class RunnerEngineContractTests
     public void A_setup_test_breaks_the_session_contract_when_it_saves_wrongly()
     {
         // .NET-only: upstream's session contract is checked by its collector and by SessionStaging; the NUnit surface needs its own tests.
-        SessionFixtureBase.Spy = new StateSpyEngine(new WebEngine(new WebEngineOptions()));
+        SessionFixtureBase.Spy = new StateSpyEngine(new WebEngineAdapter(new WebEngineOptions()));
 
         var results = NestedSessionRun.Run(
             "saves nothing",

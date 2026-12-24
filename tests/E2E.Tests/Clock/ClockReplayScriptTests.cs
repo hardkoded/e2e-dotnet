@@ -24,7 +24,7 @@ public sealed class ClockReplayScriptTests
     private static async Task InAttemptAsync(Func<IEngineSession, TinySite, BrowserClock, Task> body)
     {
         using var app = await FixtureApp.StartAsync();
-        await using var session = await new WebEngine(headless: true).StartAsync(
+        await using var session = await new WebEngineAdapter(headless: true).StartAsync(
             new EngineStartOptions { BaseUrl = app.Url, ActionTimeout = TimeSpan.FromSeconds(30) },
             None
         );
@@ -46,7 +46,7 @@ public sealed class ClockReplayScriptTests
         session.OpenAsync(app.Url + "clock", Operation(), None);
 
     private static async Task<long> ReadNowAsync(IEngineSession session) =>
-        await WebEngine.SurfaceOf(session)!.Page().EvaluateAsync<long>("() => Date.now()");
+        await WebEngineAdapter.SurfaceOf(session)!.Page().EvaluateAsync<long>("() => Date.now()");
 
     [Fact]
     public async Task Keeps_pauseAt_paused_at_the_exact_target_time_even_when_performance_now_ticks_between_calls()
@@ -75,7 +75,7 @@ public sealed class ClockReplayScriptTests
                 await clock.InstallAsync(new BrowserClockInstallOptions { Time = T0 });
                 await clock.PauseAtAsync(T0 + Hour);
                 await OpenAsync(session, app);
-                var page = WebEngine.SurfaceOf(session)!.Page();
+                var page = WebEngineAdapter.SurfaceOf(session)!.Page();
                 await page.EvaluateAsync(
                     "() => { globalThis.firings = 0; globalThis.fine = setInterval(() => { firings += 1; }, 0.1); }"
                 );

@@ -153,7 +153,7 @@ public sealed class InitFactsFixture : SessionFixtureBase
 
     protected override EngineHandle? CreateEngineHandle()
     {
-        var engine = new WebEngine(new WebEngineOptions());
+        var engine = new WebEngineAdapter(new WebEngineOptions());
         return EngineHandleAdapter.ToHandle(
             engine,
             context =>

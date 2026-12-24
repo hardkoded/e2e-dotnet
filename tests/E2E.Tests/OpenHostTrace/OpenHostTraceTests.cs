@@ -63,7 +63,7 @@ public sealed partial class OpenHostTraceTests : IDisposable
         using var app = await FixtureApp.StartAsync();
         var title = "hosted video " + (failed ? "failed" : "passed");
         var opened = await OpenHostAsync(
-            new WebEngine(),
+            new WebEngineAdapter(),
             $$"""{ "trace": "on", "video": "retain-on-failure", "targets": [{ "name": "web", "platform": "web", "app": { "url": "{{app.Url}}" } }] }"""
         );
         var session = await opened.OpenSessionAsync(new OpenSessionOptions { Name = title });

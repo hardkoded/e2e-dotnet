@@ -340,7 +340,7 @@ public sealed class ReadThroughNavigationTests
                 new E2ESessionOptions
                 {
                     EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                        new WebEngine(new WebEngineOptions { Headless = true, Viewport = new WebViewport(320, 200) })
+                        new WebEngineAdapter(new WebEngineOptions { Headless = true, Viewport = new WebViewport(320, 200) })
                     ),
                     BaseUrl = site.Url,
                     ProjectRoot = projectRoot,
@@ -352,7 +352,7 @@ public sealed class ReadThroughNavigationTests
             await WebEngineTests.RunAsync(session, async () =>
             {
                 await session.Screen.NavigateAsync("/page?name=first");
-                var page = WebEngine.SurfaceOf(session.Engine)!.Page();
+                var page = WebEngineAdapter.SurfaceOf(session.Engine)!.Page();
                 await page.GotoAsync(site.Url + "page?name=first");
                 await body(page, site, CancellationToken.None);
             });

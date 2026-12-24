@@ -20,12 +20,12 @@ public sealed class ConcurrentObserveTests
     [Fact]
     public async Task Partial_Captures_both_of_two_concurrent_observations_and_the_refs_of_the_last_stay_actionable()
     {
-        await using var session = await new WebEngine(headless: true).StartAsync(
+        await using var session = await new WebEngineAdapter(headless: true).StartAsync(
             new EngineStartOptions(),
             CancellationToken.None
         );
         await session.OpenAsync("about:blank", CancellationToken.None);
-        var page = WebEngine.SurfaceOf(session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         await page.SetContentAsync("<button onclick=\"document.body.dataset.clicked = 'yes'\">Press</button>");
 
         var observed = await Task.WhenAll(

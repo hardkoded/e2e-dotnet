@@ -24,7 +24,7 @@ public sealed class WebBrowserProviderTests
             Refused(new NamedProvider("x", (BrowserProviderScope)7)),
             StringComparison.Ordinal
         );
-        _ = new WebEngine(new WebEngineOptions { Browser = new ToyCloud(BrowserProviderScope.Attempt) });
+        _ = new WebEngineAdapter(new WebEngineOptions { Browser = new ToyCloud(BrowserProviderScope.Attempt) });
     }
 
     [Fact]
@@ -54,7 +54,7 @@ public sealed class WebBrowserProviderTests
             Refused(unread),
             StringComparison.Ordinal
         );
-        _ = new WebEngine(
+        _ = new WebEngineAdapter(
             new WebEngineOptions
             {
                 Browser = new NamedProvider("toy-cloud")
@@ -73,7 +73,7 @@ public sealed class WebBrowserProviderTests
             ),
             StringComparison.Ordinal
         );
-        _ = new WebEngine(
+        _ = new WebEngineAdapter(
             new WebEngineOptions
             {
                 Browser = new NamedProvider("toy-cloud")
@@ -88,7 +88,7 @@ public sealed class WebBrowserProviderTests
     public void Rejects_a_provider_together_with_connect_two_browser_sources()
     {
         var refused = Assert.Throws<EngineException>(() =>
-            new WebEngine(
+            new WebEngineAdapter(
                 new WebEngineOptions
                 {
                     Browser = new ToyCloud(),
@@ -106,7 +106,7 @@ public sealed class WebBrowserProviderTests
         var cloud = new ToyCloud();
         var overrides = new WebLaunchOptions { DedicatedProcess = true };
         var provisioned = await Assert.ThrowsAsync<TestException>(() =>
-            new WebEngine(new WebEngineOptions { Browser = cloud }).PrepareAsync(
+            new WebEngineAdapter(new WebEngineOptions { Browser = cloud }).PrepareAsync(
                 new EnginePrepareInfo
                 {
                     RunId = "run",
@@ -121,7 +121,7 @@ public sealed class WebBrowserProviderTests
         );
         Assert.Equal("INVALID_ARGUMENT", provisioned.Code);
         await using var shared = Launch.Prepare(
-            new WebEngine(new WebEngineOptions { Browser = cloud }),
+            new WebEngineAdapter(new WebEngineOptions { Browser = cloud }),
             new PrepareOptions { App = new LaunchApp { Url = "https://app.example" } }
         );
         var launched = await Assert.ThrowsAnyAsync<E2EException>(() =>
@@ -133,7 +133,7 @@ public sealed class WebBrowserProviderTests
             "requires a local browser",
             Assert
                 .Throws<EngineException>(() =>
-                    new WebEngine(new WebEngineOptions { Browser = new ToyCloud(), DedicatedProcess = true })
+                    new WebEngineAdapter(new WebEngineOptions { Browser = new ToyCloud(), DedicatedProcess = true })
                 )
                 .Message,
             StringComparison.Ordinal
@@ -142,7 +142,7 @@ public sealed class WebBrowserProviderTests
             "requires a local browser",
             Assert
                 .Throws<EngineException>(() =>
-                    new WebEngine(
+                    new WebEngineAdapter(
                         new WebEngineOptions
                         {
                             Connect = new WebConnectOptions { CdpEndpoint = _ => Task.FromResult<CdpTarget>("ws://x") },
@@ -166,7 +166,7 @@ public sealed class WebBrowserProviderTests
             StringComparison.Ordinal
         );
         var credentials = Assert.Throws<ConfigurationException>(() =>
-            ((IEngine)new WebEngine(new WebEngineOptions { Browser = cloud })).Validate(
+            ((IEngine)new WebEngineAdapter(new WebEngineOptions { Browser = cloud })).Validate(
                 new EngineAppDeclaration
                 {
                     Url = "https://app.example",
@@ -191,9 +191,9 @@ public sealed class WebBrowserProviderTests
             Refused(new WebEngineOptions { Browser = cloud, Touchscreen = true }),
             StringComparison.Ordinal
         );
-        _ = new WebEngine(new WebEngineOptions { Browser = cloud, Touchscreen = false });
-        _ = new WebEngine(new WebEngineOptions { Browser = new ToyCloud(), Headers = headers });
-        ((IEngine)new WebEngine(new WebEngineOptions { Browser = new ToyCloud() })).Validate(
+        _ = new WebEngineAdapter(new WebEngineOptions { Browser = cloud, Touchscreen = false });
+        _ = new WebEngineAdapter(new WebEngineOptions { Browser = new ToyCloud(), Headers = headers });
+        ((IEngine)new WebEngineAdapter(new WebEngineOptions { Browser = new ToyCloud() })).Validate(
             new EngineAppDeclaration
             {
                 Url = "https://app.example",
@@ -214,7 +214,7 @@ public sealed class WebBrowserProviderTests
         {
             OnAcquire = (request, token) => Task.FromResult(Lease(remote)),
         };
-        var attempt = new WebEngine(new WebEngineOptions { Browser = perAttempt });
+        var attempt = new WebEngineAdapter(new WebEngineOptions { Browser = perAttempt });
         await using (var session = await attempt.StartAsync(new EngineStartOptions { BaseUrl = app.Url }, None))
         {
             var error = await Assert.ThrowsAsync<EngineException>(() => session.ClearStateAsync(None));
@@ -230,7 +230,7 @@ public sealed class WebBrowserProviderTests
 
         // Worker scope replaces the context, and finishes the run it leased for.
         var perWorker = new ToyCloud { OnAcquire = (request, token) => Task.FromResult(Lease(remote)) };
-        var worker = new WebEngine(new WebEngineOptions { Browser = perWorker });
+        var worker = new WebEngineAdapter(new WebEngineOptions { Browser = perWorker });
         var prepared = await worker.PrepareAsync(Runner.PrepareInfo(1), None);
         worker.Init(Runner.InitInfo(0, Runner.Widen(prepared.Env)));
         await using (var session = await worker.StartAsync(new EngineStartOptions { BaseUrl = app.Url }, None))
@@ -248,7 +248,7 @@ public sealed class WebBrowserProviderTests
 
     private static string Refused(WebEngineOptions options)
     {
-        var error = Assert.Throws<EngineException>(() => new WebEngine(options));
+        var error = Assert.Throws<EngineException>(() => new WebEngineAdapter(options));
         Assert.Equal("INVALID_CONFIG", error.Code);
         return error.Message;
     }

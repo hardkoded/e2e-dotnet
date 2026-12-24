@@ -56,7 +56,7 @@ public sealed class WebPlatformIntegrationTests
             await using var session = await E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new WebEngine(headless: true)),
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new WebEngineAdapter(headless: true)),
                     BaseUrl = site.Url,
                     TestTitle = "pushed",
                     TargetName = "chromium",
@@ -154,7 +154,7 @@ public sealed class WebPlatformIntegrationTests
             await using var session = await E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new WebEngine(headless: true)),
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new WebEngineAdapter(headless: true)),
                     Model = new ScriptedModel(_ => ModelResponses.Done("passed", "unused")),
                     BaseUrl = site.Url,
                     TestTitle = "downloads are captured as artifacts",
@@ -1171,7 +1171,7 @@ public sealed class WebPlatformIntegrationTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new WebEngine(headless: true)),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new WebEngineAdapter(headless: true)),
                 Model = new ScriptedModel(_ => ModelResponses.Done("passed", "unused")),
                 BaseUrl = site.Url,
                 TestTitle = "web platform",

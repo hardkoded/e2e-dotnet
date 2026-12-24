@@ -308,7 +308,7 @@ public sealed class SemanticCaptureFallbackTests
             browserFake.Members["CloseAsync"] = _ => Task.CompletedTask;
             browserFake.Members["get_IsConnected"] = _ => Connected;
 
-            var engine = new WebEngine(
+            var engine = new WebEngineAdapter(
                 new WebEngineOptions
                 {
                     Viewport = new WebViewport(100, 80),

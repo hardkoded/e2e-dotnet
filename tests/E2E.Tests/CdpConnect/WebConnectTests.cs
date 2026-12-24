@@ -18,7 +18,7 @@ public sealed class WebConnectTests
     {
         using var app = await FixtureApp.StartAsync();
         await using var remote = await RemoteChrome.LaunchAsync();
-        var engine = new WebEngine(
+        var engine = new WebEngineAdapter(
             new WebEngineOptions
             {
                 Connect = new WebConnectOptions
@@ -51,7 +51,7 @@ public sealed class WebConnectTests
             return Task.FromResult<CdpTarget>("ws://localhost:0");
         }
 
-        var engine = new WebEngine(
+        var engine = new WebEngineAdapter(
             new WebEngineOptions
             {
                 Connect = new WebConnectOptions { CdpEndpoint = Endpoint, ReconnectEndpoint = Endpoint },
@@ -108,7 +108,7 @@ public sealed class WebConnectTests
             StringComparison.Ordinal
         );
         var credentials = Assert.Throws<ConfigurationException>(() =>
-            ((IEngine)new WebEngine(new WebEngineOptions { Connect = connect })).Validate(
+            ((IEngine)new WebEngineAdapter(new WebEngineOptions { Connect = connect })).Validate(
                 new EngineAppDeclaration
                 {
                     Url = "https://app.test",
@@ -143,7 +143,7 @@ public sealed class WebConnectTests
             Refused(new WebEngineOptions { Connect = connect, Touchscreen = true }),
             StringComparison.Ordinal
         );
-        _ = new WebEngine(new WebEngineOptions { Connect = connect, Touchscreen = false });
+        _ = new WebEngineAdapter(new WebEngineOptions { Connect = connect, Touchscreen = false });
     }
 
     [Fact]
@@ -162,7 +162,7 @@ public sealed class WebConnectTests
 
     private static string Refused(WebEngineOptions options)
     {
-        var error = Assert.Throws<EngineException>(() => new WebEngine(options));
+        var error = Assert.Throws<EngineException>(() => new WebEngineAdapter(options));
         Assert.Equal("INVALID_CONFIG", error.Code);
         return error.Message;
     }

@@ -17,7 +17,7 @@ public sealed class WebEngineOperationBudgetTests
     {
         using var site = await FixtureApp.StartAsync();
         await using var session = await OpenAttemptAsync(
-            new WebEngine(new WebEngineOptions { Headless = true }),
+            new WebEngineAdapter(new WebEngineOptions { Headless = true }),
             site.Url
         );
         var tight = OperationContext.Test with { Timeout = TimeSpan.FromMilliseconds(1) };
@@ -33,7 +33,7 @@ public sealed class WebEngineOperationBudgetTests
         Assert.Equal(EngineErrorCodes.OperationTimeout, state.Code);
     }
 
-    private static async Task<IEngineSession> OpenAttemptAsync(WebEngine engine, string url)
+    private static async Task<IEngineSession> OpenAttemptAsync(WebEngineAdapter engine, string url)
     {
         var session = await engine.StartAsync(
             new EngineStartOptions { BaseUrl = url, ActionTimeout = TimeSpan.FromSeconds(10) },

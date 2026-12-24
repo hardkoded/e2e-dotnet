@@ -21,7 +21,7 @@ public sealed class PerContextWebOptionsTests
             "accept-language",
             Assert
                 .Throws<TestException>(() =>
-                    WebEngine.ContextSettings(settings, new WebLaunchOptions { Locale = "de-DE" })
+                    WebEngineAdapter.ContextSettings(settings, new WebLaunchOptions { Locale = "de-DE" })
                 )
                 .Message,
             StringComparison.Ordinal
@@ -30,7 +30,7 @@ public sealed class PerContextWebOptionsTests
             "deviceScaleFactor",
             Assert
                 .Throws<TestException>(() =>
-                    WebEngine.ContextSettings(settings, new WebLaunchOptions { Viewport = null })
+                    WebEngineAdapter.ContextSettings(settings, new WebLaunchOptions { Viewport = null })
                 )
                 .Message,
             StringComparison.Ordinal
@@ -39,7 +39,7 @@ public sealed class PerContextWebOptionsTests
             "viewport",
             Assert
                 .Throws<TestException>(() =>
-                    WebEngine.ContextSettings(settings, new WebLaunchOptions { Viewport = new WebViewport(0, 800) })
+                    WebEngineAdapter.ContextSettings(settings, new WebLaunchOptions { Viewport = new WebViewport(0, 800) })
                 )
                 .Message,
             StringComparison.Ordinal
@@ -48,20 +48,20 @@ public sealed class PerContextWebOptionsTests
             "timezoneId",
             Assert
                 .Throws<TestException>(() =>
-                    WebEngine.ContextSettings(settings, new WebLaunchOptions { TimezoneId = "unknown" })
+                    WebEngineAdapter.ContextSettings(settings, new WebLaunchOptions { TimezoneId = "unknown" })
                 )
                 .Message,
             StringComparison.Ordinal
         );
         var invalid = Assert.Throws<TestException>(() =>
-            WebEngine.ContextSettings(settings, new WebLaunchOptions { Locale = "!!" })
+            WebEngineAdapter.ContextSettings(settings, new WebLaunchOptions { Locale = "!!" })
         );
         Assert.Equal("INVALID_ARGUMENT", invalid.Code);
         Assert.Contains("web launch overrides", invalid.Message, StringComparison.Ordinal);
 
         // Engine settings cannot be changed on a single context.
         var engineOnly = Assert.Throws<TestException>(() =>
-            WebEngine.ContextSettings(settings, new { Browser = "firefox" })
+            WebEngineAdapter.ContextSettings(settings, new { Browser = "firefox" })
         );
         Assert.Equal("INVALID_ARGUMENT", engineOnly.Code);
         Assert.Contains("\"browser\"", engineOnly.Message, StringComparison.Ordinal);

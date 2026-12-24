@@ -430,7 +430,7 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
     {
         using var site = await FixtureApp.StartAsync();
         await using var session = await WebSemanticsTests.OpenAsync(site.Url, new WebEngineOptions { Headless = true });
-        var page = WebEngine.SurfaceOf(session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         await page.SetContentAsync("<script>window.taps = 0</script><button onclick=\"taps++\">Go</button>");
         var go = (
             await session.LocateAsync(
@@ -456,7 +456,7 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
     {
         using var site = await FixtureApp.StartAsync();
         await using var session = await WebSemanticsTests.OpenAsync(site.Url, new WebEngineOptions { Headless = true });
-        var page = WebEngine.SurfaceOf(session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         await page.SetContentAsync(
             """
             <script>window.downs = 0</script>
@@ -493,7 +493,7 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
     {
         using var site = await FixtureApp.StartAsync();
         await using var session = await WebSemanticsTests.OpenAsync(site.Url, new WebEngineOptions { Headless = true });
-        var page = WebEngine.SurfaceOf(session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         await page.SetContentAsync(
             """
             <script>window.downs = 0</script>
@@ -532,7 +532,7 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
         Assert.Equal("/", second.Route);
 
         // The viewport swipe moves half of the viewport height, down and back up.
-        var page = WebEngine.SurfaceOf(session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         await page.SetContentAsync("<div style=\"height: 5000px\">tall</div>");
         await session.SwipeAsync(
             new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
@@ -552,7 +552,7 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
     {
         using var site = await FixtureApp.StartAsync();
         await using var session = await WebSemanticsTests.OpenAsync(site.Url, new WebEngineOptions { Headless = true });
-        var page = WebEngine.SurfaceOf(session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         await page.SetContentAsync(
             """
             <body style="margin: 0"><ul aria-label="Feed" style="display: contents"><li style="display: block; height: 400px">Item</li></ul></body>
@@ -600,7 +600,7 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
             $"<body style=\"margin:0\"><input type=\"password\" value=\"hunter2\" style=\"{Field};top:20px\"><input value=\"plain\" style=\"{Field};top:100px\"></body>";
         using var site = await FixtureApp.StartAsync();
         await using var session = await WebSemanticsTests.OpenAsync(site.Url, new WebEngineOptions { Headless = true });
-        var page = WebEngine.SurfaceOf(session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         await page.SetContentAsync(
             $"<body style=\"margin:0\"><iframe srcdoc='{frame}' style=\"position:absolute;left:0;top:0;width:400px;height:200px;border:0\"></iframe></body>"
         );

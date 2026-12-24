@@ -377,7 +377,7 @@ public sealed class EngineStartOptions
 
     /// <summary>
     /// The run's environment: where a hosted service's provider reads its token from, with what the engine's prepare left in it.
-    /// An engine that leases for the one attempt it starts, as <see cref="WebEngine"/> does, reads it to prepare that run; it defaults
+    /// An engine that leases for the one attempt it starts, as <see cref="WebEngineAdapter"/> does, reads it to prepare that run; it defaults
     /// to the process environment.
     /// </summary>
     public IReadOnlyDictionary<string, string?>? Env { get; init; }

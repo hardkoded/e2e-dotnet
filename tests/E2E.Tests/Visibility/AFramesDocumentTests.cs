@@ -20,7 +20,7 @@ public sealed class AFramesDocumentTests
                 var observed = VisibilitySupport
                     .Flatten((await session.ObserveAsync(CancellationToken.None)).Roots)
                     .First(candidate => candidate.Name == "Framed");
-                var box = await WebEngine
+                var box = await WebEngineAdapter
                     .SurfaceOf(session)!
                     .Page()
                     .FrameLocator("iframe")

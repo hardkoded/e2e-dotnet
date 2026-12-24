@@ -64,7 +64,7 @@ internal sealed class PressHarness : IAsyncDisposable
         var artifactsDir = Directory.CreateTempSubdirectory("e2e-press-").FullName;
         try
         {
-            var session = await new WebEngine(
+            var session = await new WebEngineAdapter(
                 new WebEngineOptions { Headless = true, BrowserName = browser }
             ).StartAsync(new EngineStartOptions { ArtifactsDir = artifactsDir, ActionTimeout = Timeout }, None);
             return new PressHarness(session, artifactsDir);
@@ -81,7 +81,7 @@ internal sealed class PressHarness : IAsyncDisposable
         // The inline page is test setup (upstream's testbed serves it over http; the engine's navigate refuses data:): blank through
         // the session, then the page itself on the live page, as the shadow-focus harness drives its page.
         await _session.OpenAsync("about:blank", None);
-        await WebEngine
+        await WebEngineAdapter
             .SurfaceOf(_session)!
             .Page()
             .GotoAsync($"data:text/html;charset=utf-8,{Uri.EscapeDataString(Page)}");

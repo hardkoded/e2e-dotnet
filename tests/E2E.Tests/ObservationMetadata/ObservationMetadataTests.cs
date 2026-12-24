@@ -28,7 +28,7 @@ public sealed class ObservationMetadataTests
 
     /// <summary>
     /// A handle that records what each metadata read of it answered across the protocol, as upstream's <c>recordingHost</c> wraps
-    /// <c>handle.evaluate</c>. .NET-only: the port reads the handle a <see cref="WebEngine.ReadFrame"/> returns, so a proxy records there.
+    /// <c>handle.evaluate</c>. .NET-only: the port reads the handle a <see cref="WebEngineAdapter.ReadFrame"/> returns, so a proxy records there.
     /// </summary>
     private class RecordingHandle : DispatchProxy
     {
@@ -80,7 +80,7 @@ public sealed class ObservationMetadataTests
         }
     }
 
-    internal static WebEngine RecordingEngine(List<JsonElement> answers, BrowserName browser) =>
+    internal static WebEngineAdapter RecordingEngine(List<JsonElement> answers, BrowserName browser) =>
         new(new WebEngineOptions { Headless = true, BrowserName = browser })
         {
             ReadFrame = async (_, reader, arguments) =>
@@ -121,7 +121,7 @@ public sealed class ObservationMetadataTests
         await using var session = await RecordingEngine(answers, BrowserName.Chromium)
             .StartAsync(new EngineStartOptions(), CancellationToken.None);
         await session.OpenAsync(site.Url, CancellationToken.None);
-        await WebEngine.SurfaceOf(session)!.Page().EvaluateAsync($"() => {{ {script} }}");
+        await WebEngineAdapter.SurfaceOf(session)!.Page().EvaluateAsync($"() => {{ {script} }}");
 
         var observation = await session.ObserveAsync(CancellationToken.None);
 
@@ -178,7 +178,7 @@ public sealed class ObservationMetadataTests
         await using var session = await RecordingEngine(answers, BrowserName.Chromium)
             .StartAsync(new EngineStartOptions(), CancellationToken.None);
         await session.OpenAsync(site.Url, CancellationToken.None);
-        await WebEngine.SurfaceOf(session)!.Page().EvaluateAsync($"() => {{ {script} }}");
+        await WebEngineAdapter.SurfaceOf(session)!.Page().EvaluateAsync($"() => {{ {script} }}");
 
         var observation = await session.ObserveAsync(CancellationToken.None);
 

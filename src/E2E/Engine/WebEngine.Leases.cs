@@ -13,7 +13,7 @@ namespace E2E.Engine;
 /// workers, and released on every exit path. The port has no runner, so an engine started without them leases for the one
 /// attempt it starts, as upstream's standalone run does.
 /// </summary>
-public sealed partial class WebEngine : IAsyncDisposable, IDisposableEngine
+public sealed partial class WebEngineAdapter : IAsyncDisposable, IDisposableEngine
 {
     private readonly LeasedBrowsers? _leases;
     private readonly object _sharedGate = new();
@@ -113,7 +113,7 @@ public sealed partial class WebEngine : IAsyncDisposable, IDisposableEngine
 
     /// <summary>
     /// Whether a host (<c>PreparedEngines</c>) owns this engine's dispose. .NET-only: upstream's runner always calls <c>dispose</c>, but an engine that a caller
-    /// starts on its own (<c>new WebEngine().StartAsync</c>) has no one to call it, so it closes the shared browser and driver when its attempt ends.
+    /// starts on its own (<c>new WebEngineAdapter().StartAsync</c>) has no one to call it, so it closes the shared browser and driver when its attempt ends.
     /// </summary>
     internal bool DisposeOwned { get; set; }
 

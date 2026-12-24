@@ -29,7 +29,7 @@ internal static class ShadowFocusPage
         var session = await WebSemanticsTests.OpenAsync("about:blank", new WebEngineOptions { Headless = true });
         try
         {
-            return (session, WebEngine.SurfaceOf(session)!.Page());
+            return (session, WebEngineAdapter.SurfaceOf(session)!.Page());
         }
         catch
         {

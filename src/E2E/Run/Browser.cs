@@ -18,7 +18,7 @@ namespace E2E;
 /// <c>window.open</c>) joins the context's screens but does not become active on its own. When the active tab closes, the tab that opened it is active again.
 /// It needs an engine
 /// session that implements <see cref="IBrowserSession"/>, such as
-/// <see cref="WebEngine"/>; on any other engine each member fails with
+/// <see cref="WebEngineAdapter"/>; on any other engine each member fails with
 /// <c>UNSUPPORTED_CAPABILITY</c>.
 /// </summary>
 internal sealed class Browser
@@ -42,7 +42,7 @@ internal sealed class Browser
     private readonly Action _verified;
     private readonly List<(NormalizedRoutePattern Pattern, Func<IBrowserRoute, Task> Handler)> _routes = [];
 
-    /// <summary>The engine's session this runs over, which <see cref="WebEngine.SurfaceOf(object)"/> reads.</summary>
+    /// <summary>The engine's session this runs over, which <see cref="WebEngineAdapter.SurfaceOf(object)"/> reads.</summary>
     internal IBrowserSession? Session => _session;
 
     internal Browser(

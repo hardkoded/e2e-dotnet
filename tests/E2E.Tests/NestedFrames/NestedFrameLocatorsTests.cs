@@ -615,7 +615,7 @@ public sealed class NestedFrameLocatorsTests
             "about:blank",
             new WebEngineOptions { Headless = true }
         );
-        var page = WebEngine.SurfaceOf(session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         var nested = "<button>Hello nested iframe</button>";
         var outer = $"<button>Hello iframe</button><iframe srcdoc=\"{Attribute(nested)}\"></iframe>";
         await page.SetContentAsync($"<iframe srcdoc=\"{Attribute(outer)}\"></iframe>");
@@ -636,7 +636,7 @@ public sealed class NestedFrameLocatorsTests
             "about:blank",
             new WebEngineOptions { Headless = true }
         );
-        var page = WebEngine.SurfaceOf(session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         await page.SetContentAsync($"<div>Greeting<iframe srcdoc=\"{Attribute("<p>Greeting</p>")}\"></iframe></div>");
         await page.FrameLocator("iframe").GetByText("Greeting").WaitForAsync();
 
@@ -663,7 +663,7 @@ public sealed class NestedFrameLocatorsTests
             "about:blank",
             new WebEngineOptions { Headless = true }
         );
-        var page = WebEngine.SurfaceOf(session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         await page.SetContentAsync(
             $"<div data-testid=\"box\"><iframe srcdoc=\"{Attribute("<p>Nested only</p>")}\"></iframe></div>"
         );
@@ -966,7 +966,7 @@ public sealed class NestedFrameLocatorsTests
         var session = await WebSemanticsTests.OpenAsync("about:blank", new WebEngineOptions { Headless = true });
         try
         {
-            var page = WebEngine.SurfaceOf(session)!.Page();
+            var page = WebEngineAdapter.SurfaceOf(session)!.Page();
             await page.SetContentAsync(document ?? HostDocument);
             if (document is null)
             {

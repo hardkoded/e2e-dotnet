@@ -41,7 +41,7 @@ public sealed class BrowserClockTests
     )
     {
         using var app = await FixtureApp.StartAsync();
-        await using var session = await new WebEngine(headless: true).StartAsync(
+        await using var session = await new WebEngineAdapter(headless: true).StartAsync(
             new EngineStartOptions { BaseUrl = app.Url, ActionTimeout = TimeSpan.FromMilliseconds(timeoutMs) },
             None
         );
@@ -65,7 +65,7 @@ public sealed class BrowserClockTests
     /// <summary>What the clock page shows: the instant it loaded, the page's time now, and whether its one-second timer fired.</summary>
     private static async Task<Reading> ReadAsync(IEngineSession session) =>
         (
-            await WebEngine
+            await WebEngineAdapter
                 .SurfaceOf(session)!
                 .Page()
                 .EvaluateAsync<JsonElement>(
@@ -96,7 +96,7 @@ public sealed class BrowserClockTests
                 await clock.PauseAtAsync(T0 + Hour);
                 await OpenAsync(session, app);
                 Assert.Equal(new Reading(Iso(T0 + Hour), T0 + Hour, "waiting"), await ReadAsync(session));
-                var page = WebEngine.SurfaceOf(session)!.Page();
+                var page = WebEngineAdapter.SurfaceOf(session)!.Page();
                 Assert.Equal(
                     new[] { 0, 0, 0 },
                     await page.EvaluateAsync<int[]>(
@@ -151,7 +151,7 @@ public sealed class BrowserClockTests
                 await OpenAsync(session, app);
                 await clock.InstallAsync(new BrowserClockInstallOptions { Time = 0L });
                 await clock.PauseAtAsync(60_000L);
-                var page = WebEngine.SurfaceOf(session)!.Page();
+                var page = WebEngineAdapter.SurfaceOf(session)!.Page();
                 await page.EvaluateAsync(
                     """
                     () => {
@@ -177,7 +177,7 @@ public sealed class BrowserClockTests
             {
                 await clock.SetFixedTimeAsync(T0);
                 await OpenAsync(session, app);
-                var replaced = await WebEngine
+                var replaced = await WebEngineAdapter
                     .SurfaceOf(session)!
                     .Page()
                     .EvaluateAsync<JsonElement>(
@@ -211,7 +211,7 @@ public sealed class BrowserClockTests
                 await OpenAsync(session, app);
                 await clock.InstallAsync(new BrowserClockInstallOptions { Time = 0L });
                 await clock.PauseAtAsync(60_000L);
-                var page = WebEngine.SurfaceOf(session)!.Page();
+                var page = WebEngineAdapter.SurfaceOf(session)!.Page();
                 await page.EvaluateAsync(
                     """
                     () => {
@@ -242,7 +242,7 @@ public sealed class BrowserClockTests
             {
                 await clock.InstallAsync(new BrowserClockInstallOptions { Time = T0 });
                 await OpenAsync(session, app);
-                var page = WebEngine.SurfaceOf(session)!.Page();
+                var page = WebEngineAdapter.SurfaceOf(session)!.Page();
                 await page.EvaluateAsync(
                     """
                     () => {
@@ -273,7 +273,7 @@ public sealed class BrowserClockTests
             {
                 await clock.SetFixedTimeAsync(T0);
                 await OpenAsync(session, app);
-                var page = WebEngine.SurfaceOf(session)!.Page();
+                var page = WebEngineAdapter.SurfaceOf(session)!.Page();
                 await WaitForTimerAsync(page);
                 Assert.Equal(new Reading(Iso(T0), T0, "fired"), await ReadAsync(session));
 
@@ -309,7 +309,7 @@ public sealed class BrowserClockTests
                 await OpenAsync(session, app);
                 Assert.Equal(expected, await ReadAsync(session));
 
-                var live = WebEngine.SurfaceOf(session)!;
+                var live = WebEngineAdapter.SurfaceOf(session)!;
                 var popup = await live.Context()
                     .RunAndWaitForPageAsync(() => live.Page().EvaluateAsync("() => { window.open('/clock'); }"));
                 await popup.WaitForLoadStateAsync();
@@ -329,7 +329,7 @@ public sealed class BrowserClockTests
                     WebInitScript.FromFunction("() => { Reflect.set(window, 'before', Date.now()); }")
                 );
                 await OpenAsync(session, app);
-                var page = WebEngine.SurfaceOf(session)!.Page();
+                var page = WebEngineAdapter.SurfaceOf(session)!.Page();
                 await page.EvaluateAsync(
                     """
                     () => {
@@ -357,7 +357,7 @@ public sealed class BrowserClockTests
                     }
 
                     await OpenAsync(session, app);
-                    var scripts = await WebEngine
+                    var scripts = await WebEngineAdapter
                         .SurfaceOf(session)!
                         .Page()
                         .EvaluateAsync<JsonElement>("() => ({ before: window.before, after: window.after })");
@@ -379,7 +379,7 @@ public sealed class BrowserClockTests
                 await clock.InstallAsync(new BrowserClockInstallOptions { Time = T0 });
                 await clock.PauseAtAsync(T0 + Hour);
                 await OpenAsync(session, app);
-                var page = WebEngine.SurfaceOf(session)!.Page();
+                var page = WebEngineAdapter.SurfaceOf(session)!.Page();
                 await page.EvaluateAsync(
                     """
                     () => {
@@ -427,7 +427,7 @@ public sealed class BrowserClockTests
                     op,
                     None
                 );
-                var page = WebEngine.SurfaceOf(session)!.Page();
+                var page = WebEngineAdapter.SurfaceOf(session)!.Page();
                 Assert.True(await page.EvaluateAsync<double>("() => window.scrollY") > 0);
                 var footer = Assert.Single(
                     await session.LocateAsync(WebLocators.SelectorNode("#footer"), TimeSpan.FromSeconds(5), op, None)
@@ -503,7 +503,7 @@ public sealed class BrowserClockTests
                 await clock.InstallAsync(new BrowserClockInstallOptions { Time = T0 });
                 await clock.PauseAtAsync(T0 + Hour);
                 await OpenAsync(session, app);
-                await WebEngine
+                await WebEngineAdapter
                     .SurfaceOf(session)!
                     .Page()
                     .EvaluateAsync("() => { setTimeout(() => { throw new Error('boom'); }, 10); }");
@@ -534,7 +534,7 @@ public sealed class BrowserClockTests
                 await clock.InstallAsync(new BrowserClockInstallOptions { Time = T0 });
                 await clock.PauseAtAsync(T0 + Hour);
                 await OpenAsync(session, app);
-                var page = WebEngine.SurfaceOf(session)!.Page();
+                var page = WebEngineAdapter.SurfaceOf(session)!.Page();
                 await page.EvaluateAsync("() => { setTimeout(() => { throw new Error('boom'); }, 10); }");
                 var thrown = await Assert.ThrowsAsync<TestException>(() => clock.RunForAsync(100));
                 Assert.Equal("EVALUATE_FAILED", thrown.Code);

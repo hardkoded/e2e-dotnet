@@ -43,7 +43,7 @@ public sealed class SurfaceLifecycleTests
         foreach (var (options, basicAuth) in cases)
         {
             var error = await Assert.ThrowsAsync<EngineException>(() =>
-                new WebEngine(options).StartAsync(
+                new WebEngineAdapter(options).StartAsync(
                     new EngineStartOptions { BasicAuth = basicAuth },
                     CancellationToken.None
                 )
@@ -178,9 +178,9 @@ public sealed class SurfaceLifecycleTests
     {
         await using var world = await SurfaceLifecycleWorld.StartAsync();
         var video = new HeldVideo();
-        WebEngine.SetVideo(world.Session, video);
+        WebEngineAdapter.SetVideo(world.Session, video);
         await world.Session.OpenAsync(BaseUrl, OperationContext.Test, CancellationToken.None);
-        Assert.Single(WebEngine.TabsOf(world.Session).Open);
+        Assert.Single(WebEngineAdapter.TabsOf(world.Session).Open);
 
         var closing = world.Session.CloseAppAsync(
             OperationContext.Test with
@@ -194,15 +194,15 @@ public sealed class SurfaceLifecycleTests
         var error = await Assert.ThrowsAsync<EngineException>(() => closing);
         Assert.Equal("OPERATION_TIMEOUT", error.Code);
         Assert.Equal(1, video.ClosingCalls);
-        Assert.Empty(WebEngine.TabsOf(world.Session).Open);
+        Assert.Empty(WebEngineAdapter.TabsOf(world.Session).Open);
 
         var reopened = world.Session.OpenAsync(BaseUrl, OperationContext.Test, CancellationToken.None);
         await Task.Delay(50);
-        Assert.Empty(WebEngine.TabsOf(world.Session).Open);
+        Assert.Empty(WebEngineAdapter.TabsOf(world.Session).Open);
         video.Release();
         await reopened;
-        var tab = Assert.Single(WebEngine.TabsOf(world.Session).Open);
-        Assert.Same(tab.Page, WebEngine.SurfaceOf(world.Session)!.Page());
+        var tab = Assert.Single(WebEngineAdapter.TabsOf(world.Session).Open);
+        Assert.Same(tab.Page, WebEngineAdapter.SurfaceOf(world.Session)!.Page());
     }
 
     /// <summary>
@@ -215,7 +215,7 @@ public sealed class SurfaceLifecycleTests
     {
         await using var world = await SurfaceLifecycleWorld.StartAsync();
         await world.Session.OpenAsync(BaseUrl, OperationContext.Test, CancellationToken.None);
-        Assert.Single(WebEngine.TabsOf(world.Session).Open);
+        Assert.Single(WebEngineAdapter.TabsOf(world.Session).Open);
 
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -230,12 +230,12 @@ public sealed class SurfaceLifecycleTests
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var closing = world.Session.CloseAppAsync(OperationContext.Test, CancellationToken.None);
         await Task.Delay(50);
-        Assert.Single(WebEngine.TabsOf(world.Session).Open);
+        Assert.Single(WebEngineAdapter.TabsOf(world.Session).Open);
         release.SetResult();
         var error = await Assert.ThrowsAsync<ConfigurationException>(() => restoring);
         Assert.Equal("SESSION_INVALID", error.Code);
         await closing;
-        Assert.Empty(WebEngine.TabsOf(world.Session).Open);
+        Assert.Empty(WebEngineAdapter.TabsOf(world.Session).Open);
     }
 
     [Theory]
@@ -275,9 +275,9 @@ public sealed class SurfaceLifecycleTests
         await rejected;
         var pages = scenario == "first timeout" ? 1 : 2;
         await WaitForAsync(() => world.Pages.Count == pages && world.Pages[^1].Closed);
-        Assert.Equal(scenario == "background timeout" ? 1 : 0, WebEngine.TabsOf(world.Session).Open.Count);
+        Assert.Equal(scenario == "background timeout" ? 1 : 0, WebEngineAdapter.TabsOf(world.Session).Open.Count);
         await world.Session.OpenAsync(BaseUrl, OperationContext.Test, CancellationToken.None);
-        Assert.Single(WebEngine.TabsOf(world.Session).Open);
+        Assert.Single(WebEngineAdapter.TabsOf(world.Session).Open);
     }
 
     [Fact]
@@ -307,7 +307,7 @@ public sealed class SurfaceLifecycleTests
     {
         await using var world = await SurfaceLifecycleWorld.StartAsync();
         var video = new HeldVideo();
-        WebEngine.SetVideo(world.Session, video);
+        WebEngineAdapter.SetVideo(world.Session, video);
         SurfaceLifecycleWorld.ContextModel? candidate = null;
         world.OnNewContext = context => candidate = context;
         var restoring = world.Session.RestoreStateAsync(StorageData(), OperationContext.Test, CancellationToken.None);
@@ -527,7 +527,7 @@ public sealed class SurfaceLifecycleTests
             var (browser, browserFake) = Fake<IBrowser>.New();
             browserFake.Members["NewContextAsync"] = _ => Task.FromResult(context);
             browserFake.Members["CloseAsync"] = _ => Task.CompletedTask;
-            var engine = new WebEngine(
+            var engine = new WebEngineAdapter(
                 new WebEngineOptions
                 {
                     Viewport = new WebViewport(320, 200),

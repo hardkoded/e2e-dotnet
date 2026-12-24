@@ -140,7 +140,7 @@ public sealed class WebEngineTests
             </body></html>
             """;
         using var site = await TinySite.StartAsync(page);
-        var session = await new WebEngine(headless: true).StartAsync(
+        var session = await new WebEngineAdapter(headless: true).StartAsync(
             new EngineStartOptions { BaseUrl = site.Url },
             CancellationToken.None
         );
@@ -163,7 +163,7 @@ public sealed class WebEngineTests
     public async Task Chromium_observation_reports_the_viewport_it_was_taken_in()
     {
         using var site = await TinySite.StartAsync(BillingPage);
-        var session = await new WebEngine(headless: true).StartAsync(
+        var session = await new WebEngineAdapter(headless: true).StartAsync(
             new EngineStartOptions { BaseUrl = site.Url },
             CancellationToken.None
         );
@@ -437,7 +437,7 @@ public sealed class WebEngineTests
         return await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new WebEngine(headless: true)),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new WebEngineAdapter(headless: true)),
                 Model = model,
                 BaseUrl = site.Url,
                 Cache = cache,

@@ -70,7 +70,7 @@ public sealed class PreparedEnginesPrepareTests
             await interrupt.CancelAsync();
             throw new InvalidOperationException("gave up");
         };
-        var engine = new WebEngine(new WebEngineOptions { Browser = farm });
+        var engine = new WebEngineAdapter(new WebEngineOptions { Browser = farm });
         var info = new EnginePrepareInfo
         {
             RunId = "run",
@@ -80,7 +80,7 @@ public sealed class PreparedEnginesPrepareTests
             Log = _ => { },
         };
 
-        // Partial: WebEngine does not implement IPreparableEngine, so PreparedEngines cannot prepare it; the engine's own prepare is
+        // Partial: WebEngineAdapter does not implement IPreparableEngine, so PreparedEngines cannot prepare it; the engine's own prepare is
         // translated as PreparedEngines.AwaitAsync does, with the interrupt as the caller's token.
         var thrown = await Assert.ThrowsAsync<EngineException>(() => engine.PrepareAsync(info, interrupt.Token));
         var error = ErrorSerializer.TranslateProvisioningError(thrown, "", interrupt.Token);

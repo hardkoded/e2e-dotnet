@@ -87,7 +87,7 @@ public sealed partial class AppLogTests
         var url = site.Url.TrimEnd('/');
         var entries = new ConcurrentQueue<AppLogEntry>();
         var requests = new ConcurrentQueue<EngineEvent.Network>();
-        await using var session = await new WebEngine(headless: true).StartAsync(
+        await using var session = await new WebEngineAdapter(headless: true).StartAsync(
             new EngineStartOptions
             {
                 BaseUrl = site.Url,
@@ -206,7 +206,7 @@ public sealed partial class AppLogTests
         var went = new ConcurrentQueue<string>();
         var screens = new ConcurrentQueue<Observation>();
         var facts = new ConcurrentQueue<IReadOnlyDictionary<string, string>>();
-        await using var session = await new WebEngine(headless: true).StartAsync(
+        await using var session = await new WebEngineAdapter(headless: true).StartAsync(
             new EngineStartOptions
             {
                 BaseUrl = site.Url,

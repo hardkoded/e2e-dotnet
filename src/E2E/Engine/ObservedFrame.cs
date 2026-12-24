@@ -78,7 +78,7 @@ internal static class ObservedFrame
                 if (
                     child is null
                     || !ReferenceEquals(child, ancestors[index])
-                    || !WebEngine.IsOnSiteFrame(frameUrl(child), site)
+                    || !WebEngineAdapter.IsOnSiteFrame(frameUrl(child), site)
                 )
                 {
                     return null;

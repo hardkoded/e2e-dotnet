@@ -8,7 +8,7 @@ using E2E.Internal;
 
 namespace E2E.Engine;
 
-/// <summary><c>App</c> on a web target. A <see cref="WebEngine"/> target always declares <c>app.url</c>, so <see cref="BaseUrl"/> is always set. Upstream's <c>WebApp</c> (<c>web/fixtures.ts</c>).</summary>
+/// <summary><c>App</c> on a web target. A <see cref="WebEngineAdapter"/> target always declares <c>app.url</c>, so <see cref="BaseUrl"/> is always set. Upstream's <c>WebApp</c> (<c>web/fixtures.ts</c>).</summary>
 public sealed class WebApp : App
 {
     internal WebApp(
@@ -26,7 +26,7 @@ public sealed class WebApp : App
 }
 
 /// <summary>
-/// What a context on a <see cref="WebEngine"/> holds beside <c>Screen</c>: <see cref="App"/> with its
+/// What a context on a <see cref="WebEngineAdapter"/> holds beside <c>Screen</c>: <see cref="App"/> with its
 /// <see cref="WebApp.BaseUrl"/> always set. Read it from <c>context.Members&lt;WebFixtures&gt;()</c> after a typed
 /// <c>Launch.LaunchAsync&lt;WebFixtures&gt;</c>. Upstream's <c>WebFixtures</c> (<c>web/fixtures.ts</c>).
 /// </summary>

@@ -11,7 +11,7 @@ namespace E2E.Engine;
 /// surface's <c>startVideo</c> and <c>stopVideo</c>): an attempt that records video records the provider's own recording of
 /// its browser when the provider records, and the screencast of its page otherwise.
 /// </summary>
-public sealed partial class WebEngine
+public sealed partial class WebEngineAdapter
 {
     /// <summary>Where and how a session records video: the attempt's artifact directory, the provider's recording if any, and the screencast options.</summary>
     private sealed record VideoSetup(

@@ -10,7 +10,7 @@ namespace E2E.TUnit.Tests.SetupDependencies;
 /// <summary>A setup test, in a class of its own: the consumer runs without it, and the setup must run for the consumer.</summary>
 public sealed class DependencySetupFixture : SessionFixtureBase
 {
-    private static readonly StateSpyEngine Engine = new(new WebEngine(new WebEngineOptions()));
+    private static readonly StateSpyEngine Engine = new(new WebEngineAdapter(new WebEngineOptions()));
 
     internal override StateSpyEngine Spy => Engine;
 
@@ -26,7 +26,7 @@ public sealed class DependencySetupFixture : SessionFixtureBase
 /// <summary>The consumer of <see cref="DependencySetupFixture"/>; a run of this class alone has no setup test in it.</summary>
 public sealed class ConsumerFixture : SessionFixtureBase
 {
-    private static readonly StateSpyEngine Engine = new(new WebEngine(new WebEngineOptions()));
+    private static readonly StateSpyEngine Engine = new(new WebEngineAdapter(new WebEngineOptions()));
 
     internal override StateSpyEngine Spy => Engine;
 
@@ -44,7 +44,7 @@ public sealed class ConsumerFixture : SessionFixtureBase
 /// <summary>A setup that fails before it saves, and a consumer of its session.</summary>
 public sealed class BrokenSetupFixture : SessionFixtureBase
 {
-    private static readonly StateSpyEngine Engine = new(new WebEngine(new WebEngineOptions()));
+    private static readonly StateSpyEngine Engine = new(new WebEngineAdapter(new WebEngineOptions()));
 
     internal override StateSpyEngine Spy => Engine;
 
@@ -59,7 +59,7 @@ public sealed class BrokenSetupFixture : SessionFixtureBase
 /// <summary>The consumer of <see cref="BrokenSetupFixture"/>.</summary>
 public sealed class BrokenConsumerFixture : SessionFixtureBase
 {
-    private static readonly StateSpyEngine Engine = new(new WebEngine(new WebEngineOptions()));
+    private static readonly StateSpyEngine Engine = new(new WebEngineAdapter(new WebEngineOptions()));
 
     internal override StateSpyEngine Spy => Engine;
 

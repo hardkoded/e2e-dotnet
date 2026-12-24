@@ -11,7 +11,7 @@ namespace E2E.Engine;
 /// and <c>E2E.XUnit.V3</c> prepare each engine once and finish it when the run ends, and a host that starts the engine on its own, as
 /// <c>e2e explore</c> and <c>e2e mcp</c> do, calls them around the one attempt (upstream's <c>openStandaloneAttempt</c>), prepare when
 /// the session opens and finish when it closes, on every path.
-/// .NET-only name: upstream tests the engine handle for the members. <see cref="WebEngine"/> does not implement it, because it leases
+/// .NET-only name: upstream tests the engine handle for the members. <see cref="WebEngineAdapter"/> does not implement it, because it leases
 /// for the attempt it starts.
 /// </summary>
 public interface IPreparableEngine : IEngine

@@ -16,7 +16,7 @@ public sealed class WebViewportTests
         foreach (var viewport in invalid)
         {
             var error = Assert.Throws<EngineException>(() =>
-                new WebEngine(new WebEngineOptions { Viewport = viewport })
+                new WebEngineAdapter(new WebEngineOptions { Viewport = viewport })
             );
             Assert.Equal("INVALID_CONFIG", error.Code);
             Assert.Equal("web({ Viewport }) must be { Width, Height } in whole pixels, each at least 1", error.Message);
@@ -28,7 +28,7 @@ public sealed class WebViewportTests
     {
         foreach (var viewport in new WebViewport?[] { new(390, 844), new(1, 1), null })
         {
-            _ = new WebEngine(new WebEngineOptions { Viewport = viewport });
+            _ = new WebEngineAdapter(new WebEngineOptions { Viewport = viewport });
         }
     }
 }

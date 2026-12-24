@@ -39,7 +39,7 @@ public sealed class AFrameTheAppShowsAfterItSetsUpItsControlsTests
             new E2ESessionOptions
             {
                 EngineHandle = EngineHandleAdapter.ToHandle(
-                    new WebEngine(new WebEngineOptions { Headless = true, BrowserName = browser })
+                    new WebEngineAdapter(new WebEngineOptions { Headless = true, BrowserName = browser })
                 ),
                 Model = new ScriptedModel(_ => throw new InvalidOperationException("no model call expected")),
                 BaseUrl = site.Url,

@@ -35,7 +35,7 @@ public sealed class NativeStateQueryTests : IAsyncLifetime
 
     private async Task SetUpPageAsync()
     {
-        var page = WebEngine.SurfaceOf(_engine)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(_engine)!.Page();
         await page.SetContentAsync(
             """
             <main>
@@ -98,7 +98,7 @@ public sealed class NativeStateQueryTests : IAsyncLifetime
     public async Task Reads_the_elements_property_when_the_page_deleted_the_prototype_getter()
     {
         // Deleted before the first query creates the engine; the control's own property is then all there is to read.
-        await WebEngine
+        await WebEngineAdapter
             .SurfaceOf(_engine)!
             .Page()
             .EvaluateAsync("() => { delete HTMLInputElement.prototype.checked; }");

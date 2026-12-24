@@ -95,7 +95,7 @@ public sealed class MediaEmulationTests
         var browser = BrowserOf(session, app);
         await browser.EmulateMediaAsync(new WebMedia { ColorScheme = WebColorScheme.Light });
         Assert.Equal(LoadedWith(dark: false, reduce: false), await OpenMediaAsync(session, app));
-        var live = WebEngine.SurfaceOf(session)!;
+        var live = WebEngineAdapter.SurfaceOf(session)!;
         var popup = await live.Context()
             .RunAndWaitForPageAsync(() => live.Page().EvaluateAsync("() => { window.open('/media'); }"));
         await popup.WaitForLoadStateAsync();
@@ -163,7 +163,7 @@ public sealed class MediaEmulationTests
         );
 
     private static Task<IEngineSession> StartAsync(TinySite app, WebEngineOptions options) =>
-        new WebEngine(options).StartAsync(
+        new WebEngineAdapter(options).StartAsync(
             new EngineStartOptions { BaseUrl = app.Url, ActionTimeout = TimeSpan.FromSeconds(10) },
             None
         );
@@ -177,7 +177,7 @@ public sealed class MediaEmulationTests
     // What the media page shows: its paragraph's computed style, what matchMedia reports now, and what its head script read before first paint.
     private static Task<MediaReading> ReadAsync(IEngineSession session) =>
         EvaluateAsync<MediaReading>(
-            WebEngine.SurfaceOf(session)!.Page(),
+            WebEngineAdapter.SurfaceOf(session)!.Page(),
             """
             () => {
               const style = getComputedStyle(document.querySelector('p'));

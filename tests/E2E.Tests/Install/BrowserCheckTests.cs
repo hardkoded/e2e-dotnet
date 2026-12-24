@@ -16,7 +16,7 @@ public sealed class BrowserCheckTests
     {
         Assert.Equal(
             [new EngineDoctorCheck("browser", EngineDoctorStatus.Pass, "chromium is installed")],
-            WebEngine.BrowserCheck(BrowserName.Chromium, NoEnv, false, _ => true)
+            WebEngineAdapter.BrowserCheck(BrowserName.Chromium, NoEnv, false, _ => true)
         );
         Assert.Equal(
             [
@@ -26,8 +26,8 @@ public sealed class BrowserCheckTests
                     "firefox is not installed; the first run downloads it, or run \"e2e install firefox\" now"
                 ),
             ],
-            WebEngine.BrowserCheck(BrowserName.Firefox, NoEnv, false, _ => false)
+            WebEngineAdapter.BrowserCheck(BrowserName.Firefox, NoEnv, false, _ => false)
         );
-        Assert.Empty(WebEngine.BrowserCheck(BrowserName.Chromium, NoEnv, false, _ => null));
+        Assert.Empty(WebEngineAdapter.BrowserCheck(BrowserName.Chromium, NoEnv, false, _ => null));
     }
 }

@@ -16,7 +16,7 @@ public sealed class WebAndTheTargetAppTests
     [Fact]
     public void Partial_Needs_a_destination_on_the_target_and_refuses_the_fields_of_an_installed_device_app()
     {
-        var web = new WebEngine();
+        var web = new WebEngineAdapter();
         ValidateWeb(web, new AppConfig { Url = "http://localhost:3000" });
         var missing = Assert.Throws<ConfigurationException>(() => ValidateWeb(web, new AppConfig()));
         Assert.Equal("INVALID_CONFIG", missing.Code);
@@ -43,7 +43,7 @@ public sealed class WebAndTheTargetAppTests
     {
         var projectRoot = Path.GetFullPath("/runner/repo");
         string Identity(AppConfig app) =>
-            TargetApps.ResolveTargetIdentity("web", new WebEngine(), projectRoot, null, app);
+            TargetApps.ResolveTargetIdentity("web", new WebEngineAdapter(), projectRoot, null, app);
 
         Assert.Equal("https://shop.test/store", Identity(new AppConfig { Url = "https://SHOP.test:443/a/../store" }));
         var inside = new Uri(Path.Combine(projectRoot, "my site", "index.html")).AbsoluteUri;
@@ -61,7 +61,7 @@ public sealed class WebAndTheTargetAppTests
     public void Refuses_an_invalid_destination(string? url, string? service)
     {
         var error = Assert.Throws<ConfigurationException>(() =>
-            ValidateWeb(new WebEngine(), new AppConfig { Url = url, Service = service })
+            ValidateWeb(new WebEngineAdapter(), new AppConfig { Url = url, Service = service })
         );
         Assert.Equal("INVALID_CONFIG", error.Code);
     }
@@ -144,7 +144,7 @@ public sealed class WebAndTheTargetAppTests
 
         foreach (var browser in new[] { BrowserName.Chromium, BrowserName.Firefox, BrowserName.Webkit })
         {
-            var engine = new WebEngine(new WebEngineOptions { BrowserName = browser });
+            var engine = new WebEngineAdapter(new WebEngineOptions { BrowserName = browser });
             ((IEngine)engine).Validate(app, info);
         }
 
@@ -153,13 +153,13 @@ public sealed class WebAndTheTargetAppTests
         );
         Assert.Contains(
             "opens a file app.url, which browser provider \"hosted\" cannot read",
-            Refused(new WebEngine(new WebEngineOptions { Browser = hosted }), app, info).Message,
+            Refused(new WebEngineAdapter(new WebEngineOptions { Browser = hosted }), app, info).Message,
             StringComparison.Ordinal
         );
         Assert.Contains(
             "web({ connect }) attaches to a browser that may run on another machine",
             Refused(
-                new WebEngine(
+                new WebEngineAdapter(
                     new WebEngineOptions
                     {
                         Connect = new WebConnectOptions
@@ -176,7 +176,7 @@ public sealed class WebAndTheTargetAppTests
         Assert.Contains(
             "web({ headers }) always goes to the app's origin, which a file does not have",
             Refused(
-                new WebEngine(
+                new WebEngineAdapter(
                     new WebEngineOptions { Headers = new Dictionary<string, string> { ["x-preview"] = "synthetic" } }
                 ),
                 app,
@@ -188,7 +188,7 @@ public sealed class WebAndTheTargetAppTests
         // A host named file is not a file app: the harness says nothing, and the options stand.
         (
             (IEngine)
-                new WebEngine(
+                new WebEngineAdapter(
                     new WebEngineOptions
                     {
                         Browser = hosted,
@@ -208,7 +208,7 @@ public sealed class WebAndTheTargetAppTests
                 Url = url,
                 Permissions = new Dictionary<string, AppPermissionState> { [name] = state },
             };
-        static ConfigurationException Refused(WebEngine engine, AppConfig app)
+        static ConfigurationException Refused(WebEngineAdapter engine, AppConfig app)
         {
             var error = Assert.Throws<ConfigurationException>(() => ValidateWeb(engine, app));
             Assert.Equal("INVALID_CONFIG", error.Code);
@@ -216,7 +216,7 @@ public sealed class WebAndTheTargetAppTests
         }
 
         ValidateWeb(
-            new WebEngine(),
+            new WebEngineAdapter(),
             new AppConfig
             {
                 Url = url,
@@ -228,27 +228,27 @@ public sealed class WebAndTheTargetAppTests
             }
         );
         ValidateWeb(
-            new WebEngine(new WebEngineOptions { BrowserName = BrowserName.Webkit }),
+            new WebEngineAdapter(new WebEngineOptions { BrowserName = BrowserName.Webkit }),
             Of("clipboard-read", AppPermissionState.Grant)
         );
         Assert.Contains(
             "app.permissions on firefox has unknown key \"clipboard-read\"",
             Refused(
-                new WebEngine(new WebEngineOptions { BrowserName = BrowserName.Firefox }),
+                new WebEngineAdapter(new WebEngineOptions { BrowserName = BrowserName.Firefox }),
                 Of("clipboard-read", AppPermissionState.Grant)
             ).Message,
             StringComparison.Ordinal
         );
         Assert.Contains(
             "did you mean \"clipboard-write\"",
-            Refused(new WebEngine(), Of("clipboard-wirte", AppPermissionState.Grant)).Message,
+            Refused(new WebEngineAdapter(), Of("clipboard-wirte", AppPermissionState.Grant)).Message,
             StringComparison.Ordinal
         );
         foreach (var state in new[] { AppPermissionState.Deny, AppPermissionState.Reset })
         {
             Assert.Equal(
                 $"app.permissions.camera is {state.ToString().ToLowerInvariant()}, but a web() target only grants; leave the permission out instead",
-                Refused(new WebEngine(), Of("camera", state)).Message
+                Refused(new WebEngineAdapter(), Of("camera", state)).Message
             );
         }
     }
@@ -259,7 +259,7 @@ public sealed class WebAndTheTargetAppTests
         foreach (var browser in new[] { BrowserName.Chromium, BrowserName.Firefox, BrowserName.Webkit })
         {
             ValidateWeb(
-                new WebEngine(new WebEngineOptions { BrowserName = browser }),
+                new WebEngineAdapter(new WebEngineOptions { BrowserName = browser }),
                 new AppConfig { Url = "http://localhost:3000", AllPermissions = true }
             );
         }
@@ -280,7 +280,7 @@ public sealed class WebAndTheTargetAppTests
         Assert.Empty(
             WebPermissions.GrantedPermissions(BrowserName.Webkit, new Dictionary<string, AppPermissionState>(), false)
         );
-        Assert.True(((IEngine)new WebEngine()).GrantsAllPermissions);
+        Assert.True(((IEngine)new WebEngineAdapter()).GrantsAllPermissions);
     }
 
     [Fact]
@@ -330,7 +330,7 @@ public sealed class WebAndTheTargetAppTests
             held.Clear
         );
 
-    private static void ValidateWeb(WebEngine engine, AppConfig app) =>
+    private static void ValidateWeb(WebEngineAdapter engine, AppConfig app) =>
         ((IEngine)engine).Validate(TargetApps.EngineAppDeclarationOf("web", app), new EngineValidateOptions());
 
     /// <summary>A browser context holding only <c>grantPermissions</c> and <c>clearPermissions</c>, the two calls upstream's fake context has.</summary>

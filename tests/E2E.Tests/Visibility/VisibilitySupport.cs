@@ -13,12 +13,12 @@ internal static class VisibilitySupport
     public static async Task<T> WithSessionAsync<T>(string html, Func<IEngineSession, Task<T>> body)
     {
         using var site = await TinySite.StartAsync(html);
-        await using var session = await new WebEngine(headless: true).StartAsync(
+        await using var session = await new WebEngineAdapter(headless: true).StartAsync(
             new EngineStartOptions(),
             CancellationToken.None
         );
         await session.OpenAsync(site.Url, CancellationToken.None);
-        var page = WebEngine.SurfaceOf(session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         await Task.WhenAll(page.Frames.Skip(1).Select(frame => frame.WaitForLoadStateAsync()));
         return await body(session);
     }

@@ -38,7 +38,7 @@ public sealed class AttemptSessionTests
         await using var next = await Engine().StartAsync(Start(), None);
         response.SetResult(FakeRemote.Json("""{"browserContextIds":[],"defaultBrowserContextId":"old"}"""));
         await PollAsync(() => old.CloseCalls > 1);
-        Assert.Same(current.Context, WebEngine.SurfaceOf(next)!.Context());
+        Assert.Same(current.Context, WebEngineAdapter.SurfaceOf(next)!.Context());
     }
 
     /// <summary>A page target that closes when told, as a tab the app or a test closes; <paramref name="openerId"/> makes it one the app opened (upstream's <c>closable</c>).</summary>
@@ -81,7 +81,7 @@ public sealed class AttemptSessionTests
             _connections.Add(current.Browser);
             await using var owner = await Engine().StartAsync(Start(), None);
             await owner.OpenAsync(Url, None);
-            var tabs = WebEngine.TabsOf(owner);
+            var tabs = WebEngineAdapter.TabsOf(owner);
             Assert.Same(first.Page, tabs.Named(OperationContext.FirstScreen).Page);
             var (popup, _) = Closable("popup", "first");
             if (order == "joined, then closed")
@@ -91,7 +91,7 @@ public sealed class AttemptSessionTests
             }
 
             closeFirst();
-            await WebEngine.TabsSettledAsync(owner);
+            await WebEngineAdapter.TabsSettledAsync(owner);
             if (order == "closed, then joined")
             {
                 Assert.Empty(tabs.Open);
@@ -139,12 +139,12 @@ public sealed class AttemptSessionTests
         _connections.Add(current.Browser);
         await using var owner = await Engine().StartAsync(Start(), None);
         await owner.OpenAsync(Url, None);
-        Assert.Same(initial.Page, WebEngine.SurfaceOf(owner)!.Page());
+        Assert.Same(initial.Page, WebEngineAdapter.SurfaceOf(owner)!.Page());
         Assert.Equal("about:blank", initial.Gotos[0].Url);
         Assert.Equal(0, newPage);
         initial.Closed = true;
         await owner.OpenAsync(Url, None);
-        Assert.Same(opened.Page, WebEngine.SurfaceOf(owner)!.Page());
+        Assert.Same(opened.Page, WebEngineAdapter.SurfaceOf(owner)!.Page());
         Assert.Equal(1, newPage);
     }
 
@@ -173,7 +173,7 @@ public sealed class AttemptSessionTests
         };
         _connections.Add(current.Browser);
         await using var owner = await Engine().StartAsync(Start(), None);
-        await WebEngine.EnsurePageAsync(owner);
+        await WebEngineAdapter.EnsurePageAsync(owner);
         Assert.Equal(["configure", "goto about:blank"], calls);
     }
 
@@ -198,7 +198,7 @@ public sealed class AttemptSessionTests
         await using var owner = await Engine().StartAsync(Start(), None);
         firstClosed = true;
         current.Pages.Add(fresh.Page);
-        Assert.Same(fresh.Page, await WebEngine.EnsurePageAsync(owner));
+        Assert.Same(fresh.Page, await WebEngineAdapter.EnsurePageAsync(owner));
         Assert.Empty(secondCalls);
     }
 
@@ -242,7 +242,7 @@ public sealed class AttemptSessionTests
         await using var owner = await Engine().StartAsync(Start(), None);
         original.Disconnect();
         await owner.ScreensAsync(OperationContext.Test, None);
-        Assert.Same(recovered.Browser, WebEngine.SurfaceOf(owner)!.Context().Browser);
+        Assert.Same(recovered.Browser, WebEngineAdapter.SurfaceOf(owner)!.Context().Browser);
         Assert.Equal(["configure", "configure"], calls);
     }
 
@@ -260,8 +260,8 @@ public sealed class AttemptSessionTests
         await using var owner = await Engine().StartAsync(Start(), None);
         original.Disconnect();
         await owner.ScreensAsync(OperationContext.Test, None);
-        Assert.True(WebEngine.IsLeftOut(owner, popup.Page));
-        Assert.True(WebEngine.IsLeftOut(owner, other.Page));
+        Assert.True(WebEngineAdapter.IsLeftOut(owner, popup.Page));
+        Assert.True(WebEngineAdapter.IsLeftOut(owner, other.Page));
     }
 
     [Fact]
@@ -272,14 +272,14 @@ public sealed class AttemptSessionTests
         current.Pages.Add(first.Page);
         _connections.Add(current.Browser);
         await using var owner = await Engine().StartAsync(Start(), None);
-        await WebEngine.EnsurePageAsync(owner);
+        await WebEngineAdapter.EnsurePageAsync(owner);
         var (popup, _) = Closable("popup", "first");
         current.Popup(popup.Page);
-        var tabs = WebEngine.TabsOf(owner);
+        var tabs = WebEngineAdapter.TabsOf(owner);
         await PollAsync(() => tabs.Open.Count == 2);
         closeFirst();
-        await WebEngine.TabsSettledAsync(owner);
-        Assert.Same(popup.Page, WebEngine.SurfaceOf(owner)!.Page());
+        await WebEngineAdapter.TabsSettledAsync(owner);
+        Assert.Same(popup.Page, WebEngineAdapter.SurfaceOf(owner)!.Page());
 
         var (replacement, closeReplacement) = Closable("replacement");
         using var controller = new CancellationTokenSource();
@@ -297,14 +297,14 @@ public sealed class AttemptSessionTests
         };
         current.Pages.Add(replacement.Page);
         var video = new OpenedPages();
-        WebEngine.SetVideo(owner, video);
+        WebEngineAdapter.SetVideo(owner, video);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            WebEngine.EnsurePageAsync(owner, true, controller.Token)
+            WebEngineAdapter.EnsurePageAsync(owner, true, controller.Token)
         );
         Assert.DoesNotContain(replacement.Page, video.Opened);
         Assert.Equal(1, closes);
         Assert.Same(popup.Page, Assert.Single(tabs.Open).Page);
-        Assert.Same(popup.Page, WebEngine.SurfaceOf(owner)!.Page());
+        Assert.Same(popup.Page, WebEngineAdapter.SurfaceOf(owner)!.Page());
     }
 
     /// <summary>A recording that notes the pages it was told opened.</summary>
@@ -349,7 +349,7 @@ public sealed class AttemptSessionTests
         pending.SetResult(opened.Page);
         await opening;
         Assert.Equal(1, newPage);
-        Assert.Same(opened.Page, WebEngine.SurfaceOf(owner)!.Page());
+        Assert.Same(opened.Page, WebEngineAdapter.SurfaceOf(owner)!.Page());
     }
 
     [Fact]
@@ -372,7 +372,7 @@ public sealed class AttemptSessionTests
         browserFake.Members["NewContextAsync"] = _ => Task.FromResult(context);
         browserFake.Members["CloseAsync"] = _ => Task.CompletedTask;
         _connections.Add(browser);
-        var engine = new WebEngine(
+        var engine = new WebEngineAdapter(
             new WebEngineOptions
             {
                 Viewport = new WebViewport(320, 200),
@@ -387,7 +387,7 @@ public sealed class AttemptSessionTests
         };
         await using var owner = await engine.StartAsync(Start(), None);
         await owner.OpenAsync(Url, None);
-        Assert.Same(opened, WebEngine.SurfaceOf(owner)!.Page());
+        Assert.Same(opened, WebEngineAdapter.SurfaceOf(owner)!.Page());
         Assert.Equal(1, newPage);
     }
 
@@ -424,17 +424,17 @@ public sealed class AttemptSessionTests
         current.Pages.Add(initial.Page);
         _connections.Add(current.Browser);
         await using var owner = await Engine().StartAsync(Start(), None);
-        await WebEngine.EnsurePageAsync(owner);
-        Assert.False(WebEngine.NavigatedOffline(owner));
+        await WebEngineAdapter.EnsurePageAsync(owner);
+        Assert.False(WebEngineAdapter.NavigatedOffline(owner));
         await ((IBrowserSession)owner).SetOfflineAsync(true, None);
         Assert.True(current.OfflineCalls[^1]);
-        Assert.True(WebEngine.NavigatedOffline(owner));
+        Assert.True(WebEngineAdapter.NavigatedOffline(owner));
         // A page that closed or a browser that dropped failed the navigation itself.
         initial.Closed = true;
-        Assert.False(WebEngine.NavigatedOffline(owner));
+        Assert.False(WebEngineAdapter.NavigatedOffline(owner));
         initial.Closed = false;
         current.Disconnect();
-        Assert.False(WebEngine.NavigatedOffline(owner));
+        Assert.False(WebEngineAdapter.NavigatedOffline(owner));
     }
 
     [Fact]
@@ -593,7 +593,7 @@ public sealed class AttemptSessionTests
         await next.OpenAsync(Url, None);
         response.SetResult(FakeRemote.Json("""{"targetInfo":{"targetId":"old-page"}}"""));
         Assert.Equal("NODE_STALE", (await Assert.ThrowsAsync<EngineException>(() => opening)).Code);
-        Assert.Same(active.Page, WebEngine.SurfaceOf(next)!.Page());
+        Assert.Same(active.Page, WebEngineAdapter.SurfaceOf(next)!.Page());
     }
 
     [Fact]
@@ -609,7 +609,7 @@ public sealed class AttemptSessionTests
         Assert.False(starting.IsCompleted);
         configure.SetResult();
         await using var first = await starting;
-        Assert.Same(browser.Context, WebEngine.SurfaceOf(first)!.Context());
+        Assert.Same(browser.Context, WebEngineAdapter.SurfaceOf(first)!.Context());
     }
 
     [Theory]
@@ -806,13 +806,13 @@ public sealed class AttemptSessionTests
         try
         {
             first = await Engine().StartAsync(Start(artifactsDir: Path.Combine(directory, "old")), None);
-            await WebEngine.EnsurePageAsync(first);
+            await WebEngineAdapter.EnsurePageAsync(first);
             var oldRecording = first.StartVideoAsync(None);
             await started.Task.WaitAsync(TimeSpan.FromSeconds(30), None);
             await first.DisposeAsync();
             next = await Engine().StartAsync(Start(artifactsDir: Path.Combine(directory, "next")), None);
             await next.StartVideoAsync(None);
-            await WebEngine.EnsurePageAsync(next);
+            await WebEngineAdapter.EnsurePageAsync(next);
             resume.SetResult();
             await oldRecording;
             await first.StopVideoAsync(None);
@@ -867,7 +867,7 @@ public sealed class AttemptSessionTests
     /// Creates a separate owner whose engine remembers the remote contexts its attempts used. <paramref name="followWindow"/> is <c>viewport: null</c>.
     /// Time moves only when a test advances <paramref name="clock"/>, so a budget never runs out because the machine is slow.
     /// </summary>
-    private WebEngine Engine(
+    private WebEngineAdapter Engine(
         bool followWindow = false,
         WebColorScheme? colorScheme = null,
         Func<CancellationToken, Task<CdpTarget>>? provision = null,
@@ -875,7 +875,7 @@ public sealed class AttemptSessionTests
         TimeProvider? clock = null
     )
     {
-        return new WebEngine(
+        return new WebEngineAdapter(
             new WebEngineOptions
             {
                 Viewport = followWindow ? null : new WebViewport(320, 200),

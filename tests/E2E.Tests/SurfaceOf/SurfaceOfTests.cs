@@ -28,12 +28,12 @@ public sealed class SurfaceOfTests
     public async Task Returns_a_live_surface_for_a_playwright_handle_and_undefined_for_a_foreign_one()
     {
         await using var web = await StartAsync();
-        Assert.NotNull(WebEngine.SurfaceOf(web));
+        Assert.NotNull(WebEngineAdapter.SurfaceOf(web));
 
         await using var other = await new DocumentEngineAdapter(new DocumentWorld()).StartAsync(
             new EngineStartOptions(),
             CancellationToken.None
         );
-        Assert.Null(WebEngine.SurfaceOf(other));
+        Assert.Null(WebEngineAdapter.SurfaceOf(other));
     }
 }

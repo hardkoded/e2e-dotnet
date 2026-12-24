@@ -36,7 +36,7 @@ internal static class HungPageSupport
 
     public static Task<IEngineSession> StartAsync()
     {
-        return new WebEngine(headless: true).StartAsync(
+        return new WebEngineAdapter(headless: true).StartAsync(
             new EngineStartOptions { ActionTimeout = Budget },
             CancellationToken.None
         );

@@ -28,7 +28,7 @@ public sealed class BasicAuthCredentialsTests
             App,
             ["https://API.example.com:443/", "http://127.0.0.1:3000"]
         );
-        var credentials = WebEngine.HttpCredentials(
+        var credentials = WebEngineAdapter.HttpCredentials(
             new EngineBasicAuth("ada", "plain-value"),
             origins,
             BrowserName.Chromium
@@ -47,7 +47,7 @@ public sealed class BasicAuthCredentialsTests
         var none = EngineProtectedApp.CredentialOrigins(null, null);
         foreach (var browser in new[] { BrowserName.Chromium, BrowserName.Firefox, BrowserName.Webkit })
         {
-            Assert.Empty(WebEngine.HttpCredentials(new EngineBasicAuth("ada", "plain-value"), none, browser));
+            Assert.Empty(WebEngineAdapter.HttpCredentials(new EngineBasicAuth("ada", "plain-value"), none, browser));
         }
     }
 
@@ -57,7 +57,7 @@ public sealed class BasicAuthCredentialsTests
         var plain = new EngineBasicAuth("ada", "plain-value");
         foreach (var extra in new[] { "https://api.example.com", "http://[::1]:3000" })
         {
-            var unscoped = WebEngine.HttpCredentials(
+            var unscoped = WebEngineAdapter.HttpCredentials(
                 plain,
                 EngineProtectedApp.CredentialOrigins(App, [extra]),
                 BrowserName.Webkit
@@ -65,7 +65,7 @@ public sealed class BasicAuthCredentialsTests
             Assert.True(SameCredential(Assert.Single(unscoped), "ada", "plain-value", null));
         }
 
-        var scoped = WebEngine.HttpCredentials(
+        var scoped = WebEngineAdapter.HttpCredentials(
             plain,
             EngineProtectedApp.CredentialOrigins(App, ["http://localhost:4000"]),
             BrowserName.Webkit
@@ -76,7 +76,7 @@ public sealed class BasicAuthCredentialsTests
             second => Assert.True(SameCredential(second, "ada", "plain-value", "http://localhost:4000"))
         );
 
-        var firefox = WebEngine.HttpCredentials(
+        var firefox = WebEngineAdapter.HttpCredentials(
             plain,
             EngineProtectedApp.CredentialOrigins("https://example.com", null),
             BrowserName.Firefox

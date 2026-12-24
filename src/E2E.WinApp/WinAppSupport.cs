@@ -24,7 +24,7 @@ public static partial class WinAppSupport
     public static EngineException Failure(string text, Exception? cause = null) =>
         new(EngineErrorCodes.EngineFailure, text, retryable: false, cause);
 
-    /// <summary>The app could not be started on this machine. The code <see cref="WebEngine"/> uses when the browser is missing.</summary>
+    /// <summary>The app could not be started on this machine. The code <see cref="WebEngineAdapter"/> uses when the browser is missing.</summary>
     public static EngineException Unavailable(string text, Exception? cause = null) =>
         new("ENVIRONMENT_UNAVAILABLE", text, retryable: false, cause);
 

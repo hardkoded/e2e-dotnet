@@ -302,7 +302,7 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
     ) =>
         (WebContext)
             await Launch.LaunchAsync(
-                new WebEngine(new WebEngineOptions { Headless = true, BrowserName = browser }),
+                new WebEngineAdapter(new WebEngineOptions { Headless = true, BrowserName = browser }),
                 new LaunchOptions
                 {
                     App = new LaunchApp { Url = _url + path },
@@ -348,7 +348,7 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
         "(() => [innerWidth, innerHeight, navigator.language, Intl.DateTimeFormat().resolvedOptions().timeZone].join())()";
 
     private Task<Context> LaunchWithAsync(
-        WebEngine engine,
+        WebEngineAdapter engine,
         object? overrides = null,
         IReadOnlyDictionary<string, string?>? secrets = null
     ) =>
@@ -363,7 +363,7 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
             }
         );
 
-    private PreparedEngine Prepare(WebEngine engine) =>
+    private PreparedEngine Prepare(WebEngineAdapter engine) =>
         Launch.Prepare(
             engine,
             new PrepareOptions
@@ -373,12 +373,12 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
             }
         );
 
-    /// <summary>Reads the shared browser off <see cref="WebEngine.LaunchLocal"/> where upstream spies on <c>acquireBrowser</c>.</summary>
+    /// <summary>Reads the shared browser off <see cref="WebEngineAdapter.LaunchLocal"/> where upstream spies on <c>acquireBrowser</c>.</summary>
     [Fact]
     public async Task Shares_a_browser_while_keeping_viewport_locale_and_time_zone_local_to_each_launch()
     {
         var launches = 0;
-        var engine = new WebEngine(
+        var engine = new WebEngineAdapter(
             new WebEngineOptions
             {
                 Headless = true,
@@ -414,13 +414,13 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
         var aliceMembers = alice.Screen.Members<WebScreenMembers>();
         var bobMembers = bob.Screen.Members<WebScreenMembers>();
         Assert.Equal("390,844,pl-PL,Europe/Warsaw", await aliceMembers.EvaluateAsync<string>(Profile));
-        var thrown = Assert.Throws<ConfigurationException>(() => WebEngine.SurfaceOf(engine));
+        var thrown = Assert.Throws<ConfigurationException>(() => WebEngineAdapter.SurfaceOf(engine));
         Assert.Equal("INVALID_CONFIG", thrown.Code);
         Assert.Contains("SurfaceOf(context)", thrown.Message, StringComparison.Ordinal);
-        Assert.Null(WebEngine.SurfaceOf(new DocumentEngineAdapter(new DocumentWorld())));
-        Assert.Null(WebEngine.SurfaceOf(prepared));
-        Assert.Null(WebEngine.SurfaceOf(alice));
-        Assert.Null(WebEngine.SurfaceOf(bob));
+        Assert.Null(WebEngineAdapter.SurfaceOf(new DocumentEngineAdapter(new DocumentWorld())));
+        Assert.Null(WebEngineAdapter.SurfaceOf(prepared));
+        Assert.Null(WebEngineAdapter.SurfaceOf(alice));
+        Assert.Null(WebEngineAdapter.SurfaceOf(bob));
         await alice.DisposeAsync();
         Assert.Equal("1024,768,en-US,UTC", await bobMembers.EvaluateAsync<string>(Profile));
     }
@@ -436,7 +436,7 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
 
         await using var client = await OpenAsync(browser: BrowserName.Webkit);
         await client.App.OpenAsync();
-        var live = WebEngine.SurfaceOf(client)!;
+        var live = WebEngineAdapter.SurfaceOf(client)!;
         Assert.Same(live.Context(), live.Page().Context);
         Assert.Equal("Form", await live.Page().TitleAsync());
         await client.DisposeAsync();
@@ -448,7 +448,7 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
     public async Task Redacts_configured_secrets_in_override_validation_errors()
     {
         const string Token = "not_a_locale_12345";
-        var engine = new WebEngine(new WebEngineOptions { Headless = true });
+        var engine = new WebEngineAdapter(new WebEngineOptions { Headless = true });
         var refused = await Assert.ThrowsAnyAsync<E2EException>(() =>
             LaunchWithAsync(
                 engine,
@@ -460,14 +460,14 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
         Assert.DoesNotContain(Token, refused.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>Reads each launched browser off <see cref="WebEngine.LaunchLocal"/> where upstream spies on <c>acquireBrowser</c>.</summary>
+    /// <summary>Reads each launched browser off <see cref="WebEngineAdapter.LaunchLocal"/> where upstream spies on <c>acquireBrowser</c>.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
     public async Task Closes_only_the_dedicated_browser_with_its_client_dedicatedProcess_default(bool dedicatedProcess)
     {
         var launched = new List<IBrowser>();
-        var engine = new WebEngine(new WebEngineOptions { Headless = true, DedicatedProcess = dedicatedProcess })
+        var engine = new WebEngineAdapter(new WebEngineOptions { Headless = true, DedicatedProcess = dedicatedProcess })
         {
             LaunchLocal = async (playwright, options) =>
             {
@@ -627,7 +627,7 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
                     ? await OpenAsync()
                     : (WebContext)
                         await Launch.LaunchAsync(
-                            new WebEngine(
+                            new WebEngineAdapter(
                                 new WebEngineOptions
                                 {
                                     Connect = new WebConnectOptions

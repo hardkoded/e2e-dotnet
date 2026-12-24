@@ -19,13 +19,13 @@ public sealed class ArtifactPathsTests : IDisposable
     [Fact]
     public async Task Writes_a_server_chosen_download_name_as_one_counted_file_inside_the_attempt_downloads_folder()
     {
-        var session = await new WebEngine(headless: true).StartAsync(
+        var session = await new WebEngineAdapter(headless: true).StartAsync(
             new EngineStartOptions { ArtifactsDir = _directory },
             CancellationToken.None
         );
         try
         {
-            var surface = WebEngine.SurfaceOf(session)!;
+            var surface = WebEngineAdapter.SurfaceOf(session)!;
             var folder = Path.Combine(_directory, "downloads");
             for (var index = 0; index < HostileNames.All.Length; index++)
             {

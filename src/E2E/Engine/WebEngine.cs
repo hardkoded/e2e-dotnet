@@ -345,7 +345,7 @@ public sealed class WebEngineOptions
 }
 
 /// <summary>
-/// The live Playwright surface of a Firefox or WebKit web context (<see cref="WebEngine.SurfaceOf(object)"/>), for test code that needs the
+/// The live Playwright surface of a Firefox or WebKit web context (<see cref="WebEngineAdapter.SurfaceOf(object)"/>), for test code that needs the
 /// driver itself. Direct Playwright calls bypass action authorization and replay. Upstream's <c>PlaywrightLiveSurface</c> (<c>web/engine.ts</c>).
 /// </summary>
 public sealed class PlaywrightLiveSurface
@@ -372,7 +372,7 @@ public sealed class PlaywrightLiveSurface
 /// same node actions the document engine does. Install browsers once with
 /// <c>playwright.ps1 install chromium</c> (or <c>firefox</c>, <c>webkit</c>) from this project's build output.
 /// </summary>
-public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
+public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 {
     /// <summary>
     /// The live Playwright surface bound to a Firefox or WebKit web context, a test's own or one <c>launch</c> opened. Null for a Chromium
@@ -397,7 +397,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
-                "Use SurfaceOf(context) instead of SurfaceOf(engine). One WebEngine can serve multiple contexts."
+                "Use SurfaceOf(context) instead of SurfaceOf(engine). One WebEngineAdapter can serve multiple contexts."
             );
         }
 
@@ -454,10 +454,10 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
     // Process-wide: a test fixture creates an engine for each attempt, retries included.
     private static readonly HashSet<string> UsedContexts = new(StringComparer.Ordinal);
 
-    public WebEngine(bool? headless = null)
+    public WebEngineAdapter(bool? headless = null)
         : this(new WebEngineOptions { Headless = headless }) { }
 
-    public WebEngine(WebEngineOptions options)
+    public WebEngineAdapter(WebEngineOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
         Validate(options);
@@ -4160,7 +4160,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         }
 
         /// <summary>A browser honors the SPI v1 actions plus blur, in-memory uploads, multi-taps, and scrolls to an edge. Upstream's <c>actions: [...LOCATOR_ACTION_KINDS, 'blur', 'setInputFilePayloads', 'multiTap', 'scrollTo']</c>.</summary>
-        public IReadOnlyCollection<string> ActionKinds => WebEngine.WebActionKinds;
+        public IReadOnlyCollection<string> ActionKinds => WebEngineAdapter.WebActionKinds;
 
         /// <summary>A page takes every pointer action of the contract at a bare point too.</summary>
         public IReadOnlyCollection<string> PointerActionKinds => EngineActionKinds.Pointer;

@@ -35,12 +35,12 @@ public sealed class ContextSetNetworkInTests
         }
 
         using var app = await FixtureApp.StartAsync();
-        await using var engine = new WebEngine(new WebEngineOptions { BrowserName = name, Headless = true });
+        await using var engine = new WebEngineAdapter(new WebEngineOptions { BrowserName = name, Headless = true });
         await AttemptAsync(engine, app, async (browser, session) =>
         {
             await browser.GotoAsync("/");
             Assert.Equal(Online, await ReadingAsync(session));
-            var page = WebEngine.SurfaceOf(session)!.Page();
+            var page = WebEngineAdapter.SurfaceOf(session)!.Page();
             await page.EvaluateAsync(
                 """
                 () => {
@@ -106,11 +106,11 @@ public sealed class ContextSetNetworkInTests
         }
 
         using var app = await FixtureApp.StartAsync();
-        await using var engine = new WebEngine(new WebEngineOptions { BrowserName = name, Headless = true });
+        await using var engine = new WebEngineAdapter(new WebEngineOptions { BrowserName = name, Headless = true });
         await AttemptAsync(engine, app, async (browser, session) =>
         {
             await browser.GotoAsync("/");
-            var page = WebEngine.SurfaceOf(session)!.Page();
+            var page = WebEngineAdapter.SurfaceOf(session)!.Page();
             Task<bool> Answered(string target) =>
                 page.EvaluateAsync<bool>(
                     "(target) => fetch(target).then((response) => response.ok, () => false)",
@@ -137,11 +137,11 @@ public sealed class ContextSetNetworkInTests
         }
 
         using var app = await FixtureApp.StartAsync();
-        await using var engine = new WebEngine(new WebEngineOptions { BrowserName = name, Headless = true });
+        await using var engine = new WebEngineAdapter(new WebEngineOptions { BrowserName = name, Headless = true });
         await AttemptAsync(engine, app, async (browser, session) =>
         {
             await browser.GotoAsync("/");
-            var page = WebEngine.SurfaceOf(session)!.Page();
+            var page = WebEngineAdapter.SurfaceOf(session)!.Page();
             await page.EvaluateAsync(
                 """
                 () => new Promise((resolve, reject) => {
@@ -181,11 +181,11 @@ public sealed class ContextSetNetworkInTests
         }
 
         using var app = await FixtureApp.StartAsync();
-        await using var engine = new WebEngine(new WebEngineOptions { BrowserName = name, Headless = true });
+        await using var engine = new WebEngineAdapter(new WebEngineOptions { BrowserName = name, Headless = true });
         await AttemptAsync(engine, app, async (browser, session) =>
         {
             await browser.GotoAsync("/pwa");
-            var page = WebEngine.SurfaceOf(session)!.Page();
+            var page = WebEngineAdapter.SurfaceOf(session)!.Page();
             await page.EvaluateAsync<bool>("() => window.controlled");
             await browser.SetNetworkAsync(WebNetworkState.Offline);
             await browser.ReloadAsync();
@@ -208,7 +208,7 @@ public sealed class ContextSetNetworkInTests
         }
 
         using var app = await FixtureApp.StartAsync();
-        await using var engine = new WebEngine(new WebEngineOptions { BrowserName = name, Headless = true });
+        await using var engine = new WebEngineAdapter(new WebEngineOptions { BrowserName = name, Headless = true });
         await AttemptAsync(engine, app, async (browser, session) =>
         {
             // Before the first page: the page that opens next is offline from its first request.
@@ -252,7 +252,7 @@ public sealed class ContextSetNetworkInTests
         }
 
         using var app = await FixtureApp.StartAsync();
-        await using var engine = new WebEngine(new WebEngineOptions { BrowserName = name, Headless = true });
+        await using var engine = new WebEngineAdapter(new WebEngineOptions { BrowserName = name, Headless = true });
         await AttemptAsync(engine, app, async (browser, session) =>
         {
             await browser.GotoAsync("/");
@@ -263,7 +263,7 @@ public sealed class ContextSetNetworkInTests
         });
     }
 
-    private static async Task AttemptAsync(WebEngine engine, TinySite app, Func<Browser, IEngineSession, Task> body)
+    private static async Task AttemptAsync(WebEngineAdapter engine, TinySite app, Func<Browser, IEngineSession, Task> body)
     {
         await using var session = await engine.StartAsync(
             new EngineStartOptions { BaseUrl = app.Url, ActionTimeout = TimeSpan.FromSeconds(30) },

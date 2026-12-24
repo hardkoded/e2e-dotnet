@@ -78,7 +78,7 @@ internal sealed class FileAppFramesFixture : IDisposable
         BrowserName browser = BrowserName.Chromium
     )
     {
-        var engine = new WebEngine(new WebEngineOptions { Headless = true, BrowserName = browser })
+        var engine = new WebEngineAdapter(new WebEngineOptions { Headless = true, BrowserName = browser })
         {
             ReadFrame = async (frame, reader, arguments) =>
             {
@@ -100,7 +100,7 @@ internal sealed class FileAppFramesFixture : IDisposable
         _sessions.Add(session);
         // The engine opens its page on the first navigation; the tests then drive that page out of band, as upstream's drive its own.
         await session.OpenAsync("about:blank", CancellationToken.None);
-        return (session, WebEngine.SurfaceOf(session)!.Page());
+        return (session, WebEngineAdapter.SurfaceOf(session)!.Page());
     }
 
     /// <summary>Opens the file app and waits for its frames to load (upstream's <c>openFileApp</c>).</summary>
@@ -133,7 +133,7 @@ internal sealed class FileAppFramesFixture : IDisposable
                     })
             ),
             observation.Truncated,
-            WebEngine.RefsOf(session).PublishedCount,
+            WebEngineAdapter.RefsOf(session).PublishedCount,
             observation.Location
         );
     }

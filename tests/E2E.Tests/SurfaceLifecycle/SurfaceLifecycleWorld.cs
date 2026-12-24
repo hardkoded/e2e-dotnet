@@ -57,7 +57,7 @@ internal sealed class SurfaceLifecycleWorld : IAsyncDisposable
         browserFake.Members["get_IsConnected"] = _ => true;
         browserFake.Members["CloseAsync"] = _ => Task.CompletedTask;
         browserFake.Members["NewContextAsync"] = args => world.NewContextAsync((BrowserNewContextOptions?)args[0]);
-        var engine = new WebEngine(
+        var engine = new WebEngineAdapter(
             new WebEngineOptions
             {
                 Viewport = new WebViewport(320, 200),

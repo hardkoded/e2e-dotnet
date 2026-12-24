@@ -16,7 +16,7 @@ public sealed class WebCredentialOriginsTests
     private static readonly Dictionary<string, string> Headers = new() { ["x-preview"] = "token" };
 
     private static void Validate(WebEngineOptions options, EngineAppDeclaration app) =>
-        ((IEngine)new WebEngine(options)).Validate(app, new EngineValidateOptions());
+        ((IEngine)new WebEngineAdapter(options)).Validate(app, new EngineValidateOptions());
 
     [Fact]
     public void Accepts_exact_http_and_https_origins_beside_headers_or_the_apps_basicAuth_a_trailing_slash_included()
@@ -55,7 +55,7 @@ public sealed class WebCredentialOriginsTests
         foreach (var (origin, message) in cases)
         {
             var error = Assert.Throws<EngineException>(() =>
-                new WebEngine(new WebEngineOptions { Headers = Headers, CredentialOrigins = [origin] })
+                new WebEngineAdapter(new WebEngineOptions { Headers = Headers, CredentialOrigins = [origin] })
             );
             Assert.Equal("INVALID_CONFIG", error.Code);
             Assert.Matches(message, error.Message);

@@ -39,7 +39,7 @@ public sealed class WebIntake : IIntake
         {
             // The engine opens an attempt with the reader's scripts and nothing else, so timers run as they do on every other intake.
             // The capture below sits at the one place every document's raw answer passes: the call that runs the reader in a frame.
-            var engine = new WebEngine(
+            var engine = new WebEngineAdapter(
                 new WebEngineOptions
                 {
                     Headless = true,

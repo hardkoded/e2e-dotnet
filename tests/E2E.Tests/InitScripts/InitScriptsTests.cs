@@ -148,7 +148,7 @@ public sealed class InitScriptsTests : IDisposable
     [Fact]
     public async Task Fails_the_run_and_a_worker_with_INVALID_CONFIG_when_a_configured_file_cannot_be_read()
     {
-        var engine = new WebEngine(
+        var engine = new WebEngineAdapter(
             new WebEngineOptions
             {
                 Headless = true,
@@ -215,7 +215,7 @@ public sealed class InitScriptsTests : IDisposable
             new E2ESessionOptions
             {
                 EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new WebEngine(
+                    new WebEngineAdapter(
                         new WebEngineOptions
                         {
                             Headless = true,

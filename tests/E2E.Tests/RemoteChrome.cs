@@ -42,7 +42,7 @@ internal sealed partial class RemoteChrome : IAsyncDisposable
     public static async Task<RemoteChrome> LaunchAsync(IReadOnlyList<string>? extraArgs = null)
     {
         // The host runs the full Chromium build, which a headless install skips.
-        await WebEngine.EnsureChromiumAsync(headed: true, CancellationToken.None);
+        await WebEngineAdapter.EnsureChromiumAsync(headed: true, CancellationToken.None);
         string executable;
         using (var playwright = await Playwright.CreateAsync())
         {

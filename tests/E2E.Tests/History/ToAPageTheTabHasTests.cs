@@ -14,7 +14,7 @@ public sealed class ToAPageTheTabHasTests
     public async Task Navigate_to_a_fragment_of_the_current_page_supersedes_a_pending_slow_navigation_and_lands_on_the_fragment()
     {
         using var app = await FixtureApp.StartAsync();
-        await using var session = await new WebEngine(headless: true).StartAsync(
+        await using var session = await new WebEngineAdapter(headless: true).StartAsync(
             new EngineStartOptions { BaseUrl = app.Url, ActionTimeout = TimeSpan.FromSeconds(30) },
             CancellationToken.None
         );

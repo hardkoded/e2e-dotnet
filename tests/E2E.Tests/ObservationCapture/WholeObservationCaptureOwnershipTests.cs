@@ -12,8 +12,8 @@ namespace E2E.Tests.ObservationCapture;
 /// <summary>
 /// Upstream's <c>describe('whole observation capture ownership')</c> (<c>packages/web/tests/unit/observation-capture.test.ts</c>, e2e-inc/e2e
 /// at <c>f185ca8</c>, #1582). Upstream scripts a browser whose page returns handles and holds one stage of the read. The port reads a real page:
-/// <see cref="WebEngine.ReadFrame"/> hands the reader a <c>HeldHandle</c> around the real handle the page script returned, which counts
-/// disposals and holds the stage's reply; <see cref="WebEngine.CapturePage"/> counts and holds the screenshot. The two mask cases hold the mask
+/// <see cref="WebEngineAdapter.ReadFrame"/> hands the reader a <c>HeldHandle</c> around the real handle the page script returned, which counts
+/// disposals and holds the stage's reply; <see cref="WebEngineAdapter.CapturePage"/> counts and holds the screenshot. The two mask cases hold the mask
 /// probes on the fake page of <see cref="SemanticCaptureFallbackTests"/>, which counts them.
 /// </summary>
 [Collection(BrowserCollection.Name)]
@@ -80,9 +80,9 @@ public sealed class WholeObservationCaptureOwnershipTests
             return late.Handle;
         };
 
-        var first = WebEngine.CaptureObservationAsync(setup.Session, null, Operation, CancellationToken.None);
+        var first = WebEngineAdapter.CaptureObservationAsync(setup.Session, null, Operation, CancellationToken.None);
         await Fixture.UntilAsync(() => Volatile.Read(ref compiles) == 1);
-        await WebEngine.CaptureObservationAsync(setup.Session, null, Operation, CancellationToken.None);
+        await WebEngineAdapter.CaptureObservationAsync(setup.Session, null, Operation, CancellationToken.None);
         gate.SetResult();
         await first;
 
@@ -390,7 +390,7 @@ public sealed class WholeObservationCaptureOwnershipTests
             fixture.Session.ObserveAsync(null, TimeSpan.FromSeconds(30), CancellationToken.None)
         );
         await Fixture.UntilAsync(() => fixture.Captured.Count == 1 && fixture.Captured[0].Held);
-        await WebEngine.SurfaceOf(fixture.Session)!.Page().CloseAsync();
+        await WebEngineAdapter.SurfaceOf(fixture.Session)!.Page().CloseAsync();
         await fixture.Session.OpenAsync("about:blank", CancellationToken.None);
         fixture.Gate.SetResult();
 
@@ -430,7 +430,7 @@ public sealed class WholeObservationCaptureOwnershipTests
         public static async Task<Fixture> StartAsync(string? stalled)
         {
             var fixture = new Fixture(stalled);
-            var engine = new WebEngine(headless: true)
+            var engine = new WebEngineAdapter(headless: true)
             {
                 ReadFrame = fixture.ReadAsync,
                 CapturePage = fixture.CaptureAsync,
@@ -440,7 +440,7 @@ public sealed class WholeObservationCaptureOwnershipTests
                 CancellationToken.None
             );
             await fixture.Session.OpenAsync("about:blank", CancellationToken.None);
-            await WebEngine.SurfaceOf(fixture.Session)!.Page().SetContentAsync("<button>Button</button>");
+            await WebEngineAdapter.SurfaceOf(fixture.Session)!.Page().SetContentAsync("<button>Button</button>");
             return fixture;
         }
 

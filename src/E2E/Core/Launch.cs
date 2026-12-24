@@ -279,7 +279,7 @@ public static class Launch
         {
             throw new TestException(
                 "INVALID_ARGUMENT",
-                "prepare takes an engine as its first argument and got null: pass an engine such as new WebEngine()"
+                "prepare takes an engine as its first argument and got null: pass an engine such as new WebEngineAdapter()"
             );
         }
 
@@ -312,7 +312,7 @@ public static class Launch
         {
             throw new TestException(
                 "INVALID_ARGUMENT",
-                "launch takes an engine as its first argument and got null: pass an engine such as new WebEngine()"
+                "launch takes an engine as its first argument and got null: pass an engine such as new WebEngineAdapter()"
             );
         }
 

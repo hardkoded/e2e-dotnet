@@ -35,7 +35,7 @@ public sealed class WebDoctorTests : IDisposable
     {
         Assert.Equal(
             [new EngineDoctorCheck("browser", EngineDoctorStatus.Skip, "the browser is attached over CDP")],
-            await new WebEngine(new WebEngineOptions { Connect = Attach }).DoctorAsync(Info(), CancellationToken.None)
+            await new WebEngineAdapter(new WebEngineOptions { Connect = Attach }).DoctorAsync(Info(), CancellationToken.None)
         );
         Assert.Equal(
             [
@@ -45,7 +45,7 @@ public sealed class WebDoctorTests : IDisposable
                     "browsers come from the \"toy-cloud\" provider"
                 ),
             ],
-            await new WebEngine(new WebEngineOptions { Browser = new ToyCloud() }).DoctorAsync(
+            await new WebEngineAdapter(new WebEngineOptions { Browser = new ToyCloud() }).DoctorAsync(
                 Info(),
                 CancellationToken.None
             )
@@ -55,7 +55,7 @@ public sealed class WebDoctorTests : IDisposable
     [Fact]
     public async Task Checks_the_browser_of_a_local_launch()
     {
-        var checks = await new WebEngine().DoctorAsync(Info(), CancellationToken.None);
+        var checks = await new WebEngineAdapter().DoctorAsync(Info(), CancellationToken.None);
         Assert.Equal(["browser"], checks.Select(check => check.Id));
     }
 
@@ -63,7 +63,7 @@ public sealed class WebDoctorTests : IDisposable
     public async Task Fails_an_init_script_file_that_does_not_read_as_prepare_would()
     {
         await File.WriteAllTextAsync(Path.Combine(_projectRoot, "present.js"), "window.present = true;");
-        var engine = new WebEngine(
+        var engine = new WebEngineAdapter(
             new WebEngineOptions
             {
                 InitScripts = [WebInitScript.FromPath("present.js"), WebInitScript.FromPath("missing.js")],
@@ -73,7 +73,7 @@ public sealed class WebDoctorTests : IDisposable
         var scripts = (await engine.DoctorAsync(Info(), CancellationToken.None))[0];
         Assert.Equal(("init-scripts", EngineDoctorStatus.Fail), (scripts.Id, scripts.Status));
         Assert.Contains("missing.js", scripts.Message, StringComparison.Ordinal);
-        var present = new WebEngine(
+        var present = new WebEngineAdapter(
             new WebEngineOptions { InitScripts = [WebInitScript.FromPath("present.js")], Connect = Attach }
         );
         Assert.Equal(

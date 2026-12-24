@@ -258,7 +258,7 @@ public static class EngineHandleAdapter
                 Navigate =
                     capabilities.HasFlag(EngineCapabilities.PinnedApp)
                     || capabilities.HasFlag(EngineCapabilities.OpenLink)
-                    || engine is not WebEngine
+                    || engine is not WebEngineAdapter
                         ? null
                         : (navigate, op) =>
                         {

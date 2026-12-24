@@ -202,7 +202,7 @@ public sealed class SurfaceScreenshotWhileNavigatingTests
                 new E2ESessionOptions
                 {
                     EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                        new WebEngine(new WebEngineOptions { Headless = true, Viewport = new WebViewport(320, 200) })
+                        new WebEngineAdapter(new WebEngineOptions { Headless = true, Viewport = new WebViewport(320, 200) })
                         {
                             CapturePage = (page, options) =>
                                 capture is null ? page.ScreenshotAsync(options) : capture(page, site, options),
@@ -218,7 +218,7 @@ public sealed class SurfaceScreenshotWhileNavigatingTests
             await WebEngineTests.RunAsync(session, async () =>
             {
                 await session.Screen.NavigateAsync("/hop?n=40");
-                await body(session, WebEngine.SurfaceOf(session.Engine)!.Page(), site);
+                await body(session, WebEngineAdapter.SurfaceOf(session.Engine)!.Page(), site);
             });
         }
         finally

@@ -554,7 +554,7 @@ internal sealed class PreparedEngines
     {
         ArgumentNullException.ThrowIfNull(engine);
         ArgumentNullException.ThrowIfNull(scope);
-        if (engine is WebEngine web)
+        if (engine is WebEngineAdapter web)
         {
             // The run disposes it at the end, so its attempts share one browser until then.
             web.DisposeOwned = true;

@@ -82,7 +82,7 @@ public sealed class ScreenWebMcpCallToolOnTests : IAsyncLifetime
     /// <summary><c>screen.webMcp</c> over a page whose <c>modelContext</c> is the stub the path names.</summary>
     private async Task<(IEngineSession Session, E2E.Engine.WebMcp WebMcp)> WebMcpOverAsync(string path)
     {
-        var session = await new WebEngine(new WebEngineOptions { Headless = true }).StartAsync(
+        var session = await new WebEngineAdapter(new WebEngineOptions { Headless = true }).StartAsync(
             new EngineStartOptions
             {
                 BaseUrl = _site.Url,
@@ -104,7 +104,7 @@ public sealed class ScreenWebMcpCallToolOnTests : IAsyncLifetime
                 TimeSpan.FromSeconds(1)
             );
             var members = (WebScreenMembers)
-                ((IEngine)new WebEngine(headless: true)).ScreenMembers!(
+                ((IEngine)new WebEngineAdapter(headless: true)).ScreenMembers!(
                     session,
                     new EngineFixtureContext(screen, () => context)
                 );

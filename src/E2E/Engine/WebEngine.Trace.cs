@@ -11,7 +11,7 @@ namespace E2E.Engine;
 /// The trace half of the engine (upstream <c>surface.ts</c>: <c>startAttempt</c> builds the <c>TraceFeed</c> and installs the app log,
 /// and <c>acted</c> and <c>navigating</c> feed them): what an attempt tells its trace. The app log is <see cref="AppLog"/>.
 /// </summary>
-public sealed partial class WebEngine
+public sealed partial class WebEngineAdapter
 {
     private sealed partial class WebSession
     {

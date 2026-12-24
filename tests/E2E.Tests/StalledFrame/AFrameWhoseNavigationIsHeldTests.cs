@@ -28,12 +28,12 @@ public sealed class AFrameWhoseNavigationIsHeldTests
     private static async Task WithHeldFrameAsync(string attributes, Func<IEngineSession, IPage, Task> body)
     {
         using var site = await TinySite.StartAsync("<!doctype html><title>Held</title><p>Around the frame</p>");
-        await using var session = await new WebEngine(headless: true).StartAsync(
+        await using var session = await new WebEngineAdapter(headless: true).StartAsync(
             new EngineStartOptions(),
             CancellationToken.None
         );
         await session.OpenAsync(site.Url, CancellationToken.None);
-        var page = WebEngine.SurfaceOf(session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         await page.SetViewportSizeAsync(Width, Height);
         var held = new List<IRoute>();
         var routed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

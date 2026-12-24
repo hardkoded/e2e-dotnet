@@ -10,7 +10,7 @@ namespace E2E.Engine;
 /// The doctor half of the engine (upstream <c>surface.ts</c> <c>doctor</c>, <c>install.ts</c> <c>browserCheck</c>, and
 /// <c>init-scripts.ts</c> <c>doctor</c>): the checks <c>e2e doctor</c> asks for, without starting a browser.
 /// </summary>
-public sealed partial class WebEngine : IDoctorEngine
+public sealed partial class WebEngineAdapter : IDoctorEngine
 {
     private const string BrowsersPathVariable = "PLAYWRIGHT_BROWSERS_PATH";
 

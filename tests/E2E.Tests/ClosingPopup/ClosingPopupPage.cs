@@ -126,7 +126,7 @@ internal static class ClosingPopupPage
             new E2ESessionOptions
             {
                 EngineHandle = EngineHandleAdapter.ToHandle(
-                    new WebEngine(
+                    new WebEngineAdapter(
                         new WebEngineOptions
                         {
                             Headless = true,

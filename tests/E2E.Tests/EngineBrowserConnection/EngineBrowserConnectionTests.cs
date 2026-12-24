@@ -16,7 +16,7 @@ public sealed class EngineBrowserConnectionTests
     {
         var created = 0;
         var disposed = 0;
-        var engine = new WebEngine(new WebEngineOptions())
+        var engine = new WebEngineAdapter(new WebEngineOptions())
         {
             DisposeOwned = true,
             CreatePlaywright = () =>
@@ -67,7 +67,7 @@ public sealed class EngineBrowserConnectionTests
     public async Task Stops_the_driver_when_the_start_of_an_engine_nobody_disposes_fails()
     {
         var disposed = 0;
-        var engine = new WebEngine(new WebEngineOptions())
+        var engine = new WebEngineAdapter(new WebEngineOptions())
         {
             CreatePlaywright = () =>
             {
@@ -99,7 +99,7 @@ public sealed class EngineBrowserConnectionTests
     {
         var disposed = 0;
         var landing = new TaskCompletionSource<IPlaywright>();
-        var engine = new WebEngine(new WebEngineOptions())
+        var engine = new WebEngineAdapter(new WebEngineOptions())
         {
             DisposeOwned = true,
             CreatePlaywright = () => landing.Task,
