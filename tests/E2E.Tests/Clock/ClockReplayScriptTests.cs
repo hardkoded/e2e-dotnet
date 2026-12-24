@@ -67,6 +67,30 @@ public sealed class ClockReplayScriptTests
     }
 
     [Fact]
+    public async Task Fires_a_fractional_interval_tick_whose_summed_delays_land_on_the_end_of_runFor_as_Playwright_does()
+    {
+        await InAttemptAsync(
+            async (session, app, clock) =>
+            {
+                await clock.InstallAsync(new BrowserClockInstallOptions { Time = T0 });
+                await clock.PauseAtAsync(T0 + Hour);
+                await OpenAsync(session, app);
+                var page = WebEngine.SurfaceOf(session)!.Page();
+                await page.EvaluateAsync(
+                    "() => { globalThis.firings = 0; globalThis.fine = setInterval(() => { firings += 1; }, 0.1); }"
+                );
+                await clock.RunForAsync(1);
+                Assert.Equal(10, await page.EvaluateAsync<int>("() => globalThis.firings"));
+                await page.EvaluateAsync(
+                    "() => { clearInterval(fine); globalThis.frames_ = 0; setInterval(() => { frames_ += 1; }, 1000 / 60); }"
+                );
+                await clock.RunForAsync(250);
+                Assert.Equal(15, await page.EvaluateAsync<int>("() => globalThis.frames_"));
+            }
+        );
+    }
+
+    [Fact]
     public async Task Clears_a_prior_fixed_time_when_pauseAt_pauses_at_a_later_time()
     {
         await InAttemptAsync(

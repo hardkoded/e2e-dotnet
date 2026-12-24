@@ -125,6 +125,21 @@ public sealed class TabsTests : IAsyncLifetime
         return Task.CompletedTask;
     }
 
+    [Fact]
+    public async Task Reads_the_loading_title_of_a_tab_waiting_for_a_slow_server_at_once()
+    {
+        await WithAttemptAsync(
+            async (session, browser) =>
+            {
+                var waiting = _hanging.Count;
+                await browser.EvaluateAsync<object>("() => { location.href = '/hang'; }");
+                await PollAsync(() => Task.FromResult(_hanging.Count), count => count > waiting);
+                var title = await browser.TitleAsync();
+                Assert.Equal($"Loading {_url}/hang", title);
+            }
+        );
+    }
+
     /// <summary>Runs <paramref name="body"/> on one engine in a running attempt opened at <c>/opener</c>, with the <c>browser</c> fixture.</summary>
     private async Task WithAttemptAsync(Func<IEngineSession, Browser, Task> body)
     {

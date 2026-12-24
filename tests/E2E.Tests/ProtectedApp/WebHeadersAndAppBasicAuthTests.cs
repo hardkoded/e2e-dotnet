@@ -171,6 +171,48 @@ public sealed class WebHeadersAndAppBasicAuthTests
     }
 
     [Fact]
+    public async Task Keeps_the_challenges_cookie_when_route_fetch_answers_it_so_the_retry_carries_the_cookie()
+    {
+        using var app = await StartAsync();
+        await using var session = await StartSessionAsync(
+            app,
+            new WebEngineOptions { Headless = true },
+            new EngineBasicAuth(Username, Password)
+        );
+        var browser = new Browser(
+            E2E.Engine.EngineSession.Unwrap(session) as IBrowserSession,
+            "web",
+            app.Url,
+            Directory.GetCurrentDirectory(),
+            TimeSpan.FromSeconds(10),
+            TimeSpan.FromSeconds(1),
+            () => CancellationToken.None,
+            () => { },
+            new SoftFailures()
+        );
+        string? retried = null;
+        await browser.RouteAsync("**/protected", async route =>
+        {
+            var upstream = await route.FetchAsync();
+            upstream.Headers.TryGetValue("x-fixture-cookie", out retried);
+            await route.FulfillAsync(
+                new RouteFulfillResponse
+                {
+                    Status = upstream.Status,
+                    Headers = new Dictionary<string, string> { ["content-type"] = "text/html" },
+                    BodyBytes = await upstream.BodyAsync(),
+                }
+            );
+        });
+        Assert.Equal("Protected", await HeadingAtAsync(session, app.Url + "protected"));
+        Assert.Equal("affinity=blue", retried);
+        Assert.Equal(
+            ["affinity=blue"],
+            (await browser.CookiesAsync()).Select(cookie => $"{cookie.Name}={cookie.Value}")
+        );
+    }
+
+    [Fact]
     public async Task Answers_a_challenge_from_an_origin_credentialOrigins_lists_and_no_other()
     {
         using var app = await StartAsync();

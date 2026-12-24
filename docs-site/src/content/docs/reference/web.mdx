@@ -121,6 +121,8 @@ await Screen.NavigateAsync("/dashboard", new WebNavigateOptions { WaitUntil = Go
 
 An unknown `WaitUntil` or an option other than `Timeout` and `WaitUntil` throws `INVALID_ARGUMENT`. When a first navigation times out after its document committed, the page stays: `Screen.TitleAsync()` and the screen's URL read the committed document.
 
+After a local Chromium crash, `App.OpenAsync()` or `Screen.NavigateAsync()` launches a fresh browser with empty cookies and browser storage.
+
 #### SetCookiesAsync
 
 `WebContext.SetCookiesAsync([...])` sets cookies. A `url` cookie's path is the URL's directory without its final slash (the RFC 6265 default): `https://example.com/api/login` sets path `/api`, not `/api/`. Pass `domain` and `path` to choose another scope. A relative URL resolves against the base URL, a non-http(s) URL is `POLICY_DENIED`, and a cookie that gives both `url` and a `domain` or `path` is `INVALID_ARGUMENT`.
@@ -157,6 +159,8 @@ The pattern is a URL glob, a `Regex`, a `RouteMatcher`, or a synchronous `Func<W
 | `Requests()`, `First()`, `Last()`, `At(index)` | Snapshots, in request order. A negative index counts from the end. |
 | `Clear()` | Forgets the recorded requests and resets the cursor. |
 | `StopAsync()` | Stops recording. Calling it again does nothing more. |
+
+A recorded request has the same headers and body as the `WaitForRequestAsync` result: the browser's cookie headers when a `RouteAsync` handler intercepts it, and, once it settles, the `ContinueAsync` overrides that were sent.
 
 A `TrackedRequest` is a `WebRequest` (`Url`, `Method`, `Headers`, `PostData`) with `ResourceType`, `StartedAt`, `Duration`, `State` (`Pending`, `Responded`, `Failed`), `Response`, and `Error`. `Response` is `null` while pending or when the request failed first.
 

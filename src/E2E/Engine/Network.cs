@@ -26,12 +26,22 @@ internal static class Network
     {
         var gate = new Lock();
         var requestStarts = new ConditionalWeakTable<IRequest, Started>();
+        var views = new ConditionalWeakTable<IRequest, WebRequest>();
         var failures = new Dictionary<IRequest, TaskCompletionSource<string>>(ReferenceEqualityComparer.Instance);
         var awaitingHeaders = new Dictionary<IRequest, IPage?>(ReferenceEqualityComparer.Instance);
         var watchedPages = new HashSet<IPage>(ReferenceEqualityComparer.Instance);
 
         DateTimeOffset? StartOf(IRequest request) =>
             requestStarts.TryGetValue(request, out var started) ? started.At : null;
+
+        // A route.continue override is on the Playwright request only once it was sent, so the view taken at the request event is read again.
+        void Refresh(IRequest request)
+        {
+            if (views.TryGetValue(request, out var view))
+            {
+                view.Assign(RequestView(request));
+            }
+        }
 
         void Fail(IRequest request, string errorText)
         {
@@ -40,6 +50,7 @@ internal static class Network
                 awaitingHeaders.Remove(request);
             }
 
+            Refresh(request);
             var timing = TimingOf(request, StartOf(request), failed: true, TimeProvider.System);
             hub.Failed(request, errorText, TimeSpan.FromMilliseconds(timing.DurationMs));
         }
@@ -96,10 +107,12 @@ internal static class Network
                 };
             }
 
+            var view = RequestView(request);
+            views.AddOrUpdate(request, view);
             hub.Request(
                 request,
                 new TrackedRequestFacts(
-                    RequestView(request),
+                    view,
                     request.ResourceType,
                     TimingOf(request, startedAt, failed: false, TimeProvider.System).StartedAt
                 )
@@ -118,6 +131,7 @@ internal static class Network
                 return;
             }
 
+            Refresh(request);
             var failure = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             lock (gate)
             {

@@ -26,8 +26,23 @@ internal static class Evaluation
     /// </summary>
     public const string PageValueEncoder = """
         () => {
-          const { getPrototypeOf, keys } = ({}).constructor;
+          const { getOwnPropertyDescriptor, getPrototypeOf, hasOwn, keys, prototype: objectPrototype } = ({}).constructor;
           const { isArray } = [].constructor;
+          const ownData = (prototype, name) => {
+            const descriptor = getOwnPropertyDescriptor(prototype, name);
+            return descriptor && hasOwn(descriptor, 'value') ? descriptor.value : undefined;
+          };
+          const source = ownData(getPrototypeOf(() => {}), 'toString');
+          const hasFrameMethod = (prototype, name) => {
+            const method = ownData(prototype, name);
+            if (typeof method !== 'function' || typeof source !== 'function') return false;
+            const functionPrototype = getPrototypeOf(method);
+            if (typeof functionPrototype !== 'function' || getPrototypeOf(functionPrototype) !== prototype) return false;
+            const frameSource = ownData(functionPrototype, 'toString');
+            if (typeof frameSource !== 'function' || getPrototypeOf(frameSource) !== functionPrototype || source.call(frameSource) !== source.call(source)) return false;
+            const local = ownData(objectPrototype, name);
+            return typeof local === 'function' && source.call(method) === source.call(local);
+          };
           const charCodeAt = ''.charCodeAt;
           const hex = '0123456789abcdef';
           const invalid = (reason) => ({ invalid: reason });
@@ -80,7 +95,10 @@ internal static class Evaluation
             }
             const array = isArray(value);
             const prototype = getPrototypeOf(value);
-            if (!array && prototype !== null && getPrototypeOf(prototype) !== null) throw invalid('must be JSON-safe');
+            if (!array && prototype !== null && prototype !== objectPrototype) {
+              if (typeof prototype !== 'object' || getPrototypeOf(prototype) !== null) throw invalid('must be JSON-safe');
+              if (!hasFrameMethod(prototype, 'valueOf') && !hasFrameMethod(prototype, 'hasOwnProperty') && !hasFrameMethod(prototype, 'toString')) throw invalid('must be JSON-safe');
+            }
             for (let i = 0; i < ancestors.length; i++) {
               if (ancestors[i] === value) throw invalid('contains a cycle');
             }

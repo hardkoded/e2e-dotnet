@@ -74,6 +74,44 @@ public sealed class DirectChromiumServicesTests
 
     private static JsonObject Entry(string key, JsonNode? value) => new() { ["k"] = key, ["v"] = value };
 
+    // Partial: upstream emits the CDP pause before Chromium announces the request, which Playwright does not let a test order.
+    [Fact]
+    public async Task Partial_continues_a_cross_origin_redirect_hop_paused_before_Chromium_announces_it_without_routing_it()
+    {
+        using var other = await TinySite.StartAsync(Page);
+        using var site = await TinySite.StartAsync(context =>
+        {
+            if (context.Request.Url!.AbsolutePath == "/orders")
+            {
+                context.Response.StatusCode = 307;
+                context.Response.RedirectLocation = other.Url + "eu/orders";
+                context.Response.Close();
+                return Task.CompletedTask;
+            }
+
+            return TinySite.RespondAsync(context, Page);
+        });
+        await using var session = await StartAsync(site.Url);
+        await session.OpenAsync(site.Url, CancellationToken.None);
+        var surface = WebEngine.SurfaceOf(session)!;
+        var routed = new List<string>();
+        await surface
+            .Context()
+            .RouteAsync("**/*", route =>
+            {
+                lock (routed)
+                {
+                    routed.Add(route.Request.Url);
+                }
+
+                return route.ContinueAsync();
+            });
+        await surface
+            .Page()
+            .EvaluateAsync("() => fetch('/orders', { method: 'POST', body: 'sku=1' }).catch(() => undefined)");
+        Assert.Equal([site.Url + "orders"], routed);
+    }
+
     [Fact]
     public async Task Gives_a_service_worker_in_another_renderer_the_configured_user_agent_locale_and_time_zone()
     {
@@ -150,7 +188,7 @@ public sealed class DirectChromiumServicesTests
     }
 
     [Fact]
-    public async Task Decodes_supported_route_fetch_encodings_keeps_the_upstream_encoding_headers_and_rejects_an_undecodable_body()
+    public async Task Decodes_supported_route_fetch_encodings_keeps_the_upstream_encoding_headers_and_rejects_an_undecodable_body_after_storing_its_cookies()
     {
         const string Text = "\u017c\u00f3\u0142w";
         using var compressed = new MemoryStream();
@@ -178,6 +216,7 @@ public sealed class DirectChromiumServicesTests
                     return;
                 case "/corrupt":
                     context.Response.AddHeader("Content-Encoding", "gzip");
+                    context.Response.AddHeader("Set-Cookie", "session=renewed; Path=/");
                     await WriteAsync(context, "application/json", "{\"ok\":true}");
                     return;
                 default:
@@ -248,6 +287,11 @@ public sealed class DirectChromiumServicesTests
             Assert.Contains(
                 "failed to decompress 'gzip' encoding",
                 await browser.EvaluateAsync<string>("() => fetch('/corrupt').then(r => r.text())"),
+                StringComparison.Ordinal
+            );
+            Assert.Contains(
+                "session=renewed",
+                await browser.EvaluateAsync<string>("document.cookie"),
                 StringComparison.Ordinal
             );
         });

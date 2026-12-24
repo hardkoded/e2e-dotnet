@@ -1010,6 +1010,39 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 return persistentSession;
             }
 
+            Task<IBrowser> AcquireBrowserAsync(CancellationToken signal) =>
+                connection!
+                    .AcquireAsync(
+                        new BrowserAcquireOptions
+                        {
+                            Name = _options.BrowserName,
+                            Headed = !(_headless && !options.Headed),
+                            ChromiumSandbox = _options.ChromiumSandbox ?? BrowserConnection.DefaultChromiumSandbox(),
+                            Launch = _options.WebMcp ? WebMcp.Launch(_options.BrowserName) : null,
+                            Connect = connect is null
+                                ? null
+                                : async () =>
+                                {
+                                    var target = await ResolveEndpointAsync(connect, signal).ConfigureAwait(false);
+
+                                    // As upstream, a connect that never answers is bounded by the browser launch budget.
+                                    var attached =
+                                        lease?.Protocol == BrowserProtocol.Playwright
+                                            ? await ConnectPlaywright(
+                                                    playwright,
+                                                    target.Endpoint,
+                                                    E2EDefaults.LaunchTimeout,
+                                                    signal
+                                                )
+                                                .ConfigureAwait(false)
+                                            : await ConnectCdp(playwright, target, E2EDefaults.LaunchTimeout, signal)
+                                                .ConfigureAwait(false);
+                                    return attached;
+                                },
+                        }
+                    )
+                    .WaitAsync(signal);
+
             IBrowser? browser = null;
             WebSession? session = null;
             try
@@ -1026,45 +1059,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 if (connection is not null)
                 {
                     // The engine owns the browser and the driver; the connection relaunches or reattaches one that dropped.
-                    browser = await connection!
-                        .AcquireAsync(
-                            new BrowserAcquireOptions
-                            {
-                                Name = _options.BrowserName,
-                                Headed = !(_headless && !options.Headed),
-                                ChromiumSandbox = _options.ChromiumSandbox
-                                    ?? BrowserConnection.DefaultChromiumSandbox(),
-                                Launch = _options.WebMcp ? WebMcp.Launch(_options.BrowserName) : null,
-                                Connect = connect is null
-                                    ? null
-                                    : async () =>
-                                    {
-                                        var target = await ResolveEndpointAsync(connect, cancellationToken)
-                                            .ConfigureAwait(false);
-
-                                        // As upstream, a connect that never answers is bounded by the browser launch budget.
-                                        var attached =
-                                            lease?.Protocol == BrowserProtocol.Playwright
-                                                ? await ConnectPlaywright(
-                                                        playwright,
-                                                        target.Endpoint,
-                                                        E2EDefaults.LaunchTimeout,
-                                                        cancellationToken
-                                                    )
-                                                    .ConfigureAwait(false)
-                                                : await ConnectCdp(
-                                                        playwright,
-                                                        target,
-                                                        E2EDefaults.LaunchTimeout,
-                                                        cancellationToken
-                                                    )
-                                                    .ConfigureAwait(false);
-                                        return attached;
-                                    },
-                            }
-                        )
-                        .WaitAsync(cancellationToken)
-                        .ConfigureAwait(false);
+                    browser = await AcquireBrowserAsync(cancellationToken).ConfigureAwait(false);
 
                     // A cached browser skips the connector, so the lease learns of the attach here: it must hear when the browser drops.
                     lease?.Attached();
@@ -1102,6 +1097,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 {
                     OwnsBrowser = !shared,
                     Dedicated = dedicated ? connection : null,
+                    AcquireLocalBrowser = connect is null ? AcquireBrowserAsync : null,
                     Video = VideoSetupOf(options, lease, handle),
                     ArtifactsDir = options.ArtifactsDir,
                     Site = SiteOf(app),
@@ -2370,6 +2366,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private Task? _recovery;
         private Exception? _failure;
         private bool _firstPage = true;
+        private bool _reopening;
         private bool _disposed;
 
         // Replaced each time another tab is shown, so a call that named none can tell its tab was left.
@@ -2492,9 +2489,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             // A navigation that can open the first page takes a turn in the lifecycle queue; one a named background tab owns runs directly.
             if (operation.Screen is null || operation.Screen == OperationContext.FirstScreen)
             {
-                return MutateAsync("navigation", operation, cancellationToken, (current, signal) =>
-                    OpenOnTabAsync(resolved, current, waitUntil, signal)
-                );
+                return MutateAsync("navigation", operation, cancellationToken, async (current, signal) =>
+                {
+                    await ReopenLocalContextAsync(signal).ConfigureAwait(false);
+                    await OpenOnTabAsync(resolved, current, waitUntil, signal).ConfigureAwait(false);
+                });
             }
 
             return OpenOnTabAsync(resolved, operation, waitUntil, cancellationToken);
@@ -2580,6 +2579,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 GuardMutationAsync("app.open", signal, async () =>
                 {
                     Internal.Options.RejectUnknownOptions("app.open", options, typeof(E2E.AppOpenOptions));
+                    await ReopenLocalContextAsync(signal).ConfigureAwait(false);
                     var restart = options is AppOpenOptions { Restart: true };
                     var first = OpenTabs().FirstOrDefault(tab => IsFirst(tab) && IsOpen(tab));
                     if (!restart && first is { NeedsNavigation: false })
@@ -4831,6 +4831,69 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     ReplaceContextAsync(null, Budget("context.storage.clear", signal, current.Timeout))
                 )
             );
+        }
+
+        /// <summary>Upstream's <c>reopenLocalContext</c>: a local browser that crashed is launched again, with an empty context, before a navigation.</summary>
+        private async Task ReopenLocalContextAsync(CancellationToken cancellationToken)
+        {
+            // A reopen that failed part way is tried again by the next navigation.
+            if (AcquireLocalBrowser is not { } acquire || (_browser.IsConnected && !_reopening))
+            {
+                return;
+            }
+
+            await _networkGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                ThrowIfEnded();
+                _reopening = true;
+                await VideoPageClosingAsync().ConfigureAwait(false);
+                lock (_pageLock)
+                {
+                    _context = null;
+                    _page = null;
+                    _pendingPage = null;
+                    ForgetTabs();
+                }
+
+                Invalidate();
+                var browser = await acquire(cancellationToken).ConfigureAwait(false);
+                _browser = browser;
+                await CloseIfEndedAsync().ConfigureAwait(false);
+                await NewContextCoreAsync().ConfigureAwait(false);
+                await CloseIfEndedAsync().ConfigureAwait(false);
+                _firstPage = true;
+                _reopening = false;
+            }
+            catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+            {
+                throw WebErrors.Translate(ex, "navigation");
+            }
+            finally
+            {
+                _networkGate.Release();
+            }
+        }
+
+        // A dispose that ran during the reopen saw neither the new browser nor the new context, so they are closed here.
+        private async Task CloseIfEndedAsync()
+        {
+            if (!_disposed)
+            {
+                return;
+            }
+
+            if (_context is { } context)
+            {
+                await CloseDroppedAsync(() => context.CloseAsync()).ConfigureAwait(false);
+            }
+
+            if (OwnsBrowser)
+            {
+                await CloseDroppedAsync(() => _browser.CloseAsync()).ConfigureAwait(false);
+            }
+
+            ThrowIfEnded();
         }
 
         // Closes the attempt's context and opens a clean one, seeded with the storage state when there is one. A restore and context.storage.clear() bound each wait
@@ -7175,6 +7238,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         /// <summary>Whether this session closes its browser and stops its driver when it ends. False for a session on the engine's shared <see cref="BrowserConnection"/>.</summary>
         internal bool OwnsBrowser { get; init; } = true;
+
+        /// <summary>Launches the local browser again after it dropped (upstream's <c>worker.acquireBrowser</c>); null over a remote one.</summary>
+        internal Func<CancellationToken, Task<IBrowser>>? AcquireLocalBrowser { get; init; }
 
         /// <summary>Runs once, when this session is disposed: the engine uses it to end the attempt it held (upstream's <c>endAttempt</c>). .NET-only: upstream's engine tracks its attempt itself.</summary>
         internal Action? Retired { get; set; }
