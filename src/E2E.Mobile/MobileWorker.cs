@@ -127,7 +127,7 @@ internal static class MobileWorker
                     root.DisposeAsync(
                         new EngineDisposeContext
                         {
-                            CleanupTimeout = dispose.Timeout ?? Time.Unbounded,
+                            CleanupTimeout = dispose.Timeout ?? E2EDefaults.CleanupTimeout,
                             Signal = dispose.Signal,
                             ReuseSignal = dispose.ReuseSignal,
                         }
@@ -210,37 +210,69 @@ internal static class MobileWorker
             }
             catch
             {
-                release();
+                try
+                {
+                    // A handle beside the worker's own device gives back what its start acquired before it failed.
+                    if (!primary)
+                    {
+                        await scope
+                            .DisposeAsync(
+                                new EngineDisposeContext
+                                {
+                                    CleanupTimeout = E2EDefaults.CleanupTimeout,
+                                    Signal = CancellationToken.None,
+                                }
+                            )
+                            .ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                    }
+                }
+                finally
+                {
+                    release();
+                }
+
                 throw;
             }
 
+            var disposed = 0;
             return session with
             {
                 Info = _ => Task.FromResult(facts),
                 Dispose = async dispose =>
                 {
+                    // Once: a second dispose of an old handle must not free what a newer one holds.
+                    if (Interlocked.Exchange(ref disposed, 1) == 1)
+                    {
+                        return;
+                    }
+
                     try
                     {
                         await session.Dispose!(dispose).ConfigureAwait(false);
-
-                        // A handle beside the worker's gives back the device of its own, which no worker dispose reaches.
-                        if (!primary)
-                        {
-                            await scope
-                                .DisposeAsync(
-                                    new EngineDisposeContext
-                                    {
-                                        CleanupTimeout = dispose.Timeout ?? Time.Unbounded,
-                                        Signal = dispose.Signal,
-                                        ReuseSignal = dispose.ReuseSignal,
-                                    }
-                                )
-                                .ConfigureAwait(false);
-                        }
                     }
                     finally
                     {
-                        release();
+                        try
+                        {
+                            // A handle beside the worker's gives back the device of its own, which no worker dispose reaches.
+                            if (!primary)
+                            {
+                                await scope
+                                    .DisposeAsync(
+                                        new EngineDisposeContext
+                                        {
+                                            CleanupTimeout = dispose.Timeout ?? E2EDefaults.CleanupTimeout,
+                                            Signal = dispose.Signal,
+                                            ReuseSignal = dispose.ReuseSignal,
+                                        }
+                                    )
+                                    .ConfigureAwait(false);
+                            }
+                        }
+                        finally
+                        {
+                            release();
+                        }
                     }
                 },
             };
