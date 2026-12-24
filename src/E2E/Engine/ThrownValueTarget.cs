@@ -368,6 +368,18 @@ internal sealed class ThrownValueTarget
         );
         _workers[sessionId] = worker;
         worker.Send("Runtime.enable");
+        // Upstream pauses each worker until it listens (waitForDebuggerOnStart), so a worker that throws or closes right away is still
+        // attached to in time and its error is read from its own session.
+        worker.Send(
+            "Target.setAutoAttach",
+            new Dictionary<string, object>
+            {
+                ["autoAttach"] = true,
+                ["waitForDebuggerOnStart"] = true,
+                ["flatten"] = true,
+            }
+        );
+        worker.Send("Runtime.runIfWaitingForDebugger");
         if (_offline())
         {
             worker.Send("Network.emulateNetworkConditions", NetworkConditions(true));
