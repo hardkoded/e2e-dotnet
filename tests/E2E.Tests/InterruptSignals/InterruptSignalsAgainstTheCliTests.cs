@@ -51,9 +51,9 @@ public sealed class InterruptSignalsAgainstTheCliTests
                     ),
                     cancellationToken
                 ),
-            signals?.InterruptSignal ?? CancellationToken.None,
+            CancellationToken.None,
             root,
-            forceSignal: signals?.ForceSignal ?? CancellationToken.None
+            signals: signals
         );
         var report = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(root, ".e2e", "report.json")));
         return (exitCode, stdout.ToString() + stderr, report!.AsObject());
@@ -85,7 +85,6 @@ public sealed class InterruptSignalsAgainstTheCliTests
                 return new MemoryStream();
             }
         );
-        using var armed = signals.Arm(_ => { });
         void HangUp() => listeners.Single(listener => listener.Signal == PosixSignal.SIGHUP).Handler();
 
         // The second hangup arrives while the run tears down: here, in a service's code after `yield`.

@@ -52,11 +52,11 @@ internal sealed class SignalLadder : IDisposable
 
         if (rung == 1)
         {
-            _graceful.Cancel();
+            Cancel(_graceful);
         }
         else if (rung == 2)
         {
-            _forced.Cancel();
+            Cancel(_forced);
         }
         else
         {
@@ -104,6 +104,19 @@ internal sealed class SignalLadder : IDisposable
         _forced.Dispose();
     }
 
+    // Disposing a registration does not wait for a handler already running, so a signal can arrive as the command finishes.
+    private static void Cancel(CancellationTokenSource source)
+    {
+        try
+        {
+            source.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            return;
+        }
+    }
+
     private static PosixSignalRegistration Listen(PosixSignal signal, Action handler) =>
         PosixSignalRegistration.Create(signal, context =>
         {
@@ -122,7 +135,7 @@ internal sealed class SignalLadder : IDisposable
             _rung = Math.Max(_rung, 1);
         }
 
-        _graceful.Cancel();
+        Cancel(_graceful);
     }
 
     private sealed class Release(IDisposable[] registrations) : IDisposable

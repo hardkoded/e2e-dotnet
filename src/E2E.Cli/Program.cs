@@ -158,11 +158,6 @@ public static partial class Program
         if (args[0] == "explore")
         {
             using var signals = new SignalLadder();
-            using var armed = signals.Arm();
-            using var interrupt = CancellationTokenSource.CreateLinkedTokenSource(
-                cancellationToken,
-                signals.InterruptSignal
-            );
             return await ExploreCommand
                 .RunAsync(
                     args.Skip(1),
@@ -170,7 +165,7 @@ public static partial class Program
                     stderr,
                     interactive,
                     Explore.ExploreAsync,
-                    interrupt.Token,
+                    cancellationToken,
                     cwd,
                     (root, continueWith, token) =>
                         Init.RunAsync(
@@ -184,7 +179,7 @@ public static partial class Program
                             stdout,
                             token
                         ),
-                    signals.ForceSignal
+                    signals
                 )
                 .ConfigureAwait(false);
         }
