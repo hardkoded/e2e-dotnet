@@ -687,7 +687,19 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
         }
 
         var node = latest.Nodes.GetValueOrDefault(id) ?? Refound(id, latest);
+        if (node is not null && target.Replay is { } replay && !replay.Matches(node, latest))
+        {
+            node = null;
+        }
+
         return new Lookup(id, node, latest);
+    }
+
+    /// <summary>Upstream's <c>resolve</c>: <see cref="Lookup(ExecutorTarget)"/>, failing as <see cref="NodeGone"/> when the screen has no such node.</summary>
+    public Resolved Resolve(ExecutorTarget target)
+    {
+        var (id, node, observation) = Lookup(target);
+        return node is null ? throw NodeGone(id) : new Resolved(node, observation);
     }
 
     /// <summary>What a screen with no semantic tree lists in place of one (upstream's <c>UNAVAILABLE_TREE_MARKER</c>).</summary>
@@ -747,15 +759,36 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
     /// taken directly, as upstream's is, because this runs inside an action. The stale node is matched with the trace recorder's
     /// own descriptor rules (<c>cache/relocate.ts</c>): role, name, text, test id, placeholder, and input purpose, with a changed test id
     /// forgiven when the rest still identifies it. It only relocates a target that was unique on the previous screen, globally or in its
-    /// container, and keeps twin evidence seen on the previous screen or the fresh one.
+    /// container, and keeps twin evidence seen on the previous screen or the fresh one. A replayed target takes only a node its recording
+    /// still matches (<see cref="ReplayTarget.Matches"/>).
     /// </summary>
     public async Task<Resolved?> Relocate(
         SemanticNode stale,
+        ExecutorTarget? target,
         PreparedObservation previous,
         Redactor redactor,
         CancellationToken token,
         Placement placement = default,
         bool allowGlobalStrict = true
+    )
+    {
+        var found = await RelocateStale(stale, previous, redactor, token, placement, allowGlobalStrict)
+            .ConfigureAwait(false);
+        if (found is null || target?.Replay is not { } replay)
+        {
+            return found;
+        }
+
+        return replay.Matches(found.Node, found.Observation) ? found : null;
+    }
+
+    private async Task<Resolved?> RelocateStale(
+        SemanticNode stale,
+        PreparedObservation previous,
+        Redactor redactor,
+        CancellationToken token,
+        Placement placement,
+        bool allowGlobalStrict
     )
     {
         var baseDescriptor = TraceRecorder.DescribeTarget(stale, redactor);

@@ -3897,30 +3897,30 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     );
                 }
 
-                if (targetLocator is null)
+                try
                 {
-                    await target
-                        .HoverAsync(new ElementHandleHoverOptions { Timeout = budget.PlaywrightTimeout })
-                        .ConfigureAwait(false);
-                }
-                else
-                {
-                    try
+                    if (targetLocator is null)
+                    {
+                        await target
+                            .HoverAsync(new ElementHandleHoverOptions { Timeout = budget.PlaywrightTimeout })
+                            .ConfigureAwait(false);
+                    }
+                    else
                     {
                         await targetLocator
                             .HoverAsync(new LocatorHoverOptions { Timeout = budget.PlaywrightTimeout })
                             .ConfigureAwait(false);
                     }
-                    catch (Exception ex) when (WebErrors.IsPlaywright(ex) && !Page.IsClosed)
-                    {
-                        // The press went out, so a retry could drag twice (upstream's one `dragTo` call reports it so).
-                        throw new EngineException(
-                            EngineErrorCodes.ActionMayHaveCommitted,
-                            "dragTo failed after its input was dispatched: " + ex.Message,
-                            retryable: false,
-                            ex
-                        );
-                    }
+                }
+                catch (Exception ex) when (WebErrors.IsPlaywright(ex) && !Page.IsClosed)
+                {
+                    // The press went out, so a retry could drag twice (upstream's one `dragTo` call reports it so).
+                    throw new EngineException(
+                        EngineErrorCodes.ActionMayHaveCommitted,
+                        "dragTo failed after its input was dispatched: " + ex.Message,
+                        retryable: false,
+                        ex
+                    );
                 }
             }
             catch

@@ -482,7 +482,7 @@ internal static class Replay
                         var onList = true;
                         for (var index = 0; index < (action.Times ?? 1); index++)
                         {
-                            SemanticNode? scrolledList = null;
+                            ExecutorTarget? scrolledList = null;
                             if (onList)
                             {
                                 var list = await Relocate(host, action, index == 0 ? look : HeldStill)
@@ -498,7 +498,9 @@ internal static class Replay
                                     onList = false;
                                 }
 
-                                scrolledList = list.Node;
+                                scrolledList = list.Node is null
+                                    ? null
+                                    : ReplayedTarget(DescriptorOf(action)!, list, host.Redact);
                             }
                             else if (index > 0)
                             {
@@ -514,12 +516,7 @@ internal static class Replay
                             }
 
                             await host
-                                .Actions.ScrollAsync(
-                                    scrolledList is null ? null : new ExecutorTarget(scrolledList),
-                                    Direction(action.Direction),
-                                    1,
-                                    token
-                                )
+                                .Actions.ScrollAsync(scrolledList, Direction(action.Direction), 1, token)
                                 .ConfigureAwait(false);
                             repeated++;
                         }
@@ -580,10 +577,7 @@ internal static class Replay
                         // Both ends are re-found on one screen, so the nodes the drag joins come from the same look at the app.
                         var ends = await RelocateEnds(host, DescriptorOf(action), action.Destination, look)
                             .ConfigureAwait(false);
-                        if (
-                            ends?.Source?.Node is not { } dragSource
-                            || ends.Destination?.Node is not { } dragDestination
-                        )
+                        if (ends?.Source?.Node is null || ends.Destination?.Node is null)
                         {
                             return Stop(EndsFailure(ends));
                         }
@@ -596,8 +590,8 @@ internal static class Replay
 
                         await host
                             .Actions.DragAsync(
-                                new ExecutorTarget(dragSource),
-                                new ExecutorTarget(dragDestination),
+                                ReplayedTarget(DescriptorOf(action)!, ends.Source, host.Redact),
+                                ReplayedTarget(action.Destination!, ends.Destination, host.Redact),
                                 token
                             )
                             .ConfigureAwait(false);
@@ -670,7 +664,12 @@ internal static class Replay
                             return Stop(ReplayHandOffReason.ActionBudget);
                         }
 
-                        await PerformAsync(host.Actions, new ExecutorTarget(found.Node), action, token)
+                        await PerformAsync(
+                                host.Actions,
+                                ReplayedTarget(DescriptorOf(action)!, found, host.Redact),
+                                action,
+                                token
+                            )
                             .ConfigureAwait(false);
                         break;
                 }
@@ -705,6 +704,10 @@ internal static class Replay
             ToolOutputs = toolOutputs,
         };
     }
+
+    // The target a replayed action is dispatched with, for a node a relocation found (upstream's `new ReplayTarget(descriptor, relocated)`).
+    private static ExecutorTarget ReplayedTarget(RecordedTarget descriptor, Relocated found, Redactor redactor) =>
+        new(found.Node!) { Replay = new ReplayTarget(descriptor, found.Node!, found.Screen!, found.Rank, redactor) };
 
     // Upstream's isUncertainCommit: any error in the cause chain reports an unknown commit state (the engine's error under the agent's).
     private static bool IsUncertainCommit(Exception? error)
@@ -1002,7 +1005,7 @@ internal static class Replay
 
                     var found =
                         result is RelocationResult.Found hit && RelocateRules.NodeOf(observation, hit.Id) is { } node
-                            ? new Relocated(node, default, [], observation)
+                            ? new Relocated(node, default, [], observation, Rank: rank)
                             : null;
                     if (found is not null && (usable?.Invoke(found) ?? true))
                     {
@@ -1057,7 +1060,7 @@ internal static class Replay
     /// name without the recorded test id) are controls a look told apart from it, one or several, so they are refused like twins of the recorded
     /// node: the wait keeps looking for the end and hands off at its cap. A match on the held tier or a stronger one passes as it is.
     /// </summary>
-    private static RelocationResult HeldToTier(RelocationResult result, int? held, int? rank)
+    internal static RelocationResult HeldToTier(RelocationResult result, int? held, int? rank)
     {
         if (held is not { } strongest || rank is not { } current || current <= strongest)
         {
@@ -1080,7 +1083,7 @@ internal static class Replay
     }
 
     // The stronger of a held tier rank and this look's, lower being stricter. Upstream's strongerTier.
-    private static int? StrongerTier(int? held, int? rank) =>
+    internal static int? StrongerTier(int? held, int? rank) =>
         rank is not { } current ? held
         : held is { } strongest ? Math.Min(strongest, current)
         : current;
@@ -1102,7 +1105,8 @@ internal static class Replay
         ReplayHandOffReason Failure,
         IReadOnlyList<SemanticNode> Candidates,
         PreparedObservation? Screen,
-        bool TwinLeft = false
+        bool TwinLeft = false,
+        int? Rank = null
     );
 
     /// <summary>Whether a recorded action acts on a bare viewport point, which takes its own look and reads its viewport.</summary>
@@ -1241,7 +1245,7 @@ internal static class Replay
             if (result is RelocationResult.Found found)
             {
                 return RelocateRules.NodeOf(screen, found.Id) is { } node
-                    ? new Judged(new Relocated(node, default, [], screen), false)
+                    ? new Judged(new Relocated(node, default, [], screen, Rank: rank), false)
                     : new Judged(new Relocated(null, ReplayHandOffReason.TargetNotFound, [], null), true);
             }
 
@@ -1589,5 +1593,110 @@ internal static class Replay
     {
         var end = text.IndexOfAny(['\r', '\n']);
         return (end < 0 ? text : text[..end]).Trim();
+    }
+}
+
+/// <summary>
+/// Upstream's <c>ReplayTarget</c>: the match replay made for a recorded target, held while the action waits and retries. A node resolved from
+/// a later look stands for it only if the recording still picks it, on the strongest tier any look matched it on (so a matched test id is
+/// kept), and its observed role, name, placeholder, and input purpose are the same, including details the recording lacks. A control that had
+/// a test id among same-named controls needs that test id too.
+/// </summary>
+internal sealed class ReplayTarget
+{
+    private static readonly DescriptorField[] ObservedFields =
+    [
+        DescriptorField.Role,
+        DescriptorField.Name,
+        DescriptorField.Placeholder,
+        DescriptorField.InputPurpose,
+    ];
+
+    private readonly string _id;
+    private readonly RecordedTarget _descriptor;
+    private readonly IReadOnlyDictionary<string, SemanticNode> _original;
+    private readonly Redactor _redactor;
+    private int? _held;
+    private RecordedTarget _observed;
+    private bool _twinned;
+
+    public ReplayTarget(
+        RecordedTarget descriptor,
+        SemanticNode node,
+        PreparedObservation screen,
+        int? rank,
+        Redactor redactor
+    )
+    {
+        _id = node.Ref.Id;
+        _descriptor = descriptor;
+        _original = screen.Nodes;
+        _redactor = redactor;
+        _held = rank;
+        _observed = TraceRecorder.DescribeTarget(node, redactor);
+        _twinned = RelocateRules.HasTwinsWithoutTestId(node, null, screen, redactor);
+    }
+
+    /// <summary>Upstream's <c>matches</c>: whether <paramref name="node"/> of <paramref name="observation"/> is still the control replay matched.</summary>
+    public bool Matches(SemanticNode node, PreparedObservation observation)
+    {
+        if (ReferenceEquals(observation.Nodes, _original))
+        {
+            return node.Ref.Id == _id;
+        }
+
+        var rank = RelocateRules.MatchedTierRank(_descriptor, observation, _redactor);
+        var result = Replay.HeldToTier(
+            RelocateRules.RelocateDescriptor(_descriptor, observation, _redactor),
+            _held,
+            rank
+        );
+        _held = Replay.StrongerTier(_held, rank);
+        if (result is not RelocationResult.Found found || found.Id != node.Ref.Id)
+        {
+            return false;
+        }
+
+        var observed = _observed;
+        var candidate = TraceRecorder.DescribeTarget(node, _redactor);
+        if (!RelocateRules.NamesAnything(observed) || !RelocateRules.NamesAnything(candidate))
+        {
+            return false;
+        }
+
+        if (!RelocateRules.FieldsEqual(observed, candidate, ObservedFields))
+        {
+            return false;
+        }
+
+        if (
+            observed.Name is null
+            && observed.TestId is null
+            && !RelocateRules.FieldsEqual(observed, candidate, [DescriptorField.Text])
+        )
+        {
+            return false;
+        }
+
+        if (observed.TestId is not null && candidate.TestId != observed.TestId)
+        {
+            var probe = observed.Copy();
+            if (_twinned)
+            {
+                probe.TwinsWithoutTestId = true;
+            }
+
+            if (
+                RelocateRules.RelocateDescriptor(probe, observation, _redactor) is not RelocationResult.Found same
+                || same.Id != node.Ref.Id
+            )
+            {
+                return false;
+            }
+        }
+
+        _observed = candidate;
+        _twinned = _twinned || RelocateRules.HasTwinsWithoutTestId(node, null, observation, _redactor);
+        return true;
     }
 }

@@ -488,6 +488,33 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
         Assert.Equal(1, await page.EvaluateAsync<int>("() => window.downs"));
     }
 
+    // .NET-only regression: the port drops on an observed element handle, which upstream's locator drag never does.
+    [Fact]
+    public async Task Reports_a_drag_whose_drop_target_leaves_after_the_press_as_possibly_committed()
+    {
+        using var site = await FixtureApp.StartAsync();
+        await using var session = await WebSemanticsTests.OpenAsync(site.Url, new WebEngineOptions { Headless = true });
+        var page = WebEngine.SurfaceOf(session)!.Page();
+        await page.SetContentAsync(
+            """
+            <script>window.downs = 0</script>
+            <button onmousedown="downs++; document.querySelector('[role=region]').remove()">Card</button>
+            <div role="region">Drop</div>
+            """
+        );
+        // Observed nodes are element handles: a located one would be hovered through its locator.
+        var observed = WebSemanticsTests.Flatten((await session.ObserveAsync(CancellationToken.None)).Roots).ToList();
+        var card = observed.First(node => node.Role == "button");
+        var zone = observed.First(node => node.Role == "region");
+
+        var committed = await Assert.ThrowsAsync<EngineException>(() =>
+            session.PerformAsync(card, new LocatorAction.DragTo(zone.Ref), CancellationToken.None)
+        );
+        Assert.Equal("ACTION_MAY_HAVE_COMMITTED", committed.Code);
+        Assert.False(committed.Retryable);
+        Assert.Equal(1, await page.EvaluateAsync<int>("() => window.downs"));
+    }
+
     [Fact]
     public async Task Partial_Mints_one_root_id_that_survives_navigation_and_swipes_the_viewport_when_it_is_the_target()
     {
