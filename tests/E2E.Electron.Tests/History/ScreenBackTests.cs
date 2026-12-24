@@ -331,5 +331,5 @@ public sealed class ScreenBackTests
     private static Task<string> UrlAsync(PublicApp app) => app.Screen.Members<ElectronScreenMembers>().UrlAsync();
 
     private static Task WaitForUrlAsync(PublicApp app, string pattern) =>
-        app.Context.WaitForUrlAsync(new Regex(pattern));
+        app.Electron.WaitForUrlAsync(new Regex(pattern));
 }

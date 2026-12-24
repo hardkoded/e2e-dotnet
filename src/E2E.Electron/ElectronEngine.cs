@@ -9,8 +9,8 @@ using E2E.Internal;
 namespace E2E.Electron;
 
 /// <summary>
-/// The Electron engine for e2e: an Electron app's body built with the public <see cref="EngineManifest.DefineEngine"/>, validated by the
-/// same rules and graded by the same capabilities as any other engine. Core imports nothing from here, and this package imports nothing from
+/// The Electron engine for e2e: an Electron app's body, an <see cref="Engine{TWorkerData}"/> whose handle declares what it can do and is
+/// graded by the members it declares, as any other engine. Core imports nothing from here, and this package imports nothing from
 /// another engine and no automation library: it speaks the DevTools protocol itself. Port of upstream's <c>engine.ts</c> (<c>electron()</c>
 /// and <c>ElectronEngine</c>) and <c>engine-entry.ts</c>. .NET-only holder name: C# has no free functions, and a method cannot take the
 /// name of its namespace.
@@ -30,94 +30,166 @@ public static class ElectronEngine
     public const string EngineVersion = "0.1.0";
 
     /// <summary>
-    /// Creates one Electron engine. A test launches the app with <c>app.open()</c>, on an empty user-data directory of its attempt's own;
-    /// <c>app.restart()</c> relaunches it on the same data, <c>context.storage.clear()</c> quits it and empties the data, leaving it closed until the next <c>app.open()</c>, and every test ends with the app quit.
-    /// Its windows are the tabs the agent and a window's <c>activate()</c> switch between, and the screens of a test's <c>context</c>: <c>screen</c> stays
-    /// on the first, whichever one is active. Upstream's <c>electron()</c>.
+    /// Creates one Electron engine. A test launches the app with <c>app.open()</c>, on an empty user-data directory of its context's own;
+    /// <c>app.restart()</c> relaunches it on the same data, <c>app.clearState()</c> on empty data, and every context ends with its app quit.
+    /// Each <c>context.create()</c> opens another app process on a user-data directory of its own. Its windows are the screens of a context, which the
+    /// agent and a screen's <c>activate()</c> switch between: <c>screen</c> stays on the first, whichever one is active. Upstream's <c>electron()</c>.
     /// </summary>
     /// <param name="options">The engine's options.</param>
-    public static EngineHandle Create(ElectronOptions? options = null)
+    public static Engine<object> Create(ElectronOptions? options = null)
     {
         var resolved = ElectronOptionsResolver.Resolve(options);
-        var surface = new ElectronSurface(resolved);
-        return EngineManifest.DefineEngine(
-            new EngineSpec
+        return new Engine<object>
+        {
+            Name = Name,
+            Version = EngineVersion,
+            Platform = Platform,
+            AppIdentity = (app, projectRoot) => AppIdentityOf(app, projectRoot, resolved.ExecutablePath),
+            Validate = (app, info) => Validate(app, info, resolved.ExecutablePath),
+            ReplayProfile = _ => resolved.Touchscreen ? new JsonObject { ["touchscreen"] = true } : null,
+            Doctor = info => new ElectronSurface(resolved).DoctorAsync(info),
+            Prepare = async prepare =>
             {
-                Name = Name,
-                Version = EngineVersion,
-                Platform = Platform,
-                Prepare = surface.PrepareAsync,
-                Doctor = surface.DoctorAsync,
-                Init = surface.InitAsync,
-                StartAttempt = surface.StartAttemptAsync,
-                SettleAttempt = surface.SettleAttemptAsync,
-                EndAttempt = surface.EndAttemptAsync,
-                Dispose = surface.DisposeAsync,
-                Observe = surface.ObserveAsync,
-                Locate = surface.LocateAsync,
-                ViewportIntersection = surface.ViewportIntersectionAsync,
-                Perform = surface.PerformAsync,
-                Actions = [.. EngineActionKinds.Locator, "blur", "multiTap", "setInputFilePayloads"],
-                TapModifiers = true,
-                // Chromium paints the whole page past the viewport, and the masks with it.
-                PerformAt = surface.PerformAtAsync,
-                PointerActions = EngineActionKinds.Pointer,
-                // Each window's console calls and uncaught errors, and the main process's console.
-                Logs = true,
-                Errors = true,
-                DomClasses = true,
-                Keyboard = new EngineKeyboardSpec
+                await ElectronExecutable
+                    .EnsureElectronBinaryAsync(
+                        prepare.ProjectRoot ?? Directory.GetCurrentDirectory(),
+                        resolved.ExecutablePath,
+                        EnvironmentVariables(),
+                        prepare.OnNotice,
+                        prepare.Signal
+                    )
+                    .ConfigureAwait(false);
+                return new EnginePrepareResult<object>();
+            },
+            Start = start => StartWorkerAsync(resolved, start),
+            // Each launch gets a user-data directory of its attempt's own, so a second app process shares nothing with the first.
+            Sibling = () => Create(options),
+        };
+    }
+
+    /// <summary>
+    /// One worker: the binary resolved and the app checked once, so a wrong path is one error rather than every test's launch failing. Every
+    /// handle it opens launches an app process of its own, on a user-data directory of its own. Upstream's <c>startWorker</c>.
+    /// </summary>
+    private static async Task<EngineWorker> StartWorkerAsync(
+        ResolvedElectronOptions options,
+        EngineStartOptions<object> start
+    )
+    {
+        var probe = new ElectronSurface(options);
+        await probe
+            .InitAsync(
+                new EngineInitInfo
                 {
-                    Type = (text, replace, operation) => surface.TypeTextAsync(text, replace, operation),
-                    Press = (key, operation) => surface.PressKeyAsync(key, operation),
-                },
-                AppIdentity = (app, projectRoot) => AppIdentityOf(app, projectRoot, resolved.ExecutablePath),
-                Validate = (app, info) => Validate(app, info, resolved.ExecutablePath),
-                ReplayProfile = _ => resolved.Touchscreen ? new JsonObject { ["touchscreen"] = true } : null,
-                // No `Open`: an Electron app loads its own pages, so the runner serves `app.open()` with `Restart`, a fresh launch.
-                Session = new EngineSessionSpec
+                    RunId = "",
+                    TargetName = "",
+                    WorkerSlot = 0,
+                    Env = EnvironmentVariables(),
+                    Headed = start.Headed,
+                    ProjectRoot = start.ProjectRoot ?? Directory.GetCurrentDirectory(),
+                    App = start.App ?? new EngineAppInfo(),
+                    Log = start.OnNotice,
+                    Signal = start.Signal,
+                }
+            )
+            .ConfigureAwait(false);
+        var facts = probe.Worker();
+        var open = new List<ElectronHandle>();
+        // Set before the first teardown await, so an open that arrives while the worker ends is refused.
+        var disposed = false;
+        return new EngineWorker
+        {
+            Open = async opening =>
+            {
+                opening.Signal.ThrowIfCancellationRequested();
+                var surface = new ElectronSurface(options);
+                surface.Adopt(facts);
+                var handle = new ElectronHandle(surface, opening, released: self =>
                 {
-                    Back = surface.BackAsync,
-                    OpenApp = (options, operation) => surface.OpenAppAsync(options, operation),
-                    Restart = surface.RestartAsync,
-                    Reset = surface.ResetAsync,
-                    Close = surface.CloseAppAsync,
-                    SwitchTab = surface.SwitchTabAsync,
-                    CloseTab = surface.CloseTabAsync,
-                },
-                Artifacts = new EngineArtifactsSpec
+                    lock (open)
+                    {
+                        open.Remove(self);
+                    }
+                });
+                // Added in the section that checks `disposed`, so a dispose that began has either seen this handle or refused it.
+                lock (open)
                 {
-                    Screenshot = (screenshotOptions, operation) =>
-                        surface.ScreenshotAsync(operation, screenshotOptions),
-                    StartVideo = surface.StartVideoAsync,
-                    StopVideo = _ => surface.StopVideoAsync(),
-                },
-                // No `Open`: only the app opens a window.
-                Screens = new EngineScreensSpec
+                    if (disposed)
+                    {
+                        throw new EngineException(
+                            "INVALID_STATE",
+                            "this Electron worker is disposed, so it opens no more contexts",
+                            retryable: false
+                        );
+                    }
+
+                    open.Add(handle);
+                }
+
+                try
                 {
-                    List = surface.ScreensAsync,
-                    Activate = (id, operation) => surface.ActivateWindowAsync(surface.ScreenWindow(id), operation),
-                    Close = (id, operation) =>
-                        surface.CloseWindowAsync(surface.ScreenWindow(id, allowFailedTouch: true), operation),
-                },
-                Members = new EngineMembersSpec
+                    return await handle.StartAsync().ConfigureAwait(false);
+                }
+                catch
                 {
-                    Screen = new Func<EngineFixtureContext, ElectronScreenMembers>(context =>
-                        ElectronScreenMembers.Create(surface, context)
-                    ),
-                },
-                // Each launch gets a user-data directory of its attempt's own, so a second app process shares nothing with the first.
-                Sibling = () => Create(options),
-                Fixtures = new Dictionary<string, Delegate>
+                    try
+                    {
+                        using var cleanup = new CancellationTokenSource(E2EDefaults.CleanupTimeout);
+                        await handle
+                            .DisposeAsync(new EngineDisposeOptions { Signal = cleanup.Token })
+                            .ConfigureAwait(false);
+                    }
+#pragma warning disable CA1031 // The launch's own failure is the one thrown.
+                    catch (Exception)
+#pragma warning restore CA1031
+                    { }
+
+                    throw;
+                }
+            },
+            Dispose = async dispose =>
+            {
+                ElectronHandle[] handles;
+                lock (open)
                 {
-                    [FixtureName] = new Func<EngineFixtureContext, Electron>(context => new Electron(
-                        surface,
-                        () => context,
-                        E2EDefaults.ActionTimeout
-                    )),
-                },
-            }
-        );
+                    disposed = true;
+                    handles = [.. open];
+                    open.Clear();
+                }
+
+                // Every handle is disposed, whichever one fails; the first failure is the one thrown.
+                var failures = new List<Exception>();
+                foreach (var handle in handles)
+                {
+                    try
+                    {
+                        await handle.DisposeAsync(dispose).ConfigureAwait(false);
+                    }
+#pragma warning disable CA1031 // Collected and thrown below, so one failure does not skip the next handle.
+                    catch (Exception cause)
+#pragma warning restore CA1031
+                    {
+                        failures.Add(cause);
+                    }
+                }
+
+                if (failures.Count > 0)
+                {
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failures[0]).Throw();
+                }
+            },
+        };
+    }
+
+    private static Dictionary<string, string?> EnvironmentVariables()
+    {
+        var env = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (System.Collections.DictionaryEntry entry in Environment.GetEnvironmentVariables())
+        {
+            env[(string)entry.Key] = entry.Value as string;
+        }
+
+        return env;
     }
 
     /// <summary>

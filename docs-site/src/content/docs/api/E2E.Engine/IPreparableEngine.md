@@ -28,7 +28,7 @@ the session opens and finish when it closes, on every path.
 .NET-only name: upstream tests the engine handle for the members. [WebEngine](/api/E2E.Engine/WebEngine/) does not implement it, because it leases
 for the attempt it starts.
 
-**Derived:** [DesktopEngineAdapter](/api/E2E.Desktop/DesktopEngineAdapter/), [ElectronEngineAdapter](/api/E2E.Electron/ElectronEngineAdapter/), [MobileEngineAdapter](/api/E2E.Mobile/MobileEngineAdapter/)
+**Derived:** [DesktopEngineAdapter](/api/E2E.Desktop/DesktopEngineAdapter/), [MobileEngineAdapter](/api/E2E.Mobile/MobileEngineAdapter/)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/IPreparableEngine.cs)
 

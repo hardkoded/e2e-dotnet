@@ -71,8 +71,27 @@ public sealed class ADialogNothingAnsweredTests
 
     /// <summary>.NET-only: the engine declares the settle that waits for the dialog handlers, which core awaits before the verdict.</summary>
     [Fact]
-    public void Is_waited_for_through_the_engines_settleAttempt_which_core_awaits_before_the_verdict()
+    public async Task Is_waited_for_through_the_handles_flush_which_core_awaits_before_the_verdict()
     {
-        Assert.NotNull(ElectronEngine.Create().SettleAttempt);
+        var root = Directory.CreateTempSubdirectory("e2e-electron-worker-");
+        try
+        {
+            var worker = await ElectronEngine
+                .Create(new ElectronOptions { ExecutablePath = Environment.ProcessPath })
+                .Start!(new EngineStartOptions<object> { ProjectRoot = root.FullName, OnNotice = _ => { } });
+            try
+            {
+                var handle = await worker.Open(new EngineOpenOptions());
+                Assert.NotNull(handle.Flush);
+            }
+            finally
+            {
+                await worker.Dispose(new EngineDisposeOptions());
+            }
+        }
+        finally
+        {
+            root.Delete(true);
+        }
     }
 }

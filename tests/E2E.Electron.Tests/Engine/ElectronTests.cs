@@ -12,73 +12,170 @@ public sealed class ElectronTests
 {
     private static readonly EngineValidateOptions s_info = new();
 
-    [Fact]
-    public void Declares_the_capabilities_of_a_Chromium_window_driven_over_the_DevTools_protocol()
+    /// <summary>A worker over the running host's binary, as upstream's <c>startWorker</c> runs over <c>process.execPath</c>; the app never launches.</summary>
+    private sealed class Started : IAsyncDisposable
     {
-        var engine = ElectronEngine.Create();
-        Assert.Equal("electron", engine.Name);
-        Assert.Equal("electron", engine.Platform);
-        foreach (
-            var capability in new[]
-            {
-                "observation",
-                "actions",
-                "location",
-                "pointer",
-                "keyboard",
-                "artifacts",
-                "electron",
-            }
-        )
+        private readonly DirectoryInfo _root;
+
+        private Started(EngineWorker worker, DirectoryInfo root)
         {
-            Assert.Contains(capability, engine.Capabilities);
+            Worker = worker;
+            _root = root;
         }
 
-        Assert.Contains("setInputFiles", engine.Actions!);
-        Assert.Contains("setInputFilePayloads", engine.Actions!);
-        Assert.Contains("viewport-intersection", engine.Capabilities);
-        Assert.NotNull(engine.Artifacts?.StartVideo);
-        Assert.NotNull(engine.Artifacts?.StopVideo);
-        Assert.NotNull(engine.Session?.Back);
-        Assert.NotNull(engine.Session?.Restart);
-        Assert.Null(engine.Session?.Open);
+        public EngineWorker Worker { get; }
+
+        public static async Task<Started> StartAsync()
+        {
+            var root = Directory.CreateTempSubdirectory("e2e-electron-worker-");
+            try
+            {
+                var worker = await ElectronEngine
+                    .Create(new ElectronOptions { ExecutablePath = Environment.ProcessPath })
+                    .Start!(new EngineStartOptions<object> { ProjectRoot = root.FullName, OnNotice = _ => { } });
+                return new Started(worker, root);
+            }
+            catch
+            {
+                root.Delete(true);
+                throw;
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            try
+            {
+                await Worker.Dispose(new EngineDisposeOptions());
+            }
+            finally
+            {
+                _root.Delete(true);
+            }
+        }
+    }
+
+    /// <summary>Upstream's <c>testSteps</c> (<c>helpers/steps.ts</c>): a step builder for an extension that never runs a step.</summary>
+    private sealed class NoSteps : EngineStepFactory
+    {
+        public override Func<Task<TResult>> Step<TResult>(
+            EngineStepOptions options,
+            Func<EngineCall, Task<TResult>> run
+        ) => throw new NotSupportedException();
+
+        public override Func<T1, Task<TResult>> Step<T1, TResult>(
+            EngineStepOptions options,
+            Func<EngineCall, T1, Task<TResult>> run
+        ) => throw new NotSupportedException();
+
+        public override Func<T1, T2, Task<TResult>> Step<T1, T2, TResult>(
+            EngineStepOptions options,
+            Func<EngineCall, T1, T2, Task<TResult>> run
+        ) => throw new NotSupportedException();
+    }
+
+    /// <summary>The screen an extension is built over: the app never launches, so nothing reads it.</summary>
+    private static WindowScreen NewScreen()
+    {
+        var windowEngine = new LocatorEngine(
+            new LocatorEngineOptions
+            {
+                Observe = _ => throw new NotSupportedException(),
+                Locate = (_, _, _) => throw new NotSupportedException(),
+                Perform = (_, _, _, _) => throw new NotSupportedException(),
+                Cancellation = () => CancellationToken.None,
+                ActionTimeout = TimeSpan.FromSeconds(5),
+                AssertionTimeout = TimeSpan.FromSeconds(5),
+            }
+        );
+        return new WindowScreen(windowEngine, () => { }, null, windowEngine.Swipe);
+    }
+
+    private static EngineExtension Extension(EngineSessionHandle handle) => handle.Extend!(new NoSteps(), NewScreen());
+
+    /// <summary>The user-data directory a handle's app runs on, read through what it adds to <c>context</c>.</summary>
+    private static string DataDirectory(EngineSessionHandle handle) =>
+        ((ElectronContextMembers)Extension(handle).Context!).UserDataDir;
+
+    [Fact]
+    public async Task Opens_a_plain_handle_with_the_operations_of_a_Chromium_window_driven_over_the_DevTools_protocol()
+    {
+        await using var started = await Started.StartAsync();
+        var handle = await started.Worker.Open(new EngineOpenOptions());
+        Assert.NotNull(handle.Observe);
+        Assert.NotNull(handle.Locate);
+        Assert.NotNull(handle.Perform);
+        Assert.NotNull(handle.PerformAt);
+        Assert.NotNull(handle.MeasureViewportIntersection);
+        Assert.NotNull(handle.Info);
+        Assert.NotNull(handle.Back);
+        Assert.NotNull(handle.Restart);
+        Assert.NotNull(handle.Reset);
+        Assert.NotNull(handle.Flush);
+        Assert.NotNull(handle.Extend);
+        // No `Navigate`: the app loads its own pages, so the runner serves app.open() with restart. No `Resize` or `Storage` either.
+        Assert.Null(handle.Navigate);
+        Assert.Null(handle.Resize);
+        Assert.Null(handle.Storage);
+        Assert.Contains("setInputFiles", handle.Actions!.Kinds);
+        Assert.Contains("setInputFilePayloads", handle.Actions!.Kinds);
+        Assert.True(handle.Actions.Modifiers);
+        Assert.Contains("swipeTo", handle.PointerActions!.Kinds);
+        Assert.NotNull(handle.Artifacts?.StartVideo);
+        Assert.NotNull(handle.Artifacts?.StopVideo);
         // Its windows are screens a call can name; only the app opens one.
-        Assert.Contains("screens", engine.Capabilities);
-        Assert.NotNull(engine.Screens?.List);
-        Assert.NotNull(engine.Screens?.Activate);
-        Assert.NotNull(engine.Screens?.Close);
-        Assert.Null(engine.Screens?.Open);
-        Assert.NotNull(engine.Members?.Screen);
-        Assert.Null(engine.Members?.Context);
+        Assert.NotNull(handle.Screens?.List);
+        Assert.NotNull(handle.Screens?.Focus);
+        Assert.NotNull(handle.Screens?.Close);
+        Assert.Null(handle.Screens?.Open);
+        Assert.NotNull(handle.Keyboard?.Type);
+        Assert.NotNull(handle.Keyboard?.Press);
         // The windows' console and uncaught errors reach `app.logs`, `app.errors`, and each window screen's.
-        Assert.True(engine.Logs);
-        Assert.True(engine.Errors);
+        Assert.True(handle.Logs);
+        Assert.True(handle.Errors);
+        Assert.Empty(
+            await handle.Info!(new EngineCall(CancellationToken.None, TimeSpan.FromSeconds(1), OperationOrigin.Test))
+        );
     }
 
     [Fact]
-    public async Task Rejects_unsupported_launch_options_before_opening_a_handle()
+    public async Task Partial_Rejects_unsupported_launch_options_before_opening_a_handle()
     {
-        var root = Directory.CreateTempSubdirectory("e2e-electron-worker-");
-        try
-        {
-            var engine = new ElectronEngineAdapter(new ElectronOptions { ExecutablePath = Environment.ProcessPath });
-            var refused = await Assert.ThrowsAsync<TestException>(() =>
-                engine.StartAsync(
-                    new EngineStartOptions
-                    {
-                        ProjectRoot = root.FullName,
-                        ArtifactsDir = Path.Combine(root.FullName, "artifacts"),
-                        Overrides = new WebLaunchOptions { Locale = "fr" },
-                    },
-                    CancellationToken.None
-                )
-            );
-            Assert.Equal("INVALID_ARGUMENT", refused.Code);
-        }
-        finally
-        {
-            root.Delete(true);
-        }
+        await using var started = await Started.StartAsync();
+        var refused = await Assert.ThrowsAsync<TestException>(() =>
+            started.Worker.Open(new EngineOpenOptions { Overrides = new WebLaunchOptions { Locale = "fr" } })
+        );
+        Assert.Equal("INVALID_ARGUMENT", refused.Code);
+    }
+
+    [Fact]
+    public async Task Opens_handles_that_each_launch_an_app_of_their_own_on_a_user_data_directory_of_their_own()
+    {
+        await using var started = await Started.StartAsync();
+        var first = await started.Worker.Open(new EngineOpenOptions());
+        var second = await started.Worker.Open(new EngineOpenOptions());
+        var (one, two) = (DataDirectory(first), DataDirectory(second));
+        Assert.NotEqual(one, two);
+        Assert.True(Directory.Exists(one) && Directory.Exists(two));
+        await first.Dispose!(new EngineDisposeOptions());
+        Assert.False(Directory.Exists(one));
+        Assert.True(Directory.Exists(two));
+        // The worker closes what it opened and the test did not.
+        await started.Worker.Dispose(new EngineDisposeOptions());
+        Assert.False(Directory.Exists(two));
+    }
+
+    [Fact]
+    public async Task Refuses_an_open_once_its_dispose_began_so_no_app_outlives_the_worker()
+    {
+        await using var started = await Started.StartAsync();
+        var first = await started.Worker.Open(new EngineOpenOptions());
+        var directory = DataDirectory(first);
+        var disposing = started.Worker.Dispose(new EngineDisposeOptions());
+        var refused = await Assert.ThrowsAsync<EngineException>(() => started.Worker.Open(new EngineOpenOptions()));
+        Assert.Equal("INVALID_STATE", refused.Code);
+        await disposing;
+        Assert.False(Directory.Exists(directory));
     }
 
     [Fact]
@@ -134,84 +231,36 @@ public sealed class ElectronTests
     }
 
     [Fact]
-    public async Task Partial_adds_the_app_members_to_context_flat_its_versions_to_metadata_and_keeps_electron_as_the_deprecated_alias()
+    public async Task Partial_Adds_the_app_members_to_context_its_versions_to_metadata_and_keeps_electron_as_the_deprecated_alias()
     {
-        // A session over the running host's binary, as upstream's worker runs over `process.execPath`; the app never launches.
-        var root = Directory.CreateTempSubdirectory("e2e-electron-worker-");
-        try
+        await using var started = await Started.StartAsync();
+        var handle = await started.Worker.Open(new EngineOpenOptions());
+        var extension = Extension(handle);
+        // The members sit on one object, which `context.Members<ElectronContextMembers>()` reads: a C# object takes no members at run time (COMPATIBILITY.md).
+        var members = Assert.IsType<ElectronContextMembers>(extension.Context);
+        // The deprecated alias keeps the window members and the locator; the context leaves them out.
+        var alias = Assert.IsType<Electron>(extension.Aliases!["electron"]);
+        var names = typeof(ElectronContextMembers)
+            .GetMembers(
+                System.Reflection.BindingFlags.Public
+                    | System.Reflection.BindingFlags.Instance
+                    | System.Reflection.BindingFlags.DeclaredOnly
+            )
+            .Select(m => m.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        Assert.DoesNotContain("LaunchAsync", names);
+        foreach (var deprecated in new[] { "Windows", "Locator" })
         {
-            var engine = new ElectronEngineAdapter(new ElectronOptions { ExecutablePath = Environment.ProcessPath });
-            await using var session = (ElectronSession)
-                await engine.StartAsync(
-                    new EngineStartOptions
-                    {
-                        ProjectRoot = root.FullName,
-                        ArtifactsDir = Path.Combine(root.FullName, "artifacts"),
-                    },
-                    CancellationToken.None
-                );
-            // The block ends before the directory goes, so the session is disposed first.
-            {
-                // What the harness builds around the session: a screen over its own calls, the context's members, and the context the engine's factory makes.
-                var windowEngine = new LocatorEngine(
-                    new LocatorEngineOptions
-                    {
-                        Observe = session.ObserveAsync,
-                        Locate = async (expression, timeout, token) =>
-                            (await session.LocateAsync(expression, timeout, token)).ToArray(),
-                        Perform = (node, action, _, token) => session.PerformAsync(node, action, token),
-                        Cancellation = () => CancellationToken.None,
-                        ActionTimeout = TimeSpan.FromSeconds(5),
-                        AssertionTimeout = TimeSpan.FromSeconds(5),
-                    }
-                );
-                var screen = new WindowScreen(windowEngine, () => { }, null, windowEngine.Swipe);
-                var fixture = new EngineFixtureContext(screen);
-                var init = new ContextInit(
-                    "default",
-                    "electron",
-                    null!,
-                    screen,
-                    () => null!,
-                    new EngineMembers(
-                        "the context",
-                        new Func<EngineFixtureContext, object>(c => ((IEngine)engine).ContextMembers!(session, c)),
-                        () => fixture
-                    ),
-                    windowEngine
-                );
-                var context = Assert.IsType<ElectronContext>(((IEngine)engine).ContextFactory!(init));
-
-                // The deprecated alias keeps the window members and the locator; the context leaves them out. The port has no alias (COMPATIBILITY.md), so the
-                // internal Electron stands for it and the test stays Partial.
-                var names = typeof(ElectronContext)
-                    .GetMembers(
-                        System.Reflection.BindingFlags.Public
-                            | System.Reflection.BindingFlags.Instance
-                            | System.Reflection.BindingFlags.DeclaredOnly
-                    )
-                    .Select(m => m.Name)
-                    .ToHashSet(StringComparer.Ordinal);
-                Assert.DoesNotContain("LaunchAsync", names);
-                foreach (var deprecated in new[] { "Windows", "Locator" })
-                {
-                    Assert.DoesNotContain(deprecated, names);
-                    Assert.Contains(deprecated, typeof(Electron).GetMembers().Select(m => m.Name));
-                }
-
-                // Before the app first launched, only an installed binary's version is known, and the Chromium version is not.
-                var metadata = context.Metadata;
-                Assert.Null(metadata.Chromium);
-                Assert.Equal(
-                    ["Chromium", "Version"],
-                    typeof(ElectronMetadata).GetProperties().Select(p => p.Name).Order()
-                );
-            }
+            Assert.DoesNotContain(deprecated, names);
+            Assert.Contains(deprecated, typeof(Electron).GetMembers().Select(m => m.Name));
         }
-        finally
-        {
-            root.Delete(true);
-        }
+
+        Assert.NotNull(members.Expect);
+        Assert.NotNull(alias.Expect);
+        // Before the app first launched, only an installed binary's version is known, and the Chromium version is not.
+        var metadata = Assert.IsType<ElectronMetadata>(extension.Metadata);
+        Assert.Null(metadata.Chromium);
+        Assert.Equal(["Chromium", "Version"], typeof(ElectronMetadata).GetProperties().Select(p => p.Name).Order());
     }
 
     // Partial: the port has no runtime that opens handles, so there is no `released` callback to check.
