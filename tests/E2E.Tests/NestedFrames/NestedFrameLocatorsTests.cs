@@ -858,6 +858,7 @@ public sealed class NestedFrameLocatorsTests
     private static async Task<SemanticNode> OneAsync(Host host, LocatorExpression target)
     {
         var deadline = DateTime.UtcNow + Timeout;
+        var last = "no single match";
         while (true)
         {
             try
@@ -868,9 +869,12 @@ public sealed class NestedFrameLocatorsTests
                     return found[0];
                 }
             }
-            catch (EngineException) when (DateTime.UtcNow < deadline) { }
+            catch (EngineException ex) when (DateTime.UtcNow < deadline)
+            {
+                last = ex.Message;
+            }
 
-            Assert.True(DateTime.UtcNow < deadline, "the frame element never appeared");
+            Assert.True(DateTime.UtcNow < deadline, "the frame element never appeared: " + last);
             await Task.Delay(50);
         }
     }
