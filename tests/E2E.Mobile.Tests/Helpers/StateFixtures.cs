@@ -747,7 +747,15 @@ internal sealed class StateHarness
                 }
             )
             .ConfigureAwait(false);
-        return (worker, await worker.Open(new EngineOpenOptions { AttemptId = "a1" }).ConfigureAwait(false));
+        try
+        {
+            return (worker, await worker.Open(new EngineOpenOptions { AttemptId = "a1" }).ConfigureAwait(false));
+        }
+        catch
+        {
+            await worker.Dispose(new EngineDisposeOptions()).ConfigureAwait(false);
+            throw;
+        }
     }
 
     /// <summary>Starts the worker of a slot: its bindings and receipt directory travel in the environment, as <c>prepare</c> leaves them. Upstream's <c>h.start({ resource })</c>.</summary>

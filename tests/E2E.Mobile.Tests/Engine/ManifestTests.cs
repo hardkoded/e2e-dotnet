@@ -139,9 +139,11 @@ public sealed class ManifestTests : StateTestBase
         }
         finally
         {
+            // Every release runs, so one that throws never skips the next.
+            // In order: a handle goes before its worker, and the worker before what prepare bound.
             foreach (var release in Enumerable.Reverse(cleanups))
             {
-                await release();
+                await Record.ExceptionAsync(release);
             }
         }
     }
