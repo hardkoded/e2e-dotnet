@@ -184,7 +184,6 @@ public sealed class InterruptSignalsAgainstTheCliTests
         yield return new object();
         events.Add("teardown.start");
         hangUp();
-        await Task.Delay(TimeSpan.FromMilliseconds(100));
         events.Add("teardown.end");
     }
 
