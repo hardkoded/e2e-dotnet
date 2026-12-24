@@ -289,6 +289,9 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
 
     private readonly List<MobileWorkerScope> _siblings = [];
 
+    // A scope beside the worker's has no slot, and so no device, until its open has taken a slot of its own: before that its slot is the default, which is the worker's.
+    private bool _ownsSlot;
+
     /// <summary>Remembers a scope opened beside this worker's, so this worker's dispose ends its device too.</summary>
     private void Adopt(MobileWorkerScope sibling)
     {
@@ -346,6 +349,7 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
                     .AcquireAnotherAsync(this, refused, device, cancellationToken)
                     .ConfigureAwait(false);
                 _slot = runtime.NextContextSlot();
+                _ownsSlot = true;
                 // From here the slot is this scope's own: the worker's dispose may take the device that boots on it.
                 parent!.Adopt(this);
                 try
@@ -605,6 +609,11 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
     /// <summary>Gives back the device of this scope's slot, with the reuse permission the context carries.</summary>
     private async Task DisposeOwnDeviceAsync(EngineDisposeContext context, MobileSurface? running)
     {
+        if (parent is not null && !_ownsSlot)
+        {
+            return;
+        }
+
         // An attempt still running on it ends with the device: its slot is free for the next worker on it.
         running ??= _surface;
         if (running is not null && runtime.Unregister(running))
