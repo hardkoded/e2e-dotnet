@@ -1,38 +1,37 @@
 ---
-title: "ElectronContext"
-description: "The context of an Electron target: the app, each of its windows as a screen, and what the app does, flat on it: context.EvaluateAsync(), context.Expect. The..."
+title: "ElectronContextMembers"
+description: "What an Electron target adds to its context, read with context.Members<ElectronContextMembers>(): the app and what the app does, EvaluateAsync(), Expect. The..."
 editUrl: false
 prev: false
 next: false
 sidebar:
-  label: "ElectronContext"
+  label: "ElectronContextMembers"
   hidden: true
 ---
 
-<a id="E2E_Electron_ElectronContext"></a>
+<a id="E2E_Electron_ElectronContextMembers"></a>
 
 Namespace: [E2E.Electron](/api/E2E.Electron/)
 
 
 ```csharp
-public sealed class ElectronContext : WindowContext, IAsyncDisposable
+public sealed class ElectronContextMembers
 ```
 
 
-The context of an Electron target: the app, each of its windows as a screen, and what the app does, flat on it: `context.EvaluateAsync()`, `context.Expect`. The window calls are left out, since `ScreensAsync` and
-`WaitForScreenAsync` replace them, and so is `Locator`: `screen.Locator()` queries one window. Each call is a
-`context.<method>` step. Upstream's `ElectronContext` (`electron/fixtures.ts`).
+What an Electron target adds to its `context`, read with `context.Members<ElectronContextMembers>()`: the app and what the app does,
+`EvaluateAsync()`, `Expect`. The window calls are left out, since the core context's `ScreensAsync` and `WaitForScreenAsync`
+replace them, and so is `Locator`: `screen.Locator()` queries one window. Each call is a `context.<method>` step. Upstream's
+`ElectronContextMembers` (`electron/fixtures.ts`); upstream copies these onto `context`, which a C# object cannot take at run time.
 
-**Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [Context](/api/E2E/Context/) → [WindowContext](/api/E2E/WindowContext/)
-
-**Implements:** [IAsyncDisposable](https://learn.microsoft.com/dotnet/api/system.iasyncdisposable)
+**Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Electron/ElectronContext.cs)
 
 ## Properties
 
-<a id="E2E_Electron_ElectronContext_Expect_"></a>
-<a id="E2E_Electron_ElectronContext_Expect"></a>
+<a id="E2E_Electron_ElectronContextMembers_Expect_"></a>
+<a id="E2E_Electron_ElectronContextMembers_Expect"></a>
 
 ### Expect
 
@@ -47,8 +46,8 @@ Upstream's `expect(electron)`; the port has no `expect` to extend, so the matche
 
 **Value:** [IElectronExpectation](/api/E2E.Electron/IElectronExpectation/)
 
-<a id="E2E_Electron_ElectronContext_Keyboard_"></a>
-<a id="E2E_Electron_ElectronContext_Keyboard"></a>
+<a id="E2E_Electron_ElectronContextMembers_Keyboard_"></a>
+<a id="E2E_Electron_ElectronContextMembers_Keyboard"></a>
 
 ### Keyboard
 
@@ -62,8 +61,8 @@ Keyboard input to the active window.
 
 **Value:** [ElectronKeyboard](/api/E2E.Electron/ElectronKeyboard/)
 
-<a id="E2E_Electron_ElectronContext_Menu_"></a>
-<a id="E2E_Electron_ElectronContext_Menu"></a>
+<a id="E2E_Electron_ElectronContextMembers_Menu_"></a>
+<a id="E2E_Electron_ElectronContextMembers_Menu"></a>
 
 ### Menu
 
@@ -77,23 +76,8 @@ The app's menu bar, on macOS.
 
 **Value:** [ElectronMenu](/api/E2E.Electron/ElectronMenu/)
 
-<a id="E2E_Electron_ElectronContext_Metadata_"></a>
-<a id="E2E_Electron_ElectronContext_Metadata"></a>
-
-### Metadata
-
-
-```csharp
-public override ElectronMetadata Metadata { get; }
-```
-
-
-The versions of the app: its last launch's, else the installed binary's. Read on each access.
-
-**Value:** [ElectronMetadata](/api/E2E.Electron/ElectronMetadata/)
-
-<a id="E2E_Electron_ElectronContext_Mouse_"></a>
-<a id="E2E_Electron_ElectronContext_Mouse"></a>
+<a id="E2E_Electron_ElectronContextMembers_Mouse_"></a>
+<a id="E2E_Electron_ElectronContextMembers_Mouse"></a>
 
 ### Mouse
 
@@ -107,8 +91,8 @@ Pointer input to the active window.
 
 **Value:** [ElectronMouse](/api/E2E.Electron/ElectronMouse/)
 
-<a id="E2E_Electron_ElectronContext_UserDataDir_"></a>
-<a id="E2E_Electron_ElectronContext_UserDataDir"></a>
+<a id="E2E_Electron_ElectronContextMembers_UserDataDir_"></a>
+<a id="E2E_Electron_ElectronContextMembers_UserDataDir"></a>
 
 ### UserDataDir
 
@@ -125,8 +109,8 @@ can put data in it first, or pass it on with [Env](/api/E2E.Electron/ElectronApp
 
 ## Methods
 
-<a id="E2E_Electron_ElectronContext_EvaluateAsync_"></a>
-<a id="E2E_Electron_ElectronContext_EvaluateAsync_System_String_System_Object_System_Threading_CancellationToken_"></a>
+<a id="E2E_Electron_ElectronContextMembers_EvaluateAsync_"></a>
+<a id="E2E_Electron_ElectronContextMembers_EvaluateAsync_System_String_System_Object_System_Threading_CancellationToken_"></a>
 
 ### EvaluateAsync(string, object?, CancellationToken)
 
@@ -152,8 +136,8 @@ Upstream's `evaluate`, whose function is sent as source text too; C# cannot prin
 
 **Returns:** [Task&lt;object&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
-<a id="E2E_Electron_ElectronContext_OnDialogAsync_"></a>
-<a id="E2E_Electron_ElectronContext_OnDialogAsync_E2E_Electron_DialogHandler_System_Threading_CancellationToken_"></a>
+<a id="E2E_Electron_ElectronContextMembers_OnDialogAsync_"></a>
+<a id="E2E_Electron_ElectronContextMembers_OnDialogAsync_E2E_Electron_DialogHandler_System_Threading_CancellationToken_"></a>
 
 ### OnDialogAsync(DialogHandler, CancellationToken)
 
@@ -176,8 +160,8 @@ Returns what removes it. A dialog no handler takes is dismissed and fails the te
 
 **Returns:** [Task&lt;Func&lt;Task&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
-<a id="E2E_Electron_ElectronContext_WaitForDownloadAsync_"></a>
-<a id="E2E_Electron_ElectronContext_WaitForDownloadAsync_System_Func_System_Threading_Tasks_Task__System_Nullable_System_TimeSpan__System_Threading_CancellationToken_"></a>
+<a id="E2E_Electron_ElectronContextMembers_WaitForDownloadAsync_"></a>
+<a id="E2E_Electron_ElectronContextMembers_WaitForDownloadAsync_System_Func_System_Threading_Tasks_Task__System_Nullable_System_TimeSpan__System_Threading_CancellationToken_"></a>
 
 ### `WaitForDownloadAsync(Func<Task>, TimeSpan?, CancellationToken)`
 
@@ -200,8 +184,8 @@ timeout. It returns the app's own file, which the test reads and may delete; the
 
 **Returns:** [Task&lt;ElectronDownload&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
-<a id="E2E_Electron_ElectronContext_WaitForUrlAsync_"></a>
-<a id="E2E_Electron_ElectronContext_WaitForUrlAsync_E2E_TextMatch_System_Nullable_System_TimeSpan__System_Threading_CancellationToken_"></a>
+<a id="E2E_Electron_ElectronContextMembers_WaitForUrlAsync_"></a>
+<a id="E2E_Electron_ElectronContextMembers_WaitForUrlAsync_E2E_TextMatch_System_Nullable_System_TimeSpan__System_Threading_CancellationToken_"></a>
 
 ### WaitForUrlAsync(TextMatch, TimeSpan?, CancellationToken)
 

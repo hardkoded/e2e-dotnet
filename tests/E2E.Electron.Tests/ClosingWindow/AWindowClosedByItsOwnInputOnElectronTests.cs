@@ -97,9 +97,9 @@ public sealed class AWindowClosedByItsOwnInputOnElectronTests : IAsyncLifetime
     /// <summary>A context on the app, opened as <c>launch(host)</c> and <c>session.app.open()</c> are upstream.</summary>
     private async Task<Core.WindowContext> LaunchAsync()
     {
-        var engine = new ElectronEngineAdapter(new ElectronOptions { ExecutablePath = ElectronBinary.Binary() });
+        var engine = ElectronEngine.Create(new ElectronOptions { ExecutablePath = ElectronBinary.Binary() });
         var context = await Core
-            .Launch.LaunchAsync<ElectronFixtures>(
+            .Launch.LaunchAsync(
                 engine,
                 new Core.LaunchOptions
                 {

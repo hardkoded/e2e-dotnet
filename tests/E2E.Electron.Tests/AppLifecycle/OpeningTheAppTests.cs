@@ -95,7 +95,7 @@ public sealed class OpeningTheAppTests
 
         Assert.Equal("Late", await app.Screen.TitleAsync());
 
-        await app.Context.EvaluateAsync(
+        await app.Electron.EvaluateAsync(
             "({ BrowserWindow }, url) => void new BrowserWindow({ show: false }).loadURL(url)",
             PublicApp.DataUrl("<title>Second</title>")
         );

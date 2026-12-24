@@ -21,7 +21,7 @@ public interface IEngineSession : IAsyncDisposable
 
 One attempt's session with the app. Disposed at the end of the attempt, after `afterEach`.
 
-**Derived:** [DesktopSession](/api/E2E.Desktop/DesktopSession/), [ElectronSession](/api/E2E.Electron/ElectronSession/), [DeviceSession](/api/E2E.Mobile/DeviceSession/)
+**Derived:** [DesktopSession](/api/E2E.Desktop/DesktopSession/), [DeviceSession](/api/E2E.Mobile/DeviceSession/)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/IEngine.cs)
 
