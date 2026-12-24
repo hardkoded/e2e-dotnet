@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Collections;
+using System.Text.Json;
 
 namespace E2E.Internal;
 
@@ -73,6 +74,14 @@ public static class JsonValueValidation
             IDictionary dictionary => dictionary.Values.Cast<object?>(),
             IList list => list.Cast<object?>(),
             System.Text.Json.Nodes.JsonNode => [],
+            // What an evaluate returns: parsed JSON, which holds only JSON values, so it goes back as an argument.
+            JsonElement { ValueKind: JsonValueKind.Object } element => element
+                .EnumerateObject()
+                .Select(property => (object?)property.Value),
+            JsonElement { ValueKind: JsonValueKind.Array } element => element
+                .EnumerateArray()
+                .Select(entry => (object?)entry),
+            JsonElement { ValueKind: not JsonValueKind.Undefined } => [],
             _ => null,
         };
         if (entries is null)
