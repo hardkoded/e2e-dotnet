@@ -887,7 +887,7 @@ The tests-agent recordings are not copied. Upstream's `apps/web-benchmark/.e2e/c
 
 ## WinAppTest (not in upstream)
 
-`E2E.WinApp.NUnit`, `E2E.WinApp.XUnit.V3`, and `E2E.WinApp.TUnit` add `WinAppTest`, a base class over `E2ETest` for a `windows` target, the way `MobileAppTest` serves a device target. It reads `AppId` (`app.bundleId`) and `AppPath` (`E2E_WINAPP_APP_PATH`, else `app.appPath`) from the target, puts the `WinAppEngine` over `CreateWinAppOptions()` on the target with `E2EConfig.WithTarget` (its `Extend` adds the `Window` fixture and `WinAppTools` to the context, so `Window` and `Session` read the context's members),  sets the step timeout to 90 seconds, and relaunches the app before each test (`WinAppHost.OpenAsync`, shared by the adapters from `src/Shared`). `Window` is the session's fixture. The base class adds no `[Category]`.
+`E2E.WinApp.NUnit`, `E2E.WinApp.XUnit.V3`, and `E2E.WinApp.TUnit` add `WinAppTest`, a base class over `E2ETest` for a `windows` target, the way `MobileAppTest` serves a device target. It reads `AppId` (`app.bundleId`) and `AppPath` (`E2E_WINAPP_APP_PATH`, else `app.appPath`) from the target, hands the fixture the `WinAppEngine` over `CreateWinAppOptions()` through `E2EFixture.CreateEngineDefinition()` (a target that declares an engine runs that one; the engine's `Extend` adds the `Window` fixture and `WinAppTools` to the context, so `Window` and `Session` read the context's members),  sets the step timeout to 90 seconds, and relaunches the app before each test (`WinAppHost.OpenAsync`, shared by the adapters from `src/Shared`). `Window` is the session's fixture. The base class adds no `[Category]`.
 
 
 ## TestMu

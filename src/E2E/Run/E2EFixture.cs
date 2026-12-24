@@ -85,6 +85,13 @@ public abstract class E2EFixture
     /// </summary>
     protected virtual EngineHandle? CreateEngineHandle() => null;
 
+    /// <summary>
+    /// The v2 engine (<see cref="Engine{TWorkerData}"/>) this fixture runs, served as it is, when the target declares none. Override to supply
+    /// one instead of <see cref="CreateEngine()"/>, as <c>WinAppTest</c> does. .NET-only: upstream's config holds the engine, and a C# test
+    /// base class builds it from its own options.
+    /// </summary>
+    protected virtual IEngineDefinition? CreateEngineDefinition() => null;
+
     /// <summary>The engines this fixture prepares. Defaults to the process's, so a declared engine is prepared once for every test it runs. .NET-only.</summary>
     internal virtual PreparedEngines Prepared => HostRun.Prepared;
 
@@ -522,7 +529,11 @@ public abstract class E2EFixture
         var configuredUrl = baseUrl;
         var declared = DeclaredTarget;
         // A target that declares an engine runs it as it is (upstream's target.engine is always an engine).
-        var definition = declared.Engine is { } declaredEngine ? EngineDefinitions.Of(declaredEngine) : null;
+        var definition =
+            declared.Engine is { } declaredEngine ? EngineDefinitions.Of(declaredEngine)
+            : declared.EngineHandle is null && CreateEngineDefinition() is { } madeEngine
+                ? EngineDefinitions.Of(madeEngine)
+            : null;
         var handle = definition is null ? declared.EngineHandle ?? CreateEngineHandle() : null;
 
         // Services start before the tests, and each test reads their values.

@@ -16,13 +16,13 @@ namespace E2E.WinApp.XUnit.V3;
 /// </summary>
 public abstract class WinAppTest : E2ETest
 {
-    private E2EConfig? _config;
+    private Engine<WinAppWorkerData>? _engine;
 
     /// <summary>The app's process name: <c>targets[0].app.bundleId</c>. Null when the target names the executable alone.</summary>
-    protected virtual string? AppId => WinAppHost.AppId(base.Config);
+    protected virtual string? AppId => WinAppHost.AppId(Config);
 
     /// <summary>The executable the run launches, relative to the folder of <c>e2e.config.json</c>: <c>E2E_WINAPP_APP_PATH</c>, else <c>targets[0].app.appPath</c>. Null attaches to the running app <see cref="AppId"/> names.</summary>
-    protected virtual string? AppPath => WinAppHost.AppPath(base.Config);
+    protected virtual string? AppPath => WinAppHost.AppPath(Config);
 
     /// <summary>The window fixture of the test's session: open and close the app, resize and maximize its window, answer a dialog.</summary>
     protected Window Window =>
@@ -34,11 +34,11 @@ public abstract class WinAppTest : E2ETest
     protected WindowSession Session => Window.Session;
 
     /// <summary>The options of the engine.</summary>
-    protected virtual WinAppOptions CreateWinAppOptions() => WinAppHost.Options(base.Config, AppId, AppPath);
+    protected virtual WinAppOptions CreateWinAppOptions() => WinAppHost.Options(Config, AppId, AppPath);
 
-    /// <summary>The config with the target's engine set to the <see cref="WinAppEngine"/> over the app the target names.</summary>
-    protected override E2EConfig Config =>
-        _config ??= base.Config.WithTarget(base.Config.Target.Name, WinAppEngine.Create(CreateWinAppOptions()));
+    /// <summary>The <see cref="WinAppEngine"/> over the app the target names, which the fixture runs when the target declares no engine.</summary>
+    protected override IEngineDefinition? CreateEngineDefinition() =>
+        _engine ??= WinAppEngine.Create(CreateWinAppOptions());
 
     /// <summary>A desktop app is slower than a browser: each action waits for the window to settle, and the model sees a new tree after it.</summary>
     protected override TimeSpan StepTimeout => TimeSpan.FromSeconds(90);
