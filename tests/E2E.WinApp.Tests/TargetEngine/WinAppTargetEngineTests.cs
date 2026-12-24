@@ -2,7 +2,9 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Engine;
 using E2E.WinApp;
+using E2E.WinApp.Tests.Helpers;
 
 namespace E2E.WinApp.Tests.TargetEngine;
 
@@ -98,5 +100,46 @@ public sealed class WinAppTargetEngineTests
         );
         Assert.Equal("INVALID_CONFIG", none.Code);
         Assert.Contains("needs app.appPath or app.bundleId", none.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_environment_executable_reaches_the_session_the_worker_opens()
+    {
+        var target = new TargetConfig
+        {
+            Name = "desk",
+            Platform = "windows",
+            App = new AppConfig { AppPath = "bin/Desk.exe", BundleId = "Desk" },
+        };
+        var built = WinAppTargetEngine.Create(target, Environment(("E2E_WINAPP_APP_PATH", "out/Desk.exe")));
+        var driver = new FakeWindowDriver();
+        // The runner hands the worker the app the config declares; the environment's build still wins, as it does for the CLI and the fixtures.
+        var worker = await WinAppEngine
+            .Create(new WinAppEngineAdapter(built.Options, () => driver))
+            .Start!(
+                new EngineStartOptions<WinAppWorkerData>
+                {
+                    ProjectRoot = Harness.Root,
+                    OnNotice = _ => { },
+                    App = new EngineAppInfo { AppPath = "bin/Desk.exe", BundleId = "Desk" },
+                }
+            );
+        var handle = await worker.Open(new EngineOpenOptions { AttemptId = "a1" });
+        try
+        {
+            var session = ((Window)handle.Extend!(null!, null!).Context!).Session;
+            Assert.Equal(Path.GetFullPath("out/Desk.exe", Harness.Root), session.AppPath);
+        }
+        finally
+        {
+            try
+            {
+                await handle.Dispose!(new EngineDisposeOptions());
+            }
+            finally
+            {
+                await worker.Dispose(new EngineDisposeOptions());
+            }
+        }
     }
 }
