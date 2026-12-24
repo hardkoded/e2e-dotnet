@@ -160,7 +160,8 @@ internal static class MobileWorker
                 }
                 catch (Exception cause) when (cause is IOException or UnauthorizedAccessException)
                 {
-                    // A scratch directory a recording still holds is the system's to clean.
+                    // A scratch directory a recording still holds is the system's to clean: say so, and go on.
+                    init.Log($"could not remove the scratch directory {artifacts}: {cause.GetType().Name}");
                 }
 
                 if (primary)
