@@ -458,7 +458,10 @@ public sealed class CdpSessionRecoveryTests
         await session.ObserveAsync(None);
         Assert.Equal(
             "1",
-            await WebEngineAdapter.SurfaceOf(session)!.Page().EvaluateAsync<string>("() => sessionStorage.getItem('clicks')")
+            await WebEngineAdapter
+                .SurfaceOf(session)!
+                .Page()
+                .EvaluateAsync<string>("() => sessionStorage.getItem('clicks')")
         );
         Assert.Equal(1, reconnected);
     }
@@ -797,7 +800,10 @@ public sealed class CdpSessionRecoveryTests
         clock.Advance(TimeSpan.FromMilliseconds(800));
         var error = await evaluating;
         Assert.Equal("OPERATION_TIMEOUT", error.Code);
-        Assert.Equal("true", await WebEngineAdapter.SurfaceOf(session)!.Page().GetAttributeAsync("body", "data-started"));
+        Assert.Equal(
+            "true",
+            await WebEngineAdapter.SurfaceOf(session)!.Page().GetAttributeAsync("body", "data-started")
+        );
     }
 
     /// <summary>The page's <c>data-started</c>, or null while the page is the one that was closed and the session has not yet swapped it for the reconnected one.</summary>

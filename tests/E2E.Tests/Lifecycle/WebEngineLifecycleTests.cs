@@ -170,7 +170,9 @@ public sealed class WebEngineLifecycleTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = EngineHandleAdapter.ToHandle(new WebEngineAdapter(new WebEngineOptions { Headless = true })),
+                EngineHandle = EngineHandleAdapter.ToHandle(
+                    new WebEngineAdapter(new WebEngineOptions { Headless = true })
+                ),
                 BaseUrl = site.Url,
                 TestTitle = "web engine lifecycle",
                 TestTimeout = TimeSpan.FromSeconds(60),
@@ -365,7 +367,8 @@ public sealed class WebEngineLifecycleTests
                 DeviceScaleFactor = 2,
             }
         );
-        Task<double> Ratio() => WebEngineAdapter.SurfaceOf(session)!.Page().EvaluateAsync<double>("() => devicePixelRatio");
+        Task<double> Ratio() =>
+            WebEngineAdapter.SurfaceOf(session)!.Page().EvaluateAsync<double>("() => devicePixelRatio");
         var state = await session.CaptureStateAsync(CancellationToken.None);
 
         await session.ClearStateAsync(CancellationToken.None);
@@ -1013,7 +1016,11 @@ public sealed class WebEngineLifecycleTests
     private static Task<IEngineSession> StartWithArtifactsAsync(string url, string artifactsDir) =>
         StartWithArtifactsAsync(new WebEngineAdapter(new WebEngineOptions { Headless = true }), url, artifactsDir);
 
-    private static Task<IEngineSession> StartWithArtifactsAsync(WebEngineAdapter engine, string url, string artifactsDir) =>
+    private static Task<IEngineSession> StartWithArtifactsAsync(
+        WebEngineAdapter engine,
+        string url,
+        string artifactsDir
+    ) =>
         engine.StartAsync(
             new EngineStartOptions
             {

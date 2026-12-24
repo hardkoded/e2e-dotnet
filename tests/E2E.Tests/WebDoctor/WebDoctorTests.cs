@@ -35,7 +35,10 @@ public sealed class WebDoctorTests : IDisposable
     {
         Assert.Equal(
             [new EngineDoctorCheck("browser", EngineDoctorStatus.Skip, "the browser is attached over CDP")],
-            await new WebEngineAdapter(new WebEngineOptions { Connect = Attach }).DoctorAsync(Info(), CancellationToken.None)
+            await new WebEngineAdapter(new WebEngineOptions { Connect = Attach }).DoctorAsync(
+                Info(),
+                CancellationToken.None
+            )
         );
         Assert.Equal(
             [

@@ -245,7 +245,10 @@ public sealed class AttemptScopeTests
         var session = await worker.StartAsync(Runner.Attempt("a1"), None);
         await session.OpenAsync("http://app.test/", None);
         dialer.Browsers[0].Drop();
-        Assert.Equal("reattached", await WebEngineAdapter.Guard(session, "probe", None, () => Task.FromResult("reattached")));
+        Assert.Equal(
+            "reattached",
+            await WebEngineAdapter.Guard(session, "probe", None, () => Task.FromResult("reattached"))
+        );
         Assert.Equal(
             ["wss://0.example", reconnect ? "wss://0.example/reconnect" : "wss://0.example"],
             dialer.Endpoints

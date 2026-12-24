@@ -40,7 +40,8 @@ public sealed class TraceCacheConfigTests
                 TimezoneId = "Europe/Warsaw",
             }
         );
-        string Key(WebEngineAdapter engine) => Sessions.ReplayIdentity(target.Name, target.Platform, engine, app).AppIdentity;
+        string Key(WebEngineAdapter engine) =>
+            Sessions.ReplayIdentity(target.Name, target.Platform, engine, app).AppIdentity;
 
         var key = Key(narrow);
         Assert.NotEqual(Key(web), key);

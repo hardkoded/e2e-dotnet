@@ -43,7 +43,9 @@ public sealed class BrowserEvaluateErrorBoundariesTests
         await AttemptAsync(async session =>
         {
             var error = rejection.StartsWith("Target", StringComparison.Ordinal)
-                ? await EvaluateWhileAsync(session, () => WebEngineAdapter.SurfaceOf(session.Engine)!.Page().CloseAsync())
+                ? await EvaluateWhileAsync(session, () =>
+                    WebEngineAdapter.SurfaceOf(session.Engine)!.Page().CloseAsync()
+                )
                 : await Assert.ThrowsAsync<EngineException>(() =>
                     session
                         .Web()

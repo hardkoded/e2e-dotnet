@@ -43,7 +43,9 @@ public sealed class WebColorSchemeReducedMotionTests
         Assert.NotNull(profile);
         Assert.Equal("dark", (string?)profile["colorScheme"]);
 
-        profile = new WebEngineAdapter(new WebEngineOptions { ReducedMotion = WebReducedMotion.Reduce }).ReplayProfile();
+        profile = new WebEngineAdapter(
+            new WebEngineOptions { ReducedMotion = WebReducedMotion.Reduce }
+        ).ReplayProfile();
         Assert.NotNull(profile);
         Assert.Equal("reduce", (string?)profile["reducedMotion"]);
 

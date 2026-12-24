@@ -263,7 +263,11 @@ public sealed class ContextSetNetworkInTests
         });
     }
 
-    private static async Task AttemptAsync(WebEngineAdapter engine, TinySite app, Func<Browser, IEngineSession, Task> body)
+    private static async Task AttemptAsync(
+        WebEngineAdapter engine,
+        TinySite app,
+        Func<Browser, IEngineSession, Task> body
+    )
     {
         await using var session = await engine.StartAsync(
             new EngineStartOptions { BaseUrl = app.Url, ActionTimeout = TimeSpan.FromSeconds(30) },

@@ -39,7 +39,10 @@ public sealed class PerContextWebOptionsTests
             "viewport",
             Assert
                 .Throws<TestException>(() =>
-                    WebEngineAdapter.ContextSettings(settings, new WebLaunchOptions { Viewport = new WebViewport(0, 800) })
+                    WebEngineAdapter.ContextSettings(
+                        settings,
+                        new WebLaunchOptions { Viewport = new WebViewport(0, 800) }
+                    )
                 )
                 .Message,
             StringComparison.Ordinal

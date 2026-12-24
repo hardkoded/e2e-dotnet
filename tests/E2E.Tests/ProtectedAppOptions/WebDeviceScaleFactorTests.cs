@@ -39,6 +39,8 @@ public sealed class WebDeviceScaleFactorTests
     public void Takes_a_whole_or_fractional_factor_with_the_default_viewport_or_a_size()
     {
         _ = new WebEngineAdapter(new WebEngineOptions { DeviceScaleFactor = 2 });
-        _ = new WebEngineAdapter(new WebEngineOptions { DeviceScaleFactor = 1.5, Viewport = new WebViewport(390, 844) });
+        _ = new WebEngineAdapter(
+            new WebEngineOptions { DeviceScaleFactor = 1.5, Viewport = new WebViewport(390, 844) }
+        );
     }
 }

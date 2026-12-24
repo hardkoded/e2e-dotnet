@@ -25,7 +25,9 @@ public sealed class MaskedFallbackAfterAStalledSemanticReaderTests
         var operation = TimeSpan.FromSeconds(2);
         var stalled = false;
         using var site = await TinySite.StartAsync("<!doctype html><title>Fallback</title>");
-        var engine = new WebEngineAdapter(new WebEngineOptions { Headless = true, Viewport = new WebViewport(320, 200) })
+        var engine = new WebEngineAdapter(
+            new WebEngineOptions { Headless = true, Viewport = new WebViewport(320, 200) }
+        )
         {
             ReadFrame = (_, reader, arguments) =>
                 stalled

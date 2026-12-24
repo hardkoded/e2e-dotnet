@@ -106,7 +106,10 @@ public sealed class RunnerEngineContractTests
     [Test]
     public void Ends_the_attempt_when_session_restore_fails_after_it_started()
     {
-        var spy = SessionFixtureBase.Spy = new StateSpyEngine(new WebEngineAdapter(new WebEngineOptions()), failRestore: true);
+        var spy = SessionFixtureBase.Spy = new StateSpyEngine(
+            new WebEngineAdapter(new WebEngineOptions()),
+            failRestore: true
+        );
 
         var results = NestedSessionRun.Run("capture session", nameof(SessionContractFixture.Consumes_session));
 

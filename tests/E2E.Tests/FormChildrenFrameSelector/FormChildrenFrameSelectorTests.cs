@@ -27,7 +27,10 @@ public sealed class FormChildrenFrameSelectorTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        _session = await new WebEngineAdapter(headless: true).StartAsync(new EngineStartOptions(), CancellationToken.None);
+        _session = await new WebEngineAdapter(headless: true).StartAsync(
+            new EngineStartOptions(),
+            CancellationToken.None
+        );
         try
         {
             await _session.OpenAsync("about:blank", CancellationToken.None);

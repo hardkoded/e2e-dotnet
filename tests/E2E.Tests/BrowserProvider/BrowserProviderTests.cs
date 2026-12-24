@@ -273,7 +273,10 @@ public sealed class BrowserProviderTests
         var session = await worker.StartAsync(Runner.Attempt("a1"), None);
         await session.OpenAsync("http://app.test/", None);
         dialer.Browsers[0].Drop();
-        Assert.Equal("recovered", await WebEngineAdapter.Guard(session, "probe", None, () => Task.FromResult("recovered")));
+        Assert.Equal(
+            "recovered",
+            await WebEngineAdapter.Guard(session, "probe", None, () => Task.FromResult("recovered"))
+        );
         var recovered = dialer.Targets[1];
         Assert.Equal(reconnect ? "wss://0.example/reconnect" : "wss://0.example", recovered.Endpoint);
         Assert.Equal(headers, recovered.Headers);

@@ -340,7 +340,9 @@ public sealed class ReadThroughNavigationTests
                 new E2ESessionOptions
                 {
                     EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                        new WebEngineAdapter(new WebEngineOptions { Headless = true, Viewport = new WebViewport(320, 200) })
+                        new WebEngineAdapter(
+                            new WebEngineOptions { Headless = true, Viewport = new WebViewport(320, 200) }
+                        )
                     ),
                     BaseUrl = site.Url,
                     ProjectRoot = projectRoot,

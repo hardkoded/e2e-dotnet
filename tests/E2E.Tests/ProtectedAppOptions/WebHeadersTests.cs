@@ -31,12 +31,16 @@ public sealed class WebHeadersTests
         foreach (var value in new[] { "v\r\nx-b: injected", "token\u0000suffix", "\u007f" })
         {
             var error = Assert.Throws<EngineException>(() =>
-                new WebEngineAdapter(new WebEngineOptions { Headers = new Dictionary<string, string> { ["x-a"] = value } })
+                new WebEngineAdapter(
+                    new WebEngineOptions { Headers = new Dictionary<string, string> { ["x-a"] = value } }
+                )
             );
             Assert.Equal("INVALID_CONFIG", error.Code);
             Assert.Contains("control character", error.Message, StringComparison.Ordinal);
         }
 
-        _ = new WebEngineAdapter(new WebEngineOptions { Headers = new Dictionary<string, string> { ["x-a"] = "a\tb" } });
+        _ = new WebEngineAdapter(
+            new WebEngineOptions { Headers = new Dictionary<string, string> { ["x-a"] = "a\tb" } }
+        );
     }
 }

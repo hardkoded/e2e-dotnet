@@ -48,7 +48,8 @@ public static class WebEngine
                 Name = Name,
                 Version = EngineVersion,
                 Platform = Name,
-                AppIdentity = (app, projectRoot) => WebEngineAdapter.AppIdentityOf(app.Url, app.Service, projectRoot) ?? Name,
+                AppIdentity = (app, projectRoot) =>
+                    WebEngineAdapter.AppIdentityOf(app.Url, app.Service, projectRoot) ?? Name,
                 Validate = (app, options) => ((IEngine)adapter).Validate(app, options),
                 StartAttempt = async context =>
                 {
@@ -143,7 +144,8 @@ public static class WebEngine
                 },
                 Actions = WebEngineAdapter.WebActionKinds.ToArray(),
                 TapModifiers = true,
-                PerformAt = (point, action, context) => Require().PerformAtAsync(point, action, context, context.Signal),
+                PerformAt = (point, action, context) =>
+                    Require().PerformAtAsync(point, action, context, context.Signal),
                 PointerActions = EngineActionKinds.Pointer,
                 ViewportIntersection = (nodeRef, context) =>
                     Require().ViewportIntersectionAsync(new SemanticNode(nodeRef), context, context.Signal),
@@ -156,7 +158,9 @@ public static class WebEngine
                 {
                     Open = (url, context) => Require().OpenAsync(url, context, context.Signal),
                     Back = context => Require().BackAsync(context, context.Signal),
-                    Resize = (size, context) => Require().ResizeAsync(new TraceViewport((int)size.Width, (int)size.Height), context, context.Signal),
+                    Resize = (size, context) =>
+                        Require()
+                            .ResizeAsync(new TraceViewport((int)size.Width, (int)size.Height), context, context.Signal),
                     SwitchTab = (index, context) => Require().SwitchTabAsync(index, context, context.Signal),
                     CloseTab = (index, context) => Require().CloseTabAsync(index, context, context.Signal),
                     Restart = context => Require().RestartAsync(context, context.Signal),
@@ -167,11 +171,14 @@ public static class WebEngine
                 {
                     Screenshot = async (options, context) =>
                     {
-                        var blob = await Require().ScreenshotBlobAsync(options, context, context.Signal).ConfigureAwait(false);
-                        return blob ?? throw new EngineException(
-                            EngineErrorCodes.EngineFailure,
-                            "the web engine returned no screenshot"
-                        );
+                        var blob = await Require()
+                            .ScreenshotBlobAsync(options, context, context.Signal)
+                            .ConfigureAwait(false);
+                        return blob
+                            ?? throw new EngineException(
+                                EngineErrorCodes.EngineFailure,
+                                "the web engine returned no screenshot"
+                            );
                     },
                     StartVideo = context => Require().StartVideoAsync(context.Signal),
                     StopVideo = context => Require().StopVideoAsync(context.Signal),
@@ -179,7 +186,8 @@ public static class WebEngine
                 State = new EngineStateSpec
                 {
                     Capture = async context => await Require().CaptureStateAsync(context.Signal).ConfigureAwait(false),
-                    Restore = async (state, context) => await Require().RestoreStateAsync(state, context, context.Signal).ConfigureAwait(false),
+                    Restore = async (state, context) =>
+                        await Require().RestoreStateAsync(state, context, context.Signal).ConfigureAwait(false),
                 },
             }
         );

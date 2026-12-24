@@ -202,7 +202,9 @@ public sealed class SurfaceScreenshotWhileNavigatingTests
                 new E2ESessionOptions
                 {
                     EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                        new WebEngineAdapter(new WebEngineOptions { Headless = true, Viewport = new WebViewport(320, 200) })
+                        new WebEngineAdapter(
+                            new WebEngineOptions { Headless = true, Viewport = new WebViewport(320, 200) }
+                        )
                         {
                             CapturePage = (page, options) =>
                                 capture is null ? page.ScreenshotAsync(options) : capture(page, site, options),

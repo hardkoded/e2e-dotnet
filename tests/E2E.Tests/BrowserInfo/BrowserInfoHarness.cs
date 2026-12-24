@@ -39,7 +39,11 @@ internal static class BrowserInfoHarness
         );
 
     /// <summary>Starts an attempt of <paramref name="engine"/> (upstream's <c>startAttempt</c>).</summary>
-    public static Task<IEngineSession> StartAttemptAsync(WebEngineAdapter engine, string baseUrl, string artifactsDir) =>
+    public static Task<IEngineSession> StartAttemptAsync(
+        WebEngineAdapter engine,
+        string baseUrl,
+        string artifactsDir
+    ) =>
         engine.StartAsync(
             new EngineStartOptions
             {

@@ -45,7 +45,10 @@ public sealed class ANodeInsideAHiddenFrameTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        _session = await new WebEngineAdapter(headless: true).StartAsync(new EngineStartOptions(), CancellationToken.None);
+        _session = await new WebEngineAdapter(headless: true).StartAsync(
+            new EngineStartOptions(),
+            CancellationToken.None
+        );
         await _session.OpenAsync("about:blank", CancellationToken.None);
         _page = WebEngineAdapter.SurfaceOf(_session)!.Page();
         await _page.SetContentAsync(Document);
