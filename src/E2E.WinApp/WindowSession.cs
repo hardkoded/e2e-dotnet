@@ -241,6 +241,7 @@ public sealed partial class WindowSession
     public ValueTask DisposeAsync() => new(CloseAsync(E2EDefaults.CleanupTimeout, CancellationToken.None));
 
     /// <summary>Ends the app this session started and the driver, within a budget: a close that outlives it is abandoned, as one that fails is.</summary>
+    [SlopwatchSuppress("SW003", "The app is going away either way, so a failed close of it changes nothing")]
     internal async Task CloseAsync(TimeSpan timeout, CancellationToken cancellationToken)
     {
         var driver = _driver;
@@ -376,6 +377,7 @@ public sealed partial class WindowSession
         };
 
     /// <summary>One line of what the app wrote, for the attempt's app log. A sink that throws never fails the attempt.</summary>
+    [SlopwatchSuppress("SW003", "The log is a reader of the attempt, never a reason it fails")]
     private void Log(AppLogEntry entry)
     {
         try
