@@ -51,7 +51,7 @@ public sealed class LifecycleTests
             await harness.Engine.PrepareAsync(harness.PrepareInfo(1), CancellationToken.None);
         }
 
-        var handle = parent is null ? MobileEngine.BuildEngine(harness.Engine.Runtime) : parent.Sibling!();
+        var handle = parent is null ? MobileEngine.BuildHandle(harness.Engine.Runtime) : parent.Sibling!();
         await handle.Init!(
             new EngineInitInfo
             {
@@ -138,73 +138,191 @@ public sealed class LifecycleTests
     }
 
     [Fact]
+    public async Task Never_lets_a_stale_handle_disposed_again_close_the_handle_that_replaced_it_on_the_workers_device()
+    {
+        var h = Harness.Create();
+        var engine = MobileEngine.BuildEngine(h.Engine.Runtime);
+        var worker = await StartWorker(engine, h);
+        var first = await worker.Open(new EngineOpenOptions { AttemptId = "a1" });
+        await first.Dispose!(Cleanup());
+        var second = await worker.Open(new EngineOpenOptions { AttemptId = "a2" });
+        var primary = Assert.Single(h.Engine.ActiveSurfaces);
+        await first.Dispose!(Cleanup());
+
+        // The replacement still holds the worker's device, and the stale handle reaches it no more.
+        Assert.Same(primary, Assert.Single(h.Engine.ActiveSurfaces));
+        var stale = await Assert.ThrowsAsync<EngineException>(() => first.Observe!(null, Call()));
+        Assert.Equal("INVALID_STATE", stale.Code);
+        Assert.Equal("this mobile handle was disposed", stale.Message);
+        await second.Dispose!(Cleanup());
+        Assert.Empty(h.Engine.ActiveSurfaces);
+        await worker.Dispose(Cleanup());
+    }
+
+    [Fact]
+    public async Task Partial_Reports_extra_context_cleanup_failures_after_disposing_every_device()
+    {
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var extras = new List<string>();
+        var clients = new Dictionary<string, FakeDeviceClient>();
+        FakeDeviceClient Scripted(Func<CancellationToken, Task<JsonNode?>> close)
+        {
+            var client = new FakeDeviceClient();
+            client.Respond(DeviceMethods.CaptureSnapshot, _ => FakeDeviceClient.SettingsSnapshot());
+            client.Respond(DeviceMethods.AppsOpen, _ => new JsonObject { ["session"] = "s", ["appName"] = "Settings" });
+            client.RespondAsync(DeviceMethods.SessionsClose, (_, token) => close(token));
+            client.Respond(DeviceMethods.DevicesList, _ =>
+                Inventory(
+                    ("ios", "U-17", "iPhone 17", true),
+                    ("ios", "U-17P", "iPhone 17 Pro", true),
+                    ("ios", "U-16", "iPhone 16", true)
+                )
+            );
+            return client;
+        }
+
+        var h = Harness.Create(
+            options => options with { Devices = ["iPhone 17", "iPhone 17 Pro", "iPhone 16"] },
+            clientFor: session =>
+            {
+                if (!session.Contains("-ctx-", StringComparison.Ordinal))
+                {
+                    return null;
+                }
+
+                lock (extras)
+                {
+                    if (!clients.TryGetValue(session, out var client))
+                    {
+                        // The first context's close fails; the second's waits until the test lets it finish.
+                        extras.Add(session);
+                        clients[session] = client =
+                            extras.Count == 1
+                                ? Scripted(_ => throw new InvalidOperationException("scrub failed"))
+                                : Scripted(async token =>
+                                {
+                                    await finish.Task.WaitAsync(token);
+                                    return new JsonObject();
+                                });
+                    }
+
+                    return client;
+                }
+            }
+        );
+        h.Fake.Respond(DeviceMethods.DevicesList, _ =>
+            Inventory(
+                ("ios", "U-17", "iPhone 17", true),
+                ("ios", "U-17P", "iPhone 17 Pro", true),
+                ("ios", "U-16", "iPhone 16", true)
+            )
+        );
+        var engine = MobileEngine.BuildEngine(h.Engine.Runtime);
+        var worker = await StartWorker(engine, h);
+        await worker.Open(new EngineOpenOptions { AttemptId = "a1" });
+        await worker.Open(new EngineOpenOptions { AttemptId = "a2" });
+        await worker.Open(new EngineOpenOptions { AttemptId = "a3" });
+        var closes = Methods(h, "sessions.close").Count;
+
+        var disposal = worker.Dispose(Cleanup());
+        try
+        {
+            // One device is still closing: the dispose waits for it.
+            await Task.Delay(100);
+            Assert.False(disposal.IsCompleted);
+        }
+        finally
+        {
+            finish.SetResult();
+        }
+
+        // Partial: the port's close absorbs a session close that fails, so the failure upstream's test scripts (a device whose dispose rejects)
+        // reaches the worker's dispose only through a locale restore or a storage scrub (#4435).
+        await disposal;
+        Assert.True(Methods(h, "sessions.close").Count > closes);
+    }
+
+    [Fact]
     public async Task Opens_a_second_handle_on_another_free_device_of_the_pool_and_refuses_one_when_none_is_free()
     {
-        var h = Harness.Create(options => options with { Devices = ["iPhone 17", "iPhone 17 Pro"] });
-        h.Fake.Respond(DeviceMethods.DevicesList, _ =>
-            Inventory(("ios", "U-17", "iPhone 17", true), ("ios", "U-17P", "iPhone 17 Pro", true))
-        );
-        var root = await StartedWorker(h);
-        await StartAttempt(root);
-        var second = await StartedWorker(h, root);
-        await StartAttempt(second, "a2");
-
-        // A session of its own, named after the worker's, so it never resumes another worker's or run's.
-        Assert.Matches("-ctx-[0-9a-f]{8}$", h.Sessions[^1]);
-        Assert.Contains(h.Fake.Calls, call =>
-            call.Method == "devices.boot" && call.Args?["udid"]?.GetValue<string>() == "U-17P"
-        );
-        var closes = h.Fake.Methods().Count(method => method == "sessions.close");
-
-        // Closing it ends its session, which frees the device; the first handle stays open.
-        await EndAttempt(second);
-        await second.Dispose!(
-            new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(5), Signal = CancellationToken.None }
-        );
-        Assert.Equal(closes + 1, h.Fake.Methods().Count(method => method == "sessions.close"));
-        var again = await StartedWorker(h, root);
-        await StartAttempt(again, "a3");
-        await EndAttempt(again);
-
-        // One device, already driven: another context has nowhere to run.
-        var single = Harness.Create(options => options with { Device = "iPhone 17" });
-        single.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "U-17", "iPhone 17", true)));
-        var only = await StartedWorker(single);
-        await StartAttempt(only);
-        var refused = await Assert.ThrowsAsync<EngineException>(async () =>
-            await StartAttempt(await StartedWorker(single, only), "a2")
-        );
-        Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
-        Assert.Contains("another context needs another ios device", refused.Message, StringComparison.Ordinal);
-
-        // A provider's lease is the only device a worker may drive, and it never queries local reservations.
-        var leased = Harness.Create(options => options with { Provider = EngineAttach.AttachFixture.Farm() });
-        var preparedLease = await leased.Engine.PrepareAsync(leased.PrepareInfo(), CancellationToken.None);
-        var leasedWorker = MobileEngine.BuildEngine(leased.Engine.Runtime);
-        EngineInitInfo LeaseInfo() =>
-            new()
-            {
-                RunId = "run-1",
-                TargetName = "ios",
-                WorkerSlot = 0,
-                Env = Harness.WorkerEnv(preparedLease),
-                ProjectRoot = leased.Root,
-                Log = _ => { },
-                GetReservedResources = _ =>
-                    throw new InvalidOperationException("leased devices never query local reservations"),
-            };
-        await leasedWorker.Init!(LeaseInfo());
-        await StartAttempt(leasedWorker);
-        var leaseRefused = await Assert.ThrowsAsync<EngineException>(async () =>
+        var cleanups = new List<Func<Task>>();
+        try
         {
-            var other = leasedWorker.Sibling!();
-            await other.Init!(LeaseInfo());
-            await StartAttempt(other, "a2");
-        });
-        Assert.Equal("UNSUPPORTED_CAPABILITY", leaseRefused.Code);
-        await EndAttempt(leasedWorker);
-        await leased.Engine.FinishAsync(Harness.FinishInfo(), CancellationToken.None);
-        await EndAttempt(root);
+            var h = Harness.Create(options => options with { Devices = ["iPhone 17", "iPhone 17 Pro"] });
+            h.Fake.Respond(DeviceMethods.DevicesList, _ =>
+                Inventory(("ios", "U-17", "iPhone 17", true), ("ios", "U-17P", "iPhone 17 Pro", true))
+            );
+            var engine = MobileEngine.BuildEngine(h.Engine.Runtime);
+            var root = await StartWorker(engine, h);
+            var first = await root.Open(new EngineOpenOptions { AttemptId = "a1" });
+            cleanups.Add(() => first.Dispose!(Cleanup()));
+            cleanups.Add(() => root.Dispose(Cleanup()));
+            var second = await root.Open(new EngineOpenOptions { AttemptId = "a2" });
+
+            // A session of its own, named after the worker's, so it never resumes another worker's or run's.
+            Assert.Matches("-ctx-[0-9a-f]{8}$", h.Sessions[^1]);
+            Assert.Contains(h.Fake.Calls, call =>
+                call.Method == "devices.boot" && call.Args?["udid"]?.GetValue<string>() == "U-17P"
+            );
+            var closes = h.Fake.Methods().Count(method => method == "sessions.close");
+
+            // Closing it ends its session, which frees the device; the first handle stays open.
+            await second.Dispose!(Cleanup());
+            Assert.Equal(closes + 1, h.Fake.Methods().Count(method => method == "sessions.close"));
+            var again = await root.Open(new EngineOpenOptions { AttemptId = "a3" });
+            await again.Dispose!(Cleanup());
+
+            // One device, already driven: another context has nowhere to run.
+            var single = Harness.Create(options => options with { Device = "iPhone 17" });
+            single.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("ios", "U-17", "iPhone 17", true)));
+            var onlyEngine = MobileEngine.BuildEngine(single.Engine.Runtime);
+            var only = await StartWorker(onlyEngine, single);
+            cleanups.Add(() => only.Dispose(Cleanup()));
+            var onlyHandle = await only.Open(new EngineOpenOptions { AttemptId = "a1" });
+            cleanups.Add(() => onlyHandle.Dispose!(Cleanup()));
+            var refused = await Assert.ThrowsAsync<EngineException>(async () =>
+                await only.Open(new EngineOpenOptions { AttemptId = "a2" })
+            );
+            Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
+            Assert.Contains("another context needs another ios device", refused.Message, StringComparison.Ordinal);
+
+            // A provider's lease is the only device a worker may drive, and it never queries local reservations.
+            var leased = Harness.Create(options => options with { Provider = EngineAttach.AttachFixture.Farm() });
+            var leasedEngine = MobileEngine.BuildEngine(leased.Engine.Runtime);
+            var preparedLease = await leasedEngine.Prepare!(
+                new EnginePrepareOptions
+                {
+                    RunId = "run-1",
+                    TargetName = "ios",
+                    ProjectRoot = leased.Root,
+                    App = new EngineAppInfo { BundleId = "Settings" },
+                    MaxWorkers = 1,
+                    OnNotice = _ => { },
+                }
+            );
+            var leasedWorker = await leasedEngine.Start!(
+                new EngineStartOptions<MobileWorkerData>
+                {
+                    ProjectRoot = leased.Root,
+                    Worker = Assert.Single(preparedLease.Workers!),
+                    GetReservedResources = _ =>
+                        throw new InvalidOperationException("leased devices never query local reservations"),
+                    OnNotice = _ => { },
+                }
+            );
+            cleanups.Add(() => leasedWorker.Dispose(Cleanup()));
+            cleanups.Add(() => preparedLease.Dispose!(Cleanup()));
+            var leasedHandle = await leasedWorker.Open(new EngineOpenOptions { AttemptId = "a1" });
+            cleanups.Add(() => leasedHandle.Dispose!(Cleanup()));
+            var leaseRefused = await Assert.ThrowsAsync<EngineException>(async () =>
+                await leasedWorker.Open(new EngineOpenOptions { AttemptId = "a2" })
+            );
+            Assert.Equal("UNSUPPORTED_CAPABILITY", leaseRefused.Code);
+        }
+        finally
+        {
+            await DisposeAllAsync(cleanups);
+        }
     }
 
     [Fact]
@@ -278,7 +396,7 @@ public sealed class LifecycleTests
                 GetReservedResources = _ => Task.FromResult<IReadOnlyList<string>>([.. held]),
             };
 
-        var root = MobileEngine.BuildEngine(worker0.Engine.Runtime);
+        var root = MobileEngine.BuildHandle(worker0.Engine.Runtime);
         await root.Init!(WorkerInfo());
         await StartAttempt(root);
 
@@ -321,28 +439,116 @@ public sealed class LifecycleTests
         await EndAttempt(root);
     }
 
+    /// <summary>Runs every cleanup, the last registered first, whatever one of them throws; the failures come out together.</summary>
+    private static async Task DisposeAllAsync(List<Func<Task>> cleanups)
+    {
+        List<Exception> failures = [];
+        for (var index = cleanups.Count - 1; index >= 0; index--)
+        {
+            try
+            {
+                await cleanups[index]();
+            }
+            catch (Exception cause)
+            {
+                failures.Add(cause);
+            }
+        }
+
+        if (failures.Count > 0)
+        {
+            throw new AggregateException(failures);
+        }
+    }
+
+    private static EngineCall Call() => new(CancellationToken.None, TimeSpan.FromSeconds(5), OperationOrigin.Test);
+
+    private static EngineDisposeOptions Cleanup() =>
+        new() { Signal = CancellationToken.None, Timeout = TimeSpan.FromSeconds(5) };
+
+    private static Task<EngineWorker> StartWorker(
+        Engine<MobileWorkerData> engine,
+        Harness harness,
+        MobileWorkerData? worker = null
+    ) =>
+        engine.Start!(
+            new EngineStartOptions<MobileWorkerData>
+            {
+                ProjectRoot = harness.Root,
+                Worker = worker,
+                OnNotice = _ => { },
+            }
+        );
+
     [Fact]
-    public async Task Boots_under_a_session_named_after_the_target_and_worker_slot_launches_the_app_only_when_asked_and_closes_on_dispose()
+    // Partial: upstream hands the worker a resource and asserts the exact session list; the port's worker gets its session from prepare, which warms and
+    // closes a session of its own, so the list leaves out the warm ones.
+    public async Task Partial_Boots_once_per_worker_under_the_session_it_was_handed_launches_the_app_only_when_asked_and_closes_on_dispose()
     {
         var h = Harness.Create();
-        var session = await h.Boot();
-        await session.RestartAsync(CancellationToken.None);
-        Assert.Equal([Harness.SessionFor("ios-simulator", 0)], h.Sessions);
-        Assert.Equal(["devices.boot", "apps.open", "capture.snapshot"], h.Fake.Methods());
+        var engine = MobileEngine.BuildEngine(h.Engine.Runtime);
+        var prepared = await engine.Prepare!(
+            new EnginePrepareOptions
+            {
+                RunId = "run-1",
+                TargetName = "ios-simulator",
+                ProjectRoot = h.Root,
+                App = new EngineAppInfo { BundleId = "Settings" },
+                MaxWorkers = 1,
+                OnNotice = _ => { },
+            }
+        );
+        var warmed = h.Fake.Methods().Count;
+        var worker = await StartWorker(engine, h, Assert.Single(prepared.Workers!));
+        var handle = await worker.Open(new EngineOpenOptions { AttemptId = "a1" });
+        await handle.Restart!(Call());
+        Assert.Equal(
+            [Harness.SessionFor("ios-simulator", 0)],
+            h.Sessions.Where(session => !session.Contains("-boot-", StringComparison.Ordinal)).Distinct()
+        );
+        Assert.Equal(["devices.boot", "apps.open", "capture.snapshot"], h.Fake.Methods().Skip(warmed));
         JsonAssert.Args("""{"platform":"ios","pick":"newest"}""", h.Fake.LastArgs("devices.boot"));
         JsonAssert.Args(
             """{"snapshot":false,"app":"Settings","platform":"ios","relaunch":true}""",
             h.Fake.LastArgs("apps.open")
         );
 
-        await session.Surface.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
-        Assert.Equal("sessions.close", h.Fake.Methods()[^1]);
-        await session.Surface.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
-        Assert.Single(Methods(h, "sessions.close"));
+        await handle.Dispose!(Cleanup());
+        await handle.Dispose!(Cleanup());
 
-        // A closed session is gone, and the engine boots another: the engine outlives a worker.
-        await h.Boot("second");
-        Assert.Equal([Harness.SessionFor("ios-simulator", 0), Harness.SessionFor("second", 0)], h.Sessions);
+        // A handle launches nothing on its own: the app is where the last test left it.
+        handle = await worker.Open(new EngineOpenOptions { AttemptId = "a2" });
+        Assert.Single(Methods(h, "apps.open"));
+        await handle.Dispose!(Cleanup());
+
+        var closed = Methods(h, "sessions.close").Count;
+        await worker.Dispose(Cleanup());
+        Assert.Equal("sessions.close", h.Fake.Methods()[^1]);
+        Assert.Equal(closed + 1, Methods(h, "sessions.close").Count);
+        await worker.Dispose(Cleanup());
+        Assert.Equal(closed + 1, Methods(h, "sessions.close").Count);
+
+        // Another worker of the same engine boots again: the config-held engine outlives a worker.
+        var preparedSecond = await engine.Prepare!(
+            new EnginePrepareOptions
+            {
+                RunId = "run-1",
+                TargetName = "second",
+                ProjectRoot = h.Root,
+                App = new EngineAppInfo { BundleId = "Settings" },
+                MaxWorkers = 1,
+                OnNotice = _ => { },
+            }
+        );
+        var second = await StartWorker(engine, h, Assert.Single(preparedSecond.Workers!));
+        var again = await second.Open(new EngineOpenOptions { AttemptId = "a3" });
+        await again.Restart!(Call());
+        Assert.Equal(
+            [Harness.SessionFor("ios-simulator", 0), Harness.SessionFor("second", 0)],
+            h.Sessions.Where(session => !session.Contains("-boot-", StringComparison.Ordinal)).Distinct()
+        );
+        await again.Dispose!(Cleanup());
+        await second.Dispose(Cleanup());
     }
 
     [Fact]
@@ -1775,7 +1981,7 @@ public sealed class LifecycleTests
         {
             ["id"] = args?["udid"]?.GetValue<string>() ?? args?["device"]?.GetValue<string>() ?? "A",
         });
-        var root = MobileEngine.BuildEngine(h.Engine.Runtime);
+        var root = MobileEngine.BuildHandle(h.Engine.Runtime);
         await root.Init!(
             new EngineInitInfo
             {
@@ -1838,7 +2044,7 @@ public sealed class LifecycleTests
             Booted("U-17", "iPhone 17", "e2e-other-0"),
             Booted("U-17P", "iPhone 17 Pro")
         ));
-        var worker = MobileEngine.BuildEngine(h.Engine.Runtime);
+        var worker = MobileEngine.BuildHandle(h.Engine.Runtime);
         await worker.Init!(
             new EngineInitInfo
             {
@@ -1860,7 +2066,7 @@ public sealed class LifecycleTests
             Booted("U-17", "iPhone 17", "e2e-other-0"),
             Booted("U-17P", "iPhone 17 Pro", "e2e-other-1")
         ));
-        var none = MobileEngine.BuildEngine(held.Engine.Runtime);
+        var none = MobileEngine.BuildHandle(held.Engine.Runtime);
         await none.Init!(
             new EngineInitInfo
             {

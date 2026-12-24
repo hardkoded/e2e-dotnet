@@ -82,7 +82,7 @@ public sealed class ProvisionOnAnAttachedSessionTests
             Assert.Single(Bindings(started))
         );
         Assert.Equal(["sessions.list"], android.Fake.Methods());
-        var handle = MobileEngine.BuildEngine(android.Engine.Runtime);
+        var handle = MobileEngine.BuildHandle(android.Engine.Runtime);
         await handle.Init!(
             new EngineInitInfo
             {

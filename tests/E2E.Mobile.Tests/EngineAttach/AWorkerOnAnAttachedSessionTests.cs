@@ -401,7 +401,7 @@ public sealed class AWorkerOnAnAttachedSessionTests : IDisposable
         });
         var prepared = await PrepareAsync(h);
         var env = Harness.WorkerEnv(prepared);
-        var root = MobileEngine.BuildEngine(h.Engine.Runtime);
+        var root = MobileEngine.BuildHandle(h.Engine.Runtime);
         var info = new EngineInitInfo
         {
             RunId = "run-1",
