@@ -34,6 +34,9 @@ public sealed class InterruptSignalsAgainstTheCliTests
     {
         using var stdout = new StringWriter();
         using var stderr = new StringWriter();
+        // A task an earlier test left faulted is reported when it is collected: collect it now, before this run listens.
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
         var exitCode = await ExploreCommand.RunAsync(
             [],
             stdout,
