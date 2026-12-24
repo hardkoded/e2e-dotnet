@@ -140,9 +140,14 @@ public static class ElectronEngine
                             .ConfigureAwait(false);
                     }
 #pragma warning disable CA1031 // The launch's own failure is the one thrown.
-                    catch (Exception)
+                    catch (Exception cleanup)
 #pragma warning restore CA1031
-                    { }
+                    {
+                        // Only the type is traced: the message may quote what the app printed.
+                        System.Diagnostics.Trace.TraceWarning(
+                            "e2e: ending an Electron handle that failed to start threw " + cleanup.GetType().Name
+                        );
+                    }
 
                     throw;
                 }
