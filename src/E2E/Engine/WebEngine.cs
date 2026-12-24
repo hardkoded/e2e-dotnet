@@ -2323,6 +2323,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         public string? Site { get; init; }
         private IPage? _page;
         private readonly object _pageLock = new();
+        private readonly object _windowBoundsLock = new();
+        private static readonly TimeSpan MaxSizeWindowWait = TimeSpan.FromSeconds(5);
         private Task<IPage>? _pendingPage;
         private ViewportSize? _viewport;
         private readonly double? _captureDeviceScaleFactor;
@@ -6539,15 +6541,27 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 return;
             }
 
+            // The window's size is cosmetic, so a slow browser gets less than the call that sets the viewport has.
+            var bound =
+                _actionTimeout > TimeSpan.Zero && _actionTimeout / 2 < MaxSizeWindowWait
+                    ? _actionTimeout / 2
+                    : MaxSizeWindowWait;
             try
             {
-                using var bound = new CancellationTokenSource(_actionTimeout);
-                var session = await page.Context.NewCDPSessionAsync(page).WaitAsync(bound.Token).ConfigureAwait(false);
+                // Waited for as a whole: a sizing left behind still ends, and detaches its session.
+                await SendWindowBoundsAsync(page).WaitAsync(bound).ConfigureAwait(false);
+            }
+            catch (TimeoutException) { }
+        }
+
+        private async Task SendWindowBoundsAsync(IPage page)
+        {
+            try
+            {
+                var session = await page.Context.NewCDPSessionAsync(page).ConfigureAwait(false);
                 try
                 {
-                    var version = (
-                        await session.SendAsync("Browser.getVersion").WaitAsync(bound.Token).ConfigureAwait(false)
-                    )!.Value;
+                    var version = (await session.SendAsync("Browser.getVersion").ConfigureAwait(false))!.Value;
                     if (
                         !version
                             .GetProperty("userAgent")
@@ -6558,21 +6572,18 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         return;
                     }
 
-                    var window = (
-                        await session
-                            .SendAsync("Browser.getWindowForTarget")
-                            .WaitAsync(bound.Token)
-                            .ConfigureAwait(false)
-                    )!.Value;
+                    var window = (await session.SendAsync("Browser.getWindowForTarget").ConfigureAwait(false))!.Value;
+                    Task sent;
 
-                    // Read last, so a sizing still in flight when the viewport changes does not send the old size.
-                    if (page.ViewportSize is not { } size)
+                    // Read and sent as one step, so of two sizings in flight the newest viewport is sent last.
+                    lock (_windowBoundsLock)
                     {
-                        return;
-                    }
+                        if (page.ViewportSize is not { } size)
+                        {
+                            return;
+                        }
 
-                    await session
-                        .SendAsync(
+                        sent = session.SendAsync(
                             "Browser.setWindowBounds",
                             new Dictionary<string, object>
                             {
@@ -6583,9 +6594,10 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                     ["height"] = size.Height,
                                 },
                             }
-                        )
-                        .WaitAsync(bound.Token)
-                        .ConfigureAwait(false);
+                        );
+                    }
+
+                    await sent.ConfigureAwait(false);
                 }
                 finally
                 {
@@ -6595,7 +6607,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
             catch (Exception)
             {
-                // The window's size is cosmetic, as upstream has it: the viewport is already set.
+                // As upstream has it: the viewport is already set.
             }
         }
 
