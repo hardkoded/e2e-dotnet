@@ -236,7 +236,7 @@ internal static class TestTimeout
     {
         var error = new TestException(
             "INVALID_ARGUMENT",
-            $"{api} cannot change the timeout from code left running after its test or hook ended: await the work the test or hook starts"
+            $"{api} cannot change the timeout from code left running after its test ended: await the work the test starts"
         );
         AbandonedWork.MarkRejection(error);
         return error;
