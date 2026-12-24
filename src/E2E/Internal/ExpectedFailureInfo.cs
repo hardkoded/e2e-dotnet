@@ -78,7 +78,8 @@ internal static class ExpectedFailureMarks
     /// <summary>
     /// Marks the running test expected to fail when <paramref name="condition"/> holds (upstream's <c>markRunningTestExpectedToFail</c>).
     /// Unlike a skip it does not throw: the body runs on. Outside a body there is no running test. A setup test, a serial group member, and
-    /// a test whose verdict is already reached (its teardown) publish no way to mark, and the call is a test error there.
+    /// a test whose verdict is already reached (its teardown) publish no way to mark, and the call is a test error there. A call from code a
+    /// test left running after it ended is a test error too, and its error is not charged to the next test.
     /// </summary>
     internal static void MarkRunningTestExpectedToFail(
         E2ESession? session,
@@ -88,6 +89,16 @@ internal static class ExpectedFailureMarks
         bool late
     )
     {
+        if (PollScopes.LeftRunning())
+        {
+            var error = new TestException(
+                "INVALID_ARGUMENT",
+                "test.fail() cannot mark a test from code left running after it ended: await the work the test starts"
+            );
+            AbandonedWork.MarkRejection(error);
+            throw error;
+        }
+
         if (session is null)
         {
             throw new InvalidOperationException(

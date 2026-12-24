@@ -47,7 +47,7 @@ public sealed class BrowserExpect
             target,
             ignoreCase,
             timeout,
-            current => string.Equals(Normalize(current), target, comparison),
+            current => string.Equals(Normalize(WithoutFragmentDirective(current)), target, comparison),
             cancellationToken
         );
     }
@@ -193,6 +193,25 @@ public sealed class BrowserExpect
     // The URL is compared as the browser serializes it, so the expected side goes through the same Uri form as the read one.
     private static string Normalize(string url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.AbsoluteUri : url;
+
+    // Upstream's withoutFragmentDirective (browser-screen.ts): a URL keeps a text fragment directive after its
+    // `#`, and toHaveURL compares the URL without that directive, as the page's location.href and Playwright do.
+    private static string WithoutFragmentDirective(string url)
+    {
+        var hash = url.IndexOf('#');
+        if (hash < 0)
+        {
+            return url;
+        }
+
+        var directive = url.IndexOf(":~:", hash, StringComparison.Ordinal);
+        if (directive < 0)
+        {
+            return url;
+        }
+
+        return url.Substring(0, directive == hash + 1 ? hash : directive);
+    }
 
     private Task UrlAsync(
         string label,

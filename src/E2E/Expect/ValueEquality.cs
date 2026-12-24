@@ -332,7 +332,8 @@ internal static class ValueEquality
         }
 
         // Jest's typeEquality: a strict comparison tells a class from another, and from a plain object.
-        if (strict && kind is Kind.Bag or Kind.Map && ClassOf(actual) != ClassOf(expected))
+        // A set and a map are compared by their entries in toEqual, so their class is only told apart by a strict comparison.
+        if (strict && kind is Kind.Bag or Kind.Map or Kind.Set && ClassOf(actual) != ClassOf(expected))
         {
             return false;
         }

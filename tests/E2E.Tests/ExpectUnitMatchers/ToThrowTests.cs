@@ -13,7 +13,9 @@ namespace E2E.Tests.ExpectUnitMatchers;
 /// it by a brand on the value). <c>a RegExp tests the message, the same way on every call</c> is partial (<c>Partial_</c>): a
 /// .NET <see cref="Regex"/> keeps no <c>lastIndex</c>, so there is no global or sticky flag to repeat. <c>refuses a value that is not a function, and an expectation of
 /// no known kind</c> is partial too: the expectation of no known kind cannot be passed to a typed overload. <c>points an async function at rejects</c> is partial:
-/// there is no unhandled-rejection event to listen to, so it checks the task's failure is observed instead.
+/// there is no unhandled-rejection event to listen to, so it checks the task's failure is observed instead. Not ported: the
+/// ArrayBuffer cause rows of <c>an error compares its message and its cause chain, not its class</c> and
+/// <c>a cause that is not an error compares by toEqual rules, null is no cause, and a loop ends</c> (a .NET value has no ArrayBuffer or DataView).
 /// </summary>
 public sealed class ToThrowTests
 {
