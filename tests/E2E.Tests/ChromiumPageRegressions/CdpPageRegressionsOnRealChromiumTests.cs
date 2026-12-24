@@ -309,6 +309,13 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
             "15,1,2,3,4,5,6,7,8,9,10,11,12,13,14,0,16,17,18,19,",
             await own.Page.EvaluateAsync<string>("() => document.querySelector('main').textContent")
         );
+
+        await own.NavigateAsync("/swap-on-enter-below");
+        await own.DragAsync("#cell5", "#cell15");
+        Assert.Equal(
+            "0,1,2,3,4,15,6,7,8,9,10,11,12,13,14,5,16,17,18,19,",
+            await own.Page.EvaluateAsync<string>("() => document.querySelector('main').textContent")
+        );
     }
 
     [Fact]
@@ -1060,6 +1067,264 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         )
     );
 
+    [Fact]
+    public async Task Drops_through_a_hint_the_drags_start_shows_over_a_target_that_was_clear_before_the_press()
+    {
+        await using var own = await TabAsync("/hint-on-dragstart");
+        await own.DragAsync("#card", "#row");
+
+        Assert.Equal(
+            "Moved",
+            await own.Page.EvaluateAsync<string>("() => document.querySelector('#result').textContent")
+        );
+    }
+
+    [Fact]
+    public async Task Uploads_to_and_selects_by_label_on_customized_built_ins_that_override_files_and_label()
+    {
+        await using var own = await TabAsync("/plain");
+        await own.Page.EvaluateAsync(
+            """
+            () => {
+              customElements.define('cv-picker', class extends HTMLInputElement {
+                get files() { return [...super.files]; }
+              }, { extends: 'input' });
+              customElements.define('locale-option', class extends HTMLOptionElement {
+                get label() { return 'Deutsch'; }
+              }, { extends: 'option' });
+              window.receipts = [];
+              document.body.innerHTML = '<input id="cv" is="cv-picker" type="file" onchange="receipts.push(this.files.map((f) => f.name).join(\',\') || \'No file\')"><select id="lang"><option>French</option><option is="locale-option" value="de">German</option></select>';
+            }
+            """
+        );
+        var cv = await own.OnlyAsync("#cv");
+        await own.PerformAsync(
+            cv,
+            new LocatorAction.SetInputFilePayloads([new FilePayload("cv.txt", "text/plain", "CV"u8.ToArray())])
+        );
+        await own.PerformAsync(cv, new LocatorAction.SetInputFilePayloads([]));
+        await own.PerformAsync(
+            await own.OnlyAsync("#lang"),
+            new LocatorAction.Select(new SelectOption { Label = "German" })
+        );
+
+        Assert.Equal(["cv.txt", "No file"], await own.Page.EvaluateAsync<string[]>("() => window.receipts"));
+        Assert.Equal("de", await own.Page.EvaluateAsync<string>("() => document.querySelector('#lang').value"));
+    }
+
+    /// <summary>Partial: taps only. Playwright's drag does not drop on the bar narrower than a pixel.</summary>
+    [Fact]
+    public async Task Partial_Taps_and_drops_onto_an_svg_bar_narrower_than_a_pixel_in_the_page_and_in_a_frame_that_moves_by_a_fraction_of_a_pixel_during_the_drag()
+    {
+        await using var own = await TabAsync("/subpixel-bars");
+        await own.Page.WaitForFunctionAsync(
+            "() => document.querySelector('#f').contentDocument?.querySelector('#bar') != null"
+        );
+        await own.PerformAsync(await own.OnlyAsync("#bar"), new LocatorAction.Tap(), 2_000);
+        Assert.Equal(["click"], await own.Page.EvaluateAsync<string[]>("() => globalThis.hits"));
+        var framed = await own.OnlyAsync(WebLocators.FrameNode("#f", WebLocators.SelectorNode("#bar")));
+        await own.PerformAsync(framed, new LocatorAction.Tap(), 2_000);
+        Assert.Equal(
+            "yes",
+            await own.Page.EvaluateAsync<string>(
+                "() => document.querySelector('#f').contentDocument.querySelector('#bar').dataset.clicked"
+            )
+        );
+    }
+
+    [Fact]
+    public async Task Fills_a_date_input_whose_focus_handler_opens_a_modal_calendar_as_Playwright_does()
+    {
+        await using var own = await TabAsync("/plain");
+        await own.Page.EvaluateAsync(
+            """
+            () => {
+              document.body.innerHTML = '<input id="in" type="date"><dialog><button>Today</button></dialog><output id="out">None</output>';
+              document.querySelector('#in').addEventListener('focus', () => document.querySelector('dialog').showModal());
+              document.querySelector('#in').addEventListener('change', (event) => { document.querySelector('#out').textContent = event.target.value; });
+            }
+            """
+        );
+        await own.PerformAsync(await own.OnlyAsync("#in"), new LocatorAction.Fill("2026-04-12"));
+
+        Assert.Equal(
+            ["2026-04-12", "2026-04-12", "true"],
+            await own.Page.EvaluateAsync<string[]>(
+                "() => [document.querySelector('#in').value, document.querySelector('#out').textContent, String(document.querySelector('dialog').open)]"
+            )
+        );
+    }
+
+    [Theory]
+    [InlineData("div", "zoom:1.25", "")]
+    [InlineData("div", "rotate:5deg", "")]
+    [InlineData("div", "height:30px;overflow:clip;overflow-clip-margin:20px", "")]
+    [InlineData("span", "", "")]
+    [InlineData("div", "height:33.33px", "height:100%")]
+    [InlineData("div", "zoom:1.3;height:33.33px", "height:100%")]
+    [InlineData("div", "transform:translate3d(4px,6px,0);zoom:1.5", "")]
+    [InlineData("div", "transform:translate(4px,6px);height:33.33px", "height:100%")]
+    public async Task Taps_a_fully_visible_button_inside_an_overflow_hidden_menu_without_scrolling_the_page(
+        string tag,
+        string style,
+        string button
+    )
+    {
+        await using var own = await TabAsync("/plain");
+        await own.SetBodyAsync(
+            $"<style>body{{margin:0;height:1800px;padding-top:500px}}#menu{{margin-left:120px;width:280px;height:100px;overflow:hidden;border:1px solid}}button{{display:block;width:120px;height:40px}}</style><{tag} id=\"menu\" style=\"{style}\"><button id=\"save\" style=\"{button}\" onclick=\"this.dataset.scrollY = String(scrollY)\">Save</button></{tag}>"
+        );
+        await own.PerformAsync(await own.OnlyAsync("#save"), new LocatorAction.Tap(), 2_000);
+
+        Assert.Equal(
+            "0",
+            await own.Page.EvaluateAsync<string>("() => document.querySelector('#save').dataset.scrollY")
+        );
+    }
+
+    /// <summary>
+    /// Partial: upstream waits for the first readiness check by spying on its CDP page's in-page call and asserts the reason it answers. The
+    /// port has no such call, so it waits half a second and asserts only that the action reaches the new control.
+    /// </summary>
+    [Theory]
+    [InlineData("fill", """<input id="en" disabled><input id="fr" hidden>""", "fr.value", "Jo")]
+    [InlineData(
+        "check",
+        """<input type="checkbox" id="en" disabled><input type="checkbox" id="fr" hidden>""",
+        "String(fr.checked)",
+        "true"
+    )]
+    [InlineData(
+        "select",
+        """<select id="en" disabled><option>A</option><option>B</option></select><select id="fr" hidden><option>A</option><option>B</option></select>""",
+        "fr.value",
+        "B"
+    )]
+    public async Task Partial_An_action_on_a_label_acts_on_the_control_the_app_points_the_label_at_while_it_waits(
+        string kind,
+        string controls,
+        string read,
+        string result
+    )
+    {
+        await using var own = await TabAsync("/plain");
+        await own.SetBodyAsync("<label for=\"en\">Title</label>" + controls);
+        var label = await own.OnlyAsync("label");
+        LocatorAction action = kind switch
+        {
+            "fill" => new LocatorAction.Fill("Jo"),
+            "check" => new LocatorAction.Check(),
+            _ => new LocatorAction.Select("B"),
+        };
+        var acted = own.PerformAsync(label, action);
+        await Task.Delay(500);
+        Assert.False(acted.IsCompleted);
+        await own.Page.EvaluateAsync(
+            "() => { en.hidden = true; fr.hidden = false; document.querySelector('label').htmlFor = 'fr'; }"
+        );
+        await acted;
+
+        Assert.Equal(result, await own.Page.EvaluateAsync<string>("() => " + read));
+    }
+
+    /// <summary>Partial for the same reason as the label theory above.</summary>
+    [Fact]
+    public async Task Partial_Fails_check_on_a_label_as_not_a_checkbox_once_the_app_removes_the_disabled_control_it_waits_on()
+    {
+        await using var own = await TabAsync("/plain");
+        await own.SetBodyAsync("""<label for="en">Title</label><input type="checkbox" id="en" disabled>""");
+        var label = await own.OnlyAsync("label");
+        var acted = own.PerformAsync(label, new LocatorAction.Check());
+        await Task.Delay(500);
+        Assert.False(acted.IsCompleted);
+        await own.Page.EvaluateAsync("() => en.remove()");
+        var failure = await Assert.ThrowsAsync<EngineException>(() => acted);
+
+        Assert.Equal("NOT_ACTIONABLE", failure.Code);
+        Assert.Contains("Not a checkbox or radio button", failure.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>Partial: Playwright presses the floated link and the hidden leading box of upstream's other two labels, so they are left out.</summary>
+    [Theory]
+    [InlineData(
+        """<label id="consent"><input id="tos" type="checkbox"> I agree to the <a href="#terms">Terms of Service and Privacy Policy</a></label>"""
+    )]
+    [InlineData(
+        """<label id="consent"><input id="tos" type="checkbox" style="position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0,0,0,0)"> Remember me</label>"""
+    )]
+    public async Task Partial_Taps_and_unchecks_a_consent_label(string html)
+    {
+        await using var own = await TabAsync("/plain");
+        await own.SetBodyAsync(html);
+        var consent = await own.OnlyAsync("#consent");
+        const string State = "() => [location.hash, String(document.querySelector('#tos').checked)]";
+        await own.PerformAsync(consent, new LocatorAction.Tap());
+        Assert.Equal(["", "true"], await own.Page.EvaluateAsync<string[]>(State));
+        await own.PerformAsync(consent, new LocatorAction.Uncheck());
+        Assert.Equal(["", "false"], await own.Page.EvaluateAsync<string[]>(State));
+    }
+
+    [Fact]
+    public async Task Taps_a_fixed_inline_link_at_its_visible_text_when_its_leading_icon_is_clipped_offscreen()
+    {
+        await using var own = await TabAsync("/plain");
+        await own.SetBodyAsync(
+            """<div style="position:fixed;top:0;left:-40px;white-space:nowrap"><a id="more" href="#more"><span style="display:inline-block;width:30px;height:16px"></span> Read more</a></div>"""
+        );
+        await own.PerformAsync(await own.OnlyAsync("#more"), new LocatorAction.Tap(), 2_000);
+
+        Assert.Equal("#more", await own.Page.EvaluateAsync<string>("() => location.hash"));
+    }
+
+    [Fact]
+    public async Task Fills_clears_and_types_by_the_native_type_and_read_only_state_not_getters_the_page_defines_on_the_field()
+    {
+        await using var own = await TabAsync("/plain");
+        await own.Page.EvaluateAsync(
+            """
+            () => {
+              document.body.innerHTML = '<input id="amount" value="10"><input id="open" value="old"><textarea id="note">old</textarea><input id="locked" readonly value="kept"><textarea id="terms" readonly>kept</textarea>';
+              const define = (selector, name, value) => Object.defineProperty(document.querySelector(selector), name, { configurable: true, get: () => value });
+              define('#amount', 'type', 'currency');
+              define('#open', 'readOnly', true);
+              define('#note', 'readOnly', true);
+              define('#locked', 'readOnly', false);
+              define('#terms', 'readOnly', false);
+            }
+            """
+        );
+        await own.PerformAsync(await own.OnlyAsync("#amount"), new LocatorAction.Fill("42"));
+        await own.PerformAsync(await own.OnlyAsync("#open"), new LocatorAction.Fill("new"));
+        await own.PerformAsync(await own.OnlyAsync("#note"), new LocatorAction.Clear());
+        foreach (
+            var (selector, action) in new (string, LocatorAction)[]
+            {
+                ("#locked", new LocatorAction.Fill("new")),
+                ("#terms", new LocatorAction.Clear()),
+            }
+        )
+        {
+            var node = await own.OnlyAsync(selector);
+            // Upstream's message says "read-only"; Playwright says the element is not editable.
+            var refused = await Assert.ThrowsAsync<EngineException>(() => own.PerformAsync(node, action, 300));
+            Assert.Equal("NOT_ACTIONABLE", refused.Code);
+            Assert.Contains("element is not editable", refused.Message, StringComparison.Ordinal);
+        }
+
+        await own.Page.EvaluateAsync("() => document.querySelector('#locked').focus()");
+        var typed = await Assert.ThrowsAsync<EngineException>(() =>
+            own.Session.TypeTextAsync("new", replace: false, CancellationToken.None)
+        );
+        Assert.Equal("NOT_ACTIONABLE", typed.Code);
+
+        Assert.Equal(
+            ["42", "new", "", "kept", "kept"],
+            await own.Page.EvaluateAsync<string[]>(
+                "() => ['#amount', '#open', '#note', '#locked', '#terms'].map((selector) => document.querySelector(selector).value)"
+            )
+        );
+    }
+
     private static LocatorExpression ByRole(string role, string name) =>
         LocatorExpression.ForRole(role, TextMatch.FromString(name), new RoleOptions());
 
@@ -1386,6 +1651,26 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
                   fresh.addEventListener('drop', (event) => { event.preventDefault(); fresh.textContent = event.dataTransfer.getData('text/plain'); });
                   lane.style.visibility = 'hidden'; setTimeout(() => lane.replaceWith(fresh), 250);
                 });
+              </script></body>
+            """,
+        ["/hint-on-dragstart"] = """
+            <!doctype html><body><style>section { position: relative; height: 120px } aside { position: absolute; inset: 0; display: none }</style>
+                <div id="card" draggable="true" ondragstart="hint.style.display = 'block'">Docs</div>
+                <section ondragover="event.preventDefault()" ondrop="event.preventDefault(); result.textContent = 'Moved'"><div id="row">Review</div><aside id="hint">Move to Review</aside></section>
+                <output id="result">Ready</output></body>
+            """,
+        ["/subpixel-bars"] = """
+            <!doctype html><body style="margin:0"><div id="src" draggable="true" style="width:60px;height:30px;background:#ccc">Drag</div>
+                <svg width="600" height="140" style="display:block"><rect id="bar" x="40.2" y="10" width="0.6" height="120"/></svg>
+                <iframe id="f" style="display:block;width:300px;height:160px;border:0" srcdoc="<body style='margin:0'><svg width='200' height='140'><rect id='bar' x='40.2' y='10' width='0.6' height='120' onclick=&quot;this.dataset.clicked = 'yes'&quot; ondragover=&quot;event.preventDefault()&quot; ondrop=&quot;event.preventDefault(); this.dataset.dropped = 'yes'&quot;/></svg></body>"></iframe><script>
+                globalThis.hits = [];
+                src.addEventListener('dragstart', (event) => {
+                  event.dataTransfer.setData('text/plain', 'x');
+                  if (globalThis.shift) f.style.marginLeft = '0.35px';
+                });
+                bar.addEventListener('click', () => hits.push('click'));
+                bar.addEventListener('dragover', (event) => event.preventDefault());
+                bar.addEventListener('drop', (event) => { event.preventDefault(); hits.push('drop'); });
               </script></body>
             """,
         ["/reviewers"] = """

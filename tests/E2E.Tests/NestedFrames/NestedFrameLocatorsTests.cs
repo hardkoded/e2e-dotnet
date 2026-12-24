@@ -744,11 +744,16 @@ public sealed class NestedFrameLocatorsTests
         Assert.False((await OnlyAsync("#sliding")).States?.Checked == true);
     }
 
-    [Fact]
-    public async Task Clicks_inside_an_ancestor_iframe_that_never_stops_moving_as_Playwright_does()
+    [Theory]
+    [InlineData("tap", "onclick")]
+    [InlineData("hover", "onmousemove")]
+    public async Task Acts_inside_an_ancestor_iframe_that_never_stops_moving_as_Playwright_does(
+        string kind,
+        string handler
+    )
     {
         var inner = Attribute(
-            "<body style=\"margin:0\"><button id=\"go\" style=\"width:240px;height:45px\" onclick=\"this.textContent = 'Clicked'\">Go</button></body>"
+            $"<body style=\"margin:0\"><button id=\"go\" style=\"width:240px;height:45px\" {handler}=\"this.textContent = 'Done'\">Go</button></body>"
         );
         await using var host = await HostAsync(
             $$"""
@@ -770,14 +775,14 @@ public sealed class NestedFrameLocatorsTests
         );
         await host.Session.PerformAsync(
             button,
-            new LocatorAction.Tap(),
+            kind == "hover" ? new LocatorAction.Hover() : new LocatorAction.Tap(),
             OperationContext.Test with
             {
                 Timeout = TimeSpan.FromSeconds(3),
             },
             CancellationToken.None
         );
-        Assert.Equal("Clicked", await host.Page.FrameLocator("#moving").Locator("#go").InnerTextAsync());
+        Assert.Equal("Done", await host.Page.FrameLocator("#moving").Locator("#go").InnerTextAsync());
     }
 
     [Fact]

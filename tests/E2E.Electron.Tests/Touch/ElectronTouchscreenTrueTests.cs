@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics;
 using E2E.Electron.Tests.Support;
 using E2E.Engine;
 using WindowReading = E2E.Electron.Tests.IntegrationLaunch.Reading;
@@ -170,6 +171,50 @@ public sealed class ElectronTouchscreenTrueTests : IAsyncDisposable
             top => top > slow,
             TimeSpan.FromSeconds(3)
         );
+    }
+
+    [Fact]
+    public async Task Lets_a_list_coast_after_a_short_swipe_while_the_test_process_is_too_busy_to_send_each_move_on_time()
+    {
+        var app = await LaunchAsync();
+        var list = await app.FindAsync("list", "Items");
+        await app.EvaluateAsync<object?>(
+            "() => { const items = document.getElementById('list'); items?.addEventListener('scrollend', () => { items.dataset['restedAt'] = String(items.scrollTop); }); }"
+        );
+        Task<double> RestedAtAsync() =>
+            app.EvaluateAsync<double>("() => Number(document.getElementById('list')?.dataset['restedAt'] ?? -1)");
+        using var busy = new CancellationTokenSource();
+        // Upstream blocks its event loop 50 ms at a time. Here the thread pool, which runs the gesture's pacing, is kept busy the same way.
+        void Spin(object? state)
+        {
+            var until = Stopwatch.GetTimestamp() + (Stopwatch.Frequency / 20);
+            while (Stopwatch.GetTimestamp() < until) { }
+
+            if (!busy.IsCancellationRequested)
+            {
+                ThreadPool.UnsafeQueueUserWorkItem(Spin, null);
+            }
+        }
+
+        for (var index = 0; index < Environment.ProcessorCount * 2; index++)
+        {
+            ThreadPool.UnsafeQueueUserWorkItem(Spin, null);
+        }
+
+        try
+        {
+            await app.PerformAsync(
+                list,
+                new LocatorAction.Swipe(ScrollDirection.Down, 0.65, TimeSpan.FromMilliseconds(100))
+            );
+        }
+        finally
+        {
+            await busy.CancelAsync();
+        }
+
+        await TouchIntegration.PollAsync(RestedAtAsync, top => top > 200, TimeSpan.FromSeconds(5));
+        Assert.True(await RestedAtAsync() < 600);
     }
 
     [Fact]

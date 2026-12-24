@@ -1198,25 +1198,13 @@ internal sealed partial class ElectronSurface
             throw failure;
         }
 
-        // The version the launch reported, not the page's user agent, which an app can set: undefined until one reports it.
-        var chromiumMajor =
-            _app.Versions is { } versions
-            && versions.TryGetValue("chromium", out var chromium)
-            && int.TryParse(
-                chromium,
-                System.Globalization.NumberStyles.Integer,
-                System.Globalization.CultureInfo.InvariantCulture,
-                out var major
-            )
-                ? major
-                : (int?)null;
         return await Budgets
             .WithBudgetAsync(operation, "measure viewport intersection", async _ =>
                 await _devtools
                     .ViewportIntersectionAsync(
                         window.Page,
                         await _devtools.BackendNodeOfAsync(window.Page, node).ConfigureAwait(false),
-                        chromiumMajor
+                        ChromiumMajor()
                     )
                     .ConfigureAwait(false)
             )
@@ -1712,7 +1700,20 @@ internal sealed partial class ElectronSurface
     private ReadContext ReadContext() => new(_options.TestIdAttribute, _windows.Open());
 
     private ActionContext BuildActionContext(OperationContext operation) =>
-        new(_devtools, _windows, _projectRoot, operation.Screen, _options.Touchscreen);
+        new(_devtools, _windows, _projectRoot, operation.Screen, _options.Touchscreen, ChromiumMajor());
+
+    // The version the launch reported, not the page's user agent, which an app can set: null until one reports it. Upstream's `chromiumMajor`.
+    private int? ChromiumMajor() =>
+        _app.Versions is { } versions
+        && versions.TryGetValue("chromium", out var chromium)
+        && int.TryParse(
+            chromium.Split('.')[0],
+            System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture,
+            out var major
+        )
+            ? major
+            : null;
 
     /// <summary>Why the window is not one to observe, trace, or capture: it shows a local file outside the app's directory. Upstream's <c>leftApp</c>.</summary>
     private string? LeftApp(WindowRead raw) => FileBound.OutsideApp(raw.Url, _app.AppDirectory);

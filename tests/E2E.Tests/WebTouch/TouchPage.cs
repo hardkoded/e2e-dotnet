@@ -103,7 +103,9 @@ internal static class TouchPage
             """<!doctype html><style>body{margin:0}</style><div role="list" style="height:200px;overflow:auto"><div style="height:2000px">Row</div></div><div style="position:fixed;left:0;right:0;top:140px;height:80px;background:rgba(0,0,0,0.5)">Bar</div>"""
             + Listen,
         ["/aria-disabled"] =
-            """<!doctype html><button aria-disabled="true" style="width:120px;height:60px">Direct</button>""" + Listen,
+            """<!doctype html><button aria-disabled="true" style="width:120px;height:60px">Direct</button>"""
+            + Listen
+            + """<script> document.addEventListener('keydown', (e) => { if (e.key === 'Shift') document.querySelector('button').ariaDisabled = 'false'; }); </script>""",
         ["/swipe-navigates"] =
             """<!doctype html><style>body{margin:0}</style><div role="list" ontouchstart="location.href = '/swiped'" style="height:200px;overflow:auto"><div style="height:2000px">Rows</div></div>""",
         ["/frame-swipe-navigates"] =

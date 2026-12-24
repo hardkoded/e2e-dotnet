@@ -1443,10 +1443,12 @@ internal static class PageScript
           // A frame focus never entered, or has left, keeps its body as its active element, so the body counts only while
           // the frame's document holds focus.
           if (active === document.body || active === document.documentElement) return active instanceof HTMLElement && active.isContentEditable && document.hasFocus();
+          // The native getters, so a page's own `type` or `readOnly` on the field does not decide.
+          const native = (of, name) => Object.getOwnPropertyDescriptor(of.prototype, name).get.call(active);
           if (active instanceof HTMLInputElement) {
-            return !active.disabled && !active.readOnly && (!replacing || !["button", "submit", "reset", "checkbox", "radio", "file", "image", "range", "color"].includes(active.type));
+            return !active.disabled && !native(HTMLInputElement, "readOnly") && (!replacing || !["button", "submit", "reset", "checkbox", "radio", "file", "image", "range", "color"].includes(native(HTMLInputElement, "type")));
           }
-          if (active instanceof HTMLTextAreaElement) return !active.disabled && !active.readOnly;
+          if (active instanceof HTMLTextAreaElement) return !active.disabled && !native(HTMLTextAreaElement, "readOnly");
           if (active instanceof HTMLSelectElement || active instanceof HTMLButtonElement || active instanceof HTMLAnchorElement) return !replacing;
           if (active instanceof HTMLIFrameElement || active instanceof HTMLFrameElement) return false;
           return true;

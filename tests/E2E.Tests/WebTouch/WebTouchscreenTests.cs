@@ -317,7 +317,7 @@ public sealed class WebTouchscreenTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Waits_for_an_element_and_its_frame_as_a_click_does_refuses_a_disabled_element_a_covered_frame_and_a_frame_that_never_stops_moving()
+    public async Task Waits_for_an_element_and_its_frame_as_a_click_does_refuses_a_disabled_element_before_it_presses_the_modifiers_a_covered_frame_and_a_frame_that_never_stops_moving()
     {
         await WithAsync(async session =>
         {
@@ -326,7 +326,13 @@ public sealed class WebTouchscreenTests : IAsyncLifetime
                 () =>
                     session
                         .Screen.GetByRole("button", "Direct")
-                        .TapAsync(new ActionOptions { Timeout = TimeSpan.FromMilliseconds(1500) }),
+                        .TapAsync(
+                            new ClickOptions
+                            {
+                                Modifiers = [KeyModifier.Shift],
+                                Timeout = TimeSpan.FromMilliseconds(1500),
+                            }
+                        ),
                 contains: "is disabled"
             );
             await AssertActionFailedAsync(
@@ -854,7 +860,7 @@ public sealed class WebTouchscreenTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Presses_the_modifiers_before_it_finds_where_to_tap()
+    public async Task Taps_the_element_where_a_held_modifier_moves_it()
     {
         await WithAsync(async session =>
         {
@@ -1287,6 +1293,53 @@ public sealed class WebTouchscreenTests : IAsyncLifetime
 
             Assert.True(scrolled[0] >= 100);
             Assert.True(scrolled[1] > scrolled[0]);
+        });
+    }
+
+    [Fact]
+    public async Task Lets_a_list_coast_after_a_short_swipe_while_the_test_process_is_too_busy_to_send_each_move_on_time()
+    {
+        await WithAsync(async session =>
+        {
+            await session.Screen.NavigateAsync("/list");
+            var list = session.Screen.GetByRole("list");
+            using var busy = new CancellationTokenSource();
+            // Upstream blocks its event loop 50 ms at a time. Here the thread pool, which runs the gesture's pacing, is kept busy the same way.
+            void Spin(object? state)
+            {
+                var until = Stopwatch.GetTimestamp() + (Stopwatch.Frequency / 20);
+                while (Stopwatch.GetTimestamp() < until) { }
+
+                if (!busy.IsCancellationRequested)
+                {
+                    ThreadPool.UnsafeQueueUserWorkItem(Spin, null);
+                }
+            }
+
+            for (var index = 0; index < Environment.ProcessorCount * 2; index++)
+            {
+                ThreadPool.UnsafeQueueUserWorkItem(Spin, null);
+            }
+
+            try
+            {
+                await list.SwipeAsync(
+                    new SwipeOptions
+                    {
+                        Direction = ScrollDirection.Down,
+                        Distance = 0.5,
+                        Duration = TimeSpan.FromMilliseconds(100),
+                    }
+                );
+            }
+            finally
+            {
+                await busy.CancelAsync();
+            }
+
+            var scrolled = await SettledAsync(session, ListTop);
+            Assert.True(scrolled > 200, $"scrolled {scrolled}");
+            Assert.True(scrolled < 600, $"scrolled {scrolled}");
         });
     }
 
