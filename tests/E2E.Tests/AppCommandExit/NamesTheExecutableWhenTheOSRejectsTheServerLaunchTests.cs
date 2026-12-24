@@ -2,35 +2,47 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Reports;
 using E2E.Tests.ManagedProcess;
-using ManagedProcessUnderTest = E2E.ManagedProcess;
+using static E2E.Tests.AppCommandExit.ServerExits;
 
 namespace E2E.Tests.AppCommandExit;
 
-/// <summary>
-/// Upstream's <c>it('names the executable when the OS rejects the server launch')</c> in <c>app-command-exit.test.ts</c>
-/// (e2e-inc/e2e#3935). The port checks the <c>APP_UNREACHABLE</c> message only, not the run-level exit code and report.
-/// </summary>
+/// <summary>Upstream's <c>it('names the executable when the OS rejects the server launch')</c> in <c>app-command-exit.test.ts</c> (e2e-inc/e2e#3935).</summary>
+[Collection(E2E.Tests.SessionSecrecy.SharedSecretsCollection.Name)]
 public sealed class NamesTheExecutableWhenTheOSRejectsTheServerLaunchTests
 {
     [Fact]
-    public async Task Partial_Names_the_executable_when_the_OS_rejects_the_server_launch()
+    public async Task Names_the_executable_when_the_OS_rejects_the_server_launch()
     {
         var port = AppProgram.FreePort();
-        var url = "http://127.0.0.1:" + port.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/";
-        var app = new ManagedProcessUnderTest(
-            "app.command",
-            new CommandConfig
-            {
-                Executable = Path.Combine(Path.GetTempPath(), "definitely", "not", "a", "real", "binary"),
-            },
-            Path.GetTempPath(),
-            new Readiness(url)
-        );
-        var failure = await Assert.ThrowsAsync<EngineException>(() => app.StartAsync());
-        Assert.Equal("APP_UNREACHABLE", failure.Code);
-        // The launch failure names the executable, as upstream's app-command-exit regression does.
-        var executable = Path.Combine(Path.GetTempPath(), "definitely", "not", "a", "real", "binary");
-        Assert.Contains("failed to start \"" + executable + "\"", failure.Message, StringComparison.Ordinal);
+        var executable = OperatingSystem.IsWindows() ? ".\\invalid-app.exe" : "./invalid-app.exe/app";
+        var project = RunProject.CreateProject();
+        try
+        {
+            await File.WriteAllTextAsync(
+                Path.Combine(project.Dir, "invalid-app.exe"),
+                "This file is not a Windows executable."
+            );
+
+            var outcome = await RunAsync(
+                project,
+                ConfigOf(("local", "app")),
+                new Dictionary<string, Service>
+                {
+                    ["app"] = Define.Server(new ServerOptions { Executable = executable, Port = port }),
+                },
+                new InMemoryTest("app starts", _ => Task.CompletedTask)
+            );
+
+            Assert.Equal(3, outcome.ExitCode);
+            var error = Assert.Single(outcome.Report.Run.Errors);
+            Assert.Equal("APP_UNREACHABLE", error.Code);
+            Assert.Contains("\"" + executable + "\"", error.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            project.Cleanup();
+        }
     }
 }

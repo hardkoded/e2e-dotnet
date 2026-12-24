@@ -124,7 +124,8 @@ internal static partial class ExploreCommand
         Func<ExploreOptions, CancellationToken, Task<ExploreOutcome>> explore,
         CancellationToken cancellationToken,
         string? cwd = null,
-        Func<string, IReadOnlyList<string>, CancellationToken, Task<InitRunOutcome>>? init = null
+        Func<string, IReadOnlyList<string>, CancellationToken, Task<InitRunOutcome>>? init = null,
+        CancellationToken forceSignal = default
     )
     {
         ArgumentNullException.ThrowIfNull(args);
@@ -224,6 +225,7 @@ internal static partial class ExploreCommand
         {
             Goal = parsed.Goal,
             CatchUncaught = true,
+            ForceSignal = forceSignal,
             Cwd = cwd,
             ConfigPath = parsed.Config,
             Target = parsed.Target,

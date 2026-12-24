@@ -82,24 +82,7 @@ public sealed class E2EMcpWhenTheClientGoesAwayTests : IAsyncLifetime
             return;
         }
 
-        // A server() app that notes SIGTERM and keeps running, so stopping it waits out its shutdownTimeout (the program's
-        // serve-events-hold). A JSON config cannot declare one, so the server is the CLI's own over a code config (McpServicesHost).
-        var port = FreePort();
-        var events = Path.Combine(_project.Directory, "events.log");
-        _server.Dispose();
-        _server = RawServer.Start(
-            _project.Directory,
-            [
-                Path.Combine(AppContext.BaseDirectory, "E2E.Tests.App.dll"),
-                "mcp-services",
-                _project.Directory,
-                port.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                "held",
-            ]
-        );
-        await _server.InitializeAsync();
-        await OpenSessionAsync(new { target = "fake" });
-        Assert.True(await Answers(port));
+        var (port, events) = await OpenHeldAppAsync();
 
         _server.Interrupt();
 
@@ -120,6 +103,55 @@ public sealed class E2EMcpWhenTheClientGoesAwayTests : IAsyncLifetime
         }
 
         Assert.False(await Answers(port));
+    }
+
+    [Fact]
+    public async Task Partial_Finishes_closing_the_sessions_when_a_closing_terminal_hangs_up_twice()
+    {
+        // A closing terminal's SIGHUP is a Unix signal.
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var (port, events) = await OpenHeldAppAsync();
+
+        _server.HangUp();
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!Stopping(events) && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(50);
+        }
+
+        Assert.True(Stopping(events), _server.Stderr);
+        _server.HangUp();
+
+        // The app holds its stop, so the server waits out the 15 second shutdownTimeout before it kills it.
+        Assert.True(await _server.ExitWithinAsync(TimeSpan.FromSeconds(30)) == 0, _server.Stderr);
+        Assert.False(await Answers(port));
+    }
+
+    // A server() app that notes SIGTERM and keeps running, so stopping it waits out its shutdownTimeout (the program's
+    // serve-events-hold). A JSON config cannot declare one, so the server is the CLI's own over a code config (McpServicesHost).
+    private async Task<(int Port, string Events)> OpenHeldAppAsync()
+    {
+        var port = FreePort();
+        var events = Path.Combine(_project.Directory, "events.log");
+        _server.Dispose();
+        _server = RawServer.Start(
+            _project.Directory,
+            [
+                Path.Combine(AppContext.BaseDirectory, "E2E.Tests.App.dll"),
+                "mcp-services",
+                _project.Directory,
+                port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                "held",
+            ]
+        );
+        await _server.InitializeAsync();
+        await OpenSessionAsync(new { target = "fake" });
+        Assert.True(await Answers(port));
+        return (port, events);
     }
 
     private static bool Stopping(string events) =>

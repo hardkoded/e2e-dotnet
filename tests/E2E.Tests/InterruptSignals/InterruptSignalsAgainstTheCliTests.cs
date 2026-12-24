@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using E2E.Cli;
 using E2E.Tests.Explore;
@@ -18,7 +19,7 @@ namespace E2E.Tests.InterruptSignals;
 public sealed class UncaughtCollection;
 
 /// <summary>
-/// The uncaught-error <c>it</c>s of upstream's <c>describe('interrupt signals against the CLI')</c> (<c>interrupt-signals.test.ts</c>). The port
+/// The hangup and uncaught-error <c>it</c>s of upstream's <c>describe('interrupt signals against the CLI')</c> (<c>interrupt-signals.test.ts</c>). The port
 /// has no <c>e2e run</c>, so they run <c>e2e explore</c>, in this process, with the service defined in code.
 /// </summary>
 [Collection(nameof(UncaughtCollection))]
@@ -27,7 +28,8 @@ public sealed class InterruptSignalsAgainstTheCliTests
     private static async Task<(int ExitCode, string Output, JsonObject Report)> Explore(
         string root,
         E2EConfig config,
-        ExploreModel model
+        ExploreModel model,
+        SignalLadder? signals = null
     )
     {
         using var stdout = new StringWriter();
@@ -39,11 +41,19 @@ public sealed class InterruptSignalsAgainstTheCliTests
             interactive: false,
             (cli, cancellationToken) =>
                 Explorer.ExploreAsync(
-                    Options(root, model.Model, [], config: config, catchUncaught: cli.CatchUncaught),
+                    Options(
+                        root,
+                        model.Model,
+                        [],
+                        config: config,
+                        catchUncaught: cli.CatchUncaught,
+                        forceSignal: cli.ForceSignal
+                    ),
                     cancellationToken
                 ),
-            CancellationToken.None,
-            root
+            signals?.InterruptSignal ?? CancellationToken.None,
+            root,
+            forceSignal: signals?.ForceSignal ?? CancellationToken.None
         );
         var report = JsonNode.Parse(await File.ReadAllTextAsync(Path.Combine(root, ".e2e", "report.json")));
         return (exitCode, stdout.ToString() + stderr, report!.AsObject());
@@ -60,6 +70,50 @@ public sealed class InterruptSignalsAgainstTheCliTests
     {
         using var client = new TcpClient();
         await Assert.ThrowsAnyAsync<SocketException>(() => client.ConnectAsync("127.0.0.1", port));
+    }
+
+    [Fact]
+    public async Task Partial_the_two_hangups_a_closing_terminal_sends_tear_down_like_one_Ctrl_C_and_leave_no_server_process_behind()
+    {
+        var root = TempRoot();
+        var port = AppProgram.FreePort();
+        List<(PosixSignal Signal, Action Handler)> listeners = [];
+        using var signals = new SignalLadder(
+            (signal, handler) =>
+            {
+                listeners.Add((signal, handler));
+                return new MemoryStream();
+            }
+        );
+        using var armed = signals.Arm(_ => { });
+        void HangUp() => listeners.Single(listener => listener.Signal == PosixSignal.SIGHUP).Handler();
+
+        // The second hangup arrives while the run tears down: here, in a service's code after `yield`.
+        List<string> events = [];
+        var config = ExploreHarness
+            .Config(root)
+            .WithService("queue", Define.DefineService(_ => HungUpAgain(HangUp, events)))
+            .WithService(
+                "app",
+                ServerHelpers.AppServer(ServerHelpers.EventsFile(), (_, _) => ServerHelpers.Variables(), port)
+            );
+        var model = new ExploreModel(
+            _ =>
+            {
+                HangUp();
+                return ExploreModel.Finish("Looked.");
+            },
+            _ => ExploreModel.Done("passed", "unused")
+        );
+
+        var (exitCode, output, report) = await Explore(root, config, model, signals);
+
+        Assert.True(exitCode == 130, output);
+        Assert.False(signals.ForceSignal.IsCancellationRequested);
+        Assert.Equal(["teardown.start", "teardown.end"], events);
+        Assert.Empty(RunErrors(report));
+        Assert.Equal(["interrupted"], Statuses(report));
+        await ExpectServerStopped(port);
     }
 
     [Fact]
@@ -123,6 +177,16 @@ public sealed class InterruptSignalsAgainstTheCliTests
     {
         await Task.Yield();
         yield return value;
+    }
+
+    private static async IAsyncEnumerable<object> HungUpAgain(Action hangUp, List<string> events)
+    {
+        await Task.Yield();
+        yield return new object();
+        events.Add("teardown.start");
+        hangUp();
+        await Task.Delay(TimeSpan.FromMilliseconds(100));
+        events.Add("teardown.end");
     }
 
     private static async IAsyncEnumerable<object> Queue()
