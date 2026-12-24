@@ -57,7 +57,39 @@ public sealed class AcpToolsTests : IDisposable
         Assert.Contains("\"mimeType\":\"image/png\"", call, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task Partial_Lists_a_tool_schema_with_a_counting_getter_and_a_proxy_without_running_their_code_and_fails_deep_schemas_with_POLICY_DENIED()
+    {
+        var tool = new AgentTool("Deep", DeepSchema(257), mutates: false, (_, _) => Task.FromResult("done"));
+        var agent = Scripted(_directory, Turns([Pass]));
+        var extended = agent.Executor.Extend(
+            new ExecutorExtension { Tools = new Dictionary<string, AgentTool> { ["Deep"] = tool } }
+        )!;
+        await using var session = await StartAsync(extended, new TodoPage().World());
+        var error = await Assert.ThrowsAsync<AgentException>(() => session.Agent.ActAsync("add a todo"));
+        Assert.Equal("POLICY_DENIED", error.Code);
+        Assert.Contains(
+            "the input schema of tool \"Deep\" is nested too deep to mask the secret values in its descriptions, so it was not sent: flatten it, or move the nested part into $defs",
+            error.Message,
+            StringComparison.Ordinal
+        );
+    }
+
     private static object Call(string tool, object? args = null) => new { call = tool, args = args ?? new { } };
+
+    /// <summary>A schema nested <paramref name="depth"/> times too deep to mask: each level wraps the inner schema.</summary>
+    private static JsonObject DeepSchema(int depth)
+    {
+        var schema = new JsonObject { ["type"] = "string", ["description"] = "deep" };
+        for (var i = 0; i < depth; i++)
+        {
+            var properties = new JsonObject();
+            properties.Add("inner", schema);
+            schema = new JsonObject { ["type"] = "object", ["properties"] = properties };
+        }
+
+        return schema;
+    }
 
     private static object[] Turns(params object[][] turns) => turns;
 }

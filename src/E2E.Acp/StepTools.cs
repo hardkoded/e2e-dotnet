@@ -213,13 +213,13 @@ internal static class StepTools
     /// The schema as the tool list shows it: the <c>description</c>, <c>title</c> and <c>$comment</c> of its JSON Schema masked with what the
     /// run knows each time the agent lists its tools, as the built-in agent masks them in a model request. Upstream's <c>listedSchema</c>.
     /// </summary>
-    private static Func<JsonElement> ListedSchema(string name, JsonElement parameters, StepExecutorContext first) =>
-        () =>
-            ToolDefinitions.MaskSchemaDescriptions(
-                parameters,
-                text => Redact(first, text),
-                $"the input schema of tool {JsonSerializer.Serialize(name)}"
-            );
+    private static Func<JsonElement> ListedSchema(string name, JsonElement parameters, StepExecutorContext first)
+    {
+        var subject = $"the input schema of tool {JsonSerializer.Serialize(name)}";
+        // Upstream's listedSchema preflights the mask with an identity redactor, so a schema nested too deep fails here, at tool-list build time.
+        ToolDefinitions.MaskSchemaDescriptions(parameters, text => text, subject);
+        return () => ToolDefinitions.MaskSchemaDescriptions(parameters, text => Redact(first, text), subject);
+    }
 
     /// <summary>The JSON Schema an MCP server lists for a schema: an object, or a root with no type, which it lists as one. Upstream's <c>inputJsonSchema</c>.</summary>
     private static JsonObject InputJsonSchema(JsonObject schema)

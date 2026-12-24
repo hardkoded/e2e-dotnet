@@ -50,6 +50,9 @@ internal sealed class JsonRpcConnection : IDisposable
     /// <summary>Starts reading. The loop ends when the agent closes its output, and fails every call still waiting.</summary>
     public void Start() => _ = Task.Run(ReadAsync);
 
+    /// <summary>A hook the read loop awaits before failing the calls waiting for a response with the output-closed error: the agent session waits for the agent process to exit, so the exit error is the one the calls see.</summary>
+    internal Func<Task>? InputClosed { get; set; }
+
     /// <summary>Fails every call waiting for the agent, and every later one, with <paramref name="error"/>. The first failure stands.</summary>
     public void Fail(Exception error)
     {
@@ -80,22 +83,57 @@ internal sealed class JsonRpcConnection : IDisposable
                 throw failure;
             }
 
-            await SendAsync(
-                    new JsonObject
-                    {
-                        ["jsonrpc"] = "2.0",
-                        ["id"] = id,
-                        ["method"] = method,
-                        ["params"] = parameters,
-                    },
-                    cancellationToken
-                )
-                .ConfigureAwait(false);
+            try
+            {
+                await SendAsync(
+                        new JsonObject
+                        {
+                            ["jsonrpc"] = "2.0",
+                            ["id"] = id,
+                            ["method"] = method,
+                            ["params"] = parameters,
+                        },
+                        cancellationToken
+                    )
+                    .ConfigureAwait(false);
+            }
+            catch (Exception error) when (IsTransportGone(error))
+            {
+                // The write failed because the transport is gone. Settle the exit reason first, so a call that lost
+                // the write race sees the connection's first failure, as the read loop's input-closed hook does.
+                await SettleAfterTransportGoneAsync().ConfigureAwait(false);
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    throw new OperationCanceledException(cancellationToken);
+                }
+
+                if (_failure is { } firstFailure)
+                {
+                    throw firstFailure;
+                }
+
+                throw;
+            }
+
             return await waiting.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
         }
         finally
         {
             _pending.TryRemove(id, out _);
+        }
+    }
+
+    /// <summary>Whether the error closed the transport, so the exit settlement may still produce the connection's first failure.</summary>
+    private static bool IsTransportGone(Exception error) =>
+        error is IOException or ObjectDisposedException or InvalidOperationException;
+
+    /// <summary>Waits for the exit settlement after the transport went away, so the connection's first failure, the exit reason, is seen.</summary>
+    private async Task SettleAfterTransportGoneAsync()
+    {
+        var inputClosed = InputClosed;
+        if (inputClosed is not null)
+        {
+            await inputClosed().ConfigureAwait(false);
         }
     }
 
@@ -148,6 +186,12 @@ internal sealed class JsonRpcConnection : IDisposable
                 {
                     await HandleAsync(line).ConfigureAwait(false);
                 }
+            }
+
+            var inputClosed = InputClosed;
+            if (inputClosed is not null)
+            {
+                await inputClosed().ConfigureAwait(false);
             }
 
             Fail(new IOException("the agent closed its output"));

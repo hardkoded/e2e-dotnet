@@ -21,6 +21,7 @@ internal static class AgentError
             ["TEST_SETUP_FAILED"] = "configuration",
             ["APP_NOT_OPEN"] = "test",
             ["POLICY_DENIED"] = "configuration",
+            ["INVALID_CONFIG"] = "configuration",
             ["MODEL_UNAVAILABLE"] = "configuration",
             ["AUTOMATION_UNSUPPORTED"] = "test",
             ["STEP_BUDGET_EXHAUSTED"] = "test",
@@ -48,7 +49,7 @@ internal static class AgentError
 
     /// <summary>
     /// Upstream's <c>toAgentError</c>: a failure on the closed agent code set. An agent error stays as it is. A runner or engine code the
-    /// agent knows keeps it, <c>UNSUPPORTED_CAPABILITY</c> and <c>INVALID_CONFIG</c> are <c>POLICY_DENIED</c>, any other infrastructure
+    /// agent knows keeps it, <c>UNSUPPORTED_CAPABILITY</c> is <c>POLICY_DENIED</c>, any other infrastructure
     /// failure is <c>APP_UNREACHABLE</c>, and the rest is <c>ACTION_FAILED</c>. A caller's cancel stays a cancellation (.NET-only).
     /// </summary>
     public static Exception ToAgentError(Exception cause)
@@ -65,7 +66,7 @@ internal static class AgentError
             return new AgentException(code, message, cause) { Translated = true };
         }
 
-        if (code is "UNSUPPORTED_CAPABILITY" or "INVALID_CONFIG")
+        if (code is "UNSUPPORTED_CAPABILITY")
         {
             return new AgentException("POLICY_DENIED", message, blocked: true, cause) { Translated = true };
         }

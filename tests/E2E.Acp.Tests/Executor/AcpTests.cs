@@ -964,15 +964,14 @@ public sealed class AcpTests : IDisposable
     }
 
     [Fact]
-    public async Task Reports_a_model_the_agent_does_not_offer()
+    public async Task Partial_Reports_a_model_the_agent_does_not_offer()
     {
         var agent = Scripted(_directory, Turns([Pass]), new AcpOptions { Model = "huge" });
         await using var session = await StartAsync(agent.Executor, new TodoPage().World());
 
         var error = await Assert.ThrowsAsync<AgentException>(() => session.Agent.ActAsync("add a todo"));
 
-        // The runner reports an INVALID_CONFIG from an executor as POLICY_DENIED.
-        Assert.Equal("POLICY_DENIED", error.Code);
+        Assert.Equal("INVALID_CONFIG", error.Code);
         Assert.Contains("does not offer model huge; it offers fast, slow", error.Message, StringComparison.Ordinal);
     }
 
@@ -1145,8 +1144,7 @@ public sealed class AcpTests : IDisposable
 
         var error = await Assert.ThrowsAsync<AgentException>(() => session.Agent.ActAsync("add a todo"));
 
-        // The runner reports an INVALID_CONFIG from an executor as POLICY_DENIED.
-        Assert.Equal("POLICY_DENIED", error.Code);
+        Assert.Equal("INVALID_CONFIG", error.Code);
         Assert.Contains(name, error.Message, StringComparison.Ordinal);
     }
 
@@ -1779,8 +1777,7 @@ public sealed class AcpTests : IDisposable
 
         var error = await Assert.ThrowsAsync<AgentException>(() => session.Agent.ActAsync("add a todo"));
 
-        // The runner reports an INVALID_CONFIG from an executor as POLICY_DENIED.
-        Assert.Equal("POLICY_DENIED", error.Code);
+        Assert.Equal("INVALID_CONFIG", error.Code);
         Assert.Contains("scalar", error.Message, StringComparison.Ordinal);
     }
 

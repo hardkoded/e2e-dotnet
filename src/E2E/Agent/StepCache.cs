@@ -929,8 +929,9 @@ internal sealed class StepTraceSession
 
     // One cache capture, settled as far as mode asks, or null when the surface cannot be observed right now, which is the
     // executor's business, not the cache's. Runtime hard stops (timeout, cancellation) are the step's truth even when they
-    // land during cache bookkeeping, and propagate. So does a policy denial on the step's opening look (upstream's probeScreen
-    // `opening`): the executor's first look reads the same screen under the same policy.
+    // land during cache bookkeeping, and propagate. So does an opening-stop error on the step's opening look (upstream's
+    // probeScreen `opening`, whose stop codes are POLICY_DENIED and INVALID_CONFIG): the executor's first look reads the same
+    // screen under the same policy.
     private async Task<PreparedObservation?> ProbeAsync(SettleMode mode, bool opening = false)
     {
         try
@@ -941,7 +942,7 @@ internal sealed class StepTraceSession
             when (ex is not OperationCanceledException
                 && !_host.Signal.IsCancellationRequested
                 && !(ex is E2EException known && StepExecutors.IsRuntimeHardStop(known))
-                && !(opening && ex is AgentException { Code: "POLICY_DENIED" })
+                && !(opening && ex is AgentException { Code: "POLICY_DENIED" or "INVALID_CONFIG" })
             )
         {
             return null;
