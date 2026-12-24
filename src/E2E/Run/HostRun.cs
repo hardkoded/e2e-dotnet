@@ -174,6 +174,56 @@ internal sealed class HostRun : IDisposable
         );
     }
 
+    /// <summary>
+    /// Writes one line from outside the tests to the run's events (upstream's <c>notice</c> in <c>runner.ts</c>): the message redacted, under
+    /// the target its source names, or the source's kind.
+    /// </summary>
+    public static void Notice(IReadOnlyList<Secret> secrets, RunNotice notice)
+    {
+        ArgumentNullException.ThrowIfNull(notice);
+        var target = notice.Source switch
+        {
+            PrepareNoticeSource prepare => prepare.Target,
+            WorkerNoticeSource worker => worker.Target,
+            CollectNoticeSource => "collect",
+            FilterNoticeSource => "filter",
+            ServiceNoticeSource => "service",
+            _ => "run",
+        };
+        RunEvents.Emit(new NoticeEvent(target, notice.Level, notice.Source, Redacted(secrets, notice.Message)));
+    }
+
+    /// <summary>
+    /// A line of an engine's <c>prepare</c> for <paramref name="target"/> (upstream's <c>prepare</c> source). .NET-only: a test run with no
+    /// reporter that shows it prints it on stderr, as upstream's list reporter would.
+    /// </summary>
+    public static void PrepareNotice(IReadOnlyList<Secret> secrets, string target, string line, NoticeLevel level)
+    {
+        Notice(secrets, new RunNotice(new PrepareNoticeSource(target), level, line));
+        Unshown(secrets, target, line);
+    }
+
+    /// <summary>
+    /// A line of a worker's engine (upstream's <c>worker</c> source): <c>worker 0:</c> in front, as upstream's worker labels it, since a
+    /// .NET test process is one worker.
+    /// </summary>
+    public static void WorkerNotice(IReadOnlyList<Secret> secrets, string target, string line)
+    {
+        Notice(secrets, new RunNotice(new WorkerNoticeSource(target), NoticeLevel.Info, "worker 0: " + line));
+        Unshown(secrets, target, line);
+    }
+
+    private static void Unshown(IReadOnlyList<Secret> secrets, string target, string line)
+    {
+        if (!RunEvents.ShowsRun)
+        {
+            Console.Error.WriteLine($"e2e: {target}: {Redacted(secrets, line)}");
+        }
+    }
+
+    private static string Redacted(IReadOnlyList<Secret> secrets, string text) =>
+        Secrecy.RedactError(E2E.Internal.Redactor.For(secrets).Redact(text));
+
     /// <summary>Finds the tests of the run (the <c>collect</c> setup step, with how long it took).</summary>
     public static T Collect<T>(Func<T> find)
     {

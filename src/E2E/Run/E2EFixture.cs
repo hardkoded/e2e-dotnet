@@ -4,6 +4,7 @@
 
 using E2E.Engine;
 using E2E.Internal;
+using E2E.Reports;
 
 namespace E2E;
 
@@ -742,7 +743,10 @@ public abstract class E2EFixture
             RunId = AttemptReport.RunId,
             ProjectRoot = ProjectRoot,
             Env = RunEnvironment,
-            Notice = PrepareNotice,
+            Notice = (name, line, level) => HostRun.PrepareNotice(Config.AllSecrets, name, line, level),
+            WorkerNotice = (name, line) => HostRun.WorkerNotice(Config.AllSecrets, name, line),
+            FinishNotice = (name, line) =>
+                Console.Error.WriteLine($"e2e: {name}: {E2E.Internal.Redactor.For(Config.AllSecrets).Redact(line)}"),
             ReserveHost = Reservations.Reserve,
         };
         try
@@ -901,6 +905,17 @@ public abstract class E2EFixture
                         OnSoftFailure = onSoftFailure,
                         Models = Prepared.Models,
                         TestFailed = testFailed,
+                        OnNotice = line => HostRun.WorkerNotice(Config.AllSecrets, TargetName, line),
+                        OnTargetNotice = message =>
+                        {
+                            if (Prepared.FirstVideoSkip(TargetName))
+                            {
+                                HostRun.Notice(
+                                    Config.AllSecrets,
+                                    new RunNotice(new WorkerNoticeSource(TargetName), NoticeLevel.Info, message)
+                                );
+                            }
+                        },
                     },
                     workerEnv,
                     cancellationToken,
@@ -925,9 +940,6 @@ public abstract class E2EFixture
             throw;
         }
     }
-
-    private void PrepareNotice(string targetName, string line) =>
-        Console.Error.WriteLine($"e2e: {targetName}: {E2E.Internal.Redactor.For(Config.AllSecrets).Redact(line)}");
 
     /// <summary>
     /// Runs the setup test <paramref name="fixture"/> holds for a test that restores its session (see <see cref="SetupDependencies"/>): the

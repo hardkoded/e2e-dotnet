@@ -5,8 +5,10 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using E2E.Engine;
+using E2E.Reports;
 using E2E.Tests.Agent;
 using E2E.Tests.AgentAct;
+using E2E.Tests.RunEvents;
 using static E2E.Tests.AgentAct.ExecutorKit;
 using static E2E.Tests.Explore.ExploreHarness;
 using Explorer = E2E.Explore;
@@ -1038,18 +1040,17 @@ public sealed class E2eExploreTests
         Assert.DoesNotContain("bookworm", Everything(model.Model.Requests), StringComparison.Ordinal);
     }
 
-    // Upstream reads the notice from the run's events, and its engine is the web engine, which records video. The port's notice sink is
-    // ExploreOptions.Notice, and a scripted engine that declares the video capability stands in for the web engine.
+    // Upstream's engine is the web engine, which records video. A scripted engine that declares the video capability stands in for it.
     [Fact]
     public async Task Says_to_pass_video_on_when_a_retry_mode_would_record_nothing_explore_running_once()
     {
         var model = Model(_ => ExploreModel.Finish("Nothing here."), _ => ExploreModel.Done("passed", "unused"));
-        var notices = new List<string>();
+        using var capture = new NoticeCapture();
         await Explorer.ExploreAsync(
             Options(
                 TempRoot(),
                 model.Model,
-                notices,
+                [],
                 engine: new RecordingEngine(ExploreHarness.Engine().Handle).Handle,
                 video: RecordingMode.OnFirstRetry
             )
@@ -1059,7 +1060,7 @@ public sealed class E2eExploreTests
             [
                 "video: 'on-first-retry' records retries only, and explore runs its goal once, so no videos will be recorded; pass --video on",
             ],
-            notices
+            capture.Notices.Where(notice => notice.Target == "run").Select(notice => notice.Message)
         );
     }
 
