@@ -343,11 +343,14 @@ internal static class AppLog
     /// <summary>Documents that are no place the app went: a fresh tab, an inline frame.</summary>
     private static readonly HashSet<string> NoPlace = new(StringComparer.Ordinal) { "about:blank", "about:srcdoc" };
 
-    /// <summary>How long a Chromium page's error waits for what Chromium says was thrown before it is reported as it came.</summary>
+    /// <summary>How long a Chromium page's error or console call waits for what Chromium says it was before it is reported as it came.</summary>
     private static readonly TimeSpan ThrownValueWait = TimeSpan.FromSeconds(1);
 
-    /// <summary>Errors a Chromium page holds at most while they wait; past it, the oldest is reported as it came.</summary>
-    private const int MaxHeldThrows = 500;
+    /// <summary>Errors, and apart from them console calls, a Chromium page holds at most while they wait; past it, the oldest is reported as it came.</summary>
+    private const int MaxHeld = 500;
+
+    /// <summary>The latest console messages of a page whose argument handles are kept, as many as Playwright keeps of its messages.</summary>
+    private const int KeptConsoleMessages = 200;
 
     /// <summary>Whether a context is offline, and the sessions the app log opened on its pages, which must be told too (upstream's <c>ThrownValueSessions</c>).</summary>
     private sealed class ThrownValueSessions
@@ -364,6 +367,9 @@ internal static class AppLog
         public System.Threading.SemaphoreSlim Gate { get; } = new(1, 1);
 
         public System.Collections.Concurrent.ConcurrentDictionary<ThrownValueTarget, IPage> Sessions { get; } = new();
+
+        /// <summary>Reports what the context's pages hold, once their targets answer.</summary>
+        public Func<Task>? Flush { get; set; }
     }
 
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<
@@ -375,17 +381,143 @@ internal static class AppLog
     private static ThrownValueSessions SessionsOf(IBrowserContext context) =>
         ContextSessions.GetValue(context, static _ => new ThrownValueSessions());
 
-    /// <summary>A Chromium page's error, as Playwright gave it, waiting for what Chromium says was thrown.</summary>
-    private sealed class HeldThrow(ErrorParts parts)
+    /// <summary>A Chromium page's error or console call, as Playwright gave it, waiting for what Chromium says it was.</summary>
+    private sealed class Held(AppLogEntry asGiven, string? call = null)
     {
-        public ErrorParts Parts { get; } = parts;
+        public AppLogEntry AsGiven { get; } = asGiven;
+
+        /// <summary>A console call's type and location (<see cref="ConsoleCall"/>); null for an error.</summary>
+        public string? Call { get; } = call;
 
         public System.Threading.Timer? Timer { get; set; }
 
-        /// <summary>Whether the wait is over, so it is reported once every error before it is.</summary>
+        /// <summary>Whether the wait is over, so it is reported once every entry before it is.</summary>
         public bool Resolved { get; set; }
 
         public AppLogEntry? Told { get; set; }
+    }
+
+    /// <summary>What a Chromium page holds: its errors and console calls, in order, and whether its targets are being asked to answer.</summary>
+    private sealed class HeldEntries
+    {
+        public List<Held> List { get; } = [];
+
+        public bool Asking { get; set; }
+    }
+
+    /// <summary>A console call's type and where it was made, as Playwright's message has them: <c>URL:line:column</c>, counted from 0.</summary>
+    private static string ConsoleCall(JsonElement call)
+    {
+        var url = "";
+        var line = 0;
+        var column = 0;
+        if (
+            call.TryGetProperty("stackTrace", out var trace)
+            && trace.GetProperty("callFrames") is { ValueKind: JsonValueKind.Array } frames
+            && frames.GetArrayLength() > 0
+        )
+        {
+            var frame = frames[0];
+            url = frame.GetProperty("url").GetString() ?? "";
+            line = frame.GetProperty("lineNumber").GetInt32();
+            column = frame.GetProperty("columnNumber").GetInt32();
+        }
+
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"{call.GetProperty("type").GetString()} {url}:{line}:{column}"
+        );
+    }
+
+    /// <summary>
+    /// Whether every object and array among a console call's arguments came with the preview it is printed from; <c>Runtime.enable</c> tells
+    /// an earlier call without them.
+    /// </summary>
+    private static bool Previewed(JsonElement args) =>
+        args.EnumerateArray()
+            .All(static arg =>
+                arg.TryGetProperty("preview", out _)
+                || arg.GetProperty("type").GetString() != "object"
+                || (
+                    arg.TryGetProperty("subtype", out var subtype)
+                        ? subtype.GetString() != "array"
+                        : !arg.TryGetProperty("className", out var className) || className.GetString() != "Object"
+                )
+            );
+
+    /// <summary>
+    /// Whether <paramref name="text"/>, Playwright's, can be of the call with <paramref name="args"/>: it holds its strings and numbers, in order,
+    /// each as a whole argument between spaces.
+    /// Calls made on one line are told apart by them, since Chromium tells a session nothing of the calls of a document that is gone.
+    /// </summary>
+    private static bool Fits(JsonElement args, string text)
+    {
+        var from = 0;
+        foreach (var arg in args.EnumerateArray())
+        {
+            if (
+                arg.GetProperty("type").GetString() is not ("string" or "number")
+                || !arg.TryGetProperty("value", out var value)
+            )
+            {
+                continue;
+            }
+
+            var printed = value.ValueKind == JsonValueKind.String ? value.GetString()! : value.GetRawText();
+            var at = text.IndexOf(printed, from, StringComparison.Ordinal);
+            while (
+                at >= 0
+                && !(
+                    (at == 0 || text[at - 1] == ' ')
+                    && (at + printed.Length == text.Length || text[at + printed.Length] == ' ')
+                )
+            )
+            {
+                at = text.IndexOf(printed, at + 1, StringComparison.Ordinal);
+            }
+
+            if (at < 0)
+            {
+                return false;
+            }
+
+            from = at + printed.Length;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Disposes the argument handles of <paramref name="message"/>'s page's oldest console messages, keeping those Playwright keeps the messages
+    /// of. Each handle keeps what was logged from being collected, which upstream releases as it reads it; a listener of the caller's may still
+    /// be reading the latest ones.
+    /// </summary>
+    private static void DisposeOldArguments(Queue<IReadOnlyList<IJSHandle>> kept, IConsoleMessage message)
+    {
+        IReadOnlyList<IJSHandle> oldest;
+        lock (kept)
+        {
+            kept.Enqueue(message.Args);
+            if (kept.Count <= KeptConsoleMessages)
+            {
+                return;
+            }
+
+            oldest = kept.Dequeue();
+        }
+
+        foreach (var arg in oldest)
+        {
+            // A page that closed meanwhile holds nothing more.
+            _ = arg.DisposeAsync()
+                .AsTask()
+                .ContinueWith(
+                    static task => _ = task.Exception,
+                    CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
+                );
+        }
     }
 
     // A persistent context has no browser of its own to name, and a context double may not say: a browser that refuses the session reports its errors as they come.
@@ -572,6 +704,12 @@ internal static class AppLog
         }
     }
 
+    /// <summary>
+    /// Reports what the pages of <paramref name="context"/> still hold, so what an attempt logged last is in its log before it ends. A page
+    /// whose session is not open yet keeps what it holds.
+    /// </summary>
+    public static Task FlushAsync(IBrowserContext context) => SessionsOf(context).Flush?.Invoke() ?? Task.CompletedTask;
+
     /// <summary>Reports the context's console output, uncaught exceptions, failed requests, and navigations to <paramref name="log"/>, from now on.</summary>
     [SlopwatchSuppress("SW003", "The harness's sinks never fail a page event, so what they throw is dropped")]
     public static NetworkTraceHandle Install(
@@ -646,47 +784,19 @@ internal static class AppLog
             );
         }
 
-        context.Console += (_, message) =>
-        {
-            // The browser logs its echo of a failed load with no arguments, where an app's own console.error("Failed to load resource: ...") has one.
-            if (
-                string.IsNullOrWhiteSpace(message.Text)
-                || (message.Text.StartsWith(LoadEcho, StringComparison.Ordinal) && message.Args.Count == 0)
-            )
-            {
-                return;
-            }
-
-            ReportFrom(
-                message.Page,
-                new AppLogEntry(
-                    AppLogSource.Console,
-                    ConsoleLevel(message.Type),
-                    message.Text,
-                    Location: ConsoleLocation(message)
-                )
-            );
-        };
-        // Chromium pages whose errors are read from Chromium itself, and the errors each holds until Chromium tells what was thrown.
-        var thrown = new System.Collections.Concurrent.ConcurrentDictionary<IPage, List<HeldThrow>>();
+        // Chromium pages whose errors and console calls are read from Chromium itself, and what each holds until Chromium tells what it was.
+        var waiting = new System.Collections.Concurrent.ConcurrentDictionary<IPage, HeldEntries>();
         var valueSessions = new System.Collections.Concurrent.ConcurrentDictionary<IPage, ThrownValueTarget>();
 
-        void ReportError(IPage? page, ErrorParts parts) =>
-            ReportFrom(
-                page,
-                new AppLogEntry(
-                    AppLogSource.Error,
-                    AppLogLevel.Error,
-                    global::E2E.AppLogRoute.ErrorLine(parts),
-                    Error: parts
-                )
-            );
+        static AppLogEntry ErrorEntry(ErrorParts parts) =>
+            new(AppLogSource.Error, AppLogLevel.Error, global::E2E.AppLogRoute.ErrorLine(parts), Error: parts);
 
         // Ends the wait of `held`, to be reported as `told` has it, or as Playwright gave it. Targets tell of their errors in no order among
-        // them, so it is reported once every error before it is, and they keep their order.
-        void Release(IPage page, List<HeldThrow> list, HeldThrow held, AppLogEntry? told)
+        // them, so it is reported once every entry before it is, and they keep their order.
+        void Release(IPage page, HeldEntries entries, Held held, AppLogEntry? told)
         {
-            lock (list)
+            var list = entries.List;
+            lock (entries)
             {
                 if (held.Resolved || !list.Contains(held))
                 {
@@ -700,37 +810,169 @@ internal static class AppLog
                 {
                     var due = list[0];
                     list.RemoveAt(0);
-                    if (due.Told is { } entry)
+                    var entry = due.Told ?? due.AsGiven;
+                    // A console call that printed nothing is no line, as upstream has it.
+                    if (!string.IsNullOrWhiteSpace(entry.Text))
                     {
                         ReportFrom(page, entry);
-                    }
-                    else
-                    {
-                        ReportError(page, due.Parts);
                     }
                 }
             }
         }
+
+        // A target's thread tells its session an error or console call before it answers a command sent after Playwright told of it, so what is
+        // not told by then never comes. One ask covers what the page holds as it is made; the wait still ends an entry while a target is too
+        // busy to answer.
+        void Ask(IPage page, HeldEntries entries)
+        {
+            Held[] asked;
+            ThrownValueTarget? target;
+            lock (entries)
+            {
+                if (entries.Asking || entries.List.Count == 0 || !valueSessions.TryGetValue(page, out target))
+                {
+                    return;
+                }
+
+                entries.Asking = true;
+                asked = [.. entries.List];
+            }
+
+            _ = target
+                .AnswerAsync()
+                .ContinueWith(
+                    answered =>
+                    {
+                        // A target that refused to answer is gone, so what it did not tell never comes either.
+                        _ = answered.Exception;
+                        foreach (var each in asked)
+                        {
+                            Release(page, entries, each, null);
+                        }
+
+                        lock (entries)
+                        {
+                            entries.Asking = false;
+                        }
+
+                        Ask(page, entries);
+                    },
+                    TaskScheduler.Default
+                );
+        }
+
+        void Hold(IPage page, HeldEntries entries, Held held)
+        {
+            lock (entries)
+            {
+                // Counted apart, so console chatter never ends an error's wait.
+                var same = entries.List.FindAll(each => !each.Resolved && each.Call is null == held.Call is null);
+                if (same.Count >= MaxHeld)
+                {
+                    Release(page, entries, same[0], null);
+                }
+
+                entries.List.Add(held);
+                held.Timer = new System.Threading.Timer(
+                    _ => Release(page, entries, held, null),
+                    null,
+                    ThrownValueWait,
+                    Timeout.InfiniteTimeSpan
+                );
+            }
+
+            Ask(page, entries);
+        }
+
+        // Gives the console call the page holds of the same type and place the text upstream prints of it.
+        void Printed(IPage page, HeldEntries entries, JsonElement call)
+        {
+            var args = call.GetProperty("args");
+            var made = ConsoleCall(call);
+            Held? match;
+            lock (entries)
+            {
+                match = entries.List.Find(each => !each.Resolved && each.Call == made && Fits(args, each.AsGiven.Text));
+            }
+
+            if (match is null)
+            {
+                return;
+            }
+
+            // Of a call told with no preview of its objects, what Playwright gave, with them, is the better of the two.
+            var told = Previewed(args)
+                ? match.AsGiven with
+                {
+                    Text = ConsoleTexts.ConsoleText(args.EnumerateArray()),
+                }
+                : null;
+            Release(page, entries, match, told);
+        }
+
+        var shared = new Queue<IReadOnlyList<IJSHandle>>();
+        var keptArguments = new System.Runtime.CompilerServices.ConditionalWeakTable<
+            IPage,
+            Queue<IReadOnlyList<IJSHandle>>
+        >();
+
+        context.Console += (_, message) =>
+        {
+            var page = message.Page;
+            DisposeOldArguments(page is null ? shared : keptArguments.GetValue(page, static _ => new()), message);
+
+            // The browser logs its echo of a failed load with no arguments, where an app's own console.error("Failed to load resource: ...") has one.
+            if (message.Text.StartsWith(LoadEcho, StringComparison.Ordinal) && message.Args.Count == 0)
+            {
+                return;
+            }
+
+            var entry = new AppLogEntry(
+                AppLogSource.Console,
+                ConsoleLevel(message.Type),
+                message.Text,
+                Location: ConsoleLocation(message)
+            );
+            // One with no arguments is the browser's own, which no console call tells of.
+            if (page is null || message.Args.Count == 0 || !waiting.TryGetValue(page, out var entries))
+            {
+                if (!string.IsNullOrWhiteSpace(message.Text))
+                {
+                    ReportFrom(page, entry);
+                }
+
+                return;
+            }
+
+            // Checked now as well as when it is reported: a persistent tab that leaves its earlier document meanwhile would let one that
+            // waited through it in.
+            if (navigation.LeftOut(page))
+            {
+                return;
+            }
+
+            Hold(page, entries, new Held(entry, message.Type + " " + message.Location));
+        };
 
         // Reads what a Chromium page throws or rejects with. Playwright for .NET hands an error as one string, which has lost the name an Error
         // gave itself, and it splits the text of a thrown value that is no Error at its first colon and drops the character after it
         // (`pw:hunter2` reads as `pw` and `unter2`), so no redaction finds the secret whole.
         async Task ReadThrownValuesAsync(IPage page)
         {
-            // Held from now, not once the session is open: a page throws while its first document loads, and Chromium tells a session the
-            // values thrown before it opened once it enables Runtime.
-            var held = new List<HeldThrow>();
-            thrown[page] = held;
+            // Held from now, not once the session is open: a page throws and logs while its first document loads, and Chromium tells a
+            // session what was thrown and logged before it opened once it enables Runtime.
+            var entries = new HeldEntries();
+            waiting[page] = entries;
 
             void StopHolding()
             {
-                thrown.TryRemove(page, out _);
+                waiting.TryRemove(page, out _);
                 valueSessions.TryRemove(page, out _);
-                lock (held)
+                lock (entries)
                 {
-                    foreach (var each in held.ToArray())
+                    foreach (var each in entries.List.ToArray())
                     {
-                        Release(page, held, each, null);
+                        Release(page, entries, each, null);
                     }
                 }
             }
@@ -748,12 +990,17 @@ internal static class AppLog
                 return () =>
                 {
                     var parts = ErrorParts(PlaywrightText(details));
-                    lock (held)
+                    lock (entries)
                     {
-                        if (held.Find(each => !each.Resolved && each.Parts == parts) is { } match)
+                        if (
+                            entries.List.Find(each =>
+                                !each.Resolved && each.Call is null && each.AsGiven.Error == parts
+                            ) is
+                            { } match
+                        )
                         {
                             // Of an Error still with no preview, what Playwright gave, with the preview, is the better of the two.
-                            Release(page, held, match, IsErrorWithoutPreview(details) ? null : ThrownEntry(details));
+                            Release(page, entries, match, IsErrorWithoutPreview(details) ? null : ThrownEntry(details));
                         }
                     }
                 };
@@ -763,12 +1010,18 @@ internal static class AppLog
             try
             {
                 var session = await context.NewCDPSessionAsync(page).ConfigureAwait(false);
-                target = ThrownValueTarget.Page(session, ThrownAsync, () => record.Offline);
+                target = ThrownValueTarget.Page(
+                    session,
+                    ThrownAsync,
+                    call => Printed(page, entries, call),
+                    () => record.Offline
+                );
                 await target.SendAsync("Runtime.enable").ConfigureAwait(false);
                 target.Follow(page);
-                if (thrown.ContainsKey(page))
+                if (waiting.ContainsKey(page))
                 {
                     valueSessions[page] = target;
+                    Ask(page, entries);
                 }
             }
             catch (Exception)
@@ -818,39 +1071,52 @@ internal static class AppLog
                 return;
             }
 
-            var parts = ErrorParts(webError.Error);
-            if (page is null || !thrown.TryGetValue(page, out var list))
+            var entry = ErrorEntry(ErrorParts(webError.Error));
+            if (page is null || !waiting.TryGetValue(page, out var entries))
             {
-                ReportError(page, parts);
+                ReportFrom(page, entry);
                 return;
             }
 
             // Right after this event Chromium tells the app log's session on the target that threw what was thrown, so each error waits for it.
             // One that never comes is reported as Playwright gave it once every session of the page answers, or the wait ends.
-            var held = new HeldThrow(parts);
-            lock (list)
-            {
-                if (list.Count >= MaxHeldThrows)
-                {
-                    Release(page, list, list[0], null);
-                }
-
-                list.Add(held);
-                held.Timer = new System.Threading.Timer(
-                    _ => Release(page, list, held, null),
-                    null,
-                    ThrownValueWait,
-                    Timeout.InfiniteTimeSpan
-                );
-            }
-
-            // A target's thread tells its session the error before it answers a command sent after this event, so one not told by then never
-            // comes. The wait still ends it while a target is too busy to answer.
-            if (valueSessions.TryGetValue(page, out var target))
-            {
-                _ = target.AnswerAsync().ContinueWith(_ => Release(page, list, held, null), TaskScheduler.Default);
-            }
+            Hold(page, entries, new Held(entry));
         };
+        async Task FlushPageAsync(IPage page, ThrownValueTarget target)
+        {
+            if (!waiting.TryGetValue(page, out var entries))
+            {
+                return;
+            }
+
+            Held[] asked;
+            lock (entries)
+            {
+                asked = [.. entries.List];
+            }
+
+            if (asked.Length == 0)
+            {
+                return;
+            }
+
+            // A target too busy to answer holds the attempt no longer than an entry waits. What it was asked about is released either way.
+            var answered = target.AnswerAsync();
+            await Task.WhenAny(answered, Task.Delay(ThrownValueWait)).ConfigureAwait(false);
+            _ = answered.ContinueWith(
+                static task => _ = task.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted,
+                TaskScheduler.Default
+            );
+            foreach (var each in asked)
+            {
+                Release(page, entries, each, null);
+            }
+        }
+
+        SessionsOf(context).Flush = () =>
+            Task.WhenAll(valueSessions.ToArray().Select(pair => FlushPageAsync(pair.Key, pair.Value)));
         var networkTrace = Network.InstallNetworkTrace(context, ReportNetwork, traced, browserName);
 
         // The URL each tab the app opened was told at, which its first navigation commits and need not tell again.
@@ -1013,7 +1279,8 @@ internal static class AppLog
             )
         )
         {
-            return location.Length == 0 ? null : new LogLocation(location);
+            // Upstream's locationOf: a call from no script, as one screen.evaluate makes, has no location.
+            return location.Length == 0 || line == 0 ? null : new LogLocation(location);
         }
 
         int? columnNumber = int.TryParse(

@@ -9,12 +9,92 @@ using System.Text.RegularExpressions;
 namespace E2E.Engine;
 
 /// <summary>
-/// An exception nothing in a Chromium page caught as a <c>pageError</c> entry, from what the DevTools protocol reports it with.
-/// Port of <c>exceptionEvent</c> in upstream's <c>web/src/chromium/console-text.ts</c>; Electron has its own (<c>electron/src/console-text.ts</c>).
+/// A console call's arguments as a line, and an exception nothing in a Chromium page caught as a <c>pageError</c> entry, from what the
+/// DevTools protocol reports them with.
+/// Port of <c>consoleText</c> and <c>exceptionEvent</c> in upstream's <c>web/src/chromium/console-text.ts</c>; Electron has its own (<c>electron/src/console-text.ts</c>).
 /// .NET-only holder name: C# has no free functions.
 /// </summary>
 internal static class ConsoleTexts
 {
+    /// <summary>A console call's arguments as one line, the way a terminal would print them. Upstream's <c>consoleText</c>.</summary>
+    public static string ConsoleText(IEnumerable<JsonElement> args) => string.Join(" ", args.Select(ArgumentText));
+
+    private static string ArgumentText(JsonElement arg)
+    {
+        if (String(arg, "unserializableValue") is { } unserializable)
+        {
+            return unserializable;
+        }
+
+        var type = String(arg, "type");
+        if (type == "string")
+        {
+            return Value(arg);
+        }
+
+        if (type == "undefined")
+        {
+            return "undefined";
+        }
+
+        if (type == "symbol")
+        {
+            return String(arg, "description") ?? "Symbol()";
+        }
+
+        if (type != "object" && type != "function")
+        {
+            return Value(arg);
+        }
+
+        var subtype = String(arg, "subtype");
+        if (subtype == "null")
+        {
+            return "null";
+        }
+
+        // A plain object or array prints as the preview the protocol sends with it. Anything else (an error, a date,
+        // a map, a node, a class instance) prints as V8 describes it, since its preview lists internals, not its value.
+        var plain = subtype == "array" || (subtype is null && String(arg, "className") == "Object");
+        if (!plain || !arg.TryGetProperty("preview", out var preview))
+        {
+            return String(arg, "description") ?? type ?? "";
+        }
+
+        return PreviewText(preview);
+    }
+
+    /// <summary>An array prints its indexed properties, an object all of its preview's. Upstream's <c>previewText</c>.</summary>
+    private static string PreviewText(JsonElement preview)
+    {
+        var properties = preview.GetProperty("properties").EnumerateArray();
+        if (String(preview, "subtype") == "array")
+        {
+            var items = properties.Where(static property =>
+                int.TryParse(String(property, "name"), NumberStyles.None, CultureInfo.InvariantCulture, out _)
+            );
+            return $"[{string.Join(", ", items.Select(PropertyText))}]";
+        }
+
+        return $"{{{string.Join(", ", properties.Select(property => $"{String(property, "name")}: {PropertyText(property)}"))}}}";
+    }
+
+    /// <summary>
+    /// A preview's value, or <c>…</c> where V8 shortened it: past 100 characters it keeps a string's first 50 and last 49 around <c>…</c>,
+    /// and a description's first 99 and <c>…</c>. A secret is redacted only where its whole value appears, so a part of one never reaches the log.
+    /// An accessor has no value. Upstream's <c>propertyText</c>.
+    /// </summary>
+    private static string PropertyText(JsonElement property)
+    {
+        var value = String(property, "value");
+        if (value is null)
+        {
+            return "undefined";
+        }
+
+        return value.Length == 100 && (value[50] == '…' || value[99] == '…') ? "…" : value;
+    }
+
     /// <summary>A line or column counted from 1, from the protocol's count from 0; null for the <c>-1</c> of a frame with no position. Upstream's <c>position</c>.</summary>
     private static int? Position(JsonElement fromZero) =>
         fromZero.ValueKind == JsonValueKind.Number && fromZero.TryGetInt32(out var value) && value >= 0
