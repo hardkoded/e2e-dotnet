@@ -33,6 +33,8 @@ public sealed class LimrunSimulators : IDeviceProvider
     /// <summary>agent-device's Limrun provider, which each instance's daemon loads from a home of its own.</summary>
     private static readonly AgentDevicePlugin Plugin = new("@agent-device/limrun");
 
+    private readonly TimeSpan _readyTimeout;
+    private readonly TimeSpan _cleanupTimeout;
     private readonly LimrunSimulatorsOptions _options;
     private readonly ILimrunHost _host;
     private readonly IAgentDevicePlugin _plugin;
@@ -48,9 +50,13 @@ public sealed class LimrunSimulators : IDeviceProvider
         ILimrunHost host,
         HttpClient http,
         Func<TimeSpan, CancellationToken, Task> delay,
-        IAgentDevicePlugin? plugin = null
+        IAgentDevicePlugin? plugin = null,
+        TimeSpan? readyTimeout = null,
+        TimeSpan? cleanupTimeout = null
     )
     {
+        _readyTimeout = readyTimeout ?? ReadyTimeout;
+        _cleanupTimeout = cleanupTimeout ?? CleanupTimeout;
         _plugin = plugin ?? Plugin;
         _options = options ?? new LimrunSimulatorsOptions();
         _host = host;
@@ -61,20 +67,12 @@ public sealed class LimrunSimulators : IDeviceProvider
     public string Name => "limrun";
 
     /// <summary>What a device holds until release: its daemon's directory and environment, the API it was created with, and its heartbeat.</summary>
-    private sealed class Held(
-        string directory,
-        string stateDirectory,
-        IReadOnlyDictionary<string, string?> environment,
-        LimrunApi api,
-        MobilePlatform platform
-    )
+    private sealed class Held(string directory, string stateDirectory, LimrunApi api, MobilePlatform platform)
     {
         /// <summary>The device's own directory: its daemon's state and its plugin home.</summary>
         public string Directory { get; } = directory;
 
         public string StateDirectory { get; } = stateDirectory;
-
-        public IReadOnlyDictionary<string, string?> Environment { get; set; } = environment;
 
         public LimrunApi Api { get; } = api;
 
@@ -82,8 +80,8 @@ public sealed class LimrunSimulators : IDeviceProvider
 
         public Func<Task>? StopHeartbeat { get; set; }
 
-        /// <summary>Whether the daemon start was attempted, so there may be a daemon to stop.</summary>
-        public bool DriverStarted { get; set; }
+        /// <summary>The device's daemon, once its start was asked for.</summary>
+        public StartedDaemon? Daemon { get; set; }
     }
 
     public async Task<DeviceLease> AcquireAsync(DeviceRequest request, CancellationToken cancellationToken)
@@ -109,32 +107,27 @@ public sealed class LimrunSimulators : IDeviceProvider
         // The id is known even when the run is interrupted during the create, so cleanup can delete it.
         var id = created.Id;
         Held? resource = null;
+        using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         try
         {
             var directory = System.IO.Directory.CreateTempSubdirectory("e2e-limrun-").FullName;
             var stateDirectory = Path.Combine(directory, "state");
             var home = Path.Combine(directory, "home");
-            resource = new Held(directory, stateDirectory, request.Env, api, request.Platform);
+            resource = new Held(directory, stateDirectory, api, request.Platform);
             _held[id] = resource;
             request.Log($"created {id}");
-            using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            budget.CancelAfter(ReadyTimeout);
+            budget.CancelAfter(_readyTimeout);
             var instance = await ReadyAsync(api, request.Platform, created, budget.Token).ConfigureAwait(false);
             await _plugin.PrepareHomeAsync(home, cancellationToken).ConfigureAwait(false);
-            resource.DriverStarted = true;
-            resource.Environment = DriverEnvironment(request.Env, instance, request.Platform, home);
-            var binding = await _host
-                .StartDriverAsync(
-                    new LimrunDriverRequest(
-                        stateDirectory,
-                        request.RunId,
-                        request.Slot,
-                        request.Platform,
-                        request.App,
-                        request.AppPath
-                    ),
-                    resource.Environment,
-                    cancellationToken
+            var environment = DriverEnvironment(request.Env, instance, request.Platform, home);
+            budget.Token.ThrowIfCancellationRequested();
+            resource.Daemon = new StartedDaemon(_host.EnsureDaemonAsync(stateDirectory, environment), environment);
+            await resource.Daemon.Startup.WaitAsync(budget.Token).ConfigureAwait(false);
+            var binding = await AttachAsync(
+                    stateDirectory,
+                    new AttachRequest(request.RunId, request.Slot, request.Platform, request.App, request.AppPath),
+                    cancellationToken,
+                    budget.Token
                 )
                 .ConfigureAwait(false);
             resource.StopHeartbeat = await _host
@@ -151,7 +144,7 @@ public sealed class LimrunSimulators : IDeviceProvider
         catch (Exception cause)
         {
             // Not the request's token: cleanup is owed even after the run was interrupted.
-            using var cleanup = new CancellationTokenSource(CleanupTimeout);
+            using var cleanup = new CancellationTokenSource(_cleanupTimeout);
             try
             {
                 if (resource is not null)
@@ -166,12 +159,47 @@ public sealed class LimrunSimulators : IDeviceProvider
             catch (Exception cleanupCause)
             {
                 throw new AggregateException(
-                    $"Limrun acquisition failed; cleanup also failed for {id}",
+                    $"Limrun acquisition failed: {cause.Message}; cleanup also failed for {id}: {cleanupCause.Message}",
                     cause,
                     cleanupCause
                 );
             }
 
+            // The budget's token is not the caller's: a cancelled run surfaces as its own cancellation.
+            if (cause is OperationCanceledException)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (budget.IsCancellationRequested)
+                {
+                    throw new TimeoutException(
+                        $"Limrun instance {id} did not finish setting up within {_readyTimeout.TotalMinutes:0} minutes",
+                        cause
+                    );
+                }
+            }
+
+            throw;
+        }
+    }
+
+    private async Task<LeaseBinding> AttachAsync(
+        string stateDirectory,
+        AttachRequest request,
+        CancellationToken cancellationToken,
+        CancellationToken budget
+    )
+    {
+        try
+        {
+            return await _host.AttachAsync(stateDirectory, request, budget).ConfigureAwait(false);
+        }
+        catch (AgentDeviceError cause)
+            when (cause.Details is { } details
+                && details.TryGetValue("reason", out var reason)
+                && reason is "request_canceled"
+            )
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             throw;
         }
     }
@@ -306,10 +334,10 @@ public sealed class LimrunSimulators : IDeviceProvider
                 Settle(async () =>
                 {
                     // A device that never became ready has no daemon to stop.
-                    if (resource.DriverStarted)
+                    if (resource.Daemon is { } daemon)
                     {
-                        await _host
-                            .StopDriverAsync(resource.StateDirectory, resource.Environment, cancellationToken)
+                        await LimrunDaemon
+                            .StopStartedDaemonAsync(resource.StateDirectory, daemon, _host, cancellationToken)
                             .ConfigureAwait(false);
                     }
 
