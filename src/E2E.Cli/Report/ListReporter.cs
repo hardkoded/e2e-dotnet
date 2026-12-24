@@ -25,6 +25,9 @@ internal sealed record ListReporterOptions
 
     /// <summary>Emit ANSI colors; defaults to whether the console is a terminal and <c>NO_COLOR</c> is unset.</summary>
     public bool? Colors { get; init; }
+
+    /// <summary>Redacts the text a code frame prints, when the run has secrets; null leaves code frame lines as they are.</summary>
+    public Func<string, string>? Redact { get; init; }
 }
 
 /// <summary>
@@ -72,6 +75,9 @@ internal sealed partial class ListReporter
 
     /// <summary>Whether a live window paints; without one, finished steps stream permanently (upstream's <c>live</c>).</summary>
     private readonly bool _live;
+
+    /// <summary>The redactor a code frame's lines pass through, when the run has secrets.</summary>
+    private readonly Func<string, string>? _redact;
 
     /// <summary>The stream and source of the output line printed last, while nothing else printed since (upstream's <c>lastOutput</c>).</summary>
     private string? _lastOutput;
@@ -173,6 +179,7 @@ internal sealed partial class ListReporter
                 )
         );
         _separator = _pc.Dim(" > ");
+        _redact = options?.Redact;
         _launchedAt = _time.GetLocalNow();
         _tree = new RunningTree(_pc, Badge);
         _window = new LiveWindow(_live ? _output.Raw : null, RenderWindow, _time, _gate);
@@ -1029,6 +1036,9 @@ internal sealed partial class ListReporter
         )
         {
             Category = error.Category.ToString().ToLowerInvariant(),
+            Source = error.Source is { } reportSource
+                ? new E2E.Internal.SourceLocation(reportSource.File, reportSource.Line, reportSource.Column)
+                : null,
         };
 
     private void TestFinished(RunEventResult published)
@@ -1780,7 +1790,28 @@ internal sealed partial class ListReporter
                 $" {_pc.Dim(Format.Pointer)} {Format.Bounded(DisplayPath(file))}:{_pc.Dim($"{source.Line}:{source.Column}")}"
             )
         );
-        foreach (var line in CodeFrame.Render(file, source.Line, source.Column, _pc))
+        // The lines are read and redacted (when the run has a redactor) before the frame is rendered, so the caret is computed
+        // from the redacted line.
+        string[]? lines = null;
+        try
+        {
+            lines = File.ReadAllLines(file);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            lines = null;
+        }
+
+        if (lines is not null && _redact is not null)
+        {
+            for (var i = 0; i < lines.Length; i++)
+            {
+                lines[i] = _redact(lines[i]);
+            }
+        }
+
+        var frameLines = lines is null ? [] : CodeFrame.Render(lines, source.Line, source.Column, _pc);
+        foreach (var line in frameLines)
         {
             Print("    " + line);
         }
@@ -1810,6 +1841,9 @@ internal sealed partial class ListReporter
             {
                 Print(_pc.Red(line));
             }
+
+            // Upstream's printFailureLocation: a run error names the line that threw.
+            PrintFailureLocation(error.Source);
 
             Print(string.Empty);
         }

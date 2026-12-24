@@ -26,7 +26,6 @@ internal static class CodeFrame
     public static IReadOnlyList<string> Render(string file, int line, int column, Colors pc, int? maxChars = null)
     {
         ArgumentNullException.ThrowIfNull(pc);
-        var limit = maxChars ?? Math.Max(20, Format.TerminalColumns() - 10);
         string[] lines;
         try
         {
@@ -37,14 +36,33 @@ internal static class CodeFrame
             return [];
         }
 
+        return Render(lines, line, column, pc, maxChars);
+    }
+
+    /// <summary>
+    /// The failing line with two lines of context on each side and a column caret, gutter-numbered like vitest, each line clipped to
+    /// <paramref name="maxChars"/> (by default what fits the terminal). Empty when <paramref name="line"/> is not in
+    /// <paramref name="lines"/>. The lines are given (redacted, say), so the caret is computed from the redacted line.
+    /// </summary>
+    public static IReadOnlyList<string> Render(
+        IReadOnlyList<string> lines,
+        int line,
+        int column,
+        Colors pc,
+        int? maxChars = null
+    )
+    {
+        ArgumentNullException.ThrowIfNull(pc);
+        ArgumentNullException.ThrowIfNull(lines);
+        var limit = maxChars ?? Math.Max(20, Format.TerminalColumns() - 10);
         var index = line - 1;
-        if (index < 0 || index >= lines.Length)
+        if (index < 0 || index >= lines.Count)
         {
             return [];
         }
 
         var start = Math.Max(0, index - FrameRange);
-        var end = Math.Min(lines.Length - 1, index + FrameRange);
+        var end = Math.Min(lines.Count - 1, index + FrameRange);
         string Gutter(int? number = null) =>
             pc.Gray((number?.ToString(CultureInfo.InvariantCulture) ?? string.Empty).PadLeft(3) + "|");
         List<string> rows = [];

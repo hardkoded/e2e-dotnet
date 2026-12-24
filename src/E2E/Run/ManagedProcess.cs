@@ -205,6 +205,54 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
         }
     }
 
+    /// <summary>The stop tasks that must settle before <see cref="StopsSettled"/> returns.</summary>
+    private static readonly object StopGate = new();
+    private static readonly HashSet<Task> StopTasks = new();
+
+    /// <summary>Tracks <paramref name="work"/> as a stop that must settle before <see cref="StopsSettled"/> returns (upstream's <c>trackStop</c>).</summary>
+    public static void TrackStop(Task work)
+    {
+        lock (StopGate)
+        {
+            StopTasks.Add(work);
+        }
+
+        work.ContinueWith(
+            static task =>
+            {
+                lock (StopGate)
+                {
+                    StopTasks.Remove(task);
+                }
+            },
+            TaskScheduler.Default
+        );
+    }
+
+    /// <summary>Waits until every tracked stop has settled (upstream's <c>stopsSettled</c>).</summary>
+    public static async Task StopsSettled()
+    {
+        while (true)
+        {
+            Task[] snapshot;
+            lock (StopGate)
+            {
+                if (StopTasks.Count == 0)
+                {
+                    return;
+                }
+
+                snapshot = [.. StopTasks];
+            }
+
+            // A tracked stop can fault or be cancelled; settling waits for the snapshot, without propagating its result.
+            await Task.WhenAll(snapshot.Select(Drain)).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>A task that settles when <paramref name="task"/> does, without inheriting its failure or cancellation.</summary>
+    private static Task Drain(Task task) => task.ContinueWith(static _ => { }, TaskScheduler.Default);
+
     /// <summary>
     /// Spawns the process and waits for readiness. A token that is already cancelled spawns nothing; one that is cancelled during the wait
     /// ends it and takes the process down with it, and the call throws <see cref="OperationCanceledException"/>.
@@ -255,6 +303,9 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
                 stopped = _stopping = TerminateAsync(process, pump, force);
             }
         }
+
+        // The stop is tracked, so <see cref="StopsSettled"/> waits for the tree to be gone.
+        TrackStop(stopped);
 
         try
         {
@@ -986,7 +1037,11 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
                 process.Dispose();
             }
 
-            throw new EngineException("APP_UNREACHABLE", _label + " failed to start: " + ex.Message, ex);
+            throw new EngineException(
+                "APP_UNREACHABLE",
+                _label + " failed to start \"" + _command.Executable + "\": " + ex.Message,
+                ex
+            );
         }
     }
 
