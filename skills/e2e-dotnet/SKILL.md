@@ -326,6 +326,8 @@ targets run on one engine object, and its worker shuts down after its tests.
   `StoredArtifact.File` (`Bytes` is deprecated) and has 5 minutes per call
   (topic `running`).
 
+- **A hosted Expo device:** `ExpoSimulatorsOptions.SystemImage` is Android only: it picks the system image package the emulator boots (`system-images;android-36;google_apis;x86_64`), with or without `Device`, and is trimmed. A blank `SystemImage` fails the config load with `INVALID_CONFIG`, and a `SystemImage` on an iOS target fails the lease with `INVALID_CONFIG` before any session starts.
+
 ## Choose test cases
 
 Before writing tests, list the cases each requirement needs. Give each behavior

@@ -139,17 +139,18 @@ public sealed class EasSessionsTests
         await client.CreateAsync(android, CancellationToken.None);
         var inputs = handler.Inputs;
         Assert.Equal(3, inputs.Count);
+        foreach (var input in inputs)
+        {
+            Assert.False(input.ContainsKey("deviceIdentifier"));
+            Assert.False(input.ContainsKey("systemImagePackage"));
+        }
         var both = inputs[0]["android"]!.AsObject();
         Assert.Equal("pixel_9", both["deviceIdentifier"]!.GetValue<string>());
         Assert.Equal(systemImagePackage, both["systemImagePackage"]!.GetValue<string>());
-        Assert.False(inputs[0].ContainsKey("systemImagePackage"));
         var imageOnly = inputs[1]["android"]!.AsObject();
         Assert.False(imageOnly.ContainsKey("deviceIdentifier"));
         Assert.Equal(systemImagePackage, imageOnly["systemImagePackage"]!.GetValue<string>());
-        Assert.False(inputs[1].ContainsKey("deviceIdentifier"));
         Assert.False(inputs[2].ContainsKey("android"));
-        Assert.False(inputs[2].ContainsKey("deviceIdentifier"));
-        Assert.False(inputs[2].ContainsKey("systemImagePackage"));
     }
 
     /// <summary>A client whose every create request is answered, recording the input each create sends.</summary>
