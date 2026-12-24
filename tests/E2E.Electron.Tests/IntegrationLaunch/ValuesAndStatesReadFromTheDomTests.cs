@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Electron.Tests.Support;
 using E2E.Engine;
 using ElectronLocate = E2E.Electron.Locate;
 
@@ -52,12 +53,10 @@ public sealed class ValuesAndStatesReadFromTheDomTests : IAsyncDisposable
     {
         const string page =
             """<body><div contenteditable hidden data-testid="editor">Hidden <b>text</b></div><div role="switch" aria-checked="true" data-testid="switch" hidden>Wi-Fi</div></body>""";
-        var launched = _apps.AppWith(DomReads.LoadingPage(page));
-        await launched.LaunchAsync();
-        var nodes = await DomReads.NodesAsync(launched.Windows.Require());
-        SemanticNode? ByTestId(string testId) => nodes.Find(node => node.TestId == testId);
-        Assert.Equal("Hidden text", ByTestId("editor")?.Value);
-        Assert.True(ByTestId("switch")?.States?.Checked);
+        await using var app = await PublicApp.OneWindowAsync(page);
+
+        await Expect.That(app.Screen.GetByTestId("editor")).ToHaveValueAsync("Hidden text");
+        await Expect.That(app.Screen.GetByTestId("switch")).ToBeCheckedAsync();
     }
 
     [Fact]
