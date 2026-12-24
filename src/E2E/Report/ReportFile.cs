@@ -67,6 +67,12 @@ internal static class ReportFile
 
         public List<ReportTarget> Targets { get; } = [];
 
+        /// <summary>The errors of no test that ended the run (upstream's <c>runErrors</c>).</summary>
+        public List<ReportError> RunErrors { get; } = [];
+
+        /// <summary>A run error aborted the run (upstream's <c>runAborted</c>): the attempts it cut short do not make it exit 130.</summary>
+        public bool Aborted { get; set; }
+
         public ReportExplore? Explore { get; set; }
 
         /// <summary>The trace page written for each test that kept one, by result id, as a path from the project root (<see cref="FinishedRun.Traces"/>).</summary>
@@ -293,6 +299,46 @@ internal static class ReportFile
     }
 
     /// <summary>
+    /// Records an error that ended the run on the run whose results go to <paramref name="resultsRoot"/> and writes its document again
+    /// (upstream's <c>recordRunError</c>, or <c>abortRun</c> when <paramref name="abort"/>). Nothing is written when no test started there.
+    /// </summary>
+    public static async Task RecordRunErrorAsync(
+        string resultsRoot,
+        ReportError error,
+        bool abort,
+        CancellationToken cancellationToken = default
+    )
+    {
+        resultsRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(resultsRoot));
+        RunState? state;
+        lock (Gate)
+        {
+            Runs.TryGetValue(resultsRoot, out state);
+        }
+
+        if (state is null)
+        {
+            return;
+        }
+
+        await state.Write.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            state.RunErrors.Add(error);
+            state.Aborted |= abort;
+            await WriteStateAsync(state, resultsRoot, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine("[e2e] could not write " + FileName + ": " + ex.Message);
+        }
+        finally
+        {
+            state.Write.Release();
+        }
+    }
+
+    /// <summary>
     /// Writes what the trace file's flush interval still holds back, and, when the file could not be written, writes the document of the
     /// run again with that error. Upstream's <c>writeAiTrace</c> (<c>run/runner.ts</c>), which runs before the report is written; here
     /// each session has written the report already.
@@ -459,15 +505,21 @@ internal static class ReportFile
     {
         // Read from the results the run holds: a rerun that replaces an interrupted result clears the flag, while the retries of a test stay in its result.
         state.Interrupted = state.Results.Values.Any(entry => WasInterrupted(entry.Result));
-        var (status, exitCode) = StatusOf(state.Results.Values.Select(entry => entry.Result), state.Interrupted);
+        var (status, exitCode) = StatusOf(
+            state.Results.Values.Select(entry => entry.Result),
+            state.Interrupted && !state.Aborted
+        );
         // Upstream writes the trace as the run finishes and records its failure on the run; here each session has added its records by now.
         var traceFailure = AiTrace.WriteFailure(Path.GetDirectoryName(resultsRoot)!);
-        if (traceFailure is not null)
+        List<ReportError> runErrors = traceFailure is null ? [.. state.RunErrors] : [.. state.RunErrors, traceFailure];
+        if (runErrors.Count > 0)
         {
-            exitCode = ErrorSerializer.CombineExitCodes([
-                exitCode,
-                ErrorSerializer.ExitCodeForCategory(traceFailure.Category),
-            ]);
+            exitCode = ErrorSerializer.CombineExitCodes(
+                runErrors
+                    .Select(error => ErrorSerializer.ExitCodeForCategory(error.Category))
+                    .Append(exitCode)
+                    .Where(code => code != 130 || !state.Aborted)
+            );
             status = exitCode is 1 or 130 ? status : ReportRunStatus.Error;
         }
 
@@ -481,7 +533,7 @@ internal static class ReportFile
                 StartedAt = state.StartedAt,
                 Status = status,
                 ExitCode = exitCode,
-                RunErrors = traceFailure is null ? [] : [traceFailure],
+                RunErrors = runErrors,
                 Results = [.. state.Results.Values.Select(entry => entry.Result)],
                 SerialGroups = [.. state.SerialGroups.Values.Select(held => held.Group)],
                 Explore = state.Explore,
