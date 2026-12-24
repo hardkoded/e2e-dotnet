@@ -1737,8 +1737,8 @@ internal static class ReadSemantics
             return null;
           };
           // Upstream's controlStateOf: the control state an element holds on its own - value, checked, selected -
-          // as the node-mode projection reads them.
-          const controlStateOf = (el, textLimit = null, widgetValue = false) => {
+          // as the projection reads them. `widgetValue` is the node projection's and `optionValue` the tree's.
+          const controlStateOf = (el, textLimit = null, widgetValue = false, optionValue = false) => {
             const tag = tagOf(el).toLowerCase();
             let value = null;
             let checked = null;
@@ -1751,6 +1751,7 @@ internal static class ReadSemantics
               value = String(valueOf(el) ?? "");
             } else if (control === "option") {
               selected = !!selectedOf(el);
+              if (optionValue) value = String(valueOf(el) ?? "");
             } else if (isEditingHost(el)) {
               const rendered = textOf(el).replace(/\uFEFF/g, "");
               const text = (textContentOf(el) || "").replace(/\uFEFF/g, "");
@@ -1999,11 +2000,12 @@ internal static class ReadSemantics
             // Known by tag, not `instanceof`: a control adopted from another
             // frame keeps that frame's prototypes.
             const control = isHtml(el) ? tagOf(el).toLowerCase() : "";
-            // Upstream's projection: a node read follows a label and reads a value widget, a tree read does neither.
+            // Upstream's projection: a node read follows a label and reads a value widget, a tree read does neither and reads
+            // an option's value.
             const nodeRead = state.followLabel === true;
-            const own = controlStateOf(el, textLimit, nodeRead);
+            const own = controlStateOf(el, textLimit, nodeRead, !nodeRead);
             const target = nodeRead ? readTargetOf(el) : el;
-            const followed = target === el ? own : controlStateOf(target, null, nodeRead);
+            const followed = target === el ? own : controlStateOf(target, null, nodeRead, !nodeRead);
             // Upstream's value: a nested value widget's own value wins, else the
             // followed control's value.
             let value = target !== el && isValueWidget(el) ? own.value : followed.value;

@@ -371,6 +371,8 @@ internal static class PageScript
                 children: []
               };
               if (drawnByOwned) node.hidden = false;
+              // A select's offered choices carry no value: the select's own says which is chosen.
+              if (offered) node.value = null;
               if (tagOf(el) === "OPTION") emittedOptions.add(el);
               into.push(node);
               if (tagOf(el) === "SELECT") {
