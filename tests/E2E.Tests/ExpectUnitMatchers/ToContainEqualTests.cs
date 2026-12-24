@@ -7,7 +7,8 @@ namespace E2E.Tests.ExpectUnitMatchers;
 /// <summary>
 /// <c>describe('toContainEqual')</c> of upstream's <c>expect-unit-matchers.test.ts</c>. <c>stops at the first match, and refuses an iterator that is not
 /// callable</c> is ported in part (<c>Partial_</c>): a .NET value has no <c>Symbol.iterator</c> to be a number or a getter, so only the first-match half
-/// and the non-collection refusal remain.
+/// and the non-collection refusal remain. Not ported: the ArrayBuffer and DataView rows of <c>finds an item by toEqual rules, stopping at the first match</c>
+/// (a .NET value has no ArrayBuffer or DataView).
 /// </summary>
 public sealed class ToContainEqualTests
 {

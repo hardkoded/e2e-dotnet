@@ -20,7 +20,7 @@ namespace E2E.Tests.ExpectValues;
 /// <c>refuses an expected value that is not a number, negated too</c> is ported in part: the ordering and <c>ToBeCloseTo</c> bounds are
 /// <c>double</c> and the length is an <c>int</c>, so an <c>undefined</c>, string, <c>null</c> or fractional bound cannot be passed and only a
 /// negative length is refused. <c>keeps comparing a number with a bigint bound</c> is ported in part: a bigint bound arrives as its
-/// <c>double</c> conversion, the only form the <c>double</c> parameter takes.
+/// <c>double</c> conversion, the only form the <c>double</c> parameter takes. Not ported: <c>toEqual compares ArrayBuffer contents and DataView bytes</c>, the ArrayBuffer or DataView rows of <c>toMatchObject compares a keyless Date, boxed number or boolean, URLSearchParams, Headers, FormData, ArrayBuffer or DataView as toEqual does</c>, the buffer rows of the <c>ToContainEqual</c> and <c>ToThrow</c> its, and the Map and Set entry failure text of <c>toEqual compares Map and Set entries, not only own keys</c> and <c>toMatchObject prints differing Map and Set entries</c>: .NET has no ArrayBuffer or DataView, and .NET prints collections its own way.
 /// </summary>
 public sealed class ValueMatchersTests
 {

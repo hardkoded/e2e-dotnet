@@ -235,7 +235,8 @@ public sealed class SoftBrowserExpect
 /// <summary>
 /// The soft failures of one session. Each kept failure goes to the handler
 /// when there is one, otherwise it waits for <see cref="Close"/>. Once closed,
-/// nothing is kept and a soft matcher throws as a hard one would.
+/// nothing is kept and a soft matcher throws as a hard one would. From code a
+/// phase left running, a kept-code failure is dropped instead, so the test that runs then is not charged with it.
 /// </summary>
 internal sealed class SoftFailures
 {
@@ -290,6 +291,12 @@ internal sealed class SoftFailures
 
     public bool Keep(TestException error)
     {
+        // Upstream's LEFT_BEHIND: from code a phase left running, a kept-code failure is dropped instead of kept.
+        if (PollScopes.LeftRunning() && KeptCodes.Contains(error.Code))
+        {
+            return true;
+        }
+
         lock (_gate)
         {
             if (!_open || !KeptCodes.Contains(error.Code))

@@ -77,10 +77,7 @@ internal static class TestTimeout
             case TimeoutChange.Set:
                 return;
             case TimeoutChange.Ended:
-                throw new TestException(
-                    "INVALID_ARGUMENT",
-                    $"{api} cannot change the timeout from code left running after its test or hook ended: await the work the test or hook starts"
-                );
+                throw EndedError(api);
             default:
                 throw LateTimeoutError(hook.Name, api);
         }
@@ -94,6 +91,11 @@ internal static class TestTimeout
     /// </summary>
     internal static void SetRunningTestTimeout(PublishedAttempt? attempt, TimeSpan timeout, bool late = false)
     {
+        if (PollScopes.LeftRunning())
+        {
+            throw EndedError("test.setTimeout()");
+        }
+
         var milliseconds = timeout.TotalMilliseconds;
         if (timeout <= TimeSpan.Zero || timeout.Ticks % TimeSpan.TicksPerMillisecond != 0)
         {
@@ -137,10 +139,7 @@ internal static class TestTimeout
 
         if (!set(_ => timeout))
         {
-            throw new TestException(
-                "INVALID_ARGUMENT",
-                "SetTimeout() cannot change the timeout from code left running after its test ended: await the work the test starts"
-            );
+            throw EndedError("test.setTimeout()");
         }
     }
 
@@ -158,6 +157,11 @@ internal static class TestTimeout
     /// </summary>
     internal static void SlowRunningTest(PublishedAttempt? attempt, bool condition, bool late = false)
     {
+        if (PollScopes.LeftRunning())
+        {
+            throw EndedError("test.slow()");
+        }
+
         if (!condition)
         {
             return;
@@ -213,10 +217,7 @@ internal static class TestTimeout
 
         if (!changed)
         {
-            throw new TestException(
-                "INVALID_ARGUMENT",
-                "Slow() cannot change the timeout from code left running after its test ended: await the work the test starts"
-            );
+            throw EndedError("test.slow()");
         }
 
         if (!done)
@@ -229,6 +230,17 @@ internal static class TestTimeout
         current <= TimeSpan.Zero || current == System.Threading.Timeout.InfiniteTimeSpan
             ? current
             : TimeSpan.FromMilliseconds(Math.Min(current.TotalMilliseconds * SlowFactor, Time.MaxTimerMs));
+
+    /// <summary>The error for a timeout change from code a test or hook left running after it ended (upstream's <c>endedError</c>). The error is marked as an abandoned rejection, so a detached rejection is not charged to the next test.</summary>
+    private static TestException EndedError(string api)
+    {
+        var error = new TestException(
+            "INVALID_ARGUMENT",
+            $"{api} cannot change the timeout from code left running after its test or hook ended: await the work the test or hook starts"
+        );
+        AbandonedWork.MarkRejection(error);
+        return error;
+    }
 
     /// <summary>The error for a timeout change from teardown, which runs on the cleanup timeout (upstream's <c>lateTimeoutError</c>).</summary>
     internal static TestException LateTimeoutError(
