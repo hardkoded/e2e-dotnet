@@ -99,10 +99,10 @@ public sealed class ExploreOptions
     internal Func<TargetConfig, IEngine>? CreateMobileEngine { get; init; }
 
     /// <summary>
-    /// Builds the engine of a <c>windows</c> target when <see cref="Engine"/> is not set. .NET-only: <c>E2E</c> cannot reference
+    /// Builds the v2 engine of a <c>windows</c> target when no engine is set. .NET-only: <c>E2E</c> cannot reference
     /// <c>E2E.WinApp</c>, so the host (<c>e2e explore</c>) supplies it.
     /// </summary>
-    internal Func<TargetConfig, IEngine>? CreateWindowsEngine { get; init; }
+    internal Func<TargetConfig, IEngineDefinition>? CreateWindowsEngine { get; init; }
 
     /// <summary>
     /// Builds the engine of a <c>macos</c> target when <see cref="Engine"/> is not set. .NET-only: <c>E2E</c> cannot reference
@@ -307,7 +307,16 @@ public static class Explore
 
         // A target that holds an engine is driven as it is, as upstream drives every engine.
         var declaredDefinition = options.EngineDefinition
-            ?? (options.Engine is null && options.EngineHandle is null ? target.Engine : null);
+            ?? (
+                options.Engine is null && options.EngineHandle is null
+                    ? target.Engine
+                        ?? (
+                            target is { EngineHandle: null, Platform: "windows" }
+                                ? options.CreateWindowsEngine?.Invoke(target)
+                                : null
+                        )
+                    : null
+            );
         var definition = declaredDefinition is null ? null : EngineDefinitions.Of(declaredDefinition);
         var handle = definition is null
             ? options.EngineHandle ?? (options.Engine is null ? target.EngineHandle : null)
@@ -329,7 +338,6 @@ public static class Explore
                         target,
                         options.Headed ? false : null,
                         options.CreateMobileEngine,
-                        options.CreateWindowsEngine,
                         options.CreateMacosEngine
                     );
         var trace = options.Trace is { } traceFlag

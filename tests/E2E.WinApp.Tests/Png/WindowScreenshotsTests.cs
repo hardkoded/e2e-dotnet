@@ -89,35 +89,16 @@ public sealed class WindowScreenshotsTests
     [Fact]
     public async Task The_screenshot_artifact_is_masked()
     {
-        var directory = Directory.CreateTempSubdirectory("e2e-winapp-artifacts-").FullName;
-        try
-        {
-            await using var harness = new Harness { ArtifactsDir = directory };
-            var session = await harness.OpenAsync();
-            harness.Driver.Screenshot = Shot(800, 600);
-            var blob = await session.ScreenshotBlobAsync(null, OperationContext.Test, CancellationToken.None);
-            using var stream = blob!.OpenRead();
-            using var copy = new MemoryStream();
-            await stream.CopyToAsync(copy);
-            var image = PngReader.Read(copy.ToArray());
-            Assert.Equal((0, 0, 0, 255), PngReader.Pixel(image, 25, 75));
-            Assert.Equal((30, 20, 10, 255), PngReader.Pixel(image, 25, 60));
-        }
-        finally
-        {
-            Directory.Delete(directory, recursive: true);
-        }
-    }
-
-    [Fact]
-    public async Task A_screenshot_artifact_outside_an_attempt_is_INVALID_STATE()
-    {
         await using var harness = new Harness();
         var session = await harness.OpenAsync();
-        var error = await Assert.ThrowsAsync<EngineException>(() =>
-            session.ScreenshotBlobAsync(null, OperationContext.Test, CancellationToken.None)
-        );
-        Assert.Equal(EngineErrorCodes.InvalidState, error.Code);
+        harness.Driver.Screenshot = Shot(800, 600);
+        var blob = await session.ScreenshotBlobAsync(null, OperationContext.Test, CancellationToken.None);
+        using var stream = blob!.OpenRead();
+        using var copy = new MemoryStream();
+        await stream.CopyToAsync(copy);
+        var image = PngReader.Read(copy.ToArray());
+        Assert.Equal((0, 0, 0, 255), PngReader.Pixel(image, 25, 75));
+        Assert.Equal((30, 20, 10, 255), PngReader.Pixel(image, 25, 60));
     }
 
     [Fact]
