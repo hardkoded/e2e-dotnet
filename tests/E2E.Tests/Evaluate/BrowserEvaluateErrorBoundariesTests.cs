@@ -178,6 +178,108 @@ public sealed class BrowserEvaluateErrorBoundariesTests
         });
     }
 
+    [Theory]
+    [InlineData(
+        "new (class Draft extends null { constructor() { return Object.create(new.target.prototype) } get sku() { return 42 } })()"
+    )]
+    [InlineData("Object.create(Object.assign(Object.create(null), { sku: 42 }))")]
+    [InlineData("Object.create(Object.assign(Object.create(null), { constructor: Object }))")]
+    [InlineData(
+        """
+            () => {
+              const prototype = Object.create(null);
+              prototype.sku = 42;
+              prototype.constructor = function Draft() {};
+              Object.setPrototypeOf(prototype.constructor, Object.setPrototypeOf(function () {}, prototype));
+              return Object.create(prototype);
+            }
+            """
+    )]
+    [InlineData(
+        """
+            () => {
+              const prototype = Object.create(null);
+              prototype.valueOf = Object.setPrototypeOf(function valueOf() {}, Object.setPrototypeOf(function () {}, prototype));
+              return Object.create(prototype);
+            }
+            """
+    )]
+    [InlineData(
+        """
+            () => {
+              const prototype = Object.defineProperty(Object.create(null), 'constructor', { get() { throw Error() } });
+              Object.defineProperty(Object.prototype, 'value', { get() { throw Error() } });
+              return Object.create(prototype);
+            }
+            """
+    )]
+    public async Task Rejects_a_result_with_a_custom_prototype_even_when_its_prototype_inherits_from_null(string source)
+    {
+        await AttemptAsync(session => AssertInvalidAsync(session, source, null));
+    }
+
+    [Theory]
+    [InlineData("function () {}")]
+    [InlineData("function () {}.bind(null)")]
+    [InlineData("new Proxy(function () {}, {})")]
+    public async Task Rejects_a_borrowed_native_method_with_a_fabricated_parent(string parent)
+    {
+        await AttemptAsync(session =>
+            AssertInvalidAsync(
+                session,
+                "() => { const prototype = Object.assign(Object.create(null), { sku: 42, valueOf: Object.prototype.valueOf }); "
+                    + "Object.setPrototypeOf(prototype.valueOf, Object.setPrototypeOf("
+                    + parent
+                    + ", prototype)); return Object.create(prototype); }",
+                null
+            )
+        );
+    }
+
+    [Theory]
+    [InlineData("Array.isArray")]
+    [InlineData("Function.prototype")]
+    public async Task Does_not_invoke_a_toString_accessor(string target)
+    {
+        await AttemptAsync(async session =>
+        {
+            await SetContentAsync(
+                session,
+                $"<script>Object.defineProperty({target}, 'toString', {{ get() {{ throw Error() }} }})</script>"
+            );
+            Assert.Equal(42, await session.Web().EvaluateAsync<int>("42"));
+        });
+    }
+
+    [Theory]
+    [InlineData("delete Object.prototype.constructor")]
+    [InlineData("Object.prototype.constructor = null")]
+    [InlineData("delete Object.prototype.valueOf; delete Object.prototype.hasOwnProperty")]
+    public async Task Preserves_plain_iframe_objects_after(string change)
+    {
+        await AttemptAsync(async session =>
+        {
+            await SetContentAsync(
+                session,
+                $"<iframe srcdoc=\"<script>window.draft = {{ sku: 42 }}; {change}</script>\"></iframe>"
+            );
+            Assert.Equal(42, (await session.Web().EvaluateAsync<Dictionary<string, int>>("frames[0].draft"))!["sku"]);
+        });
+    }
+
+    [Fact]
+    public async Task Does_not_call_an_iframe_prototype_getter_when_checking_its_realm()
+    {
+        await AttemptAsync(async session =>
+        {
+            await SetContentAsync(
+                session,
+                "<iframe srcdoc=\"<script>window.draft = { sku: 42 }; Object.defineProperty(Object.prototype, 'valueOf', { get() { throw Error() } });</script>\"></iframe>"
+            );
+            Assert.Equal(42, (await session.Web().EvaluateAsync<Dictionary<string, int>>("frames[0].draft"))!["sku"]);
+        });
+    }
+
     // Partial: upstream also asserts the two shared places are one object, which the typed result cannot be.
     [Fact]
     public async Task Partial_returns_JSON_only()

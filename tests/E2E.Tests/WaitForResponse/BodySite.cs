@@ -132,6 +132,14 @@ internal sealed class BodySite : IDisposable
                     // No headers until ReleaseHeld.
                     _held.Enqueue(client);
                     return;
+                case "/api/prefetched":
+                    await EndAsync(
+                        client,
+                        "200 OK",
+                        "content-type: application/json\r\ncache-control: max-age=60\r\n",
+                        "{\"sku\":\"B\"}"
+                    );
+                    return;
                 case "/api/orders":
                     await EndAsync(
                         client,

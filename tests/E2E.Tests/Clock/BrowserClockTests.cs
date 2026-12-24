@@ -84,8 +84,10 @@ public sealed class BrowserClockTests
 
     private sealed record Reading(string Loaded, long Now, string Timer);
 
+    // Partial: upstream also times performance marks and measures on the fake clock. Playwright's clock answers those itself: a
+    // measure is a stub of fixed duration (COMPATIBILITY.md).
     [Fact]
-    public async Task Pauses_at_a_time_and_fires_a_timer_only_as_runFor_reaches_it_through_a_navigation()
+    public async Task Partial_Pauses_at_a_time_and_fires_a_timer_only_as_runFor_reaches_it_through_a_navigation_hiding_native_entries()
     {
         await InAttemptAsync(
             async (session, app, clock, _) =>
@@ -94,6 +96,18 @@ public sealed class BrowserClockTests
                 await clock.PauseAtAsync(T0 + Hour);
                 await OpenAsync(session, app);
                 Assert.Equal(new Reading(Iso(T0 + Hour), T0 + Hour, "waiting"), await ReadAsync(session));
+                var page = WebEngine.SurfaceOf(session)!.Page();
+                Assert.Equal(
+                    new[] { 0, 0, 0 },
+                    await page.EvaluateAsync<int[]>(
+                        """
+                        () => {
+                          performance.mark('opened');
+                          return [performance.getEntries(), performance.getEntriesByName('opened'), performance.getEntriesByType('mark')].map((list) => list.length);
+                        }
+                        """
+                    )
+                );
                 await clock.RunForAsync(999);
                 Assert.Equal(new Reading(Iso(T0 + Hour), T0 + Hour + 999, "waiting"), await ReadAsync(session));
                 await clock.RunForAsync("00:01");
@@ -184,6 +198,69 @@ public sealed class BrowserClockTests
                         replaced.GetProperty("perf").GetInt32()
                     )
                 );
+            }
+        );
+    }
+
+    [Fact]
+    public async Task Fires_every_fractional_interval_tick_and_advances_past_non_positive_intervals()
+    {
+        await InAttemptAsync(
+            async (session, app, clock, _) =>
+            {
+                await OpenAsync(session, app);
+                await clock.InstallAsync(new BrowserClockInstallOptions { Time = 0L });
+                await clock.PauseAtAsync(60_000L);
+                var page = WebEngine.SurfaceOf(session)!.Page();
+                await page.EvaluateAsync(
+                    """
+                    () => {
+                      const start = performance.now();
+                      const ticks = [0.25, 0, -1].map((delay) => {
+                        const times = [];
+                        setInterval(() => times.push(performance.now() - start), delay);
+                        return times;
+                      });
+                      Reflect.set(window, 'intervalTicks', ticks);
+                    }
+                    """
+                );
+                await clock.RunForAsync(1);
+                Assert.Equal(
+                    "[[0.25,0.5,0.75,1],[0,1],[0,1]]",
+                    await page.EvaluateAsync<string>("() => JSON.stringify(Reflect.get(window, 'intervalTicks'))")
+                );
+            }
+        );
+    }
+
+    [Fact]
+    public async Task Keeps_a_running_clocks_interval_on_its_original_schedule_so_its_last_tick_fires_with_a_timeout_due_at_the_same_time()
+    {
+        await InAttemptAsync(
+            async (session, app, clock, _) =>
+            {
+                await clock.InstallAsync(new BrowserClockInstallOptions { Time = T0 });
+                await OpenAsync(session, app);
+                var page = WebEngine.SurfaceOf(session)!.Page();
+                await page.EvaluateAsync(
+                    """
+                    () => {
+                      let count = 0;
+                      const tick = setInterval(() => { count += 1; }, 20);
+                      setTimeout(() => {
+                        clearInterval(tick);
+                        Reflect.set(window, 'intervalTicks', count);
+                      }, 1000);
+                    }
+                    """
+                );
+                await page.WaitForFunctionAsync(
+                    "() => Reflect.get(window, 'intervalTicks') !== undefined",
+                    null,
+                    new PageWaitForFunctionOptions { PollingInterval = 100, Timeout = 5_000 }
+                );
+                Assert.Equal(50, await page.EvaluateAsync<int>("() => Reflect.get(window, 'intervalTicks')"));
             }
         );
     }
@@ -290,6 +367,46 @@ public sealed class BrowserClockTests
                     Assert.Equal(T0 + Hour, after);
                 }
             }
+        );
+    }
+
+    [Fact]
+    public async Task Runs_a_call_at_once_past_a_lazy_iframe_below_the_fold_and_advances_a_still_loading_iframe_once_when_it_loads()
+    {
+        await InAttemptAsync(
+            async (session, app, clock, _) =>
+            {
+                await clock.InstallAsync(new BrowserClockInstallOptions { Time = T0 });
+                await clock.PauseAtAsync(T0 + Hour);
+                await OpenAsync(session, app);
+                var page = WebEngine.SurfaceOf(session)!.Page();
+                await page.EvaluateAsync(
+                    """
+                    () => {
+                      const spacer = document.createElement('div');
+                      spacer.style.height = '6000px';
+                      const lazy = document.createElement('iframe');
+                      lazy.loading = 'lazy';
+                      lazy.src = '/clock';
+                      const slow = document.createElement('iframe');
+                      slow.src = '/slow';
+                      document.body.append(slow, spacer, lazy);
+                    }
+                    """
+                );
+                await clock.RunForAsync(60_000);
+                await page.WaitForFunctionAsync(
+                    """
+                    (expected) => {
+                      const frame = window.frames[0];
+                      return frame.location.pathname === '/slow' && frame.document.readyState === 'complete' && frame.Date.now() === expected;
+                    }
+                    """,
+                    T0 + Hour + 60_000,
+                    new PageWaitForFunctionOptions { PollingInterval = 100, Timeout = 10_000 }
+                );
+            },
+            3_000
         );
     }
 

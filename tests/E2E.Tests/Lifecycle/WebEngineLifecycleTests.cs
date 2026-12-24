@@ -164,6 +164,46 @@ public sealed class WebEngineLifecycleTests
     }
 
     [Fact]
+    public async Task Reopens_the_app_on_a_fresh_browser_after_Chromium_is_killed()
+    {
+        using var site = await FixtureApp.StartAsync();
+        await using var session = await E2ESession.StartAsync(
+            new E2ESessionOptions
+            {
+                EngineHandle = EngineHandleAdapter.ToHandle(new WebEngine(new WebEngineOptions { Headless = true })),
+                BaseUrl = site.Url,
+                TestTitle = "web engine lifecycle",
+                TestTimeout = TimeSpan.FromSeconds(60),
+            }
+        );
+        await WebEngineTests.RunAsync(session, async () =>
+        {
+            await session.App.OpenAsync();
+            var browser = WebEngine.SurfaceOf(session.Engine)!.Context().Browser!;
+            var cdp = await browser.NewBrowserCDPSessionAsync();
+            var info = await cdp.SendAsync("SystemInfo.getProcessInfo");
+            var pid = info!
+                .Value.GetProperty("processInfo")
+                .EnumerateArray()
+                .First(process => process.GetProperty("type").GetString() == "browser")
+                .GetProperty("id")
+                .GetInt32();
+            var disconnected = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            browser.Disconnected += (_, _) => disconnected.TrySetResult();
+            using (var process = System.Diagnostics.Process.GetProcessById(pid))
+            {
+                process.Kill();
+            }
+
+            await disconnected.Task.WaitAsync(TimeSpan.FromSeconds(30));
+
+            await session.App.OpenAsync();
+            Assert.Equal(1, await session.Screen.GetByRole("heading").CountAsync());
+            Assert.Single(WebEngine.SurfaceOf(session.Engine)!.Context().Pages);
+        });
+    }
+
+    [Fact]
     public async Task Refuses_a_malformed_cookie_origin_or_IndexedDB_database_before_it_replaces_the_live_context()
     {
         using var site = await FixtureApp.StartAsync();

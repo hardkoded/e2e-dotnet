@@ -277,13 +277,13 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
 
     [Theory]
     [MemberData(nameof(Browsers))]
-    public Task Eagerly_buffers_bounded_response_bodies_across_navigation_and_handles_empty_redirect_and_cut_responses(
+    public Task Eagerly_buffers_bounded_response_bodies_across_navigation_and_handles_empty_redirect_cut_and_prefetched_responses(
         BrowserName name
     ) => WithTrackingAsync(name, async t =>
         {
             await t.GotoAsync("/");
             var orders = await t.Browser.TrackRequestsAsync("**/api/orders*");
-            var specials = await t.Browser.TrackRequestsAsync("**/api/{empty,no-content,redirect,cut}");
+            var specials = await t.Browser.TrackRequestsAsync("**/api/{empty,no-content,redirect,cut,prefetched}");
 
             await t.RunAsync(
                 """
@@ -293,12 +293,16 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
                   await (await fetch('/api/no-content')).text();
                   await (await fetch('/api/redirect')).text();
                   await fetch('/api/cut').then((r) => r.text()).catch(() => undefined);
+                  const link = document.createElement('link');
+                  link.rel = 'prefetch';
+                  link.href = '/api/prefetched';
+                  document.head.append(link);
                 }
                 """
             );
 
             var orderEntry = await orders.WaitForAsync();
-            await PollAsync(() => specials.Count, 4);
+            await PollAsync(() => specials.Requests().Count(r => r.State != TrackedRequestState.Pending), 5);
             await t.GotoAsync("/other");
 
             Assert.Equal(new Order("POST", "nav", "hello"), await orderEntry.Response!.JsonAsync<Order>());
@@ -307,6 +311,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
             var noContent = Ending(specials, "/api/no-content");
             var redirect = Ending(specials, "/api/redirect");
             var cut = Ending(specials, "/api/cut");
+            var prefetched = Ending(specials, "/api/prefetched");
 
             Assert.Equal("", await empty.Response!.TextAsync());
             Assert.Equal("", await noContent.Response!.TextAsync());
@@ -314,6 +319,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
             Assert.Equal("ACTION_FAILED", redirected.Code);
             var severed = await Assert.ThrowsAsync<TestException>(() => cut.Response!.TextAsync());
             Assert.Equal("ACTION_FAILED", severed.Code);
+            Assert.Equal("B", (await prefetched.Response!.JsonAsync<Dictionary<string, string>>())!["sku"]);
 
             await t.GotoAsync("/");
             var unbuffered = await t.Browser.TrackRequestsAsync(
@@ -407,6 +413,44 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
             Assert.Equal(TrackedRequestState.Failed, entry.State);
             Assert.NotNull(entry.Error);
             Assert.True(entry.Duration >= TimeSpan.Zero);
+        });
+
+    [Fact]
+    public Task Fails_pending_page_and_child_frame_requests_that_a_navigation_cancels() =>
+        WithTrackingAsync(BrowserName.Chromium, async t =>
+        {
+            await t.GotoAsync("/");
+            var tracker = await t.Browser.TrackRequestsAsync("**/api/held");
+            await t.RunAsync(
+                """
+                async () => {
+                  void fetch('/api/held').catch(() => undefined);
+                  const frame = document.createElement('iframe');
+                  frame.src = '/other';
+                  const loaded = new Promise((resolve) => frame.addEventListener('load', resolve, { once: true }));
+                  document.body.append(frame);
+                  await loaded;
+                  void frame.contentWindow?.fetch('/api/held').catch(() => undefined);
+                }
+                """
+            );
+            await PollAsync(() => tracker.Requests().Count(entry => entry.State == TrackedRequestState.Pending), 2);
+
+            await t.GotoAsync("/other");
+            await PollAsync(
+                () => string.Join(",", tracker.Requests().Select(entry => $"{entry.State}:{entry.Error}")),
+                "Failed:net::ERR_ABORTED,Failed:net::ERR_ABORTED"
+            );
+        });
+
+    [Fact]
+    public Task Reports_a_request_the_Content_Security_Policy_blocked_as_failed_with_error_csp() =>
+        WithTrackingAsync(BrowserName.Chromium, async t =>
+        {
+            var pixels = await t.Browser.TrackRequestsAsync("**/pixel.png");
+            await t.GotoAsync("/csp");
+            var entry = await pixels.WaitForAsync();
+            Assert.Equal((TrackedRequestState.Failed, "csp"), (entry.State, entry.Error));
         });
 
     [Theory]
@@ -544,10 +588,13 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
 
     [Theory]
     [MemberData(nameof(Browsers))]
-    public Task Shows_the_body_a_route_continue_sent_in_the_request_waitForRequest_returns(BrowserName name) =>
-        WithTrackingAsync(name, async t =>
+    public Task Shows_the_body_and_cookie_a_routed_request_sent_in_waitForRequest_and_the_tracked_request(
+        BrowserName name
+    ) => WithTrackingAsync(name, async t =>
         {
             await t.GotoAsync("/");
+            await t.RunAsync("() => { document.cookie = 'lang=en; path=/'; }");
+            var tracker = await t.Browser.TrackRequestsAsync("**/api/orders*");
             await t.Browser.RouteAsync("**/api/orders*", route =>
                 route.ContinueAsync(new RouteContinueOverrides { PostData = "final" })
             );
@@ -558,7 +605,9 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
             );
             var request = await waitingRequest;
             var response = await waitingResponse;
-            Assert.Equal(("final", "final"), (request.PostData, response.Request.PostData));
+            var tracked = await tracker.WaitForAsync();
+            Assert.Equal(("final", "final", "final"), (request.PostData, response.Request.PostData, tracked.PostData));
+            Assert.Equal(("lang=en", "lang=en"), (request.Headers["cookie"], tracked.Headers["cookie"]));
             Assert.Equal("final", (await response.JsonAsync<Order>())!.Received);
         });
 

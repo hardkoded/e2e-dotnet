@@ -209,6 +209,10 @@ internal static class FixtureApp
                 case "/clock":
                     await TinySite.RespondAsync(context, Clock);
                     return;
+                case "/slow":
+                    await Task.Delay(1_000);
+                    await TinySite.RespondAsync(context, "<!doctype html><title>Slow</title><h1>Slow</h1>");
+                    return;
                 case "/smooth-scroll":
                     await TinySite.RespondAsync(context, SmoothScroll(url));
                     return;
