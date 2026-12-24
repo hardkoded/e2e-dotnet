@@ -8,13 +8,46 @@ namespace E2E.Tests.ReadNodeRoles;
 
 /// <summary>
 /// Upstream's <c>describe('HTML-AAM implicit roles in Chromium role queries')</c> (<c>packages/web/tests/integration/read-node-roles.test.ts</c>)
-/// holds the two <c>it</c>s e2e-inc/e2e#3272 adds. The describe's other <c>it</c>s come from e2e-inc/e2e#3184, the direct-CDP Chromium
+/// holds the two <c>it</c>s e2e-inc/e2e#3272 adds and the one of e2e-inc/e2e#3958. The describe's other <c>it</c>s come from e2e-inc/e2e#3184, the direct-CDP Chromium
 /// role-query reader the port replaces with Playwright's role selector (COMPATIBILITY.md, "Not ported"), and are not ported: one of them
-/// expects Playwright's <c>&lt;s&gt;</c> role to differ and another exercises the direct-CDP 50,000 candidate limit.
+/// expects Playwright's <c>&lt;s&gt;</c> role to differ and another exercises the direct-CDP 50,000 candidate limit. The <c>it</c>
+/// e2e-inc/e2e#3958 adds is <c>Partial_</c>.
 /// </summary>
 [Collection(BrowserCollection.Name)]
 public sealed class HtmlAamImplicitRolesInChromiumRoleQueriesTests
 {
+    [Fact]
+    public async Task Partial_Keeps_unnamed_forms_out_of_raw_role_queries_when_named_controls_shadow_ariaLabelledByElements()
+    {
+        using var site = await TinySite.StartAsync(
+            Page(
+                """
+                <form data-testid="shadowed"><input name="ariaLabelledByElements"><input name="ariaLabelledByElements"></form>
+                <form data-testid="control"><input name="normal"><input name="normal"></form>
+                <form data-testid="named" aria-label="Named"><input></form>
+                <span id="billing-label">Billing details</span>
+                <form data-testid="billing" aria-labelledby="billing-label">
+                  <input name="ariaLabelledByElements"><input name="ariaLabelledByElements">
+                </form>
+                """
+            )
+        );
+        await using var engine = await WebSemanticsTests.OpenAsync(site.Url, new WebEngineOptions { Headless = true });
+        async Task<string[]> LocateIdsAsync(string selector) =>
+            [
+                .. (
+                    await engine.LocateAsync(
+                        WebLocators.SelectorNode(selector),
+                        TimeSpan.FromSeconds(5),
+                        CancellationToken.None
+                    )
+                ).Select(node => node.TestId!),
+            ];
+        Assert.Equal(["named", "billing"], await LocateIdsAsync("role=form"));
+        // Upstream also reads role=form[name="Billing details"] as ["billing"]. Playwright's own role selector computes the name
+        // through form.ariaLabelledByElements, which the two inputs of that name shadow, and answers [].
+    }
+
     [Fact]
     public async Task Checks_mixed_state_by_effective_role_on_role_overridden_inputs_and_indeterminate_radios()
     {

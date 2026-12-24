@@ -116,20 +116,43 @@ public sealed class WebTouchscreenTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Taps_a_backdrop_and_an_option_that_the_page_removes_in_its_own_pointerup_or_pointerdown_handler_as_Playwright_does()
+    {
+        await WithAsync(async session =>
+        {
+            await session.Screen.NavigateAsync("/removes-on-press");
+            await session.Screen.GetByTestId("backdrop").TapAsync();
+            await session.Screen.GetByRole("option", "120 Market Street").TapAsync();
+            var state = await EvalAsync<JsonElement>(
+                session.Screen,
+                "[document.querySelector('#out').textContent, document.querySelector('#address').value]"
+            );
+            Assert.Equal(["closed", "120 Market Street"], Texts(state));
+        });
+    }
+
+    [Fact]
     public async Task Taps_a_viewport_point_and_a_locator_position_at_the_requested_coordinates()
     {
         await WithAsync(async session =>
         {
             await session.Screen.NavigateAsync("/");
-            await session.Screen.TapAtAsync(new Point(50, 30));
+            await EvalAsync<object>(
+                session.Screen,
+                "window.exact = [], addEventListener('touchstart', (event) => exact.push([event.touches[0].clientX, event.touches[0].clientY]))"
+            );
+            await session.Screen.TapAtAsync(new Point(49.5, 30.25));
             await session.Screen.GetByRole("button", "Go").TapAsync(new TapOptions { Position = new Point(12, 18) });
             Assert.Equal(
                 new[] { "touchstart", "touchend", "click", "touchstart", "touchend", "click" },
                 Texts(await EvalAsync<JsonElement>(session.Screen, "window.events"))
             );
+            var exact = await EvalAsync<JsonElement>(session.Screen, "window.exact");
             Assert.Equal(
-                new[] { new[] { 50, 30 }, new[] { 12, 18 } },
-                Points(await EvalAsync<JsonElement>(session.Screen, "window.touchPoints"))
+                new[] { new[] { 49.5, 30.25 }, new[] { 12d, 18d } },
+                exact
+                    .EnumerateArray()
+                    .Select(point => point.EnumerateArray().Select(each => each.GetDouble()).ToArray())
             );
         });
     }
@@ -294,7 +317,7 @@ public sealed class WebTouchscreenTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Waits_for_an_element_and_its_frame_as_a_click_does_refuses_a_disabled_element_a_covered_frame_and_a_frame_that_never_stops_moving()
+    public async Task Waits_for_an_element_and_its_frame_as_a_click_does_refuses_a_disabled_element_before_it_presses_the_modifiers_a_covered_frame_and_a_frame_that_never_stops_moving()
     {
         await WithAsync(async session =>
         {
@@ -303,7 +326,13 @@ public sealed class WebTouchscreenTests : IAsyncLifetime
                 () =>
                     session
                         .Screen.GetByRole("button", "Direct")
-                        .TapAsync(new ActionOptions { Timeout = TimeSpan.FromMilliseconds(1500) }),
+                        .TapAsync(
+                            new ClickOptions
+                            {
+                                Modifiers = [KeyModifier.Shift],
+                                Timeout = TimeSpan.FromMilliseconds(1500),
+                            }
+                        ),
                 contains: "is disabled"
             );
             await AssertActionFailedAsync(
@@ -831,7 +860,7 @@ public sealed class WebTouchscreenTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Presses_the_modifiers_before_it_finds_where_to_tap()
+    public async Task Taps_the_element_where_a_held_modifier_moves_it()
     {
         await WithAsync(async session =>
         {
@@ -1264,6 +1293,53 @@ public sealed class WebTouchscreenTests : IAsyncLifetime
 
             Assert.True(scrolled[0] >= 100);
             Assert.True(scrolled[1] > scrolled[0]);
+        });
+    }
+
+    [Fact]
+    public async Task Lets_a_list_coast_after_a_short_swipe_while_the_test_process_is_too_busy_to_send_each_move_on_time()
+    {
+        await WithAsync(async session =>
+        {
+            await session.Screen.NavigateAsync("/list");
+            var list = session.Screen.GetByRole("list");
+            using var busy = new CancellationTokenSource();
+            // Upstream blocks its event loop 50 ms at a time. Here the thread pool, which runs the gesture's pacing, is kept busy the same way.
+            void Spin(object? state)
+            {
+                var until = Stopwatch.GetTimestamp() + (Stopwatch.Frequency / 20);
+                while (Stopwatch.GetTimestamp() < until) { }
+
+                if (!busy.IsCancellationRequested)
+                {
+                    ThreadPool.UnsafeQueueUserWorkItem(Spin, null);
+                }
+            }
+
+            for (var index = 0; index < Environment.ProcessorCount * 2; index++)
+            {
+                ThreadPool.UnsafeQueueUserWorkItem(Spin, null);
+            }
+
+            try
+            {
+                await list.SwipeAsync(
+                    new SwipeOptions
+                    {
+                        Direction = ScrollDirection.Down,
+                        Distance = 0.5,
+                        Duration = TimeSpan.FromMilliseconds(100),
+                    }
+                );
+            }
+            finally
+            {
+                await busy.CancelAsync();
+            }
+
+            var scrolled = await SettledAsync(session, ListTop);
+            Assert.True(scrolled > 200, $"scrolled {scrolled}");
+            Assert.True(scrolled < 600, $"scrolled {scrolled}");
         });
     }
 

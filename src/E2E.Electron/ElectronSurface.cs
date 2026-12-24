@@ -1712,7 +1712,7 @@ internal sealed partial class ElectronSurface
     private ReadContext ReadContext() => new(_options.TestIdAttribute, _windows.Open());
 
     private ActionContext BuildActionContext(OperationContext operation) =>
-        new(_devtools, _windows, _projectRoot, operation.Screen, _options.Touchscreen);
+        new(_devtools, _windows, _projectRoot, operation.Screen, _options.Touchscreen, ChromiumMajor());
 
     /// <summary>Why the window is not one to observe, trace, or capture: it shows a local file outside the app's directory. Upstream's <c>leftApp</c>.</summary>
     private string? LeftApp(WindowRead raw) => FileBound.OutsideApp(raw.Url, _app.AppDirectory);

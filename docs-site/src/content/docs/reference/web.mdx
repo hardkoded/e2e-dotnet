@@ -230,7 +230,7 @@ Upstream's refusals of a second argument that is not an options object, and of a
 
 #### `FrameLocator`
 
-`screen.FrameLocator(css)` scopes queries to a frame, and a plain `Screen` query never enters one:
+`screen.FrameLocator(css)` scopes queries to a frame, an `<iframe>` or a frameset's `<frame>`, and a plain `Screen` query never enters one:
 
 ```csharp
 var payment = screen.FrameLocator("#payment-frame");
@@ -259,7 +259,7 @@ await keyboard.InsertTextAsync("héllo");
 ```
 
 - `PressAsync` and `TypeAsync` replace the [core keyboard's](/reference/context#screenkeyboard) with Playwright's. `TypeAsync` takes a `Delay` between keys.
-- `DownAsync(key)` holds a key until `UpAsync(key)` releases it, and a repeated `DownAsync` sends a repeat event.
+- `DownAsync(key)` holds a key, and a repeated `DownAsync` sends a repeat event. `UpAsync(key)`, or any `PressAsync` that includes the key, releases it: `PressAsync("KeyA+KeyB")` releases `KeyA` and `KeyB` even when `KeyA` is already held.
 - `InsertTextAsync(text)` inserts text as an input method would: an `input` event and no key events.
 - Each call records a `screen.keyboard.press`, `screen.keyboard.down`, `screen.keyboard.up`, `screen.keyboard.insertText` or `screen.keyboard.type` step, labelled with the key as written or the code-point count (`"5 chars"`), and acts on the screen's own tab whichever tab is active. None of them needs an observation.
 - Without `Delay` the whole text goes to the tab in one Playwright keyboard call; with a positive `Delay` each code point is typed on its own, `Delay` apart, and a cancelled or timed-out call stops between characters. A paced type runs on the test's timeout instead of the action timeout, since a delay per character can outlast it.

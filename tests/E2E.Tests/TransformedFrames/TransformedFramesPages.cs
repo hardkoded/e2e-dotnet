@@ -38,6 +38,12 @@ internal static class TransformedFramesPages
         ["/unchanged"] = Framed("scale:1;rotate:0deg"),
         ["/in-inline"] = Framed("", iframe => $"<span style=\"transform:scale(2)\">{iframe}</span>"),
         ["/in-contents"] = Framed("", iframe => $"<div style=\"display:contents;transform:scale(2)\">{iframe}</div>"),
+        ["/in-perspective"] = Framed("transform:rotateY(50deg)", iframe =>
+            $"<div style=\"perspective:300px\">{iframe}</div>"
+        ),
+        ["/in-perspective-pushed"] = Framed("translate:0 0 120px;transform:rotateY(30deg)", iframe =>
+            $"<div style=\"perspective:300px\">{iframe}</div>"
+        ),
         ["/in-dialog"] = Framed("", iframe =>
             $"<div style=\"transform:scaleX(-1)\"><dialog style=\"margin:0;padding:0;border:0;width:300px;height:140px\">{iframe}</dialog></div><script>document.querySelector('dialog').showModal()</script>"
         ),

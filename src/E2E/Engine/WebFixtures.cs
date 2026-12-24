@@ -121,7 +121,7 @@ public sealed class WebKeyboard : Keyboard
         CancellationToken cancellationToken = default
     ) => _type(text, options as WebTypeOptions, cancellationToken);
 
-    /// <summary>Holds one key until <see cref="UpAsync(string, CancellationToken)"/>; repeated calls send a repeat event. Upstream's <c>WebKeyboard.down</c>.</summary>
+    /// <summary>Holds a key until <see cref="UpAsync(string, CancellationToken)"/> or a <see cref="PressAsync"/> that includes it; repeated calls send a repeat event. Upstream's <c>WebKeyboard.down</c>.</summary>
     public Task DownAsync(string key, CancellationToken cancellationToken = default) => _down(key, cancellationToken);
 
     /// <summary>Releases a held key. Upstream's <c>WebKeyboard.up</c>.</summary>

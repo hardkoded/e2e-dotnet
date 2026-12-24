@@ -64,13 +64,15 @@ reads them as `context.Members<T>()`, `app.Members<T>()` (from `EngineExtension.
 `screen.Keyboard` from core's: derive from `Keyboard` and override a key.
 On the web engine `Screen.Keyboard` is a `WebKeyboard`: `PressAsync` takes
 Playwright's key names (an unknown key is `INVALID_ARGUMENT`), `DownAsync(key)`
-holds a key until `UpAsync(key)`, `InsertTextAsync(text)` inserts text with an
+holds a key until `UpAsync(key)` or a press that names it, `InsertTextAsync(text)` inserts text with an
 `input` event and no key events, and `new WebTypeOptions { Delay = ... }` on
 `TypeAsync` paces typing on the test's budget (`screen.keyboard.type`). On Electron,
 `ElectronContext.Keyboard.TypeAsync(text, delay)` takes an optional `TimeSpan`
 delay and runs paced typing on the test's timeout.
 `Keyboard.TypeAsync(Secret)` and `PressAsync(Secret)` throw `POLICY_DENIED`: fill a
-secret into a field with `Locator.FillAsync(Secret)`. Every
+secret into a field with `Locator.FillAsync(Secret)`. On the web engine a tap,
+hover, long press, drag or check inside a hidden frame waits for the frame to
+show, and a pointer action at a point sends it unrounded. Every
 step an extension builds fails first with a pending `error` event of the handle.
 A background `error` event can fail a call already in progress; otherwise the
 next call into that context fails before it reaches the engine, and one still

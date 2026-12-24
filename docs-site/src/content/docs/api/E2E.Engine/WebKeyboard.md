@@ -65,7 +65,7 @@ public Task DownAsync(string key, CancellationToken cancellationToken = default)
 ```
 
 
-Holds one key until `UpAsync`; repeated calls send a repeat event. Upstream's `WebKeyboard.down`.
+Holds a key until `UpAsync` or a `PressAsync` that includes it; repeated calls send a repeat event. Upstream's `WebKeyboard.down`.
 
 **Parameters**
 

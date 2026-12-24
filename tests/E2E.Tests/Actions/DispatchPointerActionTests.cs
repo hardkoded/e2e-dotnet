@@ -69,27 +69,6 @@ public sealed class DispatchPointerActionTests
     }
 
     [Fact]
-    public async Task Rounds_a_fractional_point_to_the_nearest_CSS_pixel_the_browser_would_truncate_it_a_pixel_early()
-    {
-        await RunAsync(Page, async session =>
-        {
-            await session.PerformAtAsync(new Point(332, 158.875), new PointerAction.Tap(), CancellationToken.None);
-            Assert.Contains("click 332,159", await LogAsync(session));
-
-            var before = (await DragLogAsync(session)).Length;
-            await session.PerformAtAsync(
-                new Point(10.4, 20.5),
-                new PointerAction.SwipeTo(new Point(110.6, 20.5)),
-                CancellationToken.None
-            );
-            Assert.Equal(
-                ["move 10,21", "down", "move 61,21", "move 111,21", "up"],
-                (await DragLogAsync(session))[before..]
-            );
-        });
-    }
-
-    [Fact]
     public async Task Swipes_along_a_path_as_a_pointer_drag_down_at_the_point_through_the_midpoint_up_at_the_end()
     {
         await RunAsync(Page, async session =>

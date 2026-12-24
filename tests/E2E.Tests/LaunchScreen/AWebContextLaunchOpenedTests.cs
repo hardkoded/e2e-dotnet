@@ -22,6 +22,8 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
     private static readonly TimeSpan AtTimeout = LaunchTimeout - TimeSpan.FromMilliseconds(50);
 
     private readonly List<HttpListenerResponse> _hung = [];
+    private readonly List<HttpListenerResponse> _held = [];
+    private int _releases;
     private HttpListener _server = new();
     private string _url = "";
     private bool _loaded;
@@ -47,6 +49,7 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
     {
         _server = new HttpListener();
         _server.Prefixes.Add(_url + "/");
+        _server.Prefixes.Add(_url.Replace("127.0.0.1", "localhost", StringComparison.Ordinal) + "/");
         _server.Start();
         var listener = _server;
         _ = Task.Run(async () =>
@@ -86,6 +89,12 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
             }
 
             _hung.Clear();
+            foreach (var response in _held)
+            {
+                response.Abort();
+            }
+
+            _held.Clear();
         }
 
         _server.Abort();
@@ -175,6 +184,63 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
                         """
                     );
                     return;
+                case "/placeholder-field":
+                    await WriteAsync(
+                        response,
+                        """
+                        <!doctype html><input id="temp" placeholder="Add item" onfocus="const field = document.createElement('input'); field.id = 'sku'; this.replaceWith(field); field.focus();">
+                        """
+                    );
+                    return;
+                case "/held":
+                    lock (_hung)
+                    {
+                        _held.Add(response);
+                        Release();
+                    }
+
+                    return;
+                case "/release":
+                    lock (_hung)
+                    {
+                        _releases++;
+                        Release();
+                    }
+
+                    response.StatusCode = 204;
+                    response.Close();
+                    return;
+                case "/checkout" when context.Request.Url.Query == "?cross-site":
+                    var pay = $"http://localhost:{context.Request.LocalEndPoint.Port}/pay";
+                    await WriteAsync(
+                        response,
+                        $$"""
+                        <!doctype html><label>Tip <input id="tip"></label><div id="slot"><iframe src="{{pay}}?held"></iframe></div><script>
+                          tip.onchange = () => { slot.innerHTML = '<iframe src="{{pay}}"></iframe>'; fetch('/release'); };
+                        </script>
+                        """
+                    );
+                    return;
+                case "/checkout":
+                    await WriteAsync(
+                        response,
+                        """
+                        <!doctype html><label>Tip <input id="tip"></label><div id="slot"><iframe src="/pay"></iframe></div><script>
+                          tip.onchange = () => { slot.innerHTML = '<iframe src="/pay"></iframe>'; };
+                        </script>
+                        """
+                    );
+                    return;
+                case "/pay":
+                    await WriteAsync(
+                        response,
+                        """
+                        <!doctype html><label>Card number <input></label><script>
+                          if (location.search === '?held') addEventListener('focusin', () => { const held = new XMLHttpRequest(); held.open('GET', '/held', false); held.send(); });
+                        </script>
+                        """
+                    );
+                    return;
                 case "/equation":
                     await WriteAsync(
                         response,
@@ -193,6 +259,18 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
         {
             // The client went away.
             _ = ex;
+        }
+    }
+
+    // Upstream's `release`: each /release lets one held /held request answer. The caller holds the lock on _hung.
+    private void Release()
+    {
+        while (_releases > 0 && _held.Count > 0)
+        {
+            _releases--;
+            var held = _held[0];
+            _held.RemoveAt(0);
+            held.Close();
         }
     }
 
@@ -518,7 +596,7 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Partial_Reaches_the_copy_the_app_swaps_in_for_a_field_as_it_takes_focus_for_focus_press_and_fill()
+    public async Task Partial_Reaches_the_field_the_app_swaps_in_as_it_takes_focus_for_focus_press_and_fill()
     {
         await using var context = await OpenAsync();
         var members = context.Screen.Members<WebScreenMembers>();
@@ -532,6 +610,103 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
         await formula.PressAsync("ControlOrMeta+a");
         Assert.Equal("true,0,5", await members.EvaluateAsync<string>(Selection));
         // Upstream also fills the field. Playwright's own fill writes the copy as "SumTotal", a gap the port tracks in a follow-up issue.
+        await context.Screen.NavigateAsync("/placeholder-field");
+        await members.Locator("#temp").FillAsync("Coffee");
+        Assert.Equal("Coffee", await members.Locator("#sku").InputValueAsync());
+    }
+
+    [Fact]
+    public async Task Acts_in_the_frame_the_page_mounts_again_as_focus_moves_into_the_old_one_for_fill_and_press_in_and_out_of_process()
+    {
+        await using var chrome = await RemoteChrome.LaunchAsync(["--site-per-process"]);
+        var endpoint = chrome.Endpoint;
+        foreach (var checkout in new[] { "/checkout", "/checkout?cross-site" })
+        {
+            await using var context =
+                checkout == "/checkout"
+                    ? await OpenAsync()
+                    : (WebContext)
+                        await Launch.LaunchAsync(
+                            new WebEngine(
+                                new WebEngineOptions
+                                {
+                                    Connect = new WebConnectOptions
+                                    {
+                                        CdpEndpoint = _ => Task.FromResult<CdpTarget>(endpoint),
+                                    },
+                                }
+                            ),
+                            new LaunchOptions
+                            {
+                                App = new LaunchApp { Url = _url },
+                                Cwd = Directory.CreateTempSubdirectory("e2e-web-launch-").FullName,
+                            }
+                        );
+            var card = context.Screen.Members<WebScreenMembers>().FrameLocator("iframe").GetByLabel("Card number");
+            async Task RemountOnFocusAsync()
+            {
+                await context.Screen.NavigateAsync(checkout, new WebNavigateOptions { WaitUntil = GotoWaitUntil.Load });
+                await context.Screen.GetByLabel("Tip").FillAsync("5");
+            }
+
+            await RemountOnFocusAsync();
+            await card.FillAsync("4242");
+            Assert.Equal("4242", await card.InputValueAsync());
+            await RemountOnFocusAsync();
+            await card.PressAsync("4");
+            Assert.Equal("4", await card.InputValueAsync());
+        }
+    }
+
+    [Theory]
+    [InlineData(BrowserName.Chromium)]
+    [InlineData(BrowserName.Firefox)]
+    public async Task Taps_from_the_border_inset_of_SVG_embedded_HTML_in(BrowserName browser)
+    {
+        if (!await InstalledAsync(browser))
+        {
+            return;
+        }
+
+        await using var context = await OpenAsync(browser: browser);
+        await context.App.OpenAsync();
+        var members = context.Screen.Members<WebScreenMembers>();
+        foreach (
+            var (zoom, viewBox, scale) in new[] { (1, "0 0 200 100", 2), (2, "0 0 200 100", 1), (2, "0 0 400 200", 3) }
+        )
+        {
+            await members.EvaluateAsync<object>(
+                """
+                ({ zoom, viewBox, scale }) => {
+                  document.body.style.margin = '80px';
+                  document.body.innerHTML = `
+                    <div style="zoom:${zoom}">
+                      <svg width="200" height="100" viewBox="${viewBox}">
+                        <g transform="scale(${scale})">
+                          <foreignObject width="100" height="60">
+                            <div id="target" style="border:5px solid;width:30px;height:20px">
+                              <button id="inside" style="display:block;width:30px;height:20px;border:0;padding:0">OK</button>
+                            </div>
+                          </foreignObject>
+                        </g>
+                      </svg>
+                    </div>`;
+                  document.body.dataset.clicked = '';
+                  document.getElementById('inside').addEventListener('click', () => { document.body.dataset.clicked = 'inside'; });
+                  return null;
+                }
+                """,
+                new
+                {
+                    zoom,
+                    viewBox,
+                    scale,
+                }
+            );
+            await members.Locator("#target").TapAsync(new TapOptions { Position = new Point(2, 2) });
+            var clicked = await members.EvaluateAsync<string>("(() => document.body.dataset.clicked ?? '')()");
+            Assert.True(clicked == "inside", $"zoom {zoom}, viewBox {viewBox}, scale {scale}: '{clicked}'");
+        }
     }
 
     [Fact]

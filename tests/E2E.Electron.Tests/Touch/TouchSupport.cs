@@ -506,8 +506,8 @@ internal static class TouchSupport
             AttemptId = "attempt",
         };
 
-    public static ActionContext Context(bool touchscreen, DevTools? devtools = null) =>
-        new(devtools ?? new TouchNodeOps(), new AppWindows(), "/", null, touchscreen);
+    public static ActionContext Context(bool touchscreen, DevTools? devtools = null, int? chromiumMajor = null) =>
+        new(devtools ?? new TouchNodeOps(), new AppWindows(), "/", null, touchscreen, chromiumMajor);
 
     public static Task WithBudgetAsync(OperationContext operation, string label, Func<ElectronBudget, Task> work) =>
         Budgets.WithBudgetAsync(operation, label, async budget =>

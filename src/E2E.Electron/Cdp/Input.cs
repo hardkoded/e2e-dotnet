@@ -652,38 +652,50 @@ public sealed class Mouse(IInputTarget target, Keyboard keyboard, HeldInput shar
 /// </summary>
 public sealed class Touchscreen(IInputTarget target, Keyboard keyboard)
 {
+    /// <summary>How long after the last planned time the lift of a paced gesture is reported. Upstream's <c>LIFT_MS</c>.</summary>
+    private const double LiftMs = 1;
+
     private int _touches;
+    private double? _lastAt;
 
     /// <summary>How many touches started; the last one owns the finger. Upstream's <c>started</c>.</summary>
     public int Started => Volatile.Read(ref _touches);
 
     /// <summary>Puts the finger down at a point, as the next touch. Upstream's <c>start</c>.</summary>
-    public Task StartAsync(double x, double y)
+    public Task StartAsync(double x, double y, double? at = null)
     {
         Interlocked.Increment(ref _touches);
-        return SendAsync("touchStart", [new { x, y }]);
+        _lastAt = at;
+        return SendAsync("touchStart", [new { x, y }], at);
     }
 
     /// <summary>Moves the finger to a point. Upstream's <c>move</c>.</summary>
-    public async Task MoveAsync(double x, double y) =>
-        await SendAsync("touchMove", [new { x, y }]).ConfigureAwait(false);
+    public async Task MoveAsync(double x, double y, double? at = null)
+    {
+        _lastAt = at;
+        await SendAsync("touchMove", [new { x, y }], at).ConfigureAwait(false);
+    }
 
     /// <summary>Lifts the finger. Upstream's <c>end</c>.</summary>
-    public async Task EndAsync() => await SendAsync("touchEnd", []).ConfigureAwait(false);
+    public async Task EndAsync() => await SendAsync("touchEnd", [], _lastAt + LiftMs).ConfigureAwait(false);
 
     /// <summary>Cancels the touch, as the system does when it takes a gesture over. Upstream's <c>cancel</c>.</summary>
     public async Task CancelAsync() => await SendAsync("touchCancel", []).ConfigureAwait(false);
 
-    private async Task SendAsync(string type, object[] touchPoints) =>
-        await target
-            .Session.SendAsync(
-                "Input.dispatchTouchEvent",
-                new
-                {
-                    type,
-                    touchPoints,
-                    modifiers = Input.ModifiersMask(keyboard.Modifiers()),
-                }
-            )
-            .ConfigureAwait(false);
+    // `at` is the planned time of the event in epoch milliseconds, sent as CDP's seconds.
+    private async Task SendAsync(string type, object[] touchPoints, double? at = null)
+    {
+        var parameters = new Dictionary<string, object>
+        {
+            ["type"] = type,
+            ["touchPoints"] = touchPoints,
+            ["modifiers"] = Input.ModifiersMask(keyboard.Modifiers()),
+        };
+        if (at is { } milliseconds)
+        {
+            parameters["timestamp"] = milliseconds / 1000;
+        }
+
+        await target.Session.SendAsync("Input.dispatchTouchEvent", parameters).ConfigureAwait(false);
+    }
 }

@@ -55,6 +55,12 @@ internal static class WebTouch
     private static TouchPageState StateOf(IPage page) =>
         States.GetValue(page, static candidate => new TouchPageState(candidate));
 
+    /// <summary>
+    /// Marks a page of a browser attached through <c>connect</c> or a provider: it may run on another machine with another clock, so its touch
+    /// events carry no times (upstream's <c>CdpPageOptions.remote</c>).
+    /// </summary>
+    public static void SetRemote(IPage page, bool remote) => StateOf(page).Remote = remote;
+
     /// <summary>Records a key the test pressed with <c>keyboard.down</c>, so touch events carry its modifier mask.</summary>
     public static void RecordKeyDown(IPage page, string key)
     {
@@ -288,7 +294,7 @@ internal static class WebTouch
 
     // --- touch gestures ---
 
-    private delegate Task Touch(Point at, Func<Func<Point, Task>, Task>? held = null);
+    private delegate Task Touch(Point at, Func<Func<Point, double?, Task>, Task>? held = null, double? startAt = null);
 
     private static bool PageClosed(IPage page) => page.IsClosed;
 
@@ -329,7 +335,7 @@ internal static class WebTouch
         var state = StateOf(page);
         var token = budget.CancellationToken;
 
-        async Task TouchOne(Point at, Func<Func<Point, Task>, Task>? held)
+        async Task TouchOne(Point at, Func<Func<Point, double?, Task>, Task>? held, double? startAt)
         {
             var id = new object();
             var down = false;
@@ -376,10 +382,11 @@ internal static class WebTouch
                 budget.ThrowIfCancellationRequested();
             }
 
-            async Task Move(Point to)
+            async Task Move(Point to, double? moveAt)
             {
                 Going();
-                await SendWithinAsync(() => state.MoveAsync(to.X, to.Y, id, budget), budget).ConfigureAwait(false);
+                await SendWithinAsync(() => state.MoveAsync(to.X, to.Y, id, budget, moveAt), budget)
+                    .ConfigureAwait(false);
             }
 
             using var registration = token.Register(Stop);
@@ -401,7 +408,7 @@ internal static class WebTouch
                                 down = true;
                             }
 
-                            return state.StartAsync(at.X, at.Y, id, budget);
+                            return state.StartAsync(at.X, at.Y, id, budget, startAt);
                         },
                         budget
                     )
@@ -439,7 +446,9 @@ internal static class WebTouch
             }
         }
 
-        await WithModifiersAsync(page, modifiers, replaceModifiers, () => run((at, held) => TouchOne(at, held)))
+        await WithModifiersAsync(page, modifiers, replaceModifiers, () =>
+                run((at, held, startAt) => TouchOne(at, held, startAt))
+            )
             .ConfigureAwait(false);
 
         if (waitFrame && !PageClosed(page))
@@ -1025,6 +1034,15 @@ internal static class WebTouch
     {
         try
         {
+            // The node is checked before the modifiers go down, so a page that enables it while one is held does not get the tap.
+            await ActionableTargetAsync(page, element, budget, enabled: true, scroll: true, dialogOpen)
+                .ConfigureAwait(false);
+            // Read once the node is actionable, just before the tap: true makes no tap (upstream's `skip`).
+            if (skip is not null && await skip().ConfigureAwait(false))
+            {
+                return;
+            }
+
             await TouchGestureAsync(
                     page,
                     budget,
@@ -1032,6 +1050,7 @@ internal static class WebTouch
                     modifiers is { Count: > 0 },
                     async touch =>
                     {
+                        // Found again with the modifiers held, so the tap lands where a held modifier moved the node.
                         var target = await ActionableTargetAsync(
                                 page,
                                 element,
@@ -1041,11 +1060,6 @@ internal static class WebTouch
                                 dialogOpen
                             )
                             .ConfigureAwait(false);
-                        // Read once the node is actionable, just before the tap: true makes no tap (upstream's `skip`).
-                        if (skip is not null && await skip().ConfigureAwait(false))
-                        {
-                            return;
-                        }
 
                         await AfterActionAsync(page, budget, dialogOpen, async () =>
                             {
@@ -1082,7 +1096,7 @@ internal static class WebTouch
         Func<bool> dialogOpen
     )
     {
-        var point = Whole(at);
+        var point = at;
         try
         {
             await TouchGestureAsync(
@@ -1206,7 +1220,7 @@ internal static class WebTouch
         Func<bool> dialogOpen
     )
     {
-        var point = Whole(at);
+        var point = at;
         try
         {
             await LongPressCoreAsync(page, budget, () => Task.FromResult(point), duration, null, dialogOpen)
@@ -1221,6 +1235,8 @@ internal static class WebTouch
     // --- touch drags ---
 
     private sealed record SwipePath(Point From, Point To);
+
+    private static double StopwatchMs() => System.Diagnostics.Stopwatch.GetElapsedTime(0).TotalMilliseconds;
 
     private static Point AtStep(Point from, Point to, int index, int steps) =>
         Whole(new Point(from.X + ((to.X - from.X) * index / steps), from.Y + ((to.Y - from.Y) * index / steps)));
@@ -1249,70 +1265,86 @@ internal static class WebTouch
             : Math.Max(2, (int)Math.Round(duration.Value.TotalMilliseconds / FrameMs, MidpointRounding.AwayFromZero));
         try
         {
-            await TouchGestureAsync(page, budget, null, false, touch => touch(from, async move =>
-                        {
-                            if (hold is { } holdMs)
+            // Planned touch times in epoch milliseconds, so a stalled process does not change the speed Chromium reads from a paced drag.
+            var clock = (DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds - StopwatchMs();
+            await TouchGestureAsync(
+                    page,
+                    budget,
+                    null,
+                    false,
+                    touch =>
+                        touch(
+                            from,
+                            async move =>
                             {
-                                await HoldFingerAsync(budget, holdMs).ConfigureAwait(false);
-                            }
-
-                            var to = target is null ? route.To : await target().ConfigureAwait(false);
-                            if (duration is null)
-                            {
-                                var moves = new List<Point>();
-                                for (var index = 1; index <= steps - 1; index++)
+                                if (hold is { } holdMs)
                                 {
-                                    moves.Add(AtStep(from, to, index, steps));
+                                    await HoldFingerAsync(budget, holdMs).ConfigureAwait(false);
                                 }
 
-                                var last = moves.Count > 0 ? moves[^1] : (Point?)null;
-                                if (moves.Count > 0)
+                                var to = target is null ? route.To : await target().ConfigureAwait(false);
+                                if (duration is null)
                                 {
-                                    moves.RemoveAt(moves.Count - 1);
-                                }
-
-                                await Task.WhenAll(moves.Select(move)).ConfigureAwait(false);
-                                await HoldFingerAsync(budget, TouchRest).ConfigureAwait(false);
-                                if (last is { } lastPoint)
-                                {
-                                    await move(lastPoint).ConfigureAwait(false);
-                                }
-
-                                await move(to).ConfigureAwait(false);
-                                return;
-                            }
-
-                            var replies = new List<Task>();
-                            Exception? failed = null;
-                            var started = System.Diagnostics.Stopwatch.GetTimestamp();
-                            for (var index = 1; index <= steps; index++)
-                            {
-                                var due = TimeSpan.FromTicks(duration.Value.Ticks * index / steps);
-                                var wait = due - System.Diagnostics.Stopwatch.GetElapsedTime(started);
-                                await HoldFingerAsync(budget, wait > TimeSpan.Zero ? wait : TimeSpan.Zero)
-                                    .ConfigureAwait(false);
-                                if (failed is not null)
-                                {
-                                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failed).Throw();
-                                }
-
-                                var at = AtStep(from, to, index, steps);
-                                var reply = move(at);
-                                _ = reply.ContinueWith(
-                                    cause =>
+                                    var moves = new List<Point>();
+                                    for (var index = 1; index <= steps - 1; index++)
                                     {
-                                        failed ??= cause.Exception?.InnerException ?? cause.Exception;
-                                    },
-                                    CancellationToken.None,
-                                    TaskContinuationOptions.OnlyOnFaulted
-                                        | TaskContinuationOptions.ExecuteSynchronously,
-                                    TaskScheduler.Default
-                                );
-                                replies.Add(reply);
-                            }
+                                        moves.Add(AtStep(from, to, index, steps));
+                                    }
 
-                            await Task.WhenAll(replies).ConfigureAwait(false);
-                        }), frame, waitFrame, dialogOpen)
+                                    var last = moves.Count > 0 ? moves[^1] : (Point?)null;
+                                    if (moves.Count > 0)
+                                    {
+                                        moves.RemoveAt(moves.Count - 1);
+                                    }
+
+                                    await Task.WhenAll(moves.Select(point => move(point, null))).ConfigureAwait(false);
+                                    await HoldFingerAsync(budget, TouchRest).ConfigureAwait(false);
+                                    if (last is { } lastPoint)
+                                    {
+                                        await move(lastPoint, null).ConfigureAwait(false);
+                                    }
+
+                                    await move(to, null).ConfigureAwait(false);
+                                    return;
+                                }
+
+                                var replies = new List<Task>();
+                                Exception? failed = null;
+                                var startedAt = StopwatchMs();
+                                for (var index = 1; index <= steps; index++)
+                                {
+                                    var due = startedAt + (duration.Value.TotalMilliseconds * index / steps);
+                                    var wait = TimeSpan.FromMilliseconds(due - StopwatchMs());
+                                    await HoldFingerAsync(budget, wait > TimeSpan.Zero ? wait : TimeSpan.Zero)
+                                        .ConfigureAwait(false);
+                                    if (failed is not null)
+                                    {
+                                        System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failed).Throw();
+                                    }
+
+                                    var at = AtStep(from, to, index, steps);
+                                    var reply = move(at, clock + due);
+                                    _ = reply.ContinueWith(
+                                        cause =>
+                                        {
+                                            failed ??= cause.Exception?.InnerException ?? cause.Exception;
+                                        },
+                                        CancellationToken.None,
+                                        TaskContinuationOptions.OnlyOnFaulted
+                                            | TaskContinuationOptions.ExecuteSynchronously,
+                                        TaskScheduler.Default
+                                    );
+                                    replies.Add(reply);
+                                }
+
+                                await Task.WhenAll(replies).ConfigureAwait(false);
+                            },
+                            duration is null ? null : clock + StopwatchMs()
+                        ),
+                    frame,
+                    waitFrame,
+                    dialogOpen
+                )
                 .ConfigureAwait(false);
         }
         catch (EngineException ex) when (IsCut(ex))
@@ -1339,7 +1371,7 @@ internal static class WebTouch
         return TouchDragAsync(
             page,
             budget,
-            new SwipePath(Whole(from), Whole(to)),
+            new SwipePath(from, to),
             hold: null,
             duration: duration ?? SwipeToDefault,
             frame: null,
@@ -1356,7 +1388,7 @@ internal static class WebTouch
         return TouchDragAsync(
             page,
             budget,
-            new SwipePath(Whole(from), Whole(to)),
+            new SwipePath(from, to),
             hold: DragHold,
             duration: null,
             frame: null,
@@ -2323,6 +2355,9 @@ internal sealed class TouchPageState
     private ICDPSession? _session;
     private Task<ICDPSession>? _opening;
 
+    /// <summary>Whether the page's browser may run on another machine (upstream's <c>Touchscreen.remote</c>).</summary>
+    public bool Remote { get; set; }
+
     public TouchPageState(IPage page)
     {
         _page = page;
@@ -2466,11 +2501,11 @@ internal sealed class TouchPageState
         }
     }
 
-    public Task StartAsync(double x, double y, object id, OperationBudget budget) =>
-        _touchscreen.StartAsync(x, y, id, budget);
+    public Task StartAsync(double x, double y, object id, OperationBudget budget, double? at = null) =>
+        _touchscreen.StartAsync(x, y, id, budget, at);
 
-    public Task MoveAsync(double x, double y, object id, OperationBudget budget) =>
-        _touchscreen.MoveAsync(x, y, id, budget);
+    public Task MoveAsync(double x, double y, object id, OperationBudget budget, double? at = null) =>
+        _touchscreen.MoveAsync(x, y, id, budget, at);
 
     public Task EndAsync(object id, OperationBudget budget) => _touchscreen.EndAsync(id, budget);
 
@@ -2489,21 +2524,26 @@ internal sealed class TouchPageState
 /// </summary>
 internal sealed class Touchscreen(TouchPageState state)
 {
+    /// <summary>How long after the last planned time the lift of a paced gesture is reported (upstream's <c>LIFT_MS</c>).</summary>
+    private const double LiftMs = 1;
+
     private readonly Lock _gate = new();
     private object? _active;
+    private double? _lastAt;
 
-    public async Task StartAsync(double x, double y, object id, OperationBudget budget)
+    public async Task StartAsync(double x, double y, object id, OperationBudget budget, double? at = null)
     {
         lock (_gate)
         {
             _active = id;
+            _lastAt = at;
         }
 
-        await SendAsync("touchStart", [new Dictionary<string, double> { ["x"] = x, ["y"] = y }], budget)
+        await SendAsync("touchStart", [new Dictionary<string, double> { ["x"] = x, ["y"] = y }], budget, at)
             .ConfigureAwait(false);
     }
 
-    public async Task MoveAsync(double x, double y, object id, OperationBudget budget)
+    public async Task MoveAsync(double x, double y, object id, OperationBudget budget, double? at = null)
     {
         lock (_gate)
         {
@@ -2511,23 +2551,28 @@ internal sealed class Touchscreen(TouchPageState state)
             {
                 return;
             }
+
+            _lastAt = at;
         }
 
-        await SendAsync("touchMove", [new Dictionary<string, double> { ["x"] = x, ["y"] = y }], budget)
+        await SendAsync("touchMove", [new Dictionary<string, double> { ["x"] = x, ["y"] = y }], budget, at)
             .ConfigureAwait(false);
     }
 
     public async Task EndAsync(object id, OperationBudget budget)
     {
+        double? liftAt;
         lock (_gate)
         {
             if (!ReferenceEquals(_active, id))
             {
                 return;
             }
+
+            liftAt = _lastAt + LiftMs;
         }
 
-        await SendAsync("touchEnd", [], budget).ConfigureAwait(false);
+        await SendAsync("touchEnd", [], budget, liftAt).ConfigureAwait(false);
         lock (_gate)
         {
             if (ReferenceEquals(_active, id))
@@ -2555,20 +2600,22 @@ internal sealed class Touchscreen(TouchPageState state)
     public async Task<JsonElement?> SendAsync(
         string type,
         IReadOnlyList<IReadOnlyDictionary<string, double>> points,
-        OperationBudget budget
+        OperationBudget budget,
+        double? at = null
     )
     {
         var session = await state.SessionAsync(budget).ConfigureAwait(false);
-        return await session
-            .SendAsync(
-                "Input.dispatchTouchEvent",
-                new Dictionary<string, object>
-                {
-                    ["type"] = type,
-                    ["touchPoints"] = points,
-                    ["modifiers"] = state.ModifierMask(),
-                }
-            )
-            .ConfigureAwait(false);
+        var parameters = new Dictionary<string, object>
+        {
+            ["type"] = type,
+            ["touchPoints"] = points,
+            ["modifiers"] = state.ModifierMask(),
+        };
+        if (at is { } milliseconds && !state.Remote)
+        {
+            parameters["timestamp"] = milliseconds / 1000;
+        }
+
+        return await session.SendAsync("Input.dispatchTouchEvent", parameters).ConfigureAwait(false);
     }
 }

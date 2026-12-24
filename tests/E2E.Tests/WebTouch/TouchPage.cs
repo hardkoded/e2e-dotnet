@@ -103,7 +103,9 @@ internal static class TouchPage
             """<!doctype html><style>body{margin:0}</style><div role="list" style="height:200px;overflow:auto"><div style="height:2000px">Row</div></div><div style="position:fixed;left:0;right:0;top:140px;height:80px;background:rgba(0,0,0,0.5)">Bar</div>"""
             + Listen,
         ["/aria-disabled"] =
-            """<!doctype html><button aria-disabled="true" style="width:120px;height:60px">Direct</button>""" + Listen,
+            """<!doctype html><button aria-disabled="true" style="width:120px;height:60px">Direct</button>"""
+            + Listen
+            + """<script> document.addEventListener('keydown', (e) => { if (e.key === 'Shift') document.querySelector('button').ariaDisabled = 'false'; }); </script>""",
         ["/swipe-navigates"] =
             """<!doctype html><style>body{margin:0}</style><div role="list" ontouchstart="location.href = '/swiped'" style="height:200px;overflow:auto"><div style="height:2000px">Rows</div></div>""",
         ["/frame-swipe-navigates"] =
@@ -123,6 +125,13 @@ internal static class TouchPage
             """<!doctype html><style>body{margin:0}@keyframes slide{from{transform:translateX(0)}to{transform:translateX(400px)}}iframe{display:block;border:0;width:120px;height:60px;animation:slide 700ms linear forwards}</style><script>window.heard = []</script><iframe srcdoc="<style>body{margin:0}</style><button style='width:120px;height:60px;border:0' onclick='parent.heard.push(1)'>Inside</button>"></iframe>""",
         ["/rerender"] =
             """<!doctype html><div id="host"><button aria-label="Like" style="width:120px;height:60px">Like</button></div><script> window.clicks = 0; document.getElementById('host').addEventListener('click', () => { window.clicks += 1; document.getElementById('host').innerHTML = '<button aria-label="Like" style="width:120px;height:60px">Liked ' + window.clicks + '</button>'; }); </script>""",
+        ["/removes-on-press"] = """
+            <!doctype html><input id="address" aria-label="Address" value="12 m"><ul id="list" role="listbox" style="position:absolute;margin:0;padding:0;list-style:none;width:300px;background:#fff"><li role="option" style="padding:12px">12 Market Street</li><li role="option" style="padding:12px">120 Market Street</li></ul><p>Delivery time</p><p id="out">open</p>
+                <div id="backdrop" data-testid="backdrop" style="position:fixed;inset:0;background:#0006"></div><script>
+                for (const option of document.querySelectorAll('[role=option]')) option.onpointerdown = () => { document.querySelector('#address').value = option.textContent; document.querySelector('#list').remove(); };
+                document.querySelector('#backdrop').onpointerup = () => { document.querySelector('#backdrop').remove(); document.querySelector('#out').textContent = 'closed'; };
+              </script>
+            """,
         ["/moving"] =
             """<!doctype html><style>body{margin:0}</style><button id="b" style="position:fixed;left:0;top:0;width:80px;height:40px">Move</button>"""
             + Listen

@@ -16,21 +16,23 @@ namespace E2E.Electron;
 /// <summary>
 /// What every action reads beside its window. <paramref name="Screen"/> is the window the operation names (<see cref="OperationContext.Screen"/>), which a
 /// ref the action carries is bound in. <paramref name="Touchscreen"/> is whether taps and gestures are a finger's (<c>electron({
-/// touchscreen: true })</c>). Upstream's <c>ActionContext</c>.
+/// touchscreen: true })</c>). <paramref name="ChromiumMajor"/> is the major version of the app's Chromium, null until a launch reports one.
+/// Upstream's <c>ActionContext</c>.
 /// </summary>
 internal sealed record ActionContext(
     DevTools DevTools,
     Windows Windows,
     string ProjectRoot,
     string? Screen = null,
-    bool Touchscreen = false
+    bool Touchscreen = false,
+    int? ChromiumMajor = null
 );
 
 /// <summary>Where a finger goes down and where it lifts. Upstream's <c>SwipePath</c>.</summary>
 internal sealed record SwipePath(Point From, Point To);
 
 /// <summary>Puts one finger down at a point, runs <paramref name="held"/> while it is down with a <c>going</c> guard, and lifts it. Upstream's <c>Touch</c>.</summary>
-internal delegate Task Touch(Point at, Func<Action, Task>? held = null);
+internal delegate Task Touch(Point at, Func<Action, Task>? held = null, double? startAt = null);
 
 /// <summary>A size in CSS pixels, as <c>viewportSize</c> answers it.</summary>
 internal sealed record Size
@@ -62,6 +64,9 @@ internal static class Actions
 
     /// <summary>How long a paced drag (<c>swipeTo</c>) takes by default.</summary>
     private static readonly TimeSpan SwipeToDuration = TimeSpan.FromMilliseconds(300);
+
+    /// <summary>The first Chromium that reads the times sent with touch events; older ones read them against a stale clock. Upstream's <c>TOUCH_TIMES_CHROMIUM</c>.</summary>
+    private const int TouchTimesChromium = 151;
 
     /// <summary>The time between two moves of a paced drag: one frame at 60 Hz.</summary>
     private const double FrameMs = 16;
@@ -276,6 +281,7 @@ internal static class Actions
                 }
 
                 await TouchDragAsync(
+                        context,
                         budget,
                         window,
                         new SwipePath(at, Actionability.Whole(dragTo.Target)),
@@ -302,6 +308,7 @@ internal static class Actions
                 }
 
                 await TouchDragAsync(
+                        context,
                         budget,
                         window,
                         new SwipePath(at, to),
@@ -313,7 +320,15 @@ internal static class Actions
             case PointerAction.Swipe swipe:
                 if (touch)
                 {
-                    await TouchSwipeWindowAsync(budget, window, swipe.Direction, swipe.Distance, swipe.Duration, at)
+                    await TouchSwipeWindowAsync(
+                            context,
+                            budget,
+                            window,
+                            swipe.Direction,
+                            swipe.Distance,
+                            swipe.Duration,
+                            at
+                        )
                         .ConfigureAwait(false);
                     break;
                 }
@@ -344,7 +359,7 @@ internal static class Actions
         ArgumentNullException.ThrowIfNull(action);
         if (context.Touchscreen)
         {
-            await TouchSwipeWindowAsync(budget, window, action.Direction, action.Distance, action.Duration)
+            await TouchSwipeWindowAsync(context, budget, window, action.Direction, action.Distance, action.Duration)
                 .ConfigureAwait(false);
             return;
         }
@@ -1720,7 +1735,7 @@ internal static class Actions
         Func<Task> releaseModifiers = () => Task.CompletedTask;
         var inTouch = false;
         var gestureStopped = false;
-        Touch touch = async (at, held) =>
+        Touch touch = async (at, held, startAt) =>
         {
             budget.Check();
             if (gestureStopped)
@@ -1822,7 +1837,7 @@ internal static class Actions
                 await budget
                     .SendAsync(async () =>
                     {
-                        var sent = page.Touchscreen.StartAsync(at.X, at.Y);
+                        var sent = page.Touchscreen.StartAsync(at.X, at.Y, startAt);
                         started = page.Touchscreen.Started;
                         await sent.ConfigureAwait(false);
                     })
@@ -1999,6 +2014,7 @@ internal static class Actions
     /// whose answer it gives. Upstream's <c>touchDrag</c>.
     /// </summary>
     private static async Task<bool> TouchDragAsync(
+        ActionContext context,
         Budget budget,
         AppWindow window,
         SwipePath route,
@@ -2012,145 +2028,167 @@ internal static class Actions
     {
         var touchscreen = window.Page.Touchscreen;
         var from = route.From;
+        // Planned touch times in epoch milliseconds, so a stalled process does not change the speed Chromium reads from a paced drag.
+        double? clock =
+            (context.ChromiumMajor ?? 0) >= TouchTimesChromium
+                ? (DateTime.UtcNow - DateTime.UnixEpoch).TotalMilliseconds - StopwatchMs()
+                : null;
         var steps = durationMs is null
             ? TouchSteps
             : Math.Max(2, (int)Floor((durationMs.Value.TotalMilliseconds / FrameMs) + 0.5));
-        return await TouchGestureAsync(budget, window, [], touch => touch(from, async going =>
-                    {
-                        Task MoveAsync(Point point)
+        return await TouchGestureAsync(
+                budget,
+                window,
+                [],
+                touch =>
+                    touch(
+                        from,
+                        async going =>
                         {
-                            going();
-                            return budget.SendAsync(() => touchscreen.MoveAsync(point.X, point.Y));
-                        }
+                            Task MoveAsync(Point point, double? at = null)
+                            {
+                                going();
+                                return budget.SendAsync(() => touchscreen.MoveAsync(point.X, point.Y, at));
+                            }
 
-                        // FIXME: a move that scrolls is answered with the page's next frame, about a second away in a `show: false` window on
-                        // Linux: one after another, a swipe's moves outlast the step's timeout. So moves go out without waiting for their answers,
-                        // which are all awaited before the finger lifts. A paced move that failed stops the ones after it.
-                        List<Task> replies = [];
-                        Exception? failed = null;
-                        var failedGate = new object();
-                        void Send(Point point)
-                        {
-                            var reply = MoveAsync(point);
-                            _ = reply.ContinueWith(
-                                finished =>
-                                {
-                                    if (finished.IsFaulted)
+                            // FIXME: a move that scrolls is answered with the page's next frame, about a second away in a `show: false` window on
+                            // Linux: one after another, a swipe's moves outlast the step's timeout. So moves go out without waiting for their answers,
+                            // which are all awaited before the finger lifts. A paced move that failed stops the ones after it.
+                            List<Task> replies = [];
+                            Exception? failed = null;
+                            var failedGate = new object();
+                            void Send(Point point, double? at = null)
+                            {
+                                var reply = MoveAsync(point, at);
+                                _ = reply.ContinueWith(
+                                    finished =>
                                     {
-                                        lock (failedGate)
+                                        if (finished.IsFaulted)
                                         {
-                                            failed ??= finished.Exception?.GetBaseException();
+                                            lock (failedGate)
+                                            {
+                                                failed ??= finished.Exception?.GetBaseException();
+                                            }
                                         }
-                                    }
-                                },
-                                CancellationToken.None,
-                                TaskContinuationOptions.ExecuteSynchronously,
-                                TaskScheduler.Default
-                            );
-                            replies.Add(reply);
-                        }
+                                    },
+                                    CancellationToken.None,
+                                    TaskContinuationOptions.ExecuteSynchronously,
+                                    TaskScheduler.Default
+                                );
+                                replies.Add(reply);
+                            }
 
-                        if (holdMs is not null)
-                        {
-                            await HoldFingerAsync(budget, holdMs.Value).ConfigureAwait(false);
-                        }
+                            if (holdMs is not null)
+                            {
+                                await HoldFingerAsync(budget, holdMs.Value).ConfigureAwait(false);
+                            }
 
-                        var to = target is null ? route.To : Actionability.Whole(await target().ConfigureAwait(false));
-                        // A swipe's first move goes just past the touch slop Chromium reads as a pan, then spreads the rest evenly.
-                        var length = Hypot(to.X - from.X, to.Y - from.Y);
-                        Point? panned =
-                            pan is { } panValue && panValue < length
-                                ? Actionability.Whole(
-                                    new Point(
-                                        from.X + ((to.X - from.X) * panValue) / length,
-                                        from.Y + ((to.Y - from.Y) * panValue) / length
-                                    )
-                                )
-                                : null;
-                        var moves = panned is null
-                            ? Enumerable
-                                .Range(0, steps - 1)
-                                .Select(index =>
-                                    Actionability.Whole(
+                            var to = target is null
+                                ? route.To
+                                : Actionability.Whole(await target().ConfigureAwait(false));
+                            // A swipe's first move goes just past the touch slop Chromium reads as a pan, then spreads the rest evenly.
+                            var length = Hypot(to.X - from.X, to.Y - from.Y);
+                            Point? panned =
+                                pan is { } panValue && panValue < length
+                                    ? Actionability.Whole(
                                         new Point(
-                                            from.X + ((to.X - from.X) * (index + 1)) / steps,
-                                            from.Y + ((to.Y - from.Y) * (index + 1)) / steps
+                                            from.X + ((to.X - from.X) * panValue) / length,
+                                            from.Y + ((to.Y - from.Y) * panValue) / length
                                         )
                                     )
-                                )
-                                .ToList()
-                            : new List<Point> { panned.Value }
-                                .Concat(
-                                    Enumerable
-                                        .Range(0, Math.Max(0, steps - 2))
-                                        .Select(index =>
-                                            Actionability.Whole(
-                                                new Point(
-                                                    panned.Value.X
-                                                        + ((to.X - panned.Value.X) * (index + 1)) / (steps - 1),
-                                                    panned.Value.Y
-                                                        + ((to.Y - panned.Value.Y) * (index + 1)) / (steps - 1)
-                                                )
+                                    : null;
+                            var moves = panned is null
+                                ? Enumerable
+                                    .Range(0, steps - 1)
+                                    .Select(index =>
+                                        Actionability.Whole(
+                                            new Point(
+                                                from.X + ((to.X - from.X) * (index + 1)) / steps,
+                                                from.Y + ((to.Y - from.Y) * (index + 1)) / steps
                                             )
                                         )
-                                )
-                                .ToList();
-                        if (durationMs is null)
-                        {
-                            // FIXME: Chromium reads moves sent together as a jump, and a fling from a jump can run backwards, so the finger then
-                            // rests until Chromium takes it to have stopped, and makes its last two moves after the rest.
-                            var last = moves.Count > 0 ? moves[^1] : (Point?)null;
-                            if (moves.Count > 0)
+                                    )
+                                    .ToList()
+                                : new List<Point> { panned.Value }
+                                    .Concat(
+                                        Enumerable
+                                            .Range(0, Math.Max(0, steps - 2))
+                                            .Select(index =>
+                                                Actionability.Whole(
+                                                    new Point(
+                                                        panned.Value.X
+                                                            + ((to.X - panned.Value.X) * (index + 1)) / (steps - 1),
+                                                        panned.Value.Y
+                                                            + ((to.Y - panned.Value.Y) * (index + 1)) / (steps - 1)
+                                                    )
+                                                )
+                                            )
+                                    )
+                                    .ToList();
+                            if (durationMs is null)
                             {
-                                moves.RemoveAt(moves.Count - 1);
-                            }
-
-                            foreach (var point in moves)
-                            {
-                                Send(point);
-                            }
-
-                            await Task.WhenAll(replies).ConfigureAwait(false);
-                            await HoldFingerAsync(budget, TouchRest).ConfigureAwait(false);
-                            if (last is { } lastPoint)
-                            {
-                                await MoveAsync(lastPoint).ConfigureAwait(false);
-                            }
-
-                            await MoveAsync(to).ConfigureAwait(false);
-                        }
-                        else
-                        {
-                            var started = System.Diagnostics.Stopwatch.GetTimestamp();
-                            var paced = new List<Point>(moves) { to };
-                            for (var index = 0; index < paced.Count; index += 1)
-                            {
-                                var due =
-                                    (durationMs.Value.TotalMilliseconds * (index + 1) / steps)
-                                    - System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-                                await HoldFingerAsync(budget, TimeSpan.FromMilliseconds(Math.Max(0, due)))
-                                    .ConfigureAwait(false);
-                                if (failed is not null)
+                                // FIXME: Chromium reads moves sent together as a jump, and a fling from a jump can run backwards, so the finger then
+                                // rests until Chromium takes it to have stopped, and makes its last two moves after the rest.
+                                var last = moves.Count > 0 ? moves[^1] : (Point?)null;
+                                if (moves.Count > 0)
                                 {
-                                    throw failed;
+                                    moves.RemoveAt(moves.Count - 1);
                                 }
 
-                                lock (failedGate)
+                                foreach (var point in moves)
                                 {
+                                    Send(point);
+                                }
+
+                                await Task.WhenAll(replies).ConfigureAwait(false);
+                                await HoldFingerAsync(budget, TouchRest).ConfigureAwait(false);
+                                if (last is { } lastPoint)
+                                {
+                                    await MoveAsync(lastPoint).ConfigureAwait(false);
+                                }
+
+                                await MoveAsync(to).ConfigureAwait(false);
+                            }
+                            else
+                            {
+                                var startedAt = StopwatchMs();
+                                var paced = new List<Point>(moves) { to };
+                                for (var index = 0; index < paced.Count; index += 1)
+                                {
+                                    var due = startedAt + (durationMs.Value.TotalMilliseconds * (index + 1) / steps);
+                                    await HoldFingerAsync(
+                                            budget,
+                                            TimeSpan.FromMilliseconds(Math.Max(0, due - StopwatchMs()))
+                                        )
+                                        .ConfigureAwait(false);
                                     if (failed is not null)
                                     {
                                         throw failed;
                                     }
+
+                                    lock (failedGate)
+                                    {
+                                        if (failed is not null)
+                                        {
+                                            throw failed;
+                                        }
+                                    }
+
+                                    Send(paced[index], clock + due);
                                 }
 
-                                Send(paced[index]);
+                                await Task.WhenAll(replies).ConfigureAwait(false);
                             }
-
-                            await Task.WhenAll(replies).ConfigureAwait(false);
-                        }
-                    }), waitFrame, generation)
+                        },
+                        durationMs is null ? null : clock + StopwatchMs()
+                    ),
+                waitFrame,
+                generation
+            )
             .ConfigureAwait(false);
     }
+
+    private static double StopwatchMs() => System.Diagnostics.Stopwatch.GetElapsedTime(0).TotalMilliseconds;
 
     /// <summary>
     /// The page's zoom: how many window pixels one CSS pixel spans. Chromium's touch thresholds are in window pixels, so a page zoomed out to 75%
@@ -2249,6 +2287,7 @@ internal static class Actions
     /// drag with no room left ends the swipe as done. Upstream's <c>touchSwipeWindow</c>.
     /// </summary>
     private static async Task TouchSwipeWindowAsync(
+        ActionContext context,
         Budget budget,
         AppWindow window,
         ScrollDirection direction,
@@ -2295,7 +2334,7 @@ internal static class Actions
 
         var drags = split.Value.Drags;
         var pageOnly = !target.HasContainer && !target.InFrame;
-        await TouchSwipeAsync(budget, window, split.Value.Route, drags, duration, PanStart(zoom), async last =>
+        await TouchSwipeAsync(context, budget, window, split.Value.Route, drags, duration, PanStart(zoom), async last =>
             {
                 if (at is not null)
                 {
@@ -2455,40 +2494,49 @@ internal static class Actions
 
         var drags = split.Value.Drags;
         // A drag can close the drawer the node is in, scroll it away, or open an overlay over it: the next drag would land on what is there now.
-        await TouchSwipeAsync(step.Budget, window, split.Value.Route, drags, action.Duration, PanStart(zoom), async _ =>
-            {
-                try
+        await TouchSwipeAsync(
+                step.Context,
+                step.Budget,
+                window,
+                split.Value.Route,
+                drags,
+                action.Duration,
+                PanStart(zoom),
+                async _ =>
                 {
-                    var box = await Actionability.ContentBoxAsync(step).ConfigureAwait(false);
-                    var shown = await devtools.VisibleBoxAsync(window.Page, backendNodeId).ConfigureAwait(false);
-                    var next =
-                        box is null || shown is null
-                            ? null
-                            : TouchSwipePath(shown, TotalOf(box.Value) / drags, action.Direction, viewport, zoom);
-                    if (next is null)
+                    try
+                    {
+                        var box = await Actionability.ContentBoxAsync(step).ConfigureAwait(false);
+                        var shown = await devtools.VisibleBoxAsync(window.Page, backendNodeId).ConfigureAwait(false);
+                        var next =
+                            box is null || shown is null
+                                ? null
+                                : TouchSwipePath(shown, TotalOf(box.Value) / drags, action.Direction, viewport, zoom);
+                        if (next is null)
+                        {
+                            return null;
+                        }
+
+                        return (
+                            await devtools
+                                .CallOnAsync<InPage.Readiness>(
+                                    window.Page,
+                                    backendNodeId,
+                                    NodeOps.HitTest,
+                                    next.From.X,
+                                    next.From.Y
+                                )
+                                .ConfigureAwait(false)
+                        )!.Ok
+                            ? next
+                            : null;
+                    }
+                    catch (Exception cause) when (IsGone(cause) && !ElectronErrors.TornDown(cause))
                     {
                         return null;
                     }
-
-                    return (
-                        await devtools
-                            .CallOnAsync<InPage.Readiness>(
-                                window.Page,
-                                backendNodeId,
-                                NodeOps.HitTest,
-                                next.From.X,
-                                next.From.Y
-                            )
-                            .ConfigureAwait(false)
-                    )!.Ok
-                        ? next
-                        : null;
                 }
-                catch (Exception cause) when (IsGone(cause) && !ElectronErrors.TornDown(cause))
-                {
-                    return null;
-                }
-            })
+            )
             .ConfigureAwait(false);
     }
 
@@ -2608,6 +2656,7 @@ internal static class Actions
 
         var before = route.To;
         await TouchDragAsync(
+                step.Context,
                 step.Budget,
                 window,
                 route,
@@ -2647,6 +2696,7 @@ internal static class Actions
     /// and the swipe fails as one that may have committed. Upstream's <c>touchSwipe</c>.
     /// </summary>
     private static async Task TouchSwipeAsync(
+        ActionContext context,
         Budget budget,
         AppWindow window,
         SwipePath route,
@@ -2774,6 +2824,7 @@ internal static class Actions
             // swipe's document before its finger went down.
             if (
                 !await TouchDragAsync(
+                        context,
                         budget,
                         window,
                         current,

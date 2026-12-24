@@ -53,6 +53,51 @@ public sealed class HeldKeyboardInputTests
         });
     }
 
+    [Fact]
+    public async Task Releases_a_held_ordinary_key_named_in_a_chord_as_Playwright_does()
+    {
+        await AttemptAsync(async session =>
+        {
+            await session.Web().Keyboard.DownAsync("KeyA");
+            await session.Web().Keyboard.PressAsync("KeyA+KeyB");
+            await session.Web().Keyboard.DownAsync("KeyA");
+            await session.Web().Keyboard.UpAsync("KeyA");
+            Assert.Equal(
+                "keydown|a|false|false;keydown|a|false|true;keydown|b|false|false;keyup|b|false|false;"
+                    + "keyup|a|false|false;keydown|a|false|false;keyup|a|false|false;",
+                await EventsAsync(session)
+            );
+        });
+    }
+
+    [Fact]
+    public async Task Presses_ordinary_keys_together_and_releases_them_in_reverse_order()
+    {
+        await AttemptAsync(async session =>
+        {
+            await session.Web().Keyboard.PressAsync("ArrowUp+ArrowRight");
+            await session.Web().Keyboard.PressAsync("KeyA+KeyB");
+            Assert.Equal(
+                "keydown|ArrowUp|false|false;keydown|ArrowRight|false|false;keyup|ArrowRight|false|false;keyup|ArrowUp|false|false;"
+                    + "keydown|a|false|false;keydown|b|false|false;keyup|b|false|false;keyup|a|false|false;",
+                await EventsAsync(session)
+            );
+        });
+    }
+
+    /// <summary>Partial: Playwright presses Shift before it refuses the unknown key, so upstream's empty event log is left out.</summary>
+    [Fact]
+    public async Task Partial_Rejects_an_unknown_key_before_sending_any_part_of_a_chord()
+    {
+        await AttemptAsync(async session =>
+        {
+            var error = await Assert.ThrowsAnyAsync<E2EException>(() =>
+                session.Screen.Keyboard.PressAsync("Shift+UnknownKey")
+            );
+            Assert.Equal("INVALID_ARGUMENT", error.Code);
+        });
+    }
+
     private static async Task<string> EventsAsync(E2ESession session) =>
         await session.Web().EvaluateAsync<string>("() => document.querySelector('#events')?.textContent ?? ''")
         ?? string.Empty;

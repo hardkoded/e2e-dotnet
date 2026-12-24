@@ -121,4 +121,23 @@ public sealed class ANodeInsideAHiddenFrameTests : IAsyncLifetime
         var match = Assert.Single(await LocateAsync(["#hidden"], Button));
         Assert.False(match.States?.Hidden ?? false);
     }
+
+    [Fact]
+    public async Task Reports_a_stale_match_while_it_waits_on_a_hidden_frame_the_locator_no_longer_picks()
+    {
+        await _page.SetContentAsync(
+            "<iframe id=\"first\" data-active hidden srcdoc=\"<button>Go</button>\"></iframe><iframe id=\"second\" srcdoc=\"<button>Go</button>\"></iframe>"
+        );
+        var node = (await LocateAsync(["iframe[data-active]"], Button))[0];
+        await _page.EvaluateAsync(
+            "() => { setTimeout(() => { document.getElementById('first').removeAttribute('data-active'); document.getElementById('second').setAttribute('data-active', ''); }, 300); }"
+        );
+
+        var error = await Assert.ThrowsAsync<EngineException>(() =>
+            _session.PerformAsync(node, new LocatorAction.Tap(), CancellationToken.None)
+        );
+
+        Assert.Equal("NODE_STALE", error.Code);
+        Assert.True(error.Retryable);
+    }
 }

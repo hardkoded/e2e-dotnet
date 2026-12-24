@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using E2E.Engine;
 using E2E.Internal;
 using Microsoft.Playwright;
@@ -346,6 +347,181 @@ public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Keeps_a_regex_getByText_match_whose_direct_children_do_not_match_even_when_a_deeper_descendant_does_as_Playwright_does()
+    {
+        await SetContentAsync(
+            """<div data-testid="banner">Error: <span>the request failed with <code data-testid="code">Error 500</code></span></div><x-settings data-testid="host">Notifications overview</x-settings>""",
+            """
+            () => {
+              document.querySelector('x-settings').attachShadow({ mode: 'open' }).innerHTML =
+                '<slot></slot><button>Manage <strong data-testid="strong">Notifications</strong></button>';
+            }
+            """
+        );
+        foreach (
+            var (regex, expected) in new (Regex, string[])[]
+            {
+                (new Regex("^Error"), ["banner", "code"]),
+                (new Regex("^Notifications\\b"), ["host", "strong"]),
+            }
+        )
+        {
+            Assert.Equal(
+                expected,
+                await _page
+                    .GetByText(regex)
+                    .EvaluateAllAsync<string[]>("els => els.map(el => el.getAttribute('data-testid'))")
+            );
+            var located = await LocateNodesAsync(
+                LocatorExpression.For("text", TextMatch.FromRegex(regex), new TextMatchOptions(), "text")
+            );
+            Assert.Equal(expected, located.Select(node => node.TestId!));
+        }
+    }
+
+    [Fact]
+    public async Task Keeps_a_selector_list_inside_a_has_filter_in_document_order_across_an_open_shadow_root_as_outside_the_filter()
+    {
+        await SetContentAsync(
+            "<article data-testid=\"ticket\"><issue-tools></issue-tools><button>Reply</button></article>",
+            """
+            () => {
+              document.querySelector('issue-tools').attachShadow({ mode: 'open' }).innerHTML = '<a href="#">Details</a>';
+            }
+            """
+        );
+        var ticket = new LocatorExpression { Kind = "testid", Value = "ticket" };
+        Assert.Equal(
+            1,
+            await _page
+                .GetByTestId("ticket")
+                .Filter(
+                    new LocatorFilterOptions
+                    {
+                        Has = _page.Locator("a,button").Last.Filter(new() { HasText = "Reply" }),
+                    }
+                )
+                .CountAsync()
+        );
+        var lastReply = new LocatorExpression
+        {
+            Kind = "filter",
+            Source = new LocatorExpression
+            {
+                Kind = "index",
+                Index = LocatorExpression.LastIndex,
+                Source = RawSelector("a,button"),
+            },
+            HasText = Exact("Reply"),
+        };
+        Assert.Single(
+            await LocateNodesAsync(
+                new LocatorExpression
+                {
+                    Kind = "filter",
+                    Source = ticket,
+                    Has = lastReply,
+                }
+            )
+        );
+    }
+
+    [Fact]
+    public async Task Evaluates_nth_match_and_layout_anchors_in_a_scope_selector_after_chain_from_the_scopes_parent_not_once_per_scope()
+    {
+        await SetContentAsync(
+            """
+            <table>
+              <tr><td data-testid="rent">Rent</td><td data-testid="rent-amount">$20</td></tr>
+              <tr><td data-testid="fee">Fee</td><td data-testid="fee-amount">$2</td></tr>
+            </table>
+            """
+        );
+        await ExpectSameAsPlaywrightAsync("tr >> :scope > :nth-match(td, 2)", ["rent-amount"]);
+        await ExpectSameAsPlaywrightAsync("tr >> :is(:scope > :nth-match(td, 2))", ["rent-amount"]);
+        await ExpectSameAsPlaywrightAsync("tr >> :scope > td:below(td:text-is(\"$20\"))", ["fee-amount", "fee"]);
+        await ExpectSameAsPlaywrightAsync("tr >> :scope > :nth-match(:scope > td, 2)", ["rent-amount", "fee-amount"]);
+        await ExpectSameAsPlaywrightAsync("tr >> > td:right-of(> td:text-is(\"Rent\"))", ["rent-amount"]);
+        await ExpectSameAsPlaywrightAsync(
+            "tr >> > td:right-of(:nth-match(> td:text-is(\"Rent\"), 1))",
+            ["rent-amount"]
+        );
+        await ExpectSameAsPlaywrightAsync("tr >> > :nth-match(td:right-of(> td:text-is(\"Fee\")), 1)", ["fee-amount"]);
+        await ExpectSameAsPlaywrightAsync("tr >> :nth-match(td, 1)", ["rent", "fee"]);
+    }
+
+    [Fact]
+    public async Task Matches_a_sibling_before_the_scope_after_a_chain_but_not_its_parent_as_Playwright_does()
+    {
+        await SetContentAsync(
+            """
+            <section>
+              <h2>Pending</h2>
+              <article><button data-testid="a100">Review A-100</button></article>
+              <article><button data-testid="a101">Review A-101</button></article>
+            </section>
+            """
+        );
+        await ExpectSameAsPlaywrightAsync("article >> h2 + :scope > button", ["a100"]);
+        await ExpectSameAsPlaywrightAsync("article >> h2 ~ :scope > button", ["a100", "a101"]);
+        await ExpectSameAsPlaywrightAsync("article >> section > h2 ~ :scope > button", []);
+        await ExpectSameAsPlaywrightAsync("article >> body h2 ~ :scope > button", []);
+        await ExpectSameAsPlaywrightAsync("article >> :is(h2 + :scope) > button", []);
+    }
+
+    [Fact]
+    public async Task Orders_a_single_selector_is_like_its_inner_selector_across_an_open_shadow_root_and_a_selector_list_in_document_order()
+    {
+        await SetContentAsync(
+            "<seat-map></seat-map><button class=\"seat\" data-testid=\"9a\">9A</button>",
+            """
+            () => {
+              document.querySelector('seat-map').attachShadow({ mode: 'open' }).innerHTML =
+                '<button class="seat" data-testid="3a">3A</button>';
+            }
+            """
+        );
+        await ExpectSameAsPlaywrightAsync(":is(.seat)", ["9a", "3a"]);
+        await ExpectSameAsPlaywrightAsync(":where(.seat):visible", ["9a", "3a"]);
+        await ExpectSameAsPlaywrightAsync(":is(.seat, .berth)", ["3a", "9a"]);
+        await ExpectSameAsPlaywrightAsync(":is(:is(.seat, .berth))", ["3a", "9a"]);
+    }
+
+    [Fact]
+    public async Task Keeps_a_light_inside_is_or_where_to_the_light_DOM_while_the_other_branches_still_reach_an_open_shadow_root_as_Playwright_does()
+    {
+        await SetContentAsync(
+            "<footer><help-widget></help-widget><a href=\"#\" data-testid=\"terms\">Terms</a><button data-testid=\"save\">Save</button></footer>",
+            """
+            () => {
+              document.querySelector('help-widget').attachShadow({ mode: 'open' }).innerHTML =
+                '<a href="#" data-testid="help">Help</a><button data-testid="chat">Chat</button>';
+            }
+            """
+        );
+        await ExpectSameAsPlaywrightAsync("footer :is(a, :light(button))", ["help", "terms", "save"]);
+        await ExpectSameAsPlaywrightAsync("footer :where(:light(button))", ["save"]);
+        await ExpectSameAsPlaywrightAsync("footer button:is(:light(button))", ["save", "chat"]);
+    }
+
+    [Fact]
+    public async Task Orders_layout_matches_by_the_last_layout_pseudo_class_including_one_inside_is_as_Playwright_does()
+    {
+        await SetContentAsync(
+            """
+            <style>button, div { display: block; width: 100px; height: 40px }</style>
+            <div id="front">Front</div><button data-testid="1a">1A</button><button data-testid="2a">2A</button><div id="exit">Exit</div>
+            """
+        );
+        await ExpectSameAsPlaywrightAsync("button:below(#front):above(#exit)", ["2a", "1a"]);
+        await ExpectSameAsPlaywrightAsync("button:above(#exit):below(#front)", ["1a", "2a"]);
+        await ExpectSameAsPlaywrightAsync(":is(button:above(#exit))", ["2a", "1a"]);
+        await ExpectSameAsPlaywrightAsync("button:is(:above(#exit))", ["2a", "1a"]);
+        await ExpectSameAsPlaywrightAsync(":is(button:above(#exit), span)", ["1a", "2a"]);
+        await ExpectSameAsPlaywrightAsync(":is(:is(button:above(#exit), span))", ["1a", "2a"]);
+    }
+
+    [Fact]
     public async Task Leaves_out_raw_role_cells_of_a_presentational_row_or_row_group_but_not_of_a_table_nested_in_one()
     {
         await SetContentAsync(
@@ -443,6 +619,8 @@ public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
         await ExpectSameAsPlaywrightAsync("article:HAS-TEXT(\"First\")", ["art"]);
         await ExpectSameAsPlaywrightAsync("time:text-is(\"\\32 026-12-03\")", ["date"]);
         await ExpectSameAsPlaywrightAsync("time:has-text(\"\\32 026\")", ["date"]);
+        await ExpectSameAsPlaywrightAsync("article:has-text(\"Fi\\\nrst\")", ["art"]);
+        await ExpectSameAsPlaywrightAsync("time:text-is(\"2026-\\\r\n12-03\")", ["date"]);
         await ExpectSameAsPlaywrightAsync("text=\"\\32 026-12-03\"", []);
         await ExpectSameAsPlaywrightAsync("#box >> :SCOPE", ["box"]);
         await ExpectSameAsPlaywrightAsync("#box >> :SCOPE > span", ["box-span"]);

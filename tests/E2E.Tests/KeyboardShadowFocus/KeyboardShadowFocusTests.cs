@@ -77,4 +77,35 @@ public sealed class KeyboardShadowFocusTests
             );
         }
     }
+
+    [Fact]
+    public async Task Blurs_a_focused_SVG_button_before_focusing_a_contenteditable_so_its_focusout_has_no_relatedTarget_as_Playwright_does()
+    {
+        var (session, page) = await ShadowFocusPage.OpenAsync();
+        await using (session)
+        {
+            await page.EvaluateAsync(
+                """
+                () => {
+                  document.body.innerHTML = '<svg width="160" height="40"><g id="palette" tabindex="0" role="button" aria-label="Pick a color"><rect width="160" height="40"></rect></g></svg><div id="notes" contenteditable>Diagram notes</div>';
+                  const palette = document.getElementById('palette');
+                  palette.addEventListener('focusout', (event) => { document.body.dataset.related = event.relatedTarget?.id ?? 'null'; });
+                  palette.focus();
+                }
+                """
+            );
+            var notes = Assert.Single(
+                await session.LocateAsync(
+                    WebLocators.SelectorNode("#notes"),
+                    TimeSpan.FromSeconds(5),
+                    CancellationToken.None
+                )
+            );
+            await session.PerformAsync(notes, new LocatorAction.Focus(), CancellationToken.None);
+            Assert.Equal(
+                ["notes", "null"],
+                await page.EvaluateAsync<string[]>("() => [document.activeElement?.id, document.body.dataset.related]")
+            );
+        }
+    }
 }

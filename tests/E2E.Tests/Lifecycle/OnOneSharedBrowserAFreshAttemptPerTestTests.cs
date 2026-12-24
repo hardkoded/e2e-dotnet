@@ -115,7 +115,6 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
                 session.Screen.Engine.DeadlineFor(),
                 CancellationToken.None
             );
-            // A fractional path lands on whole pixels: the browser would truncate it a pixel early.
             await session.Screen.Engine.SessionPerformAtAsync(
                 new Point(220.6, 420.4),
                 new PointerAction.SwipeTo(new Point(320.5, 460.5)),
@@ -140,8 +139,8 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
                 line.StartsWith("wheel:210,410:", StringComparison.Ordinal)
                 && double.Parse(line.Split(':')[2], System.Globalization.CultureInfo.InvariantCulture) > 0
             );
-            Assert.Contains("mousedown:221,420", lines);
-            Assert.Contains("mouseup:321,461", lines);
+            Assert.Contains("mousedown:220,420", lines);
+            Assert.Contains("mouseup:320,460", lines);
         });
     }
 

@@ -876,6 +876,7 @@ public sealed partial class WebEngine
         private void WatchTab(AttemptTab tab)
         {
             var page = tab.Page;
+            WebTouch.SetRemote(page, _options.Connect is not null || _options.Browser is not null);
             page.Popup += (_, popup) => Follow(popup, tab, page);
             page.Close += (_, _) => Closed(tab, page);
         }

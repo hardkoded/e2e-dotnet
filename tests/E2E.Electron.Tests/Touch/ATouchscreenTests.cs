@@ -1286,4 +1286,32 @@ public sealed class ATouchscreenTests
 
         public void Close() { }
     }
+
+    [Fact]
+    public async Task Sends_touch_times_with_a_timed_swipe_only_from_Chromium_151_as_older_versions_read_them_against_a_stale_clock()
+    {
+        static async Task<bool[]> TimesOnAsync(int? chromiumMajor = null)
+        {
+            var window = new TouchWindow();
+            var action = new PointerAction.SwipeTo(new Point(100, 50), TimeSpan.FromMilliseconds(64));
+            await TouchSupport.WithBudgetAsync(TouchSupport.Call(), "swipeTo", budget =>
+                ElectronActions.PerformAtPointAsync(
+                    TouchSupport.Context(true, chromiumMajor: chromiumMajor),
+                    window.Window,
+                    new Point(100, 150),
+                    action,
+                    budget
+                )
+            );
+            return window
+                .Sent.Where(each => each["method"]!.GetValue<string>() == "Input.dispatchTouchEvent")
+                .Select(each => each.ContainsKey("timestamp"))
+                .Distinct()
+                .ToArray();
+        }
+
+        Assert.Equal(new[] { true }, await TimesOnAsync(151));
+        Assert.Equal(new[] { false }, await TimesOnAsync(150));
+        Assert.Equal(new[] { false }, await TimesOnAsync());
+    }
 }

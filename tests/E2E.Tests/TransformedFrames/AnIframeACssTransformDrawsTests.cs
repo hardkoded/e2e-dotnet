@@ -51,6 +51,23 @@ public sealed class AnIframeACssTransformDrawsTests
     }
 
     [Fact]
+    public async Task Taps_an_element_of_a_frame_in_a_modal_dialog_under_a_transformed_ancestor_in_an_inline_element_a_transform_does_not_draw_and_turned_under_a_perspective()
+    {
+        using var site = await TransformedFramesPages.ServeRoutesAsync();
+        await using var session = await StartAsync(site);
+        foreach (var route in new[] { "/in-dialog", "/in-inline", "/in-perspective", "/in-perspective-pushed" })
+        {
+            await session.Screen.NavigateAsync(route);
+            await session
+                .Web()
+                .FrameLocator("iframe")
+                .GetByRole("button", "Right")
+                .TapAsync(new TapOptions { Timeout = TimeSpan.FromSeconds(3) });
+            Assert.True(await ClickedAsync(session) is ["Right"], route);
+        }
+    }
+
+    [Fact]
     public async Task Refuses_a_tap_at_a_position_in_an_element_of_a_frame_a_transform_mirrors_or_turns_and_taps_the_element_without_one()
     {
         using var site = await TransformedFramesPages.ServeRoutesAsync();
@@ -141,6 +158,8 @@ public sealed class AnIframeACssTransformDrawsTests
             ["/unchanged"] = ((50, 50, 100, 40), null),
             ["/in-inline"] = ((50, 50, 100, 40), null),
             ["/in-contents"] = ((50, 50, 100, 40), null),
+            ["/in-perspective"] = (null, null),
+            ["/in-perspective-pushed"] = (null, null),
             ["/in-dialog"] = ((50, 50, 100, 40), null),
             ["/offset-calc"] = ((72, 53, 100, 40), null),
             ["/fractional"] = ((50, 50, 100, 40), null),

@@ -101,13 +101,13 @@ Lifts the finger. Upstream's `end`.
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_Electron_Cdp_Touchscreen_MoveAsync_"></a>
-<a id="E2E_Electron_Cdp_Touchscreen_MoveAsync_System_Double_System_Double_"></a>
+<a id="E2E_Electron_Cdp_Touchscreen_MoveAsync_System_Double_System_Double_System_Nullable_System_Double__"></a>
 
-### MoveAsync(double, double)
+### MoveAsync(double, double, double?)
 
 
 ```csharp
-public Task MoveAsync(double x, double y)
+public Task MoveAsync(double x, double y, double? at = null)
 ```
 
 
@@ -119,17 +119,18 @@ Moves the finger to a point. Upstream's `move`.
 | --- | --- | --- |
 | `x` | [double](https://learn.microsoft.com/dotnet/api/system.double) |  |
 | `y` | [double](https://learn.microsoft.com/dotnet/api/system.double) |  |
+| `at` | [double](https://learn.microsoft.com/dotnet/api/system.double)? |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_Electron_Cdp_Touchscreen_StartAsync_"></a>
-<a id="E2E_Electron_Cdp_Touchscreen_StartAsync_System_Double_System_Double_"></a>
+<a id="E2E_Electron_Cdp_Touchscreen_StartAsync_System_Double_System_Double_System_Nullable_System_Double__"></a>
 
-### StartAsync(double, double)
+### StartAsync(double, double, double?)
 
 
 ```csharp
-public Task StartAsync(double x, double y)
+public Task StartAsync(double x, double y, double? at = null)
 ```
 
 
@@ -141,5 +142,6 @@ Puts the finger down at a point, as the next touch. Upstream's `start`.
 | --- | --- | --- |
 | `x` | [double](https://learn.microsoft.com/dotnet/api/system.double) |  |
 | `y` | [double](https://learn.microsoft.com/dotnet/api/system.double) |  |
+| `at` | [double](https://learn.microsoft.com/dotnet/api/system.double)? |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)

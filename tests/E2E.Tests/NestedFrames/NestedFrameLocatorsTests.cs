@@ -141,6 +141,40 @@ public sealed class NestedFrameLocatorsTests
     }
 
     [Fact]
+    public async Task Enters_each_frame_of_a_frameset_page_and_taps_inside_one()
+    {
+        static string Frame(string name, string html) =>
+            $"<frame name=\"{name}\" src=\"data:text/html,{Uri.EscapeDataString(html)}\">";
+        await using var host = await HostAsync(
+            $"<frameset cols=\"200,*\">{Frame("menu", "<button onclick=\"this.textContent = 'Opened'\">Orders</button>")}{Frame("main", "<h1>Dashboard</h1>")}</frameset>"
+        );
+        var orders = await host.Session.LocateAsync(
+            WithinFrames(["frame[name=menu]"], ButtonNamed("Orders")),
+            Timeout,
+            CancellationToken.None
+        );
+        await host.Session.PerformAsync(orders[0], new LocatorAction.Tap(), CancellationToken.None);
+        Assert.Single(
+            await host.Session.LocateAsync(
+                WithinFrames(["frame[name=menu]"], ButtonNamed("Opened")),
+                Timeout,
+                CancellationToken.None
+            )
+        );
+        var heading = new LocatorExpression { Kind = "role", Role = "heading" };
+        Assert.Equal(
+            ["Dashboard"],
+            (
+                await host.Session.LocateAsync(
+                    WithinFrames(["frame[name=main]"], heading),
+                    Timeout,
+                    CancellationToken.None
+                )
+            ).Select(node => node.Name)
+        );
+    }
+
+    [Fact]
     public async Task Reads_a_has_or_hasNot_locator_from_the_same_frame_chain_inside_each_match_and_refuses_one_through_other_frames()
     {
         var notes = "<ul><li><strong>Call recap</strong></li><li>Draft</li></ul>";
@@ -710,11 +744,16 @@ public sealed class NestedFrameLocatorsTests
         Assert.False((await OnlyAsync("#sliding")).States?.Checked == true);
     }
 
-    [Fact]
-    public async Task Clicks_inside_an_ancestor_iframe_that_never_stops_moving_as_Playwright_does()
+    [Theory]
+    [InlineData("tap", "onclick")]
+    [InlineData("hover", "onmousemove")]
+    public async Task Acts_inside_an_ancestor_iframe_that_never_stops_moving_as_Playwright_does(
+        string kind,
+        string handler
+    )
     {
         var inner = Attribute(
-            "<body style=\"margin:0\"><button id=\"go\" style=\"width:240px;height:45px\" onclick=\"this.textContent = 'Clicked'\">Go</button></body>"
+            $"<body style=\"margin:0\"><button id=\"go\" style=\"width:240px;height:45px\" {handler}=\"this.textContent = 'Done'\">Go</button></body>"
         );
         await using var host = await HostAsync(
             $$"""
@@ -736,14 +775,108 @@ public sealed class NestedFrameLocatorsTests
         );
         await host.Session.PerformAsync(
             button,
-            new LocatorAction.Tap(),
+            kind == "hover" ? new LocatorAction.Hover() : new LocatorAction.Tap(),
             OperationContext.Test with
             {
                 Timeout = TimeSpan.FromSeconds(3),
             },
             CancellationToken.None
         );
-        Assert.Equal("Clicked", await host.Page.FrameLocator("#moving").Locator("#go").InnerTextAsync());
+        Assert.Equal("Done", await host.Page.FrameLocator("#moving").Locator("#go").InnerTextAsync());
+    }
+
+    [Fact]
+    public async Task Taps_the_centre_of_the_part_of_an_element_larger_than_its_iframe_that_the_page_viewport_shows_as_Playwright_does()
+    {
+        const string Report =
+            "<script>document.addEventListener(\"click\", (e) => { parent.document.querySelector(\"output\").textContent = e.target.textContent })</script>";
+        var lines = string.Concat(Enumerable.Range(1, 50).Select(i => $"<div>Line {i}</div>"));
+        var rows = string.Concat(Enumerable.Range(1, 40).Select(i => $"<li>Track {i}</li>"));
+        const string Queue =
+            "<style>body{margin:0;font:16px/40px sans-serif}ul{width:300px;height:360px;overflow:auto;margin:0;padding:0}li{width:900px;height:40px;list-style:none}header,footer{position:fixed;left:0;right:0;height:60px;background:#ddd}header{top:0}footer{bottom:0}</style>";
+        (string Frame, LocatorExpression Inner, string Clicked)[] cases =
+        [
+            (
+                $"<h1 style=\"height:200px;margin:0\">Edit lyrics</h1><iframe style=\"border:0;width:400px;height:352px\" srcdoc=\"{Attribute($"<body style=\"margin:0;font:16px/40px sans-serif\">{lines}{Report}</body>")}\"></iframe>",
+                WebLocators.SelectorNode("body"),
+                "Line 7"
+            ),
+            (
+                $"<iframe style=\"border:0;width:640px;height:360px;margin-left:200px\" srcdoc=\"{Attribute($"{Queue}<header>Queue</header><ul>{rows}</ul><footer>Now playing</footer>{Report}")}\"></iframe>",
+                LocatorExpression.For(
+                    "text",
+                    TextMatch.FromString("Track 20"),
+                    new TextMatchOptions { Exact = true },
+                    "text"
+                ),
+                "Track 20"
+            ),
+        ];
+        await using var host = await HostAsync("<body></body>");
+        foreach (var (frame, inner, clicked) in cases)
+        {
+            await host.Page.SetContentAsync($"<body style=\"margin:0\">{frame}<output></output></body>");
+            var node = await OneAsync(host, WithinFrames(["iframe"], inner));
+            await host.Session.PerformAsync(node, new LocatorAction.Tap(), CancellationToken.None);
+            Assert.Equal(clicked, await host.Page.Locator("output").InnerTextAsync());
+        }
+    }
+
+    // Upstream's first case taps a 1px clipped checkbox its label draws ("l@0;c@0;"). The port picks the label as upstream's Playwright
+    // clickControl does, which finds nothing of the control under its centre and fails "the control and its labels are not visible".
+    // Its second case, a frame scaled by 0.5, expects line 13; Playwright presses the centre of the part the page viewport shows (line 16).
+    // Its last two (a frame partly above the viewport, an outer frame that clips) time out in Playwright: "<body> intercepts pointer events".
+    [Fact]
+    public async Task Partial_Keeps_the_in_frame_point_when_the_page_viewport_aim_is_not_a_clean_hit_a_centre_past_the_frame()
+    {
+        const string Report =
+            "<script>document.addEventListener(\"click\", (e) => { top.document.querySelector(\"output\").textContent += e.target.id + \"@\" + parent.scrollY + \";\" })</script>";
+        static string Fixed(string size) =>
+            Attribute(
+                $"<body style=\"margin:0\"><div id=\"target\" style=\"position:fixed;left:0;top:0;{size}\"></div>{Report}</body>"
+            );
+        (string Frame, string[] Frames, string Selector, string Clicked)[] cases =
+        [
+            (
+                $"<iframe style=\"position:fixed;left:-400px;top:20px;width:400px;height:200px;transform:scale(2);transform-origin:0 0;border:0\" srcdoc=\"{Fixed("width:300px;height:80px")}\"></iframe>",
+                ["iframe"],
+                "#target",
+                "target@0;"
+            ),
+        ];
+        await using var host = await HostAsync("<body></body>");
+        foreach (var (frame, frames, selector, clicked) in cases)
+        {
+            await host.Page.SetContentAsync($"<body style=\"margin:0\">{frame}<output></output></body>");
+            var node = await OneAsync(host, WithinFrames(frames, WebLocators.SelectorNode(selector)));
+            await host.Session.PerformAsync(node, new LocatorAction.Tap(), CancellationToken.None);
+            Assert.Equal(clicked, await host.Page.Locator("output").InnerTextAsync());
+        }
+    }
+
+    // Upstream's `expect.poll` over `handle.locate`: the frames load after `setContent`.
+    private static async Task<SemanticNode> OneAsync(Host host, LocatorExpression target)
+    {
+        var deadline = DateTime.UtcNow + Timeout;
+        var last = "no single match";
+        while (true)
+        {
+            try
+            {
+                var found = await host.Session.LocateAsync(target, Timeout, CancellationToken.None);
+                if (found.Count == 1)
+                {
+                    return found[0];
+                }
+            }
+            catch (EngineException ex) when (DateTime.UtcNow < deadline)
+            {
+                last = ex.Message;
+            }
+
+            Assert.True(DateTime.UtcNow < deadline, "the frame element never appeared: " + last);
+            await Task.Delay(50);
+        }
     }
 
     [Fact]

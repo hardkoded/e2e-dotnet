@@ -60,6 +60,16 @@ internal static class Helpers
         await locator.BoundingBoxAsync().ConfigureAwait(false)
         ?? throw new InvalidOperationException("node has no box");
 
+    /// <summary>
+    /// Upstream's <c>mouseOffset</c>: the offset the page reads for a mouse at <paramref name="x"/>, <paramref name="y"/> from
+    /// <paramref name="box"/>'s corner, since the browser gives a mouse event whole client coordinates, rounded down.
+    /// </summary>
+    public static string MouseOffset(BoundingBox box, double x, double y)
+    {
+        static double Along(double edge, double offset) => Math.Floor(Math.Floor(edge + offset) - edge + 0.5);
+        return System.FormattableString.Invariant($"{Along(box.X, x)},{Along(box.Y, y)}");
+    }
+
     /// <summary>Upstream's <c>centerOf</c>: the center of a box, the point a finger would aim for.</summary>
     public static Point CenterOf(BoundingBox box) => new(box.X + (box.Width / 2), box.Y + (box.Height / 2));
 

@@ -3715,6 +3715,14 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                             var (drop, dropPin, dropLocator) = await FindElementAsync(drag.Target, action, budget)
                                 .ConfigureAwait(false);
                             using var keepDrop = dropPin;
+                            using var shownSource = await ElementInShownFrameAsync(
+                                    element,
+                                    locator,
+                                    "the element cannot take the action",
+                                    budget
+                                )
+                                .ConfigureAwait(false);
+                            element = shownSource?.Element ?? element;
                             if (_options.Touchscreen == true)
                             {
                                 await budget
@@ -3740,6 +3748,41 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                             return;
                         }
 
+                        // Upstream's FRAME_SHOWN_ACTIONS (dragTo waits above): these wait until every frame around the element is visible.
+                        using var shownElement = action switch
+                        {
+                            // A check follows the control the locator matches once the frame shows (upstream's `elementInShownFrame`).
+                            LocatorAction.Check => await ElementInShownFrameAsync(
+                                    element,
+                                    locator,
+                                    "check",
+                                    budget,
+                                    sameMatch: false
+                                )
+                                .ConfigureAwait(false),
+                            LocatorAction.Uncheck => await ElementInShownFrameAsync(
+                                    element,
+                                    locator,
+                                    "uncheck",
+                                    budget,
+                                    sameMatch: false
+                                )
+                                .ConfigureAwait(false),
+                            LocatorAction.Tap
+                            or LocatorAction.DoubleTap
+                            or LocatorAction.SecondaryTap
+                            or LocatorAction.MultiTap
+                            or LocatorAction.LongPress
+                            or LocatorAction.Hover => await ElementInShownFrameAsync(
+                                    element,
+                                    locator,
+                                    "the element cannot take the action",
+                                    budget
+                                )
+                                .ConfigureAwait(false),
+                            _ => null,
+                        };
+                        element = shownElement?.Element ?? element;
                         await budget
                             .WithinAsync(
                                 character is null
@@ -3850,6 +3893,183 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 WebSupport.DisposePinWhenSettled(lookup);
                 throw;
             }
+        }
+
+        /// <summary>
+        /// The element an action acts on once every frame around it is visible, so a control its app sets up before it shows the frame is read
+        /// after that (upstream's <c>elementInShownFrame</c> and <c>waitFrameShown</c>). A located node in a child frame is resolved again once its frame shows,
+        /// so the action follows the control the locator matches then. With <paramref name="sameMatch"/>, a locator that picks another element
+        /// by then is a retryable <c>NODE_STALE</c> (upstream's <c>verifyUnique</c> inside <c>waitFrameShown</c>). Null when
+        /// <paramref name="element"/> itself is the one to act on.
+        /// </summary>
+        private static async Task<ShownElement?> ElementInShownFrameAsync(
+            IElementHandle element,
+            ILocator? locator,
+            string verb,
+            OperationBudget budget,
+            bool sameMatch = true
+        )
+        {
+            var frame = await budget.WithinAsync(element.OwnerFrameAsync()).ConfigureAwait(false);
+            if (frame?.ParentFrame is null)
+            {
+                return null;
+            }
+
+            async Task<IElementHandle?> InShownFrameAsync()
+            {
+                var resolved = locator is null
+                    ? element
+                    : await locator
+                        .ElementHandleAsync(new LocatorElementHandleOptions { Timeout = budget.PlaywrightTimeout })
+                        .ConfigureAwait(false);
+                var shown = false;
+                try
+                {
+                    shown = await FrameShownAsync(resolved).ConfigureAwait(false);
+                }
+                finally
+                {
+                    if (!shown && locator is not null)
+                    {
+                        WebSupport.DisposeQuietly(resolved);
+                    }
+                }
+
+                return shown ? resolved : null;
+            }
+
+            while (true)
+            {
+                var found = await ShownWithinAsync().ConfigureAwait(false);
+                if (found is not null && locator is not null)
+                {
+                    // Resolved once more, as the frame may have shown between the resolution and the read of its visibility.
+                    WebSupport.DisposeQuietly(found);
+                    found = await ShownWithinAsync().ConfigureAwait(false);
+                }
+
+                if (found is not null)
+                {
+                    if (locator is null)
+                    {
+                        return null;
+                    }
+
+                    var shownElement = new ShownElement(found);
+                    try
+                    {
+                        if (sameMatch)
+                        {
+                            await budget.WithinAsync(RequireSameMatchAsync(found)).ConfigureAwait(false);
+                        }
+                    }
+                    catch
+                    {
+                        shownElement.Dispose();
+                        throw;
+                    }
+
+                    return shownElement;
+                }
+
+                var left = budget.PollWindowLeft;
+                if (left <= TimeSpan.Zero)
+                {
+                    throw new EngineException(
+                        EngineErrorCodes.NotActionable,
+                        verb + ": the frame it is in is not visible",
+                        retryable: false
+                    );
+                }
+
+                var wait = TimeSpan.FromMilliseconds(Math.Ceiling(left.TotalMilliseconds));
+                await budget.DelayAsync(wait < CheckPollInterval ? wait : CheckPollInterval).ConfigureAwait(false);
+            }
+
+            // A wait the deadline or a cancel cuts off still releases the handle the resolution later returns.
+            async Task<IElementHandle?> ShownWithinAsync()
+            {
+                var resolving = InShownFrameAsync();
+                try
+                {
+                    return await budget.WithinAsync(resolving).ConfigureAwait(false);
+                }
+                catch
+                {
+                    if (locator is not null)
+                    {
+                        _ = resolving.ContinueWith(
+                            static done =>
+                            {
+                                if (done.IsCompletedSuccessfully && done.Result is { } late)
+                                {
+                                    WebSupport.DisposeQuietly(late);
+                                }
+                                else
+                                {
+                                    _ = done.Exception;
+                                }
+                            },
+                            CancellationToken.None,
+                            TaskContinuationOptions.ExecuteSynchronously,
+                            TaskScheduler.Default
+                        );
+                    }
+
+                    throw;
+                }
+            }
+
+            async Task RequireSameMatchAsync(IElementHandle found)
+            {
+                var same =
+                    await found.OwnerFrameAsync().ConfigureAwait(false) == frame
+                    && await found
+                        .EvaluateAsync<bool>("(node, other) => node === other", element)
+                        .ConfigureAwait(false);
+                if (!same)
+                {
+                    throw new EngineException(
+                        EngineErrorCodes.NodeStale,
+                        verb + ": the locator matches another element now",
+                        retryable: true
+                    );
+                }
+            }
+        }
+
+        /// <summary>Whether every frame element around <paramref name="element"/> is visible (upstream's <c>frameShown</c>).</summary>
+        private static async Task<bool> FrameShownAsync(IElementHandle element)
+        {
+            var frame = await element.OwnerFrameAsync().ConfigureAwait(false);
+            while (frame?.ParentFrame is not null)
+            {
+                var owner = await frame.FrameElementAsync().ConfigureAwait(false);
+                try
+                {
+                    if (!await owner.IsVisibleAsync().ConfigureAwait(false))
+                    {
+                        return false;
+                    }
+                }
+                finally
+                {
+                    WebSupport.DisposeQuietly(owner);
+                }
+
+                frame = frame.ParentFrame;
+            }
+
+            return true;
+        }
+
+        /// <summary>An element <see cref="ElementInShownFrameAsync"/> resolved again, released when the action ends.</summary>
+        private sealed class ShownElement(IElementHandle element) : IDisposable
+        {
+            public IElementHandle Element { get; } = element;
+
+            public void Dispose() => WebSupport.DisposeQuietly(Element);
         }
 
         /// <summary>Releases the element handle a located node's locator resolved to, when the action that used it ends. .NET-only: upstream's locator actions hold no handle.</summary>
@@ -4144,8 +4364,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         )
         {
             var mouse = Page.Mouse;
-            var x = (float)Math.Round(at.X, MidpointRounding.AwayFromZero);
-            var y = (float)Math.Round(at.Y, MidpointRounding.AwayFromZero);
+            var x = (float)at.X;
+            var y = (float)at.Y;
             if (action is not PointerAction.Swipe)
             {
                 onInputSent?.Invoke();
@@ -4200,8 +4420,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         }
 
         /// <summary>
-        /// Upstream's <c>performPointDrag</c>: a pointer drag from one viewport point to another, on whole pixels, with an intermediate move
-        /// so drag handlers see motion; paced over <paramref name="duration"/> when given.
+        /// Upstream's <c>performPointDrag</c>: a pointer drag from one viewport point to another, at the exact points, with an intermediate
+        /// move on whole pixels so drag handlers see motion; paced over <paramref name="duration"/> when given.
         /// </summary>
         private async Task PerformPointDragAsync(
             float fromX,
@@ -4212,8 +4432,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         )
         {
             var mouse = Page.Mouse;
-            var toX = (float)Math.Round(end.X, MidpointRounding.AwayFromZero);
-            var toY = (float)Math.Round(end.Y, MidpointRounding.AwayFromZero);
+            var toX = (float)end.X;
+            var toY = (float)end.Y;
             await mouse.MoveAsync(fromX, fromY).ConfigureAwait(false);
             await mouse.DownAsync().ConfigureAwait(false);
             try
@@ -4360,9 +4580,25 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 {
                     var character = CharacterPressing.RequireCharacterPress(key, _options.BrowserName);
                     var page = Page;
-                    return character is null
-                        ? page.Keyboard.PressAsync(key)
-                        : CharacterPressing.PressCharacterAsync(page, character, Checkpoint(budget, cancellationToken));
+                    return PressAndReleaseAsync(
+                        character is null
+                            ? page.Keyboard.PressAsync(key)
+                            : CharacterPressing.PressCharacterAsync(
+                                page,
+                                character,
+                                Checkpoint(budget, cancellationToken)
+                            )
+                    );
+
+                    // The press releases every key its chord names, a held one too, so touch events drop that modifier.
+                    async Task PressAndReleaseAsync(Task press)
+                    {
+                        await press.ConfigureAwait(false);
+                        foreach (var part in key.Split('+'))
+                        {
+                            WebTouch.RecordKeyUp(page, part);
+                        }
+                    }
                 },
                 context,
                 cancellationToken
@@ -9509,10 +9745,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             try
             {
                 control = await element.EvaluateHandleAsync(PageScript.CheckControl).ConfigureAwait(false);
-                var resolved = control;
                 async Task<(bool Checked, string? Radio)> ReadAsync()
                 {
-                    var state = await resolved
+                    var state = await control!
                         .EvaluateAsync<System.Text.Json.JsonElement>(PageScript.CheckedState)
                         .ConfigureAwait(false);
                     if (state.ValueKind == System.Text.Json.JsonValueKind.String)
@@ -9539,13 +9774,36 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     return;
                 }
 
-                if (!@checked && radio == "native")
+                void RefuseNativeRadioUncheck()
                 {
-                    throw new EngineException(
-                        EngineErrorCodes.NotActionable,
-                        "uncheck cannot clear a radio button; select another radio in its group",
-                        retryable: false
-                    );
+                    if (!@checked && radio == "native")
+                    {
+                        throw new EngineException(
+                            EngineErrorCodes.NotActionable,
+                            "uncheck cannot clear a radio button; select another radio in its group",
+                            retryable: false
+                        );
+                    }
+                }
+
+                RefuseNativeRadioUncheck();
+                if (_options.Touchscreen != true)
+                {
+                    // The app can set the state while the control waits to become actionable, as a settings page that enables a box once it
+                    // loaded the saved value does: a click then would reverse it. A trial click waits as the click does.
+                    await ClickControlAsync(element, verb, budget, null, trial: true).ConfigureAwait(false);
+
+                    // The app can point a label at another control while the click waits, so the reads follow the one it names now.
+                    var named = await element.EvaluateHandleAsync(PageScript.CheckControl).ConfigureAwait(false);
+                    WebSupport.DisposeQuietly(control);
+                    control = named;
+                    (var now, radio) = await ReadAsync().ConfigureAwait(false);
+                    if (now == @checked)
+                    {
+                        return;
+                    }
+
+                    RefuseNativeRadioUncheck();
                 }
 
                 var frame = await element.OwnerFrameAsync().ConfigureAwait(false)
@@ -9558,16 +9816,30 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 var inChildFrame = frame != page.MainFrame;
 
                 // A native box reports the state it ends in from its change event, before its page can close under the click.
-                watch = await control
-                    .EvaluateHandleAsync(PageScript.WatchChange, Math.Max(1, budget.Left.TotalMilliseconds))
-                    .ConfigureAwait(false);
-                var report = ReadReportAsync(watch);
-                _ = report.ContinueWith(
-                    _ => settled = true,
-                    CancellationToken.None,
-                    TaskContinuationOptions.ExecuteSynchronously,
-                    TaskScheduler.Default
-                );
+                Task<bool?> report = null!;
+                async Task WatchControlAsync()
+                {
+                    if (watch is not null)
+                    {
+                        ReleaseWatch(watch, settled);
+                        watch = null;
+                    }
+
+                    settled = false;
+                    watch = await control
+                        .EvaluateHandleAsync(PageScript.WatchChange, Math.Max(1, budget.Left.TotalMilliseconds))
+                        .ConfigureAwait(false);
+                    var reading = ReadReportAsync(watch);
+                    report = reading;
+                    _ = reading.ContinueWith(
+                        _ => settled |= reading == report,
+                        CancellationToken.None,
+                        TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default
+                    );
+                }
+
+                await WatchControlAsync().ConfigureAwait(false);
 
                 var hint =
                     radio == "aria" ? "; a radio usually clears only when another radio in its group is selected" : "";
@@ -9612,20 +9884,22 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                 null,
                                 budget,
                                 () => _dialogs.HasOpenDialog,
-                                async () => (await ReadAsync().ConfigureAwait(false)).Checked == @checked
+                                async () =>
+                                {
+                                    // As after the trial click above: a label may name another control by the time it is actionable.
+                                    var named = await element
+                                        .EvaluateHandleAsync(PageScript.CheckControl)
+                                        .ConfigureAwait(false);
+                                    WebSupport.DisposeQuietly(control);
+                                    control = named;
+                                    await WatchControlAsync().ConfigureAwait(false);
+                                    return (await ReadAsync().ConfigureAwait(false)).Checked == @checked;
+                                }
                             )
                             .ConfigureAwait(false);
                     }
                     else
                     {
-                        // The app can set the state while the control waits to become actionable, as a settings page that enables a box once it
-                        // loaded the saved value does: a click then would reverse it. A trial click waits as the click does.
-                        await ClickControlAsync(element, verb, budget, null, trial: true).ConfigureAwait(false);
-                        if ((await ReadAsync().ConfigureAwait(false)).Checked == @checked)
-                        {
-                            return;
-                        }
-
                         await ClickControlAsync(element, verb, budget, null).ConfigureAwait(false);
                     }
                 }
