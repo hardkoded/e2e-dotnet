@@ -82,7 +82,7 @@ public sealed class ObservationTests
         var h = Harness.Create();
         var session = await OpenAttempt(h);
         var first = await session.ObserveAsync(CancellationToken.None);
-        Assert.Equal("com.apple.Preferences / General", first.Route);
+        Assert.Equal("app / General", first.Route);
 
         // The device's application node sits under a root the engine mints: same id every time, the viewport as its box.
         var root = Assert.Single(first.Roots);
@@ -200,43 +200,35 @@ public sealed class ObservationTests
         JsonAssert.Args("""{"interactiveOnly":true}""", h.Fake.LastArgs("capture.snapshot"));
     }
 
-    [Fact]
-    public async Task Names_the_pinned_app_by_the_declared_identity_in_the_location_and_any_other_app_by_its_own_id()
+    [Theory]
+    [InlineData("com.example.app")]
+    [InlineData("com.example.app.pr123")]
+    public async Task Locates_a_screen_of_the_app_under_test_on_app_whatever_its_bundle_id_is(string bundleId)
     {
-        // The device reports the pinned app as `com.apple.Preferences`, the id a build flavor would change.
-        var h = Harness.Create(app: app => app with { BundleId = "Settings", Identity = "settings:app" });
+        var h = Harness.Create(app: app => app with { BundleId = bundleId });
+        h.Fake.Respond(DeviceMethods.AppsOpen, _ => new JsonObject
+        {
+            ["appName"] = "Example",
+            ["appBundleId"] = bundleId,
+        });
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+        {
+            var snapshot = FakeDeviceClient.SettingsSnapshot();
+            snapshot["appName"] = "Example";
+            snapshot["appBundleId"] = bundleId;
+            return snapshot;
+        });
         var session = await OpenAttempt(h);
+        Assert.Equal("app / General", (await session.ObserveAsync(CancellationToken.None)).Route);
 
-        // Colon-free, so the location never parses as a URL.
-        Assert.Equal("settings app / General", (await session.ObserveAsync(CancellationToken.None)).Route);
-
-        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
-        {
-            var snapshot = FakeDeviceClient.SettingsSnapshot();
-            snapshot["appName"] = "Safari";
-            snapshot["appBundleId"] = "com.apple.mobilesafari";
-            return snapshot;
-        });
-        Assert.Equal("com.apple.mobilesafari / General", (await session.ObserveAsync(CancellationToken.None)).Route);
-
-        // A different app that reports the identity as its own id, as a store build would beside a flavor.
-        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
-        {
-            var snapshot = FakeDeviceClient.SettingsSnapshot();
-            snapshot["appName"] = "Store build";
-            snapshot["appBundleId"] = "settings app";
-            return snapshot;
-        });
-        Assert.Equal(
-            "settings app (another app) / General",
-            (await session.ObserveAsync(CancellationToken.None)).Route
-        );
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => FakeDeviceClient.SettingsSnapshot());
+        Assert.Equal("com.apple.Preferences / General", (await session.ObserveAsync(CancellationToken.None)).Route);
     }
 
     [Fact]
-    public async Task Keeps_the_declared_identity_on_the_pinned_build_when_another_build_takes_over_its_display_name()
+    public async Task Keeps_app_on_the_build_under_test_when_another_build_takes_over_its_display_name()
     {
-        var h = Harness.Create(app: app => app with { BundleId = "Example", Identity = "stable" });
+        var h = Harness.Create(app: app => app with { BundleId = "Example" });
         var session = await h.Boot();
         h.Fake.Respond(DeviceMethods.AppsOpen, _ => new JsonObject
         {
@@ -267,7 +259,7 @@ public sealed class ObservationTests
         h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => Snapshot("Example", "com.example.store"));
         Assert.Equal("com.example.store / General", (await session.ObserveAsync(CancellationToken.None)).Route);
         h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => Snapshot("Example", "com.example.pr"));
-        Assert.Equal("stable / General", (await session.ObserveAsync(CancellationToken.None)).Route);
+        Assert.Equal("app / General", (await session.ObserveAsync(CancellationToken.None)).Route);
     }
 
     [Fact]

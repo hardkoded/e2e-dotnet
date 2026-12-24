@@ -318,6 +318,16 @@ public sealed class SupportHelpersTests
         Assert.Empty(
             DeviceSupport.CentringDrags(new Rect(0, 460, 200, 40), List with { HiddenBelow = false }, BoxUnit.Points)
         );
+
+        static double Dp(double px) => px / 2.625;
+        var listWithRoundedUpBottom = new ScrollBox(0, Dp(283), Dp(1080), Dp(1925), false, true);
+        Assert.Single(
+            DeviceSupport.CentringDrags(
+                new Rect(Dp(42), Dp(2091), Dp(482), Dp(117)),
+                listWithRoundedUpBottom,
+                BoxUnit.Dp
+            )
+        );
     }
 
     [Fact]

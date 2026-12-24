@@ -268,7 +268,7 @@ public static partial class Urls
     /// <paramref name="file"/> with every symbolic link on the way resolved. A path that does not exist yet resolves as far as it does
     /// exist, so a new file under a linked directory is still placed where it would be created. Upstream's <c>realPath</c>.
     /// </summary>
-    private static string RealPath(string file)
+    internal static string RealPath(string file)
     {
         var existing = Path.GetFullPath(file);
         var rest = new Stack<string>();

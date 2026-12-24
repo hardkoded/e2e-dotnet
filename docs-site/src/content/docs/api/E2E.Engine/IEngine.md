@@ -298,6 +298,32 @@ string Version { get; }
 
 ## Methods
 
+<a id="E2E_Engine_IEngine_AppIdentity_"></a>
+<a id="E2E_Engine_IEngine_AppIdentity_E2E_Engine_EngineAppDeclaration_System_String_"></a>
+
+### AppIdentity(EngineAppDeclaration, string)
+
+
+```csharp
+string AppIdentity(EngineAppDeclaration app, string projectRoot)
+```
+
+
+Names the app under test when the target or `launch()` sets no `appIdentity`: a stable, non-empty name without credentials,
+a query, or a fragment, such as a bundle id, a URL's origin and path, or `service:<name>`. Replay recordings, saved sessions,
+and storage key on it, and the report shows it. Return the same value in every process and checkout, and a constant for an engine that
+drives no app. Upstream's `appIdentity({ projectRoot })`; the port's engines do not own their app settings yet, so they are handed
+the declaration.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `app` | [EngineAppDeclaration](/api/E2E.Engine/EngineAppDeclaration/) | The app the target declares, as `Validate` reads it. |
+| `projectRoot` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The directory relative paths in the config resolve against. |
+
+**Returns:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 <a id="E2E_Engine_IEngine_ReplayProfile_"></a>
 <a id="E2E_Engine_IEngine_ReplayProfile_System_Object_"></a>
 
@@ -347,17 +373,15 @@ Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken ca
 
 
 ```csharp
-EngineValidateResult? Validate(EngineAppDeclaration app, EngineValidateOptions options)
+void Validate(EngineAppDeclaration app, EngineValidateOptions options)
 ```
 
 
 Checks the app a target declares against what this engine can drive, at config load, synchronously: throw `INVALID_CONFIG`
 for a field the platform needs and the target left out (a URL, a bundle id) or one it cannot drive; the harness prefixes the
-target's name. Core checks `url`, `basicAuth`, `identity`, and `environment` and passes every other field through
+target's name. Core checks `url`, `basicAuth`, `appIdentity`, and `environment` and passes every other field through
 as written (`linkBase` among them), so this is the only check they get. `basicAuth.password` arrives as a placeholder: the
-password itself reaches the engine's start. May return a stable, non-secret [AppIdentity](/api/E2E.Engine/EngineValidateResult/#E2E_Engine_EngineValidateResult_AppIdentity) (a bundle
-id, a resolved build path) that binds saved sessions when the app has no `url`, and names the pinned app `app.open()` launches.
-Upstream's optional `validate`; the default checks nothing and returns null, as upstream's `void`.
+password itself reaches the engine's start. Upstream's optional `validate`; the default checks nothing.
 
 **Parameters**
 
@@ -365,5 +389,3 @@ Upstream's optional `validate`; the default checks nothing and returns null, as 
 | --- | --- | --- |
 | `app` | [EngineAppDeclaration](/api/E2E.Engine/EngineAppDeclaration/) |  |
 | `options` | [EngineValidateOptions](/api/E2E.Engine/EngineValidateOptions/) |  |
-
-**Returns:** [EngineValidateResult](/api/E2E.Engine/EngineValidateResult/)

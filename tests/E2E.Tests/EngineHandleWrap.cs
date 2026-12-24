@@ -16,6 +16,7 @@ internal static class EngineHandleWrap
     public static EngineSpec SpecOf(EngineHandle inner) =>
         new()
         {
+            AppIdentity = (_, _) => "test-app",
             Name = inner.Name,
             Version = inner.Version,
             Platform = inner.Platform,

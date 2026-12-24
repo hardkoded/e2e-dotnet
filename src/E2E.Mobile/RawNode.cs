@@ -118,6 +118,9 @@ public sealed class ProjectedNode
     /// </summary>
     public IReadOnlyDictionary<string, bool> States { get; init; } = new Dictionary<string, bool>();
 
+    /// <summary>Whether the node is the soft keyboard or part of it. Upstream's <c>onKeyboard</c>.</summary>
+    internal bool OnKeyboard { get; init; }
+
     /// <summary>The node as the contract reports it. Set once its children are projected.</summary>
     public SemanticNode Node { get; internal set; } = null!;
 }
@@ -136,10 +139,10 @@ public sealed class ProjectedSnapshot
     public long? RefsGeneration { get; init; }
 
     /// <summary>
-    /// Whether the soft keyboard showed in the capture, kept with the projection across an action. Upstream's
-    /// <c>ProjectedScreen</c> (<c>ProjectedSnapshot &amp; { keyboardVisible }</c>), which C# has no intersection type for.
+    /// The read this projection came from, kept with it across an action. Upstream's <c>read</c> of <c>ProjectedScreen</c>
+    /// (<c>ProjectedSnapshot &amp; { read }</c>), which C# has no intersection type for.
     /// </summary>
-    internal bool KeyboardVisible { get; set; }
+    internal ScreenRead Read { get; set; } = null!;
 
     /// <summary>Whether the capture could not place its window on the screen, so its rects may be window-local.</summary>
     internal bool OriginUnknown { get; set; }

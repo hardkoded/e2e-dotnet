@@ -13,6 +13,8 @@ namespace E2E.Tests.ScriptedScreen;
 /// </summary>
 internal sealed class ScriptedSceneEngine(ScriptedScene scene) : IEngine
 {
+    public string AppIdentity(EngineAppDeclaration app, string projectRoot) => "test-app";
+
     public string Platform => "ios";
 
     public string Version => "1";

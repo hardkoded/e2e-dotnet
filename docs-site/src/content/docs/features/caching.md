@@ -13,9 +13,9 @@ A step that changes nothing on screen or in the route records nothing (`no-chang
 
 A cache entry belongs to one test, instruction, set of params, and agent. Each of these changes causes a miss: renaming the test or its class, changing the instruction or an ordinary param, running with another configured agent, changing the agent's `context` or a test's `[AgentContext]` (a secret in it enters the key as its name only), or switching to another engine. Changing the model doesn't cause a miss.
 
-A recording follows the app to another port or host that shares its `identity` and `environment`. An agent `navigate` to a full URL on the app is recorded without the origin, as its path, query, and fragment, so the step replays on the origin the app runs on then. Re-record older entries to pick this up.
+A recording follows the app to another port or host that shares its `appIdentity` and `environment`. An agent `navigate` to a full URL on the app is recorded without the origin, as its path, query, and fragment, so the step replays on the origin the app runs on then. Re-record older entries to pick this up.
 
-To replay a local recording on a preview host, give a host launched with `Launch.LaunchAsync` the same `LaunchApp.Identity` as the local one, and set `LaunchApp.Environment` to `"test"` on the preview. If both runs share a cache, use `CacheMode.ReadOnly` on the preview so it can't overwrite or delete local recordings. `Environment` is `test`, `staging`, or `production`: any other value is `INVALID_CONFIG`.
+To replay a local recording on a preview host, give a host launched with `Launch.LaunchAsync` the same `LaunchOptions.AppIdentity` as the local one, and set `LaunchApp.Environment` to `"test"` on the preview. If both runs share a cache, use `CacheMode.ReadOnly` on the preview so it can't overwrite or delete local recordings. `Environment` is `test`, `staging`, or `production`: any other value is `INVALID_CONFIG`.
 
 ## Inspect and clear the cache
 
@@ -258,8 +258,8 @@ A fixture overrides any value with the matching property, such as `BaseUrl`, `Ca
   replay policy version, the test, the target, the engine's name and contract
   version, the app's identity, the normalized instruction, its params, which
   repeat of the call it is, and the agent (its name and a hash of its redacted
-  `context`). The engine's package version is not in the key. The app identity (resolved
-  from the URL, bundle id, or app path) and `environment` are in the key; this
+  `context`). The engine's package version is not in the key. The app identity (the
+  target's `appIdentity`, else the engine's) and `environment` are in the key; this
   port has no `projectId`, so that part is a constant.
   An entry also records the parts of the key outside the step (`keyedBy`),
   which `cache.strict` reads to say what changed.

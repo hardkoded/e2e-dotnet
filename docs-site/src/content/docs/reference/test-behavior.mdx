@@ -37,6 +37,13 @@ Text downloads are redacted only when they are UTF-8 without NUL bytes; other fi
   empty name. A checkbox or radio with no size is hidden. `aria-disabled` counts
   only on a role that supports it, so a `<div>`, a `<li>`, or an `<a>` without
   `href` stays enabled.
+- On the web and in Electron, a role query filters on the matched element's own
+  `checked` and `disabled` state. An icon inside a disabled button matches
+  `GetByRole("img", new RoleOptions { Disabled = false })`, while
+  `IsDisabledAsync()` on that locator reads the button and returns `true`. A
+  read follows a `<label>` to its control and an element inside a button to the
+  button; a widget with its own value, such as a meter inside a radio, keeps
+  that value.
 - On the web the observation reads an empty painted rectangle (no children, no text, no role, a background, border, or
   outline, at least 12 CSS pixels on each side: a canvas node, a drop zone, a swatch) as role `box`. It is for the agent and
   for `GetByTestId`; `GetByRole` has no `box`.
@@ -526,9 +533,8 @@ params. A setup's run-unique value in a goal's `Params` goes in as
   A `role=` selector with `[checked]` or `[selected]` reads the control's native
   state, not a getter the page defines on it. So do `GetByRole` with `Checked`
   or `Selected`, and a raw selector under a role locator or a `visible` query.
-  There, a page that replaces or deletes the browser's own prototype getters, or
-  a filter quoted inside another selector (`internal:has="..."`), can still
-  decide the match.
+  There, a page that replaces or deletes the browser's own prototype getters can
+  still decide the match.
   `Keyboard.*` and `Mouse.*` are unfocused input: prefer `PressAsync` and
   `FillAsync` on a locator.
 - **`FrameLocator("#payment")`:** a `Screen` scoped to one iframe

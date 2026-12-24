@@ -409,7 +409,11 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
 - `RoleOptions` adds `Checked`, `Disabled`, `Selected`, `Expanded`,
   `Pressed`, and `Level`. A `Checked` or `Pressed` query skips a mixed node
   (an indeterminate checkbox or radio under a checked role, or
-  `aria-checked`/`aria-pressed` of `mixed`) for either value.
+  `aria-checked`/`aria-pressed` of `mixed`) for either value. On the web and in
+  Electron, `Checked` and `Disabled` read the matched element's own state: an
+  icon inside a disabled button matches `Disabled = false`, though
+  `IsDisabledAsync()` on it reads the button. A meter inside a radio keeps its
+  own value in `InputValueAsync()`.
 - Narrow with `Filter(text)` (a case-insensitive substring, unlike a query),
   `Filter(locator)`, or `Filter(hasText:, hasNotText:, has:, hasNot:)`, which
   needs at least one (an empty `Filter()` is `INVALID_LOCATOR`). Pick with
@@ -432,9 +436,8 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
   A `role=` selector with `[checked]` or `[selected]` reads the control's native
   state, not a getter the page defines on it. So do `GetByRole` with `Checked`
   or `Selected`, and a raw selector under a role locator or a `visible` query.
-  There, a page that replaces or deletes the browser's own prototype getters, or
-  a filter quoted inside another selector (`internal:has="..."`), can still
-  decide the match.
+  There, a page that replaces or deletes the browser's own prototype getters can
+  still decide the match.
 - `Visible = true` (on `TextMatchOptions` or `RoleOptions`) drops nodes the
   page hides (a closed drawer) before the exactly-one rule, as
   `ToBeVisibleAsync` reads visibility: `display: none`, `visibility` other than
@@ -458,7 +461,7 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
   value is its text as rendered, so `ToHaveValueAsync`, `InputValueAsync`, and
   `FillAsync` work on it; an empty editor reads `""`. In observations, it is
   named by its `aria-label`, `placeholder`, `aria-placeholder`, or the
-  `data-placeholder` its editor paints. Strict `GetByRole()` queries ignore
+  `data-placeholder` its editor paints. Strict `GetByRole()` queries and `ToHaveAccessibleName()` ignore
   `placeholder`, `aria-placeholder`, and `data-placeholder` (matching Playwright), so they read only `aria-label`,
   `aria-labelledby`, or `title`. `GetByRole("textbox", name)` finds a host
   only with `role="textbox"` on it, as upstream's does; reach a bare host

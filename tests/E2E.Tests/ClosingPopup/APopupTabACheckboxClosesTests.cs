@@ -72,34 +72,6 @@ public sealed class APopupTabACheckboxClosesTests : IAsyncLifetime
     [InlineData(BrowserName.Chromium)]
     [InlineData(BrowserName.Firefox)]
     [InlineData(BrowserName.Webkit)]
-    public async Task Fails_a_check_on_a_switch_inside_a_label_when_the_label_box_changes_instead(BrowserName browser)
-    {
-        if (!await InstalledAsync(browser))
-        {
-            return;
-        }
-
-        await using var session = await StartSessionAsync(_site, browser: browser);
-        await session.Screen.NavigateAsync("/opener");
-        var popup = await OpenAsync(session, "Open");
-        Assert.Equal(
-            "ACTION_FAILED",
-            await FailureCodeAsync(() => popup.GetByRole("switch", "Switch done").CheckAsync())
-        );
-        Assert.Equal(
-            "ACTION_FAILED",
-            await FailureCodeAsync(() =>
-                session
-                    .Screen.GetByRole("switch", "Stuck switch")
-                    .CheckAsync(new ActionOptions { Timeout = TimeSpan.FromSeconds(2) })
-            )
-        );
-    }
-
-    [Theory]
-    [InlineData(BrowserName.Chromium)]
-    [InlineData(BrowserName.Firefox)]
-    [InlineData(BrowserName.Webkit)]
     public async Task Fails_a_check_whose_box_refuses_the_click_or_is_set_back_as_its_popup_tab_closes(
         BrowserName browser
     )

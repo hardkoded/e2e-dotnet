@@ -203,7 +203,7 @@ var storage = await context.Storage.GetAsync();
 await using var next = await context.CreateAsync(new ContextOptions { Storage = storage });
 ```
 
-An engine with no storage to read throws `UNSUPPORTED_CAPABILITY`. On iOS, `ClearAsync` resets the app and leaves keychain items in place, so the app may stay signed in; a restored session replaces the whole simulator keychain. A Blob holds credentials in the clear, so encrypt it yourself if you write it to disk. Passed on in the same process, the Blob carries the secret values of the context that read it, so the restoring context redacts them even if its own `Secrets` leave them out. It also carries the engine, its version, and the app that read it, and when the storage expires. Restoring it into another engine, engine version, or app fails with `SESSION_MISMATCH` (set matching `LaunchApp.Identity` values if addresses like `localhost` and `127.0.0.1` differ), and past its expiry with `SESSION_EXPIRED`. A Blob that holds no storage the engine wrote is `SESSION_INVALID`. Only that same `Blob` object carries the three: a copy (`Blob.FromBytes(...)`) or bytes reloaded from disk carry none, and restore unchecked, so pass the secrets the app may show to the restoring context through `LaunchOptions.Secrets`.
+An engine with no storage to read throws `UNSUPPORTED_CAPABILITY`. On iOS, `ClearAsync` resets the app and leaves keychain items in place, so the app may stay signed in; a restored session replaces the whole simulator keychain. A Blob holds credentials in the clear, so encrypt it yourself if you write it to disk. Passed on in the same process, the Blob carries the secret values of the context that read it, so the restoring context redacts them even if its own `Secrets` leave them out. It also carries the engine, its version, and the app that read it, and when the storage expires. Restoring it into another engine, engine version, or app fails with `SESSION_MISMATCH` (set the same `LaunchOptions.AppIdentity` if addresses like `localhost` and `127.0.0.1` differ), and past its expiry with `SESSION_EXPIRED`. A Blob that holds no storage the engine wrote is `SESSION_INVALID`. Only that same `Blob` object carries the three: a copy (`Blob.FromBytes(...)`) or bytes reloaded from disk carry none, and restore unchecked, so pass the secrets the app may show to the restoring context through `LaunchOptions.Secrets`.
 
 ## Pass secrets
 
@@ -247,7 +247,7 @@ Every failure is an `E2EException` with a `Code`. A step that fails in a context
 | `ACTION_FAILED` | The action did not finish. It may still have reached the app, so do not repeat a payment. |
 | `APP_UNREACHABLE` | Nothing answered at the app's URL. |
 | `CANCELLED` | A token aborted the operation, or the context is disposed of (a call still running when it closes fails with `the context was disposed of while <call> was running`): an action, a read, or an app call on a disposed context fails with the message `the context is disposed of`. |
-| `WORKER_PROTOCOL` | `CreateAsync` after a context's cleanup failed, which retires its worker: close the remaining contexts and launch again. |
+| `ENGINE_FAILURE` | A launch or `CreateAsync` after a context's cleanup failed, or after one was cut off while the engine still opened it, which retires the runtime: close the remaining contexts, then launch or prepare again. |
 | `SESSION_MISMATCH` | Storage restored on another engine, engine version, or app. |
 | `SESSION_EXPIRED` | Storage past its expiry. |
 | `SESSION_INVALID` | A `Blob` that holds no storage the engine wrote. |

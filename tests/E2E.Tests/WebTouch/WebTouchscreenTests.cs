@@ -483,10 +483,14 @@ public sealed class WebTouchscreenTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Completes_a_drag_or_directional_swipe_within_its_timeout_when_its_lift_opens_an_alert_the_dialog_handler_answers_only_after_that_timeout()
+    public async Task Completes_a_tap_drag_or_directional_swipe_within_its_timeout_when_its_lift_opens_an_alert_the_dialog_handler_answers_only_after_that_timeout()
     {
         Func<E2ESession, Task>[] runs =
         [
+            session =>
+                session
+                    .Screen.GetByRole("button", "Card")
+                    .TapAsync(new ClickOptions { Timeout = TimeSpan.FromMilliseconds(1200) }),
             session =>
                 session
                     .Screen.GetByRole("button", "Card")
@@ -527,9 +531,23 @@ public sealed class WebTouchscreenTests : IAsyncLifetime
                     started.ElapsedMilliseconds < 1200,
                     "run " + index + " took " + started.ElapsedMilliseconds + " ms"
                 );
+                // .NET-only: the handler is dispatched on its own task, so it can start a moment after the call returns.
+                await PollAsync(() => Task.FromResult(types.Count), count => count > 0);
                 Assert.Equal(new[] { DialogType.Alert }, types.ToArray());
             });
         }
+    }
+
+    [Fact]
+    public async Task Taps_a_control_the_page_remounts_as_the_touch_presses_it_and_the_remounted_control_gets_the_click()
+    {
+        await WithAsync(async session =>
+        {
+            await session.Screen.NavigateAsync("/remount");
+            await session.Screen.GetByRole("button", "Pay").TapAsync();
+            await session.Screen.GetByRole("button", "Pay").TapAsync();
+            Assert.Equal(new[] { "pressed", "pressed" }, await EvalAsync<string[]>(session.Screen, "window.paid"));
+        });
     }
 
     [Fact]
@@ -1000,8 +1018,10 @@ public sealed class WebTouchscreenTests : IAsyncLifetime
         });
     }
 
+    // Partial: upstream also swipes a list in a frame sandboxed without scripts. The port's in-page probes run in the page's world, where nothing
+    // calls back in such a frame, so that route is left out (#4362).
     [Fact]
-    public async Task Swipes_a_list_in_a_mirrored_frame_and_in_a_frame_the_page_covers_where_the_swipe_would_start_until_the_frame_scrolls_clear()
+    public async Task Partial_Swipes_a_list_in_a_mirrored_frame_and_in_a_frame_the_page_covers_where_the_swipe_would_start_until_the_frame_scrolls_clear()
     {
         await WithAsync(async session =>
         {

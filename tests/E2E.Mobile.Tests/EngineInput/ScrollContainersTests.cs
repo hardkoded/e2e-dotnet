@@ -532,7 +532,7 @@ public sealed class ScrollContainersTests
     }
 
     [Fact]
-    public async Task Acts_at_once_on_a_control_that_the_screen_showed_right_before_a_screen_swipe()
+    public async Task Taps_a_control_that_the_screen_showed_right_before_a_screen_swipe_after_one_re_read_100_ms_later()
     {
         var (h, session) = await ListHarness(transition: 120);
         var root = await RootOf(session);
@@ -545,10 +545,11 @@ public sealed class ScrollContainersTests
         h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => withDone.DeepClone());
         h.Clock.Advance(TimeSpan.FromMilliseconds(150));
         await Perform(session, root, Swipe(ScrollDirection.Down), OperationContext.Test);
+        h.Clock.Advance(TimeSpan.FromMilliseconds(100));
         var done = await Observed(session, "Done");
         var startedAt = h.Clock.GetUtcNow();
         await Perform(session, done, new LocatorAction.Tap(), OperationContext.Test);
-        Assert.Equal(startedAt, h.Clock.GetUtcNow());
+        Assert.Equal(TimeSpan.FromMilliseconds(100), h.Clock.GetUtcNow() - startedAt);
     }
 
     [Fact]

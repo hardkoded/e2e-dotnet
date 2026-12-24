@@ -18,13 +18,13 @@ public sealed class AppBasicAuthTests
         EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "recording",
                 Version = "1.0.0",
                 Platform = "fake",
                 Validate = (app, _) =>
                 {
                     seen.Add(app);
-                    return null;
                 },
             }
         );

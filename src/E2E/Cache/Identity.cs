@@ -193,7 +193,7 @@ internal static class Identity
         ["project"] = ("the projectId", false),
         ["platform"] = ("the platform", true),
         ["engineName"] = ("the engine", true),
-        ["appIdentity"] = ("the target's identity (identity, else its URL) or environment", false),
+        ["appIdentity"] = ("the app identity (the target's, else the engine's) or environment", false),
         ["agentContextDigest"] = ("the agent's context (its context, or the test's agentContext)", false),
     };
 

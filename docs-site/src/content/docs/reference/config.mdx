@@ -24,7 +24,7 @@ shared by the tests of a process, and stops when the run fixture stops it (`E2ER
 `reporters` of `e2e.config.json`) or the process ends. Never ready is `APP_UNREACHABLE`, with the output of `Log` quoted;
 a URL that already answers is `APP_ALREADY_RUNNING` unless `ReuseExisting` is set (CI ignores it). The process starts
 without a shell and gets only `PATH`, `HOME`, the temp variables, `SystemRoot`, `COMSPEC`, `Env`, and the host
-variables `InheritEnv` names. A target takes `identity` and
+variables `InheritEnv` names. A target takes `appIdentity` and
 `environment` (`test`, `staging`, `production`) to key the replay cache beside
 the target; a device target also takes `app.launchArguments` (a list of strings, or an object of argument name to string, number, boolean, or list of strings, set as `LaunchArgumentValues` in code; at most one of the two) and `app.permissions`, and `app.linkBase` (an absolute URL or a scheme such as `shopapp://`, no query or fragment), which the device engine joins a path to and opens in the pinned app (checked in its `Validate`; an engine that opens no links refuses it there); a web target takes `app.permissions` too (`grant` only, held by every page). `"permissions": "all"` (`AppConfig.AllPermissions`, upstream's `app.permissions: 'all'`) grants every permission the engine can, in place of the map: a web target grants each name its browser takes (an older Chrome's unknown name is left out), a device target makes one agent-device `all` grant before each fresh launch, and an engine whose `IEngine.GrantsAllPermissions` is false refuses it with `INVALID_CONFIG` at config load; the engine receives it as `EngineStartOptions.AllPermissions` and `EngineAppInfo.AllPermissions`. `WebEngine` refuses an undefined `BrowserName` and a `Viewport` or `Screencast.Size` side below 1 with `INVALID_CONFIG` when it is built. `IEngine.Validate` (upstream's `validate`) checks a target's `app` at config load: `WebEngine` requires `app.url`, refuses device-app fields, and takes the permissions the browser grants; `MobileEngine` and `WinAppEngine` check their own app. Engines outside the assembly implement it with `EngineAppDeclaration` and `EngineValidateOptions`. The engine helpers (`KeyGrammar.ParseKey`, `ExpressionResolution.ResolveExpression`, `Urls.SameSite`, `Time.PollConditionAsync`, and the rest) are public for the same reason. Topic
 `setup` has the full rules.
@@ -158,19 +158,33 @@ The default is `{testFilePath}-snapshots/{arg}-{target}-{platform}{ext}`, beside
 
 ## App identity and environment
 
-`identity` is the stable name that keys the replay cache. Unset, it is, for an
-HTTP(S) `url`, its origin and base path as declared (a port-`0` URL keeps the
-`:0`, so the port changing every run never misses the cache); for a `file:`
-`url`, the file's URL; for `app.service`, `service:<name>`; with neither, `app.bundleId`, else `app.appPath`.
-Declare it when the origin changes per deploy (a PR preview), so the preview
-shares the entries of the app it deploys; different apps need different
-identities. `environment` is `test`, `staging`, or `production` and always
-joins the cache key. Declaring an identity or environment for a target that
-had none misses the entries recorded before: the next run records them again.
+`appIdentity` names the app under test. e2e reuses recordings, saved sessions,
+and storage only for the same app. Unset, the engine names the app:
+
+| App | Default |
+| --- | --- |
+| web, with a `url` | the URL's origin and base path as declared (a port-`0` URL keeps the `:0`) |
+| web, with a `file:` `url` | the file's path from the project root, or its URL when it is outside the project |
+| web, with `app.service` | `service:<name>` |
+| device and desktop | `bundleId`, else `appPath` from the project root |
+| Electron | `appPath`, else `ExecutablePath`, from the project root |
+
+Set it when the default changes for the same app, such as preview URLs,
+versioned build paths, or per-branch bundle ids. Two apps with the same
+`appIdentity` replay each other's recordings. A target's `identity` key and
+`app.identity` are `INVALID_CONFIG`: rename them to `appIdentity`. An engine of
+your own implements [`IEngine.AppIdentity`](/reference/engine/#appidentity).
+`launch()` takes the same setting as `LaunchOptions.AppIdentity`.
+
+`environment` is `test`, `staging`, or `production` and always joins the cache
+key. Changing the name or environment of a target misses the entries recorded
+before: the next run records them again. That includes a `file:` app, keyed by
+its path in the project since this name moved to the engines, and a device
+app's recordings, whose location now reads `app`.
 
 ```json
-{ "targets": [{ "platform": "web", "identity": "shop", "environment": "staging", "app": { "url": "https://pr-12.preview.example.dev" } }] }
+{ "targets": [{ "platform": "web", "appIdentity": "shop", "environment": "staging", "app": { "url": "https://pr-12.preview.example.dev" } }] }
 
 ```json
-{ "targets": [{ "platform": "web", "identity": "shop", "environment": "staging", "app": { "url": "https://pr-12.preview.example.dev" } }] }
+{ "targets": [{ "platform": "web", "appIdentity": "shop", "environment": "staging", "app": { "url": "https://pr-12.preview.example.dev" } }] }
 ```

@@ -20,6 +20,7 @@ public sealed class DirectSessionWorkerTests
         var handle = EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "direct-log",
                 Version = "test",
                 Platform = "web",

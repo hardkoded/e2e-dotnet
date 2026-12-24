@@ -17,6 +17,7 @@ public sealed class PreparedEnginesDisposeTests
         var engines = new PreparedEngines();
         var engine = new Engine<object?>
         {
+            AppIdentity = (_, _) => "test-app",
             Name = "leasing",
             Version = "1.0.0",
             Platform = "leasing",

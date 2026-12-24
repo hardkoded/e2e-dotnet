@@ -426,13 +426,19 @@ public sealed class ControlsPageTests : TestbedTest
     }
 
     [Fact]
-    public async Task Restarts_promptly_through_a_beforeunload_guard_and_the_app_runs_its_quit_handlers()
+    public async Task Quits_promptly_through_a_beforeunload_guard_runs_its_quit_handlers_and_reopens_in_a_new_process()
     {
-        var userData = Text(await ElectronContext.EvaluateAsync("({ app: main }) => main.getPath('userData')"))!;
+        var userData = Text(
+            await ElectronContext.EvaluateAsync(
+                "({ app: main }) => { Object.assign(globalThis, { guardedLaunch: true }); return main.getPath('userData'); }"
+            )
+        )!;
         await Screen.GetByRole("button", "Guard unload").TapAsync();
         var started = Stopwatch.StartNew();
-        await App.RestartAsync();
+        await App.CloseAsync();
         Assert.True(started.ElapsedMilliseconds < 4000);
         Assert.True(File.Exists(Path.Combine(userData, "quit-handled")));
+        await App.OpenAsync();
+        Assert.Equal("false", Json(await ElectronContext.EvaluateAsync("() => 'guardedLaunch' in globalThis")));
     }
 }

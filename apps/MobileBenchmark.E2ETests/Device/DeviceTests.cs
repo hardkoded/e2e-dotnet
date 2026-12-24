@@ -35,6 +35,22 @@ public sealed class DeviceTests : BenchmarkTest
         await Expect.That(Screen.GetByTestId("success-message")).ToHaveTextAsync("Microphone enabled");
     }
 
+    // As the alert tests of PermissionPrompt, this runs on Android only in CI, where the iOS runner overruns its watchdog on an alert.
+    [Test]
+    public async Task Storage_clear_makes_the_app_ask_for_a_granted_permission_again()
+    {
+        Assume.That(
+            Environment.GetEnvironmentVariable("CI") != "true" || Platform == MobilePlatform.Android,
+            "the iOS runner's main thread overruns its watchdog on a system alert on the CI Mac"
+        );
+        await MobileContext.SetPermissionAsync(DevicePermission.Microphone, PermissionState.Grant);
+        await Context.Storage.ClearAsync();
+        await OpenScenarioAsync("Permission Prompt", () => App.OpenAsync());
+        await Screen.GetByTestId("request-permission").TapAsync();
+        await MobileContext.AlertAsync(AlertAction.Accept);
+        await Expect.That(Screen.GetByTestId("success-message")).ToHaveTextAsync("Microphone enabled");
+    }
+
     // Every step auto-focuses its field and keeps the keyboard up on Return, so the keyboard covers Continue from the
     // start and DismissKeyboardAsync is the way past it: Android hides the keyboard directly, iOS takes a short drag,
     // which the wizard's scroll view turns into a dismissal. The success screen echoes the values, so a stray key press

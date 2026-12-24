@@ -112,6 +112,7 @@ internal sealed partial class AcpSession
     private Task _stderrReader = Task.CompletedTask;
     private TaskCompletionSource _processExited = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private TaskCompletionSource _exitSettled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private TaskCompletionSource _processReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private string? _sessionId;
     private bool _canClose;
     private int _closed;
@@ -667,15 +668,23 @@ internal sealed partial class AcpSession
             throw new InvalidOperationException($"could not start {_launch.Command}: {error.Message}", error);
         }
 
-        _stderrReader = Task.Run(() => ReadStderrAsync(process.StandardError));
-        _connection = new JsonRpcConnection(
-            process.StandardInput.BaseStream,
-            process.StandardOutput,
-            OnRequest,
-            OnNotification
-        );
-        _connection.InputClosed = WaitForAgentExit;
-        _connection.Start();
+        try
+        {
+            _stderrReader = Task.Run(() => ReadStderrAsync(process.StandardError));
+            _connection = new JsonRpcConnection(
+                process.StandardInput.BaseStream,
+                process.StandardOutput,
+                OnRequest,
+                OnNotification
+            );
+            _connection.InputClosed = WaitForAgentExit;
+            _connection.Start();
+        }
+        finally
+        {
+            // The exit handler may already be waiting for the stderr reader and the connection.
+            _processReady.TrySetResult();
+        }
     }
 
     /// <summary>The variables e2e reads secrets and credentials from, in any casing.</summary>
@@ -782,6 +791,9 @@ internal sealed partial class AcpSession
 
     private async Task OnExitedAsync()
     {
+        // The process can exit before StartProcess has wired the stderr reader and the connection; wait for that setup.
+        await _processReady.Task.ConfigureAwait(false);
+
         // The process-exit observation is separate from the stderr settlement.
         _processExited.TrySetResult();
 

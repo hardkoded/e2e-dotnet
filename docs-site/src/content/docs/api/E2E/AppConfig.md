@@ -171,7 +171,7 @@ public string? Service { get; init; }
 The name of a service whose value has a string `url`, such as a `Define.Server` (upstream's `app.service`): the app
 opens that URL, and the run starts the service first, even with `autoStart: false`. A web target declares exactly one of
 [Url](#E2E_AppConfig_Url) and this. The replay cache and saved sessions key on `service:<name>`, not on the URL, unless the
-target's [Identity](/api/E2E/TargetConfig/#E2E_TargetConfig_Identity) is set.
+target's [AppIdentity](/api/E2E/TargetConfig/#E2E_TargetConfig_AppIdentity) is set.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

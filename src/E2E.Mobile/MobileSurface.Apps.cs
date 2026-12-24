@@ -129,7 +129,7 @@ internal sealed partial class MobileSurface
         if (all)
         {
             // 'all' is one agent-device `all` grant on either platform (upstream's presetPermissions).
-            await SetAllPermissionsAsync(app, cancellationToken).ConfigureAwait(false);
+            await SetAllPermissionsAsync(app, PermissionState.Grant, cancellationToken).ConfigureAwait(false);
         }
         else if (permissions is not null)
         {
@@ -326,46 +326,26 @@ internal sealed partial class MobileSurface
     }
 
     /// <summary>
-    /// The app a capture's location names. The pinned app goes by the target's declared <c>identity</c>: a recording anchors on the
-    /// location, and the bundle id of a build flavor (<c>com.example.app.pr123</c>) would keep it from replaying on any other build the cache
-    /// key already matched. Any other app in the foreground keeps its own id, so a step never replays there. The identity loses its colons,
-    /// which would let the location parse as a URL. Upstream's <c>locationApp</c>.
+    /// The app a capture's location names. The pinned app is <c>app</c>: a recording anchors on the location, and the bundle id of a build
+    /// flavor (<c>com.example.app.pr123</c>) would keep it from replaying on any other build the cache key already matched. Any other app in
+    /// the foreground keeps its own id, so a step never replays there. Upstream's <c>locationApp</c>.
     /// </summary>
     private string? LocationApp(RawSnapshot raw)
     {
         var foreground = raw.AppBundleId ?? raw.AppName ?? _appIdentity;
-        var identity = _app.Identity;
         var pinned = PinnedApp;
-        if (identity is null || foreground is null || pinned is null)
+        if (foreground is null || pinned is null)
         {
             return foreground;
         }
-
-        // Squashed as the location will be, so a foreign app cannot differ from the identity by spacing alone.
-        static string Squash(string text) =>
-            string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
         string Canonical(string app) => _launchedIds.GetValueOrDefault(app) ?? app;
-
-        var named = Squash(identity.Replace(':', ' '));
-
-        // An identity of colons alone names nothing; the app keeps its own id.
-        if (named.Length == 0)
-        {
-            return foreground;
-        }
 
         var pinnedId = _pinnedId ?? Canonical(pinned);
 
         // A reported bundle id is already an id: read through the aliases, another app whose id is the target's display name would pass.
         var isPinned = raw.AppBundleId is null ? Canonical(foreground) == pinnedId : raw.AppBundleId == pinnedId;
-        if (isPinned)
-        {
-            return named;
-        }
-
-        // Another app whose own id is the declared identity (the store build next to a `.pr123` flavor) must not read as the target.
-        return Squash(foreground) == named ? $"{foreground} (another app)" : foreground;
+        return isPinned ? "app" : foreground;
     }
 
     /// <summary>
@@ -382,6 +362,7 @@ internal sealed partial class MobileSurface
         _appSession = true;
         _launching = true;
         ScreenReplaced();
+        _launchRestUntil = Options.Platform == MobilePlatform.Android ? DateTimeOffset.MaxValue : null;
     }
 
     /// <summary>
@@ -491,20 +472,24 @@ internal sealed partial class MobileSurface
         }
     }
 
-    /// <summary>The one <c>all</c> grant of <c>app.permissions: 'all'</c>, on <paramref name="app"/>; <see cref="MobileAppDeclaration.AllPermissions"/> says what it grants on each platform.</summary>
-    private async Task SetAllPermissionsAsync(string app, CancellationToken cancellationToken)
+    /// <summary>
+    /// One <c>all</c> change on <paramref name="app"/>: the grant of <c>app.permissions: 'all'</c> (<see cref="MobileAppDeclaration.AllPermissions"/>
+    /// says what it grants on each platform), or the reset of an iOS storage clear.
+    /// </summary>
+    private async Task SetAllPermissionsAsync(string app, PermissionState state, CancellationToken cancellationToken)
     {
+        var label = $"permission all {state.WireName()}";
         try
         {
             await DeviceCommandAsync(
-                    "permission all grant",
+                    label,
                     (client, token) =>
                         client.CallAsync(
                             DeviceMethods.SettingsUpdate,
                             Selection.ToArgs(
                                 ("setting", JsonValue.Create("permission")),
                                 ("permission", JsonValue.Create("all")),
-                                ("state", JsonValue.Create(PermissionState.Grant.WireName())),
+                                ("state", JsonValue.Create(state.WireName())),
                                 ("app", JsonValue.Create(app))
                             ),
                             token
@@ -515,7 +500,7 @@ internal sealed partial class MobileSurface
         }
         catch (Exception error) when (DeviceErrors.IsAppNotInstalled(error))
         {
-            throw DeviceErrors.AppNotInstalled(error, app, _where, "permission all grant for");
+            throw DeviceErrors.AppNotInstalled(error, app, _where, $"{label} for");
         }
     }
 

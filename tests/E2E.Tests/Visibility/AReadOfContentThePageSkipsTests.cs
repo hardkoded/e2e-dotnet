@@ -56,7 +56,7 @@ public sealed class AReadOfContentThePageSkipsTests(ChromiumPage chromium) : ICl
     }
 
     [Fact]
-    public async Task Reads_past_a_custom_element_whose_own_checkVisibility_throws()
+    public async Task Reads_past_a_custom_element_whose_own_checkVisibility_throws_or_answers_for_something_else()
     {
         var page = await chromium.NewPageAsync();
         try
@@ -64,9 +64,13 @@ public sealed class AReadOfContentThePageSkipsTests(ChromiumPage chromium) : ICl
             await page.SetContentAsync(
                 """
                 <probe-host><button>Inside</button></probe-host>
+                <probe-switch role="switch" aria-checked="false" tabindex="0">Weekend notifications</probe-switch>
                 <script>
                   customElements.define('probe-host', class extends HTMLElement {
                     checkVisibility() { throw new Error('page checkVisibility'); }
+                  });
+                  customElements.define('probe-switch', class extends HTMLElement {
+                    checkVisibility() { return false; }
                   });
                 </script>
                 """
@@ -75,6 +79,10 @@ public sealed class AReadOfContentThePageSkipsTests(ChromiumPage chromium) : ICl
             Assert.Equal(
                 [("Inside", false)],
                 nodes.Where(node => node.Role == "button").Select(node => (node.Name!, node.Hidden))
+            );
+            Assert.Equal(
+                [("Weekend notifications", false)],
+                nodes.Where(node => node.Role == "switch").Select(node => (node.Name!, node.Hidden))
             );
         }
         finally

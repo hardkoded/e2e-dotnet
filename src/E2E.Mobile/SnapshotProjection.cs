@@ -411,6 +411,7 @@ public static partial class SnapshotProjection
                 Parent = parent,
                 Selector = identifier is null ? null : $"id={QuoteTerm(identifier)}",
                 States = reported,
+                OnKeyboard = onKeyboard,
             };
             index.Add(entry);
             var childNodes = kids.Where(child => child != folded?.Child)

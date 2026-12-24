@@ -434,6 +434,8 @@ public sealed class RunnerEngineContractTests : IDisposable
 
     private sealed class NoVideoEngine : IEngine
     {
+        public string AppIdentity(EngineAppDeclaration app, string projectRoot) => "test-app";
+
         public int Started { get; private set; }
 
         public string Platform => "web";
@@ -453,6 +455,8 @@ public sealed class RunnerEngineContractTests : IDisposable
 
     internal sealed class HangingEngine : IEngine
     {
+        public string AppIdentity(EngineAppDeclaration app, string projectRoot) => "test-app";
+
         private CancellationToken _token;
 
         public bool Stopped => _token.IsCancellationRequested;
@@ -474,6 +478,8 @@ public sealed class RunnerEngineContractTests : IDisposable
     /// <summary>Wraps an engine whose session throws from <c>SettleAttemptAsync</c> (the fake engine's <c>onSettleAttempt</c>).</summary>
     private sealed class SettlingEngine(IEngine inner) : IEngine
     {
+        public string AppIdentity(EngineAppDeclaration app, string projectRoot) => inner.AppIdentity(app, projectRoot);
+
         public string Platform => inner.Platform;
 
         public string Version => inner.Version;
@@ -524,6 +530,8 @@ public sealed class RunnerEngineContractTests : IDisposable
     /// <summary>Wraps an engine so that the second observation fails 50 ms after its token is cancelled.</summary>
     private sealed class StallingEngine(IEngine inner, TimeSpan stall) : IEngine
     {
+        public string AppIdentity(EngineAppDeclaration app, string projectRoot) => inner.AppIdentity(app, projectRoot);
+
         public string Platform => inner.Platform;
 
         public string Version => inner.Version;

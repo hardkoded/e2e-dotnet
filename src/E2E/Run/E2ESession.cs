@@ -359,7 +359,8 @@ public sealed class E2ESession : IAsyncDisposable
         IReadOnlyDictionary<string, string?>? env,
         CancellationToken cancellationToken,
         Action<Exception>? onCleanupFailure = null,
-        EngineSessions? workerEngineSessions = null
+        EngineSessions? workerEngineSessions = null,
+        Action? onRetired = null
     )
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -625,6 +626,12 @@ public sealed class E2ESession : IAsyncDisposable
         }
         catch
         {
+            // .NET-only: a launch with no worker of the host's keeps the sessions to itself, so the host is told here what they learned.
+            if (engineSessions.NeedsReplacement)
+            {
+                onRetired?.Invoke();
+            }
+
             // A launch that failed after the worker started leaves a worker nobody else ends: it is this launch's own.
             if (OwnsWorker(options, workerEngineSessions))
             {
@@ -740,6 +747,10 @@ public sealed class E2ESession : IAsyncDisposable
                 AgentCache = options.AgentCache,
                 AppIdentity = options.AppIdentity!,
                 ReplayAppIdentity = options.ReplayAppIdentity!,
+                TargetAppIdentity = options.TargetAppIdentity
+                    ?? WebEngine.AppIdentityOf(baseUrl, null, projectRoot)
+                    ?? options.BundleId
+                    ?? options.EngineName,
                 CacheWrite = cache?.Mode == CacheMode.ReadWrite,
                 ReplayEligible = cache?.ReplayEligible ?? false,
                 CacheStrict = options.CacheStrict,
@@ -843,29 +854,12 @@ public sealed class E2ESession : IAsyncDisposable
             }
 
             var pinnedApp = (engineCapabilities & EngineCapabilities.PinnedApp) != 0;
-            var hasAppIdentity = options.BundleId is not null || options.AppPath is not null;
             // A web target is one WebApp (upstream's `WebApp extends App`, which adds only `baseUrl`), the app of both the `app` fixture and
             // `context.app`; any other target gets a plain App.
             var app =
                 options.EnginePlatform == "web" && baseUrl is not null
-                    ? new WebApp(
-                        target,
-                        baseUrl,
-                        () => budget.Token,
-                        scope.Steps,
-                        pinnedApp,
-                        scope.TargetName,
-                        hasAppIdentity
-                    )
-                    : new App(
-                        target,
-                        baseUrl,
-                        () => budget.Token,
-                        scope.Steps,
-                        pinnedApp,
-                        scope.TargetName,
-                        hasAppIdentity
-                    );
+                    ? new WebApp(target, baseUrl, () => budget.Token, scope.Steps, pinnedApp, scope.TargetName)
+                    : new App(target, baseUrl, () => budget.Token, scope.Steps, pinnedApp, scope.TargetName);
             app.ArtifactsDir = attemptDir;
             app.LinkBase = options.LinkBase;
             app.EngineName = scope.EngineName;
@@ -3676,6 +3670,12 @@ public sealed record E2ESessionOptions
     /// Saved storage keys on <see cref="AppIdentity"/>. Unset, entries key on <see cref="AppIdentity"/>.
     /// </summary>
     public string? ReplayAppIdentity { get; init; }
+
+    /// <summary>
+    /// The target's app identity as the report names it (upstream's <c>ResolvedTarget.appIdentity</c>), where <see cref="AppIdentity"/> is the
+    /// digest the cache keys on. .NET-only: a session opened from options alone holds no resolved target, and its report names the engine.
+    /// </summary>
+    internal string? TargetAppIdentity { get; init; }
 
     /// <summary>The saved session this test restores and the sessions it saves; see <see cref="AttemptSessions"/>. Null for a test that uses none.</summary>
     internal AttemptSessions? Sessions { get; init; }

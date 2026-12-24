@@ -63,6 +63,22 @@ The app: [Url](/api/E2E/LaunchApp/#E2E_LaunchApp_Url) on a browser; [BundleId](/
 
 **Value:** [LaunchApp](/api/E2E/LaunchApp/)
 
+<a id="E2E_PrepareOptions_AppIdentity_"></a>
+<a id="E2E_PrepareOptions_AppIdentity"></a>
+
+### AppIdentity
+
+
+```csharp
+public string? AppIdentity { get; init; }
+```
+
+
+Names the app under test (upstream's `appIdentity`). Recordings and storage are reused only for the same app. Unset, the engine's
+`AppIdentity`.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 <a id="E2E_PrepareOptions_ArtifactsDir_"></a>
 <a id="E2E_PrepareOptions_ArtifactsDir"></a>
 
@@ -154,21 +170,6 @@ public bool Headed { get; init; }
 Shows the browser window; default false. Devices ignore it. Upstream's `headed`.
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
-
-<a id="E2E_PrepareOptions_Identity_"></a>
-<a id="E2E_PrepareOptions_Identity"></a>
-
-### Identity
-
-
-```csharp
-public string? Identity { get; init; }
-```
-
-
-The stable identity a saved state is bound to (upstream's `identity`). Unset, the engine's app identity, then the handle's base URL, is used.
-
-**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 <a id="E2E_PrepareOptions_OnEvent_"></a>
 <a id="E2E_PrepareOptions_OnEvent"></a>

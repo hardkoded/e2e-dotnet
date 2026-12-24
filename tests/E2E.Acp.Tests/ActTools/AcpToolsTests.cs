@@ -69,7 +69,7 @@ public sealed class AcpToolsTests : IDisposable
         var error = await Assert.ThrowsAsync<AgentException>(() => session.Agent.ActAsync("add a todo"));
         Assert.Equal("POLICY_DENIED", error.Code);
         Assert.Contains(
-            "is nested too deep to mask the secret values in its descriptions, so it was not sent: flatten it, or move the nested part into $defs",
+            "the input schema of tool \"Deep\" is nested too deep to mask the secret values in its descriptions, so it was not sent: flatten it, or move the nested part into $defs",
             error.Message,
             StringComparison.Ordinal
         );

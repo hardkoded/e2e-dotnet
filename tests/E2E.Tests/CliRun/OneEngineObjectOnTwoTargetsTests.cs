@@ -99,6 +99,7 @@ public sealed class OneEngineObjectOnTwoTargetsTests
                 prepared.StartWorkerOnceAsync(
                     new Engine<object>
                     {
+                        AppIdentity = (_, _) => "test-app",
                         Name = "slow",
                         Version = "1",
                         Platform = "web",
@@ -127,6 +128,7 @@ public sealed class OneEngineObjectOnTwoTargetsTests
                     EngineManifest.DefineEngine(
                         new EngineSpec
                         {
+                            AppIdentity = (_, _) => "test-app",
                             Name = "slow",
                             Version = "1.0.0",
                             Platform = "web",
@@ -155,6 +157,7 @@ public sealed class OneEngineObjectOnTwoTargetsTests
                         EngineManifest.DefineEngine(
                             new EngineSpec
                             {
+                                AppIdentity = (_, _) => "test-app",
                                 Name = "stuck",
                                 Version = "1.0.0",
                                 Platform = "web",

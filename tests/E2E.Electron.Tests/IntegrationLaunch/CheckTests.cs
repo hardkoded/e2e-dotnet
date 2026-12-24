@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Electron.Tests.Support;
 using E2E.Engine;
 
 namespace E2E.Electron.Tests.IntegrationLaunch;
@@ -64,6 +65,7 @@ public sealed class CheckTests : IAsyncLifetime
             <body>
                   <label><input type="checkbox">Plain</label>
                   <label><input type="checkbox" aria-disabled="true">Locked</label>
+                  <label role="switch" aria-checked="false"><input type="checkbox" disabled hidden>SMS reminders</label>
                   <input type="checkbox" id="kept"><label for="kept" onclick="event.preventDefault(); this.replaceWith(this.cloneNode(true))">Kept</label>
                   <label onclick="event.preventDefault(); this.replaceWith(this.cloneNode(true))"><input type="checkbox">Wrapped</label>
                   <ul><li><label><input type="checkbox" onchange="document.title = 'done ' + this.checked; this.closest('li').remove()">Buy milk</label></li>
@@ -86,6 +88,13 @@ public sealed class CheckTests : IAsyncLifetime
             "the control its label names is disabled"
         );
         Assert.NotEqual(true, (await on.NamedAsync("checkbox", "Locked")).States?.Checked);
+        Assert.True((await on.NamedAsync("switch", "SMS reminders")).States?.Disabled);
+        await on.RejectsAsync(
+            await on.NamedAsync("switch", "SMS reminders"),
+            check,
+            "NOT_ACTIONABLE",
+            "the control its label names is disabled"
+        );
         // The label cancels the click and puts a copy of itself in its place: the checkbox it names is still unchecked.
         await on.RejectsAsync(await on.TextAsync("Kept"), check, "NOT_ACTIONABLE", "did not check it");
         Assert.NotEqual(true, (await on.NamedAsync("checkbox", "Kept")).States?.Checked);
@@ -119,5 +128,29 @@ public sealed class CheckTests : IAsyncLifetime
             "NOT_ACTIONABLE",
             "did not check it: it left the page unchecked"
         );
+    }
+
+    [Fact]
+    public async Task Clicks_nothing_when_the_app_sets_the_wanted_state_while_the_check_waits_for_the_box()
+    {
+        await using var app = await PublicApp.OneWindowAsync(
+            """<body><label><input type="checkbox" disabled onchange="window.saved = this.checked">Notify</label></body>"""
+        );
+        await app.ScreenEvaluateAsync<object>(
+            """
+            () => {
+              setTimeout(() => {
+                const loaded = document.querySelector('input');
+                loaded.checked = true;
+                loaded.disabled = false;
+              }, 300);
+            }
+            """
+        );
+
+        await app.Screen.GetByRole("checkbox", "Notify").CheckAsync();
+
+        await Expect.That(app.Screen.GetByRole("checkbox", "Notify")).ToBeCheckedAsync();
+        Assert.Null(await app.ScreenEvaluateAsync<bool?>("() => Reflect.get(window, 'saved') ?? null"));
     }
 }

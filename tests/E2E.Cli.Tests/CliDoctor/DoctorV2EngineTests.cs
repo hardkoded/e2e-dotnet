@@ -22,6 +22,7 @@ public sealed class DoctorV2EngineTests : IDisposable
     {
         var engine = new Engine<object>
         {
+            AppIdentity = (_, _) => "test-app",
             Name = "v2",
             Version = "1.0.0",
             Platform = "web",

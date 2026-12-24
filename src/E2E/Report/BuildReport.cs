@@ -18,7 +18,7 @@ internal sealed record BuildReportOptions
     /// <summary>The project's root: sources are reported relative to it. Null keeps them as they are.</summary>
     public string? ProjectRoot { get; init; }
 
-    /// <summary>The resolved config the run ran with (upstream's <c>config</c>); the report's <c>project.configDigest</c> reads it. Null reads as a run that failed before the config resolved.</summary>
+    /// <summary>The resolved config the run ran with (upstream's <c>config</c>); the report's <c>project.digest</c> reads it. Null reads as a run that failed before the config resolved.</summary>
     public ResolvedConfig? Config { get; init; }
 
     public IReadOnlyList<TargetConfig> Targets { get; init; } = [];
@@ -41,6 +41,10 @@ internal sealed record BuildReportOptions
     public IReadOnlyList<ReportSerialGroup> SerialGroups { get; init; } = [];
 
     public IReadOnlyList<ReportError> RunErrors { get; init; } = [];
+
+    /// <summary>The app identity each target ran against, by target name. A target missing here reads as its config names it (.NET-only).</summary>
+    public IReadOnlyDictionary<string, string> AppIdentities { get; init; } =
+        new Dictionary<string, string>(StringComparer.Ordinal);
 
     /// <summary>The engine each target runs on, by target name. A target missing here reads as having no engine.</summary>
     public IReadOnlyDictionary<string, ReportEngine> Engines { get; init; } = new Dictionary<string, ReportEngine>();
@@ -328,33 +332,35 @@ internal static class BuildReport
         };
     }
 
-    /// <summary>The target as the report writes it (upstream's <c>serializeTarget</c>). The port has no app environment key, so every target is <c>test</c>.</summary>
-    public static ReportTarget SerializeTarget(TargetConfig target, int index, ReportEngine engine) =>
-        new(target.Name, index, target.Platform, engine, "test", BaseOrigin(target.App.Url));
-
-    // The origin as a URL spells it: scheme, host, and a port the scheme does not imply, with no credentials. Only a web origin has one.
-    internal static string? BaseOrigin(string? url) =>
-        url is not null && Uri.TryCreate(url, UriKind.Absolute, out var parsed) && parsed.Scheme is "http" or "https"
-            ? parsed.Scheme
-                + "://"
-                + (parsed.HostNameType == UriHostNameType.IPv6 ? "[" + parsed.IdnHost + "]" : parsed.IdnHost)
-                + (
-                    parsed.IsDefaultPort
-                        ? ""
-                        : ":" + parsed.Port.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                )
-            : null;
+    /// <summary>The target as the report writes it (upstream's <c>serializeTarget</c>).</summary>
+    public static ReportTarget SerializeTarget(
+        TargetConfig target,
+        int index,
+        ReportEngine engine,
+        string appIdentity
+    ) => new(target.Name, index, target.Platform, engine, appIdentity, target.Environment);
 
     /// <summary>Builds the report document of a run (upstream's <c>buildReport</c>).</summary>
     public static Report1Document Build(BuildReportOptions options)
     {
+        // The checkout, the CI run, and a target's app identity carry text a person wrote, so they are redacted like the rest of what the run
+        // writes: with the config's fixed secret values and the provider keys, as upstream's runner does before it builds the report.
+        var configured = Redactor.For(options.Config?.AllSecrets ?? []);
+        string redact(string text) =>
+            Secrecy.RedactProviderKeys(configured.Redact(options.Redact is null ? text : options.Redact(text)));
+
         var targets = options
             .Targets.Select(
                 (target, index) =>
                     SerializeTarget(
                         target,
                         index,
-                        options.Engines.TryGetValue(target.Name, out var found) ? found : DescribeTarget(null)
+                        options.Engines.TryGetValue(target.Name, out var found) ? found : DescribeTarget(null),
+                        redact(
+                            options.AppIdentities.TryGetValue(target.Name, out var identity)
+                                ? identity
+                                : TargetApps.DeclaredAppIdentity(target, options.ProjectRoot ?? "")
+                        )
                     )
             )
             .ToList();
@@ -409,11 +415,6 @@ internal static class BuildReport
             )
             .ToList();
         var summary = ComputeSummary(options.Results, options.SerialGroups);
-        // The checkout and the CI run carry text a person wrote, so both are redacted like the rest of what the run writes: with the
-        // config's fixed secret values and the provider keys, as upstream's runner does before it builds the report.
-        var configured = Redactor.For(options.Config?.AllSecrets ?? []);
-        string redact(string text) =>
-            Secrecy.RedactProviderKeys(configured.Redact(options.Redact is null ? text : options.Redact(text)));
         var finishedAt = options.FinishedAt ?? DateTimeOffset.UtcNow;
         var durationMs = Math.Max(0, (long)(finishedAt - options.StartedAt).TotalMilliseconds - options.HeldMs);
         return new Report1Document(
@@ -426,7 +427,7 @@ internal static class BuildReport
                 Project = options.Config is { ConfigDigest.Length: 64 } config
                     ? ReportProject.Unknown with
                     {
-                        ConfigDigest = config.ConfigDigest,
+                        Digest = config.ConfigDigest,
                     }
                     : ReportProject.Unknown,
                 FinishedAt = finishedAt,

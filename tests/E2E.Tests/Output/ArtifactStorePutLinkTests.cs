@@ -130,6 +130,7 @@ public sealed class ArtifactStorePutLinkTests : IDisposable
             EngineManifest.DefineEngine(
                 new EngineSpec
                 {
+                    AppIdentity = (_, _) => "test-app",
                     Name = "fake",
                     Version = "test",
                     Platform = "fake",

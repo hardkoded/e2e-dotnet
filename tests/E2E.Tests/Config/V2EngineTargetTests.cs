@@ -16,6 +16,7 @@ public sealed class V2EngineTargetTests
     {
         var engine = new Engine<object?>
         {
+            AppIdentity = (_, _) => "test-app",
             Name = "fake",
             Version = "1.0.0",
             Platform = "web",
@@ -28,19 +29,22 @@ public sealed class V2EngineTargetTests
     [Fact]
     public void ResolveTarget_checks_the_engine_validate_and_carries_it()
     {
+        var validated = false;
         var engine = new Engine<object?>
         {
+            AppIdentity = (_, _) => "identity",
             Name = "fake",
             Version = "1.0.0",
             Platform = "web",
-            Validate = (_, _) => new EngineValidateResult { AppIdentity = "identity" },
+            Validate = (_, _) => validated = true,
         };
         var config = E2EConfig.Parse("{}", Root).WithTarget("web", engine);
         var target = config.Targets.Single(target => target.Name == "web");
 
-        var resolved = ResolvedConfig.ResolveTarget(target);
+        var resolved = ResolvedConfig.ResolveTarget(target, Root);
 
         Assert.Same(engine, resolved.EngineDefinition);
+        Assert.True(validated);
         Assert.Equal("identity", resolved.AppIdentity);
     }
 
@@ -49,6 +53,7 @@ public sealed class V2EngineTargetTests
     {
         var engine = new Engine<object?>
         {
+            AppIdentity = (_, _) => "test-app",
             Name = "fake",
             Version = "1.0.0",
             Platform = "web",
@@ -74,6 +79,7 @@ public sealed class V2EngineTargetTests
         var secret = Secret.Create("token", "token-value");
         var engine = new Engine<object?>
         {
+            AppIdentity = (_, _) => "test-app",
             Name = "fake",
             Version = "1.0.0",
             Platform = "web",
@@ -82,7 +88,7 @@ public sealed class V2EngineTargetTests
         var config = E2EConfig.Parse("{}", Root).WithTarget("web", engine);
         var target = config.Targets.Single(target => target.Name == "web");
 
-        var resolved = ResolvedConfig.ResolveTarget(target);
+        var resolved = ResolvedConfig.ResolveTarget(target, Root);
 
         Assert.Equal([secret], resolved.Engine?.Secrets);
     }

@@ -452,12 +452,7 @@ internal static partial class Doctor
         foreach (var selected in Selector.SelectTargets(declared, options.Targets))
         {
             var target = config.Targets.First(candidate => candidate.Name == selected.Name);
-            var app = TargetApps.ResolveTargetApp(
-                target.Name,
-                target.App,
-                identity: target.Identity,
-                environment: target.Environment
-            );
+            var app = TargetApps.ResolveTargetApp(target.Name, target.App, environment: target.Environment);
             IEngine? engine = null;
             Exception? failure = null;
             EngineHandle? held = null;

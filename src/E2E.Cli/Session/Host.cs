@@ -854,12 +854,26 @@ internal class SessionHost : IDisposable
                 gateway: _hints.Gateway
             );
 
-            // The app as the session resolved it: the declared URL or the service's, keyed on the identity the
-            // engine that opened it pinned, read back from that engine as it stands now (a test may have replaced it).
+            // The app as the session resolved it: the declared URL or the service's, named by the engine that opened it, read back from that
+            // engine as it stands now (a test may have replaced it).
             var appIdentity =
-                handle is not null ? TargetApps.ValidateIdentity(target.Name, handle, target.App)
-                : engine is not null ? TargetApps.ValidateIdentity(target.Name, engine, target.App)
-                : null;
+                handle is not null
+                    ? TargetApps.ResolveTargetIdentity(
+                        target.Name,
+                        handle,
+                        config.ProjectRoot,
+                        target.AppIdentity,
+                        target.App
+                    )
+                : engine is not null
+                    ? TargetApps.ResolveTargetIdentity(
+                        target.Name,
+                        engine,
+                        config.ProjectRoot,
+                        target.AppIdentity,
+                        target.App
+                    )
+                : target.AppIdentity;
             var app = TargetApps.ResolveTargetApp(
                 target.Name,
                 // A served app has its URL on the opened target alone.
@@ -868,7 +882,6 @@ internal class SessionHost : IDisposable
                     ? declared.App
                     : target.App,
                 appIdentity,
-                identity: target.Identity,
                 environment: target.Environment
             );
             var text = OpeningText(
@@ -1414,14 +1427,17 @@ internal class SessionHost : IDisposable
                 + "; "
                 + live.Origin,
         };
+        // A target's appIdentity is the config's own text, which may hold a secret (upstream redacts the app lines).
         lines.AddRange(
-            AppLines.For(
-                app,
-                live.OpenedApp || (testRan && live.Capabilities.HasFlag(EngineCapabilities.PinnedApp)),
-                [.. services.Keys],
-                live.Opened,
-                target.App.ServedBy
-            )
+            AppLines
+                .For(
+                    app,
+                    live.OpenedApp || (testRan && live.Capabilities.HasFlag(EngineCapabilities.PinnedApp)),
+                    [.. services.Keys],
+                    live.Opened,
+                    target.App.ServedBy
+                )
+                .Select(line => live.Session.Redactor.Redact(_secrets.Redact(line)))
         );
 
         if (config.Credentials.Count > 0)

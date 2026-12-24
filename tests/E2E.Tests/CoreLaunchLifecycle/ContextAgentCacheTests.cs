@@ -72,10 +72,13 @@ public sealed class ContextAgentCacheTests : IAsyncLifetime
     {
         var cacheDir = Path.Combine(_dir, "cache");
         var (executor, calls) = ContextAgentTests.Scripted();
-        var root = await Host(
-            new DocumentEngineAdapter(ContextAgentTests.Shop()),
-            new LaunchOptions
+        await using var runtime = Launch.Prepare(
+            (IEngine)new DocumentEngineAdapter(ContextAgentTests.Shop()),
+            new PrepareOptions
             {
+                App = FakeApp,
+                Cwd = _dir,
+                Env = new Dictionary<string, string?>(),
                 Cache = new CacheConfig { Directory = cacheDir, Mode = CacheMode.ReadWrite },
                 Agents = new Dictionary<string, AgentOptions>
                 {
@@ -87,7 +90,7 @@ public sealed class ContextAgentCacheTests : IAsyncLifetime
 
         async Task<string?> Round(string? name = null, string? agent = null)
         {
-            await using var session = await root.CreateAsync(new ContextOptions { Name = name });
+            await using var session = await Launch.LaunchAsync(runtime, new ContextOptions { Name = name });
             return await Checkout(session, agent ?? "default");
         }
 

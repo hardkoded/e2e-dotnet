@@ -246,6 +246,8 @@ public sealed class PreparedEnginesRunTests
     /// </summary>
     internal sealed class PreparingEngine : IPreparableEngine, IDisposableEngine
     {
+        public string AppIdentity(EngineAppDeclaration app, string projectRoot) => "test-app";
+
         private readonly List<IReadOnlyDictionary<string, string?>?> _startEnvs = [];
         private int _prepares;
         private int _finishes;

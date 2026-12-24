@@ -78,7 +78,7 @@ public sealed partial class SnapshotGenerationsTests
         var before = h.Fake.Calls.Count;
         await session.PerformAsync(about, new LocatorAction.Tap(), CancellationToken.None);
         await session.PerformAsync(toggle, new LocatorAction.Check(), CancellationToken.None);
-        await session.Surface.DragToAsync(about, back);
+        await session.PerformAsync(about, new LocatorAction.DragTo(back.Ref), CancellationToken.None);
         JsonAssert.Calls(
             h.Fake.Calls,
             before,

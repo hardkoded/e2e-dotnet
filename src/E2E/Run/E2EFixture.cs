@@ -186,7 +186,7 @@ public abstract class E2EFixture
         var definition = target.Engine is { } declaredEngine ? EngineDefinitions.Of(declaredEngine) : null;
         var handle = definition is null ? target.EngineHandle : null;
         var engine = handle is null && definition is null ? TargetEngines.Create(target, null, null, null) : null;
-        return SessionTargetRuntime.Resolve(target, engine, handle, definition);
+        return SessionTargetRuntime.Resolve(target, engine, handle, definition, ProjectRoot);
     }
 
     /// <summary><c>agents.default.context</c>: project context told to every model call.</summary>
@@ -636,19 +636,23 @@ public abstract class E2EFixture
                     AppPath = declared.App.AppPath,
                     LinkBase = declared.App.LinkBase,
                 };
-        // The engine's own checks over the app as this session runs it, for the identity sessions key on: the declared app with the
-        // fixture's URL in place of its own, so a fixture that supplies the URL is validated against the URL it supplies. The checks
-        // beyond its own ran at config load.
-        var effectiveApp = declared.App.WithUrl(configuredUrl);
+        // The app's name over the app as this session runs it: a fixture that supplies its own URL is named by it, not by the target's service.
         var appIdentity =
-            definition is not null ? TargetApps.ValidateIdentity(declared.Name, definition, effectiveApp)
-            : handle is null ? TargetApps.ValidateIdentity(declared.Name, engine!, effectiveApp)
-            : TargetApps.ValidateIdentity(declared.Name, handle, effectiveApp);
+            definition is not null
+                ? TargetApps.ResolveTargetIdentity(
+                    TargetName,
+                    definition,
+                    ProjectRoot,
+                    declared.AppIdentity,
+                    declaredApp
+                )
+            : handle is null
+                ? TargetApps.ResolveTargetIdentity(TargetName, engine!, ProjectRoot, declared.AppIdentity, declaredApp)
+            : TargetApps.ResolveTargetIdentity(TargetName, handle, ProjectRoot, declared.AppIdentity, declaredApp);
         var resolvedApp = TargetApps.ResolveTargetApp(
             TargetName,
             declaredApp,
             appIdentity: appIdentity,
-            identity: declared.Identity,
             environment: declared.Environment
         );
         var sessionIdentity =
@@ -713,7 +717,6 @@ public abstract class E2EFixture
                             Permissions = Permissions,
                             AllPermissions = AllPermissions && Permissions is null,
                         },
-                        identity: declared.Identity,
                         environment: declared.Environment
                     )
                 );
@@ -808,6 +811,7 @@ public abstract class E2EFixture
                         Registry = Config.Secrets,
                         Config = ResolvedConfigOf(defaultModel, defaultJudge, agents, agentTools, agentToolFactories),
                         AppIdentity = identity,
+                        TargetAppIdentity = appIdentity,
                         ReplayAppIdentity = replayIdentity,
                         Sessions = sessions,
                         ResolveTarget = ResolveSessionTarget,

@@ -2067,13 +2067,13 @@ internal static partial class Runner
 
             if (runtime?.Engine is not null || runtime?.Handle is not null)
             {
-                return SessionTargetRuntime.Resolve(target, runtime.Engine, runtime.Handle, null);
+                return SessionTargetRuntime.Resolve(target, runtime.Engine, runtime.Handle, null, config.ProjectRoot);
             }
 
             var definition = target.Engine is { } declaredEngine ? EngineDefinitions.Of(declaredEngine) : null;
             var handle = definition is null ? target.EngineHandle : null;
             var engine = handle is null && definition is null ? TargetEngines.Create(target, null, null, null) : null;
-            return SessionTargetRuntime.Resolve(target, engine, handle, definition);
+            return SessionTargetRuntime.Resolve(target, engine, handle, definition, config.ProjectRoot);
         }
 
         protected override string? ResultsDirectory => OutputLayout.Of(Config.ResolveOutput(options.Output)).Results;

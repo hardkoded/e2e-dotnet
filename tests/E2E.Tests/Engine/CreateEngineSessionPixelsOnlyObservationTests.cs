@@ -29,6 +29,7 @@ public sealed class CreateEngineSessionPixelsOnlyObservationTests
                     EngineManifest.DefineEngine(
                         new EngineSpec
                         {
+                            AppIdentity = (_, _) => "test-app",
                             Name = "toy",
                             Version = "1.0.0",
                             Platform = "toy",
@@ -87,6 +88,7 @@ public sealed class CreateEngineSessionPixelsOnlyObservationTests
                     EngineManifest.DefineEngine(
                         new EngineSpec
                         {
+                            AppIdentity = (_, _) => "test-app",
                             Name = "vision",
                             Version = "1.0.0",
                             Platform = "toy",
@@ -126,6 +128,7 @@ public sealed class CreateEngineSessionPixelsOnlyObservationTests
                     EngineManifest.DefineEngine(
                         new EngineSpec
                         {
+                            AppIdentity = (_, _) => "test-app",
                             Name = "toy",
                             Version = "1.0.0",
                             Platform = "toy",

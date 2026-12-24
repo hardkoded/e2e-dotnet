@@ -65,10 +65,12 @@ public static class MobileEngine
                 Isolation = EngineIsolation.Worker,
                 // A context beside the test's drives another free device of the target's pool, under a session named after this worker's.
                 Sibling = () => BuildEngine(runtime, scope),
+                AppIdentity = (app, projectRoot) =>
+                    MobileEngineAdapter.AppIdentityOf(runtime.Options.App, app, projectRoot),
                 Validate = (app, info) =>
                 {
                     runtime.Pool.LaunchDevice(info.Overrides);
-                    return MobileEngineAdapter.Validate(app, info, runtime.Options.Platform);
+                    MobileEngineAdapter.Validate(app, info, runtime.Options.Platform);
                 },
                 Prepare = async info =>
                     (EnginePrepareResult?)await runtime.PrepareEngineAsync(info, info.Signal).ConfigureAwait(false),

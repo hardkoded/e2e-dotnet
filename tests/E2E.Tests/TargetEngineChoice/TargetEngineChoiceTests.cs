@@ -23,6 +23,8 @@ public sealed class TargetEngineChoiceTests
 
     private sealed class DeviceEngine(string platform) : IEngine
     {
+        public string AppIdentity(EngineAppDeclaration app, string projectRoot) => "test-app";
+
         public string Platform => platform;
 
         public string Version => "1";

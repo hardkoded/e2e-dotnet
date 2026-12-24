@@ -12,12 +12,10 @@ public sealed class ValidateLaunchArgumentsTests
     [Fact]
     public void Refuses_a_null_item_and_a_NUL_character_and_takes_an_ordinary_list()
     {
-        Assert.NotNull(
-            WinAppEngineAdapter.Validate(
-                new WinAppApp { AppPath = "bin/App.exe", LaunchArguments = ["--profile", "test"] },
-                null,
-                false
-            )
+        WinAppEngineAdapter.Validate(
+            new WinAppApp { AppPath = "bin/App.exe", LaunchArguments = ["--profile", "test"] },
+            null,
+            false
         );
         Assert.Equal(
             "app.launchArguments must be an array of strings; item 1 is null",

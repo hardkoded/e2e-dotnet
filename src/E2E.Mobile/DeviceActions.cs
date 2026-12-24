@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics;
 using System.Text.Json.Nodes;
 using E2E.Engine;
 
@@ -137,8 +138,19 @@ internal sealed class DeviceActions : IDeviceActions
             }
 
             var screenSwipe = (LocatorAction.Swipe)action;
-            var (raw, projected) = await session.FullCaptureAsync(input, cancellationToken).ConfigureAwait(false);
-            var region = session.ScrollRegion(null, raw, projected, screenSwipe.Direction);
+            var (_, projected) = await session.FullCaptureAsync(input, cancellationToken).ConfigureAwait(false);
+            var viewport = session.KnownViewport ?? projected.Screen;
+            var screen = viewport is { } known ? new Rect(0, 0, known.Width, known.Height) : (Rect?)null;
+            // Ignore containers when the capture couldn't place the window on screen, because their bounds are in a different coordinate space.
+            var container =
+                screen is { } whole && !projected.OriginUnknown
+                    ? SnapshotProjection.ScrollBoxAt(
+                        projected.Index,
+                        new Point(whole.Width / 2, whole.Height / 2),
+                        screenSwipe.Direction
+                    )
+                    : null;
+            var region = MobileSurface.ScrollRegion(container?.Rect ?? screen, viewport, projected.Read, "the screen");
             try
             {
                 await session
@@ -203,6 +215,11 @@ internal sealed class DeviceActions : IDeviceActions
         }
 
         var before = session.LatestScreen;
+        if (action is LocatorAction.Swipe && entry.OriginUnknown)
+        {
+            throw RefuseSwipeOfUnknownOrigin();
+        }
+
         try
         {
             await session
@@ -210,43 +227,17 @@ internal sealed class DeviceActions : IDeviceActions
                     label,
                     async (client, token) =>
                     {
-                        var settle = session.ActionSettle(context);
-                        NodeBinding target;
-                        if (filling)
-                        {
-                            // The field is read again before it is typed into, and what it reads as may have changed.
-                            if (context.Origin == OperationOrigin.Test)
-                            {
-                                await session.WaitForTransitionAsync(entry, input, token).ConfigureAwait(false);
-                            }
-
-                            target = await session
-                                .RelocatedAsync(entry, input, token, forInput: true)
-                                .ConfigureAwait(false);
-                            if (context.Origin == OperationOrigin.Test)
-                            {
-                                target = await session
-                                    .SteadiedAsync(target, input, token, forInput: true)
-                                    .ConfigureAwait(false);
-                            }
-
-                            if (!target.TakesText)
-                            {
-                                throw RefuseFill(action, target);
-                            }
-                        }
-                        else
-                        {
-                            target =
-                                context.Origin == OperationOrigin.Test
-                                    ? await session.SettledAsync(entry, input, token, action).ConfigureAwait(false)
-                                    : entry;
-                            if (context.Origin == OperationOrigin.Test)
-                            {
-                                target = await session.SteadiedAsync(target, input, token).ConfigureAwait(false);
-                            }
-                        }
-
+                        var target = await session
+                            .AimedAsync(
+                                entry,
+                                KindOf(action),
+                                context,
+                                input,
+                                binding => RefuseFill(action, binding),
+                                token
+                            )
+                            .ConfigureAwait(false);
+                        before = session.LatestScreen;
                         await RunAsync(
                                 session,
                                 client,
@@ -254,7 +245,7 @@ internal sealed class DeviceActions : IDeviceActions
                                 action,
                                 context,
                                 before,
-                                settle,
+                                session.ActionSettle(context),
                                 MobileSurface.GestureStabilization(context),
                                 input,
                                 token
@@ -295,6 +286,11 @@ internal sealed class DeviceActions : IDeviceActions
             session.MarkAction(before);
         }
     }
+
+    private static EngineException RefuseSwipeOfUnknownOrigin() =>
+        DeviceSupport.NotActionable(
+            $"perform swipe failed: the {DeviceErrors.OriginUnknownBounds} Nothing was sent. Swipe the screen with screen.swipe({{ direction }}), or between screen points with screen.swipe({{ from, to }}) not taken from those bounds."
+        );
 
     private static EngineException RefuseFill(LocatorAction action, NodeBinding binding) =>
         DeviceSupport.Unsupported(
@@ -429,7 +425,14 @@ internal sealed class DeviceActions : IDeviceActions
                 break;
             case LocatorAction.ScrollTo scroll:
                 await session
-                    .ScrollToEdgeAsync(client, target, scroll.Edge, input, cancellationToken)
+                    .ScrollToEdgeAsync(
+                        client,
+                        target,
+                        scroll.Edge,
+                        input,
+                        cancellationToken,
+                        recheck: context.Origin == OperationOrigin.Test && session.InTransition
+                    )
                     .ConfigureAwait(false);
                 break;
             case LocatorAction.LongPress hold:
@@ -524,8 +527,19 @@ internal sealed class DeviceActions : IDeviceActions
             throw DeviceSupport.NotActionable($"node {target.Id} has no bounds to swipe within");
         }
 
+        if (target.OriginUnknown)
+        {
+            throw RefuseSwipeOfUnknownOrigin();
+        }
+
         // The gesture runs inside the node's box cut off above the soft keyboard, as scrollTo does.
-        var region = await session.SwipeRegionAsync(target, input, cancellationToken).ConfigureAwait(false);
+        var box = target.Node.Rect!;
+        var region = MobileSurface.ScrollRegion(
+            new Rect(box.X, box.Y, box.Width, box.Height),
+            session.KnownViewport ?? target.CaptureViewport,
+            target.Read,
+            $"node {target.Id}"
+        );
         await session
             .PanAsync(
                 client,
@@ -763,14 +777,29 @@ internal sealed class DeviceActions : IDeviceActions
         var label = $"perform {kind}";
         var entry = session.Resolve(node);
         var before = session.LatestScreen;
+        if (kind == "swipe" && entry.OriginUnknown)
+        {
+            throw RefuseSwipeOfUnknownOrigin();
+        }
+
         await session
             .ActAsync(
                 label,
                 async (client, token) =>
                 {
                     var settle = session.ActionSettle(OperationContext.Test);
-                    var target = await session.SettledAsync(entry, input, token).ConfigureAwait(false);
-                    target = await session.SteadiedAsync(target, input, token).ConfigureAwait(false);
+                    // None of the fixture actions below types, so there is no fill to refuse.
+                    var target = await session
+                        .AimedAsync(
+                            entry,
+                            kind,
+                            OperationContext.Test,
+                            input,
+                            binding => throw new UnreachableException(),
+                            token
+                        )
+                        .ConfigureAwait(false);
+                    before = session.LatestScreen;
                     await run(client, target, settle, input, token).ConfigureAwait(false);
                 },
                 cancellationToken

@@ -28,10 +28,11 @@ public sealed class EngineSessionHandleBridgeTests
         var secret = Secret.Create("token", "token-value");
         Func<EngineDoctorInfo, Task<IReadOnlyList<EngineDoctorCheck>>> doctor = _ =>
             Task.FromResult<IReadOnlyList<EngineDoctorCheck>>([]);
-        Func<EngineAppDeclaration, EngineValidateOptions, EngineValidateResult?> validate = (_, _) => null;
+        Action<EngineAppDeclaration, EngineValidateOptions> validate = (_, _) => { };
         var define = Define(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Doctor = doctor,
                 Validate = validate,
                 Secrets = [secret],
@@ -56,7 +57,7 @@ public sealed class EngineSessionHandleBridgeTests
     [Fact]
     public void DeclaresNothingBeyondDisposeForAnEngineWithoutMembers()
     {
-        var handle = EngineHandleBridge.ToSessionHandle(Define(new EngineSpec()));
+        var handle = EngineHandleBridge.ToSessionHandle(Define(new EngineSpec { AppIdentity = (_, _) => "test-app" }));
 
         Assert.Null(handle.Observe);
         Assert.Null(handle.Perform);
@@ -78,6 +79,7 @@ public sealed class EngineSessionHandleBridgeTests
             Define(
                 new EngineSpec
                 {
+                    AppIdentity = (_, _) => "test-app",
                     Observe = (operation, _) =>
                     {
                         seen = operation;
@@ -108,6 +110,7 @@ public sealed class EngineSessionHandleBridgeTests
             Define(
                 new EngineSpec
                 {
+                    AppIdentity = (_, _) => "test-app",
                     Session = new EngineSessionSpec
                     {
                         Open = (url, _) =>
@@ -123,6 +126,7 @@ public sealed class EngineSessionHandleBridgeTests
             Define(
                 new EngineSpec
                 {
+                    AppIdentity = (_, _) => "test-app",
                     Session = new EngineSessionSpec
                     {
                         OpenLink = (url, _) =>
@@ -149,6 +153,7 @@ public sealed class EngineSessionHandleBridgeTests
             Define(
                 new EngineSpec
                 {
+                    AppIdentity = (_, _) => "test-app",
                     Observe = (_, _) => throw new InvalidOperationException(),
                     Keyboard = new EngineKeyboardSpec
                     {
@@ -180,6 +185,7 @@ public sealed class EngineSessionHandleBridgeTests
             Define(
                 new EngineSpec
                 {
+                    AppIdentity = (_, _) => "test-app",
                     EndAttempt = _ =>
                     {
                         ended = true;
@@ -208,17 +214,25 @@ public sealed class EngineSessionHandleBridgeTests
             Define(
                 new EngineSpec
                 {
+                    AppIdentity = (_, _) => "test-app",
                     Session = new EngineSessionSpec { Open = (_, _) => Task.CompletedTask, Restart = Restart },
                 }
             )
         );
         var kiosk = EngineHandleBridge.ToSessionHandle(
-            Define(new EngineSpec { Session = new EngineSessionSpec { Restart = Restart } })
+            Define(
+                new EngineSpec
+                {
+                    AppIdentity = (_, _) => "test-app",
+                    Session = new EngineSessionSpec { Restart = Restart },
+                }
+            )
         );
         var device = EngineHandleBridge.ToSessionHandle(
             Define(
                 new EngineSpec
                 {
+                    AppIdentity = (_, _) => "test-app",
                     Session = new EngineSessionSpec { Restart = Restart, OpenLink = (_, _) => Task.CompletedTask },
                 }
             )

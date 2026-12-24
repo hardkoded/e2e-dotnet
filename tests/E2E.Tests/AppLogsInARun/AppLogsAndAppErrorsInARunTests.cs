@@ -65,6 +65,7 @@ public sealed class AppLogsAndAppErrorsInARunTests(AppLogsAndAppErrorsInARunTest
         return EngineManifest.DefineEngine(
             new EngineSpec
             {
+                AppIdentity = (_, _) => "test-app",
                 Name = "logging",
                 Version = "1.0.0",
                 Platform = "custom",

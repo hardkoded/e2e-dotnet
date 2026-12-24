@@ -79,7 +79,6 @@ public class App
 
     private readonly StepRecorder? _steps;
     private readonly bool _pinnedApp;
-    private readonly bool _hasAppIdentity;
     private readonly string _target;
 
     internal App(
@@ -88,13 +87,11 @@ public class App
         Func<CancellationToken> token,
         StepRecorder? steps,
         bool pinnedApp,
-        string target,
-        bool hasAppIdentity = false
+        string target
     )
     {
         _session = session;
         _pinnedApp = pinnedApp;
-        _hasAppIdentity = hasAppIdentity;
         _target = target;
         _baseUrl = baseUrl;
         _token = token;
@@ -145,7 +142,6 @@ public class App
         Errors = other.Errors;
         EngineMembers = other.EngineMembers;
         _pinnedApp = other._pinnedApp;
-        _hasAppIdentity = other._hasAppIdentity;
         _target = other._target;
         LinkBase = other.LinkBase;
         EngineName = other.EngineName;
@@ -264,27 +260,19 @@ public class App
     }
 
     /// <summary>
-    /// Opens the configured URL or pinned app before the first observation, and says whether anything opened. A target with no <c>app.url</c> whose engine
-    /// has no app to launch (<c>APP_URL_REQUIRED</c> on a browser, <c>UNSUPPORTED_CAPABILITY</c> on a device with no pinned app) has nothing to open yet.
+    /// Opens the configured URL or pinned app before the first observation, and says whether there was anything to open: a session with no
+    /// <c>openApp</c>, no pinned app, and no <c>app.url</c> has nothing. What the engine throws opening its app is the caller's to see.
     /// Upstream's <c>openInitial</c> of the app lifecycle, behind <c>openInitialApp</c> (<c>run/app.ts</c>).
     /// </summary>
     internal async Task<bool> OpenInitialAsync(CancellationToken cancellationToken = default)
     {
-        try
-        {
-            await OpenAsync(null, cancellationToken).ConfigureAwait(false);
-            return true;
-        }
-        catch (E2EException cause)
-            when (string.IsNullOrWhiteSpace(_baseUrl)
-                && (
-                    cause.Code == "APP_URL_REQUIRED"
-                    || (!_hasAppIdentity && cause.Code == EngineErrorCodes.UnsupportedCapability)
-                )
-            )
+        if (!_session.App.HasOpen && !_pinnedApp && string.IsNullOrWhiteSpace(_baseUrl))
         {
             return false;
         }
+
+        await OpenAsync(null, cancellationToken).ConfigureAwait(false);
+        return true;
     }
 
     /// <summary>
