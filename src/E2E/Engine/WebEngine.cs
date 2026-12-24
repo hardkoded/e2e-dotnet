@@ -7350,6 +7350,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         public async Task SettleAttemptAsync(TimeSpan timeout, CancellationToken cancellationToken)
         {
             await _handlers.FlushAsync(timeout, cancellationToken).ConfigureAwait(false);
+            await Task.WhenAll(_networkTraces.Keys.Select(AppLog.FlushAsync))
+                .WaitAsync(cancellationToken)
+                .ConfigureAwait(false);
             await Task.WhenAll(_networkTraces.Values.Select(trace => trace.FlushAsync(cancellationToken)))
                 .ConfigureAwait(false);
         }

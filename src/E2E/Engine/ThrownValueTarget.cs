@@ -10,7 +10,7 @@ using Microsoft.Playwright;
 namespace E2E.Engine;
 
 /// <summary>
-/// One target the app log reads uncaught errors from: a page, or a dedicated worker or frame in another process under it. Upstream's CDP
+/// One target the app log reads console calls and uncaught errors from: a page, or a dedicated worker or frame in another process under it. Upstream's CDP
 /// engine attaches to each of these itself (<c>childAttached</c> in <c>web/src/chromium/page.ts</c>). A frame gets a session of its own from
 /// Playwright, which opens none on a worker, so a worker is attached to through the page's session and reached with the protocol's
 /// unflattened <c>Target</c> messages. Nothing is auto-attached: a page session that auto-attaches can leave Playwright unable to read a
@@ -23,6 +23,7 @@ internal sealed class ThrownValueTarget
 
     private readonly Func<string, Dictionary<string, object>, Task<JsonElement?>> _send;
     private readonly Func<ThrownValueTarget, JsonElement, Task<Action>> _thrown;
+    private readonly Action<JsonElement> _console;
     private readonly Func<bool> _offline;
     private readonly Queue _queue;
 
@@ -44,25 +45,29 @@ internal sealed class ThrownValueTarget
     private ThrownValueTarget(
         Func<string, Dictionary<string, object>, Task<JsonElement?>> send,
         Func<ThrownValueTarget, JsonElement, Task<Action>> thrown,
+        Action<JsonElement> console,
         Func<bool> offline,
         Queue queue
     )
     {
         _send = send;
         _thrown = thrown;
+        _console = console;
         _offline = offline;
         _queue = queue;
     }
 
     /// <summary>
     /// The target of <paramref name="session"/>, a page's. <paramref name="thrown"/> reads the <c>Runtime.ExceptionDetails</c> of each exception
-    /// the page or a target under it reports, and <paramref name="offline"/> says whether the context is offline.
+    /// the page or a target under it reports, <paramref name="console"/> each <c>Runtime.consoleAPICalled</c>, in the order they came among
+    /// them, and <paramref name="offline"/> says whether the context is offline.
     /// </summary>
     public static ThrownValueTarget Page(
         ICDPSession session,
         Func<ThrownValueTarget, JsonElement, Task<Action>> thrown,
+        Action<JsonElement> console,
         Func<bool> offline
-    ) => Listen(session, thrown, offline, new Queue());
+    ) => Listen(session, thrown, console, offline, new Queue());
 
     /// <summary>Takes in the dedicated workers and the other-process frames of <paramref name="page"/>, the ones it has and those to come.</summary>
     public void Follow(IPage page)
@@ -215,6 +220,7 @@ internal sealed class ThrownValueTarget
     private static ThrownValueTarget Listen(
         ICDPSession session,
         Func<ThrownValueTarget, JsonElement, Task<Action>> thrown,
+        Action<JsonElement> console,
         Func<bool> offline,
         Queue queue
     )
@@ -222,6 +228,7 @@ internal sealed class ThrownValueTarget
         var target = new ThrownValueTarget(
             (method, parameters) => session.SendAsync(method, parameters),
             thrown,
+            console,
             offline,
             queue
         );
@@ -363,6 +370,7 @@ internal sealed class ThrownValueTarget
         var worker = new ThrownValueTarget(
             (method, parameters) => SendToWorkerAsync(sessionId, method, parameters),
             _thrown,
+            _console,
             _offline,
             _queue
         );
@@ -421,7 +429,7 @@ internal sealed class ThrownValueTarget
             }
 
             var session = await context.NewCDPSessionAsync(frame).ConfigureAwait(false);
-            var target = Listen(session, _thrown, _offline, _queue);
+            var target = Listen(session, _thrown, _console, _offline, _queue);
             _frames[frame] = (session, target);
             await target.SendAsync("Runtime.enable").ConfigureAwait(false);
             target._targetId = await target.TargetIdAsync().ConfigureAwait(false);
@@ -475,7 +483,9 @@ internal sealed class ThrownValueTarget
                 _queue.Add(_thrown(this, details));
                 break;
             case "Runtime.consoleAPICalled" when parameters.TryGetProperty("args", out var args):
-                // Playwright reports the console; what this session was handed of it is let go.
+                var call = parameters;
+                _queue.Add(Task.FromResult<Action>(() => _console(call)));
+                // The arguments are read from what the event carries; the objects this session was handed are let go.
                 foreach (var arg in args.EnumerateArray())
                 {
                     if (arg.TryGetProperty("objectId", out var objectId))
@@ -586,7 +596,7 @@ internal sealed class ThrownValueTarget
                 TaskScheduler.Default
             );
 
-    // The exceptions a page and the targets under it tell of, each read at once and handled one at a time in the order they came.
+    // The console calls and exceptions a page and the targets under it tell of, each read at once and handled one at a time in the order they came.
     private sealed class Queue
     {
         private readonly object _gate = new();
