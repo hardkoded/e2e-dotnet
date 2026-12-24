@@ -313,6 +313,12 @@ internal static class ValueEquality
             }
         }
 
+        if (ArrayBufferEquality.Compare(actual, expected) is { } sameBytes)
+        {
+            // toStrictEqual also tells a Memory from a ReadOnlyMemory, as its typeEquality tells two classes apart.
+            return sameBytes && (!strict || actual.GetType() == expected.GetType());
+        }
+
         var kind = KindOf(actual);
         var expectedKind = KindOf(expected);
         if (kind is Kind.Map && expectedKind is Kind.Bag || kind is Kind.Bag && expectedKind is Kind.Map)
@@ -381,10 +387,38 @@ internal static class ValueEquality
     /// The class <c>toStrictEqual</c> compares: an anonymous type, a dictionary, and a map of names are all the plain object of JavaScript, so
     /// they have none; any other type is its own class. A list, an array, and a set compare by their items, not their type.
     /// </summary>
-    private static Type? ClassOf(object value) =>
-        KindOf(value) is Kind.Map || value.GetType().Name.StartsWith("<>f__AnonymousType", StringComparison.Ordinal)
-            ? null
-            : value.GetType();
+    private static Type? ClassOf(object value)
+    {
+        var type = value.GetType();
+        if (type.Name.StartsWith("<>f__AnonymousType", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return KindOf(value) is Kind.Map && !IsDictionarySubclass(type) ? null : type;
+    }
+
+    // A class of the caller's own that derives from a .NET dictionary, as upstream's `class Inventory extends Map`.
+    internal static bool IsDictionarySubclass(Type type)
+    {
+        static bool IsFramework(Type candidate) =>
+            candidate.Namespace?.StartsWith("System", StringComparison.Ordinal) == true;
+
+        if (IsFramework(type))
+        {
+            return false;
+        }
+
+        for (var parent = type.BaseType; parent is not null && parent != typeof(object); parent = parent.BaseType)
+        {
+            if (IsFramework(parent) && typeof(IEnumerable).IsAssignableFrom(parent))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     private static bool NumbersEqual(object actual, object expected)
     {
@@ -600,10 +634,13 @@ internal static class ValueEquality
 
     private static bool HasStringKeys(object value) => Entries(value)!.All(entry => entry.Key is string);
 
-    /// <summary>Whether the value is an object to <c>toMatchObject</c>: a bag, a map, a set, or an array; not a string, a number, or a date.</summary>
+    /// <summary>Whether the value is an object to <c>toMatchObject</c>: a bag, a map, a set, or an array; or a byte buffer; not a string, a number, or a date.</summary>
     public static bool IsObject(object value) => IsContainer(value);
 
-    private static bool IsContainer(object value) => KindOf(value) is Kind.Bag or Kind.Map or Kind.Set or Kind.Sequence;
+    private static bool IsContainer(object value) =>
+        KindOf(value) is Kind.Bag or Kind.Map or Kind.Set or Kind.Sequence
+        || ArrayBufferEquality.IsArrayBuffer(value)
+        || ArrayBufferEquality.IsDataView(value);
 
     private static Kind KindOf(object value)
     {

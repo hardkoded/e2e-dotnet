@@ -1497,6 +1497,18 @@ public sealed class E2ESession : IAsyncDisposable
             );
         }
 
+        // Upstream's `steps.run('session', 'session.save', name, ...)`.
+        await _scope
+            .Steps.RunAsync(StepKind.Session, "session.save", name, async () =>
+            {
+                await StageSessionAsync(staging, name, cancellationToken).ConfigureAwait(false);
+                return true;
+            })
+            .ConfigureAwait(false);
+    }
+
+    private async Task StageSessionAsync(SessionStaging staging, string name, CancellationToken cancellationToken)
+    {
         // The action timeout ends the call through its own token, so the engine tells a timeout from the caller stopping (OperationContext.TimeoutSignal).
         using var timeout = new CancellationTokenSource();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(
@@ -1512,6 +1524,8 @@ public sealed class E2ESession : IAsyncDisposable
         var state = await _scope
             .Target.CaptureState!(OperationContext.Test with { Signal = linked.Token, TimeoutSignal = timeout.Token })
             .ConfigureAwait(false);
+        // A state that arrives after the call was cut is not saved (upstream's `if (signal.aborted) throw`).
+        linked.Token.ThrowIfCancellationRequested();
         staging.Stage(name, state, Secrecy.CarriedSecrets(_scope, _config?.AllSecrets ?? []));
     }
 
@@ -1741,7 +1755,8 @@ public sealed class E2ESession : IAsyncDisposable
     }
 
     /// <summary>The error a body the test's own timeout cut short fails with (upstream's <c>TestTimeoutError</c>).</summary>
-    internal TestException TestTimeoutError() => TimeoutFailure(_testTimeout, null, IsHosted);
+    internal TestException TestTimeoutError() =>
+        TimeoutFailure(_attemptTimeout?.Timeout ?? _testTimeout, null, IsHosted);
 
     /// <summary>
     /// Stops what the body left in flight on the hosts and sessions it opened, however it ended: an opening under way is cancelled and a session with a

@@ -755,6 +755,15 @@ internal static class ValueFormat
         {
             case null:
                 return "null";
+            // JSON.stringify gives {} for an ArrayBuffer and a DataView; the strict print shows the bytes.
+            case Memory<byte> or ReadOnlyMemory<byte> or ArraySegment<byte> when !strict:
+                return "{}";
+            case Memory<byte> memory:
+                return "Memory<Byte> " + Bytes(memory.Span);
+            case ReadOnlyMemory<byte> memory:
+                return "ReadOnlyMemory<Byte> " + Bytes(memory.Span);
+            case ArraySegment<byte> segment:
+                return "ArraySegment<Byte> " + Bytes(segment.AsSpan());
             case UndefinedValue:
                 // JSON.stringify gives undefined at the top, and String(undefined) is the text.
                 return "undefined";
@@ -835,11 +844,13 @@ internal static class ValueFormat
         }
     }
 
+    private static string Bytes(ReadOnlySpan<byte> bytes) => "[" + string.Join(',', bytes.ToArray()) + "]";
+
     /// <summary>A strict print opens an object with its class name, as <c>Order { id: 1 }</c>; an anonymous type, a dictionary and a list print bare.</summary>
     private static string Named(object value, bool strict)
     {
         var type = value.GetType();
-        if (!strict || type.Name.StartsWith('<') || value is IDictionary)
+        if (!strict || type.Name.StartsWith('<') || value is IDictionary && !ValueEquality.IsDictionarySubclass(type))
         {
             return "";
         }

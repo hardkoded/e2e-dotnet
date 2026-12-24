@@ -7,8 +7,7 @@ namespace E2E.Tests.ExpectUnitMatchers;
 /// <summary>
 /// <c>describe('toContainEqual')</c> of upstream's <c>expect-unit-matchers.test.ts</c>. <c>stops at the first match, and refuses an iterator that is not
 /// callable</c> is ported in part (<c>Partial_</c>): a .NET value has no <c>Symbol.iterator</c> to be a number or a getter, so only the first-match half
-/// and the non-collection refusal remain. Not ported: the ArrayBuffer and DataView rows of <c>finds an item by toEqual rules, stopping at the first match</c>
-/// (a .NET value has no ArrayBuffer or DataView).
+/// and the non-collection refusal remain.
 /// </summary>
 public sealed class ToContainEqualTests
 {
@@ -19,6 +18,20 @@ public sealed class ToContainEqualTests
         Expect.That(new HashSet<object> { new { sku = "a" } }).ToContainEqual(new { sku = "a" });
         Expect.That(new[] { new { sku = "a", qty = 2 } }).ToContainEqual(Expect.ObjectContaining(new { sku = "a" }));
         Expect.That(new[] { new { sku = "a" } }).Not.ToContainEqual(new { sku = "c" });
+        ReadOnlyMemory<byte> buffer = new byte[] { 1, 2 };
+        ReadOnlyMemory<byte> other = new byte[] { 1, 3 };
+        Expect
+            .That(new object[] { buffer, new { sku = "b" } })
+            .ToContainEqual((ReadOnlyMemory<byte>)new byte[] { 1, 2 });
+        Expect.That(new HashSet<object> { buffer }).Not.ToContainEqual(other);
+        Expect.That(new[] { new ArraySegment<byte>([1, 2]) }).ToContainEqual(new ArraySegment<byte>([1, 2]));
+        Expect.That(new[] { new ArraySegment<byte>([1, 2]) }).Not.ToContainEqual(new ArraySegment<byte>([1, 3]));
+        Expect.That(new[] { buffer }).ToContain((ReadOnlyMemory<byte>)new byte[] { 1, 2 });
+        Expect.That(new[] { buffer }).Not.ToContain(other);
+        Fixtures.FailsWith(
+            () => Expect.That(new[] { buffer }).ToContainEqual(other),
+            "expected [{}] to contain an item equal to {}"
+        );
     }
 
     [Fact]

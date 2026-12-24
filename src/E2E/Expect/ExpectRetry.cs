@@ -257,6 +257,12 @@ internal static class ExpectRetry
                             {
                                 throw;
                             }
+                            catch (SkipException)
+                            {
+                                // The try ended: what it left running is cancelled, as for any other try that threw.
+                                await attempt.CancelAsync().ConfigureAwait(false);
+                                throw;
+                            }
                             catch (TimeoutException)
                             {
                                 var now = Current();

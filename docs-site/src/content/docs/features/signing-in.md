@@ -31,7 +31,7 @@ From a clone of this repo, run the tool with `dotnet run --project src/E2E.Cli -
 
 ## Reuse authenticated sessions
 
-Sign in once, then start other tests signed in. Mark the sign-in test `[E2ESetup("title", Saves = ["admin"])]` instead of `[Test]`. Its body signs in, checks that it worked, and calls `await SaveSessionAsync("admin")` once for each name in `Saves`. Mark a test or a class `[E2ESession("admin")]` to restore that session before the body runs.
+Sign in once, then start other tests signed in. Mark the sign-in test `[E2ESetup("title", Saves = ["admin"])]` instead of `[Test]`. Its body signs in, checks that it worked, and calls `await SaveSessionAsync("admin")` once for each name in `Saves`. Each call is a `session.save` step in the report. Mark a test or a class `[E2ESession("admin")]` to restore that session before the body runs.
 
 ```csharp
 public sealed class Dashboard : E2ETest

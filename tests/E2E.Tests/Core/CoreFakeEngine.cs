@@ -250,6 +250,9 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
     /// <summary>Throws when a session captures its state.</summary>
     public Func<Exception?>? OnCapture { get; init; }
 
+    /// <summary>A capture that takes a while: upstream's <c>onCapture</c> returning a promise.</summary>
+    public Func<Task>? OnCaptureTask { get; init; }
+
     /// <summary>The expiry a capture reports, as an engine's stored state carries one.</summary>
     public string? StateExpiresAt { get; init; }
 
@@ -573,12 +576,17 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
             return Task.FromResult("screenshots/fake.png");
         }
 
-        public Task<EngineStorageData> CaptureStateAsync(CancellationToken cancellationToken) =>
-            owner.OnCapture?.Invoke() is { } failure
-                ? Task.FromException<EngineStorageData>(failure)
-                : Task.FromResult(
-                    new EngineStorageData(Encoding.UTF8.GetBytes("""{"ok":true}"""), owner.StateExpiresAt)
-                );
+        public async Task<EngineStorageData> CaptureStateAsync(CancellationToken cancellationToken)
+        {
+            if (owner.OnCaptureTask is { } capture)
+            {
+                await capture().ConfigureAwait(false);
+            }
+
+            return owner.OnCapture?.Invoke() is { } failure
+                ? throw failure
+                : new EngineStorageData(Encoding.UTF8.GetBytes("""{"ok":true}"""), owner.StateExpiresAt);
+        }
 
         public Task RestoreStateAsync(EngineStorageData state, CancellationToken cancellationToken)
         {

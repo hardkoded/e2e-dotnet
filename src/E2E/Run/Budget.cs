@@ -22,6 +22,7 @@ internal sealed class AttemptBudget : IDisposable
     private readonly CancellationTokenSource _bodyTimedOut = new();
     private readonly CancellationTokenRegistration _testEnded;
     private CancellationTokenSource _current;
+    private (CancellationToken Reading, CancellationTokenSource Phase, CancellationToken Token)? _combined;
     private bool _disposed;
     private bool _cancelledByOwner;
     private bool _aborted;
@@ -104,7 +105,10 @@ internal sealed class AttemptBudget : IDisposable
         return closing && _closed is not null ? _closed() : Reason?.Invoke();
     }
 
-    /// <summary>The signal the running phase's operations are cancelled with; an ended one for work a phase left running (upstream's <c>ENDED</c>).</summary>
+    /// <summary>
+    /// The signal the running phase's operations are cancelled with; an ended one for work a phase left running (upstream's <c>ENDED</c>).
+    /// Inside an <c>expect.poll</c> read or a <c>toPass</c> try it also ends with that read or try (upstream's <c>readSignal()</c>).
+    /// </summary>
     public CancellationToken Token
     {
         get
@@ -114,9 +118,23 @@ internal sealed class AttemptBudget : IDisposable
                 // A phase that ended for a reason of its own (a closed session) starts nothing more, and the reason is the error.
                 return _disposed ? (_closed is null ? new CancellationToken(canceled: true) : throw _closed())
                     : PollScopes.LeftRunning() ? new CancellationToken(canceled: true)
+                    : PollScopes.PollReadSignal() is { CanBeCanceled: true } reading ? EndingWith(reading)
                     : _current.Token;
             }
         }
+    }
+
+    // The running phase's signal that also ends with a read or try, one per read and phase (upstream's cached `AbortSignal.any`). Called under the gate.
+    private CancellationToken EndingWith(CancellationToken reading)
+    {
+        if (_combined is not { } combined || combined.Reading != reading || combined.Phase != _current)
+        {
+            var source = CancellationTokenSource.CreateLinkedTokenSource(reading, _current.Token);
+            _sources.Add(source);
+            _combined = (reading, _current, source.Token);
+        }
+
+        return _combined.Value.Token;
     }
 
     /// <summary>

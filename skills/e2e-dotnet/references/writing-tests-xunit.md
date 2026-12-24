@@ -95,7 +95,7 @@ public sealed class BillingTests : E2ETest
 Sign in once, then start other tests signed in (upstream's `test.setup` and
 `session`). Mark the sign-in test `[E2ESetup("title", Saves = ["admin"])]`
 instead of `[Fact]`; its body signs in, checks that it worked, and calls
-`await SaveSessionAsync("admin")` once for each name in `Saves`. Mark a test or
+`await SaveSessionAsync("admin")` once for each name in `Saves` (each call is a `session.save` step). Mark a test or
 a class `[E2ESession("admin")]` to restore it before the body runs.
 
 ```csharp
