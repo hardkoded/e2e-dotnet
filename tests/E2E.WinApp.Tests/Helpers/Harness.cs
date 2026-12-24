@@ -81,10 +81,29 @@ public sealed class Harness : IAsyncDisposable
     /// <summary>The worker and the handle the v2 engine opens over this harness's engine; the handle's dispose closes the session.</summary>
     public async Task<EngineSessionHandle> OpenHandleAsync()
     {
-        var worker = await WinAppEngine
-            .Create(Engine)
-            .Start!(new EngineStartOptions<WinAppWorkerData> { ProjectRoot = Root, OnNotice = _ => { } });
-        return await worker.Open(new EngineOpenOptions { AttemptId = "a1" });
+        var worker = Track(
+            await WinAppEngine
+                .Create(Engine)
+                .Start!(new EngineStartOptions<WinAppWorkerData> { ProjectRoot = Root, OnNotice = _ => { } })
+        );
+        return Track(await worker.Open(new EngineOpenOptions { AttemptId = "a1" }));
+    }
+
+    private readonly List<EngineWorker> _workers = [];
+    private readonly List<EngineSessionHandle> _handles = [];
+
+    /// <summary>Has <see cref="DisposeAsync"/> dispose <paramref name="worker"/>, so a failed assertion leaves none open.</summary>
+    public EngineWorker Track(EngineWorker worker)
+    {
+        _workers.Add(worker);
+        return worker;
+    }
+
+    /// <summary>Has <see cref="DisposeAsync"/> dispose <paramref name="handle"/>, so a failed assertion leaves none open.</summary>
+    public EngineSessionHandle Track(EngineSessionHandle handle)
+    {
+        _handles.Add(handle);
+        return handle;
     }
 
     /// <summary>Starts a session and opens the app on the scripted settings window.</summary>
@@ -117,9 +136,48 @@ public sealed class Harness : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        if (Session is { } session)
+        var options = new EngineDisposeOptions { Timeout = TimeSpan.FromSeconds(5) };
+        // Every disposal runs, handles before the workers that opened them, whichever one throws.
+        var failures = new List<Exception>();
+        foreach (var handle in _handles)
         {
-            await session.DisposeAsync();
+            try
+            {
+                await handle.Dispose!(options);
+            }
+            catch (Exception cause)
+            {
+                failures.Add(cause);
+            }
+        }
+
+        foreach (var worker in _workers)
+        {
+            try
+            {
+                await worker.Dispose(options);
+            }
+            catch (Exception cause)
+            {
+                failures.Add(cause);
+            }
+        }
+
+        try
+        {
+            if (Session is { } session)
+            {
+                await session.DisposeAsync();
+            }
+        }
+        catch (Exception cause)
+        {
+            failures.Add(cause);
+        }
+
+        if (failures.Count > 0)
+        {
+            throw new AggregateException(failures);
         }
     }
 }

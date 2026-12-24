@@ -56,7 +56,9 @@ public static class WinAppEngine
             Start = options =>
             {
                 ArgumentNullException.ThrowIfNull(options);
-                var starting = AppOf(options.App) is { } app ? engine.WithApp(app) : engine;
+                var app = StartApp(engine.Options.App, options.App);
+                // The engine itself when the app is its own: its sessions then show in its ActiveSessions, where WinAppTools looks.
+                var starting = app == engine.Options.App ? engine : engine.WithApp(app);
                 var projectRoot = options.ProjectRoot ?? Directory.GetCurrentDirectory();
                 // Admission: one handle at a time on a worker. `current` is taken before the start awaits, so two opens cannot both pass,
                 // and it is released by the dispose of the handle that holds it.
@@ -125,11 +127,12 @@ public static class WinAppEngine
                                     }
                                     finally
                                     {
+                                        // Only the handle that holds the slot frees it: a second dispose of an earlier handle frees none.
                                         lock (gate)
                                         {
-                                            taken = false;
                                             if (ReferenceEquals(held, session))
                                             {
+                                                taken = false;
                                                 held = null;
                                             }
                                         }
@@ -258,16 +261,33 @@ public static class WinAppEngine
             }
             : declared;
 
-    /// <summary>The app the runner resolved for the target, when it names one; direct callers fall back to the factory options. .NET-only.</summary>
-    private static WinAppApp? AppOf(EngineAppInfo? app) =>
-        app is { AppPath: not null } or { BundleId: not null }
+    /// <summary>
+    /// The app a worker starts its sessions with. An app the engine was created over (its options, which a test base class or
+    /// <c>E2E_WINAPP_APP_PATH</c> set) wins over the one the runner resolved for the target, and the declared launch arguments win over the
+    /// engine's when the target names no app itself. With no app in the options, the runner's app is the one. .NET-only.
+    /// </summary>
+    private static WinAppApp StartApp(WinAppApp own, EngineAppInfo? declared)
+    {
+        var declaredNamesApp = declared is { AppPath: not null } or { BundleId: not null };
+        if (own is { AppPath: not null } or { BundleId: not null })
+        {
+            return own with
+            {
+                LaunchArguments = declaredNamesApp
+                    ? own.LaunchArguments ?? declared!.LaunchArguments
+                    : declared?.LaunchArguments ?? own.LaunchArguments,
+            };
+        }
+
+        return declaredNamesApp
             ? new WinAppApp
             {
-                AppPath = app.AppPath,
-                BundleId = app.BundleId,
-                LaunchArguments = app.LaunchArguments,
+                AppPath = declared!.AppPath,
+                BundleId = declared.BundleId,
+                LaunchArguments = declared.LaunchArguments,
             }
-            : null;
+            : own;
+    }
 
     /// <summary>
     /// The snapshot of an observation: the one screen root and its viewport. .NET-only: the session returns the port's observation, and

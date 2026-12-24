@@ -49,8 +49,8 @@ public sealed class HandleTests
     {
         await using var harness = new Harness();
         var engine = WinAppEngine.Create(harness.Engine);
-        var worker = await engine.Start!(Start());
-        var handle = await worker.Open(Open());
+        var worker = harness.Track(await engine.Start!(Start()));
+        var handle = harness.Track(await worker.Open(Open()));
         Assert.Contains("tap", handle.Actions!.Kinds);
         Assert.Null(handle.PointerActions);
         Assert.Null(handle.Navigate);
@@ -82,8 +82,8 @@ public sealed class HandleTests
     {
         await using var harness = new Harness();
         harness.Driver.Trees[FakeWindowDriver.MainHandle] = RawElements.Settings();
-        var worker = await WinAppEngine.Create(harness.Engine).Start!(Start());
-        var handle = await worker.Open(Open());
+        var worker = harness.Track(await WinAppEngine.Create(harness.Engine).Start!(Start()));
+        var handle = harness.Track(await worker.Open(Open()));
         var call = new EngineCall(CancellationToken.None, TimeSpan.FromSeconds(5), OperationOrigin.Agent);
         await handle.Restart!(call);
         var snapshot = await handle.Observe!(null, call);
@@ -99,14 +99,14 @@ public sealed class HandleTests
     {
         await using var harness = new Harness();
         harness.Driver.Trees[FakeWindowDriver.MainHandle] = RawElements.Settings();
-        var worker = await WinAppEngine.Create(harness.Engine).Start!(Start());
-        var first = await worker.Open(Open());
+        var worker = harness.Track(await WinAppEngine.Create(harness.Engine).Start!(Start()));
+        var first = harness.Track(await worker.Open(Open()));
         var refused = await Assert.ThrowsAsync<EngineException>(() => worker.Open(Open()));
         Assert.Equal(EngineErrorCodes.UnsupportedCapability, refused.Code);
         Assert.Single(harness.Engine.ActiveSessions);
         await first.Dispose!(Dispose);
         Assert.Empty(harness.Engine.ActiveSessions);
-        var next = await worker.Open(Open());
+        var next = harness.Track(await worker.Open(Open()));
         Assert.Single(harness.Engine.ActiveSessions);
         await next.Dispose!(Dispose);
         await worker.Dispose(Dispose);
@@ -117,11 +117,11 @@ public sealed class HandleTests
     {
         await using var harness = new Harness();
         harness.Driver.Trees[FakeWindowDriver.MainHandle] = RawElements.Settings();
-        var worker = await WinAppEngine.Create(harness.Engine).Start!(Start());
+        var worker = harness.Track(await WinAppEngine.Create(harness.Engine).Start!(Start()));
         using var canceled = new CancellationTokenSource();
         await canceled.CancelAsync();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => worker.Open(Open(canceled.Token)));
-        var next = await worker.Open(Open());
+        var next = harness.Track(await worker.Open(Open()));
         Assert.Single(harness.Engine.ActiveSessions);
         await next.Dispose!(Dispose);
         await worker.Dispose(Dispose);
@@ -131,9 +131,73 @@ public sealed class HandleTests
     public async Task Refuses_an_open_once_the_worker_is_disposed()
     {
         await using var harness = new Harness();
-        var worker = await WinAppEngine.Create(harness.Engine).Start!(Start());
+        var worker = harness.Track(await WinAppEngine.Create(harness.Engine).Start!(Start()));
         await worker.Dispose(Dispose);
         var refused = await Assert.ThrowsAsync<EngineException>(() => worker.Open(Open()));
         Assert.Equal(EngineErrorCodes.InvalidState, refused.Code);
+    }
+
+    [Fact]
+    public async Task Frees_no_slot_when_an_earlier_handle_is_disposed_again()
+    {
+        await using var harness = new Harness();
+        harness.Driver.Trees[FakeWindowDriver.MainHandle] = RawElements.Settings();
+        var worker = harness.Track(await WinAppEngine.Create(harness.Engine).Start!(Start()));
+        var first = harness.Track(await worker.Open(Open()));
+        await first.Dispose!(Dispose);
+        var second = harness.Track(await worker.Open(Open()));
+        await first.Dispose!(Dispose);
+        var refused = await Assert.ThrowsAsync<EngineException>(() => worker.Open(Open()));
+        Assert.Equal(EngineErrorCodes.UnsupportedCapability, refused.Code);
+        Assert.Single(harness.Engine.ActiveSessions);
+        await second.Dispose!(Dispose);
+    }
+
+    [Fact]
+    public async Task Keeps_the_app_the_engine_was_created_over_when_the_target_declares_another()
+    {
+        await using var harness = new Harness();
+        var worker = harness.Track(
+            await WinAppEngine
+                .Create(harness.Engine)
+                .Start!(
+                    Start() with
+                    {
+                        App = new EngineAppInfo { AppPath = "bin/Other.exe", LaunchArguments = ["--declared"] },
+                    }
+                )
+        );
+        var handle = harness.Track(await worker.Open(Open()));
+        var session = ((Window)handle.Extend!(null!, null!).Context!).Session;
+        Assert.Equal(Path.GetFullPath("bin/Desk.exe", Harness.Root), session.AppPath);
+    }
+
+    [Fact]
+    public async Task Starts_with_the_runners_app_when_the_engine_was_created_over_none()
+    {
+        await using var harness = new Harness(Harness.Options(appPath: null, bundleId: null));
+        var worker = harness.Track(
+            await WinAppEngine
+                .Create(harness.Engine)
+                .Start!(Start() with { App = new EngineAppInfo { AppPath = "bin/Other.exe" } })
+        );
+        var handle = harness.Track(await worker.Open(Open()));
+        var session = ((Window)handle.Extend!(null!, null!).Context!).Session;
+        Assert.Equal(Path.GetFullPath("bin/Other.exe", Harness.Root), session.AppPath);
+    }
+
+    [Fact]
+    public async Task Launches_with_the_declared_arguments_when_the_target_names_no_app()
+    {
+        await using var harness = new Harness(Harness.Options(launchArguments: ["--factory"]));
+        harness.Driver.Trees[FakeWindowDriver.MainHandle] = RawElements.Settings();
+        var worker = harness.Track(
+            await WinAppEngine
+                .Create(harness.Engine)
+                .Start!(Start() with { App = new EngineAppInfo { LaunchArguments = ["--declared"] } })
+        );
+        var handle = harness.Track(await worker.Open(Open()));
+        await handle.Restart!(new EngineCall(CancellationToken.None, TimeSpan.FromSeconds(5), OperationOrigin.Test));
+        Assert.Equal("launch Desk.exe --declared", harness.Driver.Calls[0]);
     }
 }

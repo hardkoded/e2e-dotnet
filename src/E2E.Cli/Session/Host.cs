@@ -50,8 +50,19 @@ internal sealed class SessionHostOptions
     public Func<TargetConfig, bool, EngineHandle?>? CreateEngineHandle { get; init; }
 
     /// <summary>Creates the engine of one session: the target's, and whether the session shows its UI. The platform of the target picks the engine.</summary>
-    public Func<TargetConfig, bool, IEngine> CreateEngine { get; init; } =
-        (target, headed) => TargetEngines.Create(target, !headed, DeviceTargets.Create, MacosTargets.Create);
+    public Func<TargetConfig, bool, IEngine> CreateEngine
+    {
+        get => _createEngine ?? DefaultCreateEngine;
+        init => _createEngine = value;
+    }
+
+    private Func<TargetConfig, bool, IEngine>? _createEngine;
+
+    /// <summary>Whether a caller injected <see cref="CreateEngine"/>, which then stands ahead of the engine the target's platform picks. .NET-only.</summary>
+    internal bool HasCustomCreateEngine => _createEngine is not null;
+
+    private static IEngine DefaultCreateEngine(TargetConfig target, bool headed) =>
+        TargetEngines.Create(target, !headed, DeviceTargets.Create, MacosTargets.Create);
 
     /// <summary>Creates the device engine of a session whose <c>engine.options.device</c> names a hosted provider (<c>limrun</c> or <c>devflow</c>).</summary>
     public Func<TargetConfig, ProviderCall, IEngine> CreateDeviceEngine { get; init; } = DeviceTargets.Create;
@@ -538,15 +549,9 @@ internal class SessionHost : IDisposable
             // A target that holds an engine handle is driven as it is, as upstream drives every engine: no IEngine stands in for it.
             // An engine of contract v2 the target declares is driven as it is too, with no handle in between.
             var definition =
-                source.Engine is null && target.Engine is { } declaredEngine ? EngineDefinitions.Of(declaredEngine)
-                : target is { Engine: null, EngineHandle: null, Platform: "windows" }
-                    ? EngineDefinitions.Of(
-                        WindowsTargets.Create(
-                            target,
-                            physicalInput: source.Engine is { } windows && Config.WindowsPhysicalInputOf(windows.Engine)
-                        )
-                    )
-                : null;
+                source.Engine is null && target.Engine is { } declaredEngine
+                    ? EngineDefinitions.Of(declaredEngine)
+                    : null;
             var handle = source.Engine is null && definition is null ? target.EngineHandle : null;
             if (definition is not null)
             {
@@ -670,6 +675,23 @@ internal class SessionHost : IDisposable
                         config.Secrets,
                         config.Credentials
                     );
+                }
+
+                // A windows target no handle factory and no injected engine factory serves runs on the v2 engine of E2E.WinApp.
+                if (
+                    handle is null
+                    && definition is null
+                    && !_options.HasCustomCreateEngine
+                    && target is { Engine: null, EngineHandle: null, Platform: "windows" }
+                )
+                {
+                    definition = EngineDefinitions.Of(
+                        WindowsTargets.Create(
+                            target,
+                            physicalInput: source.Engine is { } windows && Config.WindowsPhysicalInputOf(windows.Engine)
+                        )
+                    );
+                    TargetApps.CheckTargetApp(target, definition);
                 }
 
                 engine =
@@ -860,7 +882,15 @@ internal class SessionHost : IDisposable
             // The app as the session resolved it: the declared URL or the service's, named by the engine that opened it, read back from that
             // engine as it stands now (a test may have replaced it).
             var appIdentity =
-                handle is not null
+                definition is not null
+                    ? TargetApps.ResolveTargetIdentity(
+                        target.Name,
+                        definition,
+                        config.ProjectRoot,
+                        target.AppIdentity,
+                        target.App
+                    )
+                : handle is not null
                     ? TargetApps.ResolveTargetIdentity(
                         target.Name,
                         handle,

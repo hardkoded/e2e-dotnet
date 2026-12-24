@@ -454,16 +454,22 @@ internal static partial class Doctor
             try
             {
                 // An explicit CreateEngine stays ahead of every engine the target declares, as it was before handles could be built here.
-                definition = options.CreateEngine is null
-                    ? target.Engine
-                        ?? (
-                            target is { EngineHandle: null, Platform: "windows" } ? WindowsTargets.Create(target) : null
-                        )
-                    : null;
+                definition = options.CreateEngine is null ? target.Engine : null;
                 held =
                     options.CreateEngine is null && definition is null
                         ? target.EngineHandle ?? options.CreateEngineHandle?.Invoke(target, options.Headed)
                         : null;
+                // A windows target no handle factory serves runs on the v2 engine of E2E.WinApp.
+                if (
+                    options.CreateEngine is null
+                    && definition is null
+                    && held is null
+                    && target is { EngineHandle: null, Platform: "windows" }
+                )
+                {
+                    definition = WindowsTargets.Create(target);
+                }
+
                 // A v2 engine is checked as it is, with its own doctor, and so is a handle: not through an IEngine built for it.
                 if (definition is not null)
                 {
