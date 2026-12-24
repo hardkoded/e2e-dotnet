@@ -4,6 +4,7 @@
 
 using System.Net;
 using System.Text;
+using System.Text.Json.Nodes;
 using E2E.Mobile;
 
 namespace E2E.Expo.Tests.Client;
@@ -112,6 +113,67 @@ public sealed class EasSessionsTests
         );
         Assert.Equal("Expo: unexpected response to ensureDeviceRunSessionStopped", error.Message);
     }
+
+    [Fact]
+    public async Task Sends_the_device_profile_and_system_image_under_the_platform_and_leaves_the_platform_out_when_neither_is_set()
+    {
+        var handler = new CreateCapture();
+        var client = new EasSessions(new ExpoCredentials("expo-test", null), new HttpClient(handler));
+        var systemImagePackage = "system-images;android-37.0;google_apis;x86_64";
+        var android = new EasSessionParams
+        {
+            AppId = "p1",
+            Platform = MobilePlatform.Android,
+            Name = "e2e android 1 of 1",
+            Tags = [],
+        };
+        await client.CreateAsync(
+            android with
+            {
+                DeviceIdentifier = "pixel_9",
+                SystemImagePackage = systemImagePackage,
+            },
+            CancellationToken.None
+        );
+        await client.CreateAsync(android with { SystemImagePackage = systemImagePackage }, CancellationToken.None);
+        await client.CreateAsync(android, CancellationToken.None);
+        var inputs = handler.Inputs;
+        Assert.Equal(3, inputs.Count);
+        var both = inputs[0]["android"]!.AsObject();
+        Assert.Equal("pixel_9", both["deviceIdentifier"]!.GetValue<string>());
+        Assert.Equal(systemImagePackage, both["systemImagePackage"]!.GetValue<string>());
+        Assert.False(inputs[0].ContainsKey("systemImagePackage"));
+        var imageOnly = inputs[1]["android"]!.AsObject();
+        Assert.False(imageOnly.ContainsKey("deviceIdentifier"));
+        Assert.Equal(systemImagePackage, imageOnly["systemImagePackage"]!.GetValue<string>());
+        Assert.False(inputs[1].ContainsKey("deviceIdentifier"));
+        Assert.False(inputs[2].ContainsKey("android"));
+        Assert.False(inputs[2].ContainsKey("deviceIdentifier"));
+        Assert.False(inputs[2].ContainsKey("systemImagePackage"));
+    }
+
+    /// <summary>A client whose every create request is answered, recording the input each create sends.</summary>
+    internal sealed class CreateCapture : HttpMessageHandler
+    {
+        private const string CreateAnswer =
+            """{ "deviceRunSession": { "createDeviceRunSession": { "id": "s1", "app": { "slug": "shop", "ownerAccount": { "name": "acme" } } } } }""";
+
+        public List<JsonObject> Inputs { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken
+        )
+        {
+            var body = JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancellationToken))!.AsObject();
+            var input = body["variables"]!["input"]!.AsObject();
+            Inputs.Add(input);
+            return Json(new JsonObject { ["data"] = JsonNode.Parse(CreateAnswer)!.AsObject() });
+        }
+    }
+
+    private static HttpResponseMessage Json(JsonObject body) =>
+        new(HttpStatusCode.OK) { Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json") };
 
     internal sealed class Answer(string body, HttpStatusCode status) : HttpMessageHandler
     {

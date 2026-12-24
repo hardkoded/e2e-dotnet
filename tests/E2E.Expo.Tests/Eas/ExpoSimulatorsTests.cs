@@ -232,6 +232,46 @@ public sealed class ExpoSimulatorsTests : IDisposable
     }
 
     [Fact]
+    public async Task Boots_an_Android_emulator_from_a_system_image_with_or_without_a_device_profile_trimmed()
+    {
+        var systemImage = "system-images;android-37.0;google_apis;x86_64";
+        await Provider(
+                new ExpoSimulatorsOptions
+                {
+                    ProjectId = "p1",
+                    Device = "pixel_9",
+                    SystemImage = systemImage,
+                }
+            )
+            .AcquireAsync(Request(r => r with { Platform = MobilePlatform.Android }), default);
+        var input = _eas.Create(0);
+        Assert.Equal("ANDROID", input["platform"]!.GetValue<string>());
+        AssertJson(
+            $$"""
+            {
+              "deviceIdentifier": "pixel_9",
+              "systemImagePackage": "{{systemImage}}"
+            }
+            """,
+            input["android"]
+        );
+        _eas.Calls = [];
+        await Provider(new ExpoSimulatorsOptions { ProjectId = "p1", SystemImage = $"  {systemImage}\n" })
+            .AcquireAsync(Request(r => r with { Platform = MobilePlatform.Android }), default);
+        var trimmed = _eas.Create(0);
+        AssertJson(
+            $$"""
+            {
+              "systemImagePackage": "{{systemImage}}"
+            }
+            """,
+            trimmed["android"]
+        );
+        Assert.False(trimmed["android"]!.AsObject().ContainsKey("deviceIdentifier"));
+        Assert.False(trimmed.ContainsKey("systemImagePackage"));
+    }
+
+    [Fact]
     public async Task Leases_a_session_whose_queue_was_brief_without_a_queue_line()
     {
         _eas.States =
@@ -503,6 +543,41 @@ public sealed class ExpoSimulatorsTests : IDisposable
         var invalid = Assert.Throws<ConfigurationException>(() => Provider(options));
         Assert.Equal("INVALID_CONFIG", invalid.Code);
         Assert.Contains($"`{option}` must be a non-negative integer", invalid.Message, StringComparison.Ordinal);
+        Assert.Empty(_eas.Calls);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Partial_Rejects_a_blank_systemImage_at_config_load(string systemImage)
+    {
+        var invalid = Assert.Throws<ConfigurationException>(() =>
+            Provider(new ExpoSimulatorsOptions { ProjectId = "p1", SystemImage = systemImage })
+        );
+        Assert.Equal("INVALID_CONFIG", invalid.Code);
+        Assert.Contains("`systemImage` must be a non-empty string", invalid.Message, StringComparison.Ordinal);
+        Assert.Empty(_eas.Calls);
+    }
+
+    [Fact]
+    public async Task Partial_Rejects_an_iOS_lease_with_a_system_image_before_calling_Expo()
+    {
+        var failure = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            Provider(
+                    new ExpoSimulatorsOptions
+                    {
+                        ProjectId = "p1",
+                        SystemImage = "system-images;android-37.0;google_apis;x86_64",
+                    }
+                )
+                .AcquireAsync(Request(), default)
+        );
+        Assert.Equal("INVALID_CONFIG", failure.Code);
+        Assert.Contains(
+            "`systemImage` applies to Android only; target \"ios\" asks for ios",
+            failure.Message,
+            StringComparison.Ordinal
+        );
         Assert.Empty(_eas.Calls);
     }
 
