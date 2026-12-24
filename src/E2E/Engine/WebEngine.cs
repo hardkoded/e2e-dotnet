@@ -4144,8 +4144,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         )
         {
             var mouse = Page.Mouse;
-            var x = (float)Math.Round(at.X, MidpointRounding.AwayFromZero);
-            var y = (float)Math.Round(at.Y, MidpointRounding.AwayFromZero);
+            var x = (float)at.X;
+            var y = (float)at.Y;
             if (action is not PointerAction.Swipe)
             {
                 onInputSent?.Invoke();
@@ -4200,8 +4200,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         }
 
         /// <summary>
-        /// Upstream's <c>performPointDrag</c>: a pointer drag from one viewport point to another, on whole pixels, with an intermediate move
-        /// so drag handlers see motion; paced over <paramref name="duration"/> when given.
+        /// Upstream's <c>performPointDrag</c>: a pointer drag from one viewport point to another, at the exact points, with an intermediate
+        /// move on whole pixels so drag handlers see motion; paced over <paramref name="duration"/> when given.
         /// </summary>
         private async Task PerformPointDragAsync(
             float fromX,
@@ -4212,8 +4212,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         )
         {
             var mouse = Page.Mouse;
-            var toX = (float)Math.Round(end.X, MidpointRounding.AwayFromZero);
-            var toY = (float)Math.Round(end.Y, MidpointRounding.AwayFromZero);
+            var toX = (float)end.X;
+            var toY = (float)end.Y;
             await mouse.MoveAsync(fromX, fromY).ConfigureAwait(false);
             await mouse.DownAsync().ConfigureAwait(false);
             try

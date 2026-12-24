@@ -275,7 +275,8 @@ internal static class ReadSemantics
             if (isSvg && !isOuterSvg) {
               const ctm = rawGetScreenCTM !== undefined && el instanceof SVGGraphicsElement ? rawGetScreenCTM.call(el) : null;
               if (ctm !== null && [ctm.a, ctm.b, ctm.c, ctm.d].every(Number.isFinite)) {
-                const z = cssZoomOf(el);
+                const screenCTMOmitsZoom = globalThis.CSS.supports("-moz-appearance", "none");
+                const z = screenCTMOmitsZoom ? 1 : cssZoomOf(el);
                 return [ctm.a / z, ctm.b / z, ctm.c / z, ctm.d / z];
               }
             }

@@ -1082,7 +1082,7 @@ internal static class WebTouch
         Func<bool> dialogOpen
     )
     {
-        var point = Whole(at);
+        var point = at;
         try
         {
             await TouchGestureAsync(
@@ -1206,7 +1206,7 @@ internal static class WebTouch
         Func<bool> dialogOpen
     )
     {
-        var point = Whole(at);
+        var point = at;
         try
         {
             await LongPressCoreAsync(page, budget, () => Task.FromResult(point), duration, null, dialogOpen)
@@ -1339,7 +1339,7 @@ internal static class WebTouch
         return TouchDragAsync(
             page,
             budget,
-            new SwipePath(Whole(from), Whole(to)),
+            new SwipePath(from, to),
             hold: null,
             duration: duration ?? SwipeToDefault,
             frame: null,
@@ -1356,7 +1356,7 @@ internal static class WebTouch
         return TouchDragAsync(
             page,
             budget,
-            new SwipePath(Whole(from), Whole(to)),
+            new SwipePath(from, to),
             hold: DragHold,
             duration: null,
             frame: null,

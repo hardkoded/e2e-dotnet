@@ -32,7 +32,7 @@ public sealed class PointerTests : E2ETest
         var box = await BoxOf(Screen.GetByRole("image", "Pointer pad"));
         await Screen.TapAtAsync(new Point(box.X + 40, box.Y + 30));
 
-        await Expect.That(Screen.GetByLabel("Pad state")).ToHaveTextAsync("tapped at 40,30");
+        await Expect.That(Screen.GetByLabel("Pad state")).ToHaveTextAsync($"tapped at {MouseOffset(box, 40, 30)}");
     }
 
     [Test]
@@ -40,12 +40,13 @@ public sealed class PointerTests : E2ETest
     {
         await Screen.NavigateAsync("/pointer");
         var pad = Screen.GetByRole("image", "Pointer pad");
+        var box = await BoxOf(pad);
 
         await pad.TapAsync(new TapOptions { Position = new Point(300, 10) });
-        await Expect.That(Screen.GetByLabel("Pad state")).ToHaveTextAsync("tapped at 300,10");
+        await Expect.That(Screen.GetByLabel("Pad state")).ToHaveTextAsync($"tapped at {MouseOffset(box, 300, 10)}");
 
         await pad.ClickAsync(new TapOptions { Position = new Point(0, 0) });
-        await Expect.That(Screen.GetByLabel("Pad state")).ToHaveTextAsync("tapped at 0,0");
+        await Expect.That(Screen.GetByLabel("Pad state")).ToHaveTextAsync($"tapped at {MouseOffset(box, 0, 0)}");
     }
 
     [Test]
@@ -140,8 +141,7 @@ public sealed class PointerTests : E2ETest
         var events = await WebContext.EvaluateAsync<string>(
             "() => document.querySelector('#diagram-node').dataset.events ?? ''"
         );
-        var at =
-            $"{Math.Round(point.X, MidpointRounding.AwayFromZero)},{Math.Round(point.Y, MidpointRounding.AwayFromZero)}";
+        var at = $"{Math.Floor(point.X)},{Math.Floor(point.Y)}";
         Assert.That(
             events,
             Is.EqualTo(

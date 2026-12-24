@@ -75,7 +75,7 @@ public sealed class ViewportIntersectionOnTheWebEngineTests : IAsyncLifetime
         await _session.ViewportIntersectionAsync(await LocateAsync(selector, frame), Operation, CancellationToken.None);
 
     [Fact]
-    public async Task Measures_the_share_of_the_box_the_viewport_and_clipping_ancestors_leave()
+    public async Task Partial_Measures_the_share_of_the_box_the_viewport_and_clipping_ancestors_leave()
     {
         Assert.Equal(new Intersection(true, 1), await MeasureAsync("#inside"));
         Assert.Equal(new Intersection(true, 0.5), await MeasureAsync("#half-off"));
@@ -84,6 +84,9 @@ public sealed class ViewportIntersectionOnTheWebEngineTests : IAsyncLifetime
         Assert.Equal(new Intersection(false, 0), await MeasureAsync("#clipped-out"));
         Assert.Equal(new Intersection(false, 0), await MeasureAsync("#scrolled-away"));
         Assert.Equal(new Intersection(true, 0.5), await MeasureAsync("#framed", "#frame"));
+        // Upstream also reads 0.5 for an element half above the viewport in an iframe sandboxed without allow-scripts. The port measures
+        // in the page's own world (.NET Playwright reaches no utility world), where that frame delivers no IntersectionObserver entry, so
+        // the read times out.
     }
 
     [Fact]

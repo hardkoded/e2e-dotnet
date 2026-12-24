@@ -116,20 +116,43 @@ public sealed class WebTouchscreenTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Taps_a_backdrop_and_an_option_that_the_page_removes_in_its_own_pointerup_or_pointerdown_handler_as_Playwright_does()
+    {
+        await WithAsync(async session =>
+        {
+            await session.Screen.NavigateAsync("/removes-on-press");
+            await session.Screen.GetByTestId("backdrop").TapAsync();
+            await session.Screen.GetByRole("option", "120 Market Street").TapAsync();
+            var state = await EvalAsync<JsonElement>(
+                session.Screen,
+                "[document.querySelector('#out').textContent, document.querySelector('#address').value]"
+            );
+            Assert.Equal(["closed", "120 Market Street"], Texts(state));
+        });
+    }
+
+    [Fact]
     public async Task Taps_a_viewport_point_and_a_locator_position_at_the_requested_coordinates()
     {
         await WithAsync(async session =>
         {
             await session.Screen.NavigateAsync("/");
-            await session.Screen.TapAtAsync(new Point(50, 30));
+            await EvalAsync<object>(
+                session.Screen,
+                "window.exact = [], addEventListener('touchstart', (event) => exact.push([event.touches[0].clientX, event.touches[0].clientY]))"
+            );
+            await session.Screen.TapAtAsync(new Point(49.5, 30.25));
             await session.Screen.GetByRole("button", "Go").TapAsync(new TapOptions { Position = new Point(12, 18) });
             Assert.Equal(
                 new[] { "touchstart", "touchend", "click", "touchstart", "touchend", "click" },
                 Texts(await EvalAsync<JsonElement>(session.Screen, "window.events"))
             );
+            var exact = await EvalAsync<JsonElement>(session.Screen, "window.exact");
             Assert.Equal(
-                new[] { new[] { 50, 30 }, new[] { 12, 18 } },
-                Points(await EvalAsync<JsonElement>(session.Screen, "window.touchPoints"))
+                new[] { new[] { 49.5, 30.25 }, new[] { 12d, 18d } },
+                exact
+                    .EnumerateArray()
+                    .Select(point => point.EnumerateArray().Select(each => each.GetDouble()).ToArray())
             );
         });
     }
