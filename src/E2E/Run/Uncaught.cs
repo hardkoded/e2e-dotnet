@@ -93,7 +93,9 @@ internal sealed class UncaughtRun : IDisposable
 {
     private readonly CancellationTokenSource _aborted;
     private readonly IDisposable? _release;
+    private readonly Lock _gate = new();
     private InfrastructureException? _error;
+    private bool _disposed;
 
     public UncaughtRun(bool catchUncaught, Func<string, string> redact, CancellationToken cancellationToken)
     {
@@ -126,7 +128,11 @@ internal sealed class UncaughtRun : IDisposable
     public void Dispose()
     {
         _release?.Dispose();
-        _aborted.Dispose();
+        lock (_gate)
+        {
+            _disposed = true;
+            _aborted.Dispose();
+        }
     }
 
     private void EndOnUncaught(InfrastructureException error)
@@ -136,14 +142,14 @@ internal sealed class UncaughtRun : IDisposable
             return;
         }
 
-        try
+        // An error taken as the run ends finds the source disposed.
+        lock (_gate)
         {
-            // Not Cancel: its callbacks would run on the thread that faulted.
-            _ = _aborted.CancelAsync();
-        }
-        catch (ObjectDisposedException)
-        {
-            // The run is over.
+            if (!_disposed)
+            {
+                // Not Cancel: its callbacks would run on the thread that faulted.
+                _ = _aborted.CancelAsync();
+            }
         }
     }
 }
