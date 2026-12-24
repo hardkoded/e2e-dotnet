@@ -442,6 +442,7 @@ public sealed class InputFreshnessTests
             OperationContext.Test,
             CancellationToken.None
         );
+        h.Clock.Advance(TimeSpan.FromMilliseconds(100));
         var search = await Observed(session, "Search");
         var captures = Snapshots(h);
         h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>

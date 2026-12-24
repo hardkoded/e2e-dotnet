@@ -81,4 +81,7 @@ public partial class ExampleList : ContentPage
 
     private async void OnTapAfterScrollClicked(object? sender, EventArgs e) =>
         await Shell.Current.GoToAsync(nameof(TapAfterScroll));
+
+    private async void OnStackTransitionsClicked(object? sender, EventArgs e) =>
+        await Shell.Current.GoToAsync("//StackTransitions");
 }
