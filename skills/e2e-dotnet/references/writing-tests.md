@@ -461,7 +461,7 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
   value is its text as rendered, so `ToHaveValueAsync`, `InputValueAsync`, and
   `FillAsync` work on it; an empty editor reads `""`. In observations, it is
   named by its `aria-label`, `placeholder`, `aria-placeholder`, or the
-  `data-placeholder` its editor paints. Strict `GetByRole()` queries ignore
+  `data-placeholder` its editor paints. Strict `GetByRole()` queries and `ToHaveAccessibleName()` ignore
   `placeholder`, `aria-placeholder`, and `data-placeholder` (matching Playwright), so they read only `aria-label`,
   `aria-labelledby`, or `title`. `GetByRole("textbox", name)` finds a host
   only with `role="textbox"` on it, as upstream's does; reach a bare host

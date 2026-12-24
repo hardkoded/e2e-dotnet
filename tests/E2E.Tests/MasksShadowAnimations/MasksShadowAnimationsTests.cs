@@ -47,6 +47,34 @@ public sealed class MasksShadowAnimationsTests(ChromiumPage chromium) : IClassFi
     }
 
     [Fact]
+    public async Task Draws_an_endless_CSS_animation_that_fills_backwards_without_the_animation_while_masks_are_placed_and_resumes_it_after()
+    {
+        var page = chromium.Page;
+        await page.SetContentAsync(
+            """
+            <style>
+              .dot { display: inline-block; animation: blink 1.2s infinite both }
+              #second { animation-delay: -0.3s }
+              @keyframes blink { 0%, 100% { opacity: 0 } 50% { opacity: 1 } }
+            </style><span class="dot" id="first">LIVE</span><span class="dot" id="second">.</span><input type="password">
+            """
+        );
+        Task<string[]> OpacitiesAsync() =>
+            page.EvaluateAsync<string[]>(
+                "() => ['first', 'second'].map((id) => getComputedStyle(document.getElementById(id)).opacity)"
+            );
+        await page.EvaluateAsync<MaskState>(Masks.PlaceMasks, "input[type=password i]");
+        Assert.Equal(["1", "1"], await OpacitiesAsync());
+        await page.EvaluateAsync<MaskState>(Masks.RemoveMasks, "input[type=password i]");
+        Assert.Equal(
+            ["both running", "both running"],
+            await page.EvaluateAsync<string[]>(
+                "() => document.getAnimations().map((animation) => animation.effect.getTiming().fill + ' ' + animation.playState)"
+            )
+        );
+    }
+
+    [Fact]
     public async Task Resumes_an_endless_css_animation_where_it_was_once_masks_are_removed_still_under_the_pages_animation_play_state()
     {
         await chromium.Page.SetContentAsync(
@@ -107,5 +135,49 @@ public sealed class MasksShadowAnimationsTests(ChromiumPage chromium) : IClassFi
         await page.EvaluateAsync(Masks.RemoveMasks, "input[type=password i]");
         await page.EvaluateAsync("() => scrollTo(0, 0)");
         await WaitForTransformAsync("matrix(0, 0, 0, 1, 0, 0)");
+    }
+
+    [Fact]
+    public async Task Keeps_an_endless_CSS_animation_paused_once_masks_are_removed_when_the_page_paused_it_in_the_same_task_as_the_masks()
+    {
+        var page = chromium.Page;
+        await page.SetContentAsync(
+            """
+            <style>
+              #marquee { display: inline-block; animation: scroll 100s linear infinite }
+              #ticker.paused #marquee { animation-play-state: paused }
+              @keyframes scroll { from { transform: translateX(100px) } to { transform: translateX(-100px) } }
+            </style><div id="ticker"><span id="marquee">news</span></div><input type="password">
+            """
+        );
+        await page.WaitForFunctionAsync(
+            "() => document.getElementById('marquee').getAnimations()[0].pending === false"
+        );
+        await page.EvaluateAsync(
+            $"() => {{ document.getElementById('ticker').classList.add('paused'); ({Masks.PlaceMasks})('input[type=password i]'); }}"
+        );
+        await page.EvaluateAsync<MaskState>(Masks.RemoveMasks, "input[type=password i]");
+        await page.EvaluateAsync("() => new Promise(requestAnimationFrame)");
+        Assert.Equal("paused", await page.EvaluateAsync<string>(MarqueePlayState));
+    }
+
+    [Fact]
+    public async Task Finishes_a_finite_CSS_animation_the_page_paused_before_its_start_while_masks_are_placed()
+    {
+        var page = chromium.Page;
+        await page.SetContentAsync(
+            """
+            <style>
+              #card { animation: reveal 1s both; animation-play-state: paused }
+              @keyframes reveal { from { opacity: 0 } to { opacity: 1 } }
+            </style><div id="card">plan</div><input type="password">
+            """
+        );
+        Task<string> OpacityAsync() =>
+            page.EvaluateAsync<string>("() => getComputedStyle(document.getElementById('card')).opacity");
+        Assert.Equal("0", await OpacityAsync());
+        await page.EvaluateAsync<MaskState>(Masks.PlaceMasks, "input[type=password i]");
+        Assert.Equal("1", await OpacityAsync());
+        await page.EvaluateAsync<MaskState>(Masks.RemoveMasks, "input[type=password i]");
     }
 }

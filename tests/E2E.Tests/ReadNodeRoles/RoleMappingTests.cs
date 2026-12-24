@@ -453,6 +453,8 @@ public sealed class RoleMappingTests
                 <div role="button" aria-disabled="TRUE" tabindex="0" data-testid="disabled">Delete</div>
                 <div role="Article"><header data-testid="article-header">Card</header></div>
                 <div role="feed region"><header data-testid="feed-header">Updates</header></div>
+                <section role="tabpanel" aria-label="Dashboard"><header data-testid="tabpanel-header">Account home</header></section>
+                <article role="tabpanel" aria-label="Activity"><footer data-testid="tabpanel-footer">Last sign-in</footer></article>
                 <header data-testid="page-header">Site</header>
                 """
             )
@@ -467,6 +469,8 @@ public sealed class RoleMappingTests
         Assert.True(nodes["disabled"].States?.Disabled);
         Assert.Null(nodes["article-header"].Role);
         Assert.Equal("banner", nodes["feed-header"].Role);
+        Assert.Equal("banner", nodes["tabpanel-header"].Role);
+        Assert.Equal("contentinfo", nodes["tabpanel-footer"].Role);
         Assert.Equal("banner", nodes["page-header"].Role);
 
         var session = await WebSemanticsTests.StartSessionAsync(site.Url);

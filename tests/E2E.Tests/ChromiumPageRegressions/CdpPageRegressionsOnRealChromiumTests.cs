@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using System.Globalization;
+using System.Net;
 using System.Text.Json;
 using E2E.Engine;
 using E2E.Tests.AttemptSession;
@@ -30,7 +31,7 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
 
     private TinySite _site = null!;
 
-    public async Task InitializeAsync() => _site = await TinySite.StartAsync(Page);
+    public async Task InitializeAsync() => _site = await TinySite.StartAsync(RespondAsync);
 
     public Task DisposeAsync()
     {
@@ -196,6 +197,153 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         Assert.Equal(new[] { "touchStart", "touchCancel" }, delivered);
     }
 
+    [Fact]
+    public async Task Ends_a_tap_whose_handler_goes_back_to_a_same_document_entry_or_routes_through_an_intercepted_navigation_while_the_page_still_loads()
+    {
+        foreach (
+            var (path, taps, url) in new[]
+            {
+                ("/filters", new[] { "#open", "#close" }, "/filters"),
+                ("/router", new[] { "a" }, "/router/report"),
+            }
+        )
+        {
+            await AttemptAsync(async session =>
+            {
+                var page = WebEngine.SurfaceOf(session.Engine)!.Page();
+                await page.GotoAsync(
+                    _site.Url.TrimEnd('/') + path,
+                    new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded }
+                );
+                foreach (var selector in taps)
+                {
+                    await session.Web().Locator(selector).TapAsync();
+                }
+
+                Assert.Equal(_site.Url.TrimEnd('/') + url, page.Url);
+            });
+        }
+    }
+
+    [Fact]
+    public async Task Hovers_and_taps_a_button_inside_a_custom_element_whose_own_getAnimations_returns_keyframes_not_animations()
+    {
+        await AttemptAsync(async session =>
+        {
+            var page = WebEngine.SurfaceOf(session.Engine)!.Page();
+            await page.EvaluateAsync(
+                "() => { customElements.define('product-viewer', class extends HTMLElement { getAnimations() { return { Spin: [] }; } }); document.body.innerHTML = '<product-viewer><button onclick=\"this.textContent = \\'Spinning\\'\">Spin</button></product-viewer>'; }"
+            );
+            var button = session.Screen.GetByRole("button");
+            await button.HoverAsync();
+            await button.TapAsync();
+            Assert.Equal(
+                "Spinning",
+                await page.EvaluateAsync<string>("() => document.querySelector('button').textContent")
+            );
+        });
+    }
+
+    [Fact]
+    public async Task Settles_networkidle_on_a_page_whose_load_event_never_fires()
+    {
+        await AttemptAsync(async session =>
+        {
+            await session
+                .Web()
+                .GotoAsync(
+                    "/open-frame",
+                    new GotoOptions { WaitUntil = GotoWaitUntil.NetworkIdle, Timeout = TimeSpan.FromSeconds(5) }
+                );
+            Assert.Equal(
+                "interactive",
+                await WebEngine.SurfaceOf(session.Engine)!.Page().EvaluateAsync<string>("document.readyState")
+            );
+        });
+    }
+
+    [Fact]
+    public async Task Keeps_the_networkidle_a_document_without_a_load_event_reached_when_a_hash_navigation_follows_an_open_request()
+    {
+        await AttemptAsync(async session =>
+        {
+            var options = new GotoOptions { WaitUntil = GotoWaitUntil.NetworkIdle, Timeout = TimeSpan.FromSeconds(5) };
+            await session.Web().GotoAsync("/open-frame", options);
+            var page = WebEngine.SurfaceOf(session.Engine)!.Page();
+            await page.EvaluateAsync("() => { fetch('/stream').then(response => response.body.getReader().read()); }");
+            await session.Web().GotoAsync("/open-frame#shipments", options);
+            Assert.Equal(_site.Url.TrimEnd('/') + "/open-frame#shipments", page.Url);
+        });
+    }
+
+    [Fact]
+    public async Task Keeps_the_networkidle_a_document_reached_when_a_hash_navigation_follows_an_open_request()
+    {
+        await AttemptAsync(async session =>
+        {
+            var page = WebEngine.SurfaceOf(session.Engine)!.Page();
+            await session.Web().GotoAsync("/plain");
+            await page.WaitForLoadStateAsync(
+                LoadState.NetworkIdle,
+                new PageWaitForLoadStateOptions { Timeout = 5_000 }
+            );
+            await page.EvaluateAsync("() => { fetch('/stream').then(response => response.body.getReader().read()); }");
+            await session
+                .Web()
+                .GotoAsync(
+                    "/plain#shipments",
+                    new GotoOptions { WaitUntil = GotoWaitUntil.NetworkIdle, Timeout = TimeSpan.FromSeconds(5) }
+                );
+            Assert.Equal(_site.Url.TrimEnd('/') + "/plain#shipments", page.Url);
+            await page.EvaluateAsync(
+                "() => new Promise((resolve) => { const frame = document.createElement('iframe'); frame.srcdoc = \"<script>fetch('/stream')</script>\"; frame.onload = resolve; document.body.append(frame); })"
+            );
+            // Upstream calls the bare page; a recorded step maps the engine's timeout onto ACTION_FAILED.
+            session.BrowserCore.Steps = null;
+            var error = await Assert.ThrowsAnyAsync<E2EException>(() =>
+                session
+                    .Web()
+                    .GotoAsync(
+                        "/plain#returns",
+                        new GotoOptions { WaitUntil = GotoWaitUntil.NetworkIdle, Timeout = TimeSpan.FromSeconds(1) }
+                    )
+            );
+            Assert.Equal("OPERATION_TIMEOUT", error.Code);
+        });
+    }
+
+    private static async Task RespondAsync(HttpListenerContext context)
+    {
+        var path = context.Request.Url!.AbsolutePath;
+        if (path == "/stream")
+        {
+            context.Response.SendChunked = true;
+            await context.Response.OutputStream.WriteAsync("x"u8.ToArray());
+            await context.Response.OutputStream.FlushAsync();
+            return;
+        }
+
+        await TinySite.RespondAsync(
+            context,
+            path switch
+            {
+                "/plain" => "<!doctype html><body><p>Plain</p></body>",
+                "/open-frame" =>
+                    "<!doctype html><body><iframe></iframe><script>frames[0].document.open(); frames[0].document.write('<p>Invoice #42</p>');</script></body>",
+                "/filters" =>
+                    """<!doctype html><body><button id="open" onclick="history.pushState(null, '', '#filters')">Open filters</button><button id="close" onclick="history.back()">Close filters</button><img src="/stream" alt="Live feed"></body>""",
+                _ when path.StartsWith("/router", StringComparison.Ordinal) => """
+                  <!doctype html><body><a href="/router/report">Report</a><img src="/stream" alt="Live feed"><script>
+                  navigation.addEventListener('navigate', (event) => {
+                    if (event.canIntercept && !event.hashChange) event.intercept({ handler: () => new Promise(() => undefined) });
+                  });
+                </script></body>
+                """,
+                _ => Page,
+            }
+        );
+    }
+
     private static Task FocusEmptyAsync(E2ESession session) =>
         session
             .Web()
@@ -234,7 +382,8 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         await page.EvaluateAsync(
             """
             () => {
-              document.body.innerHTML = '<input type="checkbox" id="all"><select id="plan"><option>Basic</option><option id="pro" value="pro">Pro</option></select>';
+              customElements.define('digest-switch', class extends HTMLInputElement { get type() { return 'switch'; } }, { extends: 'input' });
+              document.body.innerHTML = '<input type="checkbox" id="all"><input is="digest-switch" type="checkbox" id="digest"><select id="plan"><option>Basic</option><option id="pro" value="pro">Pro</option></select>';
               const all = document.querySelector('#all');
               all.indeterminate = true;
               const checked = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'checked');
@@ -255,21 +404,46 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
                 )
             );
         await engine.PerformAsync(await OnlyNodeAsync("#all"), new LocatorAction.Check(), CancellationToken.None);
+        await engine.PerformAsync(await OnlyNodeAsync("#digest"), new LocatorAction.Check(), CancellationToken.None);
         await engine.PerformAsync(
             await OnlyNodeAsync("#plan"),
             new LocatorAction.Select(new SelectOption { Value = "pro" }),
             CancellationToken.None
         );
         Assert.Equal(
-            "[true,1,0]",
+            "[true,true,1,0]",
             await page.EvaluateAsync<string>(
                 """
                 () => JSON.stringify([
                   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'checked').get.call(document.querySelector('#all')),
+                  document.querySelector('#digest').checked,
                   Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'selectedIndex').get.call(document.querySelector('#plan')),
                   window.indexWrites,
                 ])
                 """
+            )
+        );
+    }
+
+    [Fact]
+    public async Task Refuses_to_check_the_text_inside_a_non_button_switch_as_Playwright_retargets_only_to_buttons_checkboxes_and_radios()
+    {
+        await using var own = await TabAsync("/plain");
+        await own.SetBodyAsync(
+            """<div role="switch" tabindex="0" aria-checked="false" onclick="this.setAttribute('aria-checked', 'true')"><span id="wifi">Wi-Fi</span></div>"""
+        );
+        var wifi = await own.OnlyAsync("#wifi");
+
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            own.PerformAsync(wifi, new LocatorAction.Check(), 500)
+        );
+
+        Assert.Equal("NOT_ACTIONABLE", failure.Code);
+        Assert.Contains("checkbox or radio", failure.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(
+            "false",
+            await own.Page.EvaluateAsync<string>(
+                "() => document.querySelector('[role=switch]').getAttribute('aria-checked')"
             )
         );
     }
@@ -484,13 +658,20 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         Assert.Equal(0, await own.Page.EvaluateAsync<double>("() => scrollY"));
     }
 
-    [Fact]
-    public async Task Partial_Waits_for_the_disabled_control_of_a_tapped_label_before_it_taps()
+    [Theory]
+    [InlineData("a label", """<label for="alerts">Send alerts</label><input type="checkbox" id="alerts" disabled>""")]
+    [InlineData(
+        "a switch label",
+        """<label role="switch" aria-checked="false"><input type="checkbox" id="alerts" disabled hidden>Send alerts</label>"""
+    )]
+    public async Task Partial_Waits_for_the_disabled_control_of_a_tapped_label_before_it_taps(
+        string kind,
+        string markup
+    )
     {
+        _ = kind;
         await using var own = await TabAsync("/plain");
-        await own.SetBodyAsync(
-            """<label for="alerts">Send alerts</label><input type="checkbox" id="alerts" disabled>"""
-        );
+        await own.SetBodyAsync(markup);
         var tapped = own.PerformAsync(await own.OnlyAsync("label"), new LocatorAction.Tap());
         await Task.Delay(300);
         Assert.False(tapped.IsCompleted);

@@ -758,12 +758,12 @@ internal static class PageScript
           })();
           const widgetRoleOf = (el) =>
             (el.getAttribute?.("role") ?? "").trim().split(/\s+/).map((token) => token.toLowerCase()).find((token) =>
-              ["button", "checkbox", "link", "radio", "switch"].includes(token)) ?? "";
+              ["button", "checkbox", "link", "radio"].includes(token)) ?? "";
           // Upstream's widgetOf and labelled (node-ops.ts): the control a press on the target counts for.
           const widgetOf = (target) => {
             if (matches(target, "input, textarea, select") || target.isContentEditable === true) return target;
             for (let at = target; at !== null; at = parentOf(at)) {
-              if (at.nodeType === 1 && (matches(at, "button") || ["button", "checkbox", "switch", "radio"].includes(widgetRoleOf(at)))) return at;
+              if (at.nodeType === 1 && (matches(at, "button") || ["button", "checkbox", "radio"].includes(widgetRoleOf(at)))) return at;
             }
             return target;
           };
@@ -833,7 +833,10 @@ internal static class PageScript
             return { ok: false, reason: `another element (${tagOf(hit)}${id === "" ? "" : "#" + id}) would receive the click`, covered: true };
           };
           const isClippedHiddenCheckbox = (target) => {
-            if (target.localName !== "input" || (target.type !== "checkbox" && target.type !== "radio")) return false;
+            // Upstream's isInput: a MathML or SVG element named input has no HTML input's type to read.
+            const isInput = target.namespaceURI === "http://www.w3.org/1999/xhtml" && target.localName === "input";
+            const type = isInput ? Reflect.get(HTMLInputElement.prototype, "type", target) : undefined;
+            if (type !== "checkbox" && type !== "radio") return false;
             const own = rectOf(target);
             if (own.width <= 0 || own.height <= 0) return true;
             const style = view.getComputedStyle(target);
@@ -1281,8 +1284,9 @@ internal static class PageScript
     public const string CheckedState = """
         (control) => {
           if (!control.isConnected) return "detached";
-          if (control instanceof HTMLInputElement && (control.type === "checkbox" || control.type === "radio")) {
-            return { checked: Reflect.get(HTMLInputElement.prototype, "checked", control) === true, radio: control.type === "radio" ? "native" : null };
+          const type = control instanceof HTMLInputElement ? Reflect.get(HTMLInputElement.prototype, "type", control) : undefined;
+          if (type === "checkbox" || type === "radio") {
+            return { checked: Reflect.get(HTMLInputElement.prototype, "checked", control) === true, radio: type === "radio" ? "native" : null };
           }
           const attr = (element, name) => Element.prototype.getAttribute.call(element, name);
           const role = (attr(control, "role") ?? "").trim().split(/\s+/).map((token) => token.toLowerCase()).find((token) =>
@@ -1309,14 +1313,14 @@ internal static class PageScript
           let control = node;
           if (!matches(control, "input, textarea, select") && !editable(control)) {
             for (let at = control; at !== null; at = parentOf(at)) {
-              if (matches(at, "button") || ["button", "checkbox", "switch", "radio"].includes(role(at))) {
+              if (matches(at, "button") || ["button", "checkbox", "radio"].includes(role(at))) {
                 control = at;
                 break;
               }
             }
           }
           if (matches(control, "a, input, textarea, button, select, option, optgroup") || editable(control)) return control;
-          if (["link", "button", "checkbox", "switch", "radio"].includes(role(control))) return control;
+          if (["link", "button", "checkbox", "radio"].includes(role(control))) return control;
           const label = closest(control, "label");
           return label instanceof HTMLLabelElement ? (label.control ?? control) : control;
         }
@@ -1357,7 +1361,8 @@ internal static class PageScript
     // argument, UNRENDERED, while none of them is rendered (a dialog not open yet), since nothing tells the two apart then.
     public const string PickStandIn = """
         (node, unrendered) => {
-          if (!(node instanceof HTMLInputElement) || (node.type !== "checkbox" && node.type !== "radio") || node.matches(":disabled")) {
+          const type = node instanceof HTMLInputElement ? Reflect.get(HTMLInputElement.prototype, "type", node) : undefined;
+          if (!(node instanceof HTMLInputElement) || (type !== "checkbox" && type !== "radio") || node.matches(":disabled")) {
             return null;
           }
           const labels = [...(node.labels ?? [])];

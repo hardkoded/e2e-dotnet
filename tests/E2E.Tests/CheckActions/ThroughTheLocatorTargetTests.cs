@@ -180,6 +180,19 @@ public sealed class ThroughTheLocatorTargetTests
     }
 
     [Fact]
+    public async Task Checks_the_checkbox_a_switch_label_wraps_not_the_label()
+    {
+        await RunWithScreenAsync(
+            """<label role="switch" aria-checked="false" id="sms"><input type="checkbox" id="box" hidden>SMS reminders</label>""",
+            async session =>
+            {
+                await session.Web().Locator("#sms").CheckAsync();
+                Assert.True(await session.Web().EvaluateAsync<bool>("() => document.getElementById('box').checked"));
+            }
+        );
+    }
+
+    [Fact]
     public async Task Fails_a_click_that_left_the_control_as_it_was()
     {
         await RunWithScreenAsync(
@@ -254,29 +267,49 @@ public sealed class ThroughTheLocatorTargetTests
     }
 
     [Fact]
-    public async Task Refuses_a_control_that_cannot_be_checked()
-    {
-        await RunWithScreenAsync("""<button id="go">Go</button>""", async session =>
-        {
-            var failure = await Assert.ThrowsAsync<TestException>(() =>
-                session.Screen.GetByRole("button", "Go").CheckAsync()
-            );
-            var error = Assert.IsType<EngineException>(failure.InnerException);
-            Assert.Equal("ACTION_FAILED", failure.Code);
-            Assert.Equal("NOT_ACTIONABLE", error.Code);
-        });
-    }
-
-    [Fact]
-    public async Task Reads_the_native_checked_state_not_a_checked_getter_the_page_defines_on_the_box()
+    public async Task Refuses_a_control_that_cannot_be_checked_and_the_text_inside_a_non_button_switch()
     {
         await RunWithScreenAsync(
             """
-            <label><input type="checkbox" id="all">Select all</label><script>
+            <button id="go">Go</button>
+            <div role="switch" aria-checked="false" tabindex="0" onclick="this.setAttribute('aria-checked', 'true')"><span id="wifi">Wi-Fi</span></div>
+            """,
+            async session =>
+            {
+                foreach (var selector in new[] { "#go", "#wifi" })
+                {
+                    var failure = await Assert.ThrowsAsync<TestException>(() =>
+                        session.Web().Locator(selector).CheckAsync()
+                    );
+                    var error = Assert.IsType<EngineException>(failure.InnerException);
+                    Assert.Equal("ACTION_FAILED", failure.Code);
+                    Assert.Equal("NOT_ACTIONABLE", error.Code);
+                }
+
+                Assert.Equal(
+                    "false",
+                    await session
+                        .Web()
+                        .EvaluateAsync<string>(
+                            "() => document.querySelector('[role=switch]').getAttribute('aria-checked')"
+                        )
+                );
+            }
+        );
+    }
+
+    [Fact]
+    public async Task Reads_the_native_checked_state_and_type_not_getters_the_page_defines_on_the_box()
+    {
+        await RunWithScreenAsync(
+            """
+            <label><input type="checkbox" id="all">Select all</label>
+            <label><input is="digest-switch" type="checkbox" id="digest">Daily digest</label><script>
               const all = document.getElementById('all');
               all.indeterminate = true;
               const { get, set } = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'checked');
               Object.defineProperty(all, 'checked', { set, get() { return this.indeterminate || get.call(this); } });
+              customElements.define('digest-switch', class extends HTMLInputElement { get type() { return 'switch'; } }, { extends: 'input' });
             </script>
             """,
             async session =>
@@ -289,6 +322,8 @@ public sealed class ThroughTheLocatorTargetTests
                             "() => Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'checked').get.call(document.getElementById('all'))"
                         )
                 );
+                await session.Web().Locator("#digest").CheckAsync();
+                Assert.True(await session.Web().EvaluateAsync<bool>("() => document.getElementById('digest').checked"));
             }
         );
     }

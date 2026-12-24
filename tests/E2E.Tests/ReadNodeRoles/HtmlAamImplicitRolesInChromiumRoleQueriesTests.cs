@@ -149,6 +149,33 @@ public sealed class HtmlAamImplicitRolesInChromiumRoleQueriesTests
         Assert.Equal("listbox", await RoleOfAsync("datalist"));
     }
 
+    [Fact]
+    public async Task Names_an_image_map_area_link_by_its_alt_text_before_its_title()
+    {
+        using var site = await TinySite.StartAsync(
+            Page(
+                """
+                <style>area { display: inline-block }</style>
+                <img usemap="#chart" alt="Balances" width="20" height="10" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">
+                <map name="chart"><area shape="rect" coords="0,0,10,10" href="#savings" alt="Savings" title="View transactions" data-testid="area"></map>
+                """
+            )
+        );
+        await using var engine = await WebSemanticsTests.OpenAsync(site.Url, new WebEngineOptions { Headless = true });
+        async Task<List<string?>> LocateIdsAsync(string name) =>
+            (
+                await engine.LocateAsync(
+                    LocatorExpression.ForRole("link", TextMatch.FromString(name), new RoleOptions()),
+                    TimeSpan.FromSeconds(5),
+                    CancellationToken.None
+                )
+            )
+                .Select(node => node.TestId)
+                .ToList();
+        Assert.Equal(["area"], await LocateIdsAsync("Savings"));
+        Assert.Empty(await LocateIdsAsync("View transactions"));
+    }
+
     private static string Page(string body) => $"<!DOCTYPE html><html><body>{body}</body></html>";
 
     private static async Task<List<string?>> TestIdsAsync(Locator locator)

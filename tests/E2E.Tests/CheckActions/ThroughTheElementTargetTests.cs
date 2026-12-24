@@ -200,6 +200,26 @@ public sealed class ThroughTheElementTargetTests
     }
 
     [Fact]
+    public async Task Checks_the_checkbox_a_switch_label_wraps_not_the_label()
+    {
+        await RunAsync(
+            """<label role="switch" aria-checked="false" id="sms"><input type="checkbox" id="box" hidden>SMS reminders</label>""",
+            async session =>
+            {
+                var sms = Assert.Single(
+                    await session.LocateAsync(
+                        WebLocators.SelectorNode("#sms"),
+                        TimeSpan.FromSeconds(5),
+                        CancellationToken.None
+                    )
+                );
+                await session.PerformAsync(sms, new LocatorAction.Check(), CancellationToken.None);
+                Assert.True(await EvaluateAsync<bool>(session, "() => document.getElementById('box').checked"));
+            }
+        );
+    }
+
+    [Fact]
     public async Task Fails_a_click_that_left_the_control_as_it_was()
     {
         await RunAsync(
@@ -274,28 +294,54 @@ public sealed class ThroughTheElementTargetTests
     }
 
     [Fact]
-    public async Task Refuses_a_control_that_cannot_be_checked()
-    {
-        await RunAsync("""<button id="go">Go</button>""", async session =>
-        {
-            var go = await FindAsync(session, "button", "Go");
-            var error = await Assert.ThrowsAsync<EngineException>(() =>
-                session.PerformAsync(go, new LocatorAction.Check(), CancellationToken.None)
-            );
-            Assert.Equal("NOT_ACTIONABLE", error.Code);
-        });
-    }
-
-    [Fact]
-    public async Task Reads_the_native_checked_state_not_a_checked_getter_the_page_defines_on_the_box()
+    public async Task Refuses_a_control_that_cannot_be_checked_and_the_text_inside_a_non_button_switch()
     {
         await RunAsync(
             """
-            <label><input type="checkbox" id="all">Select all</label><script>
+            <button id="go">Go</button>
+            <div role="switch" aria-checked="false" tabindex="0" onclick="this.setAttribute('aria-checked', 'true')"><span id="wifi">Wi-Fi</span></div>
+            """,
+            async session =>
+            {
+                var go = await FindAsync(session, "button", "Go");
+                var error = await Assert.ThrowsAsync<EngineException>(() =>
+                    session.PerformAsync(go, new LocatorAction.Check(), CancellationToken.None)
+                );
+                Assert.Equal("NOT_ACTIONABLE", error.Code);
+                var wifi = Assert.Single(
+                    await session.LocateAsync(
+                        WebLocators.SelectorNode("#wifi"),
+                        TimeSpan.FromSeconds(5),
+                        CancellationToken.None
+                    )
+                );
+                var refused = await Assert.ThrowsAsync<EngineException>(() =>
+                    session.PerformAsync(wifi, new LocatorAction.Check(), CancellationToken.None)
+                );
+                Assert.Equal("NOT_ACTIONABLE", refused.Code);
+                Assert.Equal(
+                    "false",
+                    await EvaluateAsync<string>(
+                        session,
+                        "() => document.querySelector('[role=switch]').getAttribute('aria-checked')"
+                    )
+                );
+            }
+        );
+    }
+
+    [Fact]
+    public async Task Reads_the_native_checked_state_and_type_not_getters_the_page_defines_on_the_box()
+    {
+        await RunAsync(
+            """
+            <label><input type="checkbox" id="all">Select all</label>
+            <label><input is="digest-switch" type="checkbox" id="digest">Daily digest</label><script>
               const all = document.getElementById('all');
               all.indeterminate = true;
               const { get, set } = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'checked');
               Object.defineProperty(all, 'checked', { set, get() { return this.indeterminate || get.call(this); } });
+              customElements.define('digest-switch', class extends HTMLInputElement { get type() { return 'switch'; } }, { extends: 'input' });
             </script>
             """,
             async session =>
@@ -311,6 +357,15 @@ public sealed class ThroughTheElementTargetTests
                         "() => Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'checked').get.call(document.getElementById('all'))"
                     )
                 );
+                var digest = Assert.Single(
+                    await session.LocateAsync(
+                        WebLocators.SelectorNode("#digest"),
+                        TimeSpan.FromSeconds(5),
+                        CancellationToken.None
+                    )
+                );
+                await session.PerformAsync(digest, new LocatorAction.Check(), CancellationToken.None);
+                Assert.True(await EvaluateAsync<bool>(session, "() => document.getElementById('digest').checked"));
             }
         );
     }

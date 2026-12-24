@@ -158,12 +158,19 @@ internal static class CodexConfig
         }
         else
         {
-            offset = container is TableSyntaxBase table
-                ? text.IndexOf('\n', table.Name!.Span.Offset + table.Name.Span.Length) + 1
-                : root.Tables.FirstOrDefault()?.Span.Offset ?? text.Length;
-            if (offset == 0)
+            if (container is TableSyntaxBase table)
             {
-                offset = text.Length;
+                // A table header with no newline after it takes its keys at the end of the file.
+                offset = text.IndexOf('\n', table.Name!.Span.Offset + table.Name.Span.Length) + 1;
+                if (offset == 0)
+                {
+                    offset = text.Length;
+                }
+            }
+            else
+            {
+                // Root keys go before the first table, also when it opens the file (offset 0).
+                offset = root.Tables.FirstOrDefault()?.Span.Offset ?? text.Length;
             }
 
             insertion = (offset > 0 && text[offset - 1] != '\n' ? newline : "") + assignment + newline;

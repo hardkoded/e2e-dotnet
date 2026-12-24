@@ -43,6 +43,8 @@ internal static class ReadSemantics
           const rawAttributes = elementGetter("attributes");
           const rawCurrentCSSZoom = elementGetter("currentCSSZoom");
           const rawTagName = elementGetter("tagName");
+          const rawLabelledByElements = elementGetter("ariaLabelledByElements");
+          const rawInnerText = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "innerText")?.get;
           const rawLocalName = elementGetter("localName");
           const rawNamespaceURI = elementGetter("namespaceURI");
           // Walk to Node.prototype through Element.prototype so pages that delete window.Node still resolve the native getter.
@@ -119,14 +121,15 @@ internal static class ReadSemantics
           const closedRoots = globalThis[Symbol.for("e2e.closedShadowRoots")];
           const shadowOf = (el) => openShadowOf(el) ?? closedRoots?.get(el) ?? null;
           const hasOwnName = (el) => ["aria-label", "aria-labelledby", "title"].some((attribute) => (getAttr(el, attribute) || "").trim() !== "");
+          // Upstream's hasLandmarkName: a section or form is a landmark when it carries a naming attribute, even a blank one.
+          const hasLandmarkName = (el) => hasAttribute.call(el, "aria-label") || hasAttribute.call(el, "aria-labelledby") || hasOwnName(el);
           // A shadow tree sits inside its host's sections, so the scope goes up through the hosts.
           const SECTIONING_TAGS = ["article", "aside", "main", "nav", "section"];
           const SECTIONING_ROLES = ["article", "complementary", "main", "navigation", "region"];
-          // Upstream's isSectioning: a sectioning tag, or the first recognized role of a sectioning kind.
+          // Upstream's isSectioning: the first recognized role of a sectioning kind, else, with no recognized role, a sectioning tag.
           const isSectioning = (el) => {
-            if (SECTIONING_TAGS.indexOf(tagOf(el).toLowerCase()) !== -1) return true;
             const role = explicitRole(el);
-            return role !== null && SECTIONING_ROLES.indexOf(role) !== -1;
+            return role !== null ? SECTIONING_ROLES.indexOf(role) !== -1 : SECTIONING_TAGS.indexOf(tagOf(el).toLowerCase()) !== -1;
           };
           const pageLevel = (el) => {
             for (let current = el; current; ) {
@@ -347,15 +350,21 @@ internal static class ReadSemantics
             const skip = style?.getPropertyValue("content-visibility") ?? "";
             return skip === "" ? !hasAttribute.call(details, "open") : skipsContents(details, style);
           });
+          // Upstream's foldsChild: whether parent is a closed details that folds child away, any child but its summary.
+          const foldsChild = (parent, child) => localOf(parent) === "details" && isHtml(parent) && foldsBody(parent) && firstSummaryOf(parent) !== child;
           // Upstream's isInClosedDetails: content a closed details folds away: anything under it in the flat tree, slotted and shadow content
           // included, outside its summary. Every details on the way up is asked. Known by name, not instanceof, so one adopted from another
           // frame still counts.
           const isInClosedDetails = memoized((el) => {
             const parent = flatParentOf(el);
             if (parent === null) return false;
-            if (localOf(parent) === "details" && isHtml(parent) && foldsBody(parent) && firstSummaryOf(parent) !== el) return true;
-            return isInClosedDetails(parent);
+            return foldsChild(parent, el) || isInClosedDetails(parent);
           });
+          // Upstream's isFoldedAway: an element its flat-tree parent keeps from rendering, by skipping its contents or folding it.
+          const isFoldedAway = (el) => {
+            const parent = flatParentOf(el);
+            return parent !== null && (skipsContents(parent, styleOf(parent)) || foldsChild(parent, el));
+          };
           // Whether an element hides its subtree for the walk: display: none, which no descendant can undo, or content it skips.
           // Port only: the ancestors of one element, read up the flat tree and kept once per element.
           const hiddenAbove = memoized((el) => {
@@ -611,8 +620,8 @@ internal static class ReadSemantics
               case "ASIDE": return "complementary";
               case "HEADER": return pageLevel(el) ? "banner" : null;
               case "FOOTER": return pageLevel(el) ? "contentinfo" : null;
-              case "SECTION": return hasOwnName(el) ? "region" : null;
-              case "FORM": return hasOwnName(el) ? "form" : null;
+              case "SECTION": return hasLandmarkName(el) ? "region" : null;
+              case "FORM": return hasLandmarkName(el) ? "form" : null;
               case "ARTICLE": return "article";
               case "FIGURE": return "figure";
               case "HR": return "separator";
@@ -739,11 +748,24 @@ internal static class ReadSemantics
           // or only the alternative text after a "/". Anything else contributes nothing.
           const contentTextOf = (el, value, pseudo) => {
             const tokens = [];
-            const token = /\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[-\w]+\((?:[^()"']|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')*\)|\/|[-\w]+)/gy;
+            const token = /\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[-\w]+\(|\/|[-\w]+)/gy;
+            const inner = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[()]/g;
             let match;
             let end = 0;
             while ((match = token.exec(value)) !== null) {
-              tokens.push(match[1]);
+              const start = token.lastIndex - match[1].length;
+              if (match[1].endsWith("(")) {
+                inner.lastIndex = token.lastIndex;
+                let depth = 1;
+                let part;
+                while (depth > 0 && (part = inner.exec(value)) !== null) {
+                  if (part[0] === "(") depth++;
+                  else if (part[0] === ")") depth--;
+                }
+                if (depth > 0) break;
+                token.lastIndex = inner.lastIndex;
+              }
+              tokens.push(value.slice(start, token.lastIndex));
               end = token.lastIndex;
             }
             if (value.slice(end).trim() !== "" || (!pseudo && tokens.indexOf("/") === -1)) return null;
@@ -849,12 +871,37 @@ internal static class ReadSemantics
             const above = flatParentOf(el);
             return above !== null && isUndisplayed(above);
           });
+          // Upstream's drawsBox: whether a text node, blank or not, lays out a box.
+          const drawsBox = (node) => {
+            const range = ownerDocOf(node).createRange();
+            range.selectNodeContents(node);
+            return Array.from(range.getClientRects()).some((rect) => rect.width > 0 || rect.height > 0);
+          };
           // True for an element innerText reads nothing under: not displayed, in skipped content, or folded into a closed details.
           const isUnrendered = (el) => isUndisplayed(el) || isSkippedContent(el) || isInClosedDetails(el);
           // Rendered text as a person sees it: innerText, aria-hidden glyphs included.
           const textOf = (el) => {
-            if (isHtml(el)) return el.innerText;
-            return textContentOf(el);
+            if (!isHtml(el)) return textContentOf(el);
+            layOutSkippedContent();
+            return rawInnerText !== undefined ? rawInnerText.call(el) : el.innerText;
+          };
+          // Upstream's wordSegmenterOf: Chromium's word breaks for a language, null where Intl has no segmenter.
+          const wordSegmenters = new Map();
+          const wordSegmenterOf = (lang) => {
+            let segmenter = wordSegmenters.get(lang);
+            if (segmenter !== undefined) return segmenter;
+            const Segmenter = typeof Intl === "object" ? Intl.Segmenter : undefined;
+            const make = (locale) => {
+              if (typeof Segmenter !== "function") return null;
+              try {
+                return new Segmenter(locale, { granularity: "word" });
+              } catch {
+                return null;
+              }
+            };
+            segmenter = make(lang) ?? make(undefined);
+            wordSegmenters.set(lang, segmenter);
+            return segmenter;
           };
           // Text in the case its text-transform draws it in, by the rules of the language set on it or above it. before is
           // the text it continues, so a word that began there is not capitalized again.
@@ -871,9 +918,26 @@ internal static class ReadSemantics
             };
             if (transform === "uppercase") return upper(data);
             if (transform === "capitalize") {
-              const inWord = /[\p{L}\p{N}']$/u.test(before);
-              return data.replace(/(^|[^\p{L}\p{N}'])(\p{L})/gu, (_all, gap, letter, at) =>
-                gap + (at === 0 && gap === "" && inWord ? letter : upper(letter)));
+              const segmenter = wordSegmenterOf(lang);
+              // Dutch capitalizes the digraph ij as one letter, IJ.
+              const dutch = lang !== undefined && /^nl(?:[-_]|$)/i.test(lang);
+              if (segmenter === null) {
+                const inWord = /[\p{L}\p{N}']$/u.test(before);
+                return data.replace(/(^|[^\p{L}\p{N}'])(\p{L})/gu, (_all, gap, letter, at) =>
+                  gap + (at === 0 && gap === "" && inWord ? letter : upper(letter)));
+              }
+              const previous = /\p{L}$/u.test(before) ? "a" : " ";
+              let cased = "";
+              let from = 0;
+              for (const { segment, index } of segmenter.segment(`${previous}${data}`.replace(/\u00a0/g, " "))) {
+                const first = /[\p{L}\p{N}]/u.exec(segment);
+                const at = first === null ? -1 : index - previous.length + first.index;
+                if (at < 0) continue;
+                const letter = dutch && /^[iI][jJ]/.test(data.slice(at, at + 2)) ? data.slice(at, at + 2) : String.fromCodePoint(data.codePointAt(at));
+                cased += data.slice(from, at) + upper(letter);
+                from = at + letter.length;
+              }
+              return cased + data.slice(from);
             }
             try {
               return data.toLocaleLowerCase(lang);
@@ -881,21 +945,116 @@ internal static class ReadSemantics
               return data.toLowerCase();
             }
           };
+          // Upstream's UNPAINTED_TEXT_TAGS: elements whose text is never painted.
+          const UNPAINTED_TEXT_TAGS = ["script", "style", "noscript", "template"];
+          // Upstream's paintableTextOf: the DOM text under an element, without what is never painted.
+          const paintableTextOf = (el) => {
+            let text = "";
+            const walk = (node) => {
+              for (let child = firstChildOf(node); child !== null; child = nextSiblingOf(child)) {
+                if (child.nodeType === 3 || child.nodeType === 4) text += child.data;
+                else if (child.nodeType === 1 && UNPAINTED_TEXT_TAGS.indexOf(localOf(child)) === -1) walk(child);
+              }
+            };
+            walk(el);
+            return text;
+          };
+          // Upstream's securedText: text -webkit-text-security draws as one mark per grapheme.
+          const TEXT_SECURITY_MASKS = new Map([["disc", "\u2022"], ["circle", "\u25e6"], ["square", "\u25a0"]]);
+          const securedText = (data, style) => {
+            const mask = TEXT_SECURITY_MASKS.get(style.getPropertyValue("-webkit-text-security"));
+            if (mask === undefined) return data;
+            const Segmenter = typeof Intl === "object" ? Intl.Segmenter : undefined;
+            const glyphs = typeof Segmenter === "function" ? Array.from(new Segmenter(undefined, { granularity: "grapheme" }).segment(data)) : Array.from(data);
+            return mask.repeat(glyphs.length);
+          };
+          // Upstream's firstLineOf: the ::first-line text-transform an element's text takes and the middle of that line, else null.
+          const firstLineOf = memoized((el) => {
+            let block = el;
+            let style = styleOf(el);
+            const own = style?.textTransform;
+            while (style !== undefined && /^(inline|contents)$/.test(style.display)) {
+              const above = flatParentOf(block);
+              if (above === null) return null;
+              block = above;
+              style = styleOf(block);
+              if (style?.textTransform !== own) return null;
+            }
+            if (style === undefined || !/^(block|inline-block|flow-root|table-cell|table-caption)$/.test(style.display)) return null;
+            const transform = ownerDocOf(block).defaultView?.getComputedStyle(block, "::first-line").textTransform;
+            if (transform === undefined || transform === own) return null;
+            const range = ownerDocOf(block).createRange();
+            const flatChildrenOf = (node) => {
+              const shadow = node.nodeType === 1 ? openShadowOf(node) : null;
+              if (node instanceof HTMLSlotElement && node.assignedNodes().length > 0) return node.assignedNodes();
+              const kids = [];
+              for (let child = firstChildOf(shadow ?? node); child !== null; child = nextSiblingOf(child)) kids.push(child);
+              return kids;
+            };
+            const outOfFlow = (child) => {
+              const childStyle = styleOf(child);
+              return childStyle !== undefined && childStyle.display !== "contents" && /^(absolute|fixed)$/.test(childStyle.position);
+            };
+            const firstGlyph = (node) => {
+              for (const child of flatChildrenOf(node)) {
+                if (child.nodeType === 3) {
+                  const at = child.data.search(/\S/);
+                  if (at < 0) continue;
+                  range.setStart(child, at);
+                  range.setEnd(child, at + 1);
+                  const rect = range.getBoundingClientRect();
+                  if (rect.height > 0) return rect.top + rect.height / 2;
+                } else if (child.nodeType === 1 && UNPAINTED_TEXT_TAGS.indexOf(localOf(child)) === -1 && !outOfFlow(child)) {
+                  const middle = firstGlyph(child);
+                  if (middle !== null) return middle;
+                }
+              }
+              return null;
+            };
+            const middle = firstGlyph(block);
+            return middle === null ? null : { transform, middle };
+          });
+          // Upstream's lineCasedText: a text node cased by ::first-line up to where its first line ends, and by its own transform after.
+          const lineCasedText = (node, transform, parent, before) => {
+            const data = node.data;
+            const first = firstLineOf(parent);
+            if (first === null) return casedText(data, transform, parent, before);
+            const range = ownerDocOf(parent).createRange();
+            const onFirstLine = (end) => {
+              range.setStart(node, 0);
+              range.setEnd(node, end);
+              return Array.from(range.getClientRects()).every((rect) => rect.top < first.middle);
+            };
+            let low = 0;
+            let high = data.length;
+            if (onFirstLine(high)) low = high;
+            while (high - low > 1) {
+              const mid = (low + high) >> 1;
+              if (onFirstLine(mid)) low = mid;
+              else high = mid;
+            }
+            const head = casedText(data.slice(0, low), first.transform, parent, before);
+            return head + casedText(data.slice(low), transform, parent, before + head);
+          };
           // The text innerText reads from an element that is not HTML: the runs an SVG <text> draws, each on a line of its
           // own, the text of MathML, and the HTML inside a <foreignObject>, without what is hidden in them.
-          const foreignTextOf = (node, inRun) => {
+          const SVG_METADATA_TAGS = new Set(["title", "desc", "metadata"]);
+          const foreignTextOf = (node, inRun, before) => {
             if (isUnrendered(node)) return "";
             if (node instanceof HTMLElement) return isInlineLevel(styleOf(node)) ? shadowTextOf(node) : `\n${shadowTextOf(node)}\n`;
             const svg = namespaceOf(node) === "http://www.w3.org/2000/svg";
-            const starts = svg && !inRun && localOf(node) === "text";
+            if (svg && SVG_METADATA_TAGS.has(localOf(node))) return "";
+            const style = styleOf(node);
+            const shown = style?.visibility === "visible";
+            const starts = svg ? !inRun && localOf(node) === "text" : shown && !isInlineLevel(style) && style.display !== "math";
             const run = inRun || starts || !svg;
-            const shown = styleOf(node)?.visibility === "visible";
             let out = "";
             for (let child = firstChildOf(node); child !== null; child = nextSiblingOf(child)) {
-              if (child.nodeType === 3 && run && shown) out += child.data;
-              else if (child instanceof Element) out += foreignTextOf(child, run);
+              const preceding = out === "" && !starts ? before : out.slice(-2);
+              if (child.nodeType === 3 && run && shown) out += casedText(child.data, style.textTransform, node, preceding);
+              else if (child instanceof Element && (!svg || localOf(node) !== "switch" || rawGetClientRects.call(child).length > 0)) out += foreignTextOf(child, run, preceding);
             }
-            return starts ? `\n${out}\n` : out;
+            return starts && shown ? `\n${out}\n` : out;
           };
           // An element's text read child by child, its light tree and then its open shadow root as Playwright's text
           // matching orders them, and whether a root added any: each element no root adds text under is read by its
@@ -911,6 +1070,44 @@ internal static class ReadSemantics
             }
             return !drawsChild && styleOf(el)?.getPropertyValue("content-visibility") === "auto";
           });
+          // Upstream's isBlockLevel: a box that breaks the lines around it, which a table's inner boxes other than a caption do not.
+          const isBlockLevel = (style) => !isInlineLevel(style) && (!style.display.startsWith("table-") || style.display === "table-caption");
+          // Upstream's nextBoxOf: the display of the next sibling box, undefined at a text node that draws or at the end.
+          const nextBoxOf = (node) => {
+            for (let next = nextSiblingOf(node); next !== null; next = nextSiblingOf(next)) {
+              if (next.nodeType === 3) {
+                if (next.data.trim() === "") continue;
+                return undefined;
+              }
+              if (next instanceof Element && !isUnrendered(next)) return styleOf(next)?.display;
+            }
+            return undefined;
+          };
+          const TABLE_ROW_GROUP = /^table-(row|header|footer)-group$/;
+          const precedesRow = (row) => {
+            if (nextBoxOf(row) === "table-row") return true;
+            const group = parentElOf(row);
+            return group !== null && TABLE_ROW_GROUP.test(styleOf(group)?.display ?? "") && TABLE_ROW_GROUP.test(nextBoxOf(group) ?? "");
+          };
+          // Upstream's edgeBreakOf: whether the first (or last) thing an element draws is a block, which breaks the line at that edge.
+          const edgeBreakOf = (node, last) => {
+            if (node.nodeType === 3) {
+              const parent = parentElOf(node);
+              return node.data.trim() === "" || parent === null || styleOf(parent)?.visibility !== "visible" ? null : false;
+            }
+            if (!(node instanceof Element) || isUnrendered(node) || UNPAINTED_TEXT_TAGS.indexOf(localOf(node)) !== -1) return null;
+            const style = styleOf(node);
+            if (style === undefined || skipsContents(node, style)) return null;
+            if (localOf(node) === "br") return style.visibility === "visible" ? false : null;
+            if (isBlockLevel(style) && style.visibility === "visible") return true;
+            const children = Array.from(childNodesOf(node));
+            if (last) children.reverse();
+            for (const child of children) {
+              const edge = edgeBreakOf(child, last);
+              if (edge !== null) return edge;
+            }
+            return null;
+          };
           const walkedTextOf = memoized((el) => {
             if (!(el instanceof HTMLElement) || isUnrendered(el)) return { text: textOf(el), shadow: false };
             const skipped = isInSkippedAutoContent(el) || holdsSkippedAutoContent(el);
@@ -918,6 +1115,11 @@ internal static class ReadSemantics
             layOutSkippedContent();
             let text = "";
             let shadow = false;
+            let drawn = false;
+            const add = (piece, draws = piece !== "") => {
+              text += piece;
+              drawn ||= draws;
+            };
             const read = (node) => {
               if (node.nodeType === 3) {
                 // Text takes its place and its style from its parent in the flat tree: its slot, or the element read.
@@ -926,35 +1128,53 @@ internal static class ReadSemantics
                 const style = styleOf(slot);
                 if (style?.visibility !== "visible" || skipsContents(slot, style)) return;
                 if (localOf(slot) === "details" && isHtml(slot) && foldsBody(slot)) return;
-                text += casedText(node.data, style.textTransform, slot, text);
+                const draws = node.data.trim() !== "" || drawsBox(node);
+                const cased = lineCasedText(node, style.textTransform, slot, text);
+                add(draws ? securedText(cased, style) : cased, draws);
                 return;
               }
-              if (!(node instanceof Element) || isUnrendered(node)) return;
+              if (!(node instanceof Element) || isUnrendered(node) || (localOf(node) === "noscript" && clientRectsOf(node).length === 0)) return;
               if (!(node instanceof HTMLElement)) {
-                text += foreignTextOf(node, false);
+                const style = styleOf(node);
+                const block = localOf(node) === "svg" && style?.visibility === "visible" && !isInlineLevel(style);
+                const foreign = foreignTextOf(node, false, block ? "" : text.slice(-2));
+                add(block ? `\n${foreign}\n` : foreign, foreign.trim() !== "");
                 return;
               }
               // A slot with nodes assigned shows them, read as the host's light children, and not its fallback.
               if (node instanceof HTMLSlotElement && node.assignedNodes().length > 0) return;
               const style = styleOf(node);
               if (localOf(node) === "br") {
-                text += style.visibility === "visible" ? "\n" : "";
+                add(style.visibility === "visible" ? "\n" : "");
                 return;
               }
               const inner = walkedTextOf(node);
               shadow ||= inner.shadow;
-              text += isInlineLevel(style) ? inner.text : `\n${inner.text}\n`;
+              const block = isBlockLevel(style) && style.visibility === "visible" && !skipsContents(node, style);
+              if (block || (!inner.shadow && edgeBreakOf(node, false))) text += "\n";
+              add(inner.text);
+              if (style.display === "table-cell" && nextBoxOf(node) === "table-cell") text += "\t";
+              if (style.display === "table-row" && precedesRow(node)) text += "\n";
+              if (block || (!inner.shadow && edgeBreakOf(node, true))) text += "\n";
             };
             childNodesOf(el).forEach(read);
-            const light = text.length;
+            drawn = false;
             const root = openShadowOf(el);
             if (root !== null) childNodesOf(root).forEach(read);
-            shadow ||= text.slice(light).trim() !== "";
+            shadow ||= drawn;
             return shadow || skipped ? { text, shadow } : { text: textOf(el), shadow };
           });
           // The text a locator reads: textOf, with what an open shadow root renders (walkedTextOf), since innerText stops at a
           // shadow root. Where no open root adds text, this is innerText exactly. A closed root stays unread, as Playwright leaves it.
           const shadowTextOf = (el) => walkedTextOf(el).text;
+          // Upstream's projectedText: the text a locator reads of an element. A visibility: hidden one reads what a visible descendant
+          // shows, and its DOM text when nothing in it shows or it is not rendered.
+          const projectedText = (el, style) => {
+            if (style?.visibility === "visible") return shadowTextOf(el);
+            if (style === undefined || !isHtml(el)) return paintableTextOf(el);
+            const shown = shadowTextOf(el);
+            return shown.trim() === "" && !isUnrendered(el) ? paintableTextOf(el) : shown;
+          };
           // Text owned directly by an element, excluding descendant elements. An element that skips its contents (skipsContents) renders none
           // of it, as its innerText reads empty, so it owns none.
           const directTextOf = memoized((el) => {
@@ -975,9 +1195,9 @@ internal static class ReadSemantics
           // A subtree the name computation drops: aria-hidden, or hidden by style as innerText leaves it out.
           const isNameHidden = (el, style) =>
             ariaHidden(el) || style.display === "none" || (style.visibility !== "visible" && !(localOf(el) === "option" && elClosest(el, "select") !== null));
-          // alt of an element HTML-AAM names by it: an img or an input type="image".
+          // alt of an element HTML-AAM names by it: an img, an image map's area, or an input type="image".
           const altOf = (el) => {
-            const named = el instanceof HTMLImageElement || (el instanceof HTMLInputElement && el.type === "image");
+            const named = el instanceof HTMLImageElement || el instanceof HTMLAreaElement || (el instanceof HTMLInputElement && el.type === "image");
             const alt = named ? getAttr(el, "alt") : null;
             return alt !== null && alt.trim() !== "" ? alt.trim() : null;
           };
@@ -991,20 +1211,24 @@ internal static class ReadSemantics
           const svgTitleOf = (el) => {
             if (!(el instanceof SVGElement)) return null;
             const title = childrenOf(el).find((child) => child instanceof SVGTitleElement);
-            const text = (title === undefined ? "" : textContentOf(title)).replace(/\s+/g, " ").trim();
+            const name = title === undefined
+              ? ""
+              : contentNameOf(title, styleOf(title), {
+                inReference: true,
+                hiddenAllowed: isReferenceHidden(title),
+                visited: new Set(),
+                accessible: true,
+                fromContent: false,
+              });
+            const text = name.replace(/\s+/g, " ").trim();
             return text === "" ? null : text;
           };
           const isPresentational = (el) => {
             const role = roleOf(el);
             return role === "presentation" || role === "none";
           };
-          // A referenced target accname 2A reads whole: hidden itself, or under an aria-hidden ancestor.
-          // Upstream's hidden includes a box with no size, which a target under display: none has.
-          const isReferenceHidden = (el) => {
-            if (hidden(el) || elClosest(el, "[aria-hidden=\"true\" i]") !== null) return true;
-            const box = boundingRectOf(el);
-            return !(box.width > 0 && box.height > 0);
-          };
+          // A referenced target accname 2A reads whole: hidden from the accessibility tree, or under an aria-hidden ancestor.
+          const isReferenceHidden = (el) => isHiddenForAria(el) || elClosest(el, "[aria-hidden=\"true\" i]") !== null;
           // An IDREF resolves in the tree scope it is written in.
           const referencedElementOf = (el, id) => {
             const root = rootNodeOf(el);
@@ -1012,7 +1236,8 @@ internal static class ReadSemantics
           };
           // Upstream's labelledByTargetsOf: the elements aria-labelledby names, else null.
           const labelledByTargetsOf = (el) => {
-            const reflected = el.ariaLabelledByElements;
+            // The native getter, past a named form control that shadows the property on its <form>.
+            const reflected = rawLabelledByElements === undefined ? el.ariaLabelledByElements : rawLabelledByElements.call(el);
             if (reflected !== undefined && reflected !== null && reflected.length > 0) return Array.from(reflected);
             const ids = (getAttr(el, "aria-labelledby") || "").trim();
             if (ids === "") return null;
@@ -1053,9 +1278,9 @@ internal static class ReadSemantics
           // listbox its selected options, a range widget its value. Null for any
           // other element, and for one its own aria-labelledby names.
           const embeddedControlNameOf = (el, walk) => {
-            const role = roleOf(el);
+            const role = ariaRoleOf(el);
             if (role === null) return null;
-            if (el.id !== "" && (getAttr(el, "aria-labelledby") || "").trim().split(/\s+/).indexOf(el.id) !== -1) return null;
+            if ((labelledByTargetsOf(el) ?? []).indexOf(el) !== -1) return null;
             if (isSecureField(el)) return "";
             if (role === "textbox" || role === "searchbox") {
               return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? valueOf(el) : textContentOf(el) ?? "";
@@ -1072,7 +1297,10 @@ internal static class ReadSemantics
                   : ariaOwnedOf(listbox).filter((owned) => getAttr(owned, "aria-selected") === "true" && roleOf(owned) === "option");
               }
               if (selected.length === 0 && el instanceof HTMLInputElement) return valueOf(el);
-              return selected.map((option) => contentNameOf(option, styleOf(option), walk)).join(" ");
+              return selected
+                .filter((option) => walk.hiddenAllowed || !isHiddenForAria(option))
+                .map((option) => contentNameOf(option, styleOf(option), walk))
+                .join(" ");
             }
             if (role === "progressbar" || role === "scrollbar" || role === "slider" || role === "spinbutton" || role === "meter") {
               if (hasAttribute.call(el, "aria-valuetext")) return getAttr(el, "aria-valuetext") ?? "";
@@ -1090,7 +1318,7 @@ internal static class ReadSemantics
             walk.visited.add(el);
             // A display: contents element has no box of its own to be hidden by: only aria-hidden takes it out of a name.
             const contentsRoot = style.display === "contents" && !ariaHidden(el);
-            if (!walk.hiddenAllowed && !contentsRoot && isNameHidden(el, style)) return "";
+            if (!walk.hiddenAllowed && (isFoldedAway(el) || (contentsRoot ? shadowOf(el) === null && isHiddenForAria(el) : isNameHidden(el, style)))) return "";
             const referenced = referencedNamesOf(el, walk);
             if (referenced !== null) return referenced.join(" ");
             const embedded = walk.accessible ? embeddedControlNameOf(el, walk) : null;
@@ -1110,12 +1338,20 @@ internal static class ReadSemantics
             if (optionLabel !== null) return optionLabel;
             const native = walk.accessible ? nativeControlNameOf(el, walk) : null;
             if (native !== null) return native;
-            const tableCaption = walk.accessible && !presentational && localOf(el) === "table" ? namingChildOf(el) : undefined;
+            const namedTable = walk.accessible && !presentational && localOf(el) === "table";
+            const tableCaption = namedTable ? namingChildOf(el) : undefined;
             if (tableCaption !== undefined) {
               const hiddenAllowed = walk.hiddenAllowed || isReferenceHidden(tableCaption);
               return contentNameOf(tableCaption, styleOf(tableCaption), { ...walk, fromContent: false, hiddenAllowed });
             }
+            const tableSummary = namedTable ? getAttr(el, "summary") : null;
+            if (tableSummary !== null && tableSummary !== "") return tableSummary;
             if (nameOpaqueTags.has(tagOf(el))) return "";
+            const captioned = (walk.inReference || localOf(el) === "figure") && labelledByTargetsOf(el) === null;
+            const caption = walk.accessible && captioned && !presentational ? namingChildOf(el) : undefined;
+            if (caption !== undefined) {
+              return contentNameOf(caption, styleOf(caption), { ...walk, hiddenAllowed: walk.hiddenAllowed || isReferenceHidden(caption), fromContent: false });
+            }
             if (walk.fromContent && !addsContentToName(el)) return excludedDescendantNameOf(el, walk);
             const content = childrenNameOf(el, walk);
             if (content !== "" || presentational) return content;
@@ -1152,6 +1388,7 @@ internal static class ReadSemantics
                 .filter((text) => text !== "")
                 .join(" ");
             }
+            if (tagOf(el) === "OUTPUT") return (getAttr(el, "title") ?? "").trim();
             if (!native) return null;
             if (el instanceof HTMLInputElement && el.type === "file") return "Choose File";
             const title = (getAttr(el, "title") ?? "").trim();
@@ -1166,7 +1403,8 @@ internal static class ReadSemantics
           // status badge.
           const addsContentToName = (el) => {
             const tag = tagOf(el).toLowerCase();
-            const role = explicitRole(el) === null && tag in PLAYWRIGHT_TAG_ROLES ? (PLAYWRIGHT_TAG_ROLES[tag] ?? null) : roleOf(el);
+            const contentRole = isEditingHost(el) ? ariaRoleOf(el) : roleOf(el);
+            const role = explicitRole(el) === null && tag in PLAYWRIGHT_TAG_ROLES ? (PLAYWRIGHT_TAG_ROLES[tag] ?? null) : contentRole;
             return role === null || ACCNAME_CONTENT_ROLES.has(role) || CONTENT_DESCENDANT_ROLES.has(role);
           };
           // Tags whose role Playwright reads differently from roleOf in a way that
@@ -1179,8 +1417,9 @@ internal static class ReadSemantics
           // whole, and anything else its title.
           const excludedDescendantNameOf = (el, walk) => {
             const caption = namingChildOf(el);
-            if (caption !== undefined) return contentNameOf(caption, styleOf(caption), { ...walk, fromContent: false });
-            return getAttr(el, "title")?.trim() ?? "";
+            if (caption === undefined) return getAttr(el, "title")?.trim() ?? "";
+            const hiddenAllowed = walk.hiddenAllowed || isReferenceHidden(caption);
+            return contentNameOf(caption, styleOf(caption), { ...walk, fromContent: false, hiddenAllowed });
           };
           // The children's contributions joined as Playwright's role selector
           // joins them: a space on each side of a block-level child and of a
@@ -1192,11 +1431,11 @@ internal static class ReadSemantics
             let out = walk.accessible ? generatedOf(el, "::before") : "";
             for (const child of contentChildrenOf(el, walk)) {
               if (child.nodeType === 3) {
-                out += child.nodeValue ?? "";
+                if (walk.hiddenAllowed || !foldsChild(el, child)) out += child.nodeValue ?? "";
                 continue;
               }
-              // An SVG `<title>` or `<desc>` never renders: it names its parent, not what holds it.
-              if (!(child instanceof Element) || child instanceof SVGTitleElement || child instanceof SVGDescElement) continue;
+              // An SVG `<title>` or `<desc>` never renders: it names its parent, not what holds it, unless a reference reads it hidden.
+              if (!(child instanceof Element) || (!walk.hiddenAllowed && (child instanceof SVGTitleElement || child instanceof SVGDescElement))) continue;
               const style = styleOf(child);
               const token = contentNameOf(child, style, walk);
               const block = tagOf(child) === "BR" || style.display !== "inline";
@@ -1328,12 +1567,14 @@ internal static class ReadSemantics
             const ariaLabel = getAttr(el, "aria-label");
             if (ariaLabel !== null && ariaLabel.trim() !== "") return ariaLabel.trim();
             // Playwright / HTML-AAM: native submit, reset, and button inputs read their value / default name before associated labels.
-            if (accnameOnly && isButtonInput(el)) {
+            // A locator read (no contentNames) reads them as a role query does.
+            const accnameInput = accnameOnly || !contentNames;
+            if (accnameInput && isButtonInput(el)) {
               if (valueOf(el).trim() !== "") return valueOf(el).trim();
               if (el.type === "submit") return "Submit";
               if (el.type === "reset") return "Reset";
               const buttonTitle = getAttr(el, "title");
-              if (buttonTitle !== null && buttonTitle.trim() !== "") return buttonTitle.trim();
+              return buttonTitle !== null && buttonTitle.trim() !== "" ? buttonTitle.trim() : null;
             }
             const accnameOf = (target) =>
               contentNameOf(target, styleOf(target), {
@@ -1347,14 +1588,19 @@ internal static class ReadSemantics
             const labels = associatedLabels(el);
             if (labels.length > 0) {
               const joined = accnameOnly
-                ? labels.map(accnameOf).filter((text) => text !== "").join(" ").trim()
-                : labels.map((label) => (readsAccname(label) ? accnameOf(label) : nameTextOf(label, true, el))).filter((text) => text !== "").join(" ").trim();
+                ? labels.filter((label) => !labels.some((outer) => outer !== label && outer.contains(label))).map(accnameOf).filter((text) => text !== "").join(" ").trim()
+                : labels
+                  .filter((label) => !labels.some((outer) => outer !== label && outer.contains(label)))
+                  .map((label) => (readsAccname(label) ? accnameOf(label) : nameTextOf(label, true, el)))
+                  .filter((text) => text !== "")
+                  .join(" ")
+                  .trim();
               if (joined !== "") return joined;
             }
-            if (accnameOnly && el instanceof HTMLInputElement && el.type === "file") return "Choose File";
+            if (accnameInput && el instanceof HTMLInputElement && el.type === "file") return "Choose File";
             const alternative = altOf(el) ?? (isPresentational(el) ? null : svgTitleOf(el)) ?? optionLabelOf(el);
             if (alternative !== null) return alternative;
-            const caption = namingChildOf(el);
+            const caption = localOf(el) === "table" || labelledByTargetsOf(el) === null ? namingChildOf(el) : undefined;
             const captionText = caption === undefined ? "" : readsAccname(caption) ? accnameOf(caption) : nameTextOf(caption, true);
             if (captionText !== "") return captionText;
             if (caption === undefined && tagOf(el).toLowerCase() === "table") {
@@ -1378,11 +1624,13 @@ internal static class ReadSemantics
             // HTML-AAM names an unlabeled text control by its placeholder, after the title. A role query's strict name takes neither
             // aria-placeholder nor an editor's placeholder.
             if (isPlaceholderNamed(el, role)) {
-              const placeholder = accnameOnly && !isNativeTextControl(el) ? null : getAttr(el, "placeholder");
+              // A locator read takes neither, as a role query does not (upstream's projection.placeholderNames).
+              const strict = accnameOnly || !contentNames;
+              const placeholder = strict && !isNativeTextControl(el) ? null : getAttr(el, "placeholder");
               if (placeholder !== null && placeholder.trim() !== "") return placeholder.trim();
               const ariaPlaceholder = getAttr(el, "aria-placeholder");
-              if (!accnameOnly && ariaPlaceholder !== null && ariaPlaceholder.trim() !== "") return ariaPlaceholder.trim();
-              if (!accnameOnly && isEditingHost(el)) return editorPlaceholderOf(el);
+              if (!strict && ariaPlaceholder !== null && ariaPlaceholder.trim() !== "") return ariaPlaceholder.trim();
+              if (!strict && isEditingHost(el)) return editorPlaceholderOf(el);
             }
             return null;
           };
@@ -1392,7 +1640,9 @@ internal static class ReadSemantics
           // A locator read takes upstream's node projection (contentNames and hiddenNames off): a role accname does not name from content
           // has no name from its text, and an element out of the accessibility tree has an empty one.
           const nameOf = (el, role, forLocator = false) => {
-            const accname = accessibleName(el, role, !forLocator);
+            // A locator read gives a role that prohibits naming no name, a title included (upstream's projection.prohibitedNames).
+            const ariaRole = forLocator ? ariaRoleOf(el) : null;
+            const accname = ariaRole !== null && prohibitsName(ariaRole) ? null : accessibleName(el, role, !forLocator);
             const name = reportedName(el, forLocator && accname !== null && isHiddenForAria(el) ? "" : accname);
             return name === null ? null : cut(name, 256);
           };
@@ -1795,7 +2045,7 @@ internal static class ReadSemantics
               text: secure ? ""
                 : skipText
                   ? clip(tagOf(el) === "TEXTAREA" ? textContentOf(el) : el.innerText, textLimit)
-                  : clip(tagOf(el) === "TEXTAREA" ? textContentOf(el) : shadowTextOf(el), textLimit),
+                  : clip(tagOf(el) === "TEXTAREA" ? textContentOf(el) : projectedText(el, styleOf(el)), textLimit),
               domText: secure ? "" : domTextOf(el, textLimit ?? domTextBound),
               labels: labelsOf(el),
               value: secure || (target !== el && isSecureField(target)) ? null : value,
@@ -1982,10 +2232,6 @@ internal static class ReadSemantics
             // Role queries use stricter naming rules than the observation tree.
             const needsRoleName = (el, role) => {
               if (prohibitsName(role)) return true;
-              if (isPlaceholderNamed(el, role)) {
-                if (hasAttribute.call(el, "aria-placeholder") || (!isNativeTextControl(el) && hasAttribute.call(el, "placeholder"))) return true;
-                if (isEditingHost(el) && editorPlaceholderOf(el) !== null) return true;
-              }
               if (associatedLabels(el).some(needsAccname)) return true;
               const caption = namingChildOf(el);
               if (caption !== undefined && needsAccname(caption)) return true;

@@ -34,7 +34,7 @@ internal static class Masks
     /// <summary>
     /// Upstream's <c>placeMasks</c>: paints a black box over every element the selector matches in the document and in each open
     /// shadow root, reaches the closed shadow roots the init script records, hides the text caret in each root, and stops animations:
-    /// a finite one jumps to its end, an endless one holds before its start (drawn without the animation unless it fills backwards), so a field an
+    /// a finite one jumps to its end, an endless one holds before its start and delay, drawn without the animation, so a field an
     /// animation moves stays under the box measured for it. A scroll-driven one keeps the progress its scroller gives it. Removing the masks lets an endless one go on
     /// from where it was, still under the page's `animation-play-state`. Answers a <see cref="MaskState"/>.
     /// </summary>
@@ -79,8 +79,9 @@ internal static class Masks
             try {
               measure?.();
             } finally {
-              for (const { animation, time, rate } of held) {
+              for (const { animation, time, rate, fill } of held) {
                 try {
+                  if (fill !== undefined) fill.effect.updateTiming({ fill: fill.mode });
                   animation.playbackRate = rate;
                   if (time !== null) animation.currentTime = time;
                 } catch {
@@ -99,8 +100,7 @@ internal static class Masks
               for (const animation of root.getAnimations()) animations.add(animation);
             }
             for (const animation of animations) {
-              // A paused animation holds still already; one the capture cancelled is played again after it, which would start it.
-              if (animation.effect === null || animation.playbackRate === 0 || animation.playState === 'paused') continue;
+              if (animation.effect === null || animation.playbackRate === 0) continue;
               // A scroll-driven animation is not stopped: it keeps its scroller's progress.
               if (typeof ScrollTimeline === 'function' && animation.timeline instanceof ScrollTimeline) continue;
               const end = animation.effect.getComputedTiming().endTime;
@@ -110,9 +110,17 @@ internal static class Masks
                 } else {
                   const time = animation.currentTime;
                   const start = animation.startTime;
-                  if (animation.pending && start !== null) animation.startTime = start;
-                  held.push({ animation, time, rate: animation.playbackRate });
-                  animation.currentTime = -1;
+                  // A paused animation is not started: setting startTime would play it.
+                  if (animation.pending && start !== null && animation.playState !== 'paused') animation.startTime = start;
+                  const { effect } = animation;
+                  const { delay = 0, fill = 'auto' } = effect.getTiming();
+                  if (fill === 'backwards' || fill === 'both') {
+                    held.push({ animation, time, rate: animation.playbackRate, fill: { effect, mode: fill } });
+                    effect.updateTiming({ fill: 'none' });
+                  } else {
+                    held.push({ animation, time, rate: animation.playbackRate });
+                  }
+                  animation.currentTime = Math.min(0, delay) - 1;
                   animation.playbackRate = 0;
                 }
               } catch {

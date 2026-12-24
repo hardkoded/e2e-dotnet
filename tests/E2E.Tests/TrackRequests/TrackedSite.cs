@@ -225,6 +225,17 @@ internal sealed class TrackedSite : IDisposable
                         $"<!doctype html><script>window.done = fetch('{api}?seq=frame', {{ mode: 'no-cors' }})</script>"
                     );
                     return;
+                case "/api/prefetched":
+                    await EndAsync(client, "200 OK", [Json, "cache-control: max-age=60"], "{\"sku\":\"B\"}");
+                    return;
+                case "/csp":
+                    await EndAsync(
+                        client,
+                        "200 OK",
+                        [Html, "content-security-policy: img-src 'self'"],
+                        "<!doctype html><title>CSP</title><img src=\"http://localhost:9/pixel.png\">"
+                    );
+                    return;
                 case "/other":
                     await EndAsync(client, "200 OK", [Html], "<!doctype html><title>Other</title><h1>Other</h1>");
                     return;

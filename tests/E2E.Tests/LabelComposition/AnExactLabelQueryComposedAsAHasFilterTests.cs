@@ -112,6 +112,47 @@ public sealed class AnExactLabelQueryComposedAsAHasFilterTests
         });
     }
 
+    // Partial: upstream queries substrings (exact: false), which the port hands to Playwright's getByLabel in the page's main world,
+    // where the shadowing controls still answer for the property, and the reader's exact query reads aria-label beside
+    // aria-labelledby, where upstream reads one label source (e2e-inc/e2e#3664, not ported). The exact queries of the three labels are
+    // checked, without upstream's empty "Fallback" one (issue #4386).
+    [Fact]
+    public async Task Partial_Finds_a_form_by_its_label_when_named_controls_shadow_ariaLabelledByElements()
+    {
+        using var site = await TinySite.StartAsync(
+            """
+            <form aria-label="Sign up" data-testid="signup">
+              <input name="ariaLabelledByElements"><input name="ariaLabelledByElements">
+            </form>
+            <span id="billing-label">Billing details</span>
+            <form aria-labelledby="billing-label" aria-label="Fallback" data-testid="billing">
+              <input name="ariaLabelledByElements"><input name="ariaLabelledByElements">
+            </form>
+            <span id="shipping-label">Shipping details</span>
+            <input id="shipping" data-testid="shipping">
+            <script>
+              document.getElementById('shipping').ariaLabelledByElements = [document.getElementById('shipping-label')];
+            </script>
+            """
+        );
+        await using var session = await WebSemanticsTests.OpenAsync(site.Url, new WebEngineOptions { Headless = true });
+        async Task<List<string?>> TestIdsByLabelAsync(string label) => (
+                await session.LocateAsync(
+                    new LocatorExpression
+                    {
+                        Kind = "label",
+                        Value = label,
+                        Exact = true,
+                    },
+                    TimeSpan.FromSeconds(10),
+                    CancellationToken.None
+                )
+            ).Select(node => node.TestId).ToList();
+        Assert.Equal(["signup"], await TestIdsByLabelAsync("Sign up"));
+        Assert.Equal(["billing"], await TestIdsByLabelAsync("Billing details"));
+        Assert.Equal(["shipping"], await TestIdsByLabelAsync("Shipping details"));
+    }
+
     [Fact]
     public async Task Reads_no_labels_from_a_labels_property_an_app_keeps_on_another_element()
     {

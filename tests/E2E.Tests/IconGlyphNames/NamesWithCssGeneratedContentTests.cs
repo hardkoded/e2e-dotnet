@@ -25,6 +25,7 @@ public sealed class NamesWithCssGeneratedContentTests
           .glyph::before { content: "\f090"; }
           .badge::after { content: attr(data-count) " new"; }
           .close { content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'/%3E") / "Dismiss"; }
+          .unread::after { content: radial-gradient(circle, red 50%, transparent 55%) / "unread"; display: inline-block; width: 10px; height: 10px; }
         </style>
         <button><i class="next"> Next</i></button>
         <button><i class="glyph"> Sign in</i></button>
@@ -36,6 +37,7 @@ public sealed class NamesWithCssGeneratedContentTests
         <a href="/tr" lang="tr">ışık ayarları</a>
         <button>비밀&#x200b;번호</button>
         <button><span class="close">Hidden</span></button>
+        <button class="unread">Support</button>
         <label class="next">Email <input></label>
         <label><i class="glyph"></i> Phone <input></label>
         <h2 data-testid="don't">Don't "quote" a &gt;&gt; b</h2>
@@ -65,6 +67,7 @@ public sealed class NamesWithCssGeneratedContentTests
                 ("link", "ışık ayarları"),
                 ("button", "비밀\u200b번호"),
                 ("button", "Dismiss"),
+                ("button", "Support unread"),
             ],
             read
         );
@@ -80,6 +83,7 @@ public sealed class NamesWithCssGeneratedContentTests
             Assert.Equal(["Inbox3 new"], await NamesAsync(screen.GetByRole("link", "Inbox3 new")));
             Assert.Equal(["Log out"], await NamesAsync(screen.GetByRole("button", "Log out")));
             Assert.Equal(["Dismiss"], await NamesAsync(screen.GetByRole("button", "Dismiss")));
+            Assert.Equal(["Support unread"], await NamesAsync(screen.GetByRole("button", "Support unread")));
         });
     }
 
