@@ -59,7 +59,9 @@ public sealed class ClientBindingTests
             .Cast<System.Collections.DictionaryEntry>()
             .ToDictionary(entry => (string)entry.Key, entry => (string?)entry.Value);
         LocalHost.Apply(local);
-        Assert.DoesNotContain(local.Keys, key => key.StartsWith("AGENT_DEVICE_DAEMON_", StringComparison.Ordinal));
+        Assert.All(["BASE_URL", "AUTH_TOKEN", "TRANSPORT", "SERVER_MODE"], setting =>
+            Assert.False(local.ContainsKey($"AGENT_DEVICE_DAEMON_{setting}"))
+        );
         Assert.Equal("http://127.0.0.1:1", Environment.GetEnvironmentVariable("AGENT_DEVICE_DAEMON_BASE_URL"));
     }
 

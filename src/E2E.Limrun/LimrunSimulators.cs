@@ -123,7 +123,7 @@ public sealed class LimrunSimulators : IDeviceProvider
             budget.Token.ThrowIfCancellationRequested();
             resource.Daemon = new StartedDaemon(_host.EnsureDaemonAsync(stateDirectory, environment), environment);
             await resource.Daemon.Startup.WaitAsync(budget.Token).ConfigureAwait(false);
-            var binding = await AttachAsync(
+            var binding = await RejectWithAbortReasonAsync(
                     stateDirectory,
                     new AttachRequest(request.RunId, request.Slot, request.Platform, request.App, request.AppPath),
                     cancellationToken,
@@ -182,7 +182,7 @@ public sealed class LimrunSimulators : IDeviceProvider
         }
     }
 
-    private async Task<LeaseBinding> AttachAsync(
+    private async Task<LeaseBinding> RejectWithAbortReasonAsync(
         string stateDirectory,
         AttachRequest request,
         CancellationToken cancellationToken,
@@ -200,6 +200,7 @@ public sealed class LimrunSimulators : IDeviceProvider
             )
         {
             cancellationToken.ThrowIfCancellationRequested();
+            budget.ThrowIfCancellationRequested();
             throw;
         }
     }
