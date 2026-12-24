@@ -64,11 +64,17 @@ internal sealed class ToyEngine(ToyPrepare prepare = ToyPrepare.Ok) : IPreparabl
 
     public string Platform => "ios";
 
-    public string Name => "toy-device";
+    public string Name { get; init; } = "toy-device";
 
     public string Version => "1.0.0";
 
-    public EngineCapabilities Capabilities => EngineCapabilities.Observation | EngineCapabilities.Actions;
+    public EngineCapabilities Capabilities { get; init; } = EngineCapabilities.Observation | EngineCapabilities.Actions;
+
+    /// <summary>How many videos were started, on an engine that declares <see cref="EngineCapabilities.Video"/>.</summary>
+    public int VideoStarts { get; private set; }
+
+    /// <summary>The line prepare logs; null for none.</summary>
+    public string? PrepareLog { get; init; } = "provisioning toy device";
 
     /// <summary>The most runtimes prepare allows the target to run at once; null when it sets none.</summary>
     public int? Limit { get; init; }
@@ -80,7 +86,11 @@ internal sealed class ToyEngine(ToyPrepare prepare = ToyPrepare.Ok) : IPreparabl
     {
         Record("prepare");
         Prepared = info;
-        info.Log("provisioning toy device");
+        if (PrepareLog is { } line)
+        {
+            info.Log(line);
+        }
+
         if (OnPrepare is { } wait)
         {
             await wait(cancellationToken).ConfigureAwait(false);
@@ -140,6 +150,12 @@ internal sealed class ToyEngine(ToyPrepare prepare = ToyPrepare.Ok) : IPreparabl
     private sealed class Session(ToyEngine engine) : IEngineSession
     {
         public string Route => "/";
+
+        public Task StartVideoAsync(CancellationToken cancellationToken)
+        {
+            engine.VideoStarts++;
+            return Task.CompletedTask;
+        }
 
         public Task OpenAsync(string url, CancellationToken cancellationToken) => Task.CompletedTask;
 

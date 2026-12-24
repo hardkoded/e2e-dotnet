@@ -4,6 +4,7 @@
 
 using E2E.Engine;
 using E2E.Internal;
+using E2E.Reports;
 
 namespace E2E;
 
@@ -193,7 +194,24 @@ public abstract class E2EFixture
         var definition = target.Engine is { } declaredEngine ? EngineDefinitions.Of(declaredEngine) : null;
         var handle = definition is null ? target.EngineHandle : null;
         var engine = handle is null && definition is null ? TargetEngines.Create(target, null, null, null) : null;
-        return SessionTargetRuntime.Resolve(target, engine, handle, definition, ProjectRoot);
+        return SessionTargetRuntime.Resolve(
+            target,
+            engine,
+            handle,
+            definition,
+            ProjectRoot,
+            ServicesForTarget(Config, target)
+        );
+    }
+
+    /// <summary>The values of the running services <paramref name="target"/> sees (upstream's <c>servicesForTarget</c>).</summary>
+    private protected static ServiceValues ServicesForTarget(E2EConfig config, TargetConfig target)
+    {
+        // A test a host runs reads the host's services, as the test's own target does.
+        var owner = SessionHandover.HostConfig ?? config;
+        // A target whose service exited says so, rather than that the service never started.
+        RunApps.FailuresOf(owner).ThrowIfFailed(target.Name);
+        return TargetServiceValues.Of(RunApps.ServicesOf(owner), owner.ServiceEntries, target);
     }
 
     /// <summary><c>agents.default.context</c>: project context told to every model call.</summary>
@@ -736,7 +754,10 @@ public abstract class E2EFixture
             RunId = AttemptReport.RunId,
             ProjectRoot = ProjectRoot,
             Env = RunEnvironment,
-            Notice = PrepareNotice,
+            Notice = (name, line, level) => HostRun.PrepareNotice(Config.AllSecrets, name, line, level),
+            WorkerNotice = (name, line) => HostRun.WorkerNotice(Config.AllSecrets, name, line),
+            FinishNotice = (name, line) =>
+                Console.Error.WriteLine($"e2e: {name}: {E2E.Internal.Redactor.For(Config.AllSecrets).Redact(line)}"),
             ReserveHost = Reservations.Reserve,
         };
         try
@@ -895,6 +916,17 @@ public abstract class E2EFixture
                         OnSoftFailure = onSoftFailure,
                         Models = Prepared.Models,
                         TestFailed = testFailed,
+                        OnNotice = line => HostRun.WorkerNotice(Config.AllSecrets, TargetName, line),
+                        OnTargetNotice = message =>
+                        {
+                            if (Prepared.FirstVideoSkip(TargetName))
+                            {
+                                HostRun.Notice(
+                                    Config.AllSecrets,
+                                    new RunNotice(new WorkerNoticeSource(TargetName), NoticeLevel.Info, message)
+                                );
+                            }
+                        },
                     },
                     workerEnv,
                     cancellationToken,
@@ -919,9 +951,6 @@ public abstract class E2EFixture
             throw;
         }
     }
-
-    private void PrepareNotice(string targetName, string line) =>
-        Console.Error.WriteLine($"e2e: {targetName}: {E2E.Internal.Redactor.For(Config.AllSecrets).Redact(line)}");
 
     /// <summary>
     /// Runs the setup test <paramref name="fixture"/> holds for a test that restores its session (see <see cref="SetupDependencies"/>): the

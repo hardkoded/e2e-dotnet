@@ -381,6 +381,33 @@ public sealed class ConsoleMessagesAndUncaughtErrorsTests
     }
 
     [Fact]
+    public async Task Lets_the_page_collect_an_object_it_logged_once_Chromiums_console_history_drops_it()
+    {
+        await using var opened = await StartAsync();
+        await opened.GotoAsync("/console");
+        await opened.Session.EvaluateAsync(
+            """
+            () => {
+              const record = { id: 1 };
+              console.debug('record', record);
+              window.logged = new WeakRef(record);
+              for (let line = 0; line < 1000; line += 1) console.debug('filler');
+            }
+            """,
+            null,
+            false,
+            CancellationToken.None
+        );
+        await PollAsync(() => opened.Console.Count(entry => entry.Text == "filler") == 1000);
+
+        var context = WebEngine.SurfaceOf(opened.EngineSession)!.Context();
+        var page = context.Pages[0];
+        var session = await context.NewCDPSessionAsync(page);
+        await session.SendAsync("HeapProfiler.collectGarbage");
+        Assert.True(await page.EvaluateAsync<bool>("() => window.logged.deref() === undefined"));
+    }
+
+    [Fact]
     public async Task Reports_thrown_errors_and_unhandled_rejections_with_their_name_message_and_stack()
     {
         await using var opened = await StartAsync();
@@ -412,10 +439,8 @@ public sealed class ConsoleMessagesAndUncaughtErrorsTests
         }
     }
 
-    // Partial: a logged DOM node reads `JSHandle@node` in Playwright's console text where upstream, which formats the protocol's arguments
-    // itself, reads the node's description (`clicked body`), so that line is left out (#4363).
     [Fact]
-    public async Task Partial_Reports_a_plain_object_or_array_by_its_properties_and_any_other_object_as_the_browser_describes_it()
+    public async Task Reports_a_plain_object_or_array_by_its_properties_and_any_other_object_as_the_browser_describes_it()
     {
         await using var opened = await StartAsync();
         await opened.GotoAsync("/");
@@ -430,7 +455,8 @@ public sealed class ConsoleMessagesAndUncaughtErrorsTests
                   console.log('pattern', /^\d+$/g);
                   console.log('cache', new Map([['user', 1]]), new Set(['a', 'b']));
                   console.log('request', new URL('https://api.example.test/v1/orders?id=7'));
-                      console.log('pending', Promise.resolve(1));
+                  console.log('clicked', document.body);
+                  console.log('pending', Promise.resolve(1));
                   console.log('wide', { a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7 }, Array.from({ length: 101 }, () => 0));
                   document.body.className = 'a b';
                   console.log('indexed', '2026-10-03'.match(/(\d+)-(\d+)/), document.body.classList);
@@ -443,12 +469,13 @@ public sealed class ConsoleMessagesAndUncaughtErrorsTests
             )
         )!.Value.GetString();
 
-        await PollAsync(() => opened.Console.Count >= 9);
+        await PollAsync(() => opened.Console.Count >= 10);
         Assert.Equal(
             [
                 "Filled {qty: 10, price: 100, value: undefined}",
                 $"at {date}",
                 "cache Map(1) Set(2)",
+                "clicked body",
                 "indexed [2026-10, 2026, 10] [a, b]",
                 "pattern /^\\d+$/g",
                 "pending Promise",

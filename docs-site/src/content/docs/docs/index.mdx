@@ -79,6 +79,7 @@ public override void OnEvent(RunEvent runEvent)
     {
         ServiceNoticeSource service => service.Name + ": ",
         FilterNoticeSource { Name: { } name } => name + ": ",
+        PrepareNoticeSource prepare => prepare.Target + ": ",
         _ => "",
     };
     var warning = notice.Level == NoticeLevel.Warning ? "warning: " : "";
@@ -95,7 +96,7 @@ public override void OnEvent(RunEvent runEvent)
 | `WorkerNoticeSource(Target)` | A worker while tests run. | the target |
 | `RunNoticeSource` | The run itself. | `run` |
 
-The port emits the service and filter sources. It prints engine preparation lines to standard error and does not emit them as events yet.
+A worker's lines start with `worker 0:`, since a test process is one worker. Engine preparation and worker lines also go to standard error when no reporter shows the run. Nothing emits `CollectNoticeSource`, because the compiler and your test framework collect the tests.
 
 ### Rendering the report as markdown
 

@@ -26,8 +26,26 @@ public sealed class LimrunProviderTests
     private readonly FakeLimrunHost _host = new();
     private readonly FakePlugin _plugin = new();
 
-    private LimrunSimulators Provider(LimrunSimulatorsOptions? options = null) =>
-        new(options, _host, _api.Client, static (_, _) => Task.CompletedTask, _plugin);
+    private LimrunSimulators Provider(LimrunSimulatorsOptions? options = null, TimeSpan? cleanupTimeout = null) =>
+        new(options, _host, _api.Client, static (_, _) => Task.CompletedTask, _plugin, cleanupTimeout: cleanupTimeout);
+
+    private static void Register(string stateDirectory)
+    {
+        Directory.CreateDirectory(stateDirectory);
+        File.WriteAllText(
+            Path.Combine(stateDirectory, "daemon.json"),
+            """{"pid":42,"processStartTime":"start","token":"private"}"""
+        );
+    }
+
+    private static async Task UntilAsync(Func<bool> condition)
+    {
+        using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        while (!condition())
+        {
+            await Task.Delay(20, bound.Token);
+        }
+    }
 
     private static DeviceRequest Request(
         MobilePlatform platform = MobilePlatform.Ios,
@@ -155,7 +173,7 @@ public sealed class LimrunProviderTests
             );
             var ios = Assert.Single(_host.Started, started => started.Request.Platform == MobilePlatform.Ios);
             var android = Assert.Single(_host.Started, started => started.Request.Platform == MobilePlatform.Android);
-            Assert.NotEqual(ios.Request.StateDirectory, android.Request.StateDirectory);
+            Assert.NotEqual(ios.StateDirectory, android.StateDirectory);
             Assert.Equal("run-key", ios.Environment["LIMRUN_API_KEY"]);
             Assert.Equal("https://device.example", ios.Environment["LIM_IOS_INSTANCE_URL"]);
             Assert.Equal("instance-secret", ios.Environment["LIM_IOS_INSTANCE_TOKEN"]);
@@ -191,15 +209,20 @@ public sealed class LimrunProviderTests
             call.Uri.AbsolutePath.EndsWith("/ios-test", StringComparison.Ordinal)
         );
         Assert.Equal(2, _host.HeartbeatsStopped);
+        foreach (var (stateDirectory, _) in _host.Ensured)
+        {
+            Assert.Contains(_host.Stopped, stopped => stopped.StateDirectory == stateDirectory);
+            Assert.False(Directory.Exists(Path.GetDirectoryName(stateDirectory)));
+        }
         Assert.Contains(_api.Of("DELETE", "android_instances"), call =>
             call.Uri.AbsolutePath.EndsWith("/android-test", StringComparison.Ordinal)
         );
     }
 
     [Fact]
-    public async Task Hands_installation_to_the_driver_and_reports_only_the_installed_identity()
+    public async Task Installs_through_the_leases_daemon_and_reports_only_the_installed_identity()
     {
-        _host.OnStart = _ => new LimrunBinding(new JsonObject { ["stateDir"] = "/state" }, "device", "dev.example");
+        _host.OnAttach = _ => new LeaseBinding(new JsonObject { ["stateDir"] = "/state" }, "device", "dev.example");
         var provider = Provider();
 
         var lease = await provider.AcquireAsync(
@@ -215,10 +238,10 @@ public sealed class LimrunProviderTests
     }
 
     [Fact]
-    public async Task Cleans_a_device_when_driver_setup_or_install_fails_using_a_fresh_cleanup_signal()
+    public async Task Cleans_a_device_when_allocation_or_install_fails_using_a_fresh_cleanup_signal()
     {
         using var run = new CancellationTokenSource();
-        _host.OnStart = _ =>
+        _host.OnAttach = _ =>
         {
             run.Cancel();
             throw new InvalidOperationException("install failed");
@@ -229,10 +252,148 @@ public sealed class LimrunProviderTests
         );
 
         Assert.Contains("install failed", failure.Message, StringComparison.Ordinal);
-        Assert.NotEmpty(_host.Stopped);
+        Assert.False(_host.Stopped[0].Cancelled);
         var delete = Assert.Single(_api.Of("DELETE", "ios_instances"));
         Assert.EndsWith("/ios-test", delete.Uri.AbsolutePath, StringComparison.Ordinal);
         Assert.False(delete.Cancelled);
+    }
+
+    [Fact]
+    public async Task Rejects_with_the_abort_reason_when_cancellation_interrupts_the_allocation()
+    {
+        using var run = new CancellationTokenSource();
+        _host.OnAttach = _ =>
+        {
+            run.Cancel();
+            throw new AgentDeviceError(
+                "COMMAND_FAILED",
+                "request canceled",
+                new Dictionary<string, object?> { ["reason"] = "request_canceled" }
+            );
+        };
+
+        var failure = await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            Provider().AcquireAsync(Request(), run.Token)
+        );
+
+        Assert.Equal(run.Token, failure.CancellationToken);
+    }
+
+    [Theory]
+    [InlineData("connects")]
+    [InlineData("fails")]
+    public async Task Cancelled_during_daemon_startup_deletes_the_instance_at_once_and_stops_the_daemon_before_rejecting_when_startup(
+        string outcome
+    )
+    {
+        using var run = new CancellationTokenSource();
+        var starting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _host.NextEnsures.Enqueue(async stateDirectory =>
+        {
+            Register(stateDirectory);
+            starting.SetResult();
+            await finish.Task;
+            if (outcome == "fails")
+            {
+                throw new InvalidOperationException("readiness failed");
+            }
+        });
+        var acquisition = Provider().AcquireAsync(Request(), run.Token);
+        var rejection = Assert.ThrowsAnyAsync<OperationCanceledException>(() => acquisition);
+        await starting.Task;
+
+        await run.CancelAsync();
+
+        await UntilAsync(() => _api.Of("DELETE", "ios_instances").Any());
+        Assert.Empty(_host.Stopped);
+        var directory = Path.GetDirectoryName(_host.Ensured[0].StateDirectory)!;
+        Assert.True(Directory.Exists(directory));
+        Assert.False(acquisition.IsCompleted);
+
+        finish.SetResult();
+        await rejection;
+        Assert.False(Directory.Exists(directory));
+        Assert.False(Assert.Single(_host.Stopped).Cancelled);
+        Assert.Empty(_host.Started);
+    }
+
+    [Fact]
+    public async Task Gives_up_on_a_hung_daemon_startup_when_the_cleanup_budget_ends_reports_the_state_it_kept_and_stops_a_late_daemon()
+    {
+        using var run = new CancellationTokenSource();
+        var starting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _host.NextEnsures.Enqueue(_ =>
+        {
+            starting.SetResult();
+            return finish.Task;
+        });
+        var acquisition = Provider(cleanupTimeout: TimeSpan.FromMilliseconds(200)).AcquireAsync(Request(), run.Token);
+        await starting.Task;
+        var stateDirectory = _host.Ensured[0].StateDirectory;
+        await run.CancelAsync();
+
+        var failure = await Assert.ThrowsAsync<AggregateException>(() => acquisition);
+
+        Assert.IsAssignableFrom<OperationCanceledException>(failure.InnerExceptions[0]);
+        Assert.Contains("waiting for the Limrun daemon to start timed out", failure.Message, StringComparison.Ordinal);
+        Assert.Contains($"Retained state at {stateDirectory}", failure.Message, StringComparison.Ordinal);
+        Assert.NotEmpty(_api.Of("DELETE", "ios_instances"));
+        var directory = Path.GetDirectoryName(stateDirectory)!;
+        Assert.True(Directory.Exists(directory));
+        finish.SetResult();
+        await UntilAsync(() => _host.Stopped.Count == 1);
+        Directory.Delete(directory, recursive: true);
+    }
+
+    [Fact]
+    public async Task Removes_the_directory_without_stopping_anything_when_the_daemon_never_registered()
+    {
+        _host.NextEnsures.Enqueue(_ => throw new InvalidOperationException("daemon did not start"));
+
+        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Provider().AcquireAsync(Request(), CancellationToken.None)
+        );
+
+        Assert.Equal("daemon did not start", failure.Message);
+        Assert.False(Directory.Exists(Path.GetDirectoryName(_host.Ensured[0].StateDirectory)));
+        Assert.Empty(_host.Stopped);
+        Assert.NotEmpty(_api.Of("DELETE", "ios_instances"));
+    }
+
+    [Theory]
+    [InlineData("stop failed")]
+    [InlineData("A daemon is still registered")]
+    public async Task Keeps_the_state_of_a_daemon_that_failed_to_start_and_could_not_be_stopped_and_still_deletes_the_instance(
+        string reason
+    )
+    {
+        _host.NextEnsures.Enqueue(stateDirectory =>
+        {
+            Register(stateDirectory);
+            throw new InvalidOperationException("connect denied");
+        });
+        if (reason == "stop failed")
+        {
+            _host.StopFailures.Enqueue(new InvalidOperationException("stop failed"));
+        }
+        else
+        {
+            _host.LeavesRegistration = true;
+        }
+
+        var failure = await Assert.ThrowsAsync<AggregateException>(() =>
+            Provider().AcquireAsync(Request(), CancellationToken.None)
+        );
+
+        var stateDirectory = _host.Ensured[0].StateDirectory;
+        Assert.Contains("connect denied", failure.Message, StringComparison.Ordinal);
+        Assert.Contains($"{reason}. Retained state at {stateDirectory}", failure.Message, StringComparison.Ordinal);
+        var directory = Path.GetDirectoryName(stateDirectory)!;
+        Assert.True(Directory.Exists(directory));
+        Assert.NotEmpty(_api.Of("DELETE", "ios_instances"));
+        Directory.Delete(directory, recursive: true);
     }
 
     [Fact]
@@ -260,6 +421,7 @@ public sealed class LimrunProviderTests
         );
 
         Assert.Contains("Could not fully release", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("daemon did not stop", failure.Message, StringComparison.Ordinal);
         Assert.NotEmpty(_api.Of("DELETE", "ios_instances"));
         await provider.ReleaseAsync(lease, Cleanup(), CancellationToken.None);
     }

@@ -218,9 +218,9 @@ targets run on one engine object, and its worker shuts down after its tests.
   (a cancel while the engine prepares waits for the preparation to settle, up to
   `cleanupTimeout`);
   without `Session` or `Storage` the context starts signed out. On a mobile target, pass `Overrides = new MobileLaunchOptions { Device = "iPhone 17 Pro" }` to pick a local device for that context alone. On a web target, `Overrides = new WebLaunchOptions { Viewport, Locale, TimezoneId, DedicatedProcess }` changes those settings for that context alone (`DedicatedProcess = true` launches a browser of its own, closed with it; a persistent context rejects `Locale`/`TimezoneId`; a launch override breaking a `WebEngineOptions` rule is `INVALID_ARGUMENT`). Electron and desktop take no overrides and refuse any (`INVALID_ARGUMENT`). `Target` opens
-  it on another configured target (its engine, app, and permissions; that
-  target may not declare `app.service`, and `Session` cannot be restored
-  there). `Name` is 1 to
+  it on another configured target (its engine, app, permissions, and services;
+  a service it needs that the run did not start is `UNSUPPORTED_CAPABILITY`,
+  and `Session` cannot be restored there). `Name` is 1 to
   64 letters, digits, `_`, `-`, `.`, unique in the test whatever the case, never
   `default` or `video`. It closes with the test, or with
   `CloseAsync()` (the test's own context throws there). Await it: a test that

@@ -13,7 +13,7 @@ namespace E2E.Mobile.Tests.LeaseDaemon;
 
 /// <summary>
 /// Ports <c>packages/mobile/tests/unit/lease-daemon.test.ts</c>: the daemon stop a lease's release relies on, and the report it checks.
-/// The first two <c>it</c>s, and the five that lease from a real daemon against a mock WebDriver server, run agent-device for real, so they need Node and the pinned agent-device (through npx).
+/// The first three <c>it</c>s, and the five that lease from a real daemon against a mock WebDriver server, run agent-device for real, so they need Node and the pinned agent-device (through npx).
 /// </summary>
 public sealed class LeaseDaemonTests : IDisposable
 {
@@ -95,9 +95,44 @@ public sealed class LeaseDaemonTests : IDisposable
     }
 
     [Fact]
-    public async Task Stops_a_daemon_that_is_not_running_without_error_before_a_lease_was_granted()
+    public async Task Stops_a_registered_daemon_using_only_the_state_directory_when_startup_returned_no_handle()
     {
-        await new Mobile.Lease.LeaseDaemon().StopDriverAsync(
+        var daemon = new Mobile.Lease.LeaseDaemon();
+        var stateDirectory = Path.Combine(_directory, "partial-start");
+        var environment = StopEnvironment();
+        await daemon.EnsureDaemonAsync(stateDirectory, environment);
+        var registration = Path.Combine(stateDirectory, "daemon.json");
+        var pid = JsonNode.Parse(await File.ReadAllTextAsync(registration))!["pid"]!.GetValue<int>();
+        try
+        {
+            using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+            await Mobile.Lease.LeaseDaemon.StopAfterFailedStartAsync(
+                stateDirectory,
+                token => daemon.StopDaemonAsync(stateDirectory, environment, token),
+                budget.Token
+            );
+
+            var waited = Stopwatch.StartNew();
+            while (IsPidAlive(pid) && waited.Elapsed < TimeSpan.FromSeconds(10))
+            {
+                await Task.Delay(50);
+            }
+
+            Assert.False(IsPidAlive(pid));
+        }
+        finally
+        {
+            if (File.Exists(registration))
+            {
+                await daemon.StopDaemonAsync(stateDirectory, environment, CancellationToken.None);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Stops_a_daemon_that_is_no_longer_running_without_error_before_a_lease_was_granted()
+    {
+        await new Mobile.Lease.LeaseDaemon().StopLeaseDaemonAsync(
             Path.Combine(_directory, "state"),
             StopEnvironment(),
             null,
@@ -110,7 +145,7 @@ public sealed class LeaseDaemonTests : IDisposable
     public async Task Refuses_to_confirm_a_granted_lease_ended_when_no_daemon_is_running_to_release_it()
     {
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            new Mobile.Lease.LeaseDaemon().StopDriverAsync(
+            new Mobile.Lease.LeaseDaemon().StopLeaseDaemonAsync(
                 Path.Combine(_directory, "state"),
                 StopEnvironment(),
                 "lease-1",
@@ -150,7 +185,7 @@ public sealed class LeaseDaemonTests : IDisposable
     }
 
     [Fact]
-    public void Refuses_a_graceful_stop_that_did_not_release_the_granted_lease_as_from_a_daemon_started_after_the_granting_one_died()
+    public void Refuses_a_graceful_stop_that_did_not_release_the_granted_lease()
     {
         var error = Assert.Throws<InvalidOperationException>(() =>
             Mobile.Lease.LeaseDaemon.AssertSessionsEnded(
@@ -203,8 +238,31 @@ public sealed class LeaseDaemonTests : IDisposable
         );
 
         Assert.Equal($"agent-device could not confirm its BrowserStack sessions ended: {warning}", error.Message);
+        var unknown = Report(
+            new
+            {
+                stopped = true,
+                mode = "graceful",
+                providerReleases = new
+                {
+                    status = "unknown",
+                    released = Array.Empty<object>(),
+                    pending = (object?)null,
+                },
+                warnings = Array.Empty<string>(),
+            }
+        );
+        Assert.Equal(
+            "agent-device could not confirm its BrowserStack sessions ended",
+            Assert
+                .Throws<InvalidOperationException>(() =>
+                    Mobile.Lease.LeaseDaemon.AssertSessionsEnded(unknown, null, "BrowserStack")
+                )
+                .Message
+        );
     }
 
+    // .NET-only: the port reads the report `daemon stop --json` prints, where upstream has a typed one.
     [Fact]
     public void Refuses_a_report_without_provider_releases_and_one_that_is_not_json()
     {
@@ -231,7 +289,7 @@ public sealed class LeaseDaemonTests : IDisposable
     };
 
     [Fact]
-    public void Accepts_an_unconfirmed_or_missing_lease_stop_report_when_leases_release_already_ended_the_session_while_still_rejecting_pending_or_unreadable_reports()
+    public void Accepts_an_unconfirmed_or_missing_lease_stop_report_when_leases_release_already_ended_the_session_while_still_rejecting_pending_reports()
     {
         var unknown = Report(
             new
@@ -247,7 +305,7 @@ public sealed class LeaseDaemonTests : IDisposable
                 warnings = new[] { "The graceful shutdown report is unavailable." },
             }
         );
-        var ended = new StopDriverOptions(SessionEnded: true);
+        var ended = new StopLeaseDaemonOptions(SessionEnded: true);
 
         Mobile.Lease.LeaseDaemon.AssertSessionsEnded(Graceful([]), "l1", "BrowserStack", ended);
         Mobile.Lease.LeaseDaemon.AssertSessionsEnded(NotRunning, "l1", "BrowserStack", ended);
@@ -262,27 +320,6 @@ public sealed class LeaseDaemonTests : IDisposable
                         "BrowserStack",
                         ended
                     )
-                )
-                .Message
-        );
-        Assert.Equal(
-            "agent-device could not confirm its BrowserStack sessions ended",
-            Assert
-                .Throws<InvalidOperationException>(() =>
-                    Mobile.Lease.LeaseDaemon.AssertSessionsEnded(
-                        Report(new { stopped = true }),
-                        "l1",
-                        "BrowserStack",
-                        ended
-                    )
-                )
-                .Message
-        );
-        Assert.Equal(
-            "agent-device stopped without a readable shutdown report; BrowserStack sessions may still be running",
-            Assert
-                .Throws<InvalidOperationException>(() =>
-                    Mobile.Lease.LeaseDaemon.AssertSessionsEnded("killed", "l1", "BrowserStack", ended)
                 )
                 .Message
         );

@@ -224,7 +224,7 @@ public sealed class OneEngineObjectOnTwoTargetsTests
             RunId = "run",
             ProjectRoot = Path.GetTempPath(),
             Env = env,
-            Notice = (_, _) => { },
+            Notice = (_, _, _) => { },
         };
         var failures = new List<Exception>();
         var finish = new FinishScope

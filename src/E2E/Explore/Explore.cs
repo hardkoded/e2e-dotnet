@@ -112,7 +112,10 @@ public sealed class ExploreOptions
     /// </summary>
     public IReadOnlyDictionary<string, UserCredential>? Credentials { get; init; }
 
-    /// <summary>Notices decided before the run starts: the agent chosen, a replaced executor.</summary>
+    /// <summary>
+    /// Notices decided before the run starts: the target and agent chosen, a replaced executor. When null, they reach the run's events
+    /// once the run starts, as <see cref="NoticeEvent"/>s of the run.
+    /// </summary>
     public Action<string>? Notice { get; init; }
 
     /// <summary>Receives the exploration's progress as it happens. Upstream's <c>onEvent</c> sink for the <c>explore</c> run events.</summary>
@@ -213,7 +216,9 @@ public static class Explore
     )
     {
         ArgumentNullException.ThrowIfNull(options);
-        var notice = options.Notice ?? (static _ => { });
+        // Without a sink of the caller's, what is decided before the run starts waits for its start and reaches the run's events.
+        var earlyNotices = new List<string>();
+        var notice = options.Notice ?? earlyNotices.Add;
         var givenGoal = ValidGoal(options.Goal);
         Changes.ValidateChangedSince(options.ChangedSince);
         var budgets = new ExploreBudgets(
@@ -335,28 +340,21 @@ public static class Explore
         var video = options.Video is { } videoFlag
             ? new ResolvedRecording(videoFlag, RecordingSource.Run)
             : target.Video;
-        // A v2 engine declares its video on the handle it opens, which is not known yet: no notice claims it cannot record.
-        var hasVideo = engine?.Capabilities.HasFlag(EngineCapabilities.Video)
-            ?? (definition is not null || handle!.Artifacts?.StartVideo is not null);
-        foreach (
-            var message in RecordingNotices(
-                trace.Mode,
-                video,
-                hasVideo,
-                target.Name,
-                definition?.Platform ?? engine?.Platform ?? handle!.Platform
-            )
-        )
-        {
-            notice(message);
-        }
-
         // The exploration is a run of one test on one target: its start is announced before the services' setup, its plan after it.
         await HostRun.StartedAsync(config, [target.Name], agentName).ConfigureAwait(false);
+        foreach (var message in earlyNotices)
+        {
+            HostRun.Notice(secrets, new RunNotice(new RunNoticeSource(), NoticeLevel.Info, message));
+        }
+
+        foreach (var message in RecordingNotices.Of([(trace.Mode, video.Mode, 0)], explore: true))
+        {
+            HostRun.Notice(secrets, new RunNotice(new RunNoticeSource(), NoticeLevel.Warning, message));
+        }
 
         // The target's services start before the session opens, and a served app's URL is the service's.
         var acquisition = await RunApps
-            .AcquireAsync(config, target, (line, _) => notice(line), cancellationToken)
+            .AcquireAsync(config, target, (line, _) => options.Notice?.Invoke(line), cancellationToken)
             .ConfigureAwait(false);
         var (appTarget, appProcesses) = acquisition;
         target = appTarget;
@@ -410,6 +408,12 @@ public static class Explore
                 StepTimeout = StepTimeout,
                 Trace = trace,
                 Video = video,
+                OnNotice = line => HostRun.WorkerNotice(secrets, target.Name, line),
+                OnTargetNotice = message =>
+                    HostRun.Notice(
+                        secrets,
+                        new RunNotice(new WorkerNoticeSource(target.Name), NoticeLevel.Info, message)
+                    ),
                 Debug = options.Debug || E2EFixture.IsOn("E2E_DEBUG"),
                 AiTrace = options.AiTrace || E2EFixture.IsOn("E2E_AI_TRACE"),
             };
@@ -511,50 +515,6 @@ public static class Explore
             ArtifactsRoot = Path.GetFullPath(resultsDirectory),
         };
     }
-
-    /// <summary>
-    /// The notices about a retry mode: an exploration runs its goal once, so a mode that records retries only records nothing, and the
-    /// notice says to pass the flag. A video notice is made only when the engine can record one. Upstream's <c>recordingNotices</c> in
-    /// <c>run/provision.ts</c>, for <c>explore</c>.
-    /// </summary>
-    internal static IEnumerable<string> RecordingNotices(
-        RecordingMode trace,
-        ResolvedRecording video,
-        bool recordsVideo,
-        string target,
-        string engine
-    )
-    {
-        // A run-wide video mode asked of an engine that cannot record it is skipped, and says so.
-        if (!recordsVideo && video.Source == RecordingSource.Run && RecordingModes.RecordsOnSomeAttempt(video.Mode, 0))
-        {
-            yield return "video records only on targets whose engine can record it; target \""
-                + target
-                + "\" (engine "
-                + engine
-                + ") records no video";
-        }
-
-        if (RecordingModes.IsRetryMode(trace))
-        {
-            yield return RetryOnlyNotice("trace", trace);
-        }
-
-        if (recordsVideo && RecordingModes.IsRetryMode(video.Mode))
-        {
-            yield return RetryOnlyNotice("video", video.Mode);
-        }
-    }
-
-    private static string RetryOnlyNotice(string kind, RecordingMode mode) =>
-        kind
-        + ": '"
-        + RecordingModes.Name(mode)
-        + "' records retries only, and explore runs its goal once, so no "
-        + kind
-        + "s will be recorded; pass --"
-        + kind
-        + " on";
 
     private static E2EConfig LoadConfig(ExploreOptions options)
     {

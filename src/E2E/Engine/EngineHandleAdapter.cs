@@ -531,6 +531,7 @@ public static class EngineHandleAdapter
                     TargetName = template.TargetName,
                     HostId = template.HostId,
                     Headed = template.Headed,
+                    Log = template.Log,
                     BundleId = template.BundleId,
                     AppPath = template.AppPath,
                     LinkBase = template.LinkBase,

@@ -47,21 +47,35 @@ internal sealed record SessionTargetRuntime(
     CacheTargetIdentity? CacheTarget = null
 )
 {
+    /// <summary>The values of the services the target sees (upstream's <c>servicesForTarget</c>).</summary>
+    public ServiceValues Services { get; init; } = ServiceValues.Empty;
+
+    /// <summary>A service the target needs that the run did not start; the rest of the runtime is then not resolved.</summary>
+    public string? UnstartedService { get; init; }
+
     /// <summary>Builds the runtime of <paramref name="target"/> on the engine or handle it holds, with its app identity and hook facts resolved.</summary>
     public static SessionTargetRuntime Resolve(
         TargetConfig target,
         IEngine? engine,
         EngineHandle? handle,
         Engine<object>? definition,
-        string projectRoot
+        string projectRoot,
+        ServiceValues services
     )
     {
         ArgumentNullException.ThrowIfNull(target);
-        if (target.App.Service is not null)
+        ArgumentNullException.ThrowIfNull(services);
+        if (target.Needs.FirstOrDefault(name => !services.ContainsKey(name)) is { } unstarted)
         {
-            // context.create() on another target refuses an app.service target before resolving its app, as upstream checks it first.
-            return new SessionTargetRuntime(target, engine, handle, definition, null, null, null);
+            // Refused before the app is resolved: a served app has no URL without its service.
+            return new SessionTargetRuntime(target, engine, handle, definition, null, null, null)
+            {
+                UnstartedService = unstarted,
+            };
         }
+
+        // The app's name is the declared one (service:<name>, not the port of the day); what the session opens is the service's URL.
+        var served = TargetApps.ServedTarget(target, services);
 
         var appIdentity =
             definition is not null
@@ -75,7 +89,12 @@ internal sealed record SessionTargetRuntime(
             appIdentity: appIdentity,
             environment: target.Environment
         );
-        var hookApp = definition is not null || handle is not null ? TargetApps.EngineAppInfoOf(resolvedApp) : null;
+        var hookApp =
+            definition is null && handle is null
+                ? null
+                : TargetApps.EngineAppInfoOf(
+                    TargetApps.ResolveTargetApp(target.Name, served.App, appIdentity, target.Environment)
+                );
         var identity =
             definition is not null ? Sessions.TargetIdentity(target.Name, target.Platform, definition, resolvedApp)
             : handle is not null ? Sessions.TargetIdentity(target.Name, target.Platform, handle, resolvedApp)
@@ -85,7 +104,7 @@ internal sealed record SessionTargetRuntime(
             : handle is not null ? Sessions.ReplayIdentity(target.Name, target.Platform, handle, resolvedApp)
             : Sessions.ReplayIdentity(target.Name, target.Platform, engine!, resolvedApp);
         return new SessionTargetRuntime(
-            target,
+            served,
             engine,
             handle,
             definition,
@@ -98,7 +117,10 @@ internal sealed record SessionTargetRuntime(
                 replayIdentity.EngineName,
                 replayIdentity.AppIdentity
             )
-        );
+        )
+        {
+            Services = services,
+        };
     }
 }
 
@@ -327,11 +349,11 @@ internal sealed class MadeContexts : IContextMaker
                     "UNKNOWN_TARGET",
                     $"context.create() needs a configured target name, got {LocatorExpect.Quote(requested)}"
                 );
-            if (destination.Target.App.Service is not null)
+            if (destination.UnstartedService is { } unstarted)
             {
                 throw new ConfigurationException(
                     "UNSUPPORTED_CAPABILITY",
-                    $"context.create() cannot open app.service on another target \"{destination.Target.Name}\": give that target an app.url"
+                    $"context.create() cannot open target \"{destination.Target.Name}\": it needs service \"{unstarted}\", which this run didn't start. Add the service to the needs of target \"{ownTarget}\", or drop autoStart: false from the service"
                 );
             }
         }
@@ -426,6 +448,8 @@ internal sealed class MadeContexts : IContextMaker
                 AppIdentity = destination.AppIdentity,
                 TargetAppIdentity = destination.TargetAppIdentity,
                 ReplayAppIdentity = destination.CacheTarget?.AppIdentity,
+                // The destination's own services, never the test's: its agent tools and context.Services read these.
+                Services = destination.Services,
             };
         }
 
