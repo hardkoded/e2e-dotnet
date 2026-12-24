@@ -727,6 +727,12 @@ internal static partial class Runner
             interrupt.Cancel();
         }
 
+        // A target of a multi-target run had these said for the whole run.
+        if (options.SharedPrepared is null)
+        {
+            EmitRunNotices(options, config, config.Targets);
+        }
+
         var serialUnits = SerialUnits(config, options, serialTarget, registeredTests);
         var serialOf = serialUnits
             .SelectMany(unit => unit.Value.Select(pair => (pair.Test.DeclarationIndex, unit.Key)))

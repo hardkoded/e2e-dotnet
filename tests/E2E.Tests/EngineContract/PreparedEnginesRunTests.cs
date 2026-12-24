@@ -70,7 +70,7 @@ public sealed class PreparedEnginesRunTests
             RunId = "run",
             ProjectRoot = Directory.GetCurrentDirectory(),
             Env = PreparedEngines.ProcessEnvironment(),
-            Notice = (_, _) => { },
+            Notice = (_, _, _) => { },
         };
         await HostRun.Prepared.PrepareAsync(engine, "web", 1, scope, CancellationToken.None);
 
@@ -91,7 +91,7 @@ public sealed class PreparedEnginesRunTests
             RunId = "run",
             ProjectRoot = Directory.GetCurrentDirectory(),
             Env = PreparedEngines.ProcessEnvironment(),
-            Notice = (_, _) => { },
+            Notice = (_, _, _) => { },
         };
         var prepared = new PreparedEngines();
         using var starter = new CancellationTokenSource();
@@ -128,7 +128,7 @@ public sealed class PreparedEnginesRunTests
             RunId = "run",
             ProjectRoot = Directory.GetCurrentDirectory(),
             Env = PreparedEngines.ProcessEnvironment(),
-            Notice = (_, _) => { },
+            Notice = (_, _, _) => { },
         };
         var prepared = new PreparedEngines();
         await prepared.PrepareAsync(engine, "web", 1, scope, CancellationToken.None);
@@ -157,7 +157,7 @@ public sealed class PreparedEnginesRunTests
             RunId = "run",
             ProjectRoot = Directory.GetCurrentDirectory(),
             Env = PreparedEngines.ProcessEnvironment(),
-            Notice = (_, _) => { },
+            Notice = (_, _, _) => { },
         };
         var prepared = new PreparedEngines();
         await prepared.PrepareAsync(engine, "web", 1, scope, CancellationToken.None);
@@ -188,7 +188,7 @@ public sealed class PreparedEnginesRunTests
             RunId = "run",
             ProjectRoot = Directory.GetCurrentDirectory(),
             Env = PreparedEngines.ProcessEnvironment(),
-            Notice = (_, _) => { },
+            Notice = (_, _, _) => { },
         };
         var prepared = new PreparedEngines();
         await prepared.PrepareAsync(engine, "web", 1, scope, CancellationToken.None);

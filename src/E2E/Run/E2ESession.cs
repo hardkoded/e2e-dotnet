@@ -589,6 +589,7 @@ public sealed class E2ESession : IAsyncDisposable
                                 Store = options.Sessions?.Store,
                                 Identity = options.Sessions?.Identity,
                                 Video = recording,
+                                OnVideoUnavailable = options.OnTargetNotice,
                                 Traced = screens.Traced,
                                 Start = attemptStart,
                                 Overrides = options.Overrides,
@@ -605,7 +606,9 @@ public sealed class E2ESession : IAsyncDisposable
                                 Download = downloads.Push,
                                 Screen = screens.Push,
                                 // A notice after the engine started, and a failure no call awaited, which the next step or the settle fails with.
-                                Notice = tell is null ? null : message => tell(new SessionEvent.Notice(message)),
+                                Notice = tell is null
+                                    ? options.OnNotice
+                                    : message => tell(new SessionEvent.Notice(message)),
                                 Failure = tell is null ? null : cause => tell(new SessionEvent.Failure(cause)),
                                 UnkeptDownload = cause =>
                                 {
@@ -3495,6 +3498,9 @@ public sealed record E2ESessionOptions
 
     /// <summary>Takes a progress line an engine hook logs while the session opens. Upstream's <c>events.onNotice</c>.</summary>
     internal Action<string>? OnNotice { get; init; }
+
+    /// <summary>Hears that the target's engine records no video for the run-wide video asked of it (upstream's <c>onTargetNotice</c>).</summary>
+    internal Action<string>? OnTargetNotice { get; init; }
 
     /// <summary>
     /// A program's own ear on the session (<c>launch({ onEvent })</c>): what the app did on its own, besides the session's own routes, redacted with

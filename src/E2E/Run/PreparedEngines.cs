@@ -24,8 +24,17 @@ internal sealed record PrepareScope
     /// <summary>The same environment the workers are started with: what prepare provisions must be where a launch will look for it.</summary>
     public required IReadOnlyDictionary<string, string?> Env { get; init; }
 
-    /// <summary>Where a hook's progress lines go, under the target they concern. The caller redacts the line.</summary>
-    public required Action<string, string> Notice { get; init; }
+    /// <summary>Where a prepare hook's lines go, under the target they concern. The caller redacts the line. Upstream's <c>notice</c> of <c>ProvisionScope</c>.</summary>
+    public required Action<string, string, NoticeLevel> Notice { get; init; }
+
+    /// <summary>
+    /// Where the lines of a worker's engine go once it starts, upstream's <c>worker</c> notices. .NET-only here: upstream's workers report
+    /// to the scheduler, while the port starts them from this scope. Null leaves them to <see cref="Notice"/>.
+    /// </summary>
+    public Action<string, string>? WorkerNotice { get; init; }
+
+    /// <summary>.NET-only: where the lines of a v2 engine's release go, which are no part of its prepare. Null leaves them to <see cref="Notice"/>.</summary>
+    public Action<string, string>? FinishNotice { get; init; }
 
     /// <summary>Whether the run would show the surface. Upstream's <c>headed</c> of <c>ProvisionScope</c>.</summary>
     public bool Headed { get; init; }
@@ -506,6 +515,9 @@ internal sealed class PreparedEngines
 
     private readonly List<TargetKey> _targets = [];
 
+    // The targets that already said their engine records no video (upstream's videoSkipNoticed): once per target and run.
+    private readonly HashSet<string> _videoSkipNoticed = new(StringComparer.Ordinal);
+
     // What releases each prepared engine: its prepare result's Dispose, called by FinishAsync after the last worker is gone (upstream's `finish`, v2 folds it there).
     private readonly Dictionary<TargetKey, Func<EngineDisposeOptions, Task>?> _finishers = [];
 
@@ -522,6 +534,15 @@ internal sealed class PreparedEngines
 
     // Cancels the shared prepares still running when the run ends. Upstream's prepare is cancelled by an interrupt of the run, which is the one caller there is.
     private readonly CancellationTokenSource _runEnd = new();
+
+    /// <summary>True the first time it is asked for <paramref name="targetName"/>: whether to say its engine records no video.</summary>
+    public bool FirstVideoSkip(string targetName)
+    {
+        lock (_videoSkipNoticed)
+        {
+            return _videoSkipNoticed.Add(targetName);
+        }
+    }
 
     /// <summary>
     /// The worker <see cref="EngineSessions"/> an engine handle's init or a v2 engine's start created for <paramref name="targetName"/>, so a caller that
@@ -616,7 +637,7 @@ internal sealed class PreparedEngines
                             engine,
                             null,
                             new BridgeStart(scope.RunId, targetName) { HostId = scope.HostId, Env = scope.Env },
-                            line => scope.Notice(targetName, line)
+                            FinishLog(scope, targetName)
                         );
                     }
                 }
@@ -726,7 +747,7 @@ internal sealed class PreparedEngines
                         ProjectRoot = scope.ProjectRoot,
                         InterruptSignal = stop.Token,
                         OnLateCleanupFailure = scope.OnCleanupFailure,
-                        OnNotice = line => scope.Notice(targetName, line),
+                        OnNotice = line => WorkerLog(scope, targetName, line),
                         Overrides = scope.Overrides,
                         ReserveHost = scope.ReserveHost,
                         Start = new EngineStartOptions
@@ -791,7 +812,7 @@ internal sealed class PreparedEngines
                         ProjectRoot = scope.ProjectRoot,
                         InterruptSignal = stop.Token,
                         OnLateCleanupFailure = scope.OnCleanupFailure,
-                        OnNotice = line => scope.Notice(targetName, line),
+                        OnNotice = line => WorkerLog(scope, targetName, line),
                         Overrides = scope.Overrides,
                         ReserveHost = scope.ReserveHost,
                         Start = new EngineStartOptions
@@ -932,10 +953,10 @@ internal sealed class PreparedEngines
         var targetName = key.TargetName;
         var engine = preparable as IEngine;
         var start = new BridgeStart(scope.RunId, targetName) { HostId = scope.HostId, Env = scope.Env };
-        Action<string> log = line => scope.Notice(targetName, line);
+        Action<string> log = line => scope.Notice(targetName, line, NoticeLevel.Info);
         lock (_targets)
         {
-            _finishers[key] = EngineHandleBridge.FinishOf(handle, engine, start, log);
+            _finishers[key] = EngineHandleBridge.FinishOf(handle, engine, start, FinishLog(scope, targetName));
         }
 
         var prepare = EngineHandleBridge.ToPrepare(handle, engine, start)!;
@@ -966,6 +987,31 @@ internal sealed class PreparedEngines
         return result;
     }
 
+    private static void WorkerLog(PrepareScope scope, string targetName, string line)
+    {
+        if (scope.WorkerNotice is { } worker)
+        {
+            worker(targetName, line);
+        }
+        else
+        {
+            scope.Notice(targetName, line, NoticeLevel.Info);
+        }
+    }
+
+    private static Action<string> FinishLog(PrepareScope scope, string targetName) =>
+        line =>
+        {
+            if (scope.FinishNotice is { } finish)
+            {
+                finish(targetName, line);
+            }
+            else
+            {
+                scope.Notice(targetName, line, NoticeLevel.Info);
+            }
+        };
+
     // Runs a v2 engine's Engine<TWorkerData>.Prepare. What releases it is registered once the hook returns, since the hook cleans up after itself
     // when it throws part-way, as its contract says. Its worker entries are checked and capped to the slots asked, as PreparedEngines.prepare does.
     private async Task<EnginePrepareResult<object>?> PrepareDefinitionAsync(
@@ -977,7 +1023,7 @@ internal sealed class PreparedEngines
         CancellationToken hookToken
     )
     {
-        Action<string> log = line => scope.Notice(targetName, line);
+        Action<string> log = line => scope.Notice(targetName, line, NoticeLevel.Info);
         var label = $" while preparing engine {engine.Name} for target \"{targetName}\"";
         EnginePrepareResult<object> result;
         try
@@ -1035,8 +1081,10 @@ internal sealed class PreparedEngines
 
         if (demand > 0)
         {
-            log(
-                $"engine {engine.Name} provisioned {result.Workers.Count} resources for a demand of {demand}. Using the first {demand}"
+            scope.Notice(
+                targetName,
+                $"engine {engine.Name} provisioned {result.Workers.Count} resources for a demand of {demand}. Using the first {demand}",
+                NoticeLevel.Warning
             );
         }
 

@@ -258,7 +258,8 @@ public Action<string>? Notice { get; init; }
 ```
 
 
-Notices decided before the run starts: the agent chosen, a replaced executor.
+Notices decided before the run starts: the target and agent chosen, a replaced executor. When null, they reach the run's events
+once the run starts, as [NoticeEvent](/api/E2E.Reports/NoticeEvent/)s of the run.
 
 **Value:** [Action&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
 
