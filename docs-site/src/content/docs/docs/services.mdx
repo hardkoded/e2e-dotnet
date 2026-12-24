@@ -119,7 +119,7 @@ var config = E2EConfig
 - A target declares exactly one of `app.url` and `app.service`. The service must be in `services`.
 - A run that uses the target starts the service first, even with `AutoStart = false`, and the target sees its value.
 - The replay cache and saved sessions key on `service:<name>`, not the URL, so a new port every run still replays. Set the target's `appIdentity` to override it. The target's `environment` defaults to `test`.
-- `context.create()` cannot open another target that uses `app.service` yet ([#4276](https://github.com/hardkoded/e2e-dotnet/issues/4276)).
+- [`context.create()`](/reference/context/#createasync) can open another target that uses `app.service`, when the run started the services that target needs. The context sees that target's services only.
 
 ## Add it to the config
 

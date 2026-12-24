@@ -186,7 +186,24 @@ public abstract class E2EFixture
         var definition = target.Engine is { } declaredEngine ? EngineDefinitions.Of(declaredEngine) : null;
         var handle = definition is null ? target.EngineHandle : null;
         var engine = handle is null && definition is null ? TargetEngines.Create(target, null, null, null) : null;
-        return SessionTargetRuntime.Resolve(target, engine, handle, definition, ProjectRoot);
+        return SessionTargetRuntime.Resolve(
+            target,
+            engine,
+            handle,
+            definition,
+            ProjectRoot,
+            ServicesForTarget(Config, target)
+        );
+    }
+
+    /// <summary>The values of the running services <paramref name="target"/> sees (upstream's <c>servicesForTarget</c>).</summary>
+    private protected static ServiceValues ServicesForTarget(E2EConfig config, TargetConfig target)
+    {
+        // A test a host runs reads the host's services, as the test's own target does.
+        var owner = SessionHandover.HostConfig ?? config;
+        // A target whose service exited says so, rather than that the service never started.
+        RunApps.FailuresOf(owner).ThrowIfFailed(target.Name);
+        return TargetServiceValues.Of(RunApps.ServicesOf(owner), owner.ServiceEntries, target);
     }
 
     /// <summary><c>agents.default.context</c>: project context told to every model call.</summary>

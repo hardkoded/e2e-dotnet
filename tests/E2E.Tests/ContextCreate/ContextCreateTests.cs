@@ -3,10 +3,13 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text;
+using System.Text.Json.Nodes;
 using E2E.Engine;
+using E2E.Tests.AgentAct;
 using E2E.Tests.Core;
 using E2E.Tests.FailOnAppError;
 using E2E.Tests.ScreenPinning;
+using E2E.Tests.ToolLoopToolChoice;
 using R = E2E.Reports;
 
 namespace E2E.Tests.ContextCreate;
@@ -134,7 +137,7 @@ public sealed class ContextCreateTests
                     },
                     Services = new Dictionary<string, Service>(StringComparer.Ordinal)
                     {
-                        ["backend"] = Define.DefineService<object>(_ => Backend()),
+                        ["backend"] = Define.DefineService<object>(_ => Backend(), autoStart: false),
                     },
                     Config = """
                     {
@@ -142,7 +145,7 @@ public sealed class ContextCreateTests
                       "targets": [
                         { "name": "site", "app": { "url": "https://counter.test" } },
                         { "name": "other", "app": { "url": "https://counter.test" } },
-                        { "name": "managed", "app": { "service": "backend" } }
+                        { "name": "managed", "app": { "service": "backend" }, "needs": { "backend": {} } }
                       ]
                     }
                     """,
@@ -167,6 +170,104 @@ public sealed class ContextCreateTests
     {
         await Task.Yield();
         yield return new object();
+    }
+
+    // Partial: upstream reads the services each admin engine start got, which the port's engines are not handed (#4421); the context's
+    // own tools stand for them.
+    // The admin target's app is served by its own service, where upstream's engine holds it: the context opens at the service's URL.
+    [Fact]
+    public async Task Partial_Allows_cross_target_launch_when_the_destination_target_is_active_with_an_autoStart_false_service_and_passes_only_the_destination_services()
+    {
+        var project = RunProject.CreateProject();
+        var seen = "";
+        var model = new FakeLoopModel(call =>
+            call.ToolResults is { Count: 0 }
+                ? ModelResponses.Call("read_services", new { })
+                : ModelResponses.Done("passed", call.LastToolResult ?? "nothing read")
+        );
+        // The tool answers with the services its factory got: the ones of the client that offers it.
+        AgentToolFactory readServices = services => new AgentTool(
+            "reads the services",
+            JsonNode.Parse("""{ "type": "object", "properties": {} }""")!.AsObject(),
+            false,
+            (_, _) =>
+                Task.FromResult(
+                    string.Join(",", services.Keys.Order(StringComparer.Ordinal))
+                        + " "
+                        + services.Get<Labelled>(services.Keys.Order(StringComparer.Ordinal).First()).Label
+                )
+        );
+        try
+        {
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    Tests = [new("launches active admin target", async session =>
+                        {
+                            var guest = await session.Context.Context!.CreateAsync(
+                                new ContextOptions { Name = "admin-guest", Target = "admin" }
+                            );
+                            await guest.App.OpenAsync();
+                            Assert.Equal(session.Context.Context!.Platform, guest.Platform);
+                            seen = (await guest.Agent.ActAsync("read the services")).Summary;
+                        }) { Targets = ["site"] }, new("keeps admin active in the run", async session => await session.App.OpenAsync()) { Targets = ["admin"] }],
+                    TargetEngines = new Dictionary<string, InMemoryTargetEngine>(StringComparer.Ordinal)
+                    {
+                        ["site"] = new(Engine: new CoreFakeEngine()),
+                        ["admin"] = new(Engine: new CoreFakeEngine()),
+                    },
+                    Agents = new Dictionary<string, AgentOptions>
+                    {
+                        ["default"] = new()
+                        {
+                            Model = model.Model,
+                            ToolFactories = new Dictionary<string, AgentToolFactory>
+                            {
+                                ["read_services"] = readServices,
+                            },
+                        },
+                    },
+                    Services = new Dictionary<string, Service>(StringComparer.Ordinal)
+                    {
+                        ["siteOnly"] = Define.DefineService<object>(
+                            _ => Yielding(new Labelled("site-only", "https://site.test")),
+                            autoStart: false
+                        ),
+                        ["adminOnly"] = Define.DefineService<object>(
+                            _ => Yielding(new Labelled("admin-only", "https://admin.test")),
+                            autoStart: false
+                        ),
+                    },
+                    Config = """
+                    {
+                      "cache": "off",
+                      "targets": [
+                        { "name": "site", "app": { "url": "https://counter.test" }, "needs": { "siteOnly": {} } },
+                        { "name": "admin", "app": { "service": "adminOnly" }, "needs": { "adminOnly": {} } }
+                      ]
+                    }
+                    """,
+                    BaseUrl = "https://counter.test",
+                }
+            );
+
+            var attempt = FailOnAppErrorKit.ResultOf(outcome, "site", "launches active admin target").Attempts[0];
+            Assert.True(attempt.Status == R.AttemptStatus.Passed, attempt.Error?.Code + ": " + attempt.Error?.Message);
+            Assert.Equal("adminOnly admin-only", seen);
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
+    private sealed record Labelled(string Label, string Url);
+
+    private static async IAsyncEnumerable<object> Yielding(object value)
+    {
+        await Task.Yield();
+        yield return value;
     }
 
     [Fact]

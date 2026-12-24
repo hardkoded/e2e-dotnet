@@ -629,8 +629,10 @@ public async Task A_reviewer_sees_the_comment()
   `default` or `video`.
 - `Target` names another configured target the context opens on (its engine,
   app, and permissions, on an engine worker of its own); left out, the test's
-  own target. That target may not declare `app.service`, and `Session` cannot
-  be restored there.
+  own target. The context gets that target's services (an `app.service` target
+  opens at its service's URL); a service it needs that the run did not start is
+  `UNSUPPORTED_CAPABILITY` (add it to the test target's `needs`, or drop
+  `autoStart: false`). `Session` cannot be restored there.
 - It closes with the test, or earlier with `reviewer.CloseAsync()`. The test's
   own context throws on `CloseAsync()`.
 - Await `CreateAsync`: a test that returns first fails with `STEP_NOT_AWAITED`. An opening that rejects while the test still runs fails it with the opening's own error, even when nobody awaited it; awaiting it and catching that error is fine.
