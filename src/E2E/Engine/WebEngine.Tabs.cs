@@ -317,7 +317,7 @@ public sealed partial class WebEngine
             var page = tab.Page;
             if (_viewport is { } size)
             {
-                await page.SetViewportSizeAsync(size.Width, size.Height).ConfigureAwait(false);
+                await SetViewportAsync(page, size.Width, size.Height).ConfigureAwait(false);
             }
 
             await (_emulated.TryGetValue(page, out var emulated) ? emulated : ApplyMediaAsync(page)).ConfigureAwait(
@@ -1132,7 +1132,7 @@ public sealed partial class WebEngine
 
                 if (_viewport is { } size)
                 {
-                    await next.Page.SetViewportSizeAsync(size.Width, size.Height).ConfigureAwait(false);
+                    await SetViewportAsync(next.Page, size.Width, size.Height).ConfigureAwait(false);
                 }
 
                 await VideoPageOpenedAsync(next.Page).ConfigureAwait(false);

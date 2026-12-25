@@ -54,10 +54,8 @@ public sealed class WebEngineOverCdpTests
         Assert.True(remote.Running);
     }
 
-    // Partial: upstream also reads outerHeight. Playwright does not know a remote Chrome is headless, so it sizes the window with the
-    // frame of a headed one, and the outer height keeps that frame.
     [Fact]
-    public async Task Partial_Sizes_the_remote_tabs_window_to_the_viewport_at_launch_and_on_each_setViewport()
+    public async Task Sizes_the_remote_tabs_window_to_the_viewport_at_launch_and_on_each_setViewport()
     {
         using var app = await LifecycleApp.StartAsync();
         await using var remote = await RemoteChrome.LaunchAsync();
@@ -80,13 +78,13 @@ public sealed class WebEngineOverCdpTests
             new SoftFailures()
         );
         await session.OpenAsync(app.Url, CancellationToken.None);
-        const string Sizes = "JSON.stringify([innerWidth, innerHeight, outerWidth])";
-        Assert.Equal("[1280,720,1280]", await browser.EvaluateAsync<string>(Sizes));
+        const string Sizes = "JSON.stringify([innerWidth, innerHeight, outerWidth, outerHeight])";
+        Assert.Equal("[1280,720,1280,720]", await browser.EvaluateAsync<string>(Sizes));
         await browser.EvaluateAsync<object>(
             "() => { addEventListener('resize', () => { window.seenOnResize = `${innerWidth}/${outerWidth}`; }); }"
         );
         await browser.SetViewportAsync(1000, 700);
-        Assert.Equal("[1000,700,1000]", await browser.EvaluateAsync<string>(Sizes));
+        Assert.Equal("[1000,700,1000,700]", await browser.EvaluateAsync<string>(Sizes));
         await WebEngine
             .SurfaceOf(session)!
             .Page()

@@ -2323,6 +2323,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         public string? Site { get; init; }
         private IPage? _page;
         private readonly object _pageLock = new();
+        private readonly object _windowBoundsLock = new();
+        private static readonly TimeSpan MaxSizeWindowWait = TimeSpan.FromSeconds(5);
         private Task<IPage>? _pendingPage;
         private ViewportSize? _viewport;
         private readonly double? _captureDeviceScaleFactor;
@@ -6574,7 +6576,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 _viewport = new ViewportSize { Width = width, Height = height };
                 if (_page is not null)
                 {
-                    await budget.WithinAsync(_page.SetViewportSizeAsync(width, height)).ConfigureAwait(false);
+                    await budget.WithinAsync(SetViewportAsync(_page, width, height, budget)).ConfigureAwait(false);
                 }
 
                 // The size is the attempt's: a tab in the background is sized now when a call names it, and the others when shown or named.
@@ -6722,12 +6724,113 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         private Task ApplyMediaAsync(IPage page) =>
             _media.IsEmpty ? Task.CompletedTask : page.EmulateMediaAsync(_media.ToPageOptions());
 
+        private async Task SetViewportAsync(IPage page, int width, int height, OperationBudget? budget = null)
+        {
+            await page.SetViewportSizeAsync(width, height).ConfigureAwait(false);
+            await SizeWindowAsync(page, budget).ConfigureAwait(false);
+        }
+
+        // Upstream's sizeWindow. Playwright takes a browser it did not launch for a headed one, and adds a window frame to the
+        // viewport, so a headless remote's window is sized again here. A browser this engine launched is already right.
+        private async Task SizeWindowAsync(IPage page, OperationBudget? budget = null)
+        {
+            if ((_options.Connect is null && _options.Browser is null) || page.ViewportSize is null)
+            {
+                return;
+            }
+
+            // The window's size is cosmetic, so a slow browser gets less than the call that sets the viewport has.
+            var bound =
+                _actionTimeout > TimeSpan.Zero && _actionTimeout / 2 < MaxSizeWindowWait
+                    ? _actionTimeout / 2
+                    : MaxSizeWindowWait;
+
+            // Nor more than half of what a call with its own deadline has left.
+            if (budget is not null && budget.Left / 2 < bound)
+            {
+                bound = budget.Left / 2;
+            }
+
+            // Waited for as a whole: a sizing left behind still ends, and detaches its session. It never faults, so only the bound
+            // running out is suppressed.
+            await SendWindowBoundsAsync(page).WaitAsync(bound).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        }
+
+        [SlopwatchSuppress(
+            "SW003",
+            "Sizing the window is best effort, as upstream has it: the viewport is already set"
+        )]
+        private async Task SendWindowBoundsAsync(IPage page)
+        {
+            try
+            {
+                // The attach has no cap of its own, so a session that attaches late still reaches the detach below.
+                var session = await page.Context.NewCDPSessionAsync(page).ConfigureAwait(false);
+                try
+                {
+                    var version = (
+                        await session.SendAsync("Browser.getVersion").WaitAsync(MaxSizeWindowWait).ConfigureAwait(false)
+                    )!.Value;
+                    if (
+                        !version
+                            .GetProperty("userAgent")
+                            .GetString()!
+                            .Contains("HeadlessChrome", StringComparison.Ordinal)
+                    )
+                    {
+                        return;
+                    }
+
+                    var window = (
+                        await session
+                            .SendAsync("Browser.getWindowForTarget")
+                            .WaitAsync(MaxSizeWindowWait)
+                            .ConfigureAwait(false)
+                    )!.Value;
+                    Task sent;
+
+                    // Read and sent as one step, so of two sizings in flight the newest viewport is sent last.
+                    lock (_windowBoundsLock)
+                    {
+                        if (page.ViewportSize is not { } size)
+                        {
+                            return;
+                        }
+
+                        sent = session.SendAsync(
+                            "Browser.setWindowBounds",
+                            new Dictionary<string, object>
+                            {
+                                ["windowId"] = window.GetProperty("windowId").GetInt32(),
+                                ["bounds"] = new Dictionary<string, object>
+                                {
+                                    ["width"] = size.Width,
+                                    ["height"] = size.Height,
+                                },
+                            }
+                        );
+                    }
+
+                    await sent.WaitAsync(MaxSizeWindowWait).ConfigureAwait(false);
+                }
+                finally
+                {
+                    // Not awaited: the detach of a page that holds a paused request does not answer.
+                    _ = DetachQuietlyAsync(session);
+                }
+            }
+            catch (Exception)
+            {
+                // As upstream has it: the viewport is already set.
+            }
+        }
+
         // A tab the app opens itself follows a test's change too, on a persistent context as well, where the engine sets no context options.
         // Playwright emulates per page, so a test's change reaches it once it exists: its scripts may read the context's configured values
         // until then. A tab the attempt opens awaits the same work in NewPageAsync; a tab the app opens is not awaited.
         private void WatchPage(IPage page)
         {
-            var applied = ApplyMediaAsync(page);
+            var applied = Task.WhenAll(ApplyMediaAsync(page), SizeWindowAsync(page));
             _emulated.AddOrUpdate(page, applied);
             _ = applied.ContinueWith(
                 static task => task.Exception,
@@ -8515,7 +8618,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 page.SetDefaultTimeout(ActionMs);
                 if (_viewport is { } viewport)
                 {
-                    await page.SetViewportSizeAsync(viewport.Width, viewport.Height).ConfigureAwait(false);
+                    await SetViewportAsync(page, viewport.Width, viewport.Height).ConfigureAwait(false);
                 }
 
                 await (_emulated.TryGetValue(page, out var emulated) ? emulated : ApplyMediaAsync(page)).ConfigureAwait(
@@ -9308,7 +9411,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                     page.SetDefaultTimeout(ActionMs);
                                     if (size is { } viewport)
                                     {
-                                        await page.SetViewportSizeAsync(viewport.Width, viewport.Height)
+                                        await SetViewportAsync(page, viewport.Width, viewport.Height)
                                             .ConfigureAwait(false);
                                     }
 

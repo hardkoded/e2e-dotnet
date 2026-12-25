@@ -254,6 +254,9 @@ targets run on one engine object, and its worker shuts down after its tests.
   keeps `about:blank` in its history, so back from the first loaded page goes
   there instead of failing; a tab opened to a URL with `target="_blank"` or
   `window.open(url)` does not.
+- **Window size over CDP:** on a headless Chromium attached over CDP,
+  `outerWidth` and `outerHeight` match the viewport; a `resize` listener can
+  still read the larger `outerHeight` from before the window is sized.
 - **Downloads:** `WebContext.WaitForDownloadAsync` and `WaitForDownloadsAsync`
   return the saved file itself: `Path` is its absolute path (there is no
   `AbsolutePath`), with the bytes the app served, and it is deleted when the
