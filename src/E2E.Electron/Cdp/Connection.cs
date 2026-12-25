@@ -7,6 +7,7 @@ using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using E2E.Internal;
 
 namespace E2E.Electron.Cdp;
 
@@ -449,6 +450,12 @@ public static class Transports
 /// </summary>
 public sealed class Connection
 {
+    // An evaluate argument may be an earlier result that holds a lone surrogate.
+    private static readonly JsonSerializerOptions s_parameterOptions = new()
+    {
+        Converters = { new LoneSurrogateJsonElementConverter() },
+    };
+
     private readonly ITransport _transport;
     private readonly Dictionary<long, Pending> _pending = [];
     private readonly Dictionary<string, Session> _sessions = [];
@@ -522,18 +529,19 @@ public sealed class Connection
             }
 
             id = _nextId++;
-            var message = new JsonObject
+            // Written in one pass, not through a JsonNode, which reads each string again and fails on a lone surrogate.
+            var message = new Dictionary<string, object>
             {
                 ["id"] = id,
                 ["method"] = method,
-                ["params"] = parameters is null ? new JsonObject() : JsonSerializer.SerializeToNode(parameters),
+                ["params"] = parameters ?? new JsonObject(),
             };
             if (sessionId.Length > 0)
             {
                 message["sessionId"] = sessionId;
             }
 
-            payload = message.ToJsonString();
+            payload = JsonSerializer.Serialize(message, s_parameterOptions);
             source = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
             _pending[id] = new Pending(source, method, sessionId);
         }

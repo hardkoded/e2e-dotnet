@@ -138,9 +138,10 @@ internal static class Evaluation
     /// argument, any other value is the result. The page code runs inside a try, so an exception it throws comes
     /// back as data, apart from the browser's own failures. The boundary resolves to JSON text, a primitive the caller takes
     /// back without Playwright serializing it in the page, so a page that deleted or replaced a global the serializer needs still
-    /// returns its result; <see cref="DecodeEvaluation"/> reads it.
+    /// returns its result; <see cref="DecodeEvaluation"/> reads it. <paramref name="argument"/>, when given, is the argument's
+    /// JavaScript literal (<see cref="LoneSurrogateLiteral"/>), used instead of the value the function is called with.
     /// </summary>
-    public static string CompileEvaluation(string expression, bool hasArg) =>
+    public static string CompileEvaluation(string expression, bool hasArg, string? argument = null) =>
         $$"""
             function () {
               return (async (encode, run) => {
@@ -166,11 +167,59 @@ internal static class Evaluation
                   return '{"ok":false,"message":"evaluate result cannot be read"}';
                 }
               })(({{PageValueEncoder}})(), async () => ((result) => typeof result === 'function' ? result({{(
-                hasArg ? "arguments[0]" : "undefined"
+                hasArg ? argument ?? "arguments[0]" : "undefined"
             )}}) : result)(({{expression}}
               )));
             }
             """;
+
+    private static readonly JsonSerializerOptions s_argumentOptions = new()
+    {
+        Converters = { new LoneSurrogateJsonElementConverter() },
+    };
+
+    /// <summary>
+    /// .NET-only: the JavaScript literal of an argument that holds a surrogate escape, or null when it holds none. Playwright's
+    /// serializer reads each string of a <see cref="JsonElement"/>, which fails on a lone surrogate, so such an argument is written
+    /// into the source of the function instead. A literal needs no built-in of the page. Each key is computed, so <c>__proto__</c>
+    /// stays a property. Unlike Playwright's serializer, a <see cref="DateTime"/> beside the surrogate arrives as a string.
+    /// </summary>
+    internal static string? LoneSurrogateLiteral(object? argument)
+    {
+        var json = JsonSerializer.Serialize(argument, s_argumentOptions);
+        if (!LoneSurrogateJsonElementConverter.HoldsSurrogateEscape(json))
+        {
+            return null;
+        }
+
+        var literal = new StringBuilder(json.Length);
+        for (var i = 0; i < json.Length; i++)
+        {
+            if (json[i] != '"')
+            {
+                literal.Append(json[i]);
+                continue;
+            }
+
+            var end = i + 1;
+            while (json[end] != '"')
+            {
+                end += json[end] == '\\' ? 2 : 1;
+            }
+
+            var next = end + 1;
+            while (next < json.Length && char.IsWhiteSpace(json[next]))
+            {
+                next++;
+            }
+
+            var key = next < json.Length && json[next] == ':';
+            literal.Append(key ? "[" : "").Append(json, i, end - i + 1).Append(key ? "]" : "");
+            i = end;
+        }
+
+        return literal.ToString();
+    }
 
     // .NET-only: a typed target's deserialization recurses once per nesting level, and a .NET stack overflow cannot be
     // caught, so a result nested deeper than MaxTypedDepth is refused for a typed target (issue #4300).

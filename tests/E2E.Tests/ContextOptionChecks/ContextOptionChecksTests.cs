@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json;
+
 namespace E2E.Tests.ContextOptionChecks;
 
 /// <summary>
@@ -54,5 +56,30 @@ public sealed class ContextOptionChecksTests
 
         var plain = new Dictionary<string, object?> { ["device"] = "iPhone 17" };
         Assert.Same(plain, E2E.ContextOptionChecks.CheckOverrides("launch", plain));
+    }
+
+    /// <summary>.NET-only: an evaluate returns a <see cref="JsonElement"/>, which <c>checkOverrides</c> takes as the JSON it holds.</summary>
+    [Theory]
+    [InlineData("[\"device\"]")]
+    [InlineData("\"device\"")]
+    [InlineData("42")]
+    [InlineData("true")]
+    [InlineData("null")]
+    public void RefusesAJsonElementThatIsNotAnObject(string json)
+    {
+        var refused = Assert.Throws<TestException>(() =>
+            E2E.ContextOptionChecks.CheckOverrides("launch", JsonElement.Parse(json))
+        );
+        Assert.Equal("INVALID_ARGUMENT", refused.Code);
+        Assert.Equal("launch overrides must be an object", refused.Message);
+    }
+
+    /// <summary>.NET-only: the object form of the same.</summary>
+    [Fact]
+    public void AcceptsAJsonElementObject()
+    {
+        var element = JsonElement.Parse("{\"device\":\"iPhone 17\"}");
+        var checkedElement = Assert.IsType<JsonElement>(E2E.ContextOptionChecks.CheckOverrides("launch", element));
+        Assert.Equal("iPhone 17", checkedElement.GetProperty("device").GetString());
     }
 }
