@@ -698,6 +698,7 @@ public static class Explore
 
         public void Dispose() => _subscription.Dispose();
 
+        [SlopwatchSuppress("SW003", "A stderr that cannot take the warning must not let a broken sink fail the run")]
         private void Hear(RunEvent runEvent)
         {
             if (_failed)
