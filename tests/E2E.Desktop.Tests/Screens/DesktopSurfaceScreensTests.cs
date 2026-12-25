@@ -164,13 +164,16 @@ public sealed class DesktopSurfaceScreensTests : ScreensTestBase
     [Fact]
     public async Task Launches_the_app_once_per_handle_and_again_after_the_handle_closed_it()
     {
-        var (surface, fake, _, _) = await LaunchedApp([Main]);
-        // `LaunchedApp` opened the app once; a second open with no restart leaves it running.
+        var (_, scenario) = ScriptedAppOf([Main]);
+        var (surface, fake) = await Initialized(NewFake(scenario));
+        Open(surface);
+        await surface.OpenAppAsync(Operation());
         await surface.OpenAppAsync(Operation());
         Assert.Single(fake.Of("launch"));
         await surface.CloseAppAsync(Operation(timeoutMs: 2_000));
         await surface.OpenAppAsync(Operation());
         Assert.Equal(2, fake.Of("launch").Count);
+        await surface.CloseAsync(CancellationToken.None, 2_000);
     }
 
     [Fact]

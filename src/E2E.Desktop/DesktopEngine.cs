@@ -269,9 +269,9 @@ public static partial class DesktopEngine
             Artifacts = new EngineArtifacts
             {
                 Screenshot = async (options, call) =>
-                    options?.FullPage == true
-                        ? throw new EngineException("UNSUPPORTED_CAPABILITY", DesktopSurface.FullPageRefusal)
-                        : await held.Value.ScreenshotAsync(Operation(call), options?.Clip).ConfigureAwait(false),
+                    await held
+                        .Value.ScreenshotAsync(Operation(call), options?.Clip, options?.FullPage == true)
+                        .ConfigureAwait(false),
             },
             // No `Open`: only the app opens a window.
             Screens = new EngineScreens

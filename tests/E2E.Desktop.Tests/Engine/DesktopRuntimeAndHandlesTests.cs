@@ -11,7 +11,7 @@ using E2E.Reports;
 namespace E2E.Desktop.Tests.Engine;
 
 /// <summary>Ported from <c>describe('desktop(): runtime and handles')</c> in upstream's <c>packages/desktop/tests/unit/engine.test.ts</c>.</summary>
-public sealed class DesktopWorkerAndHandlesTests : EngineTestBase
+public sealed class DesktopRuntimeAndHandlesTests : EngineTestBase
 {
     [Fact]
     public async Task Starts_a_runtime_says_which_driver_it_runs_and_opens_one_handle_at_a_time()

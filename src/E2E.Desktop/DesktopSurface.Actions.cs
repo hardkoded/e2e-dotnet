@@ -979,9 +979,16 @@ internal sealed partial class DesktopSurface
     // --- pixels ---
 
     /// <summary>Upstream's <c>screenshot</c>: the redacted screenshot, as a PNG <see cref="Blob"/> the session writes.</summary>
-    public async Task<Blob> ScreenshotAsync(DesktopOperation context, BoundingBox? clip = null)
+    public async Task<Blob> ScreenshotAsync(DesktopOperation context, BoundingBox? clip = null, bool fullPage = false)
     {
+        RequireApp();
+        if (fullPage)
+        {
+            throw new EngineException("UNSUPPORTED_CAPABILITY", FullPageRefusal);
+        }
+
         var operation = context.WithDeadline();
+        // .NET-only: the port's surface also refuses a capture with no open handle.
         _ = _handle ?? throw InvalidState("screenshot outside a context");
         // `CaptureAsync` already refused an app that quit and a locked screen, so with a launched process, the app runs with no window.
         var screen = await CaptureAsync(operation).ConfigureAwait(false)

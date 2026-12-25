@@ -121,7 +121,7 @@ public sealed class DesktopTests : EngineTestBase
         Assert.Equal("windows", DesktopEngine.Create(null, null, new DesktopHost("win32")).Platform);
     }
 
-    /// <summary>Partial: upstream reads the engine's <c>provision</c>; the port's <c>prepare</c> is both, so it also reads the workers it hands out.</summary>
+    /// <summary>Upstream's <c>provision</c> is the port's <c>prepare</c>.</summary>
     [Fact]
     public async Task Limits_the_target_to_one_runtime_reserves_the_desktop_and_checks_the_driver()
     {
