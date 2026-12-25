@@ -122,7 +122,7 @@ internal sealed partial class MobileSurface
     /// <summary>Whether agent-device reported <see cref="_knownViewport"/>, rather than a capture reading it off its nodes.</summary>
     private bool _knownViewportReported;
 
-    private readonly (string Target, int Slot) _slot;
+    private readonly (string Target, string? HostId, int Slot) _slot;
 
     private MobileSurface(
         MobileRuntime runtime,
@@ -146,7 +146,7 @@ internal sealed partial class MobileSurface
         _worker = worker;
         _worker.ActiveSurface = this;
         _inflight = runtime.InflightOf(info.TargetName, info.WorkerSlot, binding);
-        _slot = (info.TargetName, info.WorkerSlot);
+        _slot = (info.TargetName, info.HostId, info.WorkerSlot);
         _runId = info.RunId;
         _targetName = info.TargetName;
         _receiptDir = info.ReceiptDir
@@ -252,8 +252,8 @@ internal sealed partial class MobileSurface
     /// <summary>The session and device this worker drives, for the error messages whose recovery is per device.</summary>
     internal string Where => _where;
 
-    /// <summary>The target and worker slot the attempt runs on.</summary>
-    internal (string Target, int Slot) Slot => _slot;
+    /// <summary>The target, the host that prepared the worker, and the worker slot the attempt runs on.</summary>
+    internal (string Target, string? HostId, int Slot) Slot => _slot;
 
     /// <summary>Whether the target pins an app for <c>app.open()</c>, <c>app.restart()</c>, and <c>context.storage.clear()</c> to launch.</summary>
     private bool ManagesApp => _app.BundleId is not null || _app.AppPath is not null;
@@ -315,7 +315,7 @@ internal sealed partial class MobileSurface
     )
     {
         var device = runtime.Pool.LaunchDevice(info.Overrides);
-        runtime.ClaimSlot(info.TargetName, info.WorkerSlot);
+        runtime.ClaimSlot(info.TargetName, info.HostId, info.WorkerSlot);
         MobileSurface started;
         DeviceWorker worker;
         Action? claim = null;
@@ -374,7 +374,7 @@ internal sealed partial class MobileSurface
             // run's own provision shares the owner, a second driver is refused. Upstream's `startWorker` with `claimAttached`.
             if (
                 binding is { Attached: true, Session: { } attachedSession }
-                && !runtime.HasWorker(info.TargetName, info.WorkerSlot)
+                && !runtime.HasWorker(info.TargetName, info.HostId, info.WorkerSlot)
             )
             {
                 // A worker started without prepare's data is its own owner, as upstream's gets a run id of its own, so it never joins
@@ -395,7 +395,7 @@ internal sealed partial class MobileSurface
                 .ConfigureAwait(false);
             var label = DeviceBindings.DeviceLabel(binding);
             var where = $"session {session}{(label is null ? "" : $" on {label}")}";
-            worker = runtime.WorkerOf(info.TargetName, info.WorkerSlot, binding);
+            worker = runtime.WorkerOf(info.TargetName, info.HostId, info.WorkerSlot, binding);
             worker.ReleaseClaim ??= claim;
             claim = null;
             worker.Client ??= runtime.CreateClient(session, binding);
@@ -405,7 +405,7 @@ internal sealed partial class MobileSurface
         {
             // A claim no worker holds yet.
             claim?.Invoke();
-            runtime.ReleaseSlot(info.TargetName, info.WorkerSlot);
+            runtime.ReleaseSlot(info.TargetName, info.HostId, info.WorkerSlot);
             throw;
         }
 
@@ -425,7 +425,7 @@ internal sealed partial class MobileSurface
         catch
         {
             // The worker keeps its client and its recording: the next attempt finishes or resets them.
-            runtime.ReleaseSlot(info.TargetName, info.WorkerSlot);
+            runtime.ReleaseSlot(info.TargetName, info.HostId, info.WorkerSlot);
             throw;
         }
 
@@ -462,7 +462,7 @@ internal sealed partial class MobileSurface
                     worker.ActiveSurface = null;
                 }
 
-                runtime.ReleaseSlot(info.TargetName, info.WorkerSlot);
+                runtime.ReleaseSlot(info.TargetName, info.HostId, info.WorkerSlot);
                 throw;
             }
         }
@@ -1309,7 +1309,7 @@ internal sealed partial class MobileSurface
         {
             // After the close, as upstream clears `attempt` once `dispose` is done. Only the close that held the client frees the slot,
             // so a second close of the same session never frees the slot a newer attempt took.
-            _runtime.ReleaseSlot(_slot.Target, _slot.Slot);
+            _runtime.ReleaseSlot(_slot.Target, _slot.HostId, _slot.Slot);
             _runtime.ReleaseDeviceLease();
         }
     }
@@ -1352,7 +1352,7 @@ internal sealed partial class MobileSurface
             ClearAttemptState();
             if (_runtime.Unregister(this))
             {
-                _runtime.ReleaseSlot(_slot.Target, _slot.Slot);
+                _runtime.ReleaseSlot(_slot.Target, _slot.HostId, _slot.Slot);
             }
         }
     }
@@ -1467,7 +1467,7 @@ internal sealed partial class MobileSurface
     /// </summary>
     internal static async Task DisposeWorkerAsync(
         MobileRuntime runtime,
-        (string Target, int Slot) slot,
+        (string Target, string? HostId, int Slot) slot,
         DeviceWorker worker,
         TimeSpan timeout,
         CancellationToken? reuse,
