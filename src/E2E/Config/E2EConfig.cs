@@ -590,9 +590,9 @@ public sealed class E2EConfig
     }
 
     /// <summary>
-    /// The services the run starts, in key order (upstream's <c>E2EConfig.services</c>, <c>run-types.ts</c>), each defined with
-    /// <see cref="Define.DefineService{TValue}"/>. They start before the tests and stop in reverse, one instance shared by
-    /// every test.
+    /// The services the run starts (upstream's <c>E2EConfig.services</c>, <c>run-types.ts</c>), each defined with
+    /// <see cref="Define.DefineService{TValue}"/>. Independent services start in parallel before the tests, each waiting only for the
+    /// services in its <c>needs</c>, and stop after them in reverse, before the services they need. One instance is shared by every test.
     /// </summary>
     public IReadOnlyDictionary<string, Service> Services =>
         new ReadOnlyDictionary<string, Service>(

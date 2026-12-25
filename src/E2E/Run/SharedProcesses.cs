@@ -31,8 +31,9 @@ internal sealed class SharedProcesses
 
     public async Task<IAppProcesses> AcquireAsync(
         string key,
-        Func<CancellationToken, Action, Task<IAppProcesses>> start,
-        CancellationToken cancellationToken
+        Func<CancellationToken, Action, Action<Exception>, Task<IAppProcesses>> start,
+        CancellationToken cancellationToken,
+        AcquireHandlers handlers = default
     )
     {
         ArgumentNullException.ThrowIfNull(key);
@@ -65,8 +66,10 @@ internal sealed class SharedProcesses
 
                 // An abandoned start settles without callers; keep the rejection handled.
                 _ = created.Started.ContinueWith(
-                    _ =>
+                    settled =>
                     {
+                        _ = settled.Exception;
+
                         // Settled, so no attempt giving up can cancel it any more.
                         lock (_gate)
                         {
@@ -84,6 +87,9 @@ internal sealed class SharedProcesses
             shared.Users++;
             shared.Waiting++;
         }
+
+        // Told at once when the start fails, before what it started has stopped.
+        var listening = handlers.StartFailed is { } startFailed ? Listen(shared, startFailed) : null;
 
         var waiting = true;
         Task? abandoned = null;
@@ -110,7 +116,7 @@ internal sealed class SharedProcesses
                 if (shared.StartedWork)
                 {
                     // A start that completes despite the cancel has nobody left to stop it: it stops here.
-                    abandoned = TrackAbandoned(key, shared.Started);
+                    abandoned = TrackAbandoned(key, shared.Started, handlers);
                 }
 
                 // Not settled yet, so the source is not disposed: the start gets its cancel.
@@ -160,7 +166,14 @@ internal sealed class SharedProcesses
                     {
                         // The start can settle a tick before this attempt's cancel wins the race: nothing was abandoned then, so the
                         // attempt gives back its hold like any other, or nobody stops the process.
-                        release = ReleaseAsync(key, shared, shared.Started.Result, _ => { }, CancellationToken.None);
+                        release = ReleaseAsync(
+                            key,
+                            shared,
+                            shared.Started.Result,
+                            handlers.StopFailed ?? (_ => { }),
+                            CancellationToken.None,
+                            handlers.StopLater
+                        );
                         waitOn = release;
                     }
                     else
@@ -178,6 +191,18 @@ internal sealed class SharedProcesses
                     _ = Quietly(release);
                 }
 
+                // A failed start has ended only once what it started has stopped.
+                bool failed;
+                lock (_gate)
+                {
+                    failed = shared.Failure is not null;
+                }
+
+                if (failed)
+                {
+                    await Quietly(shared.Started).ConfigureAwait(false);
+                }
+
                 throw;
             }
             finally
@@ -188,6 +213,11 @@ internal sealed class SharedProcesses
                     {
                         waiting = false;
                         shared.Waiting--;
+                    }
+
+                    if (listening is not null)
+                    {
+                        shared.FailureListeners.Remove(listening);
                     }
                 }
             }
@@ -242,7 +272,7 @@ internal sealed class SharedProcesses
         string key,
         SharedEntry entry,
         Task drained,
-        Func<CancellationToken, Action, Task<IAppProcesses>> start
+        Func<CancellationToken, Action, Action<Exception>, Task<IAppProcesses>> start
     )
     {
         await Quietly(drained).ConfigureAwait(false);
@@ -258,7 +288,8 @@ internal sealed class SharedProcesses
 
         try
         {
-            return await start(entry.Abandon.Token, () => Exited(key, entry)).ConfigureAwait(false);
+            return await start(entry.Abandon.Token, () => Exited(key, entry), cause => Failed(entry, cause))
+                .ConfigureAwait(false);
         }
         catch
         {
@@ -271,24 +302,88 @@ internal sealed class SharedProcesses
         }
     }
 
-    // Stops a start that completes after its last waiter gave up, and keeps the stop in the draining map until it is done. Callers hold the gate.
-    private Task TrackAbandoned(string key, Task<IAppProcesses> started)
+    // Registers a waiter's start failure handler, and calls it now when the start failed already. Returns what to remove again.
+    private Action<Exception> Listen(SharedEntry entry, Action<Exception> startFailed)
     {
+        Exception? known;
+        lock (_gate)
+        {
+            known = entry.Failure;
+            if (known is null)
+            {
+                entry.FailureListeners.Add(startFailed);
+            }
+        }
+
+        if (known is not null)
+        {
+            startFailed(known);
+        }
+
+        return startFailed;
+    }
+
+    private void Failed(SharedEntry entry, Exception cause)
+    {
+        Action<Exception>[] listeners;
+        lock (_gate)
+        {
+            if (entry.Failure is not null)
+            {
+                return;
+            }
+
+            entry.Failure = cause;
+            listeners = [.. entry.FailureListeners];
+            entry.FailureListeners.Clear();
+        }
+
+        foreach (var listener in listeners)
+        {
+            listener(cause);
+        }
+    }
+
+    // Stops a start that completes after its last waiter gave up, or hands it to the waiter to stop later, and keeps the stop in the draining
+    // map until it is done. Callers hold the gate. The returned task ends once it stopped or was handed over, so a cancel never waits on a
+    // stop the waiter does itself, or on an earlier drain.
+    [SlopwatchSuppress("SW003", "The start failed or was cancelled, so it stopped what it spawned.")]
+    private Task TrackAbandoned(string key, Task<IAppProcesses> started, AcquireHandlers handlers)
+    {
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _ = Drain(key, done.Task);
+        _ = Drain(key, stopped.Task);
         _ = Task.Run(async () =>
         {
+            var handedOver = false;
             try
             {
-                await StopAbandonedAsync(started).ConfigureAwait(false);
+                var processes = await started.ConfigureAwait(false);
+                if (handlers.StopLater is { } stopLater)
+                {
+                    stopLater(new LaterStop(processes, stopped));
+                    handedOver = true;
+                }
+                else
+                {
+                    await processes.StopAsync(handlers.StopFailed ?? (_ => { })).ConfigureAwait(false);
+                }
+            }
+            catch
+            {
+                // The start failed or was cancelled: it stopped what it spawned.
             }
             finally
             {
+                if (!handedOver)
+                {
+                    stopped.TrySetResult();
+                }
+
                 done.TrySetResult();
             }
         });
 
-        // Only this start's own cleanup, so a cancel never waits on an earlier drain.
         return done.Task;
     }
 
@@ -370,7 +465,8 @@ internal sealed class SharedProcesses
         SharedEntry entry,
         IAppProcesses processes,
         Action<Exception> onFailure,
-        CancellationToken force
+        CancellationToken force,
+        Action<IAppProcesses>? stopLater = null
     )
     {
         TaskCompletionSource done;
@@ -385,6 +481,12 @@ internal sealed class SharedProcesses
             Forget(key, entry);
             done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             _ = Drain(key, done.Task);
+        }
+
+        if (stopLater is not null)
+        {
+            stopLater(new LaterStop(processes, done));
+            return Task.CompletedTask;
         }
 
         return StopAndClearAsync();
@@ -422,7 +524,43 @@ internal sealed class SharedProcesses
         public CancellationTokenSource Abandon { get; } = abandon;
 
         public Task<IAppProcesses> Started { get; set; } = null!;
+
+        // The first failure the start reported, and the waiters to tell.
+        public Exception? Failure { get; set; }
+
+        public List<Action<Exception>> FailureListeners { get; } = [];
     }
+
+    // A process nobody waits for any more, which the waiter that gave up stops in its turn. The stop stays in the draining map until then.
+    internal sealed class LaterStop(IAppProcesses processes, TaskCompletionSource stopped) : IAppProcesses
+    {
+        public IAppProcesses Processes => processes;
+
+        public bool Running => processes.Running;
+
+        public async Task StopAsync(Action<Exception> onFailure, CancellationToken force = default)
+        {
+            try
+            {
+                await processes.StopAsync(onFailure, force).ConfigureAwait(false);
+            }
+            finally
+            {
+                stopped.TrySetResult();
+            }
+        }
+    }
+
+    /// <summary>
+    /// What a waiter hears of its hold (upstream's <c>AcquireHandlers</c>): <see cref="StartFailed"/> as soon as the start fails,
+    /// <see cref="StopFailed"/> when stopping for this waiter fails, and <see cref="StopLater"/> takes a process that is ready although the
+    /// waiter gave up, to stop in its turn.
+    /// </summary>
+    internal readonly record struct AcquireHandlers(
+        Action<Exception>? StartFailed = null,
+        Action<Exception>? StopFailed = null,
+        Action<IAppProcesses>? StopLater = null
+    );
 
     /// <summary>One hold, with what the shared start returned (upstream's <c>acquire</c> returns that object itself).</summary>
     internal sealed class Hold(SharedProcesses pool, string key, SharedEntry shared, IAppProcesses processes)

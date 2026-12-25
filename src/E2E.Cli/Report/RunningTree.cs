@@ -102,7 +102,7 @@ internal sealed class RunningTree(Colors pc, Func<string, string> badge)
         IReadOnlyList<string> summary,
         long now,
         int room,
-        SetupInFlight? setup = null
+        IReadOnlyList<SetupInFlight>? setup = null
     )
     {
         var active = new List<(FileGroup Group, List<RunningTest> Tests)>();
@@ -128,10 +128,15 @@ internal sealed class RunningTree(Colors pc, Func<string, string> badge)
         var maxEvents = Math.Min(MaxEvents, perTest);
         List<string> lines = [];
         var hidden = 0;
-        if (setup is not null && budget > 0)
+        foreach (var step in setup ?? [])
         {
+            if (budget <= 0)
+            {
+                break;
+            }
+
             lines.Add(
-                $"{pc.Bold(pc.Yellow($" {Format.Pointer} "))}{pc.Dim(setup.Verb)} {setup.Subject} {Clock(now - setup.StartedMs)}"
+                $"{pc.Bold(pc.Yellow($" {Format.Pointer} "))}{pc.Dim(step.Verb)} {step.Subject} {Clock(now - step.StartedMs)}"
             );
             budget--;
         }

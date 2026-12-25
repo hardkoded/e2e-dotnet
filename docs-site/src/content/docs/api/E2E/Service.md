@@ -119,7 +119,7 @@ public TimeSpan? StartupTimeout { get; }
 ```
 
 
-How long the service gets to yield (default 60 seconds). When the timeout passes, the service's signal is cancelled and startup fails
-with `SERVICE_START_FAILED`.
+How long [Start](#E2E_Service_Start) gets to yield after the services in [Needs](#E2E_Service_Needs) are ready (default 60 seconds). If it times
+out, the signal is cancelled and startup fails with `SERVICE_START_FAILED`.
 
 **Value:** [TimeSpan?](https://learn.microsoft.com/dotnet/api/system.timespan)

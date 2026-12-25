@@ -709,7 +709,7 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
         );
 
     /// <summary>
-    /// Upstream's <c>loggingConfig</c>: <c>alpha</c> and <c>beta</c> services and a <c>server()</c> app that needs <c>alpha</c>, all logging to
+    /// Upstream's <c>loggingConfig</c>: <c>alpha</c> and <c>beta</c> services and a <c>server()</c> app that needs both, all logging to
     /// <c>events.log</c> in the project. <paramref name="failing"/> names a service that throws as it starts.
     /// </summary>
     private E2EConfig LoggingConfig(int port, string? failing, bool held = false, bool ready = true)
@@ -731,9 +731,10 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
         }
 
         var alpha = Logged("alpha", failing);
+        var beta = Logged("beta", failing);
         return config
             .WithService("alpha", alpha)
-            .WithService("beta", Logged("beta", failing))
+            .WithService("beta", beta)
             .WithService(
                 "app",
                 Define.Server(
@@ -748,7 +749,7 @@ public sealed partial class E2eMcpTests : IAsyncLifetime
                         ],
                         Port = port,
                         ReadyPath = ready ? "/" : "/never-ready",
-                        Needs = new Dictionary<string, Service> { ["alpha"] = alpha },
+                        Needs = new Dictionary<string, Service> { ["alpha"] = alpha, ["beta"] = beta },
                         StartupTimeout = held ? TimeSpan.FromSeconds(60) : null,
                         ShutdownTimeout = TimeSpan.FromSeconds(held ? 15 : 2),
                         // As upstream's heldAppProject: only the target that opens the app holds it.

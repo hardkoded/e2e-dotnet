@@ -141,6 +141,9 @@ switch (args[0])
             int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture),
             args[3]
         );
+    case "serve-peer":
+        // Upstream's peer.cjs of services.test.ts: answers its name, with 503 until the file <peer>.up is there.
+        return await ServePeer(args[1], args[2], int.Parse(args[3], System.Globalization.CultureInfo.InvariantCulture));
     case "serve-hold":
         return await ServeHold(int.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture));
     case "serve-receipt":
@@ -269,6 +272,37 @@ static async Task<int> Serve(int port, bool ignoreSigterm)
     }
 }
 
+static async Task<int> ServePeer(string name, string peer, int port)
+{
+    var listener = new TcpListener(IPAddress.Loopback, port);
+    listener.Start();
+    File.WriteAllText(name + ".up", "");
+    while (true)
+    {
+        using var client = await listener.AcceptTcpClientAsync();
+        var stream = client.GetStream();
+        var buffer = new byte[4096];
+        var seen = new StringBuilder();
+        while (!seen.ToString().Contains("\r\n\r\n", StringComparison.Ordinal))
+        {
+            var read = await stream.ReadAsync(buffer);
+            if (read == 0)
+            {
+                break;
+            }
+
+            seen.Append(Encoding.ASCII.GetString(buffer, 0, read));
+        }
+
+        var status = File.Exists(peer + ".up") ? "200 OK" : "503 Service Unavailable";
+        await stream.WriteAsync(
+            Encoding.ASCII.GetBytes(
+                $"HTTP/1.1 {status}\r\nContent-Length: {name.Length}\r\nConnection: close\r\n\r\n{name}"
+            )
+        );
+    }
+}
+
 static async Task<int> ServeGraceful(int port, string finished)
 {
     using var registration = PosixSignalRegistration.Create(PosixSignal.SIGTERM, context =>
@@ -283,7 +317,7 @@ static async Task<int> ServeGraceful(int port, string finished)
 
 static async Task<int> ServeEvents(int port, string events, bool hold = false)
 {
-    File.AppendAllText(
+    Append(
         events,
         "app start "
             + Environment.GetEnvironmentVariable("PORT")
@@ -310,6 +344,25 @@ static async Task<int> ServeEvents(int port, string events, bool hold = false)
         Environment.Exit(0);
     });
     return await Serve(port, false);
+}
+
+// Upstream's appendFileSync appends whole lines from several processes at once; .NET's append seeks to the end, so one writes at a time.
+static void Append(string file, string text)
+{
+    var deadline = DateTime.UtcNow.AddSeconds(10);
+    while (true)
+    {
+        try
+        {
+            using var stream = new FileStream(file, FileMode.Append, FileAccess.Write, FileShare.None);
+            stream.Write(Encoding.UTF8.GetBytes(text));
+            return;
+        }
+        catch (IOException) when (DateTime.UtcNow < deadline)
+        {
+            Thread.Sleep(10);
+        }
+    }
 }
 
 static async Task<int> ServeEventsExit(int port, string events)
