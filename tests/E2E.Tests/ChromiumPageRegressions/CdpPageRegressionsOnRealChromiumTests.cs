@@ -493,6 +493,18 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Drags_a_pointer_dragTo_to_where_the_target_was_before_the_first_move_inside_the_source_moved_it()
+    {
+        await using var own = await TabAsync("/resize-column");
+        await own.DragAsync("#grip", "#next");
+
+        Assert.Equal(
+            245,
+            await own.Page.EvaluateAsync<double>("() => document.querySelector('#item').getBoundingClientRect().width")
+        );
+    }
+
+    [Fact]
     public async Task Drops_at_the_unrounded_centre_of_a_target_so_an_odd_height_row_reads_the_drop_as_above_its_middle()
     {
         await using var own = await TabAsync("/odd-row-drop");
@@ -1745,6 +1757,18 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
                   seat = event.target;
                 });
                 column.addEventListener('pointerup', () => { seat = null; });
+              </script></body>
+            """,
+        ["/resize-column"] = """
+            <!doctype html><body><style>header { display: flex } header > div { width: 120px; position: relative } i { position: absolute; right: 0; top: 0; height: 100%; width: 6px } #grip { width: 16px }</style><header><div id="item">Item<i id="grip"></i></div><div>Qty<i id="next"></i></div></header><script>
+                const grip = document.querySelector('#grip');
+                const item = document.querySelector('#item');
+                grip.addEventListener('pointerdown', (down) => {
+                  const width = item.offsetWidth;
+                  grip.setPointerCapture(down.pointerId);
+                  grip.onpointermove = (event) => { item.style.width = width + event.clientX - down.clientX + 'px'; };
+                  grip.onpointerup = () => { grip.onpointermove = null; };
+                });
               </script></body>
             """,
         ["/odd-row-drop"] = """

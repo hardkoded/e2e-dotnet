@@ -249,6 +249,11 @@ targets run on one engine object, and its worker shuts down after its tests.
   first navigation of `App.OpenAsync()` wait for `DOMContentLoaded` by default,
   so a stalled image does not hold them; `Screen.BackAsync()`,
   `WebContext.ForwardAsync()`, and `WebContext.ReloadAsync()` wait for `load`.
+  When the tab has no page in that direction, `Screen.BackAsync()` and
+  `WebContext.ForwardAsync()` fail and stay on the current URL. A new tab
+  keeps `about:blank` in its history, so back from the first loaded page goes
+  there instead of failing; a tab opened to a URL with `target="_blank"` or
+  `window.open(url)` does not.
 - **Downloads:** `WebContext.WaitForDownloadAsync` and `WaitForDownloadsAsync`
   return the saved file itself: `Path` is its absolute path (there is no
   `AbsolutePath`), with the bytes the app served, and it is deleted when the

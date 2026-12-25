@@ -117,10 +117,11 @@ public sealed record EngineMembersSpec
 public sealed record EngineStateSpec
 {
     /// <summary>
-    /// Whether the handle an attempt opened declares storage. .NET-only: upstream's handle declares <c>storage</c> or leaves it out when it is opened,
-    /// and the port's engine declares its hooks once. Read after the attempt started; null (the default) is always.
+    /// Whether the handle an attempt opened declares storage. .NET-only and temporary: the in-tree mobile handle declares its hooks once, before a
+    /// device boots, where upstream's handle declares <c>storage</c> or leaves it out when it is opened, as an <see cref="EngineSessionHandle"/> does.
+    /// Read after the attempt started; null (the default) is always. Goes with that handle (#4431).
     /// </summary>
-    public Func<bool>? Available { get; init; }
+    internal Func<bool>? Available { get; init; }
 
     public Func<OperationContext, Task<EngineStorageData>>? Capture { get; init; }
 
