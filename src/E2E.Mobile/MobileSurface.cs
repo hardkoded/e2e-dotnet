@@ -166,9 +166,9 @@ internal sealed partial class MobileSurface
 
     /// <summary>
     /// The budget of one input (a tap or other node action, a point action, typing, a key, <c>back</c>): <c>actionTimeout</c>. Upstream passes
-    /// each call its remaining budget, <c>operation.timeoutMs</c>. The port's session calls carry no timeout, so every input gets this.
+    /// each call its remaining budget, <c>operation.timeoutMs</c>: the handle sets it from the call of each action, for the inputs that take none.
     /// </summary>
-    public TimeSpan ActionTimeout { get; }
+    public TimeSpan ActionTimeout { get; internal set; }
 
     public MobileOptions Options => _runtime.Options;
 

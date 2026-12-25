@@ -55,8 +55,13 @@ public abstract class MobileAppTest : E2ETest
         // The tools of the session may already have built the engine they bind to; the session runs that same one.
         var engine = _pending ?? NewEngine();
         _pending = null;
+        MobileAppHost.Validate(engine, BaseUrl);
         return _engine = engine;
     }
+
+    /// <summary>Not used: a mobile test runs the v2 engine of <see cref="CreateEngineDefinition"/>, which is what to override.</summary>
+    protected sealed override IEngine CreateEngine() =>
+        throw new NotSupportedException("A MobileAppTest runs the engine of CreateEngineDefinition; override that.");
 
     /// <summary>The agent can open another app, swipe from point to point, and answer a system alert.</summary>
     protected override IReadOnlyDictionary<string, AgentTool>? AgentTools =>
@@ -65,7 +70,9 @@ public abstract class MobileAppTest : E2ETest
     private Engine<MobileWorkerData> NewEngine() =>
         MobileAppHost.SharedEngine ?? MobileAppHost.CreateLocalEngine(CreateMobileOptions);
 
-    internal override bool RunsWorkerPerTest => true;
+    // The hosted device's engine is the run's: its worker keeps the device from test to test.
+    internal override bool RunsWorkerPerTest =>
+        _engine is not null && !ReferenceEquals(_engine, MobileAppHost.SharedEngine);
 
     internal override Task ReleaseUnstartedAttemptAsync() => MobileAppHost.ReleaseUnstartedAttemptAsync(_engine);
 

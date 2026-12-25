@@ -21,6 +21,15 @@ internal static class MobileHandle
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(attemptId);
         MobileSurface Surface() => scope.RequireFor(attemptId);
+
+        // The surface of an action: the inputs that name no budget of their own run under the call's (upstream's `operation.timeoutMs`).
+        MobileSurface Acting(EngineCall call)
+        {
+            var surface = Surface();
+            surface.ActionTimeout = call.Timeout;
+            return surface;
+        }
+
         OperationContext Operation(EngineCall call) => EngineHandleBridge.Operation(call, runId, attemptId);
         var storage = new EngineStorage
         {
@@ -37,12 +46,13 @@ internal static class MobileHandle
             Locate = (expression, call) => Surface().LocateAsync(expression, call.Timeout, call.Signal),
             MeasureViewportIntersection = (reference, call) =>
                 Surface().ViewportIntersectionAsync(Surface().Resolve(reference).Node, Operation(call), call.Signal),
-            Perform = (reference, action, call) => Perform(Surface(), reference, action, Operation(call)),
+            Perform = (reference, action, call) => Perform(Acting(call), reference, action, Operation(call)),
             Actions = new EngineActions { Kinds = [.. DeviceActions.NodeActionKinds] },
-            PerformAt = (point, action, call) => Surface().PerformAtAsync(point, action, Operation(call), call.Signal),
+            PerformAt = (point, action, call) =>
+                Acting(call).PerformAtAsync(point, action, Operation(call), call.Signal),
             PointerActions = new EnginePointerActions { Kinds = [.. DeviceActions.PointerActionKinds] },
             Navigate = (navigate, call) =>
-                Surface()
+                Acting(call)
                     .NavigateAsync(
                         navigate.Url,
                         MobileLaunchOptionChecks.NavigateOptions(navigate.Options),
@@ -50,18 +60,18 @@ internal static class MobileHandle
                         call.Signal
                     ),
             // A pinned-app engine opens no URL: its restart launches the app, and its navigate opens links.
-            OpenApp = (options, call) => Surface().OpenRequestedAppAsync(options, Operation(call), call.Signal),
+            OpenApp = (options, call) => Acting(call).OpenRequestedAppAsync(options, Operation(call), call.Signal),
             LaunchesPinnedApp = true,
             OpensLinks = true,
-            Back = call => Surface().BackAsync(Operation(call), call.Signal),
-            Restart = call => Surface().RestartAsync(Operation(call), call.Signal),
-            Reset = call => Surface().ClearStateAsync(call.Signal),
-            CloseApp = call => Surface().CloseAppAsync(call.Signal),
+            Back = call => Acting(call).BackAsync(Operation(call), call.Signal),
+            Restart = call => Acting(call).RestartAsync(Operation(call), call.Signal),
+            Reset = call => Acting(call).ClearStateAsync(call.Signal),
+            CloseApp = call => Acting(call).CloseAppAsync(call.Signal),
             Keyboard = new EngineKeyboard
             {
-                Type = (options, call) => Surface().TypeTextAsync(options.Text, options.Replace, call.Signal),
+                Type = (options, call) => Acting(call).TypeTextAsync(options.Text, options.Replace, call.Signal),
                 Press = (options, call) =>
-                    Surface()
+                    Acting(call)
                         .PressAsync(
                             options.Modifiers is { Count: > 0 } modifiers
                                 ? string.Join(
@@ -73,7 +83,7 @@ internal static class MobileHandle
                         ),
                 Dismiss = call =>
                 {
-                    var surface = Surface();
+                    var surface = Acting(call);
                     return surface.DismissKeyboardAsync(
                         call.Signal,
                         surface.InputBudget("keyboard dismiss", call.Signal, call.TimeoutSignal)

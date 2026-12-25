@@ -154,6 +154,13 @@ internal static class MobileAppHost
         return engine;
     }
 
+    /// <summary>Checks the app <paramref name="engine"/> drives before the session starts: it may be one a test class set in code, which no config load checks.</summary>
+    internal static void Validate(Engine<MobileWorkerData> engine, string? url)
+    {
+        var options = MobileEngine.RuntimeOf(engine)!.Options;
+        MobileEngine.Validate(options.App, url, url is not null && E2E.Internal.Urls.NamesFile(url), options.Platform);
+    }
+
     /// <summary>Gives back the pool device <paramref name="engine"/> leased for an attempt that could not start.</summary>
     internal static Task ReleaseUnstartedAttemptAsync(Engine<MobileWorkerData>? engine) =>
         engine is null || MobileEngine.RuntimeOf(engine) is not { } runtime
