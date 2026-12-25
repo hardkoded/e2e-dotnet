@@ -31,6 +31,7 @@ public sealed class DiscoveredFixture : E2E.TUnit.E2ETest
     [Test]
     [Retry(2)]
     [Skip("only found by reflection")]
+    [SlopwatchSuppress("SW001", "A fixture for discovery: reflection reads it, and it must never run")]
     public void Is_retried_twice() { }
 }
 
