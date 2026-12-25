@@ -1140,6 +1140,11 @@ internal sealed class RunServices : IAppProcesses
                 // Stopped already: there is nothing left to cancel.
                 return;
             }
+            catch (AggregateException thrown)
+            {
+                // A service's own cancellation callback threw: it must not replace the failure that cancelled the service.
+                System.Diagnostics.Debug.WriteLine("service " + Name + " threw as it was cancelled: " + thrown.Message);
+            }
         }
 
         public void Dispose()

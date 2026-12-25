@@ -166,7 +166,9 @@ public enum SetupState
 
 /// <summary>
 /// Upstream's <c>setup</c> fact: the work before the tests start. Upstream has two members of one type, <c>started</c> and <c>finished</c>; here
-/// <see cref="DurationMs"/> and <see cref="Outcome"/> are set only when <see cref="State"/> is <see cref="SetupState.Finished"/>.
+/// <see cref="DurationMs"/> and <see cref="Outcome"/> are set only when <see cref="State"/> is <see cref="SetupState.Finished"/>. Several
+/// <c>service</c> steps can run at the same time. A step that fails ends as a run error instead, and a step cut short by an interrupt or
+/// another step's failure emits no further event.
 /// </summary>
 public sealed record SetupEvent(SetupStep Step, SetupState State, long DurationMs = 0, SetupOutcome? Outcome = null)
     : RunEventFact;

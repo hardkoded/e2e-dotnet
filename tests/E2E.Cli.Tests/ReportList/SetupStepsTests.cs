@@ -12,19 +12,29 @@ namespace E2E.Cli.Tests.ReportList;
 public sealed class SetupStepsTests
 {
     [Fact]
-    public void Prints_each_process_once_it_is_ready_and_splits_startup_out_of_the_duration()
+    public void Prints_each_process_once_it_is_ready_and_splits_startup_out_of_the_duration_counting_time_two_start_at_once_only_once()
     {
+        var time = new FakeTime(DateTimeOffset.UnixEpoch);
         var output = new Capture();
-        var reporter = PlainReporter(output);
-        reporter.Handle(RunStarted());
-        reporter.Handle(new SetupEvent(new ServiceSetupStep("compose", "service \"compose\""), SetupState.Started));
-        reporter.Handle(
-            new SetupEvent(new ServiceSetupStep("compose", "service \"compose\""), SetupState.Finished, 41_200)
-        );
+        var reporter = PlainReporter(output, time);
+        var compose = new ServiceSetupStep("compose", "service \"compose\"");
+        var mail = new ServiceSetupStep("mail", "service \"mail\"");
         var app = new ServiceSetupStep("app", "service \"app\"");
+        void Advance(int ms) => time.Advance(TimeSpan.FromMilliseconds(ms));
+        reporter.Handle(RunStarted());
+        reporter.Handle(new SetupEvent(compose, SetupState.Started));
+        Advance(10_000);
+        reporter.Handle(new SetupEvent(mail, SetupState.Started));
+        Advance(5_000);
+        reporter.Handle(new SetupEvent(mail, SetupState.Finished, 5_000));
+        Advance(26_200);
+        reporter.Handle(new SetupEvent(compose, SetupState.Finished, 41_200));
+        Advance(7_000);
         reporter.Handle(new SetupEvent(app, SetupState.Started));
+        Advance(1_800);
         reporter.Handle(new SetupEvent(app, SetupState.Finished, 1_800));
         reporter.Handle(RunFinished(reportPath: "r.json"));
+        Assert.Contains(" ✓ service \"mail\" ready 5.00s", output.Lines);
         Assert.Contains(" ✓ service \"compose\" ready 41.20s", output.Lines);
         Assert.Contains(" ✓ service \"app\" ready 1.80s", output.Lines);
         Assert.Matches(

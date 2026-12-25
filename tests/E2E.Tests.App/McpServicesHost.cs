@@ -66,9 +66,10 @@ internal static class McpServicesHost
         }
 
         var alpha = slow ? Slow(log) : Logged("alpha", log);
+        var beta = slow ? Never(log) : Logged("beta", log);
         return config
             .WithService("alpha", alpha)
-            .WithService("beta", slow ? Never(log) : Logged("beta", log))
+            .WithService("beta", beta)
             .WithService(
                 "app",
                 Define.Server(
@@ -83,7 +84,7 @@ internal static class McpServicesHost
                         ],
                         Port = port,
                         ReadyPath = ready ? "/" : "/never-ready",
-                        Needs = new Dictionary<string, Service> { ["alpha"] = alpha },
+                        Needs = new Dictionary<string, Service> { ["alpha"] = alpha, ["beta"] = beta },
                         StartupTimeout = held ? TimeSpan.FromSeconds(60) : null,
                         ShutdownTimeout = TimeSpan.FromSeconds(held ? 15 : 2),
                         // As upstream's heldAppProject: only the target that opens the app holds it.

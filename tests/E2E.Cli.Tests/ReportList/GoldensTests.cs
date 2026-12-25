@@ -77,6 +77,7 @@ public sealed partial class GoldensTests
             )
         );
         reporter.Handle(Service("service \"compose\"", SetupState.Started));
+        time.Advance(TimeSpan.FromMilliseconds(43_000));
         reporter.Handle(Service("service \"compose\"", SetupState.Finished, 43_000));
         reporter.Handle(Plan(("tests/checkout.e2e.ts", 2), ("tests/home.e2e.ts", 1)));
         reporter.Handle(TestStarted("pays", "checkout > pays", "chromium", "tests/checkout.e2e.ts"));

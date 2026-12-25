@@ -330,7 +330,17 @@ internal static class RunApps
         // needs it, and each service after the ones it needs. Only the services the targets see and their needs start.
         var resolved = ResolvedServices.Resolve(config.ServiceEntries);
         var toStart = ResolvedServices.ToStart(resolved, targets.SelectMany(target => target.Needs));
-        var say = notice ?? ((message, _) => Console.Error.WriteLine("e2e: " + message));
+        // Services starting and stopping at once report from several threads; the callers' handlers hear one at a time.
+        var reporting = new Lock();
+        var heard = notice ?? ((message, _) => Console.Error.WriteLine("e2e: " + message));
+        void say(string message, NoticeLevel level)
+        {
+            lock (reporting)
+            {
+                heard(message, level);
+            }
+        }
+
         var hooks = new ServiceHooks
         {
             Starting = name => RunEvents.Emit(new SetupEvent(ServiceStep(name), SetupState.Started)),
@@ -344,7 +354,10 @@ internal static class RunApps
             StopFailed = failure =>
             {
                 say("cleanup after a failed start: " + failure.Message, NoticeLevel.Warning);
-                stopFailed?.Invoke(failure);
+                lock (reporting)
+                {
+                    stopFailed?.Invoke(failure);
+                }
             },
         };
         if (toStart.Count == 0)
@@ -430,11 +443,12 @@ internal static class RunApps
                             var startOrder = 0;
                             var neededValues = MergeValues(needed.Select(part => part.Values));
                             // The runner hands its interrupt signal to the start itself: the caller's cancel stops the start at once, though the pool
-                            // only abandons a shared start after every waiter gave up. An MCP open leaves the start on the pool's scope, so one
+                            // only abandons a shared start after every waiter gave up. Not `holdSignal`, which also fires when another service
+                            // of this set fails: a start others wait on goes on then. An MCP open leaves the start on the pool's scope, so one
                             // session cancelling cannot fail another session that still waits on the same service.
                             using var interrupted =
-                                linkCallerSignal && holdSignal.CanBeCanceled
-                                    ? CancellationTokenSource.CreateLinkedTokenSource(scope, holdSignal)
+                                linkCallerSignal && cancellationToken.CanBeCanceled
+                                    ? CancellationTokenSource.CreateLinkedTokenSource(scope, cancellationToken)
                                     : null;
                             var startSignal = interrupted?.Token ?? scope;
                             var run = await RunServices
