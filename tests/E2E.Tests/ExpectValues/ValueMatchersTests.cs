@@ -20,7 +20,7 @@ namespace E2E.Tests.ExpectValues;
 /// <c>refuses an expected value that is not a number, negated too</c> is ported in part: the ordering and <c>ToBeCloseTo</c> bounds are
 /// <c>double</c> and the length is an <c>int</c>, so an <c>undefined</c>, string, <c>null</c> or fractional bound cannot be passed and only a
 /// negative length is refused. <c>keeps comparing a number with a bigint bound</c> is ported in part: a bigint bound arrives as its
-/// <c>double</c> conversion, the only form the <c>double</c> parameter takes. Not ported: <c>toEqual compares ArrayBuffer contents and DataView bytes</c>, the ArrayBuffer or DataView rows of <c>toMatchObject compares a keyless Date, boxed number or boolean, URLSearchParams, Headers, FormData, ArrayBuffer or DataView as toEqual does</c>, the buffer rows of the <c>ToContainEqual</c> and <c>ToThrow</c> its, and the Map and Set entry failure text of <c>toEqual compares Map and Set entries, not only own keys</c> and <c>toMatchObject prints differing Map and Set entries</c>: .NET has no ArrayBuffer or DataView, and .NET prints collections its own way.
+/// <c>double</c> conversion, the only form the <c>double</c> parameter takes. A byte buffer is a <see cref="ReadOnlyMemory{T}"/> (upstream's <c>ArrayBuffer</c>) or an <see cref="ArraySegment{T}"/> (its <c>DataView</c>). A dictionary and a set print as <c>{"k":1}</c> and <c>[1]</c>, not as upstream's <c>Map(1) { 'k' =&gt; 1 }</c> and <c>Set(1) { 1 }</c>.
 /// </summary>
 public sealed class ValueMatchersTests
 {
@@ -344,6 +344,73 @@ public sealed class ValueMatchersTests
         Expect.That(new Point(1, 2)).ToEqual(new { X = 1, Y = 2 });
     }
 
+    private static ReadOnlyMemory<byte> Bytes(params byte[] values) => values;
+
+    private static ArraySegment<byte> View(byte[] values, int offset = 0, int? length = null) =>
+        new(values, offset, length ?? values.Length);
+
+    [Fact]
+    public void ToEqual_compares_Map_and_Set_entries_not_only_own_keys()
+    {
+        Expect
+            .That(new { a = new object[] { 1, new { b = 2 } } })
+            .ToEqual(new { a = new object[] { 1, new { b = 2 } } });
+        FailsWith(() => Expect.That(new { a = 1 }).ToEqual(new { a = 2 }), "to equal");
+        FailsWith(
+            () =>
+                Expect
+                    .That(new Dictionary<string, int> { ["k"] = 1 })
+                    .ToEqual(new Dictionary<string, int> { ["k"] = 2 }),
+            "\\{\"k\":1\\}.*to equal.*\\{\"k\":2\\}"
+        );
+        FailsWith(() => Expect.That(new HashSet<int> { 1 }).ToEqual(new HashSet<int> { 2 }), @"\[1\].*to equal.*\[2\]");
+    }
+
+    /// <summary>
+    /// Partial: the three rows that build an <c>ArrayBuffer</c> or <c>DataView</c> in another realm have no .NET meaning. A
+    /// <see cref="ReadOnlyMemory{T}"/> of bytes is the <c>ArrayBuffer</c> and an <see cref="ArraySegment{T}"/> the <c>DataView</c>.
+    /// </summary>
+    [Fact]
+    public void Partial_ToEqual_compares_ArrayBuffer_contents_and_DataView_bytes()
+    {
+        Expect.That(new { body = Bytes(1, 2) }).ToEqual(new { body = Bytes(1, 2) });
+        Expect.That(new { body = View([9, 1, 2], 1, 2) }).ToEqual(new { body = View([1, 2]) });
+        Expect.That(Bytes(1, 2)).Not.ToEqual(Bytes(1, 3));
+        Expect.That(Bytes(1, 2)).Not.ToEqual(Bytes(1, 2, 3));
+        Expect.That(View([1, 2])).Not.ToEqual(View([1, 3]));
+        Expect.That<object>(Bytes(1, 2)).Not.ToEqual(View([1, 2]));
+        FailsWith(() => Expect.That(Bytes(1, 2)).ToEqual(Bytes(1, 3)), "to equal");
+        FailsWith(() => Expect.That(Bytes(1, 2)).ToEqual(Bytes(1, 2, 3)), "to equal");
+        FailsWith(() => Expect.That(View([1, 2])).ToEqual(View([1, 3])), "to equal");
+        FailsWith(() => Expect.That(Bytes(1, 2)).Not.ToEqual(Bytes(1, 2)), "not to equal");
+
+        // .NET-only: a buffer is a struct, which a set must still match by its bytes, and Memory is the same buffer.
+        Expect
+            .That(new HashSet<ReadOnlyMemory<byte>> { Bytes(1, 2) })
+            .ToEqual(new HashSet<ReadOnlyMemory<byte>> { Bytes(1, 2) });
+        Expect.That<object>(new Memory<byte>([1, 2])).ToEqual(Bytes(1, 2));
+        Expect.That<object>(new Memory<byte>([1, 2])).Not.ToStrictEqual(Bytes(1, 2));
+    }
+
+    [Fact]
+    public void ToMatchObject_prints_differing_Map_and_Set_entries()
+    {
+        FailsWith(
+            () =>
+                Expect
+                    .That(new Dictionary<string, int> { ["sku"] = 1 })
+                    .ToMatchObject(new Dictionary<string, int> { ["sku"] = 2 }),
+            "\"sku\":1.*to match object.*\"sku\":2"
+        );
+        FailsWith(
+            () =>
+                Expect
+                    .That(new { tags = new HashSet<string> { "paid" } })
+                    .ToMatchObject(new { tags = new HashSet<string> { "shipped" } }),
+            "\\[\"paid\"\\].*to match object.*\\[\"shipped\"\\]"
+        );
+    }
+
     [Fact]
     public void ToEqual_compares_dates_regexps_errors_sets_maps_and_cycles()
     {
@@ -515,7 +582,7 @@ public sealed class ValueMatchersTests
     }
 
     /// <summary>
-    /// Partial: the keyless built-ins with a .NET counterpart are <see cref="DateTime"/> and boxed numbers and booleans.
+    /// Partial: the keyless built-ins with a .NET counterpart are <see cref="DateTime"/>, boxed numbers and booleans, and byte buffers.
     /// <c>URLSearchParams</c>, <c>Headers</c>, <c>FormData</c> and a boxed number carrying an own property have no .NET
     /// equivalent, so the rows that pass those values, and the plain object with a <c>URLSearchParams</c> member, are
     /// not ported; a string-keyed dictionary is the port's <c>toMatchObject</c> object, so it stays a subset match.
@@ -528,16 +595,21 @@ public sealed class ValueMatchersTests
             (() => new DateTime(0, DateTimeKind.Utc), new DateTime(1, DateTimeKind.Utc)),
             (() => (object)3, (object)4),
             (() => (object)false, (object)true),
+            (() => Bytes(1, 2), Bytes(1, 3)),
+            (() => View([1, 2]), View([1, 3])),
         };
         foreach (var (same, other) in pairs)
         {
             Expect.That(new { value = same(), extra = 1 }).ToMatchObject(new { value = same() });
+            Expect.That(new { value = other }).Not.ToMatchObject(new { value = same() });
             Expect
                 .That(new { byKey = new Dictionary<string, object> { ["a"] = other } })
                 .Not.ToMatchObject(new { byKey = new Dictionary<string, object> { ["a"] = same() } });
             Expect.That(new { list = new object?[] { null } }).Not.ToMatchObject(new { list = new[] { same() } });
         }
 
+        Expect.That(new { body = Bytes(1, 2) }).Not.ToMatchObject(new { body = Bytes(1, 2, 3) });
+        Expect.That(new { body = View([1, 2]) }).Not.ToMatchObject(new { body = View([1, 2, 3]) });
         Expect
             .That(new { query = new { page = "2" } })
             .Not.ToMatchObject(new { query = new DateTime(0, DateTimeKind.Utc) });
@@ -591,6 +663,13 @@ public sealed class ValueMatchersTests
         FailsWith(() => Expect.That(user).Not.ToHaveProperty("name", "Ada"), "not to equal \"Ada\"");
         FailsWith(() => Expect.That(user).ToHaveProperty(string.Empty), "dotted path");
         FailsWith(() => Expect.That<object?>(null).ToHaveProperty("a"), "to have property \"a\"");
+        var buffers = new { body = Bytes(1, 2), view = View([1, 2]) };
+        Expect.That(buffers).ToHaveProperty("body", Bytes(1, 2));
+        Expect.That(buffers).ToHaveProperty("view", View([1, 2]));
+        Expect.That(buffers).Not.ToHaveProperty("body", Bytes(1, 3));
+        Expect.That(buffers).Not.ToHaveProperty("view", View([1, 3]));
+        FailsWith(() => Expect.That(buffers).ToHaveProperty("body", Bytes(1, 3)), "to equal");
+        FailsWith(() => Expect.That(buffers).ToHaveProperty("body", Bytes(1, 2, 3)), "to equal");
     }
 
     [Fact]

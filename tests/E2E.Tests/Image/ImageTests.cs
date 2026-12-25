@@ -721,5 +721,22 @@ public sealed class ImageTests
             ImageOps.CompareImages(Gray(4, 4, 200), Gray(4, 4, 204), Exact)
         );
         Assert.Equal(16, pixels.DiffPixels);
+        var before = Solid(4, 4, 69, 141, 186);
+        var after = Solid(4, 4, 66, 90, 186);
+        var same = Assert.IsType<ImageComparison.Match>(
+            ImageOps.CompareImages(before, after, Exact with { Threshold = 0.2 })
+        );
+        Assert.Equal(0, same.DiffPixels);
+    }
+
+    private static RgbaImage Solid(int width, int height, byte r, byte g, byte b)
+    {
+        var data = new byte[width * height * 4];
+        for (var i = 0; i < data.Length; i += 4)
+        {
+            (data[i], data[i + 1], data[i + 2], data[i + 3]) = (r, g, b, 255);
+        }
+
+        return new RgbaImage(width, height, data);
     }
 }

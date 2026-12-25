@@ -14,6 +14,56 @@ namespace E2E.Tests.ExpectUnitMatchers;
 /// </summary>
 public sealed class UnorderedCollectionEqualityTests
 {
+    private sealed class Tags : HashSet<string>;
+
+    private sealed class Inventory : Dictionary<string, int>;
+
+    private class Row(int id)
+    {
+        public int Id { get; } = id;
+
+        public object Next => throw new InvalidOperationException("unexpected getter");
+    }
+
+    private sealed class IterableRow(int id) : Row(id), IEnumerable<int>
+    {
+        public IEnumerator<int> GetEnumerator() => ((IEnumerable<int>)[Id]).GetEnumerator();
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    [Fact]
+    public void Compares_collection_subclasses_by_entries_except_in_strict_equality()
+    {
+        var pairs = new (object Actual, object Expected)[]
+        {
+            (new Tags { "paid" }, new HashSet<string> { "paid" }),
+            (new Inventory { ["sku"] = 1 }, new Dictionary<string, int> { ["sku"] = 1 }),
+        };
+        foreach (var (actual, expected) in pairs)
+        {
+            Expect.That(actual).ToEqual(expected);
+            Expect.That(new { collection = actual }).Not.ToStrictEqual(new { collection = expected });
+        }
+    }
+
+    [Fact]
+    public void Ignores_an_unrequested_next_getter_when_matching_a_Map_value_by_subset()
+    {
+        var rows = new Dictionary<string, Row> { ["row"] = new Row(1) };
+        Expect.That(rows).ToMatchObject(new Dictionary<string, object> { ["row"] = new { Id = 1 } });
+        Expect.That(rows).Not.ToMatchObject(new Dictionary<string, object> { ["row"] = new { Id = 2 } });
+    }
+
+    /// <summary>Partial: .NET has no <c>Proxy</c>, so the row that compares proxied entries is left out.</summary>
+    [Fact]
+    public void Partial_ignores_a_prototype_next_getter_when_comparing_Set_entries()
+    {
+        Expect.That(new HashSet<Row> { new(1) }).ToEqual(new HashSet<Row> { new(1) });
+        Expect.That(new HashSet<Row> { new(1) }).Not.ToEqual(new HashSet<Row> { new(2) });
+        Expect.That(new HashSet<IterableRow> { new(1) }).ToEqual(new HashSet<IterableRow> { new(1) });
+    }
+
     [Fact]
     public void Requires_distinct_matches_for_structurally_equal_Set_entries_and_Map_keys()
     {

@@ -1315,9 +1315,11 @@ internal static partial class Runner
                     nodes[kept.Id] = node;
                 }
 
-                if (error is not null)
+                // A test that skipped itself ended with its skip, which is no failure of the run.
+                var failure = error is SkipException ? null : error;
+                if (failure is not null)
                 {
-                    errors.Add(error);
+                    errors.Add(failure);
                     failed += 1;
                     if (options.MaxFailures is { } limit && failed >= limit)
                     {
@@ -1326,9 +1328,9 @@ internal static partial class Runner
                 }
 
                 exitCodes.Add(
-                    error is null ? 0
-                    : error is E2EException known ? ExitCodeOf(known)
-                    : ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(error).Category)
+                    failure is null ? 0
+                    : failure is E2EException known ? ExitCodeOf(known)
+                    : ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category)
                 );
             }
         }
@@ -2322,6 +2324,12 @@ internal static partial class Runner
                         )
                         .ConfigureAwait(false);
                     await session.SettleAttemptAsync(cancellationToken).ConfigureAwait(false);
+                    error = AbandonNotAwaitedSteps(session);
+                    if (error is not null)
+                    {
+                        session.FailurePhase = "body";
+                        await session.CaptureFailureEvidenceAsync(error).ConfigureAwait(false);
+                    }
                 }
                 catch (Exception ex)
                     when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -2329,6 +2337,21 @@ internal static partial class Runner
                     // Whatever the body throws fails the test, as upstream's runner reads any error a test throws.
                     error = ex;
                     session.FailurePhase = phaseEntered;
+                    // Upstream's abandonNotAwaited: what the body left running is noted beside its error, before anything waits and lets it end.
+                    // A test its own timeout ended is charged with nothing more: its body may have been awaiting what still runs.
+                    if (!session.TimeoutSignal.IsCancellationRequested)
+                    {
+                        if (session.Scope.Steps.AbandonRunning() is { } stepsNotAwaited)
+                        {
+                            session.RecordSecondaryError(stepsNotAwaited);
+                        }
+
+                        if (session.BodyPolls?.Close() is { } pollsNotAwaited)
+                        {
+                            session.RecordSecondaryError(pollsNotAwaited);
+                        }
+                    }
+
                     await session.CaptureFailureEvidenceAsync(ex).ConfigureAwait(false);
                 }
 
@@ -2449,9 +2472,10 @@ internal static partial class Runner
                 // closes counts as it would have had the test disposed of it.
                 // A step the beforeEach hooks, the fixtures, or the body left running fails the test at its call, named by the code that started it, and is cancelled when the session closes.
                 // It is read first, so the app error cannot take the verdict from the line that started it.
-                if (session.Scope.Steps.AbandonRunning() is { } notAwaited)
+                if (session.Scope.Steps.AbandonRunning() is { } notAwaited && error is null)
                 {
-                    error ??= notAwaited;
+                    error = notAwaited;
+                    session.FailurePhase = "afterEach";
                 }
 
                 if (error is null && !cancellationToken.IsCancellationRequested && FailsOnAppError(null))
@@ -2501,6 +2525,13 @@ internal static partial class Runner
             );
         }
     }
+
+    /// <summary>
+    /// The error naming the steps the body left running, which are failed where they stand, or null. A test its own timeout cut has none: the
+    /// timeout cut its steps, which are still ending.
+    /// </summary>
+    private static TestException? AbandonNotAwaitedSteps(E2ESession session) =>
+        session.TimeoutSignal.IsCancellationRequested ? null : session.Scope.Steps.AbandonRunning();
 
     /// <summary>
     /// Runs the body (or a <c>beforeEach</c> hook) against the test's own timeout (upstream's <c>cutBody</c> race, <c>run/execute.ts</c>): work still running when it fires

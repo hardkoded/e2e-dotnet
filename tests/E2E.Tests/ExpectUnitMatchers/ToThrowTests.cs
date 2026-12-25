@@ -15,7 +15,7 @@ namespace E2E.Tests.ExpectUnitMatchers;
 /// no known kind</c> is partial too: the expectation of no known kind cannot be passed to a typed overload. <c>points an async function at rejects</c> is partial:
 /// there is no unhandled-rejection event to listen to, so it checks the task's failure is observed instead. Not ported: the
 /// ArrayBuffer cause rows of <c>an error compares its message and its cause chain, not its class</c> and
-/// <c>a cause that is not an error compares by toEqual rules, null is no cause, and a loop ends</c> (a .NET value has no ArrayBuffer or DataView).
+/// <c>a cause that is not an error compares by toEqual rules, null is no cause, and a loop ends</c> (an <c>InnerException</c> is always an exception, so bytes cannot be a cause).
 /// </summary>
 public sealed class ToThrowTests
 {
@@ -167,6 +167,13 @@ public sealed class ToThrowTests
             () => Expect.That(coded).ToThrow(Expect.ObjectContaining(new { code = "E_OTHER" })),
             "expected the function to throw a value matching ObjectContaining {\"code\":\"E_OTHER\"}, but it threw \"CodedException: no\""
         );
+        var withBuffer = Throwing(new BufferException(new byte[] { 1, 2 }));
+        Expect
+            .That(withBuffer)
+            .ToThrow(Expect.ObjectContaining(new { bytes = (ReadOnlyMemory<byte>)new byte[] { 1, 2 } }));
+        Expect
+            .That(withBuffer)
+            .Not.ToThrow(Expect.ObjectContaining(new { bytes = (ReadOnlyMemory<byte>)new byte[] { 1, 3 } }));
         Expect.That(coded).ToThrow(Expect.Any(typeof(Exception)));
         Fixtures.FailsWith(
             () => Expect.That(coded).ToThrow(Expect.Any(typeof(InvalidOperationException))),
@@ -180,6 +187,11 @@ public sealed class ToThrowTests
         public HashSet<string> Fields { get; } = fields;
 
         public Dictionary<string, string> Codes { get; } = codes;
+    }
+
+    private sealed class BufferException(ReadOnlyMemory<byte> bytes) : Exception("thrown bytes")
+    {
+        public ReadOnlyMemory<byte> Bytes { get; } = bytes;
     }
 
     private sealed class CodedException(string message, string code) : Exception(message)

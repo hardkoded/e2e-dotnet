@@ -109,7 +109,13 @@ internal sealed class CollectionEquality
             return true;
         }
 
-        if (!type.IsValueType || ValueEquality.IsNumber(value))
+        // A byte buffer is an object to JavaScript: two distinct ones can match by their bytes.
+        if (
+            !type.IsValueType
+            || ValueEquality.IsNumber(value)
+            || ArrayBufferEquality.IsArrayBuffer(value)
+            || ArrayBufferEquality.IsDataView(value)
+        )
         {
             return false;
         }

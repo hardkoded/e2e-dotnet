@@ -74,6 +74,7 @@ internal sealed partial class StepRecorder : IStepReport
 
     // Steps the body returned without awaiting: recorded as failed already, whatever they do next.
     private readonly HashSet<string> _abandoned = [];
+    private readonly Dictionary<string, CancellationToken> _reading = [];
 
     // The tasks of abandoned steps, for the wait before teardown.
     private readonly List<Task> _abandonedTasks = [];
@@ -765,6 +766,11 @@ internal sealed partial class StepRecorder : IStepReport
             // The body may have set a provider key since the step started, and quote it in what it threw.
             Secrecy.RegisterProviderKeys();
             var cause = NamedFailure(record, thrown);
+            if (PollScopes.PollReadSignal() is { IsCancellationRequested: true })
+            {
+                AbandonedWork.MarkRejection(thrown);
+            }
+
             if (IsAbandoned(record))
             {
                 AbandonedWork.MarkRejection(cause);
@@ -814,6 +820,7 @@ internal sealed partial class StepRecorder : IStepReport
                 _running.Remove(record.Id);
                 _owners.Remove(record.Id);
                 _pending.Remove(record.Id);
+                _reading.Remove(record.Id);
                 _named.Remove(record.Id);
                 _cutsOnClose.Remove(record.Id);
                 wasAbandoned = _abandoned.Remove(record.Id);
@@ -1042,8 +1049,18 @@ internal sealed partial class StepRecorder : IStepReport
     {
         // The signal is read once, before the step registers for close: a session that closes after that has its named error win in CutAsync.
         var signal = ReadSignal();
+        // A step inside an `expect.poll` read or a `toPass` block is cut when that read or try is (upstream's `cutSignal(readSignal())`).
+        var reading = PollScopes.PollReadSignal() ?? default;
         var record = Open(kind, api, label, stack, options, group);
-        var task = ExecuteAsync(record, body, options, signal, group);
+        if (reading.CanBeCanceled)
+        {
+            lock (_gate)
+            {
+                _reading[record.Id] = reading;
+            }
+        }
+
+        var task = ExecuteAsync(record, body, options, signal, reading, group);
         RunsInside(group, task);
         lock (_gate)
         {
@@ -1141,6 +1158,7 @@ internal sealed partial class StepRecorder : IStepReport
         Func<Task<T>> body,
         StepRunOptions options,
         CancellationToken signal,
+        CancellationToken reading,
         ActiveGroup? group
     )
     {
@@ -1162,7 +1180,7 @@ internal sealed partial class StepRecorder : IStepReport
                     )
                 )
                 : body();
-            var result = await CutAsync(work, record, signal).ConfigureAwait(false);
+            var result = await CutAsync(work, record, signal, reading).ConfigureAwait(false);
             if (IsAbandoned(record))
             {
                 return result;
@@ -1246,6 +1264,12 @@ internal sealed partial class StepRecorder : IStepReport
             }
 
             record.Status = FailedStatus(recorded);
+            // The try that started the step gave up on it: whoever never awaited it must not have the failure charged to a later test.
+            if (reading.IsCancellationRequested && record.Status == StepStatus.Cancelled)
+            {
+                AbandonedWork.MarkRejection(thrown);
+            }
+
             record.Error = ErrorSerializer.Serialize(
                 recorded,
                 _projectRoot,
@@ -1301,6 +1325,7 @@ internal sealed partial class StepRecorder : IStepReport
                 _running.Remove(record.Id);
                 _owners.Remove(record.Id);
                 _pending.Remove(record.Id);
+                _reading.Remove(record.Id);
                 _named.Remove(record.Id);
                 _cutsOnClose.Remove(record.Id);
                 _completions.Remove(record.Id);
@@ -1336,7 +1361,12 @@ internal sealed partial class StepRecorder : IStepReport
     }
 
     // Waits for the step's work, or cuts it when the recorder's cancellation fires: the step fails and its body is abandoned.
-    private async Task<T> CutAsync<T>(Task<T> work, StepRecord record, CancellationToken signal)
+    private async Task<T> CutAsync<T>(
+        Task<T> work,
+        StepRecord record,
+        CancellationToken signal,
+        CancellationToken reading
+    )
     {
         TaskCompletionSource<Exception>? closed;
         lock (_gate)
@@ -1345,7 +1375,7 @@ internal sealed partial class StepRecorder : IStepReport
         }
 
         // Either the recorder's own cancellation or the signal its session gives it cuts the step (upstream's `this.signal`, which `execute` races the work against).
-        if (!_cancellation.CanBeCanceled && !signal.CanBeCanceled && closed is null)
+        if (!_cancellation.CanBeCanceled && !signal.CanBeCanceled && !reading.CanBeCanceled && closed is null)
         {
             return await work.ConfigureAwait(false);
         }
@@ -1353,11 +1383,13 @@ internal sealed partial class StepRecorder : IStepReport
         var cut = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var own = _cancellation.Register(() => cut.TrySetResult());
         using var session = signal.Register(() => cut.TrySetResult());
+        var aborted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var read = reading.Register(() => aborted.TrySetResult());
         // A step called after the cut fails with it however fast its work ended, as upstream's `withAbort` over an aborted signal does.
         var cutAtCall = signal.IsCancellationRequested;
         var first = cutAtCall
             ? cut.Task
-            : await Task.WhenAny(work, cut.Task, closed?.Task ?? cut.Task).ConfigureAwait(false);
+            : await Task.WhenAny(work, cut.Task, aborted.Task, closed?.Task ?? cut.Task).ConfigureAwait(false);
         if (first == work)
         {
             return await work.ConfigureAwait(false);
@@ -1454,6 +1486,50 @@ internal sealed partial class StepRecorder : IStepReport
         }
     }
 
+    // .NET-only: a step whose read or try was given up on is cancelled already, though the continuation that records it may not have run yet:
+    // upstream's microtask order runs it first. It is recorded as cancelled here, so it is not told as not awaited.
+    private void CancelAbortedReads()
+    {
+        List<StepRecord> aborted;
+        lock (_gate)
+        {
+            aborted =
+            [
+                .. _steps.Where(step =>
+                    _running.Contains(step.Id)
+                    && !_abandoned.Contains(step.Id)
+                    && _reading.TryGetValue(step.Id, out var reading)
+                    && reading.IsCancellationRequested
+                ),
+            ];
+        }
+
+        foreach (var step in aborted)
+        {
+            var error = new TestException(ErrorSerializer.Cancelled, step.Api + " cancelled");
+            Task? task;
+            lock (_gate)
+            {
+                _abandoned.Add(step.Id);
+                _pending.TryGetValue(step.Id, out task);
+                if (task is not null)
+                {
+                    _abandonedTasks.Add(task);
+                }
+            }
+
+            step.Status = StepStatus.Cancelled;
+            step.DurationMs = (long)Math.Max(0, (DateTimeOffset.UtcNow - step.StartedAt).TotalMilliseconds);
+            step.Error = ErrorSerializer.Serialize(error, _projectRoot, _redact);
+            if (task is not null)
+            {
+                Observe(task);
+            }
+
+            PublishEnd(step);
+        }
+    }
+
     /// <summary>
     /// Fails every step still running once the test body has settled, and returns the error that names them, or null when every step
     /// was awaited. Each such step is recorded as failed at the line it was called on, its later outcome is dropped, and its failure
@@ -1461,6 +1537,8 @@ internal sealed partial class StepRecorder : IStepReport
     /// </summary>
     public TestException? AbandonRunning()
     {
+        CancelAbortedReads();
+
         List<HeldCall> held;
         List<HeldPause> pauses;
         lock (_gate)
@@ -1576,6 +1654,7 @@ internal sealed partial class StepRecorder : IStepReport
                 _running.Remove(record.Id);
                 _owners.Remove(record.Id);
                 _pending.Remove(record.Id);
+                _reading.Remove(record.Id);
                 _named.Remove(record.Id);
                 _cutsOnClose.Remove(record.Id);
             }
