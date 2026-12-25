@@ -223,6 +223,7 @@ internal static partial class ExploreCommand
         var options = new ExploreOptions
         {
             Goal = parsed.Goal,
+            CatchUncaught = true,
             Cwd = cwd,
             ConfigPath = parsed.Config,
             Target = parsed.Target,

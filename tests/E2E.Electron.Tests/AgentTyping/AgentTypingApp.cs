@@ -53,7 +53,7 @@ internal sealed class AgentTypingApp : IAsyncDisposable
         Core.Context? context = null;
         try
         {
-            var engine = new ElectronEngineAdapter(
+            var engine = ElectronEngine.Create(
                 new ElectronOptions
                 {
                     ExecutablePath = ElectronBinary.Binary(),
@@ -61,7 +61,7 @@ internal sealed class AgentTypingApp : IAsyncDisposable
                 }
             );
             context = await Core
-                .Launch.LaunchAsync<ElectronFixtures>(
+                .Launch.LaunchAsync(
                     engine,
                     new Core.LaunchOptions
                     {

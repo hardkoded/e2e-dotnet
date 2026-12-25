@@ -613,7 +613,7 @@ internal sealed class StateHarness
         H = harness;
         _target = target;
         _runId = runId;
-        Handle = MobileEngine.BuildEngine(harness.Engine.Runtime);
+        Handle = MobileEngine.BuildHandle(harness.Engine.Runtime);
     }
 
     public Harness H { get; }

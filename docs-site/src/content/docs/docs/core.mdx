@@ -27,7 +27,7 @@ using E2E;
 using E2E.Engine;
 
 await using var root = await Launch.LaunchAsync(
-    new WebEngine(),
+    new WebEngineAdapter(),
     new LaunchOptions { App = new LaunchApp { Url = "https://shop.example.com" } }
 );
 
@@ -71,7 +71,7 @@ Console.CancelKeyPress += (_, e) =>
     stop.Cancel();
 };
 await using var context = await Launch.LaunchAsync(
-    new WebEngine(),
+    new WebEngineAdapter(),
     new LaunchOptions { App = new LaunchApp { Url = "https://shop.example.com" }, Signal = stop.Token }
 );
 await context.App.OpenAsync();
@@ -83,7 +83,7 @@ To drive two users in one browser, pass the shared settings to `Launch.Prepare` 
 
 ```csharp
 await using var browser = Launch.Prepare(
-    new WebEngine(),
+    new WebEngineAdapter(),
     new PrepareOptions { App = new LaunchApp { Url = "https://shop.example.com" } });
 await using var alice = await Launch.LaunchAsync(browser, new ContextOptions { Name = "alice" });
 await using var bob = await Launch.LaunchAsync(browser, new ContextOptions { Name = "bob" });
@@ -97,7 +97,7 @@ Closing Alice's context leaves Bob's open. `await using` on the prepared engine 
 
 ```csharp
 await using var context = await Launch.LaunchAsync(
-    new WebEngine(),
+    new WebEngineAdapter(),
     new LaunchOptions
     {
         App = new LaunchApp { Url = "https://shop.example.com" },
@@ -210,7 +210,7 @@ An engine with no storage to read throws `UNSUPPORTED_CAPABILITY`. On iOS, `Clea
 Give secret values to `LaunchAsync`, then fill them by name. A launch shares its secret values with every context open beside it while it is open, so a context redacts a value only another launch was given, and a launch redacts the `secrets` the run's config declares, and what a context learned (a provider's value, a one-time code) is redacted in the contexts beside it while a launch is open. A context a test made with `CreateAsync` keeps what it learned shared until the test ends, even if the test closes it earlier, so the test's own screen still redacts it. What a context holds stays its own: its storage Blob carries the values the context knows, the launch's configured values included, and none it only borrows through shared redaction.
 
 ```csharp
-await using var shop = await Launch.LaunchAsync(new WebEngine(), new LaunchOptions
+await using var shop = await Launch.LaunchAsync(new WebEngineAdapter(), new LaunchOptions
 {
     App = new LaunchApp { Url = "https://shop.example.com" },
     Secrets = new Dictionary<string, string?>
@@ -224,7 +224,7 @@ await shop.Screen.GetByLabel("Password").FillAsync(shop.Secrets.Get("SHOP_PASSWO
 `context.Secrets.Get(name)` returns the secret of that name. A name the launch lacks returns a deferred handle: filling it (or passing it to `act`) fails with `SECRET_UNAVAILABLE`, naming `launch({ secrets })`. An entry whose value is `null` reads the `E2E_SECRET_<NAME>` variable of the same name (from `LaunchOptions.Env`, else the process environment), and a value given in code wins over the variable. A secret computed at fill time goes in `LaunchOptions.SecretProviders`, by name; it is asked on every fill, and its value is redacted from then on in every context open beside it until the last one closes. A provider wins over the variable too. Giving one name in both `Secrets` and `SecretProviders` is `INVALID_CONFIG`.
 
 ```csharp
-await using var shop = await Launch.LaunchAsync(new WebEngine(), new LaunchOptions
+await using var shop = await Launch.LaunchAsync(new WebEngineAdapter(), new LaunchOptions
 {
     App = new LaunchApp { Url = "https://shop.example.com" },
     Secrets = new Dictionary<string, string?> { ["API_TOKEN"] = null },

@@ -25,6 +25,11 @@ internal readonly record struct TextPattern(TextMatch Match, bool Exact);
 /// </param>
 internal sealed record ProjectionOptions(string TestIdAttribute, bool FrameHidden, bool IncludeHidden = false)
 {
+    // .NET-only: leaves our main-world engines out of the projection, so Playwright runs it in its utility world, which reads no getter the
+    // page or a named form control defines. Only for an expression ReadSelector.ReadsOffPage accepts, on a document with no closed shadow
+    // root (upstream's Chromium engine matches in an isolated world and reaches closed roots over CDP).
+    public bool OffPage { get; init; }
+
     // .NET-only: set by ProjectExpression when the expression holds a semantic query, which moves its selectors to the page's main world.
     public bool MainWorld { get; init; }
 }
@@ -198,6 +203,38 @@ internal static partial class WebLocators
 
         public static PwScope Of(IFrameLocator frame) => new(frame);
 
+        public ILocator GetByLabel(Regex text) =>
+            _scope switch
+            {
+                IPage page => page.GetByLabel(text),
+                IFrameLocator frame => frame.GetByLabel(text),
+                _ => ((ILocator)_scope).GetByLabel(text),
+            };
+
+        public ILocator GetByLabel(string text) =>
+            _scope switch
+            {
+                IPage page => page.GetByLabel(text, new() { Exact = false }),
+                IFrameLocator frame => frame.GetByLabel(text, new() { Exact = false }),
+                _ => ((ILocator)_scope).GetByLabel(text, new() { Exact = false }),
+            };
+
+        public ILocator GetByText(Regex text) =>
+            _scope switch
+            {
+                IPage page => page.GetByText(text),
+                IFrameLocator frame => frame.GetByText(text),
+                _ => ((ILocator)_scope).GetByText(text),
+            };
+
+        public ILocator GetByText(string text, bool exact) =>
+            _scope switch
+            {
+                IPage page => page.GetByText(text, new() { Exact = exact }),
+                IFrameLocator frame => frame.GetByText(text, new() { Exact = exact }),
+                _ => ((ILocator)_scope).GetByText(text, new() { Exact = exact }),
+            };
+
         public ILocator Locator(string selector) =>
             _scope switch
             {
@@ -224,7 +261,7 @@ internal static partial class WebLocators
     // Candidates).
     private abstract record Candidates
     {
-        public sealed record Playwright(Func<ILocator, ILocator> Locate) : Candidates;
+        public sealed record Playwright(Func<PwScope, ILocator> Locate) : Candidates;
 
         public sealed record Css(string Selector) : Candidates;
 
@@ -354,6 +391,7 @@ internal static partial class WebLocators
         TextMatch? name,
         bool exact,
         bool includeHidden,
+        bool offPage,
         bool stringName = false
     )
     {
@@ -367,14 +405,15 @@ internal static partial class WebLocators
             }
         }
 
-        // A state the role takes is left to e2e-state (WithNativeStates), which reads it past getters the page defines.
-        if (!ReadSelector.RoleTakesState(role, "checked"))
+        // A state the role takes is left to e2e-state (WithNativeStates), which reads it past getters the page defines. Off the page's main
+        // world Playwright's role selector reads it natively.
+        if (offPage || !ReadSelector.RoleTakesState(role, "checked"))
         {
             Add("checked", query.Checked);
         }
 
         Add("disabled", query.Disabled);
-        if (!ReadSelector.RoleTakesState(role, "selected"))
+        if (offPage || !ReadSelector.RoleTakesState(role, "selected"))
         {
             Add("selected", query.Selected);
         }
@@ -415,8 +454,13 @@ internal static partial class WebLocators
 
     // The checked and selected filters of a role query, applied to the role selector's matches through the native getters: Playwright's
     // role selector runs here in the page's main world, where it reads getters the page may define on a control. .NET-only.
-    private static ILocator WithNativeStates(ILocator matches, LocatorExpression query)
+    private static ILocator WithNativeStates(ILocator matches, LocatorExpression query, bool offPage)
     {
+        if (offPage)
+        {
+            return matches;
+        }
+
         var role = AriaRoleByContractRole.GetValueOrDefault(query.Role!, query.Role!);
         var states = new Dictionary<string, object>(StringComparer.Ordinal);
         if (query.Checked is bool isChecked && ReadSelector.RoleTakesState(role, "checked"))
@@ -458,15 +502,27 @@ internal static partial class WebLocators
                     ? new Candidates.Playwright(roots =>
                     {
                         var upper = roots.Locator(
-                            RoleSelector(query, query.Value, query.Exact, options.IncludeHidden, stringName: true)
+                            RoleSelector(
+                                query,
+                                query.Value,
+                                query.Exact,
+                                options.IncludeHidden,
+                                options.OffPage,
+                                stringName: true
+                            )
                         );
-                        var glyph = roots.Locator(RoleSelector(query, query.Value, query.Exact, options.IncludeHidden));
-                        return WithNativeStates(upper.Or(glyph), query);
+                        var glyph = roots.Locator(
+                            RoleSelector(query, query.Value, query.Exact, options.IncludeHidden, options.OffPage)
+                        );
+                        return WithNativeStates(upper.Or(glyph), query, options.OffPage);
                     })
                     : new Candidates.Playwright(roots =>
                         WithNativeStates(
-                            roots.Locator(RoleSelector(query, query.Value, query.Exact, options.IncludeHidden)),
-                            query
+                            roots.Locator(
+                                RoleSelector(query, query.Value, query.Exact, options.IncludeHidden, options.OffPage)
+                            ),
+                            query,
+                            options.OffPage
                         )
                     );
             case "label":
@@ -482,8 +538,8 @@ internal static partial class WebLocators
                     )
                     : new Candidates.Playwright(roots =>
                         query.Value.Pattern is { } regex
-                            ? roots.GetByLabel(Sendable(regex), new LocatorGetByLabelOptions { Exact = false })
-                            : roots.GetByLabel(query.Value.Text!, new LocatorGetByLabelOptions { Exact = false })
+                            ? roots.GetByLabel(Sendable(regex))
+                            : roots.GetByLabel(query.Value.Text!)
                     );
             case "placeholder":
                 return new Candidates.Playwright(roots =>
@@ -500,8 +556,8 @@ internal static partial class WebLocators
             case "text":
                 return new Candidates.Playwright(roots =>
                     pattern.Match.Pattern is { } regex
-                        ? roots.GetByText(Sendable(regex), new LocatorGetByTextOptions { Exact = false })
-                        : roots.GetByText(pattern.Match.Text!, new LocatorGetByTextOptions { Exact = pattern.Exact })
+                        ? roots.GetByText(Sendable(regex))
+                        : roots.GetByText(pattern.Match.Text!, pattern.Exact)
                 );
             case "displayValue":
                 return new Candidates.Css(ValuedSelector);
@@ -521,7 +577,7 @@ internal static partial class WebLocators
             Candidates.Css css => scope.Locator($"{PageScript.SearchRootsSelectorEngine}={css.Selector}"),
             Candidates.Engine engine => scope.Locator(engine.Selector),
             Candidates.Playwright playwright => playwright.Locate(
-                scope.Locator($"{PageScript.SearchRootsSelectorEngine}=")
+                options.OffPage ? scope : PwScope.Of(scope.Locator($"{PageScript.SearchRootsSelectorEngine}="))
             ),
             _ => throw new InvalidOperationException(),
         };
@@ -586,7 +642,8 @@ internal static partial class WebLocators
     /// </summary>
     /// <remarks>
     /// Every semantic query searches its scope and the closed shadow roots under it (see <c>Candidates</c>), so a scope, a <c>has</c> filter,
-    /// and an index reach across a closed boundary. Two compositions stay Playwright's own and stop at one: a <c>selector</c> expression is the
+    /// and an index reach across a closed boundary. <see cref="ProjectionOptions.OffPage"/>, set only for a document with no closed root,
+    /// composes the queries onto the scope itself. Two compositions stay Playwright's own and stop at one: a <c>selector</c> expression is the
     /// platform's CSS or XPath, and <c>filter({ hasText, hasNotText })</c> reads an element's text as Playwright does, light DOM and open
     /// roots, so text inside a closed root does not count toward an element outside it.
     /// A display-value query resolves to a candidate locator plus a value predicate the engine applies once the candidates are read.
@@ -707,7 +764,23 @@ internal static partial class WebLocators
         ArgumentNullException.ThrowIfNull(page);
         ArgumentNullException.ThrowIfNull(expression);
         ArgumentNullException.ThrowIfNull(options);
-        return Project(PwScope.Of(page), expression, options with { MainWorld = ReadSelector.HasQuery(expression) });
+        return Project(
+            PwScope.Of(page),
+            expression,
+            options with
+            {
+                MainWorld = !options.OffPage && ReadSelector.HasQuery(expression),
+            }
+        );
+    }
+
+    /// <summary>The root element of the document <paramref name="frames"/> lead to, to read what that document recorded. .NET-only.</summary>
+    public static ILocator DocumentElement(IPage page, IReadOnlyList<string> frames)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(frames);
+        var scope = frames.Aggregate(PwScope.Of(page), (current, selector) => current.FrameLocator(selector));
+        return scope.Locator(":root");
     }
 
     /// <summary>

@@ -205,6 +205,9 @@ public sealed class AgentDeviceLeases : IAgentDeviceLeases
 
         public IReadOnlyDictionary<string, string?> Environment { get; } = environment;
 
+        /// <summary>Whether the daemon's start returned, so there is a daemon whose sessions its stop must confirm ended.</summary>
+        public bool DaemonStarted { get; set; }
+
         public Func<Task>? StopHeartbeat { get; set; }
 
         public Task? Releasing { get; set; }
@@ -273,13 +276,12 @@ public sealed class AgentDeviceLeases : IAgentDeviceLeases
                 allocate[key] = value?.DeepClone();
             }
 
+            cancellationToken.ThrowIfCancellationRequested();
+            await _host.EnsureDaemonAsync(resource.StateDirectory, resource.Environment).ConfigureAwait(false);
+            resource.DaemonStarted = true;
+            cancellationToken.ThrowIfCancellationRequested();
             var grant = await _host
-                .StartDriverAsync(
-                    new DriverRequest(resource.StateDirectory, allocate),
-                    resource.Environment,
-                    _options.Label,
-                    cancellationToken
-                )
+                .AllocateLeaseAsync(resource.StateDirectory, allocate, _options.Label)
                 .ConfigureAwait(false);
             id = grant.LeaseId;
             var scope = new JsonObject
@@ -531,6 +533,18 @@ public sealed class AgentDeviceLeases : IAgentDeviceLeases
         TimeSpan? timeout
     )
     {
+        if (!resource.DaemonStarted)
+        {
+            await LeaseDaemon
+                .StopAfterFailedStartAsync(
+                    resource.StateDirectory,
+                    token => _host.StopDaemonAsync(resource.StateDirectory, resource.Environment, token),
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+            return;
+        }
+
         Exception? releaseError = null;
         var rpcBudget = ReleaseRpcBudget(timeout);
         if (resource.Stage == LeaseStage.Held && rpcBudget > TimeSpan.Zero && resource.Scope is { } scope)
@@ -559,20 +573,20 @@ public sealed class AgentDeviceLeases : IAgentDeviceLeases
         try
         {
             await _host
-                .StopDriverAsync(
+                .StopLeaseDaemonAsync(
                     resource.StateDirectory,
                     resource.Environment,
                     id,
                     _options.Label,
                     cancellationToken,
-                    new StopDriverOptions(resource.Stage == LeaseStage.SessionEnded)
+                    new StopLeaseDaemonOptions(resource.Stage == LeaseStage.SessionEnded)
                 )
                 .ConfigureAwait(false);
         }
         catch (Exception stopError)
             when (!(stopError is OperationCanceledException && cancellationToken.IsCancellationRequested))
         {
-            // When the daemon died mid-run, StopDriverAsync already reports the missing daemon for the lease.
+            // When the daemon died mid-run, StopLeaseDaemonAsync already reports the missing daemon for the lease.
             var daemonNotRunning =
                 releaseError is AgentDeviceError { Details: { } details }
                 && details.TryGetValue("reason", out var reason)

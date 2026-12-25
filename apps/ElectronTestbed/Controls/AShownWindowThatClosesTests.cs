@@ -17,7 +17,7 @@ public sealed class AShownWindowThatClosesTests : TestbedTest
         await App.OpenAsync();
         await ScreenContext.WaitForScreenAsync(() => Screen.GetByRole("button", "Open settings").TapAsync());
         // `Electron.Locator` reads the active window, which is what falls back; `Screen` stays on the first window throughout.
-        await Expect.That(ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("#dark")).ToBeVisibleAsync();
+        await Expect.That(Context.Screen.Members<ElectronScreenMembers>().Locator("#dark")).ToBeVisibleAsync();
         await ElectronContext.EvaluateAsync(
             """
             ({ BrowserWindow }) => {
@@ -26,7 +26,7 @@ public sealed class AShownWindowThatClosesTests : TestbedTest
             """
         );
         await Expect
-            .That(ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("[data-testid=\"status\"]"))
+            .That(Context.Screen.Members<ElectronScreenMembers>().Locator("[data-testid=\"status\"]"))
             .ToHaveTextAsync("Not signed in", timeout: TimeSpan.FromSeconds(2));
     }
 }

@@ -165,7 +165,7 @@ public IEngine? Engine { get; init; }
 ```
 
 
-The engine to drive. Defaults to the engine of the target's platform: a [WebEngine](/api/E2E.Engine/WebEngine/) for `web`.
+The engine to drive. Defaults to the engine of the target's platform: a [WebEngineAdapter](/api/E2E.Engine/WebEngineAdapter/) for `web`.
 
 **Value:** [IEngine](/api/E2E.Engine/IEngine/)
 
@@ -258,7 +258,8 @@ public Action<string>? Notice { get; init; }
 ```
 
 
-Notices decided before the run starts: the agent chosen, a replaced executor.
+Notices decided before the run starts: the target and agent chosen, a replaced executor. When null, they reach the run's events
+once the run starts, as [NoticeEvent](/api/E2E.Reports/NoticeEvent/)s of the run.
 
 **Value:** [Action&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
 

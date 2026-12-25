@@ -1,6 +1,6 @@
 ---
 title: "WebFixtures"
-description: "What a context on a WebEngine holds beside Screen: App with its BaseUrl always set. Read it from context.Members<WebFixtures>() after a typed Launch.LaunchAs..."
+description: "What a context on a WebEngineAdapter holds beside Screen: App with its BaseUrl always set. Read it from context.Members<WebFixtures>() after a typed Launch.L..."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public sealed class WebFixtures
 ```
 
 
-What a context on a [WebEngine](/api/E2E.Engine/WebEngine/) holds beside `Screen`: [App](#E2E_Engine_WebFixtures_App) with its
+What a context on a [WebEngineAdapter](/api/E2E.Engine/WebEngineAdapter/) holds beside `Screen`: [App](#E2E_Engine_WebFixtures_App) with its
 [BaseUrl](/api/E2E.Engine/WebApp/#E2E_Engine_WebApp_BaseUrl) always set. Read it from `context.Members<WebFixtures>()` after a typed
 `Launch.LaunchAsync<WebFixtures>`. Upstream's `WebFixtures` (`web/fixtures.ts`).
 

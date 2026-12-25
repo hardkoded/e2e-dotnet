@@ -328,6 +328,7 @@ public static partial class AgentDeviceDaemon
             Isolate(start, environment);
         }
 
+        LocalHost.Apply(start.Environment);
         var (exitCode, output, error) = await RunAsync(start, TimeSpan.FromSeconds(60), cancellationToken)
             .ConfigureAwait(false);
         if (exitCode != 0)
@@ -484,6 +485,7 @@ public static partial class AgentDeviceDaemon
             Isolate(start, environment);
         }
 
+        LocalHost.Apply(start.Environment);
         start.Environment["AGENT_DEVICE_STATE_DIR"] = stateDirectory;
         start.Environment["AGENT_DEVICE_DAEMON_TRANSPORT"] = "http";
         start.Environment["AGENT_DEVICE_DAEMON_SERVER_MODE"] = "http";

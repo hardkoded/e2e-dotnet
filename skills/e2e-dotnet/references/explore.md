@@ -57,10 +57,13 @@ run: only reported issues fail the verdict.
 
 `Explore.ExploreAsync(new ExploreOptions { Goal = ..., MaxSteps = 4 })` returns
 an `ExploreOutcome`; read `outcome.Explore.Findings`. It finds the nearest
-`e2e.config.json` from `Cwd` (or reads `ConfigPath`), drives a `WebEngine`
+`e2e.config.json` from `Cwd` (or reads `ConfigPath`), drives a `WebEngineAdapter`
 unless `Engine` or `EngineHandle` names another, and runs as the config's `default` agent, or the
 one `Agent` names. An unknown agent or target, a goal over 2000 characters, a
 budget out of range, and an agent with no model throw before anything starts.
+`Notice` hears what is decided before the run starts, such as the target and
+agent chosen; without it those lines arrive as `NoticeEvent`s of the run, as the
+retry-mode warnings always do.
 Set a model of your own or a project tool through `Agents`, in code:
 `e2e.config.json` names only a provider and a model id.
 

@@ -7,7 +7,7 @@ description: "API reference for Launch.LaunchAsync and the Context it returns: o
 
 ```csharp
 await using var context = await Launch.LaunchAsync(
-    new WebEngine(),
+    new WebEngineAdapter(),
     new LaunchOptions { App = new LaunchApp { Url = "https://shop.example.com" } }
 );
 await context.Screen.NavigateAsync("/products/A-1001");
@@ -16,7 +16,7 @@ Console.WriteLine(await context.Screen.GetByTestId("sale-price").TextContentAsyn
 
 ## LaunchAsync
 
-Prepares an engine, starts a worker on it, and returns the first context. The first launch of `WebEngine` downloads a browser. It takes an `IEngine`, an `IEngine<TFixtures>` (the context then holds the fixtures as `context.Members<TFixtures>()`), or an `EngineHandle`.
+Prepares an engine, starts a worker on it, and returns the first context. The first launch of `WebEngineAdapter` downloads a browser. It takes an `IEngine`, an `IEngine<TFixtures>` (the context then holds the fixtures as `context.Members<TFixtures>()`), or an `EngineHandle`.
 
 `LaunchAsync` runs independently of the test runner, even inside a test: the test does not close the context or include its steps, screenshots, or videos in the report. Close each context with `await using` or `CloseAsync()`. For automatic cleanup and reporting, call [`CreateAsync`](/reference/context/#createasync) on the test's own context.
 
@@ -55,7 +55,7 @@ Prepares an engine, starts a worker on it, and returns the first context. The fi
 | `SESSION_MISMATCH` | `Storage` is a `Blob` this process read on another engine, engine version, or app. |
 | `SESSION_EXPIRED` | `Storage` is a `Blob` this process read whose storage has expired. |
 | `SESSION_INVALID` | `Storage` holds no storage the engine wrote. |
-| `INVALID_CONFIG` | The engine refuses the app: `WebEngine` without `Url`, a device or desktop engine without `BundleId` or `AppPath`, or a `LinkBase` the engine cannot use. |
+| `INVALID_CONFIG` | The engine refuses the app: `WebEngineAdapter` without `Url`, a device or desktop engine without `BundleId` or `AppPath`, or a `LinkBase` the engine cannot use. |
 
 ### App
 
@@ -85,10 +85,10 @@ There is no context deadline.
 
 ## Prepare
 
-`Launch.Prepare(engine, options)` returns a `PreparedEngine`: one runtime that independent clients share. Nothing starts until the first `Launch.LaunchAsync(prepared)`, which opens one isolated context on it. By default, local `WebEngine` contexts share a browser process and keep separate cookies and storage.
+`Launch.Prepare(engine, options)` returns a `PreparedEngine`: one runtime that independent clients share. Nothing starts until the first `Launch.LaunchAsync(prepared)`, which opens one isolated context on it. By default, local `WebEngineAdapter` contexts share a browser process and keep separate cookies and storage.
 
 ```csharp
-await using var browser = Launch.Prepare(new WebEngine(), new PrepareOptions { App = app });
+await using var browser = Launch.Prepare(new WebEngineAdapter(), new PrepareOptions { App = app });
 await using var alice = await Launch.LaunchAsync(browser, new ContextOptions { Name = "alice" });
 await using var bob = await Launch.LaunchAsync(
     browser,
@@ -136,7 +136,7 @@ The context's persisted storage as one `Blob`: cookies and local storage on a br
 
 ```csharp
 var storage = await context.Storage.GetAsync();
-await using var next = await Launch.LaunchAsync(new WebEngine(), new LaunchOptions { App = app, Storage = storage });
+await using var next = await Launch.LaunchAsync(new WebEngineAdapter(), new LaunchOptions { App = app, Storage = storage });
 ```
 
 ### CreateAsync

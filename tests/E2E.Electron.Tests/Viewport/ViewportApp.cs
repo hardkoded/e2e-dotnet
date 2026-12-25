@@ -36,7 +36,7 @@ public sealed class ViewportApp : IAsyncLifetime
         Core.Context? context = null;
         try
         {
-            var engine = new ElectronEngineAdapter(
+            var engine = ElectronEngine.Create(
                 new ElectronOptions
                 {
                     ExecutablePath = ElectronBinary.Binary(),
@@ -44,7 +44,7 @@ public sealed class ViewportApp : IAsyncLifetime
                 }
             );
             context = await Core
-                .Launch.LaunchAsync<ElectronFixtures>(
+                .Launch.LaunchAsync(
                     engine,
                     new Core.LaunchOptions
                     {

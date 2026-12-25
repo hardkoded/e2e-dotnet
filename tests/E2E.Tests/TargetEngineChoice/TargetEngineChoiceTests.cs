@@ -45,11 +45,8 @@ public sealed class TargetEngineChoiceTests
             Platform = "web",
             App = new AppConfig { Url = "http://localhost:3000" },
         };
-        var engine = TargetEngines.Create(
-            web,
-            headless: true,
-            mobile: _ => throw new InvalidOperationException("no device engine for web"),
-            windows: _ => throw new InvalidOperationException("no Windows engine for web")
+        var engine = TargetEngines.Create(web, headless: true, mobile: _ =>
+            throw new InvalidOperationException("no device engine for web")
         );
         Assert.IsType<WebEngineAdapter>(engine);
     }
@@ -68,25 +65,6 @@ public sealed class TargetEngineChoiceTests
         });
         Assert.Same(target, seen);
         Assert.Equal(platform, engine.Platform);
-    }
-
-    [Fact]
-    public void Builds_the_windows_engine_of_the_host_for_a_windows_target_without_asking_for_a_device_engine()
-    {
-        var target = Target("windows");
-        TargetConfig? seen = null;
-        var engine = TargetEngines.Create(
-            target,
-            headless: null,
-            mobile: _ => throw new InvalidOperationException("no device engine for windows"),
-            windows: given =>
-            {
-                seen = given;
-                return new DeviceEngine("windows");
-            }
-        );
-        Assert.Same(target, seen);
-        Assert.Equal("windows", engine.Platform);
     }
 
     [Fact]
@@ -132,10 +110,10 @@ public sealed class TargetEngineChoiceTests
     public void Refuses_a_windows_target_when_the_host_has_no_windows_engine()
     {
         var error = Assert.Throws<ConfigurationException>(() =>
-            TargetEngines.Create(Target("windows"), headless: null, mobile: _ => new DeviceEngine("ios"), windows: null)
+            TargetEngines.Create(Target("windows"), headless: null, mobile: _ => new DeviceEngine("ios"))
         );
         Assert.Equal("INVALID_CONFIG", error.Code);
-        Assert.Contains("has no Windows app engine", error.Message, StringComparison.Ordinal);
+        Assert.Contains("runs on a v2 engine", error.Message, StringComparison.Ordinal);
     }
 
     /// <summary>.NET-only (no upstream <c>it</c>): the Electron engine is started by <c>ElectronTest</c>, not by a target's platform.</summary>
@@ -153,12 +131,7 @@ public sealed class TargetEngineChoiceTests
     public void Refuses_a_platform_that_is_not_web_ios_android_windows_or_macos()
     {
         var error = Assert.Throws<ConfigurationException>(() =>
-            TargetEngines.Create(
-                Target("tvos"),
-                headless: null,
-                mobile: _ => new DeviceEngine("tvos"),
-                windows: _ => new DeviceEngine("tvos")
-            )
+            TargetEngines.Create(Target("tvos"), headless: null, mobile: _ => new DeviceEngine("tvos"))
         );
         Assert.Equal("INVALID_CONFIG", error.Code);
         Assert.Contains(

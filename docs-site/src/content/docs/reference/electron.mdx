@@ -20,7 +20,7 @@ public sealed class SettingsTests : ElectronTest
     public async Task Opens_settings_in_its_own_window()
     {
         await App.OpenAsync();
-        var settings = await ElectronContext.WaitForScreenAsync(() =>
+        var settings = await WindowContext.WaitForScreenAsync(() =>
             Screen.GetByRole("button", new() { Name = "Open settings" }).TapAsync());
         await Expect.That(settings.GetByRole("heading", new() { Name = "Settings" })).ToBeVisibleAsync();
         await settings.CloseAsync();
@@ -214,9 +214,9 @@ Neither layer can set `ELECTRON_RUN_AS_NODE` or `NODE_OPTIONS`.
 
 ### The Electron context
 
-An Electron target's `Context` is an `ElectronContext` (`E2E.Electron`): the app's members are flat on it (`ElectronContext.EvaluateAsync`, `ElectronContext.Keyboard`, `ElectronContext.Mouse`, `ElectronContext.WaitForDownloadAsync`, `ElectronContext.OnDialogAsync`, `ElectronContext.WaitForUrlAsync`, `ElectronContext.Expect`, `ElectronContext.UserDataDir`), each a `context.<method>` step. Windows are screens: `ScreensAsync` and `WaitForScreenAsync` return them, and `screen.Members<ElectronScreenMembers>().Locator` queries one window. `ElectronContext.Metadata` is `ElectronMetadata`: `Version` (the Electron version) and `Chromium`, which the app's last launch reported, else the installed binary's version (`Chromium` is `null` before the first launch).
+An Electron target's `Context` is the core `WindowContext`, and the engine adds the app's members to it as `ElectronContextMembers` (`E2E.Electron`), which `context.Members<ElectronContextMembers>()` reads (upstream copies them flat onto `context`, which a C# object cannot take at run time). `ElectronTest` has them as its `ElectronContext` property (`ElectronContext.EvaluateAsync`, `ElectronContext.Keyboard`, `ElectronContext.Mouse`, `ElectronContext.WaitForDownloadAsync`, `ElectronContext.OnDialogAsync`, `ElectronContext.WaitForUrlAsync`, `ElectronContext.Expect`, `ElectronContext.UserDataDir`), each a `context.<method>` step. Windows are screens: `ScreensAsync` and `WaitForScreenAsync` return them, and `screen.Members<ElectronScreenMembers>().Locator` queries one window. `context.Metadata` is an `ElectronMetadata`: `Version` (the Electron version) and `Chromium`, which the app's last launch reported, else the installed binary's version (`Chromium` is `null` before the first launch).
 
-`ElectronContext` is what a test asks of the app itself, not of a control in a window.
+`ElectronContextMembers` is what a test asks of the app itself, not of a control in a window.
 
 ```csharp
 [Test]
@@ -406,7 +406,7 @@ Locator Locator(string selector); // on a screen's ElectronScreenMembers
 ```
 
 ```csharp
-await ElectronContext.Screen.Members<ElectronScreenMembers>().Locator(".toolbar [data-action=\"export\"]").TapAsync();
+await Context.Screen.Members<ElectronScreenMembers>().Locator(".toolbar [data-action=\"export\"]").TapAsync();
 ```
 
 - The selector matches in the window of the screen: in its document and in each shadow root, one root at a time: an open one, or a closed one a script attached. It never enters a frame.
@@ -561,7 +561,7 @@ Windows work like [tabs in a browser test](/reference/web/). `Screen`, `Expect`,
 The engine also declares each window as a screen with an id of its own, which a call can name: a window's id is its serial, which no later window of the app gets, and the first window of a launch, the one that loaded, is also named `first`. A call that names a window reads and acts on it whichever window is active, never shows it, and fails with `ACTION_FAILED` once it has closed, never reading another window in its place. A ref a window gave is that window's only: in a call that names another window it is `NODE_STALE`. A window the app opens beside the first never becomes the first; the next window to open does after every window has closed. A session keeps `Screen` on the first window whichever window is active, while the agent follows the active one. `ElectronTest` and the other test base classes run the in-tree adapter, which declares the windows as screens too: a test reads its context as `(WindowContext)Context.Context`, a screen per window is its `ScreensAsync()` and `WaitForScreenAsync`, and `screen.Members<ElectronScreenMembers>()` reads a window's `UrlAsync`, `Locator`, `EvaluateAsync`, and `ReloadAsync`.
 
 ```csharp
-var window = (await ElectronContext.ScreensAsync())[0].Members<ElectronScreenMembers>();
+var window = (await WindowContext.ScreensAsync())[0].Members<ElectronScreenMembers>();
 var theme = (string?)await window.EvaluateAsync("(key) => localStorage.getItem(key)", "theme");
 await window.ReloadAsync();
 ```
@@ -651,7 +651,7 @@ See [COMPATIBILITY.md](/compatibility/) for the full list.
 
 ## Types
 
-`ElectronEngine`, `ElectronOptions`, `ElectronFixtures`, `ElectronContext`, `ElectronMetadata`, `ElectronScreenMembers`, `ElectronKeyboard`, `ElectronMouse`, `ElectronMenu`, `ElectronMenuItem`, `IElectronExpectation`, `ElectronExpectOptions`, `ElectronUrlExpectOptions`, `ElectronAppOpenOptions`, `Dialog`, and `DialogHandler` are in the `E2E.Electron` namespace. The test base classes are `ElectronTest` in `E2E.Electron.NUnit`, `E2E.Electron.XUnit.V3`, and `E2E.Electron.TUnit`. Upstream's `ElectronMainModule`, the type of the `electron` module a main-process function receives, has no C# counterpart: the function is JavaScript text.
+`ElectronEngine`, `ElectronOptions`, `ElectronContextMembers`, `ElectronMetadata`, `ElectronScreenMembers`, `ElectronKeyboard`, `ElectronMouse`, `ElectronMenu`, `ElectronMenuItem`, `IElectronExpectation`, `ElectronExpectOptions`, `ElectronUrlExpectOptions`, `ElectronAppOpenOptions`, `Dialog`, and `DialogHandler` are in the `E2E.Electron` namespace. The test base classes are `ElectronTest` in `E2E.Electron.NUnit`, `E2E.Electron.XUnit.V3`, and `E2E.Electron.TUnit`. Upstream's `ElectronMainModule`, the type of the `electron` module a main-process function receives, has no C# counterpart: the function is JavaScript text.
 
 ```csharp
 public sealed class ElectronMenu

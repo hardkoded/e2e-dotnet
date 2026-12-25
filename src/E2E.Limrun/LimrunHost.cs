@@ -13,24 +13,23 @@ internal interface ILimrunHost
 {
     Task AssertAndroidToolsAsync(IReadOnlyDictionary<string, string?> environment, CancellationToken cancellationToken);
 
-    Task<LimrunBinding> StartDriverAsync(
-        LimrunDriverRequest request,
-        IReadOnlyDictionary<string, string?> environment,
-        CancellationToken cancellationToken
-    );
+    /// <summary>
+    /// Starts the daemon in <paramref name="stateDirectory"/> (upstream's <c>ensureDaemon</c>). It takes no token: the
+    /// caller stops waiting on its own, and the stop waits for the start.
+    /// </summary>
+    Task EnsureDaemonAsync(string stateDirectory, IReadOnlyDictionary<string, string?> environment);
 
-    Task StopDriverAsync(
+    /// <summary>Allocates the device's lease from its daemon and installs the build (upstream's <c>attach</c>).</summary>
+    Task<LeaseBinding> AttachAsync(string stateDirectory, AttachRequest request, CancellationToken cancellationToken);
+
+    Task StopDaemonAsync(
         string stateDirectory,
         IReadOnlyDictionary<string, string?> environment,
         CancellationToken cancellationToken
     );
 
     /// <summary>Starts renewing the binding's lease; the function it returns stops that and waits for it.</summary>
-    Task<Func<Task>> StartHeartbeatAsync(
-        LimrunBinding binding,
-        Action<string> log,
-        CancellationToken cancellationToken
-    );
+    Task<Func<Task>> StartHeartbeatAsync(LeaseBinding binding, Action<string> log, CancellationToken cancellationToken);
 }
 
 /// <summary>The real host: a local agent-device daemon per device, started with that device's credentials alone.</summary>
@@ -106,27 +105,24 @@ internal sealed class LimrunHost : ILimrunHost
         }
     }
 
-    public async Task<LimrunBinding> StartDriverAsync(
-        LimrunDriverRequest request,
-        IReadOnlyDictionary<string, string?> environment,
-        CancellationToken cancellationToken
-    )
-    {
-        // Starts the daemon this device's lease runs in, with the instance's address and token among its variables.
-        await AgentDeviceDaemon
-            .LocalAsync(request.StateDirectory, cancellationToken, environment)
-            .ConfigureAwait(false);
-        return await LimrunDriver.AttachAsync(request, Connect, cancellationToken).ConfigureAwait(false);
-    }
+    // Starts the daemon this device's lease runs in, with the instance's address and token among its variables.
+    public Task EnsureDaemonAsync(string stateDirectory, IReadOnlyDictionary<string, string?> environment) =>
+        AgentDeviceDaemon.LocalAsync(stateDirectory, CancellationToken.None, environment);
 
-    public Task StopDriverAsync(
+    public Task<LeaseBinding> AttachAsync(
+        string stateDirectory,
+        AttachRequest request,
+        CancellationToken cancellationToken
+    ) => LimrunDaemon.AttachAsync(stateDirectory, request, Connect, cancellationToken);
+
+    public Task StopDaemonAsync(
         string stateDirectory,
         IReadOnlyDictionary<string, string?> environment,
         CancellationToken cancellationToken
     ) => AgentDeviceDaemon.StopAsync(stateDirectory, environment, cancellationToken);
 
     public Task<Func<Task>> StartHeartbeatAsync(
-        LimrunBinding binding,
+        LeaseBinding binding,
         Action<string> log,
         CancellationToken cancellationToken
     ) =>

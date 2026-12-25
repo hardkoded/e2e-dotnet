@@ -218,9 +218,9 @@ targets run on one engine object, and its worker shuts down after its tests.
   (a cancel while the engine prepares waits for the preparation to settle, up to
   `cleanupTimeout`);
   without `Session` or `Storage` the context starts signed out. On a mobile target, pass `Overrides = new MobileLaunchOptions { Device = "iPhone 17 Pro" }` to pick a local device for that context alone. On a web target, `Overrides = new WebLaunchOptions { Viewport, Locale, TimezoneId, DedicatedProcess }` changes those settings for that context alone (`DedicatedProcess = true` launches a browser of its own, closed with it; a persistent context rejects `Locale`/`TimezoneId`; a launch override breaking a `WebEngineOptions` rule is `INVALID_ARGUMENT`). Electron and desktop take no overrides and refuse any (`INVALID_ARGUMENT`). `Target` opens
-  it on another configured target (its engine, app, and permissions; that
-  target may not declare `app.service`, and `Session` cannot be restored
-  there). `Name` is 1 to
+  it on another configured target (its engine, app, permissions, and services;
+  a service it needs that the run did not start is `UNSUPPORTED_CAPABILITY`,
+  and `Session` cannot be restored there). `Name` is 1 to
   64 letters, digits, `_`, `-`, `.`, unique in the test whatever the case, never
   `default` or `video`. It closes with the test, or with
   `CloseAsync()` (the test's own context throws there). Await it: a test that
@@ -318,6 +318,7 @@ targets run on one engine object, and its worker shuts down after its tests.
   service that calls `Fail`) is not started again. The running test fails with
   `APP_UNREACHABLE`, and so does every later test on a target that depends on
   it. Fix the server (set its `Log`) and run again.
+- **Uncaught errors in `e2e explore`:** an uncaught exception or unobserved task exception in the CLI's process, such as one an engine leaves, is `UNCAUGHT_ERROR`: the exploration stops, services shut down, and it exits 3.
 - **Unreachable apps:** when a navigation fails with `APP_UNREACHABLE`, the error message's hint says, for an app a service serves, to check that the service still serves it and to set `Log` on its `server()`; for a fixed `app.url`, to start the app there, point `app.url` at where it runs, or serve it from a `server()` service.
 - **Run facts:** `report.json` names the checkout in `run.git` and the CI run
   in `run.ci` (`provider`, `runId`, `attempt`, `job`, `url`, `pullRequest`).
@@ -325,6 +326,8 @@ targets run on one engine object, and its worker shuts down after its tests.
   `AttemptStartedEvent` and `AttemptFinishedEvent`. An `IArtifactStore` reads
   `StoredArtifact.File` (`Bytes` is deprecated) and has 5 minutes per call
   (topic `running`).
+
+- **A hosted Expo device:** `ExpoSimulatorsOptions.SystemImage` is Android only: it picks the system image package the emulator boots (`system-images;android-36;google_apis;x86_64`), with or without `Device`, and is trimmed. A blank `SystemImage` fails the config load with `INVALID_CONFIG`, and a `SystemImage` on an iOS target fails the lease with `INVALID_CONFIG` before any session starts.
 
 ## Choose test cases
 

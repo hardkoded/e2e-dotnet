@@ -65,6 +65,9 @@ public static partial class Program
     public static async Task<int> Main(string[] args)
     {
         ArgumentNullException.ThrowIfNull(args);
+        // A closed terminal or a reader that went away must not fail the cleanup that is still writing.
+        Console.SetOut(BrokenPipe.IgnoreBrokenPipes(Console.Out, !Console.IsOutputRedirected));
+        Console.SetError(BrokenPipe.IgnoreBrokenPipes(Console.Error, !Console.IsErrorRedirected));
         using var cancel = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) =>
         {
@@ -86,7 +89,7 @@ public static partial class Program
 
         try
         {
-            return await RunAsync(
+            var exitCode = await RunAsync(
                     args,
                     Console.Out,
                     Console.Error,
@@ -96,6 +99,10 @@ public static partial class Program
                     cwd: null
                 )
                 .ConfigureAwait(false);
+            await RunOutput
+                .ExitIfStopped(exitCode, Console.Out, Console.Error, () => Environment.Exit(exitCode))
+                .ConfigureAwait(false);
+            return exitCode;
         }
         catch (E2EException ex)
         {

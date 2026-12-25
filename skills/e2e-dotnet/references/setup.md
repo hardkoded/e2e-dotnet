@@ -21,7 +21,7 @@
 - The .NET 10 or 11 SDK. The packages target `net10.0` and `net11.0`.
 - NUnit or xUnit v3 (or TUnit). xUnit v2 is not supported.
 - Chromium, or the browser `WebEngineOptions.BrowserName` names (Firefox or
-  WebKit). The first `WebEngine` launch in a test run installs the build it
+  WebKit). The first `WebEngineAdapter` launch in a test run installs the build it
   launches, so the first run needs network access.
 - On a CI image that already has the browser, or with no network, set
   `E2E_SKIP_BROWSER_INSTALL=1` and install it yourself: `e2e install
@@ -285,10 +285,10 @@ Full reference: docs/reference/errors.mdx.
 
 ### The web engine
 
-`WebEngine` takes `WebEngineOptions`. Override `CreateEngine()` to set them:
+`WebEngineAdapter` takes `WebEngineOptions`. Override `CreateEngine()` to set them:
 
 ```csharp
-protected override IEngine CreateEngine() => new WebEngine(new WebEngineOptions
+protected override IEngine CreateEngine() => new WebEngineAdapter(new WebEngineOptions
 {
     Locale = "de-DE",
     TimezoneId = "Europe/Berlin",
@@ -302,7 +302,7 @@ Override `CreateEngineHandle()` instead to supply an `EngineHandle`, served as i
 gestures, `(pointer: coarse)`, `(hover: none)`; `UNSUPPORTED_CAPABILITY` on
 Firefox or WebKit, `INVALID_CONFIG` on a persistent context),
 `Headers`, `BasicAuth`, `Connect`, and `Browser` have their own rules, and `DeviceScaleFactor` (default 1, needs a `Viewport` size) renders at device pixels for `Screen.ScreenshotAsync()` only
-(docs/reference/web.mdx, "WebEngine options"). On Electron,
+(docs/reference/web.mdx, "WebEngineAdapter options"). On Electron,
 `ElectronOptions.Touchscreen = true` emulates a touchscreen in every window and
 frame for touch taps and gestures. To test without a browser or
 model, override `CreateEngineHandle()` to return `DocumentEngine.Create(world)` and `CreateModel()`
@@ -416,7 +416,7 @@ needs with `ElectronOptions.Env`. `app.url`, `app.bundleId`, and
 
 `App.OpenAsync()` launches the app on an empty user-data directory of the
 attempt's own; `App.RestartAsync()` keeps the data, `Context.Storage.ClearAsync()`
-empties it and leaves the app closed until the next `App.OpenAsync()`. An Electron target's context is an `ElectronContext` (`E2E.Electron`): the members below are flat on it (`context.EvaluateAsync`, each a `context.<method>` step) except the window calls and `Locator`, which `ScreensAsync`, `WaitForScreenAsync` and `screen.Members<ElectronScreenMembers>().Locator` replace, and `context.Metadata` is `ElectronMetadata` (`Version`, `Chromium`). A desktop target's context is a `DesktopContext` with `CloseAppAsync` and `Keyboard` flat on it and `DesktopMetadata(DriverVersion)`. `ElectronContext` holds `UserDataDir`,
+empties it and leaves the app closed until the next `App.OpenAsync()`. An Electron target's context is a `WindowContext`, and the engine adds the members below as `ElectronContextMembers` (`E2E.Electron`), read with `context.Members<ElectronContextMembers>()` and held by `ElectronTest` as `ElectronContext` (each a `context.<method>` step); they leave out the window calls and `Locator`, which `ScreensAsync`, `WaitForScreenAsync` and `screen.Members<ElectronScreenMembers>().Locator` replace, and `context.Metadata` is an `ElectronMetadata` (`Version`, `Chromium`). A desktop target's context is a `DesktopContext` with `CloseAppAsync` and `Keyboard` flat on it and `DesktopMetadata(DriverVersion)`. `ElectronContext` holds `UserDataDir`,
 `EvaluateAsync` (main-process JavaScript), `WaitForDownloadAsync`, `OnDialogAsync`,
 `Keyboard`, `Menu`, `Mouse`, and `WaitForUrlAsync`;
 `ElectronContext.Expect` has `ToHaveUrlAsync`, `ToHaveTitleAsync`, and

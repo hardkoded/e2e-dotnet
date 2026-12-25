@@ -277,7 +277,7 @@ public sealed class ParallelFixturePoolTests
                 RunId = "run-1",
                 ProjectRoot = Harness.ProjectRoot,
                 Env = new Dictionary<string, string?>(),
-                Notice = (_, _) => { },
+                Notice = (_, _, _) => { },
             };
 
         var first = Pooled(pool, coordinator);

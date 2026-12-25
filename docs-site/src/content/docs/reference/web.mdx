@@ -3,7 +3,9 @@ title: Browser
 description: Reference for the web engine, WebEngine and the web context, the iframe, name, and clock members, CDP recovery, and hosted browser providers.
 ---
 
-`WebEngine` is the browser engine. It drives Chromium, Firefox, and WebKit through Playwright, and each test gets a `WebContext` for browser-only work. This page ports upstream's `docs/reference/web.mdx`, which absorbed the "Working with the browser" guide. For setup, see [Web apps](/get-started/web/).
+In C#, `new WebEngineAdapter(options)` is the web engine that `Launch` and a test class's `CreateEngine` take, and `WebEngine.Create(options)` returns the same engine as an `EngineHandle`, as upstream's `web()` does.
+
+`WebEngineAdapter` is the browser engine. It drives Chromium, Firefox, and WebKit through Playwright, and each test gets a `WebContext` for browser-only work. This page ports upstream's `docs/reference/web.mdx`, which absorbed the "Working with the browser" guide. For setup, see [Web apps](/get-started/web/).
 
 
 ## Reference
@@ -15,7 +17,7 @@ description: Reference for the web engine, WebEngine and the web context, the if
 `WebEngineOptions.Touchscreen` emulates a touchscreen in every attempt's context so pages see a touch device, with `navigator.maxTouchPoints > 0`, `'ontouchstart' in window`, and media queries matching `(pointer: coarse)` and `(hover: none)`. This turns on touch only; it doesn't emulate a phone's viewport, user agent, or scale factor.
 
 ```csharp
-new WebEngine(new WebEngineOptions { Touchscreen = true }); // default: false
+new WebEngineAdapter(new WebEngineOptions { Touchscreen = true }); // default: false
 ```
 
 - Chromium only (including Chromium-based CDP providers). Setting `Touchscreen = true` with `BrowserName = BrowserName.Firefox` or `BrowserName.Webkit` fails when the engine is built with `UNSUPPORTED_CAPABILITY`.
@@ -43,7 +45,7 @@ new WebEngine(new WebEngineOptions { Touchscreen = true }); // default: false
 Pass `Overrides = new WebLaunchOptions { ... }` to `Launch.LaunchAsync` or `Context.CreateAsync` to set `Viewport`, `Locale`, `TimezoneId`, or [`DedicatedProcess`](#dedicatedprocess) for one client. Settings you leave out come from `WebEngineOptions`. `Viewport = null` on its own emulates no size, as on the engine; leaving `Viewport` out keeps the engine's. In this example, Alice and Bob share a browser process and keep separate settings.
 
 ```csharp
-var engine = new WebEngine(new WebEngineOptions { Locale = "en-US" });
+var engine = new WebEngineAdapter(new WebEngineOptions { Locale = "en-US" });
 await using var alice = await Launch.LaunchAsync(engine, new LaunchOptions { App = new LaunchApp { Url = "https://example.com" } });
 await using var bob = await Launch.LaunchAsync(
     engine,
@@ -87,7 +89,7 @@ var buyer = await Launch.LaunchAsync(
 `WebConnectOptions.ReconnectEndpoint` opts into recovery of the same remote browser after its CDP transport disconnects. This mode uses the browser's persistent default context, because Chrome deletes ordinary Playwright contexts when their transport detaches.
 
 ```csharp
-new WebEngine(new WebEngineOptions
+new WebEngineAdapter(new WebEngineOptions
 {
     Connect = new WebConnectOptions
     {
@@ -97,7 +99,7 @@ new WebEngine(new WebEngineOptions
 });
 ```
 
-In this mode, `CdpEndpoint` provisions a fresh, dedicated browser at every attempt start, including retries. The engine rejects a browser reused by a previous attempt of the same `WebEngine`. The remote must have only its default context, and the host owns the browser: disposing the session closes the connection, not the browser. The attempt's first page is the browser's own first tab, navigated to `about:blank`.
+In this mode, `CdpEndpoint` provisions a fresh, dedicated browser at every attempt start, including retries. The engine rejects a browser reused by a previous attempt of the same `WebEngineAdapter`. The remote must have only its default context, and the host owns the browser: disposing the session closes the connection, not the browser. The attempt's first page is the browser's own first tab, navigated to `about:blank`.
 
 After a disconnect, the next operation calls `ReconnectEndpoint` once, bounded by the action timeout and its cancellation token. This resolver must return the existing browser's endpoint. The engine verifies the default context id and the active tab's target id; a URL match is not enough to pick a replacement tab. The attempt's other tabs are found by their target ids, and one that is gone is dropped. Recovery also requires the page's frames to keep the closed shadow root hook, which a document that navigated while disconnected lost. A different browser, a missing active tab, or a resolver that runs out of time fails the attempt, and every later operation fails the same way. Recovery never repeats an operation that was already dispatched. Route handlers and init scripts, configured and added, are reattached, and each document still runs every init script once. `App.Logs`, `App.Errors`, and each screen's `Logs` and `Errors` keep entries recorded before the reconnect without duplicating them: new entries from a tab continue to appear on that same screen. After a reconnect, `PerformAsync`, the agent's key press, and the viewport swipe fail with `NODE_STALE` until the screen is observed again; the `WebContext` keyboard and mouse keep working. An observed node's element handle is made from the observation's in-page array the first time an action reaches for it, and a ref still names the element the walk read, not whatever sits at that position later; an element that is gone, a document replaced since the walk, a newer observation, an app restart, or a state reset makes the ref a retryable `NODE_STALE`.
 
@@ -389,16 +391,16 @@ An error thrown from `AcquireAsync` is reported with one of these codes, whether
 | A `ConfigurationException`, such as `INVALID_CONFIG` for a missing API key | The error's own code |
 | Any other error, an `EngineException` included | `ENGINE_FAILURE` |
 
-`BrowserProviderScope.Worker`, the default, leases one browser per worker slot when the run starts, all slots at once, and each worker attaches to its own for every attempt it runs. A runner calls `WebEngine.PrepareAsync` once per target before any worker starts, `Init` in each worker, and `FinishAsync` after the last worker ended. Every lease granted is held, so a slot that fails to lease ends the run before any test and the leases that succeeded are released first, within 30 seconds; the error names each lease that could not be released. `FinishAsync` stops waiting for the releases once its cleanup budget ends, and the error names each lease still pending; it then skips the sweep, which is only a backstop. When a worker's browser drops, the worker leases a replacement itself at its next attempt and releases it when the worker is disposed (`DisposeAsync`); the dead lease stays with the runner, which releases it in `FinishAsync`. A worker that dies cannot release what it acquired. Implement `SweepAsync` to have `FinishAsync` release those too: it runs once per target after the leases the runner holds were released, finds every lease tagged with the run id and the target at the service, releases it, and returns the ids, which are logged. A sweep that fails is logged and fails nothing.
+`BrowserProviderScope.Worker`, the default, leases one browser per worker slot when the run starts, all slots at once, and each worker attaches to its own for every attempt it runs. A runner calls `WebEngineAdapter.PrepareAsync` once per target before any worker starts, `Init` in each worker, and `FinishAsync` after the last worker ended. Every lease granted is held, so a slot that fails to lease ends the run before any test and the leases that succeeded are released first, within 30 seconds; the error names each lease that could not be released. `FinishAsync` stops waiting for the releases once its cleanup budget ends, and the error names each lease still pending; it then skips the sweep, which is only a backstop. When a worker's browser drops, the worker leases a replacement itself at its next attempt and releases it when the worker is disposed (`DisposeAsync`); the dead lease stays with the runner, which releases it in `FinishAsync`. A worker that dies cannot release what it acquired. Implement `SweepAsync` to have `FinishAsync` release those too: it runs once per target after the leases the runner holds were released, finds every lease tagged with the run id and the target at the service, releases it, and returns the ids, which are logged. A sweep that fails is logged and fails nothing.
 
 `BrowserProviderScope.Attempt` leases a fresh browser at every attempt start, retries included, and releases it when the session is disposed, also after a start that failed. A lease that arrives once the attempt was cancelled or ended is given straight back. A `Playwright` lease is refused in this scope, because its connection cannot be reattached. The attempt rides the browser's persistent default context, so the remote must contain only that context, and the limits of [`Connect.ReconnectEndpoint`](#recovering-a-cdp-transport) apply: no `Headers`, `BasicAuth`, `Touchscreen = true`, `UserAgent`, `Locale`, `TimezoneId`, or `DeviceScaleFactor` (`INVALID_CONFIG`), and no `Context.Storage.ClearAsync` (`UNSUPPORTED_CAPABILITY`). After a transport drop the next operation reattaches through the lease's `ReconnectEndpoint`, or `CdpEndpoint` when it has none, and the engine checks that it is the same browser.
 
 `Downloads` and `RecordAsync` are the two hooks for a service that holds the browser's files and screen. `Downloads` names a directory `Dir` on the browser's machine (an absolute POSIX or Windows path) and a `ReadAsync(lease, file, context, ct)` (the context carries `RunId`, `TargetName`, `Env`, and the download's `SuggestedFilename`) that returns the bytes of a finished file under it, so a download on a browser the runner cannot reach can be read back. `RecordAsync` starts the service's own recording of the leased browser and returns a `ProviderRecording`: its `StartedAt`, and `StopAsync`, which either writes a file into the directory it is given and returns `new ProviderRecordingResult { File = "replay.mp4" }`, or returns `{ Url, MediaType }` for a recording the service keeps. `ProviderRecording`, `ProviderRecordContext`, `ProviderRecordingResult`, `ProviderRecordingStopContext`, and `ProviderRecordings` are the web engine's own types, in `E2E.Engine` of the `E2E` package, not part of the engine seam. `ProviderRecordings.StopProviderRecordingAsync` ends a recording and checks it into a `VideoFile` (`video/<file>`) or a `VideoLink`, refusing a file that was not written, a non-`http(s)` URL, and a link without a media type. A provider that cannot record a browser returns null, and the engine records the screencast of the page instead. An attempt that records video calls `RecordAsync` when its video starts, before any page opens, and stops the recording when the attempt ends. `WebContext.WaitForDownloadAsync` calls `Downloads`: the browser saves each download under `Dir`, and the engine reads the finished file back through `ReadAsync` into a file of the test's own. Without `Downloads`, a download on a browser on another machine fails with `ENGINE_FAILURE`, naming the provider.
 
-The test base classes need no runner. A `WebEngine` whose `Init` never ran leases for the one attempt it starts, reading the process environment, and gives the lease back when the session ends:
+The test base classes need no runner. A `WebEngineAdapter` whose `Init` never ran leases for the one attempt it starts, reading the process environment, and gives the lease back when the session ends:
 
 ```csharp
-protected override IEngine CreateEngine() => new WebEngine(new WebEngineOptions
+protected override IEngine CreateEngine() => new WebEngineAdapter(new WebEngineOptions
 {
     Browser = new HostedBrowsers("https://browsers.example.com"),
     Viewport = null,
@@ -480,7 +482,7 @@ public sealed class HostedBrowsers(string serviceUrl) : IBrowserProvider
 [WebMCP](https://github.com/webmachinelearning/webmcp) is an experimental browser API a page registers tools through, on `document.modelContext` (`navigator.modelContext` in Firefox). `screen.Members<WebScreenMembers>().WebMcp` lists the tools registered by this tab's page and calls them from test code, with no model involved, even when the tab is in the background.
 
 ```csharp
-var engine = new WebEngine(new WebEngineOptions { WebMcp = true });
+var engine = new WebEngineAdapter(new WebEngineOptions { WebMcp = true });
 ```
 
 ```csharp
@@ -523,12 +525,14 @@ None of these calls was checked against a live account.
 
 ## Console logs and errors
 
-`WebEngine` declares `EngineCapabilities.Logs` and `Errors`: it collects console messages and uncaught errors from every tab, frame, and worker of the context, and `App.Logs` and `App.Errors` read them, as well as that tab's [`WindowScreen.Logs` and `WindowScreen.Errors`](/reference/context/#screen-logs-and-errors) (see [App logs and errors](/reference/context/#app-logs-and-errors)). A console line and an exception name the tab they came from, frames and dedicated workers included. A service worker runs outside any single tab, so its console messages appear only in `App.Logs`; its uncaught errors are not collected.
+`WebEngineAdapter` declares `EngineCapabilities.Logs` and `Errors`: it collects console messages and uncaught errors from every tab, frame, and worker of the context, and `App.Logs` and `App.Errors` read them, as well as that tab's [`WindowScreen.Logs` and `WindowScreen.Errors`](/reference/context/#screen-logs-and-errors) (see [App logs and errors](/reference/context/#app-logs-and-errors)). A console line and an exception name the tab they came from, frames and dedicated workers included. A service worker runs outside any single tab, so its console messages appear only in `App.Logs`; its uncaught errors are not collected.
 
 - Console methods map to log levels: `console.error()` and `console.assert()` produce `AppLogLevel.Error`, `console.warn()` produces `Warning`, `console.debug()`, `console.trace()`, and Chrome's verbose messages produce `Debug`, and every other method produces `Info`.
 - The engine skips the browser's own `Failed to load resource:` message for a failed request, because the trace already records the request. It keeps an app's own `console.error('Failed to load resource: ...')` call, which has an argument.
 - It keeps the other messages the browser makes, such as Chrome's deprecation and Content Security Policy notices.
-- A `LogEntry.Location` holds the URL and the 1-based line and column of the call.
+- A `LogEntry.Location` holds the URL and the 1-based line and column of the call. A call from no script, such as one in the function `screen.Evaluate` runs, has no location.
+- In Chromium a console line is printed from the values the browser sends: a plain object or array by its properties (`{id: 7}`), and anything else, such as a DOM node, as the browser describes it (`body`). A long string inside an object reads `…`, so a part of a secret never reaches the log. A message logged before the engine could read it, as in a document that is already gone, reads as Playwright prints it (`JSHandle@node` for a node).
+- So that the page can collect what it logged, the engine disposes the Playwright argument handles of a page's messages once 200 newer ones have come. A `page.Console` listener of your own must read `Args` before then.
 - When code throws a value that is not an `Error`, such as a string, `AppError.Message` holds its whole text, and `Name` and `Stack` are empty. Playwright splits such a text at its first colon and drops the character after it (`'token:hunter2'` reads as `token` and `unter2`), so in Chromium the engine reads the value itself from the page through a CDP session and waits up to a second for it. A value that never arrives, as one a frame in another process throws, is reported as Playwright split it.
 - `console` events that `LaunchOptions.OnEvent` hears now carry the location in `SessionEvent.Console.Location`, not at the end of `Text`, and include `console.debug()` and `console.trace()` messages with the `Debug` level, so a handler that switches over every `AppLogLevel` needs a case for it.
 
@@ -541,7 +545,7 @@ The agent doesn't see inert content, so it never aims at a control that takes no
 
 Locators still find inert content, and `ToBeVisibleAsync` still passes, as in Playwright.
 
-## WebEngine options
+## WebEngineAdapter options
 
 | Option | Type | Default |
 | --- | --- | --- |
@@ -567,7 +571,7 @@ Locators still find inert content, and `ToBeVisibleAsync` still passes, as in Pl
 | [`WebMcp`](#webmcp) | `bool` | `false` |
 
 - `BrowserName` (`Chromium` default, `Firefox`, `Webkit`) picks the browser.
-  Two browsers on one app are two targets, each with its own `WebEngine`.
+  Two browsers on one app are two targets, each with its own `WebEngineAdapter`.
   Upstream's single `browser` option is a name or a provider; the port splits
   it into `BrowserName` and `Browser`. `Connect` and `Browser` attach over
   CDP, so they need Chromium.

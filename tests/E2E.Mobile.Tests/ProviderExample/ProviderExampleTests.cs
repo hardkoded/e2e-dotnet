@@ -47,7 +47,7 @@ public sealed class ProviderExampleTests
         using var host = new FakeLeaseHost();
         var plugin = new FakePlugin();
         host.NextStarts.Enqueue(_ =>
-            Task.FromResult(new DriverGrant("allocated-lease", "allocated-tenant", "run-1", true))
+            Task.FromResult(new LeaseGrant("allocated-lease", "allocated-tenant", "run-1", true))
         );
         var cloud = DeviceCloudProvider.CloudDevices(
             Options,
@@ -82,7 +82,7 @@ public sealed class ProviderExampleTests
         using var host = new FakeLeaseHost();
         var plugin = new FakePlugin();
         host.NextStarts.Enqueue(_ =>
-            Task.FromResult(new DriverGrant("allocated-lease", "allocated-tenant", "run-1", false))
+            Task.FromResult(new LeaseGrant("allocated-lease", "allocated-tenant", "run-1", false))
         );
         var stopping = new TaskCompletionSource();
         var finishRelease = new TaskCompletionSource();
@@ -119,7 +119,7 @@ public sealed class ProviderExampleTests
     {
         using var host = new FakeLeaseHost();
         var plugin = new FakePlugin();
-        host.NextStarts.Enqueue(_ => Task.FromResult(new DriverGrant("lease-1", "cloud", "run-1", false)));
+        host.NextStarts.Enqueue(_ => Task.FromResult(new LeaseGrant("lease-1", "cloud", "run-1", false)));
         var cloud = DeviceCloudProvider.CloudDevices(
             Options,
             leaseOptions => new AgentDeviceLeases(leaseOptions, host),

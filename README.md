@@ -133,7 +133,7 @@ The sample's agent test uses `claude-sonnet-5.5` on a GitHub Copilot plan and is
 
 | Package | What it does |
 | --- | --- |
-| `E2E` | The SDK: `Agent`, `Screen`, `Expect`, the replay cache, and `WebEngine` for Chromium, Firefox, and WebKit through Playwright |
+| `E2E` | The SDK: `Agent`, `Screen`, `Expect`, the replay cache, and `WebEngineAdapter` for Chromium, Firefox, and WebKit through Playwright |
 | `E2E.NUnit`, `E2E.XUnit.V3`, `E2E.TUnit` | The `E2ETest` base class for NUnit, xUnit v3, or TUnit |
 | `E2E.Mobile`, `E2E.Mobile.NUnit`, `E2E.Mobile.XUnit.V3`, `E2E.Mobile.TUnit` | `MobileEngine` and `MobileAppTest` for iOS simulators and Android emulators |
 | `E2E.Mobile.DevFlow` | .NET MAUI apps through the MAUI DevFlow agent (preview) |

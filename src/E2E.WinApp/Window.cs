@@ -32,6 +32,9 @@ public sealed class Window
         _session = session;
     }
 
+    /// <summary>The window session behind this fixture: the pointer and scroll actions the locator API does not carry (<c>SwipeAsync</c>, <c>LongPressAsync</c>, <c>HoverAsync</c>, <c>DragToAsync</c>).</summary>
+    public WindowSession Session => _session;
+
     /// <summary>
     /// Brings an app to the foreground. The app under test, named by its process name or executable, is launched fresh with
     /// <see cref="OpenAppOptions.Relaunch"/>, or when it is not running. Its launch arguments apply to this launch alone; the target's own

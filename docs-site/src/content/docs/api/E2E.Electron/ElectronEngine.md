@@ -1,6 +1,6 @@
 ---
 title: "ElectronEngine"
-description: "The Electron engine for e2e: an Electron app's body built with the public DefineEngine(EngineSpec), validated by the same rules and graded by the same capabi..."
+description: "The Electron engine for e2e: an Electron app's body, an Engine<T> whose handle declares what it can do and is graded by the members it declares, as any other..."
 editUrl: false
 prev: false
 next: false
@@ -19,8 +19,8 @@ public static class ElectronEngine
 ```
 
 
-The Electron engine for e2e: an Electron app's body built with the public [DefineEngine(EngineSpec)](/api/E2E.Engine/EngineManifest/#E2E_Engine_EngineManifest_DefineEngine_E2E_Engine_EngineSpec_), validated by the
-same rules and graded by the same capabilities as any other engine. Core imports nothing from here, and this package imports nothing from
+The Electron engine for e2e: an Electron app's body, an `Engine<T>` whose handle declares what it can do and is
+graded by the members it declares, as any other engine. Core imports nothing from here, and this package imports nothing from
 another engine and no automation library: it speaks the DevTools protocol itself. Port of upstream's `engine.ts` (`electron()`
 and `ElectronEngine`) and `engine-entry.ts`. .NET-only holder name: C# has no free functions, and a method cannot take the
 name of its namespace.
@@ -96,14 +96,14 @@ The platform the engine drives. Upstream's `platform`.
 
 
 ```csharp
-public static EngineHandle Create(ElectronOptions? options = null)
+public static Engine<object> Create(ElectronOptions? options = null)
 ```
 
 
-Creates one Electron engine. A test launches the app with `app.open()`, on an empty user-data directory of its attempt's own;
-`app.restart()` relaunches it on the same data, `context.storage.clear()` quits it and empties the data, leaving it closed until the next `app.open()`, and every test ends with the app quit.
-Its windows are the tabs the agent and a window's `activate()` switch between, and the screens of a test's `context`: `screen` stays
-on the first, whichever one is active. Upstream's `electron()`.
+Creates one Electron engine. A test launches the app with `app.open()`, on an empty user-data directory of its context's own;
+`app.restart()` relaunches it on the same data, `app.clearState()` on empty data, and every context ends with its app quit.
+Each `context.create()` opens another app process on a user-data directory of its own. Its windows are the screens of a context, which the
+agent and a screen's `activate()` switch between: `screen` stays on the first, whichever one is active. Upstream's `electron()`.
 
 **Parameters**
 
@@ -111,7 +111,7 @@ on the first, whichever one is active. Upstream's `electron()`.
 | --- | --- | --- |
 | `options` | [ElectronOptions](/api/E2E.Electron/ElectronOptions/) | The engine's options. |
 
-**Returns:** [EngineHandle](/api/E2E.Engine/EngineHandle/)
+**Returns:** `Engine<object>`
 
 <a id="E2E_Electron_ElectronEngine_Validate_"></a>
 <a id="E2E_Electron_ElectronEngine_Validate_E2E_Engine_EngineAppDeclaration_E2E_Engine_EngineValidateOptions_System_String_"></a>

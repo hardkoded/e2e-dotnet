@@ -102,8 +102,13 @@ public sealed class NativeStateQueryTests : IAsyncLifetime
             .SurfaceOf(_engine)!
             .Page()
             .EvaluateAsync("() => { delete HTMLInputElement.prototype.checked; }");
-        Assert.Equal(["liar", "aria"], await IdsAsync(ByRole("checkbox", new RoleOptions { Checked = true })));
-        Assert.Equal(["pro"], await IdsAsync(ByRole("option", new RoleOptions { Selected = true })));
+        // visible keeps the query in the page's main world, where e2e-state reads; off it, Playwright's utility world reads natively.
+        Assert.Equal(
+            ["liar", "aria"],
+            await IdsAsync(ByRole("checkbox", new RoleOptions { Checked = true, Visible = true }))
+        );
+        Assert.Equal(["pro"], await IdsAsync(ByRole("option", new RoleOptions { Selected = true, Visible = true })));
+        Assert.Equal(["real", "aria"], await IdsAsync(ByRole("checkbox", new RoleOptions { Checked = true })));
     }
 
     [Theory]

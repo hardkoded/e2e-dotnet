@@ -50,7 +50,7 @@ using E2E.NUnit;
 
 public sealed class TodoTests : E2ETest
 {
-    protected override IEngine CreateEngine() => new WebEngine(new WebEngineOptions
+    protected override IEngine CreateEngine() => new WebEngineAdapter(new WebEngineOptions
     {
         TestIdAttribute = "data-cy",
     });
@@ -79,7 +79,7 @@ using E2E.NUnit;
 
 public sealed class TodoTests : E2ETest
 {
-    protected override IEngine CreateEngine() => new WebEngine(new WebEngineOptions { TestIdAttribute = "data-cy" });
+    protected override IEngine CreateEngine() => new WebEngineAdapter(new WebEngineOptions { TestIdAttribute = "data-cy" });
 
     [Test]
     [Category("RealModel")]

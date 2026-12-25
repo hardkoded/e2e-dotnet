@@ -42,13 +42,15 @@ internal sealed class ExecuteVideo
 
     /// <summary>
     /// The video to start on a handle that records <paramref name="records"/>. A handle that cannot record a video a target or a test
-    /// set fails the attempt with <c>UNSUPPORTED_CAPABILITY</c>; a run-wide or default mode is skipped.
+    /// set fails the attempt with <c>UNSUPPORTED_CAPABILITY</c>; a run-wide or default mode is skipped, and a run-wide one says so to
+    /// <paramref name="onUnavailable"/> (upstream's <c>videoUnavailable</c> in <c>execute.ts</c>).
     /// </summary>
     public static VideoRecording? Supported(
         VideoRecording? recording,
         bool records,
         string targetName,
-        string engineName
+        string engineName,
+        Action<string>? onUnavailable = null
     )
     {
         if (recording is null || records)
@@ -62,6 +64,13 @@ internal sealed class ExecuteVideo
             throw new ConfigurationException(
                 "UNSUPPORTED_CAPABILITY",
                 $"target \"{targetName}\" (engine {engineName}) cannot record video: the handle it opened declares no artifacts.startVideo, and the {setBy} sets video"
+            );
+        }
+
+        if (recording.Source == RecordingSource.Run)
+        {
+            onUnavailable?.Invoke(
+                $"video records only on targets whose engine can record it; target \"{targetName}\" (engine {engineName}) records no video"
             );
         }
 

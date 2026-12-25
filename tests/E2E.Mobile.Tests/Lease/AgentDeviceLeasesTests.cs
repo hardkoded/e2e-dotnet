@@ -182,7 +182,7 @@ public sealed class AgentDeviceLeasesTests : IDisposable
     }
 
     [Fact]
-    public async Task Gives_stopDriver_an_un_aborted_signal_during_acquire_cleanup_when_releaseLease_hangs_until_its_RPC_timeout()
+    public async Task Gives_stopLeaseDaemon_an_un_aborted_signal_during_acquire_cleanup_when_releaseLease_hangs_until_its_RPC_timeout()
     {
         var releaseCalled = new TaskCompletionSource();
         _host.NextReleases.Enqueue(HangUntilAborted(() => releaseCalled.SetResult()));
@@ -267,7 +267,7 @@ public sealed class AgentDeviceLeasesTests : IDisposable
                     (home, _) =>
                     {
                         prepared = home;
-                        startedBefore = _host.Starts.Count;
+                        startedBefore = _host.Ensures.Count;
                         return File.WriteAllTextAsync(Path.Combine(home, "..", "prepared"), home);
                     }
                 ),
@@ -289,7 +289,7 @@ public sealed class AgentDeviceLeasesTests : IDisposable
             Leases().AcquireAsync(Request(), Allocation(), cancelled.Token)
         );
 
-        Assert.Empty(_host.Starts);
+        Assert.Empty(_host.Ensures);
     }
 
     [Fact]
@@ -299,7 +299,7 @@ public sealed class AgentDeviceLeasesTests : IDisposable
         _host.NextStarts.Enqueue(async _ =>
         {
             await cancelled.CancelAsync();
-            return new DriverGrant("lease-1", "cloud", "run-1", true);
+            return new LeaseGrant("lease-1", "cloud", "run-1", true);
         });
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
@@ -321,7 +321,7 @@ public sealed class AgentDeviceLeasesTests : IDisposable
     [Fact]
     public async Task Stops_the_daemon_when_agent_device_does_not_acknowledge_retainOnClose()
     {
-        _host.NextStarts.Enqueue(_ => Task.FromResult(new DriverGrant("lease-1", "cloud", "run-1", false)));
+        _host.NextStarts.Enqueue(_ => Task.FromResult(new LeaseGrant("lease-1", "cloud", "run-1", false)));
 
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             Leases().AcquireAsync(Request(), Allocation(), CancellationToken.None)
@@ -335,7 +335,7 @@ public sealed class AgentDeviceLeasesTests : IDisposable
     }
 
     [Fact]
-    public async Task Stops_the_daemon_after_a_failed_allocation_or_home_setup_and_reports_a_failed_cleanup_with_the_cause()
+    public async Task Stops_the_daemon_after_a_failed_allocation_and_reports_a_failed_cleanup_with_the_cause()
     {
         _host.NextStarts.Enqueue(_ => throw new InvalidOperationException("no capacity"));
         var failed = await Assert.ThrowsAsync<InvalidOperationException>(() =>
@@ -364,17 +364,59 @@ public sealed class AgentDeviceLeasesTests : IDisposable
         );
         Assert.Equal(["no capacity", "daemon did not stop"], both.InnerExceptions.Select(inner => inner.Message));
 
-        var home = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            Leases()
-                .AcquireAsync(
-                    Request(),
-                    Allocation((_, _) => throw new InvalidOperationException("plugin missing")),
-                    CancellationToken.None
-                )
+        Assert.Equal(2, _host.Stops.Count);
+    }
+
+    [Fact]
+    public async Task Stops_nothing_and_removes_the_directory_when_the_daemon_did_not_start()
+    {
+        _host.NextEnsures.Enqueue(_ => throw new InvalidOperationException("daemon did not start"));
+
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            Leases().AcquireAsync(Request(), Allocation(), CancellationToken.None)
         );
-        Assert.Equal("plugin missing", home.Message);
-        Assert.Equal(2, _host.Starts.Count);
-        Assert.Equal(3, _host.Stops.Count);
+
+        Assert.Equal("daemon did not start", error.Message);
+        Assert.Empty(_host.Starts);
+        Assert.Empty(_host.Stops);
+        Assert.Empty(_host.DaemonStops);
+        Assert.False(Directory.Exists(_host.DirectoryOf()));
+    }
+
+    [Theory]
+    [InlineData("stop failed")]
+    [InlineData("A daemon is still registered")]
+    public async Task Retains_and_reports_daemon_state_after_a_failed_start(string reason)
+    {
+        _host.NextEnsures.Enqueue(async stateDirectory =>
+        {
+            Directory.CreateDirectory(stateDirectory);
+            await File.WriteAllTextAsync(
+                Path.Combine(stateDirectory, "daemon.json"),
+                """{"pid":123,"processStartTime":"start","token":"private"}"""
+            );
+            throw new InvalidOperationException("connect denied");
+        });
+        _host.NextDaemonStops.Enqueue(
+            reason == "stop failed"
+                ? () => Task.FromException<string>(new InvalidOperationException("stop failed"))
+                : () => Task.FromResult("""{"success":true,"data":{"stopped":false,"mode":"not-running"}}""")
+        );
+
+        var failure = await Assert.ThrowsAsync<AggregateException>(() =>
+            Leases().AcquireAsync(Request(), Allocation(), CancellationToken.None)
+        );
+
+        var stateDirectory = _host.Ensures[0].StateDirectory;
+        Assert.Contains(
+            $"connect denied; cleanup also failed: Could not confirm daemon exit: {reason}. Retained state at {stateDirectory}",
+            failure.Message,
+            StringComparison.Ordinal
+        );
+        var stop = Assert.Single(_host.DaemonStops);
+        Assert.Equal(stateDirectory, stop.StateDirectory);
+        Assert.Same(_host.Ensures[0].Env, stop.Env);
+        Assert.True(File.Exists(Path.Combine(stateDirectory, "daemon.json")));
     }
 
     [Fact]
@@ -495,7 +537,7 @@ public sealed class AgentDeviceLeasesTests : IDisposable
     }
 
     [Fact]
-    public async Task Caps_the_RPC_release_budget_so_a_hung_releaseLease_still_leaves_stopDriver_an_un_aborted_signal_while_honoring_outer_aborts()
+    public async Task Caps_the_RPC_release_budget_so_a_hung_releaseLease_still_leaves_stopLeaseDaemon_an_un_aborted_signal_while_honoring_outer_aborts()
     {
         var provider = Leases();
         var lease = await provider.AcquireAsync(Request(), Allocation(), CancellationToken.None);

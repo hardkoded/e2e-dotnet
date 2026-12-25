@@ -57,6 +57,7 @@ public sealed class ExpoSimulators : IDeviceProvider
     private static readonly HttpClient SharedHttp = new() { Timeout = Timeout.InfiniteTimeSpan };
 
     private readonly ExpoSimulatorsOptions _options;
+    private readonly string? _systemImage;
     private readonly int? _maxIdleTimeMinutes;
     private readonly HttpClient _http;
     private readonly EasClock _clock;
@@ -85,6 +86,16 @@ public sealed class ExpoSimulators : IDeviceProvider
                 "expoSimulators: `maxDurationMinutes` must be a non-negative integer"
             );
         }
+
+        if (_options.SystemImage is not null && string.IsNullOrWhiteSpace(_options.SystemImage))
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                "expoSimulators: `systemImage` must be a non-empty string"
+            );
+        }
+
+        _systemImage = _options.SystemImage?.Trim();
 
         if (_options.BuildId is not null && _options.ApplicationArchiveUrl is not null)
         {
@@ -124,6 +135,14 @@ public sealed class ExpoSimulators : IDeviceProvider
     public async Task<DeviceLease> AcquireAsync(DeviceRequest request, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (_systemImage is not null && request.Platform != MobilePlatform.Android)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                $"expoSimulators: `systemImage` applies to Android only; target \"{request.TargetName}\" asks for {request.Platform.WireName()}"
+            );
+        }
+
         if (request.AppPath is not null && (_options.BuildId is not null || _options.ApplicationArchiveUrl is not null))
         {
             throw new InvalidOperationException(
@@ -150,6 +169,7 @@ public sealed class ExpoSimulators : IDeviceProvider
                     BuildId = _options.BuildId,
                     ApplicationArchiveUrl = _options.ApplicationArchiveUrl,
                     DeviceIdentifier = _options.Device,
+                    SystemImagePackage = _systemImage,
                     MaxIdleTimeMinutes = _maxIdleTimeMinutes,
                     MaxRunTimeMinutes = _options.MaxDurationMinutes,
                     PackageVersion = _options.AgentDeviceVersion ?? request.AgentDeviceVersion,

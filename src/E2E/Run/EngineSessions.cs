@@ -112,6 +112,9 @@ internal sealed record EngineSessionsOptions
 /// </summary>
 internal sealed record SessionPlan
 {
+    /// <summary>Hears why a run-wide video is skipped on a handle that records none. Upstream's <c>onVideoUnavailable</c>.</summary>
+    public Action<string>? OnVideoUnavailable { get; init; }
+
     /// <summary>The name of a saved session in <see cref="Store"/>. Upstream's <c>session</c> as a string.</summary>
     public string? Session { get; init; }
 
@@ -758,7 +761,7 @@ internal sealed class EngineSessions
             }
 
             // A video a target or a test set needs a handle that records one; a run-wide or default mode skips a handle that does not.
-            var planned = ExecuteVideo.Supported(plan.Video, hasVideo, TargetName, engineName);
+            var planned = ExecuteVideo.Supported(plan.Video, hasVideo, TargetName, engineName, plan.OnVideoUnavailable);
             // A required video's failure fails the launch; a default one's is swallowed.
             var recordings = Recordings.SessionRecordings(target, TargetName);
             var video = await ExecuteVideo

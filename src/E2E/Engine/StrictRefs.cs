@@ -14,14 +14,17 @@ internal sealed class StrictRefs
     private const int MaxStoredRefs = 2048;
 
     private readonly Lock _gate = new();
-    private readonly Dictionary<string, LocatorExpression> _expressions = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (LocatorExpression Expression, bool OffPage)> _expressions = new(
+        StringComparer.Ordinal
+    );
     private readonly Queue<string> _order = new();
 
-    public void Set(string id, LocatorExpression expression)
+    // offPage is whether the locate matched in Playwright's utility world, where the twin count then runs too.
+    public void Set(string id, LocatorExpression expression, bool offPage)
     {
         lock (_gate)
         {
-            if (_expressions.TryAdd(id, expression))
+            if (_expressions.TryAdd(id, (expression, offPage)))
             {
                 _order.Enqueue(id);
                 while (_expressions.Count > MaxStoredRefs)
@@ -31,16 +34,18 @@ internal sealed class StrictRefs
             }
             else
             {
-                _expressions[id] = expression;
+                _expressions[id] = (expression, offPage);
             }
         }
     }
 
-    public bool TryGetValue(string id, out LocatorExpression expression)
+    public bool TryGetValue(string id, out LocatorExpression expression, out bool offPage)
     {
         lock (_gate)
         {
-            return _expressions.TryGetValue(id, out expression!);
+            var found = _expressions.TryGetValue(id, out var stored);
+            (expression, offPage) = stored;
+            return found;
         }
     }
 

@@ -1,6 +1,6 @@
 ---
 title: "ElectronMetadata"
-description: "What Metadata names about the app an Electron context runs: the versions the app's last launch reported, else the installed binary's. Upstream's ElectronMeta..."
+description: "What context.Metadata names about the app an Electron context runs: the versions the app's last launch reported, else the installed binary's. Upstream's Elec..."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public sealed class ElectronMetadata
 ```
 
 
-What [Metadata](/api/E2E.Electron/ElectronContext/#E2E_Electron_ElectronContext_Metadata) names about the app an Electron context runs: the versions the app's last launch reported, else the
+What `context.Metadata` names about the app an Electron context runs: the versions the app's last launch reported, else the
 installed binary's. Upstream's `ElectronMetadata` (`electron/fixtures.ts`).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)

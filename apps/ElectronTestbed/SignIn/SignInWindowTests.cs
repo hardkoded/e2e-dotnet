@@ -261,10 +261,10 @@ public sealed class SignInWindowTests : TestbedTest
     public async Task Counts_a_CSS_locator_in_document_order_where_aria_owns_reorders_the_tree()
     {
         await Expect
-            .That(ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("button.ordered").First())
+            .That(Context.Screen.Members<ElectronScreenMembers>().Locator("button.ordered").First())
             .ToHaveTextAsync("DOM first");
         await Expect
-            .That(ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("button.ordered").Last())
+            .That(Context.Screen.Members<ElectronScreenMembers>().Locator("button.ordered").Last())
             .ToHaveTextAsync("DOM second");
     }
 
@@ -299,7 +299,7 @@ public sealed class SignInWindowTests : TestbedTest
         await counter.GetByRole("button", "Add one").DblClickAsync();
         await Expect.That(Screen.GetByTestId("count")).ToHaveTextAsync("3");
         await Expect
-            .That(ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("#increment"))
+            .That(Context.Screen.Members<ElectronScreenMembers>().Locator("#increment"))
             .ToHaveTextAsync("Add one");
         // Each run of text is found on its own, as on the web, and the line reads as all of them.
         await Expect.That(Screen.GetByText("$10")).ToBeVisibleAsync();
@@ -307,29 +307,23 @@ public sealed class SignInWindowTests : TestbedTest
         await Expect.That(Screen.GetByTestId("price")).ToHaveTextAsync("Price $10");
         // A label wrapping a field is a container Chromium's tree leaves out; a selector still reaches it.
         await Expect
-            .That(ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("#sign-in > label").First())
+            .That(Context.Screen.Members<ElectronScreenMembers>().Locator("#sign-in > label").First())
             .ToHaveTextAsync("Username");
         await Expect
-            .That(ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("#sign-in > label"))
+            .That(Context.Screen.Members<ElectronScreenMembers>().Locator("#sign-in > label"))
             .ToHaveCountAsync(4);
         // A web component's content is in an open shadow root.
-        await Expect
-            .That(ElectronContext.Screen.Members<ElectronScreenMembers>().Locator(".badge"))
-            .ToHaveTextAsync("Beta");
+        await Expect.That(Context.Screen.Members<ElectronScreenMembers>().Locator(".badge")).ToHaveTextAsync("Beta");
         // A hidden element is still there for a selector to count.
-        await Expect
-            .That(ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("#spinner"))
-            .ToHaveCountAsync(1);
-        await Expect
-            .That(ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("#spinner"))
-            .ToBeHiddenAsync();
+        await Expect.That(Context.Screen.Members<ElectronScreenMembers>().Locator("#spinner")).ToHaveCountAsync(1);
+        await Expect.That(Context.Screen.Members<ElectronScreenMembers>().Locator("#spinner")).ToBeHiddenAsync();
         // A hidden match keeps its place in the document and its text, and a test id finds it too.
         await Expect
-            .That(ElectronContext.Screen.Members<ElectronScreenMembers>().Locator(".row").First())
+            .That(Context.Screen.Members<ElectronScreenMembers>().Locator(".row").First())
             .ToHaveAttributeAsync("id", "row-first");
         Assert.Equal(
             "First row",
-            await ElectronContext.Screen.Members<ElectronScreenMembers>().Locator(".row").First().TextContentAsync()
+            await Context.Screen.Members<ElectronScreenMembers>().Locator(".row").First().TextContentAsync()
         );
         await Expect.That(Screen.GetByTestId("row")).ToHaveCountAsync(2);
         await Expect
@@ -337,13 +331,13 @@ public sealed class SignInWindowTests : TestbedTest
             .ToHaveTextAsync("Second row");
         // A hidden password field is still a secure one: its attributes are not read.
         var denied = await RefusedAsync(() =>
-            ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("#stashed-key").GetAttributeAsync("value")
+            Context.Screen.Members<ElectronScreenMembers>().Locator("#stashed-key").GetAttributeAsync("value")
         );
         Assert.Equal("POLICY_DENIED", denied.Code);
         // Reads at the same time keep their own handles.
         var counts = await Task.WhenAll(
-            ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("#increment").CountAsync(),
-            ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("#items li").CountAsync()
+            Context.Screen.Members<ElectronScreenMembers>().Locator("#increment").CountAsync(),
+            Context.Screen.Members<ElectronScreenMembers>().Locator("#items li").CountAsync()
         );
         Assert.Equal([1, 40], counts);
     }
@@ -370,9 +364,7 @@ public sealed class SignInWindowTests : TestbedTest
         await Screen.GetByTestId("tier").SelectOptionAsync("Pro");
         // The second option's label is Pro; the first only has that text, under another label.
         await Expect
-            .That(
-                ElectronContext.Screen.Members<ElectronScreenMembers>().Locator("[data-testid=\"tier\"] option:checked")
-            )
+            .That(Context.Screen.Members<ElectronScreenMembers>().Locator("[data-testid=\"tier\"] option:checked"))
             .Not.ToHaveAttributeAsync("label", "Basic");
         await Screen.GetByTestId("late-check").CheckAsync();
         await Expect.That(Screen.GetByTestId("late-check")).ToBeCheckedAsync();

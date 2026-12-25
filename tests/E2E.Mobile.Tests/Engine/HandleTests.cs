@@ -6,13 +6,13 @@ using E2E.Engine;
 
 namespace E2E.Mobile.Tests.Engine;
 
-/// <summary>.NET-only: upstream's <c>mobile()</c> is the handle itself, and its tests read it off the manifest. <see cref="MobileEngine.BuildEngine"/> assembles it over a runtime, as upstream's <c>buildEngine</c> does, and the handle owns its surface per worker.</summary>
+/// <summary>.NET-only: upstream's <c>mobile()</c> is the handle itself, and its tests read it off the manifest. <see cref="MobileEngine.BuildHandle"/> assembles it over a runtime, as upstream's <c>buildEngine</c> does, and the handle owns its surface per worker.</summary>
 public sealed class HandleTests
 {
     [Fact]
     public void Declares_the_device_fixture_the_session_hooks_and_the_lifecycle_of_one_worker_per_device()
     {
-        var handle = MobileEngine.BuildEngine(
+        var handle = MobileEngine.BuildHandle(
             Harness.Create(options => options with { Devices = ["a", "b", "c"] }).Engine.Runtime
         );
         Assert.Equal("mobile", handle.Name);
@@ -44,14 +44,14 @@ public sealed class HandleTests
     [Fact]
     public void Leaves_the_worker_count_open_when_the_devices_are_discovered_and_selects_none_from_a_provider()
     {
-        Assert.Null(MobileEngine.BuildEngine(Harness.Create().Engine.Runtime).Workers);
+        Assert.Null(MobileEngine.BuildHandle(Harness.Create().Engine.Runtime).Workers);
     }
 
     [Fact]
     public async Task Starts_the_worker_slot_init_names_and_ends_its_attempt()
     {
         var harness = Harness.Create();
-        var handle = MobileEngine.BuildEngine(harness.Engine.Runtime);
+        var handle = MobileEngine.BuildHandle(harness.Engine.Runtime);
         await handle.Init!(
             new EngineInitInfo
             {
@@ -85,7 +85,7 @@ public sealed class HandleTests
 
     private static async Task<EngineHandle> Started(Harness harness)
     {
-        var handle = MobileEngine.BuildEngine(harness.Engine.Runtime);
+        var handle = MobileEngine.BuildHandle(harness.Engine.Runtime);
         await handle.Init!(
             new EngineInitInfo
             {
@@ -208,7 +208,7 @@ public sealed class HandleTests
     [Fact]
     public async Task Fails_to_observe_before_an_attempt_starts()
     {
-        var handle = MobileEngine.BuildEngine(Harness.Create().Engine.Runtime);
+        var handle = MobileEngine.BuildHandle(Harness.Create().Engine.Runtime);
         var refused = await Assert.ThrowsAsync<EngineException>(() => handle.Observe!(OperationContext.Test, null));
         Assert.Equal("ENGINE_FAILURE", refused.Code);
         Assert.Equal("the engine has no attempt started.", refused.Message);

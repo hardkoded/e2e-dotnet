@@ -438,6 +438,10 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
   or `Selected`, and a raw selector under a role locator or a `visible` query.
   There, a page that replaces or deletes the browser's own prototype getters can
   still decide the match.
+  Text, role, placeholder, test-id, substring-label, and raw-selector queries
+  also match past a getter the page defines on an element (a button input's
+  `value`). A `Visible` query, and any query in a document with a closed shadow
+  root, still sees such getters.
 - `Visible = true` (on `TextMatchOptions` or `RoleOptions`) drops nodes the
   page hides (a closed drawer) before the exactly-one rule, as
   `ToBeVisibleAsync` reads visibility: `display: none`, `visibility` other than
@@ -629,8 +633,10 @@ public async Task A_reviewer_sees_the_comment()
   `default` or `video`.
 - `Target` names another configured target the context opens on (its engine,
   app, and permissions, on an engine worker of its own); left out, the test's
-  own target. That target may not declare `app.service`, and `Session` cannot
-  be restored there.
+  own target. The context gets that target's services (an `app.service` target
+  opens at its service's URL); a service it needs that the run did not start is
+  `UNSUPPORTED_CAPABILITY` (add it to the test target's `needs`, or drop
+  `autoStart: false`). `Session` cannot be restored there.
 - It closes with the test, or earlier with `reviewer.CloseAsync()`. The test's
   own context throws on `CloseAsync()`.
 - Await `CreateAsync`: a test that returns first fails with `STEP_NOT_AWAITED`. An opening that rejects while the test still runs fails it with the opening's own error, even when nobody awaited it; awaiting it and catching that error is fine.

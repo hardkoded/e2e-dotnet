@@ -19,7 +19,7 @@ public sealed class PlaywrightLiveSurface
 ```
 
 
-The live Playwright surface of a Firefox or WebKit web context ([SurfaceOf(object)](/api/E2E.Engine/WebEngine/#E2E_Engine_WebEngine_SurfaceOf_System_Object_)), for test code that needs the
+The live Playwright surface of a Firefox or WebKit web context ([SurfaceOf(object)](/api/E2E.Engine/WebEngineAdapter/#E2E_Engine_WebEngineAdapter_SurfaceOf_System_Object_)), for test code that needs the
 driver itself. Direct Playwright calls bypass action authorization and replay. Upstream's `PlaywrightLiveSurface` (`web/engine.ts`).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)

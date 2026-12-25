@@ -87,16 +87,22 @@ public sealed class ExploreOptions
     public IEngineDefinition? EngineDefinition { get; init; }
 
     /// <summary>
+    /// Ends the exploration on an uncaught exception or unhandled rejection in this process, so services still stop. For a caller that owns
+    /// the process (<c>e2e explore</c>); anyone else keeps their own handlers. Upstream's <c>catchUncaught</c>.
+    /// </summary>
+    internal bool CatchUncaught { get; init; }
+
+    /// <summary>
     /// Builds the engine of an <c>ios</c> or <c>android</c> target when <see cref="Engine"/> is not set. .NET-only: <c>E2E</c> cannot reference
     /// <c>E2E.Mobile</c>, so the host (<c>e2e explore</c>) supplies it.
     /// </summary>
     internal Func<TargetConfig, IEngine>? CreateMobileEngine { get; init; }
 
     /// <summary>
-    /// Builds the engine of a <c>windows</c> target when <see cref="Engine"/> is not set. .NET-only: <c>E2E</c> cannot reference
+    /// Builds the v2 engine of a <c>windows</c> target when no engine is set. .NET-only: <c>E2E</c> cannot reference
     /// <c>E2E.WinApp</c>, so the host (<c>e2e explore</c>) supplies it.
     /// </summary>
-    internal Func<TargetConfig, IEngine>? CreateWindowsEngine { get; init; }
+    internal Func<TargetConfig, IEngineDefinition>? CreateWindowsEngine { get; init; }
 
     /// <summary>
     /// Builds the engine of a <c>macos</c> target when <see cref="Engine"/> is not set. .NET-only: <c>E2E</c> cannot reference
@@ -112,7 +118,10 @@ public sealed class ExploreOptions
     /// </summary>
     public IReadOnlyDictionary<string, UserCredential>? Credentials { get; init; }
 
-    /// <summary>Notices decided before the run starts: the agent chosen, a replaced executor.</summary>
+    /// <summary>
+    /// Notices decided before the run starts: the target and agent chosen, a replaced executor. When null, they reach the run's events
+    /// once the run starts, as <see cref="NoticeEvent"/>s of the run.
+    /// </summary>
     public Action<string>? Notice { get; init; }
 
     /// <summary>Receives the exploration's progress as it happens. Upstream's <c>onEvent</c> sink for the <c>explore</c> run events.</summary>
@@ -213,7 +222,9 @@ public static class Explore
     )
     {
         ArgumentNullException.ThrowIfNull(options);
-        var notice = options.Notice ?? (static _ => { });
+        // Without a sink of the caller's, what is decided before the run starts waits for its start and reaches the run's events.
+        var earlyNotices = new List<string>();
+        var notice = options.Notice ?? earlyNotices.Add;
         var givenGoal = ValidGoal(options.Goal);
         Changes.ValidateChangedSince(options.ChangedSince);
         var budgets = new ExploreBudgets(
@@ -296,7 +307,16 @@ public static class Explore
 
         // A target that holds an engine is driven as it is, as upstream drives every engine.
         var declaredDefinition = options.EngineDefinition
-            ?? (options.Engine is null && options.EngineHandle is null ? target.Engine : null);
+            ?? (
+                options.Engine is null && options.EngineHandle is null
+                    ? target.Engine
+                        ?? (
+                            target is { EngineHandle: null, Platform: "windows" }
+                                ? options.CreateWindowsEngine?.Invoke(target)
+                                : null
+                        )
+                    : null
+            );
         var definition = declaredDefinition is null ? null : EngineDefinitions.Of(declaredDefinition);
         var handle = definition is null
             ? options.EngineHandle ?? (options.Engine is null ? target.EngineHandle : null)
@@ -318,7 +338,6 @@ public static class Explore
                         target,
                         options.Headed ? false : null,
                         options.CreateMobileEngine,
-                        options.CreateWindowsEngine,
                         options.CreateMacosEngine
                     );
         var trace = options.Trace is { } traceFlag
@@ -327,29 +346,35 @@ public static class Explore
         var video = options.Video is { } videoFlag
             ? new ResolvedRecording(videoFlag, RecordingSource.Run)
             : target.Video;
-        // A v2 engine declares its video on the handle it opens, which is not known yet: no notice claims it cannot record.
-        var hasVideo = engine?.Capabilities.HasFlag(EngineCapabilities.Video)
-            ?? (definition is not null || handle!.Artifacts?.StartVideo is not null);
-        foreach (
-            var message in RecordingNotices(
-                trace.Mode,
-                video,
-                hasVideo,
-                target.Name,
-                definition?.Platform ?? engine?.Platform ?? handle!.Platform
-            )
-        )
-        {
-            notice(message);
-        }
+        using var uncaught = new UncaughtRun(options.CatchUncaught, redactor.Redact, cancellationToken);
+        var runToken = uncaught.Token;
 
         // The exploration is a run of one test on one target: its start is announced before the services' setup, its plan after it.
         await HostRun.StartedAsync(config, [target.Name], agentName).ConfigureAwait(false);
+        foreach (var message in earlyNotices)
+        {
+            HostRun.Notice(secrets, new RunNotice(new RunNoticeSource(), NoticeLevel.Info, message));
+        }
+
+        foreach (var message in RecordingNotices.Of([(trace.Mode, video.Mode, 0)], explore: true))
+        {
+            HostRun.Notice(secrets, new RunNotice(new RunNoticeSource(), NoticeLevel.Warning, message));
+        }
 
         // The target's services start before the session opens, and a served app's URL is the service's.
-        var acquisition = await RunApps
-            .AcquireAsync(config, target, (line, _) => notice(line), cancellationToken)
-            .ConfigureAwait(false);
+        AppAcquisition acquisition;
+        try
+        {
+            acquisition = await RunApps
+                .AcquireAsync(config, target, (line, _) => options.Notice?.Invoke(line), runToken)
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            await ThrowUncaughtAsync(uncaught, ex, config, cancellationToken).ConfigureAwait(false);
+            throw;
+        }
+
         var (appTarget, appProcesses) = acquisition;
         target = appTarget;
         RunEvents.Emit(new PlanEvent(1, [(ExploreFile, target.Name, 1)]));
@@ -402,22 +427,30 @@ public static class Explore
                 StepTimeout = StepTimeout,
                 Trace = trace,
                 Video = video,
+                OnNotice = line => HostRun.WorkerNotice(secrets, target.Name, line),
+                OnTargetNotice = message =>
+                    HostRun.Notice(
+                        secrets,
+                        new RunNotice(new WorkerNoticeSource(target.Name), NoticeLevel.Info, message)
+                    ),
                 Debug = options.Debug || E2EFixture.IsOn("E2E_DEBUG"),
                 AiTrace = options.AiTrace || E2EFixture.IsOn("E2E_AI_TRACE"),
             };
 
-            attempt = await Standalone.OpenAttemptAsync(sessionOptions, cancellationToken).ConfigureAwait(false);
+            attempt = await Standalone.OpenAttemptAsync(sessionOptions, runToken).ConfigureAwait(false);
         }
-        catch
+        catch (Exception ex)
         {
             // The app this exploration started stops with it, whichever way the open failed.
             await appProcesses.StopAsync(appFailures.Add).ConfigureAwait(false);
+            await ThrowUncaughtAsync(uncaught, ex, config, cancellationToken).ConfigureAwait(false);
             throw;
         }
 
         E2EException? error = null;
         ReportExplore record;
         IReadOnlyList<Exception> cleanup;
+        InfrastructureException? uncaughtError = null;
         try
         {
             var session = attempt.Session;
@@ -441,15 +474,22 @@ public static class Explore
                     Change: change is null ? null : new PlanChange(change.Brief.Complete && givenGoal is null)
                 )
             );
+            Exception? cut = null;
             try
             {
                 await body(
                         new ExploreFixtures(new SessionAgent(session.Agent), token =>
                             session.App.OpenInitialAsync(token)
                         ),
-                        cancellationToken
+                        runToken
                     )
                     .ConfigureAwait(false);
+            }
+            catch (Exception ex)
+                when (uncaught.Error is not null && !cancellationToken.IsCancellationRequested && IsCutShort(ex))
+            {
+                // The uncaught error cut the exploration short: its attempt is interrupted, and that error is the run's.
+                cut = ex;
             }
             catch (E2EException ex)
             {
@@ -461,7 +501,7 @@ public static class Explore
                 session.Exploration = state.Snapshot();
             }
 
-            session.Complete(error, cancellationToken);
+            session.Complete(cut ?? error, cut is null ? cancellationToken : runToken);
             record = state.Snapshot();
         }
         finally
@@ -479,6 +519,19 @@ public static class Explore
             }
 
             cleanup = [.. closed, .. appFailures];
+            uncaughtError = await uncaught.ReleaseAsync().ConfigureAwait(false);
+            if (uncaughtError is not null)
+            {
+                HostRun.Failed(config, uncaughtError);
+                await ReportFile
+                    .RecordRunErrorAsync(
+                        resultsDirectory,
+                        ReportError.Of(ErrorSerializer.Serialize(uncaughtError, config.ProjectRoot, redactor.Redact)),
+                        !cancellationToken.IsCancellationRequested,
+                        CancellationToken.None
+                    )
+                    .ConfigureAwait(false);
+            }
         }
 
         var cleanupErrors = cleanup
@@ -491,62 +544,48 @@ public static class Explore
             )
             .Select(failure => (E2EException)ErrorRedaction.Cause(failure, redactor.Redact)!)
             .ToList();
+        E2EException[] runErrors = uncaughtError is null ? [] : [uncaughtError];
         var exitCode = ErrorSerializer.CombineExitCodes(
             cleanupErrors
+                .Concat(runErrors)
                 .Select(failure => ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category))
                 .Append(Runner.ExitCodeOf(error))
         );
-        var status = cleanupErrors.Count > 0 ? RunStatus.Failed : Runner.StatusOf(error);
-        return new ExploreOutcome(status, exitCode, error ?? cleanupErrors.FirstOrDefault(), record)
+        var status = cleanupErrors.Count > 0 || runErrors.Length > 0 ? RunStatus.Failed : Runner.StatusOf(error);
+        return new ExploreOutcome(status, exitCode, error ?? uncaughtError ?? cleanupErrors.FirstOrDefault(), record)
         {
             Artifacts = attempt.Session.Artifacts,
             ArtifactsRoot = Path.GetFullPath(resultsDirectory),
         };
     }
 
-    /// <summary>
-    /// The notices about a retry mode: an exploration runs its goal once, so a mode that records retries only records nothing, and the
-    /// notice says to pass the flag. A video notice is made only when the engine can record one. Upstream's <c>recordingNotices</c> in
-    /// <c>run/provision.ts</c>, for <c>explore</c>.
-    /// </summary>
-    internal static IEnumerable<string> RecordingNotices(
-        RecordingMode trace,
-        ResolvedRecording video,
-        bool recordsVideo,
-        string target,
-        string engine
+    // Before a test started there is no report: an uncaught error that cut the start short is what the exploration throws, and one beside a
+    // failure of its own is told to the run's events while that failure is thrown.
+    private static async Task ThrowUncaughtAsync(
+        UncaughtRun uncaught,
+        Exception failure,
+        E2EConfig config,
+        CancellationToken cancellationToken
     )
     {
-        // A run-wide video mode asked of an engine that cannot record it is skipped, and says so.
-        if (!recordsVideo && video.Source == RecordingSource.Run && RecordingModes.RecordsOnSomeAttempt(video.Mode, 0))
+        if (
+            await uncaught.ReleaseAsync().ConfigureAwait(false) is not { } cause
+            || cancellationToken.IsCancellationRequested
+        )
         {
-            yield return "video records only on targets whose engine can record it; target \""
-                + target
-                + "\" (engine "
-                + engine
-                + ") records no video";
+            return;
         }
 
-        if (RecordingModes.IsRetryMode(trace))
+        if (IsCutShort(failure))
         {
-            yield return RetryOnlyNotice("trace", trace);
+            throw cause;
         }
 
-        if (recordsVideo && RecordingModes.IsRetryMode(video.Mode))
-        {
-            yield return RetryOnlyNotice("video", video.Mode);
-        }
+        HostRun.Failed(config, cause);
     }
 
-    private static string RetryOnlyNotice(string kind, RecordingMode mode) =>
-        kind
-        + ": '"
-        + RecordingModes.Name(mode)
-        + "' records retries only, and explore runs its goal once, so no "
-        + kind
-        + "s will be recorded; pass --"
-        + kind
-        + " on";
+    private static bool IsCutShort(Exception failure) =>
+        failure is OperationCanceledException or E2EException { Code: EngineErrorCodes.Cancelled };
 
     private static E2EConfig LoadConfig(ExploreOptions options)
     {

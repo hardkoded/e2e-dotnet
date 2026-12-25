@@ -236,26 +236,40 @@ internal sealed class DialogRouter
             return;
         }
 
-        if (handler.AcceptsAll is { } acceptAll)
-        {
-            await QuietlyAsync(dialog.Answer, acceptAll).ConfigureAwait(false);
-            return;
-        }
-
         var decided = false;
         var answered = false;
+        Exception? refused = null;
         async Task AnswerAsync(bool accept)
         {
             decided = true;
-            await dialog.Answer(accept).ConfigureAwait(false);
+            try
+            {
+                await dialog.Answer(accept).ConfigureAwait(false);
+            }
+            catch (Exception cause)
+            {
+                refused = cause;
+                throw;
+            }
+
             answered = true;
         }
 
         try
         {
-            await handler
-                .Function!(new Dialog(dialog.Type, dialog.Message, () => AnswerAsync(true), () => AnswerAsync(false)))
-                .ConfigureAwait(false);
+            if (handler.AcceptsAll is { } acceptAll)
+            {
+                await AnswerAsync(acceptAll).ConfigureAwait(false);
+            }
+            else
+            {
+                await handler
+                    .Function!(
+                        new Dialog(dialog.Type, dialog.Message, () => AnswerAsync(true), () => AnswerAsync(false))
+                    )
+                    .ConfigureAwait(false);
+            }
+
             if (decided)
             {
                 return;
@@ -271,20 +285,33 @@ internal sealed class DialogRouter
         }
         catch (Exception cause)
         {
-            Fail(
-                Classified(cause)
-                    ? cause
-                    : new EngineException(
-                        EngineErrorCodes.EngineFailure,
-                        $"dialog handler failed: {cause.Message}",
-                        false,
-                        cause
-                    )
-            );
             if (!answered)
             {
                 await QuietlyAsync(dialog.Answer, false).ConfigureAwait(false);
             }
+
+            // A window that closed under the answer has no dialog left to refuse.
+            if (ReferenceEquals(cause, refused) && ElectronErrors.ClosedWindow(cause))
+            {
+                return;
+            }
+
+            Fail(
+                handler.AcceptsAll is { } acceptAll
+                    ? new EngineException(
+                        EngineErrorCodes.EngineFailure,
+                        $"could not {(acceptAll ? "accept" : "dismiss")} the {kind} dialog: {cause.Message}",
+                        false,
+                        cause
+                    )
+                : Classified(cause) ? cause
+                : new EngineException(
+                    EngineErrorCodes.EngineFailure,
+                    $"dialog handler failed: {cause.Message}",
+                    false,
+                    cause
+                )
+            );
         }
     }
 

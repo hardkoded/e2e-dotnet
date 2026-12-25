@@ -31,7 +31,7 @@ using E2E.NUnit;
 [TestFixture("es-ES", "es", "Spanish")]
 public sealed class ContactFormTests(string locale, string code, string language) : E2ETest
 {
-    protected override IEngine CreateEngine() => new WebEngine(new WebEngineOptions { Locale = locale });
+    protected override IEngine CreateEngine() => new WebEngineAdapter(new WebEngineOptions { Locale = locale });
 }
 ```
 

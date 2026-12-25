@@ -4,8 +4,10 @@
 
 using System.Text.RegularExpressions;
 using E2E.Engine;
+using E2E.Reports;
 using E2E.Tests.AgentAct;
 using E2E.Tests.ReportJson;
+using E2E.Tests.RunEvents;
 using static E2E.Tests.AgentAct.ExecutorKit;
 
 namespace E2E.Tests.EngineTargets;
@@ -141,6 +143,126 @@ public sealed partial class EngineTargetsTests
         Assert.Equal(["prepare", "init", "dispose", "finish"], toy.Lifecycle);
         var timeout = Assert.IsAssignableFrom<E2EException>(Assert.Single(errors));
         Assert.Equal("CLEANUP_TIMEOUT", timeout.Code);
+    }
+
+    /// <summary>
+    /// Partial: the notices and the engine's lifecycle are checked. The port's in-memory run emits no <c>setup</c> <c>prepare</c> step,
+    /// <c>plan</c>, or <c>collected</c> event, so upstream's event order, its step durations, and <c>startedAt</c> have nothing to check. Its
+    /// over-provisioning warning comes from a prepare that returns more worker entries than asked, which an in-memory run's engine
+    /// cannot return.
+    /// </summary>
+    [Fact]
+    public async Task Partial_Provisions_an_engine_once_in_the_runner_as_a_setup_step_before_the_plan_narrating_through_notice_events()
+    {
+        var toy = new ToyEngine
+        {
+            PrepareLog = "provisioning toy devices for toy-sim",
+            OnStart = Booted("booted sim-a"),
+        };
+        using var capture = new NoticeCapture();
+
+        var outcome = await RunToyAsync(toy, "toy-sim", ["screen"]);
+
+        Assert.Equal(0, outcome.ExitCode);
+        Assert.Equal(["prepare", "init", "dispose", "finish"], toy.Lifecycle);
+        var target = new PrepareNoticeSource("toy-sim");
+        Assert.Equal(
+            [
+                new NoticeEvent("toy-sim", NoticeLevel.Info, target, "provisioning toy devices for toy-sim"),
+                new NoticeEvent(
+                    "toy-sim",
+                    NoticeLevel.Info,
+                    new WorkerNoticeSource("toy-sim"),
+                    "worker 0: booted sim-a"
+                ),
+            ],
+            capture.Notices
+        );
+    }
+
+    [Fact]
+    public async Task Streams_a_start_notice_from_a_worker_process_as_a_notice_naming_the_target()
+    {
+        var toy = new ToyEngine
+        {
+            PrepareLog = null,
+            OnStart = Booted("watch live at https://example.test/sessions/abc"),
+        };
+        using var capture = new NoticeCapture();
+
+        var outcome = await RunToyAsync(toy, "hosted", ["go"]);
+
+        Assert.Equal(0, outcome.ExitCode);
+        Assert.Equal(
+            [
+                new NoticeEvent(
+                    "hosted",
+                    NoticeLevel.Info,
+                    new WorkerNoticeSource("hosted"),
+                    "worker 0: watch live at https://example.test/sessions/abc"
+                ),
+            ],
+            capture.Notices
+        );
+    }
+
+    [Fact]
+    public async Task Says_once_per_target_that_a_run_wide_video_skips_an_engine_that_cannot_record_one_however_many_workers_open_on_it()
+    {
+        var toy = new ToyEngine
+        {
+            Name = "pool-fake",
+            PrepareLog = null,
+            OnStart = Booted("booted"),
+        };
+        using var capture = new NoticeCapture();
+
+        var outcome = await RunToyAsync(toy, "pool", ["first", "second"], ", \"video\": \"on\"");
+
+        Assert.Equal(0, outcome.ExitCode);
+        Assert.Equal(2, capture.Notices.Count(notice => notice.Message.Contains(": booted", StringComparison.Ordinal)));
+        Assert.Equal(
+            [
+                new NoticeEvent(
+                    "pool",
+                    NoticeLevel.Info,
+                    new WorkerNoticeSource("pool"),
+                    "video records only on targets whose engine can record it; target \"pool\" (engine pool-fake) records no video"
+                ),
+            ],
+            capture.Notices.Where(notice => notice.Message.Contains("video", StringComparison.Ordinal))
+        );
+    }
+
+    private static Func<EngineStartOptions, CancellationToken, Task> Booted(string line) =>
+        (options, _) =>
+        {
+            options.Log?.Invoke(line);
+            return Task.CompletedTask;
+        };
+
+    private static async Task<RunOutcome> RunToyAsync(
+        ToyEngine toy,
+        string target,
+        IReadOnlyList<string> titles,
+        string config = ""
+    )
+    {
+        using var project = new ReportDirectory();
+        return await Runner.RunAsync(
+            new RunOptions
+            {
+                Cwd = project.Output,
+                RawConfig = "{ \"targets\": [{ \"name\": \"" + target + "\", \"platform\": \"ios\" }]" + config + " }",
+                NoCache = true,
+                Tests = new InMemoryTests(
+                    "tests/screen.e2e",
+                    [.. titles.Select(title => new InMemoryTest(title, _ => Task.CompletedTask))]
+                ),
+                Engine = toy,
+                Env = new Dictionary<string, string?> { ["CI"] = "" },
+            }
+        );
     }
 
     [GeneratedRegex("status \"count\" text=\"(?<value>\\d+)\"")]

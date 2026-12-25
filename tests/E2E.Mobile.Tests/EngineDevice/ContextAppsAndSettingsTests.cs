@@ -141,7 +141,7 @@ public sealed class ContextAppsAndSettingsTests
 
     private static async Task<EngineHandle> Started(Harness harness)
     {
-        var handle = MobileEngine.BuildEngine(harness.Engine.Runtime);
+        var handle = MobileEngine.BuildHandle(harness.Engine.Runtime);
         await handle.Init!(
             new EngineInitInfo
             {

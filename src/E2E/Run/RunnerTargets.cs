@@ -50,6 +50,9 @@ internal static partial class Runner
         });
         try
         {
+            // Before any service or prepare, as upstream's runner says them once the run is planned.
+            EmitRunNotices(options, config, config.Targets);
+
             await ProvisionEnginesAsync(options, config, prepared, reservations, cancellationToken)
                 .ConfigureAwait(false);
 
@@ -267,7 +270,9 @@ internal static partial class Runner
                 RunId = AttemptReport.RunId,
                 ProjectRoot = config.ProjectRoot,
                 Env = targetEnv,
-                Notice = (name, line) =>
+                Notice = (name, line, level) => HostRun.PrepareNotice(config.AllSecrets, name, line, level),
+                WorkerNotice = (name, line) => HostRun.WorkerNotice(config.AllSecrets, name, line),
+                FinishNotice = (name, line) =>
                     Console.Error.WriteLine($"e2e: {name}: {Redactor.For(config.AllSecrets).Redact(line)}"),
                 ReserveHost = reservations.Reserve,
             };
@@ -311,6 +316,99 @@ internal static partial class Runner
                 1,
                 prepared.AllocationOf(target.Name)?.Limit
             );
+        }
+    }
+
+    // Upstream's `run` notices: a retry mode that will record nothing, then each target no test runs on.
+    private static void EmitRunNotices(RunOptions options, E2EConfig config, IReadOnlyList<TargetConfig> targets)
+    {
+        var scheduled = ScheduleSetups(options.Tests.Tests).Select(index => options.Tests.Tests[index]).ToList();
+        var perTarget = targets
+            .Select(target =>
+                (
+                    Target: target,
+                    Tests: scheduled
+                        .Where(test =>
+                            InMemoryRegistration.TargetsOptionOf(test) is not { } declared
+                            || declared.Contains(target.Name, StringComparer.Ordinal)
+                        )
+                        .ToList()
+                )
+            )
+            .ToList();
+        var pairs = perTarget
+            .SelectMany(entry =>
+                entry.Tests.Select(test =>
+                    (
+                        test.Trace ?? entry.Target.Trace.Mode,
+                        test.Video ?? entry.Target.Video.Mode,
+                        // A serial group retries as one, by the config's retries.
+                        test.Scopes.Any(scope => scope.Serial)
+                            ? config.Retries
+                            : test.Retries ?? config.Retries
+                    )
+                )
+            )
+            .ToList();
+        foreach (
+            var message in RecordingNotices
+                .Of(pairs)
+                .Concat(
+                    NoTests.EmptyTargetNotices([
+                        .. perTarget.Select(entry =>
+                            (entry.Target.Name, entry.Tests.Count(test => test.Saves is null))
+                        ),
+                    ])
+                )
+        )
+        {
+            HostRun.Notice(config.AllSecrets, new RunNotice(new RunNoticeSource(), NoticeLevel.Warning, message));
+        }
+    }
+
+    // Upstream's runner starts the services of every target with tests before the first test, so a context another target's test makes
+    // finds them. A target run starts its own, and every service that starts on its own; only the opt-in ones of the other targets are
+    // missing, and those are held here for the run. Each target's are held on their own, so one that fails releases no other's.
+    private static async Task HoldOptInServicesAsync(
+        RunOptions options,
+        E2EConfig config,
+        List<IAppProcesses> holds,
+        TargetFailures targetFailures,
+        CancellationToken cancellationToken
+    )
+    {
+        var optIn = config
+            .ServiceEntries.Where(entry => !entry.Service.StartsOnItsOwn)
+            .Select(entry => entry.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (var target in options.AllTargets ?? [])
+        {
+            if (!TargetIsPlanned(options, target) || !target.Needs.Any(optIn.Contains))
+            {
+                continue;
+            }
+
+            try
+            {
+                holds.Add(
+                    await RunApps
+                        .HoldServicesAsync(
+                            config,
+                            [target],
+                            cancellationToken,
+                            targetFailures.ServiceFailed,
+                            options.ForceSignal
+                        )
+                        .ConfigureAwait(false)
+                );
+            }
+            catch (E2EException cause)
+            {
+                // The target that needs the service starts it again in its own run, which reports the failure as its own.
+                Console.Error.WriteLine(
+                    $"e2e: target \"{target.Name}\": {Redactor.For(config.AllSecrets).Redact(cause.Message)}"
+                );
+            }
         }
     }
 
