@@ -39,16 +39,18 @@ See also the generated [API reference](/api/) for `ExploreOptions`.
 | `Debug`, `AiTrace` | `true` | `bool` | `false` (`E2E_DEBUG=1` and `E2E_AI_TRACE=1` turn them on) |
 | `EngineDefinition` | `WinAppEngine.Create(...)` | `IEngineDefinition` | the target's platform picks it |
 | `OnProgress` | `p => Console.WriteLine(p)` | callback | none |
+| `OnEvent` | `e => Console.WriteLine(e.Fact)` | `Action<RunEvent>` | none |
 
 - `Session` names a session the host already restored into `Engine`: the port has no setup runner to run it.
 - `Goal` is at most 2,000 characters.
 - `ChangedSince` explores the change since that ref, as [`--changed-since`](/reference/cli/#e2e-explore) does.
 - `MaxSteps` is from 1 to 100. `Timeout` is from 3 minutes to 2 hours.
 - `OnProgress` receives each moment as it happens: `Started`, `Planning`, `StepStarted`, `FindingReported`, `StepFinished`, and `Finished`.
+- `OnEvent` receives this exploration's run events, plus an `ExploreEvent` for each planning decision, step, and finding. Unless `Notice` takes it, what is decided before the run starts, such as the target it chose, arrives as a notice of the run after `run-started`. `run-finished` comes last. It must not block; a sink that throws is called no more. A call that throws (a cancel, or an app or engine that fails to start) sends no `run-finished`.
 
 ## Outcome
 
-`ExploreOutcome` holds `Status`, `ExitCode`, `Error`, and `Explore`, the record `report.run.explore` also holds.
+`ExploreOutcome` holds `Status`, `ExitCode`, `Error`, `Explore` (the record `Report.Run.Explore` also holds), `Report`, `ReportPath`, and `AiTracePath`. `Report` and `ReportPath` are null when `report.json` could not be written or read back. Explorations and tests of one process that share an output directory share one report. A cancelled call throws, and its interrupted result is in `report.json`.
 
 | Field | Meaning |
 | --- | --- |

@@ -243,7 +243,7 @@ public sealed class AWorkerOnAnAttachedSessionTests : IDisposable
         await controller.CancelAsync();
         Assert.Equal("CANCELLED", (await Assert.ThrowsAsync<EngineException>(() => pending)).Code);
         rejectStart.SetException(new AgentDeviceError("INVALID_ARGS", "recording already in progress"));
-        await Eventually(() => h2.Engine.Runtime.WorkerOf("ios", 0, null).Recording is null);
+        await Eventually(() => h2.Engine.Runtime.WorkerOf("ios", null, 0, null).Recording is null);
         await session2.DisposeAsync();
         await DisposeWorkersAsync(h2);
         Assert.Equal(0, Stops(h2));
