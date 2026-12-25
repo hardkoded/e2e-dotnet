@@ -24,6 +24,10 @@ public sealed class AcpSessionToolsWithStructuredAddressesTests : SessionTestBas
         ]);
 
         Assert.Matches("^[a-zA-Z0-9-]+$", turn.Server);
+        Assert.Equal(
+            "{}",
+            Assert.Single(turn.Log, entry => entry.ContainsKey("session"))["session"]!["toolMeta"]!.ToJsonString()
+        );
         Assert.Contains(("Observe the screen", "yes"), Permissions(turn));
         Assert.Contains(turn.Log, entry =>
             entry["call"]?.GetValue<string>() == "observe"

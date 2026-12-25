@@ -39,6 +39,7 @@ internal static partial class NativePresets
             options.Model,
             options.Effort,
             SignIn: "run `agy acp --login`",
+            ToolMeta: new Dictionary<string, object?> { ["antigravity/alwaysLoad"] = true },
             ToolIdentity: AntigravityToolIdentity
         );
 
