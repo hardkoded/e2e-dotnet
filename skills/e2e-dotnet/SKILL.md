@@ -180,6 +180,7 @@ targets run on one engine object, and its worker shuts down after its tests.
   the request a route's `ContinueAsync` sent. After a local Chromium crash,
   `App.OpenAsync()` or `Screen.NavigateAsync()` launches a fresh browser with
   empty cookies and storage. `Clock.PauseAtAsync` keeps a `SetFixedTimeAsync` time on an open page.
+  `performance.mark` and `measure` are timed on the clock.
 - **Requests after the fact:** `await using var calls = await WebContext.TrackRequestsAsync("**/api/orders")`
   before the action, then `await calls.WaitForAsync()`, `calls.Count`, or
   `calls.Requests()` after it. Use it for call counts and request bodies instead

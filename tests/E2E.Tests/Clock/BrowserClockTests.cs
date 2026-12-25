@@ -84,10 +84,8 @@ public sealed class BrowserClockTests
 
     private sealed record Reading(string Loaded, long Now, string Timer);
 
-    // Partial: upstream also times performance marks and measures on the fake clock. Playwright's clock answers those itself: a
-    // measure is a stub of fixed duration (COMPATIBILITY.md).
     [Fact]
-    public async Task Partial_Pauses_at_a_time_and_fires_a_timer_only_as_runFor_reaches_it_through_a_navigation_hiding_native_entries()
+    public async Task Pauses_at_a_time_and_fires_a_timer_only_as_runFor_reaches_it_through_a_navigation_timing_performance_marks_on_the_clock_and_hiding_native_entries()
     {
         await InAttemptAsync(
             async (session, app, clock, _) =>
@@ -97,19 +95,37 @@ public sealed class BrowserClockTests
                 await OpenAsync(session, app);
                 Assert.Equal(new Reading(Iso(T0 + Hour), T0 + Hour, "waiting"), await ReadAsync(session));
                 var page = WebEngineAdapter.SurfaceOf(session)!.Page();
+                var opened = await page.EvaluateAsync<JsonElement>(
+                    """
+                    () => {
+                      const opened = performance.mark('opened');
+                      const entries = [performance.getEntries(), performance.getEntriesByName('opened'), performance.getEntriesByType('mark')].map((list) => list.length);
+                      return { since: performance.now() - opened.startTime, entries };
+                    }
+                    """
+                );
+                Assert.Equal(0, opened.GetProperty("since").GetDouble());
                 Assert.Equal(
                     new[] { 0, 0, 0 },
-                    await page.EvaluateAsync<int[]>(
+                    opened.GetProperty("entries").EnumerateArray().Select(length => length.GetInt32())
+                );
+                await clock.RunForAsync(999);
+                Assert.Equal(new Reading(Iso(T0 + Hour), T0 + Hour + 999, "waiting"), await ReadAsync(session));
+                Assert.Equal(
+                    999,
+                    await page.EvaluateAsync<double>("() => performance.measure('waited', 'opened').duration")
+                );
+                Assert.Equal(
+                    999,
+                    await page.EvaluateAsync<double>(
                         """
                         () => {
-                          performance.mark('opened');
-                          return [performance.getEntries(), performance.getEntriesByName('opened'), performance.getEntriesByType('mark')].map((list) => list.length);
+                          const measure = performance.measure.bind(performance);
+                          return performance.now() - measure('lead', null, 'opened').duration;
                         }
                         """
                     )
                 );
-                await clock.RunForAsync(999);
-                Assert.Equal(new Reading(Iso(T0 + Hour), T0 + Hour + 999, "waiting"), await ReadAsync(session));
                 await clock.RunForAsync("00:01");
                 Assert.Equal(new Reading(Iso(T0 + Hour), T0 + Hour + 1999, "fired"), await ReadAsync(session));
                 await OpenAsync(session, app);

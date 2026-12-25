@@ -337,7 +337,7 @@ await WebContext.Clock.RunForAsync("00:10"); // fires every timer due in 10 seco
 await Expect.That(Screen.GetByText("Offer expired")).ToBeVisibleAsync();
 ```
 
-The clock covers every tab and holds for the rest of the test. Your test's own timeouts and waits keep real time. A time is epoch milliseconds, a date string, or a `DateTimeOffset`; ticks are milliseconds, or `"ss"`, `"mm:ss"`, or `"hh:mm:ss"`. Playwright for .NET takes whole milliseconds and a time from year 1 to 9999: a fraction of a millisecond is dropped, and a time outside that range is `INVALID_ARGUMENT`. See [`BrowserClock`](/api/E2E/BrowserClock/).
+The clock covers every tab and holds for the rest of the test. `performance.mark` and `performance.measure` are timed on it, so a measure from a mark is the time run between them, and `performance.getEntries()` and its variants stay empty. Your test's own timeouts and waits keep real time. A time is epoch milliseconds, a date string, or a `DateTimeOffset`; ticks are milliseconds, or `"ss"`, `"mm:ss"`, or `"hh:mm:ss"`. Playwright for .NET takes whole milliseconds and a time from year 1 to 9999: a fraction of a millisecond is dropped, and a time outside that range is `INVALID_ARGUMENT`. See [`BrowserClock`](/api/E2E/BrowserClock/).
 
 ## SurfaceOf
 
