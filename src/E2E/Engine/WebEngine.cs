@@ -2510,8 +2510,12 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             OperationContext operation,
             GotoWaitUntil? waitUntil,
             CancellationToken cancellationToken
-        ) =>
-            OnTabAsync(
+        )
+        {
+            // Upstream's settleScripts: app.open and screen.navigate that name no waitUntil settle the page's async scripts after
+            // DOMContentLoaded and leave the navigation to the app from then on.
+            var settleScripts = waitUntil is null;
+            return OnTabAsync(
                 operation,
                 () =>
                     ActedAsync(cancellationToken, () => GuardMutationAsync("navigation", cancellationToken, async () =>
@@ -2533,27 +2537,48 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                             );
                                             await SettlePendingErrorAsync(Page, budget, cancellationToken)
                                                 .ConfigureAwait(false);
-                                            await budget
-                                                .WithinAsync(
-                                                    Page.GotoAsync(
-                                                        resolved,
-                                                        new PageGotoOptions
-                                                        {
-                                                            // Upstream's navigationEvent: app.open and screen.navigate default to
-                                                            // DOMContentLoaded, so a stalled image does not hold them.
-                                                            WaitUntil = waitUntil switch
+
+                                            // A new document landed when its DOMContentLoaded fired, as upstream tells by the
+                                            // navigation's loaderId; a same-document navigation skips settleScripts.
+                                            var documentLoaded = false;
+                                            EventHandler<IPage>? onDocumentLoaded = (_, _) => documentLoaded = true;
+                                            Page.DOMContentLoaded += onDocumentLoaded;
+                                            try
+                                            {
+                                                await budget
+                                                    .WithinAsync(
+                                                        Page.GotoAsync(
+                                                            resolved,
+                                                            new PageGotoOptions
                                                             {
-                                                                GotoWaitUntil.Load => WaitUntilState.Load,
-                                                                GotoWaitUntil.NetworkIdle => WaitUntilState.NetworkIdle,
-                                                                _ => WaitUntilState.DOMContentLoaded,
-                                                            },
-                                                            Timeout = budget.PlaywrightTimeout,
-                                                        }
+                                                                // Upstream's navigationEvent: app.open and screen.navigate default to
+                                                                // DOMContentLoaded, so a stalled image does not hold them.
+                                                                WaitUntil = waitUntil switch
+                                                                {
+                                                                    GotoWaitUntil.Load => WaitUntilState.Load,
+                                                                    GotoWaitUntil.NetworkIdle =>
+                                                                        WaitUntilState.NetworkIdle,
+                                                                    _ => WaitUntilState.DOMContentLoaded,
+                                                                },
+                                                                Timeout = budget.PlaywrightTimeout,
+                                                            }
+                                                        )
                                                     )
-                                                )
-                                                .ConfigureAwait(false);
+                                                    .ConfigureAwait(false);
+                                            }
+                                            finally
+                                            {
+                                                Page.DOMContentLoaded -= onDocumentLoaded;
+                                            }
+
+                                            if (settleScripts && documentLoaded)
+                                            {
+                                                await SettleScriptsAsync(Page, budget, cancellationToken)
+                                                    .ConfigureAwait(false);
+                                            }
                                         },
                                         openPage: true,
+                                        settleScripts: settleScripts,
                                         cancellationToken: cancellationToken
                                     )
                                     .ConfigureAwait(false);
@@ -2575,6 +2600,51 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 openPage: true,
                 cancellationToken: cancellationToken
             );
+        }
+
+        /// <summary>
+        /// Waits a moment for the async scripts a document is still starting after DOMContentLoaded (upstream's <c>settleScripts</c> of
+        /// <c>chromium/page.ts</c>): none, a hidden page, or a document with no external async script returns at once. The allowance ends
+        /// the wait, as upstream's <c>raceWait</c> races its deadline and ignores the timeout; a navigation that leaves the document ends
+        /// it too.
+        /// </summary>
+        [SlopwatchSuppress(
+            "SW003",
+            "An allowance that runs out or a navigation that leaves the document leaves the page's scripts to settle on their own, as upstream ignores both"
+        )]
+        private static async Task SettleScriptsAsync(
+            IPage page,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            var allowance = Math.Min(200, budget.Left.TotalMilliseconds / 2);
+            if (allowance <= 0)
+            {
+                return;
+            }
+
+            cancellationToken.ThrowIfCancellationRequested();
+            var settle = page.EvaluateAsync(PageScript.SettleScripts);
+            _ = settle.ContinueWith(
+                static abandoned => _ = abandoned.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default
+            );
+            try
+            {
+                await settle.WaitAsync(TimeSpan.FromMilliseconds(allowance), cancellationToken).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                // The allowance ran out; the page's scripts settle on their own.
+            }
+            catch (PlaywrightException ex) when (WebErrors.IsNavigationRace(ex))
+            {
+                // The document the scripts were settling left for another: nothing is left to wait for.
+            }
+        }
 
         /// <summary>
         /// Upstream's web <c>openApp</c>: foregrounds the first tab or opens the configured URL, replacing all tabs on restart. A running
