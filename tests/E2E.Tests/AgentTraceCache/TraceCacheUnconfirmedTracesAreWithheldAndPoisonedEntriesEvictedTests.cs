@@ -53,6 +53,114 @@ public sealed class TraceCacheUnconfirmedTracesAreWithheldAndPoisonedEntriesEvic
     }
 
     [Fact]
+    public async Task Evicts_an_entry_a_soft_check_failed_on_although_a_later_check_passed()
+    {
+        var project = RunProject.CreateProject();
+        try
+        {
+            await RunProject.RunExistingAsync(project, TwoTapCounter.RunOptions(new TwoTapCounter.ExecutorRecord()));
+            var outcome = await RunSuiteAsync(project, async session =>
+            {
+                await session.Screen.NavigateAsync("/");
+                await session.Agent.ActAsync(TwoTapCounter.Instruction);
+                await Expect
+                    .Soft(session.Screen.GetByRole("status"))
+                    .ToHaveTextAsync("3", timeout: TimeSpan.FromMilliseconds(500));
+                await Expect.That(session.Screen.GetByRole("status")).ToBeVisibleAsync();
+            });
+
+            Assert.Equal(E2E.Reports.CacheWrite.Evicted, TwoTapCounter.ActStep(outcome).Cache?.Write);
+            Assert.Empty(Directory.GetFiles(Path.Combine(project.Dir, ".e2e", "cache")));
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
+    [Theory]
+    [InlineData("ran after a soft failure and was checked afterwards", true)]
+    [InlineData("was checked before a soft failure", false)]
+    public async Task Saves_a_step_that(string when, bool failsFirst)
+    {
+        _ = when;
+        var project = RunProject.CreateProject();
+        try
+        {
+            var outcome = await RunSuiteAsync(project, async session =>
+            {
+                async Task SoftFailureAsync() =>
+                    await Expect
+                        .Soft(session.Screen.GetByRole("status"))
+                        .ToHaveTextAsync("9", timeout: TimeSpan.FromMilliseconds(500));
+
+                await session.Screen.NavigateAsync("/");
+                if (failsFirst)
+                {
+                    await SoftFailureAsync();
+                }
+
+                await session.Agent.ActAsync(TwoTapCounter.Instruction);
+                await Expect.That(session.Screen.GetByRole("status")).ToHaveTextAsync("2");
+                if (!failsFirst)
+                {
+                    await SoftFailureAsync();
+                }
+            });
+
+            Assert.Equal(1, outcome.ExitCode);
+            Assert.Equal(E2E.Reports.CacheWrite.Saved, TwoTapCounter.ActStep(outcome).Cache?.Write);
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
+    // .NET-only: a soft toPass throws the poll's error, not the error of the step that failed inside it.
+    [Fact]
+    public async Task Saves_a_step_that_ran_after_a_soft_to_pass_failure()
+    {
+        var project = RunProject.CreateProject();
+        try
+        {
+            var outcome = await RunSuiteAsync(project, async session =>
+            {
+                await session.Screen.NavigateAsync("/");
+                await Expect
+                    .Soft(
+                        session.Screen,
+                        (Func<Task>)(
+                            () =>
+                                Expect
+                                    .That(session.Screen.GetByRole("status"))
+                                    .ToHaveTextAsync("9", timeout: TimeSpan.FromMilliseconds(100))
+                        )
+                    )
+                    .ToPassAsync(new PassOptions { Timeout = TimeSpan.FromMilliseconds(300) });
+                await session.Agent.ActAsync(TwoTapCounter.Instruction);
+                await Expect.That(session.Screen.GetByRole("status")).ToHaveTextAsync("2");
+            });
+
+            Assert.Equal(1, outcome.ExitCode);
+            Assert.Equal(E2E.Reports.CacheWrite.Saved, TwoTapCounter.ActStep(outcome).Cache?.Write);
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
+    private static Task<RunOutcome> RunSuiteAsync(FixtureProject project, Func<E2ESession, Task> body) =>
+        RunProject.RunExistingAsync(
+            project,
+            TwoTapCounter.RunOptions(new TwoTapCounter.ExecutorRecord()) with
+            {
+                Tests = [new InMemoryTest(TwoTapCounter.Title, body)],
+            }
+        );
+
+    [Fact]
     public async Task Keeps_a_recording_whose_only_check_is_a_screenshot_comparison_the_run_ignores()
     {
         var directory = BillingSession.TempCache();

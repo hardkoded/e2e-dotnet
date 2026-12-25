@@ -306,6 +306,8 @@ continues from the current screen when the app no longer matches.
   matcher, `AssertAsync`, `WaitForAsync`, or `locator.WaitForAsync` passes, so
   an unchecked act never replays. A plain-value `Assert.That`, `Expect.Poll`,
   `ExtractAsync`, another `ActAsync`, or the test passing confirms nothing.
+  When an `Expect.Soft` assertion fails, later checks do not confirm the
+  steps that were still unchecked; steps that run after it can still be saved.
 - Only the first attempt replays, except under `cache.strict`. Commit
   `.e2e/cache/` to share replays with CI. Under `cache.strict`, `ActAsync`
   never calls a model: `REPLAY_STALE` for a recording that no longer replays,

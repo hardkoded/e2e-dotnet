@@ -46,13 +46,14 @@ internal sealed class FailureWatch
 
     /// <summary>
     /// How the session's recordings settle when it closes. A close is not a verdict: a program may end, or be interrupted, between a replay and
-    /// the check after it, so what no check confirmed is left as it was, neither written nor evicted.
+    /// the check after it, so what no check confirmed is left as it was, neither written nor evicted. <paramref name="soft"/> are the
+    /// session's kept soft assertions (.NET-only: a launched session has them, upstream's <c>launch()</c> has no <c>expect.soft</c>).
     /// </summary>
-    public AttemptSettlement Settlement(StepRecorder steps)
+    public AttemptSettlement Settlement(StepRecorder steps, IReadOnlyList<SurvivedFailure> soft)
     {
         lock (_failures)
         {
-            return new AttemptSettlement(steps.LastVerifiedStepIndex, false, [.. _failures]);
+            return new AttemptSettlement(steps.LastVerifiedStepIndex, false, [.. _failures, .. soft]);
         }
     }
 }

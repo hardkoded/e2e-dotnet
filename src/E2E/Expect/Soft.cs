@@ -252,6 +252,7 @@ internal sealed class SoftFailures
     private readonly Lock _gate = new();
     private bool _open = true;
     private bool _kept;
+    private readonly List<SurvivedFailure> _survived = [];
 
     public SoftFailures(Action<TestException>? handler = null)
     {
@@ -260,6 +261,21 @@ internal sealed class SoftFailures
 
     /// <summary>Replaces the secrets the attempt knows when the failures are reported; the text as it is outside a session.</summary>
     internal Func<string, string> Redact { get; set; } = static text => text;
+
+    /// <summary>The attempt's steps (upstream's constructor argument <c>steps</c>): a kept failure is settled against them. Null outside a session.</summary>
+    internal StepRecorder? Steps { get; set; }
+
+    /// <summary>The kept failures the attempt went on after, as its recordings settle by them (upstream's <c>survived</c>).</summary>
+    internal IReadOnlyList<SurvivedFailure> Survived
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _survived];
+            }
+        }
+    }
 
     /// <summary>Whether any failure was kept, whether it waits for <see cref="Close"/> or went to the handler.</summary>
     public bool Any
@@ -305,6 +321,13 @@ internal sealed class SoftFailures
             }
 
             _kept = true;
+            if (Steps is { } steps)
+            {
+                // The test goes on: this failure settles the recordings it found unconfirmed, and later checks still confirm later steps.
+                steps.Survive();
+                _survived.Add(new SurvivedFailure(steps.LastVerifiedStepIndex, steps.CompletedAgentSteps, -1, true));
+            }
+
             if (_handler is null)
             {
                 _failures.Add(error);

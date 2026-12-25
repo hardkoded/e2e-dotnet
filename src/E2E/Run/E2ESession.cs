@@ -784,7 +784,7 @@ public sealed class E2ESession : IAsyncDisposable
                 Token = () => budget.Token,
                 Reason = reason,
                 CancelsOnTestTimeout = !options.PublishesAttempt,
-                TestFailed = () => softFailures.Any || testFailed(),
+                TestFailed = testFailed,
             };
             created = scope;
             if (options.Shared is { } shared)
@@ -1062,6 +1062,7 @@ public sealed class E2ESession : IAsyncDisposable
                 Pending = launched.Pending,
             };
             softFailures.Redact = text => scope.Redactor.Redact(text);
+            softFailures.Steps = scope.Steps;
             browser.Redact = text => scope.Redactor.Redact(text);
             app.OperationBudget = api => browser.OperationBudget(api);
 
@@ -3274,7 +3275,7 @@ public sealed class E2ESession : IAsyncDisposable
         var settlement = new AttemptSettlement(
             error is null ? _scope.Steps.LastVerifiedStepIndex : _scope.Steps.LastVerifiedAtFailure,
             !preserve,
-            []
+            Screen.SoftFailures.Survived
         );
 
         // The test's own recordings settle like a made context's: a passing check confirms an action only when it started after the action finished.
