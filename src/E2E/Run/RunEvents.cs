@@ -64,6 +64,16 @@ internal sealed partial class RunEventEmitter
         return new Subscription(this, subscriber);
     }
 
+    /// <summary>Stamps a fact with the next place in the order for one sink that takes it directly; no subscriber sees it.</summary>
+    public RunEvent Stamp(RunEventFact fact)
+    {
+        ArgumentNullException.ThrowIfNull(fact);
+        lock (_gate)
+        {
+            return new RunEvent(++_seq, DateTimeOffset.UtcNow, fact);
+        }
+    }
+
     /// <summary>Stamps the fact and hands it to every sink that has not been quarantined.</summary>
     public void Emit(RunEventFact fact)
     {
@@ -146,6 +156,9 @@ internal static class RunEvents
 
     /// <summary>Writes a fact to the process's events. A fact nobody listens to costs nothing; a sink that throws is quarantined.</summary>
     public static void Emit(RunEventFact fact) => Bus.Emit(fact);
+
+    /// <summary>Stamps a fact with the process's next place in the order, without handing it to any sink (.NET-only).</summary>
+    public static RunEvent Stamp(RunEventFact fact) => Bus.Stamp(fact);
 
     /// <summary>Adds a sink to the process's events; disposing the result removes it.</summary>
     public static IDisposable Subscribe(RunEventSubscriber subscriber) => Bus.Subscribe(subscriber);
