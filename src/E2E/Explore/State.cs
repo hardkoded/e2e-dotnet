@@ -150,7 +150,7 @@ internal sealed class ExploreState(
                 );
             }
 
-            var now = _time.GetUtcNow();
+            var now = Now();
             _open = new OpenStepRecord(
                 _steps.Count + 1,
                 Clip(_redactor.Redact(title), MaxTitleChars),
@@ -176,7 +176,7 @@ internal sealed class ExploreState(
                 open.Instruction,
                 status,
                 open.StartedAt,
-                TimeSpan.FromMilliseconds(Math.Max(0, (_time.GetUtcNow() - open.StartedAt).TotalMilliseconds)),
+                TimeSpan.FromMilliseconds(Math.Max(0, (Now() - open.StartedAt).Ticks / TimeSpan.TicksPerMillisecond)),
                 string.IsNullOrEmpty(summary) ? null : Clip(_redactor.Redact(summary), MaxSummaryChars),
                 errorCode
             );
@@ -228,7 +228,7 @@ internal sealed class ExploreState(
                 throw new InvalidOperationException("the exploration is over; no finding can be recorded");
             }
 
-            var now = _time.GetUtcNow();
+            var now = Now();
             var finding = new ReportExploreFinding(
                 Guid.CreateVersion7(now).ToString(),
                 _findings.Count,
@@ -343,6 +343,13 @@ internal sealed class ExploreState(
         {
             listener(progress);
         }
+    }
+
+    // Whole milliseconds, as upstream's `Date` keeps and report.json writes, so the record and the report agree.
+    private DateTimeOffset Now()
+    {
+        var now = _time.GetUtcNow();
+        return now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMillisecond));
     }
 
     private sealed record OpenStepRecord(int Index, string Title, string Instruction, DateTimeOffset StartedAt);

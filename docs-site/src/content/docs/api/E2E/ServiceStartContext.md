@@ -80,7 +80,8 @@ public IReadOnlyDictionary<string, string?> Env { get; init; }
 ```
 
 
-The environment variables of the runner (upstream's `env`): those of this process, unless a caller that starts the service sets others.
+The environment variables of the runner (upstream's `env`): the environment the run resolves against, such as
+`E2EFixture.RunEnvironment` when a fixture overrides it; this process's when the run sets none.
 
 **Value:** [IReadOnlyDictionary&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 

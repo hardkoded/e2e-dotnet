@@ -161,7 +161,7 @@ public IReadOnlyList<string>? InheritEnv { get; init; }
 ```
 
 
-Variable names, or prefixes ending in `*`, copied from [Env](/api/E2E/ServiceStartContext/#E2E_ServiceStartContext_Env): the environment of this process.
+Variable names, or prefixes ending in `*`, copied from [Env](/api/E2E/ServiceStartContext/#E2E_ServiceStartContext_Env): the runner's environment.
 
 **Value:** [IReadOnlyList&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 

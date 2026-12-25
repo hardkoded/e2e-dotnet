@@ -98,11 +98,14 @@ public sealed partial class WebEngineAdapter
         /// attempt runs on once it is done. A navigation that fails after a test route aborted its document request, or while the test
         /// holds the browser offline, failed because of what the test did: an action failure, not an engine fault. With
         /// <paramref name="openPage"/>, marks the tab the first navigation created as uncommitted until it succeeds; a tab whose first
-        /// navigation fails is closed (upstream's <c>needsNavigation</c>).
+        /// navigation fails is closed (upstream's <c>needsNavigation</c>). With <paramref name="settleScripts"/> (upstream's option of the
+        /// same name), the navigation is the app's own from the new document's DOMContentLoaded on, so a history change the page makes
+        /// while its scripts start is reported (upstream deletes the watch on <c>Page.domContentEventFired</c> after the commit).
         /// </summary>
         private async Task NavigatingAsync(
             Func<Task> work,
             bool openPage = false,
+            bool settleScripts = false,
             CancellationToken cancellationToken = default
         )
         {
@@ -138,7 +141,8 @@ public sealed partial class WebEngineAdapter
             // times out after the document committed keeps the tab.
             var committed = false;
             EventHandler<IFrame>? onCommit = null;
-            if (uncommitted is not null && page is not null)
+            EventHandler<IPage>? onDomContentLoaded = null;
+            if (page is not null && (uncommitted is not null || settleScripts))
             {
                 onCommit = (_, frame) =>
                 {
@@ -151,6 +155,23 @@ public sealed partial class WebEngineAdapter
                     }
                 };
                 page.FrameNavigated += onCommit;
+            }
+
+            if (settleScripts && page is not null)
+            {
+                onDomContentLoaded = (_, _) =>
+                {
+                    if (!committed)
+                    {
+                        return;
+                    }
+
+                    lock (_navigationAborts)
+                    {
+                        watch.Own = false;
+                    }
+                };
+                page.DOMContentLoaded += onDomContentLoaded;
             }
 
             try
@@ -169,6 +190,11 @@ public sealed partial class WebEngineAdapter
                             uncommitted.NeedsNavigation = false;
                             uncommitted = null;
                         }
+                    }
+
+                    if (onDomContentLoaded is not null)
+                    {
+                        page!.DOMContentLoaded -= onDomContentLoaded;
                     }
                 }
 
@@ -251,7 +277,7 @@ public sealed partial class WebEngineAdapter
         {
             lock (_navigationAborts)
             {
-                return _navigationAborts.Exists(watch => ReferenceEquals(watch.Page, page));
+                return _navigationAborts.Exists(watch => watch.Own && ReferenceEquals(watch.Page, page));
             }
         }
 
@@ -295,6 +321,12 @@ public sealed partial class WebEngineAdapter
         {
             /// <summary>The page it navigates, once its tab resolved.</summary>
             public IPage? Page { get; init; }
+
+            /// <summary>
+            /// Whether the app log still leaves the navigation to the step that asked for it: cleared at DOMContentLoaded when the
+            /// navigation settles scripts (upstream deletes the watch from <c>navigations</c> on <c>Page.domContentEventFired</c>).
+            /// </summary>
+            public bool Own { get; set; } = true;
 
             public string? Url { get; set; }
         }

@@ -314,7 +314,7 @@ Members of `E2ETest` in every framework:
   `BaseUrl` (the target URL with the run's port and no trailing slash, so
   `$"{App.BaseUrl}/api/users"` joins with one slash; null when the target
   declares no `app.url`). `Screen.NavigateAsync(path)` opens a path or URL (a path resolves against the target URL), and on the web opens a fresh tab after `App.CloseAsync`. A screen read, action, or `NewScreenAsync` before `App.OpenAsync()` fails with `APP_NOT_OPEN`. `NavigateAsync` fails with `ACTION_FAILED` when the response is `204 No Content` or starts a download.
-  On the web, `NavigateAsync` and the initial navigation of `App.OpenAsync()` wait for `DOMContentLoaded` by default, so a stalled image does not hold them; `Screen.BackAsync()` and `WebContext.ReloadAsync()`/`ForwardAsync()` wait for `load`.
+  On the web, `NavigateAsync` and the initial navigation of `App.OpenAsync()` wait for `DOMContentLoaded` by default, so a stalled image does not hold them, and then wait up to 150 ms for a document's external async scripts to settle while counting the page's own history changes from `DOMContentLoaded` on; `Screen.BackAsync()` and `WebContext.ReloadAsync()`/`ForwardAsync()` wait for `load`.
   `NavigateAsync`
   and the agent's navigate step admit only `http:`, `https:`, and the exact
   `about:blank`; any other scheme is `POLICY_DENIED`. `RestartAsync` keeps
