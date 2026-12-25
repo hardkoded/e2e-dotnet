@@ -66,7 +66,7 @@ internal sealed class CacheCli : IDisposable
 
     public void Invoke(params string[] args) => Invoke(args, env: null);
 
-    public void Invoke(string[] args, IReadOnlyDictionary<string, string?>? env)
+    public void Invoke(string[] args, IReadOnlyDictionary<string, string?>? env, Action<string>? delete = null)
     {
         var stdout = new StringWriter();
         var stderr = new StringWriter();
@@ -76,7 +76,8 @@ internal sealed class CacheCli : IDisposable
             stderr,
             interactive: false,
             Root,
-            env
+            env,
+            delete
         );
         Stdout = stdout.ToString();
         Stderr = stderr.ToString();

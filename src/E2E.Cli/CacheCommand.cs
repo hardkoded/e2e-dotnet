@@ -55,9 +55,9 @@ internal static partial class CacheCommand
     private static partial Regex TemporaryFile();
 
     /// <summary>
-    /// Runs one <c>e2e cache</c> command against the configured store directory (upstream's <c>cache</c>). Returns the process exit code: 2 for a
+    /// Runs one <c>e2e cache</c> command against the configured store directory (upstream's <c>cache</c>). Returns the process exit code: 2 for a file <c>clear</c> could not delete or a
     /// config or filesystem error, 0 otherwise, since an empty or absent cache is a fact, not a failure. <paramref name="cwd"/> and
-    /// <paramref name="env"/> are the process's by default.
+    /// <paramref name="env"/> are the process's by default. <paramref name="delete"/> is <see cref="File.Delete"/> by default (a test seam).
     /// </summary>
     public static int Run(
         IEnumerable<string> args,
@@ -65,7 +65,8 @@ internal static partial class CacheCommand
         TextWriter stderr,
         bool interactive,
         string? cwd = null,
-        IReadOnlyDictionary<string, string?>? env = null
+        IReadOnlyDictionary<string, string?>? env = null,
+        Action<string>? delete = null
     )
     {
         ArgumentNullException.ThrowIfNull(args);
@@ -114,7 +115,7 @@ internal static partial class CacheCommand
                     )
                 ),
                 "stats" => Stats(contents, stdout, stderr),
-                _ => Clear(contents, stdout, stderr),
+                _ => Clear(contents, stdout, stderr, delete ?? File.Delete),
             };
         }
         catch (Exception ex)
@@ -302,19 +303,40 @@ internal static partial class CacheCommand
 
     /// <summary>
     /// Deletes the store's own files and the directory when nothing else is left in it. Files the store never wrote stay: <c>cache.dir</c> can
-    /// point anywhere, and a mistyped one must not take a project's files with it.
+    /// point anywhere, and a mistyped one must not take a project's files with it. A file that cannot be deleted is left in place and named,
+    /// the rest still go, and the exit code is 2.
     /// </summary>
-    private static int Clear(CacheContents contents, TextWriter stdout, TextWriter stderr)
+    [SlopwatchSuppress(
+        "SW003",
+        "A file already gone is cleared, and a directory that stays non-empty is left in place, as upstream does"
+    )]
+    private static int Clear(CacheContents contents, TextWriter stdout, TextWriter stderr, Action<string> delete)
     {
-        var removable = contents.Entries.Select(entry => entry.KeyHash + ".json").Concat(contents.Unreadable).ToList();
+        // Leftover temporaries are neither entries nor foreign files; they go too.
+        var removable = contents
+            .Entries.Select(entry => entry.KeyHash + ".json")
+            .Concat(contents.Unreadable)
+            .Concat(Temporaries(contents.Directory));
+        var removed = 0;
+        var kept = new List<string>();
         foreach (var name in removable)
         {
-            File.Delete(Path.Combine(contents.Directory, name));
+            try
+            {
+                delete(Path.Combine(contents.Directory, name));
+                removed++;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                // Already gone, as upstream's ENOENT.
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                kept.Add($"{name} ({(ex is UnauthorizedAccessException ? "EACCES" : ex.Message)})");
+            }
         }
 
-        // Leftover temporaries are neither entries nor foreign files; they go too.
-        var removed = removable.Count + RemoveTemporaries(contents.Directory);
-        if (contents.Foreign.Count == 0)
+        if (kept.Count == 0 && contents.Foreign.Count == 0)
         {
             try
             {
@@ -327,34 +349,37 @@ internal static partial class CacheCommand
         }
 
         stdout.WriteLine(
-            removed == 0
+            removed == 0 && kept.Count == 0
                 ? "no replay cache entries to clear in " + contents.Directory
                 : "cleared " + removed.ToString(CultureInfo.InvariantCulture) + " file(s) from " + contents.Directory
         );
+        if (kept.Count > 0)
+        {
+            stderr.WriteLine(
+                $"{kept.Count} file(s) in {contents.Directory} could not be deleted and were left in place: {string.Join(", ", kept)}"
+            );
+        }
+
         WarnAboutSkipped(contents, stderr);
-        return 0;
+        return kept.Count > 0 ? 2 : 0;
     }
 
-    private static int RemoveTemporaries(string directory)
+    private static string[] Temporaries(string directory)
     {
-        string[] names;
         try
         {
-            names = [.. Directory.EnumerateFiles(directory).Select(path => Path.GetFileName(path))];
+            return
+            [
+                .. Directory
+                    .EnumerateFiles(directory)
+                    .Select(path => Path.GetFileName(path))
+                    .Where(name => TemporaryFile().IsMatch(name)),
+            ];
         }
         catch (Exception)
         {
-            return 0;
+            return [];
         }
-
-        var removed = 0;
-        foreach (var name in names.Where(name => TemporaryFile().IsMatch(name)))
-        {
-            File.Delete(Path.Combine(directory, name));
-            removed++;
-        }
-
-        return removed;
     }
 
     /// <summary>Names what was left alone, so a surprising count has an explanation.</summary>

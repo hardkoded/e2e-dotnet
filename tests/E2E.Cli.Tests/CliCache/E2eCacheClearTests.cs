@@ -48,6 +48,33 @@ public sealed class E2eCacheClearTests : IDisposable
     }
 
     [Fact]
+    public void Clears_the_rest_and_exits_2_when_a_file_cannot_be_deleted()
+    {
+        _cli.Seed(
+            (new string('a', 64), CacheCli.Trace(null, null, null, 1)),
+            (new string('b', 64), CacheCli.Trace(null, null, null, 1))
+        );
+        var stuck = new string('a', 64) + ".json";
+        _cli.Invoke(["clear"], env: null, delete: file =>
+        {
+            if (file.EndsWith(stuck, StringComparison.Ordinal))
+            {
+                throw new UnauthorizedAccessException("permission denied");
+            }
+
+            File.Delete(file);
+        });
+        Assert.Contains("cleared 1 file(s)", _cli.Stdout, StringComparison.Ordinal);
+        Assert.Contains(
+            $"could not be deleted and were left in place: {stuck} (EACCES)",
+            _cli.Stderr,
+            StringComparison.Ordinal
+        );
+        Assert.Equal([stuck], Directory.GetFileSystemEntries(_cli.Store).Select(Path.GetFileName));
+        Assert.Equal(2, _cli.ExitCode);
+    }
+
+    [Fact]
     public void Has_nothing_to_clear_when_the_store_was_never_written()
     {
         _cli.Invoke("clear");

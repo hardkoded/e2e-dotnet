@@ -1266,7 +1266,7 @@ internal sealed class LaunchFamily
                 // Cancellation cuts running calls at the attempt's close. Only steps verified before close can confirm recordings.
                 var settlement = opened.Session.BudgetCancelled
                     ? null
-                    : own.Failures.Settlement(opened.Session.Recorder);
+                    : own.Failures.Settlement(opened.Session.Recorder, opened.Session.Screen.SoftFailures.Survived);
                 List<Func<Task>>? closers = own.Cache is null
                     ? null
                     :

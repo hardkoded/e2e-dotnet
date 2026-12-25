@@ -114,6 +114,9 @@ internal sealed partial class StepRecorder : IStepReport
 
     // Upstream's lastVerifiedAtFailure (run/execute.ts): the index of the last verification when the test first failed, or when its teardown began.
     private int _lastVerifiedAtFailure = int.MinValue;
+    private readonly Lock _freeze = new();
+    private bool _frozenByStep;
+    private int _survivedSteps;
 
     // What the app logged this attempt, within AppLogLimits: redacted when it arrived, and cut only to KeptAppLogChars, so AppLog() can redact it again before its own cut.
     private readonly List<AppLogRecord> _logged = [];
@@ -283,9 +286,49 @@ internal sealed partial class StepRecorder : IStepReport
             ? frozen
             : LastVerifiedStepIndex;
 
-    /// <summary>Freezes <see cref="LastVerifiedAtFailure"/> at the last verification so far; the first call wins.</summary>
-    public void FreezeLastVerified() =>
-        Interlocked.CompareExchange(ref _lastVerifiedAtFailure, LastVerifiedStepIndex, int.MinValue);
+    /// <summary>Freezes <see cref="LastVerifiedAtFailure"/> at the last verification so far; the first call wins. A test failure holds it for good.</summary>
+    public void FreezeLastVerified()
+    {
+        lock (_freeze)
+        {
+            _frozenByStep = false;
+            TryFreeze();
+        }
+    }
+
+    /// <summary>
+    /// Lifts a freeze a failed step set, once a soft assertion shows the test goes on past its failures (.NET-only: upstream sets
+    /// <c>lastVerifiedAtFailure</c> only where the test fails, so its steps never freeze it). The soft assertion's own steps, or the
+    /// caught ones before it, are what failed.
+    /// </summary>
+    public void Survive()
+    {
+        var opened = Opened;
+        lock (_freeze)
+        {
+            // A step opened by now may still report its failure: a cut toPass try lands after the assertion that keeps it.
+            _survivedSteps = Math.Max(_survivedSteps, opened);
+            if (_frozenByStep)
+            {
+                _frozenByStep = false;
+                Volatile.Write(ref _lastVerifiedAtFailure, int.MinValue);
+            }
+        }
+    }
+
+    private void FreezeAtStep(int index)
+    {
+        lock (_freeze)
+        {
+            if (index >= _survivedSteps && TryFreeze())
+            {
+                _frozenByStep = true;
+            }
+        }
+    }
+
+    private bool TryFreeze() =>
+        Interlocked.CompareExchange(ref _lastVerifiedAtFailure, LastVerifiedStepIndex, int.MinValue) == int.MinValue;
 
     // A check that passes after the test has already failed proves nothing: freeze the boundary where the failure met it.
     private void MarkVerified(int index)
@@ -1234,7 +1277,7 @@ internal sealed partial class StepRecorder : IStepReport
             }
 
             record.DurationMs = (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-            FreezeLastVerified();
+            FreezeAtStep(record.Index);
 
             // A blocked verdict is a distinct outcome, not a product failure: the step's error names what stood in the way, and the report says so.
             var recorded = Recorded(cause);
