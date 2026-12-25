@@ -178,6 +178,7 @@ internal sealed class FakeTarget
         var (context, contextFake) = Fake<IBrowserContext>.New();
         contextFake.Members["NewCDPSessionAsync"] = _ => Task.FromResult(session);
         pageFake.Members["get_Context"] = _ => context;
+        pageFake.Members["get_Frames"] = _ => (IReadOnlyList<IFrame>)[];
         pageFake.Members["SetViewportSizeAsync"] = args =>
         {
             ViewportCalls.Add(((int)args[0]!, (int)args[1]!));
