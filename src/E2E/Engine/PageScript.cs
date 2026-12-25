@@ -1470,9 +1470,10 @@ internal static class PageScript
           const stopKey = Symbol.for("e2e.focusWatchStop:" + token);
           const replacedKey = Symbol.for("e2e.focusReplaced:" + token);
           const doc = el.ownerDocument;
+          const root = el.getRootNode();
           const roots = globalThis[Symbol.for("e2e.closedShadowRoots")];
           const activeOf = () => {
-            let active = doc?.activeElement ?? null;
+            let active = root?.activeElement ?? doc?.activeElement ?? null;
             while (active !== null && active !== undefined) {
               const leaf = (active.shadowRoot ?? roots?.get(active))?.activeElement;
               if (leaf === null || leaf === undefined) break;
@@ -1482,9 +1483,9 @@ internal static class PageScript
           };
           const stop = () => {
             el.removeEventListener("focus", check);
-            doc?.removeEventListener("focusin", check, true);
-            doc?.removeEventListener("input", stopOnOwnInput, true);
-            doc?.removeEventListener("keydown", stopOnOwnInput, true);
+            root?.removeEventListener("focusin", check, true);
+            root?.removeEventListener("input", stopOnOwnInput, true);
+            root?.removeEventListener("keydown", stopOnOwnInput, true);
           };
           const stopOnOwnInput = (event) => {
             const path = event.composedPath ? event.composedPath() : [event.target];
@@ -1499,9 +1500,9 @@ internal static class PageScript
             }
           };
           el.addEventListener("focus", check);
-          doc?.addEventListener("focusin", check, true);
-          doc?.addEventListener("input", stopOnOwnInput, true);
-          doc?.addEventListener("keydown", stopOnOwnInput, true);
+          root?.addEventListener("focusin", check, true);
+          root?.addEventListener("input", stopOnOwnInput, true);
+          root?.addEventListener("keydown", stopOnOwnInput, true);
           el[stopKey] = stop;
           return true;
         }

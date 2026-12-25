@@ -150,7 +150,11 @@ internal static partial class ReadSelector
     private static IEnumerable<QuotedValueSpan> NestedSelectorBodies(string part) =>
         QuotedValues(part).Where(quoted => NestedSelectorBodyPrefix().IsMatch(part[..quoted.Index]));
 
-    [GeneratedRegex(@"(?:^|\s)internal:(?:has|has-not)\s*=\s*\z", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    [GeneratedRegex(
+        @"(?:^|\s)internal:(?:has|has-not|and|or|chain)\s*=\s*\z",
+        RegexOptions.None,
+        matchTimeoutMilliseconds: 1000
+    )]
     private static partial Regex NestedSelectorBodyPrefix();
 
     // The attribute-bracket depth of a position in a selector part, counting brackets outside quoted values.

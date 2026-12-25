@@ -24,6 +24,9 @@ public sealed class ReadSelectorTests
     [InlineData("[role=option][selected]", false)]
     [InlineData("css=input[data-role=toggle][checked]", false)]
     [InlineData("css=li >> internal:has=\"role=checkbox[checked]\"", true)]
+    [InlineData("css=input >> internal:and=\"role=checkbox[checked]\"", true)]
+    [InlineData("internal:or=\"role=option[selected]\"", true)]
+    [InlineData("internal:chain=\"role=checkbox[checked]\"", true)]
     [InlineData("internal:has=\"role=option[selected]\"", true)]
     [InlineData("css=li >> internal:has=\"css=span >> role=checkbox[checked]\"", true)]
     [InlineData("role=button[name=\"role=checkbox[checked]\"]", false)]
@@ -64,6 +67,18 @@ public sealed class ReadSelectorTests
         "css=li >> internal:has=\"css=span >> role=checkbox >> e2e-state={\"checked\":true}\""
     )]
     [InlineData("css=li >> internal:has=\"Hello\"", "css=li >> internal:has=\"Hello\"")]
+    [InlineData(
+        "css=input >> internal:and=\"role=checkbox[checked]\"",
+        "css=input >> internal:and=\"role=checkbox >> e2e-state={\"checked\":true}\""
+    )]
+    [InlineData(
+        "internal:or=\"role=option[selected]\"",
+        "internal:or=\"role=option >> e2e-state={\"selected\":true}\""
+    )]
+    [InlineData(
+        "internal:chain=\"role=checkbox[checked]\"",
+        "internal:chain=\"role=checkbox >> e2e-state={\"checked\":true}\""
+    )]
     [InlineData("role=form[name=\"role=checkbox[checked=true]\"]", "role=form[name=\"role=checkbox[checked=true]\"]")]
     [InlineData("text=\"role=checkbox[checked=true]\"", "text=\"role=checkbox[checked=true]\"")]
     public void Moves_a_raw_role_state_filter_to_the_native_state_engine(string selector, string expected)
