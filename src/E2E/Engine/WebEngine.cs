@@ -2344,6 +2344,10 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         // The emulation each page got as it appeared, so the attempt's own page is ready before it shows.
         private readonly System.Runtime.CompilerServices.ConditionalWeakTable<IPage, Task> _emulated = new();
 
+        // One CDP session per page for history reads, kept for the page's life: detaching it while a test route holds a paused request
+        // does not answer, and the traversal has to supersede that request.
+        private readonly ConditionalWeakTable<IPage, Lazy<Task<ICDPSession>>> _historySessions = new();
+
         // The node ids of every tab, so no two tabs give one id.
         private readonly RefIds _ids = new();
 
@@ -2869,9 +2873,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         /// <summary>
         /// Resolves a locator against the page as it is now, in the engine: it projects the expression onto a Playwright locator over the
-        /// selector engines (<see cref="WebLocators.ProjectExpression"/>) and reads every match, fully, in one in-page round trip (upstream's
-        /// <c>locate</c> in <c>surface.ts</c>). Each match is read by the <c>e2e-read</c> engine in the task that finds it
-        /// (<see cref="ReadSelector"/>), so a page that replaces it a frame later cannot detach it before the read. A <c>displayValue</c> query
+        /// selector engines (<see cref="WebLocators.ProjectExpression"/>) and reads every match, fully (upstream's <c>locate</c> in
+        /// <c>surface.ts</c>). Where <see cref="ReadSelector.ReadsOffPage"/> allows it and the document has no closed shadow root, Playwright
+        /// matches in its utility world, past getters the page defines, and the matches are read through their handles, the reads standing
+        /// only if the query then matches the same elements. Otherwise each match is read by the <c>e2e-read</c> engine in the task that
+        /// finds it (<see cref="ReadSelector"/>), so a page that replaces it a frame later cannot detach it before the read. A <c>displayValue</c> query
         /// is filtered here by the value each element reported, so no per-node calls are needed; any <c>first</c>/<c>last</c>/<c>nth</c>
         /// on such a query then selects among those matches, and a filter placed after a position is checked on the selected element. A
         /// <c>visible</c> query drops the candidates whose hidden state the same read reported before either of those, so a position is among
@@ -2935,7 +2941,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             LocatorExpression expression,
             OperationBudget budget,
             CancellationToken cancellationToken,
-            ObservedScope? observed = null
+            ObservedScope? observed = null,
+            bool? inUtilityWorld = null
         )
         {
             // Handles a predicate query pins, disposed on every path that hands none of them out.
@@ -2946,22 +2953,31 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 RefuseCaptures(expression);
                 var frame = observed?.Frame
                     ?? await FrameOfAsync(WebLocators.FrameSelectors(expression), budget).ConfigureAwait(false);
+                // A raw role= state filter is matched where Playwright's own locator matches it, away from the page's getters, and its
+                // matches are read through their handles.
+                var nativeState = ReadSelector.FiltersNativeState(expression);
+                // .NET-only: other expressions are matched there too while the document has no closed shadow root, and read the same way.
+                var offPage =
+                    !nativeState
+                    && observed is null
+                    && (inUtilityWorld ?? ReadSelector.ReadsOffPage(expression))
+                    && !await HasClosedShadowRootsAsync(expression, budget).ConfigureAwait(false);
                 var projected = WebLocators.ProjectExpression(
                     Page,
                     expression,
                     new ProjectionOptions(_testIdAttribute, frame.Hidden, expression.IncludeHidden)
+                    {
+                        OffPage = offPage,
+                    }
                 );
-                // Every match is read by the `e2e-read` selector engine in the task that finds it, so a page that replaces it a frame later
-                // cannot detach it before the read. A predicate-filtered match is one element among many candidates (every input with a
+                // In the main world every match is read by the `e2e-read` selector engine in the task that finds it, so a page that replaces it
+                // a frame later cannot detach it before the read. A predicate-filtered match is one element among many candidates (every input with a
                 // value, every control the label engine kept). Re-resolving it by position at action time would act on a neighbor whenever
                 // the page inserted or removed an element in between, so such matches are pinned to the handles of the elements the query
                 // returned, and their reads are taken back from those very handles: what was read and what is acted on are one set of
                 // elements by construction.
                 var read = ReadSelector.Create(_testIdAttribute, ReadNode.SecureFieldSelector);
-                // A raw role= state filter is matched where Playwright's own locator matches it, away from the page's getters, and its
-                // matches are read through their handles.
-                var nativeState = ReadSelector.FiltersNativeState(expression);
-                var reading = nativeState ? projected.Locator : projected.Locator.Locator(read.Selector);
+                var reading = nativeState || offPage ? projected.Locator : projected.Locator.Locator(read.Selector);
                 async Task<IReadOnlyList<IElementHandle>> MatchAsync()
                 {
                     if (observed is not null)
@@ -2990,6 +3006,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     if (
                         observed is not null
                         || nativeState
+                        || offPage
                         || projected.DisplayValue is not null
                         || projected.Name is not null
                     )
@@ -3009,6 +3026,16 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                 )
                                 .ConfigureAwait(false)
                         : handles.Count == 0 ? default
+                        : offPage
+                            ? await budget
+                                .WithinAsync(
+                                    handles[0]
+                                        .EvaluateAsync<System.Text.Json.JsonElement>(
+                                            ReadSelector.ReadOffPageFunction,
+                                            new { testIdAttribute = _testIdAttribute, elements = handles }
+                                        )
+                                )
+                                .ConfigureAwait(false)
                         : await budget
                             .WithinAsync(
                                 handles[0]
@@ -3025,17 +3052,26 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                                     )
                             )
                             .ConfigureAwait(false);
+                    // .NET-only: no reads from a utility-world match means the document attached a closed shadow root since the check above,
+                    // the page removed a match, or a built-in the page replaced broke the read: locate through the main-world engines.
+                    if (offPage && handles!.Count > 0 && json.ValueKind != System.Text.Json.JsonValueKind.Array)
+                    {
+                        // The finally below releases this attempt's handles.
+                        return await LocateNowAsync(expression, budget, cancellationToken, inUtilityWorld: false)
+                            .ConfigureAwait(false);
+                    }
+
                     taken =
                         json.ValueKind == System.Text.Json.JsonValueKind.Array
                             ? System.Text.Json.JsonSerializer.Deserialize<WebNode?[]>(json, JsonDefaults.Options)!
                             : [];
-                    if (!nativeState || handles is not { Count: > 0 })
+                    if (!(nativeState || offPage) || handles is not { Count: > 0 })
                     {
                         break;
                     }
 
                     // The query and the read are two calls: the reads stand only if the query still matches the very elements read,
-                    // so no match is reported replaced or no longer in the state the selector filters on. The budget bounds the retries.
+                    // so no match is reported replaced or no longer what the query asks for. The budget bounds the retries.
                     var again = await MatchAsync().ConfigureAwait(false);
                     try
                     {
@@ -3063,6 +3099,13 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         }
                     }
 
+                    // A page that keeps changing the matches is read in the one task the main-world path queries and reads in.
+                    if (offPage)
+                    {
+                        return await LocateNowAsync(expression, budget, cancellationToken, inUtilityWorld: false)
+                            .ConfigureAwait(false);
+                    }
+
                     foreach (var handle in handles)
                     {
                         WebSupport.DisposeQuietly(handle);
@@ -3081,7 +3124,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
                 var reads = taken.Select(raw => raw!).ToList();
                 // Outside a probe and a predicate, its matches are still acted on through the locator, as every other selector's are.
-                if (nativeState && observed is null && projected is { DisplayValue: null, Name: null })
+                if ((nativeState || offPage) && observed is null && projected is { DisplayValue: null, Name: null })
                 {
                     foreach (var handle in handles ?? [])
                     {
@@ -3212,7 +3255,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     var stored = ToNode(reads[index], _testIdAttribute, located: true);
                     if (handles is null && reads.Count == 1)
                     {
-                        _strict.Set(stored.Ref.Id, expression);
+                        _strict.Set(stored.Ref.Id, expression, offPage);
                     }
 
                     located.Add(stored);
@@ -4757,17 +4800,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                             {
                                 var budget = Budget("back", cancellationToken, context.Timeout);
                                 await SettlePendingErrorAsync(Page, budget, cancellationToken).ConfigureAwait(false);
-                                await budget
-                                    .WithinAsync(
-                                        Page.GoBackAsync(
-                                            new PageGoBackOptions
-                                            {
-                                                WaitUntil = WaitUntilState.Load,
-                                                Timeout = budget.FullPlaywrightTimeout,
-                                            }
-                                        )
-                                    )
+                                var target = await HistoryTargetAsync(-1, "back", budget, cancellationToken)
                                     .ConfigureAwait(false);
+                                await TraverseAsync(-1, target, budget, cancellationToken).ConfigureAwait(false);
                             })
                             .ConfigureAwait(false);
                     }
@@ -4790,17 +4825,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         {
                             var budget = Budget("forward", cancellationToken);
                             await SettlePendingErrorAsync(Page, budget, cancellationToken).ConfigureAwait(false);
-                            await budget
-                                .WithinAsync(
-                                    Page.GoForwardAsync(
-                                        new PageGoForwardOptions
-                                        {
-                                            WaitUntil = WaitUntilState.Load,
-                                            Timeout = budget.FullPlaywrightTimeout,
-                                        }
-                                    )
-                                )
+                            var target = await HistoryTargetAsync(1, "forward", budget, cancellationToken)
                                 .ConfigureAwait(false);
+                            await TraverseAsync(1, target, budget, cancellationToken).ConfigureAwait(false);
                         })
                         .ConfigureAwait(false);
                 }
@@ -4809,6 +4836,138 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     throw WebErrors.Translate(ex, "forward");
                 }
             });
+
+        /// <summary>
+        /// The URL the tab's history moves to by <paramref name="delta"/>, or null on a browser without CDP history. Chromium has no
+        /// entry to go to when the tab has none: an action failure, not a no-op (upstream's <c>traverse</c>).
+        /// </summary>
+        private async Task<string?> HistoryTargetAsync(
+            int delta,
+            string direction,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            if (_options.BrowserName != BrowserName.Chromium)
+            {
+                return null;
+            }
+
+            var session = await HistorySessionAsync(Page, budget).ConfigureAwait(false);
+            var history = await budget
+                .WithinAsync(session.SendAsync("Page.getNavigationHistory"))
+                .ConfigureAwait(false);
+            var current = history!.Value.GetProperty("currentIndex").GetInt32();
+            var entries = history.Value.GetProperty("entries");
+            var index = current + delta;
+            if (index < 0 || index >= entries.GetArrayLength())
+            {
+                throw new EngineException(
+                    EngineErrorCodes.NotActionable,
+                    $"the tab has no page to go {direction} to",
+                    retryable: false
+                );
+            }
+
+            return entries[index].GetProperty("url").GetString() ?? "";
+        }
+
+        /// <summary>The page's CDP session for history reads; a session that failed to open is not kept, so the next call opens another.</summary>
+        private async Task<ICDPSession> HistorySessionAsync(IPage page, OperationBudget budget)
+        {
+            var entry = _historySessions.GetValue(page, static candidate => new Lazy<Task<ICDPSession>>(() =>
+                candidate.Context.NewCDPSessionAsync(candidate)
+            ));
+            try
+            {
+                return await budget.WithinAsync(entry.Value).ConfigureAwait(false);
+            }
+            catch
+            {
+                if (entry.Value.IsFaulted || entry.Value.IsCanceled)
+                {
+                    _historySessions.Remove(page);
+                }
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Moves the tab's history by <paramref name="delta"/> through Playwright. A pending navigation the traversal supersedes makes
+        /// Playwright report <c>net::ERR_ABORTED</c> before the target loads: the traversal landed when the target reaches its URL,
+        /// and fails when the target is the request that failed.
+        /// </summary>
+        private async Task TraverseAsync(
+            int delta,
+            string? target,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var requestUrl = target?.Split('#')[0];
+            EventHandler<IFrame>? onNavigated = null;
+            EventHandler<IRequest>? onRequestFailed = null;
+            if (target is not null)
+            {
+                onNavigated = (_, frame) =>
+                {
+                    if (ReferenceEquals(frame, Page.MainFrame) && frame.Url == target)
+                    {
+                        reached.TrySetResult();
+                    }
+                };
+                onRequestFailed = (_, request) =>
+                {
+                    if (request.IsNavigationRequest && request.Url == requestUrl)
+                    {
+                        failed.TrySetResult();
+                    }
+                };
+                Page.FrameNavigated += onNavigated;
+                Page.RequestFailed += onRequestFailed;
+            }
+            try
+            {
+                Task<IResponse?> navigation =
+                    delta < 0
+                        ? Page.GoBackAsync(
+                            new PageGoBackOptions
+                            {
+                                WaitUntil = WaitUntilState.Load,
+                                Timeout = budget.FullPlaywrightTimeout,
+                            }
+                        )
+                        : Page.GoForwardAsync(
+                            new PageGoForwardOptions
+                            {
+                                WaitUntil = WaitUntilState.Load,
+                                Timeout = budget.FullPlaywrightTimeout,
+                            }
+                        );
+                await budget.WithinAsync(navigation).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (target is not null && WebErrors.IsAborted(ex))
+            {
+                await budget.WithinAsync(Task.WhenAny(reached.Task, failed.Task)).ConfigureAwait(false);
+                if (failed.Task.IsCompleted && !reached.Task.IsCompleted)
+                {
+                    throw;
+                }
+            }
+            finally
+            {
+                if (onNavigated is not null)
+                {
+                    Page.FrameNavigated -= onNavigated;
+                }
+                if (onRequestFailed is not null)
+                {
+                    Page.RequestFailed -= onRequestFailed;
+                }
+            }
+        }
 
         public Task GotoAsync(
             string url,
@@ -7793,6 +7952,14 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             return roots;
         }
 
+        /// <summary>Whether the document <paramref name="expression"/> searches recorded a closed shadow root. .NET-only.</summary>
+        private Task<bool> HasClosedShadowRootsAsync(LocatorExpression expression, OperationBudget budget) =>
+            budget.WithinAsync(
+                WebLocators
+                    .DocumentElement(Page, WebLocators.FrameSelectors(expression))
+                    .EvaluateAllAsync<bool>(ReadSelector.HasClosedShadowRootsFunction)
+            );
+
         /// <summary>
         /// A node located as the only match of its locator keeps that locator strict, as upstream's does. When a second element now matches
         /// it, the node is ambiguous: acting could hit the wrong element, so it is stale. A node the observation listed, or one of several
@@ -7800,7 +7967,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// </summary>
         private async Task RequireNoNewTwinAsync(NodeRef node, OperationBudget budget)
         {
-            if (!_strict.TryGetValue(node.Id, out var expression))
+            if (!_strict.TryGetValue(node.Id, out var expression, out var locatedOffPage))
             {
                 return;
             }
@@ -7808,10 +7975,16 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             try
             {
                 // As upstream's strict locator: the locator is counted in the page, and a second match is a twin.
+                // Counted in the world it was located in; a closed shadow root attached since is only searched from the main world.
+                var offPage =
+                    locatedOffPage && !await HasClosedShadowRootsAsync(expression, budget).ConfigureAwait(false);
                 var projected = WebLocators.ProjectExpression(
                     Page,
                     expression,
                     new ProjectionOptions(_testIdAttribute, FrameHidden: false, expression.IncludeHidden)
+                    {
+                        OffPage = offPage,
+                    }
                 );
                 if (await budget.WithinAsync(projected.Locator.CountAsync()).ConfigureAwait(false) > 1)
                 {
@@ -11161,6 +11334,9 @@ internal static partial class WebErrors
     public static bool IsNavigationWithoutDocument(Exception cause) =>
         NavigationWithoutDocumentPattern().IsMatch(Message(cause));
 
+    /// <summary>Whether the browser aborted a navigation, as it does when a history traversal supersedes one still pending.</summary>
+    public static bool IsAborted(Exception cause) => AbortedPattern().IsMatch(Message(cause));
+
     /// <summary>Classifies the failure of an input call with no element behind it: a keystroke or a pointer event.</summary>
     public static E2EException ClassifyInput(Exception cause, string label) =>
         InputCutOff(cause, label) ?? Translate(cause, label);
@@ -11451,6 +11627,9 @@ internal static partial class WebErrors
         @"^(?:\w+\.\w+: )?(?:net::ERR_ABORTED\b|NS_BINDING_ABORTED\b|Aborted: 204 No Content|Download is starting)"
     )]
     private static partial Regex NavigationWithoutDocumentPattern();
+
+    [GeneratedRegex(@"^(?:\w+\.\w+: )?(?:net::ERR_ABORTED\b|NS_BINDING_ABORTED\b)")]
+    private static partial Regex AbortedPattern();
 
     [GeneratedRegex(@"Input of type ""[^""]+"" cannot be filled|Cannot type text into input\[type=number\]")]
     private static partial Regex IncompatibleFillPattern();

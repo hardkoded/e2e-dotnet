@@ -716,6 +716,48 @@ internal sealed class StateHarness
         return h;
     }
 
+    /// <summary>A worker's data for one device bound to slot 0, as <c>prepare</c> leaves it. Upstream's <c>resource</c> of <c>h.start</c>.</summary>
+    public static MobileWorkerData WorkerData(string target, string receiptDir, string? device = null) =>
+        new()
+        {
+            RunId = "run-1",
+            TargetName = target,
+            WorkerSlot = 0,
+            Env = new Dictionary<string, string>
+            {
+                [DeviceBindings.Variable(target)] = DeviceBindings.Encode([new SlotBinding { Device = device }]),
+                [DeviceBindings.ReceiptVariable(target)] = receiptDir,
+            },
+        };
+
+    /// <summary>Starts a worker of the v2 engine and opens one handle on it. Upstream's <c>engine.start!(…)</c> then <c>worker.launch(…)</c>.</summary>
+    public static async Task<(EngineWorker Worker, EngineSessionHandle Handle)> LaunchAsync(
+        Engine<MobileWorkerData> engine,
+        MobileWorkerData data,
+        string projectRoot
+    )
+    {
+        var worker = await engine
+            .Start!(
+                new EngineStartOptions<MobileWorkerData>
+                {
+                    Worker = data,
+                    ProjectRoot = projectRoot,
+                    OnNotice = _ => { },
+                }
+            )
+            .ConfigureAwait(false);
+        try
+        {
+            return (worker, await worker.Open(new EngineOpenOptions { AttemptId = "a1" }).ConfigureAwait(false));
+        }
+        catch
+        {
+            await worker.Dispose(new EngineDisposeOptions()).ConfigureAwait(false);
+            throw;
+        }
+    }
+
     /// <summary>Starts the worker of a slot: its bindings and receipt directory travel in the environment, as <c>prepare</c> leaves them. Upstream's <c>h.start({ resource })</c>.</summary>
     public Task StartAsync(int slot = 0, string? receiptDir = null, string? device = null)
     {

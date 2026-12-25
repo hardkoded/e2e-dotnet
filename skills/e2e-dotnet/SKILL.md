@@ -249,6 +249,11 @@ targets run on one engine object, and its worker shuts down after its tests.
   first navigation of `App.OpenAsync()` wait for `DOMContentLoaded` by default,
   so a stalled image does not hold them; `Screen.BackAsync()`,
   `WebContext.ForwardAsync()`, and `WebContext.ReloadAsync()` wait for `load`.
+  When the tab has no page in that direction, `Screen.BackAsync()` and
+  `WebContext.ForwardAsync()` fail and stay on the current URL. A new tab
+  keeps `about:blank` in its history, so back from the first loaded page goes
+  there instead of failing; a tab opened to a URL with `target="_blank"` or
+  `window.open(url)` does not.
 - **Window size over CDP:** on a headless Chromium attached over CDP,
   `outerWidth` and `outerHeight` match the viewport; a `resize` listener can
   still read the larger `outerHeight` from before the window is sized.

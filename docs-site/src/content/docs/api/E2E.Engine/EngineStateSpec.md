@@ -29,22 +29,6 @@ Upstream's `state` hooks of an engine: capturing and restoring the app's state.
 
 ## Properties
 
-<a id="E2E_Engine_EngineStateSpec_Available_"></a>
-<a id="E2E_Engine_EngineStateSpec_Available"></a>
-
-### Available
-
-
-```csharp
-public Func<bool>? Available { get; init; }
-```
-
-
-Whether the handle an attempt opened declares storage. .NET-only: upstream's handle declares `storage` or leaves it out when it is opened,
-and the port's engine declares its hooks once. Read after the attempt started; null (the default) is always.
-
-**Value:** [Func&lt;bool&gt;](https://learn.microsoft.com/dotnet/api/system.func-1)
-
 <a id="E2E_Engine_EngineStateSpec_Capture_"></a>
 <a id="E2E_Engine_EngineStateSpec_Capture"></a>
 

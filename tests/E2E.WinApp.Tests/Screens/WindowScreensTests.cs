@@ -103,12 +103,14 @@ public sealed class WindowScreensTests
     }
 
     [Fact]
-    public void Declares_the_screens_hooks_without_open()
+    public async Task Declares_the_screens_hooks_without_open()
     {
-        var handle = WinAppEngine.Create(Harness.Options());
+        await using var harness = new Harness();
+        var handle = await harness.OpenHandleAsync();
         Assert.NotNull(handle.Screens?.List);
-        Assert.NotNull(handle.Screens?.Activate);
+        Assert.NotNull(handle.Screens?.Focus);
         Assert.NotNull(handle.Screens?.Close);
         Assert.Null(handle.Screens?.Open);
+        await handle.Dispose!(new EngineDisposeOptions());
     }
 }

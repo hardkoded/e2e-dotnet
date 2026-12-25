@@ -535,6 +535,10 @@ params. A setup's run-unique value in a goal's `Params` goes in as
   or `Selected`, and a raw selector under a role locator or a `visible` query.
   There, a page that replaces or deletes the browser's own prototype getters can
   still decide the match.
+  Text, role, placeholder, test-id, substring-label, and raw-selector queries
+  also match past a getter the page defines on an element (a button input's
+  `value`). A `Visible` query, and any query in a document with a closed shadow
+  root, still sees such getters.
   `Keyboard.*` and `Mouse.*` are unfocused input: prefer `PressAsync` and
   `FillAsync` on a locator.
 - **`FrameLocator("#payment")`:** a `Screen` scoped to one iframe

@@ -112,7 +112,7 @@ Known limit, as upstream: if the app has never activated its window (a fresh lau
 | `SwipeAsync` on a node | With `PhysicalInput`, up and down turn the mouse wheel over the control, a few notches at a time. Left and right use its scroll pattern, as does any swipe without `PhysicalInput` or when the desktop cannot take input; the pattern steps by a share of the whole extent. On the screen, the largest scrollable control is swiped the same way, else, with `PhysicalInput`, the mouse wheel turns over the window for up and down. A swipe of the screen with no scrollable control is `NOT_ACTIONABLE`, except up or down with `PhysicalInput`. |
 | `ToHaveScreenshotAsync` | A capture of the main window with every secure field painted black. |
 
-The session also offers `HoverAsync`, `LongPressAsync`, `DragToAsync`, `SecondaryTapAsync` (a right click), and `TypeTextAsync` on `WindowSession`, which `WinAppEngineAdapter.ActiveSessions` lists.
+The session also offers `HoverAsync`, `LongPressAsync`, `DragToAsync`, `SecondaryTapAsync` (a right click), and `TypeTextAsync` on `WindowSession`, which `Window.Session` returns (`WinAppTest.Session` is the same session).
 
 ## Window controls
 
@@ -163,7 +163,7 @@ e2e explore "open the login form and sign in"
 e2e mcp
 ```
 
-On another host a `windows` target is `INVALID_CONFIG` before any session opens. A library caller of `Explore.ExploreAsync` with a `windows` target sets `ExploreOptions.Engine` to a `WinAppEngineAdapter`, or `ExploreOptions.EngineHandle` to the handle `WinAppEngine.Create` returns.
+On another host a `windows` target is `INVALID_CONFIG` before any session opens. A library caller of `Explore.ExploreAsync` with a `windows` target sets `ExploreOptions.EngineDefinition` to the `Engine<WinAppWorkerData>` that `WinAppEngine.Create` returns, or puts it on the target with `E2EConfig.WithTarget`.
 
 ## Requirements
 
