@@ -60,7 +60,7 @@ public sealed class ProjectExpressionTests
         // The label engine runs the reader in the page, with the reader's options, so only the labelled controls are
         // candidates; alone and in composition alike.
         const string ExactLabel =
-            """locator(e2e-label={"value":"Display name","testIdAttribute":"data-testid","secureFieldSelector":"input[type=password i], input[autocomplete=current-password]"})""";
+            """locator(e2e-label={"value":"Display name","testIdAttribute":"data-testid","secureFieldSelector":"input[type=password i], input[autocomplete=current-password i]"})""";
         Assert.Equal([ExactLabel], Chain(projected.Locator));
         Assert.Equal([ExactLabel], Chain(projected.Composable!));
         // A position waits for the predicate and also narrows the composable locator.

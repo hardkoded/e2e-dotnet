@@ -21,7 +21,7 @@ internal static class ReadNode
     /// selector because it is applied from two sides that cannot share code, the in-page reader and the screenshot masker. Upstream's
     /// value is <c>input[type="password" i]</c>; the port's reader also treats <c>autocomplete=current-password</c> as secure.
     /// </summary>
-    public const string SecureFieldSelector = "input[type=password i], input[autocomplete=current-password]";
+    public const string SecureFieldSelector = "input[type=password i], input[autocomplete=current-password i]";
 
     /// <summary>
     /// Picks a read's JSON data (everything but its live elements), called on the handle to that answer, and encodes it for transfer
