@@ -13,6 +13,20 @@ namespace E2E.Tests;
 /// <summary>The pages of upstream's <c>tests/helpers/fixture-app.ts</c> that the CDP, media, clock, and scroll tests use.</summary>
 internal static class FixtureApp
 {
+    private const string Values = """
+        <!doctype html>
+        <html>
+        <head><title>Fixture Values</title></head>
+        <body>
+        <h1>Values</h1>
+        <label>First <input name="first" value="shared"></label>
+        <label>Second <input name="second" value="shared"></label>
+        <label>Third <textarea name="third">shared</textarea></label>
+        <label>Other <input name="other" value="different"></label>
+        </body>
+        </html>
+        """;
+
     private const string Login = """
         <!doctype html>
         <html>
@@ -189,14 +203,25 @@ internal static class FixtureApp
             """;
     }
 
-    /// <summary>Starts the fixture app: <c>/login</c>, <c>/form</c>, <c>/page-errors</c>, <c>/media</c>, <c>/clock</c>, <c>/smooth-scroll</c>, <c>/pwa</c>, <c>/events</c>, and <c>/fresh</c>.</summary>
-    public static Task<TinySite> StartAsync()
+    /// <summary>Starts the fixture app: <c>/login</c> (and any unknown path), <c>/form</c>, <c>/values</c>, <c>/page-errors</c>, <c>/media</c>, <c>/clock</c>, <c>/smooth-scroll</c>, <c>/pwa</c>, <c>/events</c>, and <c>/fresh</c>. A path in <paramref name="redirects"/> answers <c>302</c> to its value.</summary>
+    public static Task<TinySite> StartAsync(IDictionary<string, string>? redirects = null)
     {
         return TinySite.StartAsync(async context =>
         {
             var url = context.Request.Url!;
+            if (redirects is not null && redirects.TryGetValue(url.AbsolutePath, out var redirect))
+            {
+                context.Response.StatusCode = 302;
+                context.Response.AddHeader("Location", redirect);
+                context.Response.Close();
+                return;
+            }
+
             switch (url.AbsolutePath)
             {
+                case "/values":
+                    await TinySite.RespondAsync(context, Values);
+                    return;
                 case "/form":
                     await TinySite.RespondAsync(context, Form);
                     return;

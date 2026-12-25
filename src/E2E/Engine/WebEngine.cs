@@ -2342,6 +2342,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         // The emulation each page got as it appeared, so the attempt's own page is ready before it shows.
         private readonly System.Runtime.CompilerServices.ConditionalWeakTable<IPage, Task> _emulated = new();
 
+        // One CDP session per page for history reads, kept for the page's life: detaching it while a test route holds a paused request
+        // does not answer, and the traversal has to supersede that request.
+        private readonly ConditionalWeakTable<IPage, Lazy<Task<ICDPSession>>> _historySessions = new();
+
         // The node ids of every tab, so no two tabs give one id.
         private readonly RefIds _ids = new();
 
@@ -4794,17 +4798,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             {
                                 var budget = Budget("back", cancellationToken, context.Timeout);
                                 await SettlePendingErrorAsync(Page, budget, cancellationToken).ConfigureAwait(false);
-                                await budget
-                                    .WithinAsync(
-                                        Page.GoBackAsync(
-                                            new PageGoBackOptions
-                                            {
-                                                WaitUntil = WaitUntilState.Load,
-                                                Timeout = budget.FullPlaywrightTimeout,
-                                            }
-                                        )
-                                    )
+                                var target = await HistoryTargetAsync(-1, "back", budget, cancellationToken)
                                     .ConfigureAwait(false);
+                                await TraverseAsync(-1, target, budget, cancellationToken).ConfigureAwait(false);
                             })
                             .ConfigureAwait(false);
                     }
@@ -4827,17 +4823,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         {
                             var budget = Budget("forward", cancellationToken);
                             await SettlePendingErrorAsync(Page, budget, cancellationToken).ConfigureAwait(false);
-                            await budget
-                                .WithinAsync(
-                                    Page.GoForwardAsync(
-                                        new PageGoForwardOptions
-                                        {
-                                            WaitUntil = WaitUntilState.Load,
-                                            Timeout = budget.FullPlaywrightTimeout,
-                                        }
-                                    )
-                                )
+                            var target = await HistoryTargetAsync(1, "forward", budget, cancellationToken)
                                 .ConfigureAwait(false);
+                            await TraverseAsync(1, target, budget, cancellationToken).ConfigureAwait(false);
                         })
                         .ConfigureAwait(false);
                 }
@@ -4846,6 +4834,138 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     throw WebErrors.Translate(ex, "forward");
                 }
             });
+
+        /// <summary>
+        /// The URL the tab's history moves to by <paramref name="delta"/>, or null on a browser without CDP history. Chromium has no
+        /// entry to go to when the tab has none: an action failure, not a no-op (upstream's <c>traverse</c>).
+        /// </summary>
+        private async Task<string?> HistoryTargetAsync(
+            int delta,
+            string direction,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            if (_options.BrowserName != BrowserName.Chromium)
+            {
+                return null;
+            }
+
+            var session = await HistorySessionAsync(Page, budget).ConfigureAwait(false);
+            var history = await budget
+                .WithinAsync(session.SendAsync("Page.getNavigationHistory"))
+                .ConfigureAwait(false);
+            var current = history!.Value.GetProperty("currentIndex").GetInt32();
+            var entries = history.Value.GetProperty("entries");
+            var index = current + delta;
+            if (index < 0 || index >= entries.GetArrayLength())
+            {
+                throw new EngineException(
+                    EngineErrorCodes.NotActionable,
+                    $"the tab has no page to go {direction} to",
+                    retryable: false
+                );
+            }
+
+            return entries[index].GetProperty("url").GetString() ?? "";
+        }
+
+        /// <summary>The page's CDP session for history reads; a session that failed to open is not kept, so the next call opens another.</summary>
+        private async Task<ICDPSession> HistorySessionAsync(IPage page, OperationBudget budget)
+        {
+            var entry = _historySessions.GetValue(page, static candidate => new Lazy<Task<ICDPSession>>(() =>
+                candidate.Context.NewCDPSessionAsync(candidate)
+            ));
+            try
+            {
+                return await budget.WithinAsync(entry.Value).ConfigureAwait(false);
+            }
+            catch
+            {
+                if (entry.Value.IsFaulted || entry.Value.IsCanceled)
+                {
+                    _historySessions.Remove(page);
+                }
+                throw;
+            }
+        }
+
+        /// <summary>
+        /// Moves the tab's history by <paramref name="delta"/> through Playwright. A pending navigation the traversal supersedes makes
+        /// Playwright report <c>net::ERR_ABORTED</c> before the target loads: the traversal landed when the target reaches its URL,
+        /// and fails when the target is the request that failed.
+        /// </summary>
+        private async Task TraverseAsync(
+            int delta,
+            string? target,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var requestUrl = target?.Split('#')[0];
+            EventHandler<IFrame>? onNavigated = null;
+            EventHandler<IRequest>? onRequestFailed = null;
+            if (target is not null)
+            {
+                onNavigated = (_, frame) =>
+                {
+                    if (ReferenceEquals(frame, Page.MainFrame) && frame.Url == target)
+                    {
+                        reached.TrySetResult();
+                    }
+                };
+                onRequestFailed = (_, request) =>
+                {
+                    if (request.IsNavigationRequest && request.Url == requestUrl)
+                    {
+                        failed.TrySetResult();
+                    }
+                };
+                Page.FrameNavigated += onNavigated;
+                Page.RequestFailed += onRequestFailed;
+            }
+            try
+            {
+                Task<IResponse?> navigation =
+                    delta < 0
+                        ? Page.GoBackAsync(
+                            new PageGoBackOptions
+                            {
+                                WaitUntil = WaitUntilState.Load,
+                                Timeout = budget.FullPlaywrightTimeout,
+                            }
+                        )
+                        : Page.GoForwardAsync(
+                            new PageGoForwardOptions
+                            {
+                                WaitUntil = WaitUntilState.Load,
+                                Timeout = budget.FullPlaywrightTimeout,
+                            }
+                        );
+                await budget.WithinAsync(navigation).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (target is not null && WebErrors.IsAborted(ex))
+            {
+                await budget.WithinAsync(Task.WhenAny(reached.Task, failed.Task)).ConfigureAwait(false);
+                if (failed.Task.IsCompleted && !reached.Task.IsCompleted)
+                {
+                    throw;
+                }
+            }
+            finally
+            {
+                if (onNavigated is not null)
+                {
+                    Page.FrameNavigated -= onNavigated;
+                }
+                if (onRequestFailed is not null)
+                {
+                    Page.RequestFailed -= onRequestFailed;
+                }
+            }
+        }
 
         public Task GotoAsync(
             string url,
@@ -11111,6 +11231,9 @@ internal static partial class WebErrors
     public static bool IsNavigationWithoutDocument(Exception cause) =>
         NavigationWithoutDocumentPattern().IsMatch(Message(cause));
 
+    /// <summary>Whether the browser aborted a navigation, as it does when a history traversal supersedes one still pending.</summary>
+    public static bool IsAborted(Exception cause) => AbortedPattern().IsMatch(Message(cause));
+
     /// <summary>Classifies the failure of an input call with no element behind it: a keystroke or a pointer event.</summary>
     public static E2EException ClassifyInput(Exception cause, string label) =>
         InputCutOff(cause, label) ?? Translate(cause, label);
@@ -11401,6 +11524,9 @@ internal static partial class WebErrors
         @"^(?:\w+\.\w+: )?(?:net::ERR_ABORTED\b|NS_BINDING_ABORTED\b|Aborted: 204 No Content|Download is starting)"
     )]
     private static partial Regex NavigationWithoutDocumentPattern();
+
+    [GeneratedRegex(@"^(?:\w+\.\w+: )?(?:net::ERR_ABORTED\b|NS_BINDING_ABORTED\b)")]
+    private static partial Regex AbortedPattern();
 
     [GeneratedRegex(@"Input of type ""[^""]+"" cannot be filled|Cannot type text into input\[type=number\]")]
     private static partial Regex IncompatibleFillPattern();
