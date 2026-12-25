@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
+using E2E.Reports;
 using E2E.Tests.Agent;
 using E2E.Tests.AgentAct;
 using static E2E.Tests.Explore.ExploreHarness;
@@ -48,7 +49,8 @@ public sealed class ExploreCleanupTests
         Assert.Contains("lease release refused", error.Message, StringComparison.Ordinal);
         Assert.Equal(3, outcome.Report!.Run.ExitCode);
         Assert.Contains(outcome.Report.Run.Errors, recorded =>
-            recorded.Message.Contains("lease release refused", StringComparison.Ordinal)
+            recorded.Phase == ErrorPhase.Cleanup
+            && recorded.Message.Contains("lease release refused", StringComparison.Ordinal)
         );
     }
 

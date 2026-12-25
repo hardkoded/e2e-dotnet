@@ -274,10 +274,10 @@ public Action<RunEvent>? OnEvent { get; init; }
 ```
 
 
-Receives this exploration's run events as they happen: the run's start, the notices decided before it as notices of the run, an
-[ExploreEvent](/api/E2E.Reports/ExploreEvent/) for each planning decision, step, and finding, the test's own events, and `run-finished` last.
-It must not block; a sink that throws is called no more and does not fail the run. A cancelled call throws and sends no
-`run-finished`. Upstream's `onEvent`.
+Receives this exploration's run events as they happen: the run's start, the notices decided before it as notices of the run
+(unless [Notice](#E2E_ExploreOptions_Notice) takes them), an [ExploreEvent](/api/E2E.Reports/ExploreEvent/) for each planning decision, step, and finding, the test's
+own events, and `run-finished` last. It must not block; a sink that throws is called no more and does not fail the run. A call
+that throws (a cancel, or an app or engine that fails to start) sends no `run-finished`. Upstream's `onEvent`.
 
 **Value:** [Action&lt;RunEvent&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
 

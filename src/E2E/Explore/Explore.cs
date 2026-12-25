@@ -172,7 +172,7 @@ public sealed class ExploreOptions
 public sealed record ExploreOutcome(RunStatus Status, int ExitCode, E2EException? Error, ReportExplore Explore)
 {
     /// <summary>
-    /// The run's report, as <see cref="ReportPath"/> holds it; null when the file could not be read back. Explorations and tests
+    /// The run's report, as <see cref="ReportPath"/> holds it; null when the file could not be written or read back. Explorations and tests
     /// of one process that share an output directory share one document.
     /// </summary>
     public Report? Report { get; init; }
@@ -248,7 +248,7 @@ public static class Explore
     )
     {
         ArgumentNullException.ThrowIfNull(options);
-        using var events = options.OnEvent is { } sink ? new EventSink(sink) : null;
+        using var events = EventSink.Enter(options.OnEvent);
         // Without a sink of the caller's, what is decided before the run starts waits for its start and reaches the run's events.
         var earlyNotices = new List<string>();
         var notice = options.Notice ?? earlyNotices.Add;
@@ -584,32 +584,44 @@ public static class Explore
             await ReportFile
                 .RecordRunErrorAsync(
                     resultsDirectory,
-                    ReportError.Of(ErrorSerializer.Serialize(failure, config.ProjectRoot, redactor.Redact)),
+                    ReportError.Of(ErrorSerializer.Serialize(failure, config.ProjectRoot, redactor.Redact), "cleanup"),
                     false,
                     CancellationToken.None
                 )
                 .ConfigureAwait(false);
         }
 
-        E2EException[] runErrors = uncaughtError is null ? [] : [uncaughtError];
+        // As upstream's runner does at its end: a trace file that could not be written is an error of the run, so it is settled before the
+        // verdict and the report are read. The file is the process's, so only a traced exploration answers for it.
+        var traced = options.AiTrace || E2EFixture.IsOn("E2E_AI_TRACE");
+        var traceFailure = traced
+            ? await ReportFile.WriteAiTraceAsync(resultsDirectory, CancellationToken.None).ConfigureAwait(false)
+            : null;
+        List<E2EException> runErrors = uncaughtError is null ? [] : [uncaughtError];
+        if (traceFailure is not null)
+        {
+            runErrors.Add(new InfrastructureException(traceFailure.Code, traceFailure.Message));
+        }
+
         var exitCode = ErrorSerializer.CombineExitCodes(
             cleanupErrors
                 .Concat(runErrors)
                 .Select(failure => ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category))
                 .Append(Runner.ExitCodeOf(error))
         );
-        var status = cleanupErrors.Count > 0 || runErrors.Length > 0 ? RunStatus.Failed : Runner.StatusOf(error);
-        // As a run does at its end: a trace file that could not be written is an error of the report, so it is settled before the report is read.
-        await ReportFile.WriteAiTraceAsync(resultsDirectory, CancellationToken.None).ConfigureAwait(false);
+        var status = cleanupErrors.Count > 0 || runErrors.Count > 0 ? RunStatus.Failed : Runner.StatusOf(error);
         var (report, reportPath, traces) = await ReportFile.ReadRunAsync(resultsDirectory).ConfigureAwait(false);
 
-        // The trace file is the process's, so only a traced exploration names it.
-        var aiTracePath =
-            options.AiTrace || E2EFixture.IsOn("E2E_AI_TRACE")
-                ? AiTrace.WrittenPath(Path.GetDirectoryName(Path.GetFullPath(resultsDirectory))!)
-                : null;
+        var aiTracePath = traced
+            ? AiTrace.WrittenPath(Path.GetDirectoryName(Path.GetFullPath(resultsDirectory))!)
+            : null;
         events?.Finished(exitCode, reportPath, aiTracePath, traces);
-        return new ExploreOutcome(status, exitCode, error ?? uncaughtError ?? cleanupErrors.FirstOrDefault(), record)
+        return new ExploreOutcome(
+            status,
+            exitCode,
+            error ?? runErrors.FirstOrDefault() ?? cleanupErrors.FirstOrDefault(),
+            record
+        )
         {
             Report = report,
             ReportPath = reportPath,
@@ -629,13 +641,22 @@ public static class Explore
 
         private readonly Action<RunEvent> _sink;
         private readonly IDisposable _subscription;
-        private long _seq;
         private bool _failed;
 
-        public EventSink(Action<RunEvent> sink)
+        /// <summary>
+        /// Makes the calling flow this exploration's own, with or without a sink, so one that runs inside another's flow is not heard by
+        /// that one's sink.
+        /// </summary>
+        public static EventSink? Enter(Action<RunEvent>? sink)
+        {
+            var entered = sink is null ? null : new EventSink(sink);
+            Flow.Value = entered;
+            return entered;
+        }
+
+        private EventSink(Action<RunEvent> sink)
         {
             _sink = sink;
-            Flow.Value = this;
             _subscription = RunEvents.Subscribe(new RunEventSubscriber("onEvent", runEvent =>
                 {
                     if (ReferenceEquals(Flow.Value, this))
@@ -656,9 +677,7 @@ public static class Explore
             // Nothing is heard after it: an event still being delivered is delivered before the subscription is gone.
             _subscription.Dispose();
             Hear(
-                new RunEvent(
-                    _seq + 1,
-                    DateTimeOffset.UtcNow,
+                RunEvents.Stamp(
                     new RunFinishedEvent
                     {
                         Status = exitCode switch
@@ -686,7 +705,6 @@ public static class Explore
                 return;
             }
 
-            _seq = runEvent.Seq;
             try
             {
                 _sink(runEvent);
@@ -696,9 +714,16 @@ public static class Explore
 #pragma warning restore CA1031
             {
                 _failed = true;
-                Console.Error.WriteLine(
-                    "e2e: onEvent threw: " + cause.Message + "; ignoring it for the rest of the run"
-                );
+                try
+                {
+                    Console.Error.WriteLine(
+                        "e2e: onEvent threw: " + cause.Message + "; ignoring it for the rest of the run"
+                    );
+                }
+                catch (IOException)
+                {
+                    // A broken stderr must not let the warning about a broken sink fail the run.
+                }
             }
         }
     }

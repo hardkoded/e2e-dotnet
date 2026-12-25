@@ -64,7 +64,7 @@ public string? AiTracePath { get; init; }
 ```
 
 
-Where the run's model calls were written; null when the exploration was not traced.
+Where the process's model calls were written; null when the exploration was not traced.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

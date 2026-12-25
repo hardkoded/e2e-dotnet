@@ -50,7 +50,7 @@ See also the generated [API reference](/api/) for `ExploreOptions`.
 
 ## Outcome
 
-`ExploreOutcome` holds `Status`, `ExitCode`, `Error`, `Explore` (the record `Report.Run.Explore` also holds), `Report`, `ReportPath`, and `AiTracePath`. `Report` and `ReportPath` are null when `report.json` could not be read back. Explorations and tests of one process that share an output directory share one report. A cancelled call throws, and its interrupted result is in `report.json`.
+`ExploreOutcome` holds `Status`, `ExitCode`, `Error`, `Explore` (the record `Report.Run.Explore` also holds), `Report`, `ReportPath`, and `AiTracePath`. `Report` and `ReportPath` are null when `report.json` could not be written or read back. Explorations and tests of one process that share an output directory share one report. A cancelled call throws, and its interrupted result is in `report.json`.
 
 | Field | Meaning |
 | --- | --- |

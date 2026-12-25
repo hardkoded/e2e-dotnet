@@ -76,6 +76,9 @@ internal static class ReportFile
 
         public ReportExplore? Explore { get; set; }
 
+        /// <summary>The file on disk lacks the last change to the run: its write failed or has not finished.</summary>
+        public bool Behind { get; set; }
+
         /// <summary>The trace page written for each test that kept one, by result id, as a path from the project root (<see cref="FinishedRun.Traces"/>).</summary>
         public Dictionary<string, string> Traces { get; } = new(StringComparer.Ordinal);
 
@@ -504,6 +507,7 @@ internal static class ReportFile
     // The caller holds the run's write gate.
     private static async Task WriteStateAsync(RunState state, string resultsRoot, CancellationToken cancellationToken)
     {
+        state.Behind = true;
         // Read from the results the run holds: a rerun that replaces an interrupted result clears the flag, while the retries of a test stay in its result.
         state.Interrupted = state.Results.Values.Any(entry => WasInterrupted(entry.Result));
         var (status, exitCode) = StatusOf(
@@ -589,6 +593,7 @@ internal static class ReportFile
         }
 
         await WriteReport.WriteJsonReportAsync(PathFor(resultsRoot), wire, cancellationToken).ConfigureAwait(false);
+        state.Behind = false;
     }
 
     // The part of this run's document that deciding what to carry reads, in the public form (.NET-only: upstream's builder holds the typed document).
@@ -618,7 +623,7 @@ internal static class ReportFile
 
     /// <summary>
     /// The document of the run whose results go to <paramref name="resultsRoot"/>, read back from <c>report.json</c>, that file's path, and
-    /// the trace pages the run kept; all null when the document cannot be read. .NET-only: upstream's runner holds the document it built.
+    /// the trace pages the run kept; all null when the document cannot be read or its last write failed. .NET-only: upstream's runner holds the document it built.
     /// </summary>
     public static async Task<(Report? Report, string? Path, IReadOnlyDictionary<string, string>? Traces)> ReadRunAsync(
         string resultsRoot
@@ -637,8 +642,12 @@ internal static class ReportFile
             var text = await File.ReadAllTextAsync(path).ConfigureAwait(false);
             var report = ReportSerializer.Read(JsonNode.Parse(text)!.AsObject());
 
-            // A file this process could not replace is an earlier run's.
-            if (state is null || !string.Equals(report.Run.Id, AttemptReport.RunId, StringComparison.Ordinal))
+            // A file this process could not replace is an earlier run's, or lacks what came after it.
+            if (
+                state is null
+                || state.Behind
+                || !string.Equals(report.Run.Id, AttemptReport.RunId, StringComparison.Ordinal)
+            )
             {
                 return (null, null, null);
             }
