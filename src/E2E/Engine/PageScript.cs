@@ -1356,6 +1356,59 @@ internal static class PageScript
         }
         """;
 
+    // The point inside the first piece of the element's own content that is in the viewport, relative to its padding box, or null. Runs in
+    // the page (upstream's firstContentArea and firstArea of box(), node-ops.ts): a label whose first content is its checkbox is clicked
+    // there, not on a link it ends with or on a floated or hidden leading child.
+    public const string FirstContentPoint = """
+        (element) => {
+          const doc = element.ownerDocument;
+          const view = doc.defaultView;
+          const ownStyle = view.getComputedStyle(element);
+          if (ownStyle.display !== 'inline') return null;
+          const firstArea = (rects) => {
+            for (const rect of rects) {
+              if (rect.width > 0 && rect.height > 0) return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+            }
+            return null;
+          };
+          const replacedTags = new Set(['img', 'video', 'audio', 'canvas', 'iframe', 'embed', 'object', 'input', 'textarea', 'select', 'button', 'meter', 'progress']);
+          const contentArea = (el, keep) => {
+            const own = () => firstArea(Array.from(el.getClientRects()).filter(keep));
+            if (!(el instanceof HTMLElement) || replacedTags.has(el.tagName.toLowerCase()) || view.getComputedStyle(el).display !== 'inline') return own();
+            const visit = (container) => {
+              const assigned = container instanceof HTMLSlotElement ? container.assignedNodes() : [];
+              const nodes = assigned.length > 0 ? assigned : Array.from(container.childNodes);
+              for (const child of nodes) {
+                if (child.nodeType === 3) {
+                  const parent = child.assignedSlot ?? child.parentElement;
+                  if (parent !== null && view.getComputedStyle(parent).visibility !== 'visible') continue;
+                  const range = doc.createRange();
+                  range.selectNode(child);
+                  const box = firstArea(Array.from(range.getClientRects()).filter(keep));
+                  if (box !== null) return box;
+                  continue;
+                }
+                if (!(child instanceof Element)) continue;
+                const style = view.getComputedStyle(child);
+                if (style.display === 'none' || style.float !== 'none' || style.position === 'absolute' || style.position === 'fixed') continue;
+                const box = style.display === 'contents' || style.visibility !== 'visible' ? visit(child.shadowRoot ?? child) : contentArea(child, keep);
+                if (box !== null) return box;
+              }
+              return null;
+            };
+            return visit(el.shadowRoot ?? el) ?? own();
+          };
+          const width = view.innerWidth;
+          const height = view.innerHeight;
+          const area = contentArea(element, (rect) => rect.x < width && rect.y < height && rect.x + rect.width > 0 && rect.y + rect.height > 0) ?? contentArea(element, () => true);
+          if (area === null) return null;
+          const outer = element.getBoundingClientRect();
+          const borderLeft = Number.parseInt(ownStyle.borderLeftWidth || '', 10) || 0;
+          const borderTop = Number.parseInt(ownStyle.borderTopWidth || '', 10) || 0;
+          return { x: area.x + area.width / 2 - outer.x - borderLeft, y: area.y + area.height / 2 - outer.y - borderTop };
+        }
+        """;
+
     // Runs in the page (upstream's pickStandIn, actions.ts). A component library (Element Plus) hides a native checkbox or radio under its
     // label's styled spans with z-index: -1, or gives it no box at all, so Playwright refuses the input itself though a user's click there
     // reaches it through the label. Returns that label, or null to click the control itself. The choice reads the control and its labels

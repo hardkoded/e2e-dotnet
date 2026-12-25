@@ -779,7 +779,7 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Partial_Hover_follows_a_target_that_parent_hover_shifts_out_from_under_the_pointer_allows_disabled_targets_and_succeeds_when_its_own_move_covers_moves_or_remounts_the_target()
+    public async Task Hover_follows_a_target_that_parent_hover_shifts_out_from_under_the_pointer_allows_disabled_targets_and_succeeds_when_its_own_move_covers_moves_or_remounts_the_target()
     {
         await using var own = await TabAsync("/plain");
         await own.SetBodyAsync(
@@ -837,8 +837,20 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         await own.PerformAsync(await own.OnlyAsync("#remounts"), new LocatorAction.Hover(), 3_000);
         Assert.False(await own.Page.EvaluateAsync<bool>("() => document.querySelector('#remount-tip').hidden"));
 
-        // Upstream then hovers a checkbox its own label covers, clipped to 1px; Playwright's hover, which the port drives, refuses it
-        // because the label intercepts pointer events.
+        await own.Page.EvaluateAsync(
+            """
+            () => {
+              document.body.insertAdjacentHTML('beforeend', '<label id="notify" style="position:absolute;left:300px;top:400px;width:140px;height:44px"><input id="notify-box" type="checkbox" style="position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0,0,0,0)">Notify me</label><div id="notify-tip" hidden style="position:absolute;left:294px;top:390px;width:160px;height:64px;background:#9e9">Sends a daily digest</div>');
+              document.querySelector('#notify').addEventListener('pointerenter', () => {
+                const box = document.querySelector('#notify-box');
+                box.replaceWith(box.cloneNode(true));
+                document.querySelector('#notify-tip').hidden = false;
+              }, { once: true });
+            }
+            """
+        );
+        await own.PerformAsync(await own.OnlyAsync("#notify-box"), new LocatorAction.Hover(), 3_000);
+        Assert.False(await own.Page.EvaluateAsync<bool>("() => document.querySelector('#notify-tip').hidden"));
     }
 
     [Fact]
@@ -1425,7 +1437,6 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         Assert.Contains("Not a checkbox or radio button", failure.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>Partial: Playwright presses the floated link and the hidden leading box of upstream's other two labels, so they are left out.</summary>
     [Theory]
     [InlineData(
         """<label id="consent"><input id="tos" type="checkbox"> I agree to the <a href="#terms">Terms of Service and Privacy Policy</a></label>"""
@@ -1433,7 +1444,13 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
     [InlineData(
         """<label id="consent"><input id="tos" type="checkbox" style="position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0,0,0,0)"> Remember me</label>"""
     )]
-    public async Task Partial_Taps_and_unchecks_a_consent_label(string html)
+    [InlineData(
+        """<label id="consent"><a href="#terms" style="float:right">Terms</a><input id="tos" type="checkbox"> I agree</label>"""
+    )]
+    [InlineData(
+        """<label id="consent"><span style="display:inline-block;width:48px;height:48px;visibility:hidden"></span><input id="tos" type="checkbox"> Remember me</label>"""
+    )]
+    public async Task Taps_and_unchecks_a_consent_label(string html)
     {
         await using var own = await TabAsync("/plain");
         await own.SetBodyAsync(html);

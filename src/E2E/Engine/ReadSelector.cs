@@ -294,6 +294,96 @@ internal static partial class ReadSelector
         return result.ToString();
     }
 
+    /// <summary>
+    /// <paramref name="selector"/> with the string <c>name</c> filter of each raw <c>role=form</c> part moved into a
+    /// <see cref="FormNameSelector"/> part after it: Playwright computes the form's name through <c>form.ariaLabelledByElements</c>, which
+    /// a control named <c>ariaLabelledByElements</c> shadows (e2e-inc/e2e#3958). .NET-only.
+    /// </summary>
+    public static string WithFormName(string selector)
+    {
+        var parts = WebLocators.SelectorParts(selector);
+        var changed = false;
+        for (var i = 0; i < parts.Count; i++)
+        {
+            var part = parts[i];
+            var head = FormRolePart().Match(part);
+            if (!head.Success)
+            {
+                continue;
+            }
+
+            var rest = part[head.Length..];
+            var filter = NameFilter().Match(rest);
+            if (!filter.Success)
+            {
+                continue;
+            }
+
+            var value = Regex.Replace(filter.Groups["value"].Value, @"\\(.)", "$1");
+            var remaining = rest.Remove(filter.Index, filter.Length);
+            parts[i] =
+                head.Value
+                + remaining.TrimEnd()
+                + " >> "
+                + FormNameSelector(value, filter.Groups["flags"].Value == "s")
+                + (i < parts.Count - 1 ? " " : "");
+            changed = true;
+        }
+
+        return changed ? string.Join(">>", parts) : selector;
+    }
+
+    /// <summary>Playwright selector engine name of <see cref="FormNameSelectorEngineSource"/>. .NET-only.</summary>
+    public const string FormNameSelectorEngine = "e2e-form-name";
+
+    /// <summary>The selector that keeps the forms whose accessible name matches <paramref name="value"/>, read natively. .NET-only.</summary>
+    private static string FormNameSelector(string value, bool caseSensitive) =>
+        FormNameSelectorEngine + "=" + JsonSerializer.Serialize(new FormNameSelectorBody(value, caseSensitive), Json);
+
+    /// <summary>
+    /// The engine behind <c>e2e-form-name=&lt;json&gt;</c>: forms under the query root whose accessible name, read by the reader's native
+    /// getters, matches the body's. .NET-only: Playwright's role selector reads the name through the control-shadowed property.
+    /// </summary>
+    public const string FormNameSelectorEngineSource = $$"""
+        () => {
+        {{PageScript.ClosedShadowHelpersSource}}
+          const readerOf = () => {
+        {{ReadSemantics.PlainAttributeKey}}
+        {{ReadSemantics.Prelude}}
+            return { nameOf, roleOf };
+          };
+          const normalize = (text) => text.replace(/\s+/gu, " ").trim();
+          const queryAll = (root, selector) => {
+            const reader = readerOf();
+            const body = JSON.parse(selector);
+            const expected = normalize(body.value);
+            const fold = body.caseSensitive ? expected : expected.toLowerCase();
+            const candidates = [];
+            if (root.nodeType === 1) candidates.push(root);
+            else {
+              matchesIn(root, "form, [role]", candidates);
+              for (const closed of closedRootsUnder(root, [])) matchesIn(closed, "form, [role]", candidates);
+            }
+            return candidates.filter((el) => {
+              if (reader.roleOf(el) !== "form") return false;
+              const name = normalize(reader.nameOf(el, "form", true) ?? "");
+              return (body.caseSensitive ? name : name.toLowerCase()) === fold;
+            });
+          };
+          return { queryAll, query: (root, selector) => queryAll(root, selector)[0] ?? null };
+        }
+        """;
+
+    [GeneratedRegex(@"^\s*\*?(?:internal:)?role\s*=\s*form\b", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex FormRolePart();
+
+    [GeneratedRegex(
+        @"\[\s*name\s*=\s*(?<quote>[""'])(?<value>(?:\\.|(?!\k<quote>).)*)\k<quote>\s*(?<flags>[is]?)\s*\]",
+        RegexOptions.ExplicitCapture,
+        matchTimeoutMilliseconds: 1000
+    )]
+    private static partial Regex NameFilter();
+
     [GeneratedRegex(
         @"^\s*\*?(internal:)?role\s*=\s*(?<role>[^\[\s]+)",
         RegexOptions.None,
@@ -451,4 +541,6 @@ internal static partial class ReadSelector
 
     // What the e2e-read selector body carries into the page: the locate's token and the reader's options (upstream's ReadSelectorBody).
     private sealed record ReadSelectorBody(string Token, string TestIdAttribute, string SecureFieldSelector);
+
+    private sealed record FormNameSelectorBody(string Value, bool CaseSensitive);
 }

@@ -85,9 +85,8 @@ public sealed class HeldKeyboardInputTests
         });
     }
 
-    /// <summary>Partial: Playwright presses Shift before it refuses the unknown key, so upstream's empty event log is left out.</summary>
     [Fact]
-    public async Task Partial_Rejects_an_unknown_key_before_sending_any_part_of_a_chord()
+    public async Task Rejects_an_unknown_key_before_sending_any_part_of_a_chord()
     {
         await AttemptAsync(async session =>
         {
@@ -95,6 +94,7 @@ public sealed class HeldKeyboardInputTests
                 session.Screen.Keyboard.PressAsync("Shift+UnknownKey")
             );
             Assert.Equal("INVALID_ARGUMENT", error.Code);
+            Assert.Equal(string.Empty, await EventsAsync(session));
         });
     }
 

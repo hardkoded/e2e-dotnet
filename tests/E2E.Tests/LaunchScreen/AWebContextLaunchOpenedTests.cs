@@ -136,20 +136,23 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
                     await WriteAsync(response, "<title>Ready</title><img src=\"/hangs\">");
                     return;
                 case "/lazy-editor":
+                    var query = context.Request.Url.Query;
                     await WriteAsync(
                         response,
-                        """
-                        <!doctype html><label>Formula bar <input value="Total"></label><script>
-                          const original = document.querySelector('input');
-                          const upgrade = () => {
-                            const upgraded = original.cloneNode();
-                            upgraded.value = original.value;
-                            original.replaceWith(upgraded);
-                            upgraded.focus();
-                          };
-                          original.addEventListener('focus', upgrade, { once: true });
-                        </script>
-                        """
+                        "<!doctype html><label>Formula bar <input "
+                            + (query == "?date" ? "type=\"date\"" : "value=\"Total\"")
+                            + "></label><script>\n"
+                            + "  const original = document.querySelector('input');\n"
+                            + "  const upgrade = () => {\n"
+                            + "    const upgraded = original.cloneNode();\n"
+                            + "    upgraded.value = original.value;\n"
+                            + "    original.replaceWith(upgraded);\n"
+                            + "    upgraded.focus();\n"
+                            + "  };\n"
+                            + "  original.addEventListener('focus', "
+                            + (query == "?microtask" ? "() => queueMicrotask(upgrade)" : "upgrade")
+                            + ", { once: true });\n"
+                            + "</script>"
                     );
                     return;
                 case "/cell-editor":
@@ -596,7 +599,7 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Partial_Reaches_the_field_the_app_swaps_in_as_it_takes_focus_for_focus_press_and_fill()
+    public async Task Reaches_the_field_the_app_swaps_in_as_it_takes_focus_for_focus_press_and_fill()
     {
         await using var context = await OpenAsync();
         var members = context.Screen.Members<WebScreenMembers>();
@@ -609,7 +612,15 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
         await context.Screen.NavigateAsync("/lazy-editor");
         await formula.PressAsync("ControlOrMeta+a");
         Assert.Equal("true,0,5", await members.EvaluateAsync<string>(Selection));
-        // Upstream also fills the field. Playwright's own fill writes the copy as "SumTotal", a gap the port tracks in a follow-up issue.
+        await context.Screen.NavigateAsync("/lazy-editor");
+        await formula.FillAsync("Sum");
+        Assert.Equal("Sum", await members.EvaluateAsync<string>("() => document.querySelector('input').value"));
+        await context.Screen.NavigateAsync("/lazy-editor?microtask");
+        await formula.FillAsync("Sum");
+        Assert.Equal("Sum", await members.EvaluateAsync<string>("() => document.querySelector('input').value"));
+        await context.Screen.NavigateAsync("/lazy-editor?date");
+        await context.Screen.GetByLabel("Formula bar").FillAsync("2027-04-14");
+        Assert.Equal("2027-04-14", await members.EvaluateAsync<string>("() => document.querySelector('input').value"));
         await context.Screen.NavigateAsync("/placeholder-field");
         await members.Locator("#temp").FillAsync("Coffee");
         Assert.Equal("Coffee", await members.Locator("#sku").InputValueAsync());

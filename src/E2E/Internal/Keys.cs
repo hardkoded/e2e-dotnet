@@ -72,6 +72,30 @@ internal static class Keys
     public static ConfigurationException KeyboardRefusesSecret(string owner, string method) =>
         new("POLICY_DENIED", $"{owner}.keyboard.{method} cannot take a secret: fill it into a field with locator.fill");
 
+    /// <summary>
+    /// Throws <c>INVALID_ARGUMENT</c> for a key or chord whose part is not one of Playwright's key names or a single character, before any
+    /// part of the chord is pressed. An unknown key in a chord no longer sends its modifiers first (e2e-inc/e2e#3759). .NET-only.
+    /// </summary>
+    public static void RequirePlaywrightChord(string key, string api)
+    {
+        var parts =
+            key == "+" ? ["+"]
+            : key.EndsWith("++", StringComparison.Ordinal) ? [.. key[..^2].Split('+'), "+"]
+            : key.Split('+');
+        if (
+            parts.Length > 0
+            && parts.All(part => NamedKey.IsMatch(part) || KeyGrammar.ParseKey(part)?.Character is not null)
+        )
+        {
+            return;
+        }
+
+        throw new TestException(
+            "INVALID_ARGUMENT",
+            api + ": Unknown key; name a key such as \"Enter\", \"Digit5\", or \"ControlOrMeta+KeyA\""
+        );
+    }
+
     /// <summary>Throws <c>INVALID_ARGUMENT</c> for anything but a key in the grammar <see cref="KeyGrammar.ParseKey"/> accepts. Upstream's <c>requireKey</c>.</summary>
     public static void RequireKey(string? key)
     {
