@@ -8213,7 +8213,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// </summary>
         private static async Task FillElementAsync(IElementHandle element, string value, OperationBudget budget)
         {
+            await StartFocusWatchAsync(element).ConfigureAwait(false);
             Exception? failure = null;
+            var replaced = false;
             try
             {
                 await element
@@ -8222,41 +8224,63 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
             catch (Exception ex) when (WebErrors.IsPlaywright(ex))
             {
-                if (await ConnectedAsync(element))
-                {
-                    throw;
-                }
                 failure = ex;
-            }
-
-            if (await ConnectedAsync(element))
-            {
-                return;
-            }
-
-            budget.ThrowIfExpired();
-            var focused = await FocusedHandleAsync(element).ConfigureAwait(false);
-            try
-            {
-                if (focused is IElementHandle replacement)
-                {
-                    await replacement
-                        .FillAsync(value, new ElementHandleFillOptions { Timeout = budget.PlaywrightTimeout })
-                        .ConfigureAwait(false);
-                    return;
-                }
             }
             finally
             {
-                if (focused is not null)
+                replaced = await StopFocusWatchAsync(element).ConfigureAwait(false);
+            }
+
+            if (replaced && !await ConnectedAsync(element).ConfigureAwait(false))
+            {
+                budget.ThrowIfExpired();
+                var focused = await FocusedHandleAsync(element).ConfigureAwait(false);
+                try
                 {
-                    WebSupport.DisposeQuietly(focused);
+                    if (focused is IElementHandle replacement)
+                    {
+                        await replacement
+                            .FillAsync(value, new ElementHandleFillOptions { Timeout = budget.PlaywrightTimeout })
+                            .ConfigureAwait(false);
+                        return;
+                    }
+                }
+                finally
+                {
+                    if (focused is not null)
+                    {
+                        WebSupport.DisposeQuietly(focused);
+                    }
                 }
             }
 
             if (failure is not null)
             {
                 throw failure;
+            }
+        }
+
+        private static async Task StartFocusWatchAsync(IElementHandle element)
+        {
+            try
+            {
+                await element.EvaluateAsync<object>(PageScript.StartFocusWatch).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+            {
+                return;
+            }
+        }
+
+        private static async Task<bool> StopFocusWatchAsync(IElementHandle element)
+        {
+            try
+            {
+                return await element.EvaluateAsync<bool>(PageScript.StopFocusWatch).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+            {
+                return false;
             }
         }
 
@@ -8293,10 +8317,17 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     .ConfigureAwait(false);
                 if (picked is IElementHandle label)
                 {
-                    return label;
-                }
+                    if (await LabelCentreHitAsync(label).ConfigureAwait(false))
+                    {
+                        return label;
+                    }
 
-                WebSupport.DisposeQuietly(picked);
+                    WebSupport.DisposeQuietly(label);
+                }
+                else
+                {
+                    WebSupport.DisposeQuietly(picked);
+                }
             }
             catch (PlaywrightException ex) when (WebErrors.Message(ex).Contains(Unrendered, StringComparison.Ordinal))
             {
@@ -8330,13 +8361,47 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             return null;
         }
 
+        private static async Task<bool> LabelCentreHitAsync(IElementHandle label)
+        {
+            try
+            {
+                return await label
+                    .EvaluateAsync<bool>(
+                        """
+                        (label) => {
+                          const rect = label.getBoundingClientRect();
+                          if (!(rect.width > 0 && rect.height > 0)) return false;
+                          const hit = label.ownerDocument.elementsFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)[0];
+                          return hit !== undefined && (hit === label || label.contains(hit));
+                        }
+                        """
+                    )
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+            {
+                return false;
+            }
+        }
+
         private static async Task<IJSHandle?> FocusedHandleAsync(IElementHandle element)
         {
             try
             {
                 return await element
                     .EvaluateHandleAsync(
-                        "el => { const active = el.ownerDocument?.activeElement; return active !== null && active !== undefined && active !== el.ownerDocument.body ? active : null; }"
+                        """
+                        (el) => {
+                          const roots = globalThis[Symbol.for("e2e.closedShadowRoots")];
+                          let active = el.ownerDocument?.activeElement ?? null;
+                          while (active !== null && active !== undefined) {
+                            const leaf = (active.shadowRoot ?? roots?.get(active))?.activeElement;
+                            if (leaf === null || leaf === undefined) break;
+                            active = leaf;
+                          }
+                          return active !== null && active !== undefined && active !== el.ownerDocument?.body ? active : null;
+                        }
+                        """
                     )
                     .ConfigureAwait(false);
             }

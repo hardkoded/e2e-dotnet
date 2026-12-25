@@ -313,19 +313,30 @@ internal static partial class ReadSelector
             }
 
             var rest = part[head.Length..];
-            var filter = NameFilter().Match(rest);
-            if (!filter.Success)
+            var attributes = ParseRoleAttributes(rest);
+            var names = attributes?.Where(attribute => attribute.Name == "name").ToList();
+            if (attributes is null || names is not { Count: 1 })
             {
                 continue;
             }
 
-            var value = Regex.Replace(filter.Groups["value"].Value, @"\\(.)", "$1");
-            var remaining = rest.Remove(filter.Index, filter.Length);
+            var name = names[0];
+            if (name.IsRegex || name.Value is null)
+            {
+                continue;
+            }
+
+            var internalRole = head.Value.Contains("internal:", StringComparison.Ordinal);
+            var flags = name.Flags?.ToLowerInvariant() ?? string.Empty;
+            var includeHidden = attributes.Any(attribute =>
+                attribute.Name == "include-hidden" && attribute.Value is null or "true"
+            );
+            var remaining = rest.Remove(name.Start, name.Length);
             parts[i] =
                 head.Value
                 + remaining.TrimEnd()
                 + " >> "
-                + FormNameSelector(value, filter.Groups["flags"].Value == "s")
+                + FormNameSelector(name.Value, flags != "i", internalRole && flags == "i", includeHidden)
                 + (i < parts.Count - 1 ? " " : "");
             changed = true;
         }
@@ -337,8 +348,10 @@ internal static partial class ReadSelector
     public const string FormNameSelectorEngine = "e2e-form-name";
 
     /// <summary>The selector that keeps the forms whose accessible name matches <paramref name="value"/>, read natively. .NET-only.</summary>
-    private static string FormNameSelector(string value, bool caseSensitive) =>
-        FormNameSelectorEngine + "=" + JsonSerializer.Serialize(new FormNameSelectorBody(value, caseSensitive), Json);
+    private static string FormNameSelector(string value, bool caseSensitive, bool substring, bool includeHidden) =>
+        FormNameSelectorEngine
+        + "="
+        + JsonSerializer.Serialize(new FormNameSelectorBody(value, caseSensitive, substring, includeHidden), Json);
 
     /// <summary>
     /// The engine behind <c>e2e-form-name=&lt;json&gt;</c>: forms under the query root whose accessible name, read by the reader's native
@@ -350,14 +363,14 @@ internal static partial class ReadSelector
           const readerOf = () => {
         {{ReadSemantics.PlainAttributeKey}}
         {{ReadSemantics.Prelude}}
-            return { nameOf, roleOf };
+            return { accessibleName, nameOf, roleOf };
           };
           const normalize = (text) => text.replace(/\s+/gu, " ").trim();
           const queryAll = (root, selector) => {
             const reader = readerOf();
             const body = JSON.parse(selector);
             const expected = normalize(body.value);
-            const fold = body.caseSensitive ? expected : expected.toLowerCase();
+            const fold = body.caseSensitive ? expected : expected.toUpperCase();
             const candidates = [];
             if (root.nodeType === 1) candidates.push(root);
             else {
@@ -366,23 +379,170 @@ internal static partial class ReadSelector
             }
             return candidates.filter((el) => {
               if (reader.roleOf(el) !== "form") return false;
-              const name = normalize(reader.nameOf(el, "form", true) ?? "");
-              return (body.caseSensitive ? name : name.toLowerCase()) === fold;
+              const name = normalize((body.includeHidden ? reader.accessibleName(el, "form", false) : reader.nameOf(el, "form", true)) ?? "");
+              const hay = body.caseSensitive ? name : name.toUpperCase();
+              return body.substring ? hay.includes(fold) : hay === fold;
             });
           };
           return { queryAll, query: (root, selector) => queryAll(root, selector)[0] ?? null };
         }
         """;
 
+    private static List<RoleAttribute>? ParseRoleAttributes(string rest)
+    {
+        var attributes = new List<RoleAttribute>();
+        var i = 0;
+        while (true)
+        {
+            while (i < rest.Length && char.IsWhiteSpace(rest[i]))
+            {
+                i++;
+            }
+
+            if (i >= rest.Length)
+            {
+                return attributes;
+            }
+
+            if (rest[i] != '[')
+            {
+                return null;
+            }
+
+            var start = i++;
+            while (i < rest.Length && char.IsWhiteSpace(rest[i]))
+            {
+                i++;
+            }
+
+            var nameStart = i;
+            while (i < rest.Length && (char.IsLetterOrDigit(rest[i]) || rest[i] == '-'))
+            {
+                i++;
+            }
+
+            if (i == nameStart)
+            {
+                return null;
+            }
+
+            var name = rest[nameStart..i];
+            while (i < rest.Length && char.IsWhiteSpace(rest[i]))
+            {
+                i++;
+            }
+
+            if (i < rest.Length && rest[i] == ']')
+            {
+                i++;
+                attributes.Add(new RoleAttribute(start, i - start, name, null, null, false));
+                continue;
+            }
+
+            if (i >= rest.Length || rest[i] != '=')
+            {
+                return null;
+            }
+
+            i++;
+            while (i < rest.Length && char.IsWhiteSpace(rest[i]))
+            {
+                i++;
+            }
+
+            if (i >= rest.Length)
+            {
+                return null;
+            }
+
+            string? value = null;
+            string? flags = null;
+            var isRegex = false;
+            if (rest[i] is '"' or '\'')
+            {
+                var quote = rest[i++];
+                var text = new StringBuilder();
+                while (i < rest.Length && rest[i] != quote)
+                {
+                    if (rest[i] == '\\' && i + 1 < rest.Length)
+                    {
+                        i++;
+                    }
+
+                    text.Append(rest[i++]);
+                }
+
+                if (i >= rest.Length)
+                {
+                    return null;
+                }
+
+                i++;
+                value = text.ToString();
+                while (i < rest.Length && char.IsWhiteSpace(rest[i]))
+                {
+                    i++;
+                }
+
+                if (i < rest.Length && rest[i] is 'i' or 'I' or 's' or 'S')
+                {
+                    flags = rest[i++].ToString();
+                    while (i < rest.Length && char.IsWhiteSpace(rest[i]))
+                    {
+                        i++;
+                    }
+                }
+            }
+            else if (rest[i] == '/')
+            {
+                isRegex = true;
+                i++;
+                while (i < rest.Length && rest[i] != '/')
+                {
+                    if (rest[i] == '\\' && i + 1 < rest.Length)
+                    {
+                        i++;
+                    }
+
+                    i++;
+                }
+
+                if (i >= rest.Length)
+                {
+                    return null;
+                }
+
+                i++;
+                while (i < rest.Length && char.IsLetter(rest[i]))
+                {
+                    i++;
+                }
+            }
+            else
+            {
+                var valueStart = i;
+                while (i < rest.Length && rest[i] != ']' && !char.IsWhiteSpace(rest[i]))
+                {
+                    i++;
+                }
+
+                value = rest[valueStart..i];
+            }
+
+            if (i >= rest.Length || rest[i] != ']')
+            {
+                return null;
+            }
+
+            i++;
+            attributes.Add(new RoleAttribute(start, i - start, name, value, flags, isRegex));
+        }
+    }
+
     [GeneratedRegex(@"^\s*\*?(?:internal:)?role\s*=\s*form\b", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex FormRolePart();
 
-    [GeneratedRegex(
-        @"\[\s*name\s*=\s*(?<quote>[""'])(?<value>(?:\\.|(?!\k<quote>).)*)\k<quote>\s*(?<flags>[is]?)\s*\]",
-        RegexOptions.ExplicitCapture,
-        matchTimeoutMilliseconds: 1000
-    )]
-    private static partial Regex NameFilter();
+    private sealed record RoleAttribute(int Start, int Length, string Name, string? Value, string? Flags, bool IsRegex);
 
     [GeneratedRegex(
         @"^\s*\*?(internal:)?role\s*=\s*(?<role>[^\[\s]+)",
@@ -542,5 +702,5 @@ internal static partial class ReadSelector
     // What the e2e-read selector body carries into the page: the locate's token and the reader's options (upstream's ReadSelectorBody).
     private sealed record ReadSelectorBody(string Token, string TestIdAttribute, string SecureFieldSelector);
 
-    private sealed record FormNameSelectorBody(string Value, bool CaseSensitive);
+    private sealed record FormNameSelectorBody(string Value, bool CaseSensitive, bool Substring, bool IncludeHidden);
 }

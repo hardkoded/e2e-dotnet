@@ -1441,12 +1441,76 @@ internal static class PageScript
           };
           const width = view.innerWidth;
           const height = view.innerHeight;
-          const area = contentArea(element, (rect) => rect.x < width && rect.y < height && rect.x + rect.width > 0 && rect.y + rect.height > 0) ?? contentArea(element, () => true);
+          const visible = contentArea(element, (rect) => rect.x < width && rect.y < height && rect.x + rect.width > 0 && rect.y + rect.height > 0);
+          const area = visible === null
+            ? contentArea(element, () => true)
+            : (() => {
+                const left = Math.max(0, visible.x);
+                const top = Math.max(0, visible.y);
+                const right = Math.min(width, visible.x + visible.width);
+                const bottom = Math.min(height, visible.y + visible.height);
+                return { x: left, y: top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
+              })();
           if (area === null) return null;
           const outer = element.getBoundingClientRect();
           const borderLeft = Number.parseInt(ownStyle.borderLeftWidth || '', 10) || 0;
           const borderTop = Number.parseInt(ownStyle.borderTopWidth || '', 10) || 0;
           return { x: area.x + area.width / 2 - outer.x - borderLeft, y: area.y + area.height / 2 - outer.y - borderTop };
+        }
+        """;
+
+    // Watches whether the app replaces the element as it takes focus, before any input is committed: the focus listener runs after the
+    // page's own and a focusin on a focused replacement catches a microtask upgrade. Pair with StopFocusWatch. .NET-only.
+    public const string StartFocusWatch = """
+        (el) => {
+          const stopKey = Symbol.for("e2e.focusWatchStop");
+          const replacedKey = Symbol.for("e2e.focusReplaced");
+          const doc = el.ownerDocument;
+          const roots = globalThis[Symbol.for("e2e.closedShadowRoots")];
+          const activeOf = () => {
+            let active = doc?.activeElement ?? null;
+            while (active !== null && active !== undefined) {
+              const leaf = (active.shadowRoot ?? roots?.get(active))?.activeElement;
+              if (leaf === null || leaf === undefined) break;
+              active = leaf;
+            }
+            return active;
+          };
+          const stop = () => {
+            el.removeEventListener("focus", check);
+            doc?.removeEventListener("focusin", check);
+            doc?.removeEventListener("input", stopOnInput, true);
+            doc?.removeEventListener("keydown", stopOnInput, true);
+          };
+          const stopOnInput = () => stop();
+          const check = () => {
+            if (el.isConnected) return;
+            const active = activeOf();
+            if (active !== null && active !== undefined && active !== doc.body) {
+              el[replacedKey] = true;
+              stop();
+            }
+          };
+          el[stopKey]?.();
+          el.addEventListener("focus", check);
+          doc?.addEventListener("focusin", check);
+          doc?.addEventListener("input", stopOnInput, true);
+          doc?.addEventListener("keydown", stopOnInput, true);
+          el[stopKey] = stop;
+          return true;
+        }
+        """;
+
+    /// <summary>Stops <see cref="StartFocusWatch"/> and answers whether it saw the element replaced as focus arrived. .NET-only.</summary>
+    public const string StopFocusWatch = """
+        (el) => {
+          const stopKey = Symbol.for("e2e.focusWatchStop");
+          const replacedKey = Symbol.for("e2e.focusReplaced");
+          if (typeof el[stopKey] === "function") el[stopKey]();
+          delete el[stopKey];
+          const replaced = el[replacedKey] === true;
+          delete el[replacedKey];
+          return replaced;
         }
         """;
 
