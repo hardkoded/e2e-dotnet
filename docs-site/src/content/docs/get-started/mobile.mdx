@@ -673,7 +673,7 @@ Set `E2E_MOBILE_PROVIDER=limrun` with `LIMRUN_API_KEY` to run on a hosted Limrun
 | `ApplicationArchiveUrl` | none | An app archive URL Expo downloads and installs in place of `BuildId`. Leave the target's `app.appPath` out. Not with `BuildId`. |
 | `Device` | Expo's pick | iOS device name or UDID (`iPhone 17 Pro`), or an Android AVD hardware profile (`pixel_9`). |
 | `SystemImage` | Expo's pick | Android only. The system image package the emulator boots, as `sdkmanager` names it (`system-images;android-36;google_apis;x86_64`). Combine it with `Device` or use it alone; the value is trimmed. |
-| `MaxIdleTimeMinutes` | `10` | Minutes without an agent-device command before Expo stops the session, which also stops the sessions of a run that died. A shorter `MaxDurationMinutes` lowers the default to one less; zero omits the idle limit. |
+| `MaxIdleTimeMinutes` | `10` | Minutes without an agent-device command before Expo stops the session, which also stops the sessions of a run that died. The default is `10`, or `MaxDurationMinutes - 1` when lower; a limit below `1` omits the idle limit. |
 | `MaxDurationMinutes` | account cap | Minutes a session can run after it is ready. Expo caps it at 40, or 115 on a high-priority plan. |
 | `AgentDeviceVersion` | the port's pinned version | The agent-device version Expo starts the session's daemon at. The default is the version the engine pins (`AgentDeviceVersion.Pinned`). |
 | `Tags` | `[]` | Tags on every session, beside the run's own (`e2e`, `e2e-run:<run id>`, `e2e-target:<target>`). Expo stores them lowercased. |
