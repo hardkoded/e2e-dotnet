@@ -657,8 +657,10 @@ common extensions such as `.csv`, `.pdf` and `.json` are kept, any other
 download has none), and the redaction below applies to that copy. A trigger
 that returns and starts no download within the timeout fails with
 `ACTION_FAILED`. Without `Downloads` on the provider, a download on a browser on
-another machine fails with `ENGINE_FAILURE`. The copy of a text download (`text/*` or
-`application/json`) is rewritten in place when the session holds a secret value
+another machine fails with `ENGINE_FAILURE`. The copy of a text download
+(`.css`, `.csv`, `.htm`, `.html`, `.ics`, `.js`, `.json`, `.jsonl`, `.log`,
+`.md`, `.ndjson`, `.rtf`, `.svg`, `.tsv`, `.txt`, `.vcf`, `.xml`, `.yaml`, or
+`.yml`) is rewritten in place when the session holds a secret value
 (every form of it becomes `<secret:name>`); a binary file, a file that is not
 UTF-8 or contains NUL bytes, or a session with no secret leaves it as served and
 `incomplete`. A scan with an app secret (its own, or one from a session beside it) labels the download `complete`; with provider keys alone (a key that reaches the app through `inheritEnv`) it rewrites a key whole, scans files up to 16 MiB only, and keeps `incomplete`. `WaitForDownloadsAsync(trigger, count, timeout?)` calls the

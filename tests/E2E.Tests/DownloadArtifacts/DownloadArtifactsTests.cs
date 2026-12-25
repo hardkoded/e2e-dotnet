@@ -116,6 +116,47 @@ public sealed class DownloadArtifactsTests : IDisposable
     }
 
     [Fact]
+    public async Task Redacts_kept_text_downloads_that_have_their_own_media_type()
+    {
+        const string secret = "markdown-download-secret-4482";
+        var ledger = Redactor.For([("api-key", secret)]);
+        var artifacts = ArtifactPaths.CreateAttemptArtifacts(
+            new AttemptArtifactsOptions
+            {
+                ArtifactsRoot = NewDirectory(),
+                Segments = ["web", "test-1", "attempt-0"],
+                AttemptId = "attempt-1",
+                Ledger = () => ledger,
+            }
+        );
+        var route = new SessionRoute();
+        AttemptDownloads.RouteDownloads(
+            route.Route,
+            artifacts.Sink,
+            static () => new CapturedAttachment(null, static _ => { }),
+            () => ledger
+        );
+        await route.PushAsync(Download($"token={secret}\n", "notes.md"));
+        await route.PushAsync(Download($"{{\"token\":\"{secret}\"}}\n", "events.jsonl"));
+        await artifacts.SettleAsync();
+
+        Assert.Equal(2, artifacts.Records.Count);
+        Assert.Equal(ArtifactKind.Download, artifacts.Records[0].Kind);
+        Assert.Equal("text/markdown", artifacts.Records[0].MediaType);
+        Assert.Equal("web/test-1/attempt-0/downloads/001.md", artifacts.Records[0].Path);
+        Assert.Equal(ArtifactRedaction.Complete, artifacts.Records[0].Redaction);
+        Assert.Equal(ArtifactKind.Download, artifacts.Records[1].Kind);
+        Assert.Equal("application/x-ndjson", artifacts.Records[1].MediaType);
+        Assert.Equal("web/test-1/attempt-0/downloads/002.jsonl", artifacts.Records[1].Path);
+        Assert.Equal(ArtifactRedaction.Complete, artifacts.Records[1].Redaction);
+        Assert.Equal("token=<secret:api-key>\n", File.ReadAllText(Path.Combine(artifacts.Dir, "downloads", "001.md")));
+        Assert.Equal(
+            "{\"token\":\"<secret:api-key>\"}\n",
+            File.ReadAllText(Path.Combine(artifacts.Dir, "downloads", "002.jsonl"))
+        );
+    }
+
+    [Fact]
     public async Task Hands_the_sink_the_label_its_own_scan_earned_so_the_sink_never_scans_the_written_file_again()
     {
         const string secret = "prescanned-download-secret-5521";
