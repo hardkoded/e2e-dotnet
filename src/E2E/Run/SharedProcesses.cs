@@ -347,6 +347,7 @@ internal sealed class SharedProcesses
     // Stops a start that completes after its last waiter gave up, or hands it to the waiter to stop later, and keeps the stop in the draining
     // map until it is done. Callers hold the gate. The returned task ends once it stopped or was handed over, so a cancel never waits on a
     // stop the waiter does itself, or on an earlier drain.
+    [SlopwatchSuppress("SW003", "The start failed or was cancelled, so it stopped what it spawned.")]
     private Task TrackAbandoned(string key, Task<IAppProcesses> started, AcquireHandlers handlers)
     {
         var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
