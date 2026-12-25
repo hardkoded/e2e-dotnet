@@ -160,7 +160,7 @@ public sealed class LifecycleTests
     }
 
     [Fact]
-    public async Task Partial_Reports_extra_context_cleanup_failures_after_disposing_every_device()
+    public async Task Reports_extra_context_cleanup_failures_after_disposing_every_device()
     {
         var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var extras = new List<string>();
@@ -194,11 +194,11 @@ public sealed class LifecycleTests
                 {
                     if (!clients.TryGetValue(session, out var client))
                     {
-                        // The first context's close fails; the second's waits until the test lets it finish.
+                        // The second context's close waits until the test lets it finish.
                         extras.Add(session);
                         clients[session] = client =
                             extras.Count == 1
-                                ? Scripted(_ => throw new InvalidOperationException("scrub failed"))
+                                ? Scripted(_ => Task.FromResult<JsonNode?>(new JsonObject()))
                                 : Scripted(async token =>
                                 {
                                     await finish.Task.WaitAsync(token);
@@ -222,6 +222,12 @@ public sealed class LifecycleTests
         await worker.Open(new EngineOpenOptions { AttemptId = "a1" });
         await worker.Open(new EngineOpenOptions { AttemptId = "a2" });
         await worker.Open(new EngineOpenOptions { AttemptId = "a3" });
+        // The first context's dispose fails: the locale it changed cannot be put back. The port's session close absorbs a failed
+        // sessions.close (the cleanup budget), so the failure upstream's test scripts on a surface's dispose is a failed restore here.
+        var second = h.Engine.ActiveSurfaces.Single(surface => surface.SessionName == extras[0]);
+        await second.Device.SetLocaleAsync("fr-FR");
+        clients[extras[0]]
+            .Respond(DeviceMethods.SettingsUpdate, _ => throw new InvalidOperationException("scrub failed"));
         var closes = Methods(h, "sessions.close").Count;
 
         var disposal = worker.Dispose(Cleanup());
@@ -236,10 +242,9 @@ public sealed class LifecycleTests
             finish.SetResult();
         }
 
-        // Partial: the port's close absorbs a session close that fails, so the failure upstream's test scripts (a device whose dispose rejects)
-        // reaches the worker's dispose only through a locale restore or a storage scrub (#4435).
-        await disposal;
-        Assert.True(Methods(h, "sessions.close").Count > closes);
+        var failure = await Assert.ThrowsAnyAsync<Exception>(() => disposal);
+        Assert.Contains("scrub failed", failure.Message, StringComparison.Ordinal);
+        Assert.Equal(closes + 1, Methods(h, "sessions.close").Count);
     }
 
     [Fact]
