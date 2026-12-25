@@ -178,7 +178,7 @@ A device node is hidden when the platform reports it off screen, or when the sof
 
 - The keyboard's area is the frame agent-device measures. When a capture has no frame, the area runs from the top of the keyboard in the tree to the bottom of the screen.
 - A container whose centre is under the keyboard stays visible while one of its children shows above it.
-- A node under another view, such as a footer the keyboard lifts, is not hidden. A tap on it fails with `ACTION_FAILED` when agent-device finds the cover, and the message names the cover. A tap under the keyboard fails the same way. Dismiss the cover, or scroll the target clear of it.
+- A node under another view, such as a footer the keyboard lifts, is not hidden. When agent-device finds the cover, locator actions such as `TapAsync()` and `FillAsync()` wait and run once the cover is gone (as when a drawer closes), up to `actionTimeout` or the call's `timeout`. If the cover is still there when the time runs out, the action fails with `ACTION_FAILED`, and the message names the cover. A tap or fill under the keyboard waits the same way. For a cover that stays, dismiss it, or scroll the target clear of it.
 
 ## Coordinates
 

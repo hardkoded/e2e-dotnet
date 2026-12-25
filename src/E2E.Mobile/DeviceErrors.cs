@@ -142,6 +142,43 @@ public static partial class DeviceErrors
             $"Nothing was sent. The {OriginUnknownBounds} For a tap, tap a screen point with screen.tapAt(), not one taken from those bounds.",
     };
 
+    /// <summary>The <c>details.reason</c> values agent-device refuses a target with when a view or the keyboard covers it. Upstream's <c>COVER_REASONS</c>.</summary>
+    private static readonly HashSet<string> CoverReasons = ["target_covered", "tap_keyboard_occludes_target"];
+
+    /// <summary>
+    /// Whether agent-device refused an action because a view or the keyboard covers the target, with nothing dispatched. Upstream's
+    /// <c>isCoveredRefusal</c>: a locator action on a test's own step waits for the cover to go and tries again.
+    /// </summary>
+    internal static bool IsCoveredRefusal(Exception? cause)
+    {
+        var details = Details(cause);
+        return details.GetValueOrDefault("reason") is string reason
+            && CoverReasons.Contains(reason)
+            && details.GetValueOrDefault("dispatched") is "no";
+    }
+
+    /// <summary>
+    /// Appends the cover that refused the earlier tries to a failure of a later try that went out (a timeout, or a refusal after input
+    /// was sent), so the message names both. Upstream's <c>afterCover</c>.
+    /// </summary>
+    internal static Exception AfterCover(Exception failure, Exception cover)
+    {
+        ArgumentNullException.ThrowIfNull(failure);
+        ArgumentNullException.ThrowIfNull(cover);
+        if (failure is not EngineException engine)
+        {
+            return failure;
+        }
+
+        var stop = engine.Message.Length > 0 && engine.Message[^1] is '.' or '!' or '?' ? "" : ".";
+        return new EngineException(
+            engine.Code,
+            $"{engine.Message}{stop} Earlier tries were refused: {cover.Message}",
+            retryable: engine.Retryable,
+            engine
+        );
+    }
+
     /// <summary>
     /// What the iOS automation runner reported about itself, by the code agent-device emits for it:
     /// <c>RUNNER_WEDGED</c> at the top level, <c>RUNNER_BUSY</c> and <c>MAIN_THREAD_TIMEOUT</c> in
@@ -763,7 +800,7 @@ public static partial class DeviceErrors
     private static bool IsClassified(Exception cause) => cause is E2EException;
 
     /// <summary>The details bag the failure itself declared; the normalizer lifts some keys off it, so it is read raw.</summary>
-    private static IReadOnlyDictionary<string, object?> Details(Exception cause) =>
+    private static IReadOnlyDictionary<string, object?> Details(Exception? cause) =>
         cause is AgentDeviceError { Details: { } details } ? details : new Dictionary<string, object?>();
 
     /// <summary>

@@ -289,6 +289,20 @@ internal sealed class InputBudget(
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly long _startedAt = (time ?? TimeProvider.System).GetTimestamp();
     private bool _sent;
+    private TimeSpan? _firstSendReserve;
+    private Func<Exception>? _firstSendFailure;
+
+    /// <summary>
+    /// Reserves <paramref name="ms"/> of the budget for the first send of a covered retry, so a retry whose capture left too little
+    /// time for another attempt as slow as the one that timed out fails with <paramref name="failure"/> instead of sending. Upstream's
+    /// <c>reserveFirstSend</c>.
+    /// </summary>
+    public void ReserveFirstSend(TimeSpan ms, Func<Exception> failure)
+    {
+        ArgumentNullException.ThrowIfNull(failure);
+        _firstSendReserve = ms;
+        _firstSendFailure = failure;
+    }
 
     /// <summary>
     /// Sends a press request. It receives the operation's cancellation and is cancelled when this wait expires, including its
@@ -337,6 +351,11 @@ internal sealed class InputBudget(
             throw Spent();
         }
 
+        if (!_sent && _firstSendReserve is { } reserve && (minimum ?? TimeSpan.Zero) + reserve >= remaining)
+        {
+            throw _firstSendFailure!();
+        }
+
         if (minimum is { } held && held >= remaining)
         {
             var left =
@@ -364,12 +383,20 @@ internal sealed class InputBudget(
         mutated?.Invoke();
 
         // An input counts as sent only once its command was dispatched, so one that throws first is not.
+        var sentBefore = _sent;
         _sent = true;
         try
         {
             return await pending
                 .WaitAsync(Bound(remaining > MinAnswer ? remaining : MinAnswer), _time, caller.Token)
                 .ConfigureAwait(false);
+        }
+        catch (Exception cause)
+            when (cause is AgentDeviceError error && error.Details?.GetValueOrDefault("dispatched") is "no")
+        {
+            // A refusal that proved nothing was dispatched withdraws the input, as upstream's send does.
+            _sent = sentBefore;
+            throw;
         }
         catch (Exception ex) when (!pending.IsCompleted && ex is TimeoutException or OperationCanceledException)
         {
@@ -397,6 +424,36 @@ internal sealed class InputBudget(
 
             throw;
         }
+    }
+
+    /// <summary>
+    /// Reads a failure once the operation's own budget ran out: a cancellation with no input sent is <c>OPERATION_TIMEOUT</c>, and one
+    /// after input went out is <c>ACTION_MAY_HAVE_COMMITTED</c>; any other failure passes through. Upstream's <c>settle</c>.
+    /// </summary>
+    public Exception Settle(Exception cause, bool mutated = false)
+    {
+        ArgumentNullException.ThrowIfNull(cause);
+        if (!signal.IsCancellationRequested || !timeoutSignal.IsCancellationRequested)
+        {
+            return cause;
+        }
+
+        if (
+            cause is not OperationCanceledException
+            && cause is not EngineException { Code: EngineErrorCodes.Cancelled or EngineErrorCodes.OperationTimeout }
+        )
+        {
+            return cause;
+        }
+
+        return _sent || mutated
+            ? MaybeCommitted()
+            : new EngineException(
+                EngineErrorCodes.OperationTimeout,
+                $"{label} timed out before it was sent",
+                retryable: false,
+                cause
+            );
     }
 
     /// <summary>
