@@ -8213,7 +8213,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// </summary>
         private static async Task FillElementAsync(IElementHandle element, string value, OperationBudget budget)
         {
-            await StartFocusWatchAsync(element).ConfigureAwait(false);
+            var token = Guid.NewGuid().ToString("N");
+            await StartFocusWatchAsync(element, token).ConfigureAwait(false);
             Exception? failure = null;
             var replaced = false;
             try
@@ -8228,7 +8229,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
             finally
             {
-                replaced = await StopFocusWatchAsync(element).ConfigureAwait(false);
+                replaced = await StopFocusWatchAsync(element, token).ConfigureAwait(false);
             }
 
             if (replaced && !await ConnectedAsync(element).ConfigureAwait(false))
@@ -8260,11 +8261,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
         }
 
-        private static async Task StartFocusWatchAsync(IElementHandle element)
+        private static async Task StartFocusWatchAsync(IElementHandle element, string token)
         {
             try
             {
-                await element.EvaluateAsync<object>(PageScript.StartFocusWatch).ConfigureAwait(false);
+                await element.EvaluateAsync<object>(PageScript.StartFocusWatch, token).ConfigureAwait(false);
             }
             catch (Exception ex) when (WebErrors.IsPlaywright(ex))
             {
@@ -8272,11 +8273,11 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
         }
 
-        private static async Task<bool> StopFocusWatchAsync(IElementHandle element)
+        private static async Task<bool> StopFocusWatchAsync(IElementHandle element, string token)
         {
             try
             {
-                return await element.EvaluateAsync<bool>(PageScript.StopFocusWatch).ConfigureAwait(false);
+                return await element.EvaluateAsync<bool>(PageScript.StopFocusWatch, token).ConfigureAwait(false);
             }
             catch (Exception ex) when (WebErrors.IsPlaywright(ex))
             {

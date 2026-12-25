@@ -1466,9 +1466,9 @@ internal static class PageScript
     // Watches whether the app replaces the element as it takes focus, before any input is committed: the focus listener runs after the
     // page's own and a focusin on a focused replacement catches a microtask upgrade. Pair with StopFocusWatch. .NET-only.
     public const string StartFocusWatch = """
-        (el) => {
-          const stopKey = Symbol.for("e2e.focusWatchStop");
-          const replacedKey = Symbol.for("e2e.focusReplaced");
+        (el, token) => {
+          const stopKey = Symbol.for("e2e.focusWatchStop:" + token);
+          const replacedKey = Symbol.for("e2e.focusReplaced:" + token);
           const doc = el.ownerDocument;
           const roots = globalThis[Symbol.for("e2e.closedShadowRoots")];
           const activeOf = () => {
@@ -1483,10 +1483,13 @@ internal static class PageScript
           const stop = () => {
             el.removeEventListener("focus", check);
             doc?.removeEventListener("focusin", check, true);
-            doc?.removeEventListener("input", stopOnInput, true);
-            doc?.removeEventListener("keydown", stopOnInput, true);
+            doc?.removeEventListener("input", stopOnOwnInput, true);
+            doc?.removeEventListener("keydown", stopOnOwnInput, true);
           };
-          const stopOnInput = () => stop();
+          const stopOnOwnInput = (event) => {
+            const path = event.composedPath ? event.composedPath() : [event.target];
+            if (path.includes(el)) stop();
+          };
           const check = () => {
             if (el.isConnected) return;
             const active = activeOf();
@@ -1495,11 +1498,10 @@ internal static class PageScript
               stop();
             }
           };
-          el[stopKey]?.();
           el.addEventListener("focus", check);
           doc?.addEventListener("focusin", check, true);
-          doc?.addEventListener("input", stopOnInput, true);
-          doc?.addEventListener("keydown", stopOnInput, true);
+          doc?.addEventListener("input", stopOnOwnInput, true);
+          doc?.addEventListener("keydown", stopOnOwnInput, true);
           el[stopKey] = stop;
           return true;
         }
@@ -1507,9 +1509,9 @@ internal static class PageScript
 
     /// <summary>Stops <see cref="StartFocusWatch"/> and answers whether it saw the element replaced as focus arrived. .NET-only.</summary>
     public const string StopFocusWatch = """
-        (el) => {
-          const stopKey = Symbol.for("e2e.focusWatchStop");
-          const replacedKey = Symbol.for("e2e.focusReplaced");
+        (el, token) => {
+          const stopKey = Symbol.for("e2e.focusWatchStop:" + token);
+          const replacedKey = Symbol.for("e2e.focusReplaced:" + token);
           if (typeof el[stopKey] === "function") el[stopKey]();
           delete el[stopKey];
           const replaced = el[replacedKey] === true;

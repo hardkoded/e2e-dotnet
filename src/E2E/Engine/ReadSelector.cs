@@ -86,7 +86,7 @@ internal static partial class ReadSelector
     // Whether a selector part is a raw role= state filter, or holds one inside a quoted nested selector body.
     private static bool HasStateRoleSelectorInPart(string part) =>
         NativeStateRoleSelector().IsMatch(BlankValues(part))
-        || QuotedValues(part).Any(quoted => HasStateRoleSelectorInSelector(quoted.Content));
+        || NestedSelectorBodies(part).Any(quoted => HasStateRoleSelectorInSelector(quoted.Content));
 
     /// <summary>
     /// Whether <paramref name="expression"/> holds a semantic query, which is composed onto a main-world engine of ours, so Playwright's
@@ -145,6 +145,13 @@ internal static partial class ReadSelector
             }
         }
     }
+
+    // The quoted values that are the body of a nested selector: internal:has= and internal:has-not= only, not text= or a role name.
+    private static IEnumerable<QuotedValueSpan> NestedSelectorBodies(string part) =>
+        QuotedValues(part).Where(quoted => NestedSelectorBodyPrefix().IsMatch(part[..quoted.Index]));
+
+    [GeneratedRegex(@"(?:^|\s)internal:(?:has|has-not)\s*=\s*\z", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex NestedSelectorBodyPrefix();
 
     // The attribute-bracket depth of a position in a selector part, counting brackets outside quoted values.
     private static int BracketDepth(string part, int index)
@@ -271,10 +278,10 @@ internal static partial class ReadSelector
         return changed ? string.Join(">>", parts) : selector;
     }
 
-    // A part with each quoted value that is a nested selector rewritten by <see cref="WithNativeState"/>.
+    // A part with each quoted nested selector body rewritten by <see cref="WithNativeState"/>.
     private static string WithNativeStateQuoted(string part)
     {
-        var quoted = QuotedValues(part).ToList();
+        var quoted = NestedSelectorBodies(part).ToList();
         if (quoted.Count == 0)
         {
             return part;
