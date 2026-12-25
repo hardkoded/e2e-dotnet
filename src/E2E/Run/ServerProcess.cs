@@ -28,6 +28,12 @@ internal static class ServerProcess
         var projectRoot = context.ProjectRoot;
         Command.CheckLog(new CommandConfig { Executable = spec.Executable, Log = spec.Log }, "server()", projectRoot);
         var port = spec.Port ?? await FreePort(spec.Host, signal).ConfigureAwait(false);
+        if (signal.IsCancellationRequested)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            yield break;
+        }
+
         var url = ServerUrl(spec.Host, port);
         var timeout = spec.StartupTimeout ?? RunServices.DefaultStartupTimeout;
         var clock = Stopwatch.StartNew();
@@ -216,6 +222,9 @@ internal static class ServerProcess
     private static async Task<int> FreePort(string host, CancellationToken signal)
     {
         var bare = BindHost(host);
+
+        // Upstream's `freePort` is asynchronous, so the services started with this one run their code before the port is picked.
+        await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
         try
         {
             var address = IPAddress.TryParse(bare, out var parsed)

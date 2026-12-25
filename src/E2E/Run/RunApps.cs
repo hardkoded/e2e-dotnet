@@ -351,7 +351,10 @@ internal static class RunApps
         async Task<PooledService> HoldAsync(
             ResolvedService service,
             CancellationToken holdSignal,
-            bool linkCallerSignal
+            bool linkCallerSignal,
+            Action<Exception>? startFailed = null,
+            Action<PooledService>? stopLater = null,
+            StartTurns? turns = null
         )
         {
             var key = ServiceKey(config, service.Name);
@@ -359,7 +362,7 @@ internal static class RunApps
             return await Services
                 .AcquireAsync(
                     key,
-                    async (scope, exited) =>
+                    async (scope, exited, failed) =>
                     {
                         var needed = new List<PooledService>();
                         var died = new CancellationTokenSource();
@@ -392,10 +395,36 @@ internal static class RunApps
                         }
                         try
                         {
-                            foreach (var need in neededServices)
+                            // The services it needs are held all at once; each start orders itself after its own needs.
+                            var holds = neededServices
+                                .Select(need =>
+                                    HoldAsync(
+                                        need,
+                                        scope,
+                                        false,
+                                        failed,
+                                        cancelled =>
+                                        {
+                                            lock (needed)
+                                            {
+                                                needed.Add(cancelled);
+                                            }
+                                        }
+                                    )
+                                )
+                                .ToArray();
+                            await ((Task)Task.WhenAll(holds)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                            lock (needed)
                             {
-                                var dependency = await HoldAsync(need, scope, false).ConfigureAwait(false);
-                                needed.Add(dependency);
+                                needed.AddRange(
+                                    holds.Where(hold => hold.IsCompletedSuccessfully).Select(hold => hold.Result)
+                                );
+                            }
+
+                            foreach (var hold in holds)
+                            {
+                                var dependency = await hold.ConfigureAwait(false);
+
                                 // A service that needs a dead one is dead too, so the next session starts both afresh.
                                 watching.Add(dependency.Exited.Register(() => Exit(dependency.ExitCause)));
                             }
@@ -415,16 +444,19 @@ internal static class RunApps
                                     [service],
                                     startSignal,
                                     force,
-                                    Watched(Exit, failures),
+                                    Watched(Exit, failures, failed),
                                     config.Secrets,
                                     neededValues,
                                     () =>
                                     {
                                         startOrder = Services.NextOrder();
-                                    }
+                                    },
+                                    turns
                                 )
                                 .ConfigureAwait(false);
-                            if (startSignal.IsCancellationRequested)
+
+                            // A service that is ready although its start was cancelled goes to the pool, which stops it in its turn.
+                            if (startSignal.IsCancellationRequested && !run.Values.ContainsKey(service.Name))
                             {
                                 await run.StopAsync(_ => { }, force).ConfigureAwait(false);
                                 startSignal.ThrowIfCancellationRequested();
@@ -506,7 +538,10 @@ internal static class RunApps
                             throw;
                         }
                     },
-                    holdSignal
+                    holdSignal,
+                    startFailed,
+                    failure => hooks.StopFailed?.Invoke(failure),
+                    stopLater
                 )
                 .ConfigureAwait(false);
         }
@@ -524,9 +559,10 @@ internal static class RunApps
         }
 
         // The hooks of one service's start: a failure it reports later takes it, and what needs it, out of the pool.
-        ServiceHooks Watched(Action<Exception?> exit, FailureReports failures) =>
+        ServiceHooks Watched(Action<Exception?> exit, FailureReports failures, Action<Exception> startFailed) =>
             new()
             {
+                StartFailed = startFailed,
                 Starting = hooks.Starting,
                 Ready = hooks.Ready,
                 StopFailed = hooks.StopFailed,
@@ -564,14 +600,33 @@ internal static class RunApps
         var held = new List<PooledService>();
         try
         {
-            foreach (var service in toStart)
+            void Keep(PooledService part)
             {
-                held.Add(await HoldAsync(service, cancellationToken, cancelOnCallerCancel).ConfigureAwait(false));
+                lock (held)
+                {
+                    held.Add(part);
+                }
             }
+
+            await RunServices
+                .StartByNeedsAsync(
+                    toStart,
+                    cancellationToken,
+                    async (service, starting, startFailed, turns) =>
+                        Keep(
+                            await HoldAsync(service, starting, cancelOnCallerCancel, startFailed, Keep, turns)
+                                .ConfigureAwait(false)
+                        )
+                )
+                .ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            // In the order of `services`, not in the order they became ready.
+            var ready = toStart.Select(service => held.Find(part => part.Values.ContainsKey(service.Name))!).ToList();
 
             // A session does not open on a service that died while the ones after it started (upstream's `ServicePool.start`); a run
             // records the failure and goes on.
-            var dead = failOnExit ? held.FindIndex(part => part.Exited.IsCancellationRequested) : -1;
+            var dead = failOnExit ? ready.FindIndex(part => part.Exited.IsCancellationRequested) : -1;
             if (dead >= 0)
             {
                 throw new EngineException(
@@ -579,14 +634,14 @@ internal static class RunApps
                     "service \""
                         + toStart[dead].Name
                         + "\" stopped while the session started its services: "
-                        + Shown(held[dead].ExitCause?.Message ?? "")
+                        + Shown(ready[dead].ExitCause?.Message ?? "")
                 )
                 {
                     Mapped = true,
                 };
             }
 
-            var values = MergeValues(held.OrderBy(part => part.Order).Select(part => part.Values));
+            var values = MergeValues(ready.Select(part => part.Values));
             var lease = new ServiceLease(values, held, (name, signal) =>
             {
                 var service = resolved.FirstOrDefault(entry => entry.Name == name)

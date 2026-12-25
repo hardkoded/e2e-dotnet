@@ -1849,18 +1849,12 @@ internal static partial class Runner
             )
         );
 
-        // A failure to stop is a cleanup error of the run; the failure of the start, when there is one, is recorded after it, as upstream's is.
-        var cleanupErrors = cleanup
-            .Select(cause => ReportError.Of(ErrorSerializer.Serialize(cause, config.ProjectRoot, redact), "cleanup"))
-            .ToList();
-        if (failure is not null && cleanupErrors.Count > 0)
-        {
-            errors.InsertRange(0, cleanupErrors);
-        }
-        else
-        {
-            errors.AddRange(cleanupErrors);
-        }
+        // A failure to stop is a cleanup error of the run, recorded after the failure of the start, as upstream's is.
+        errors.AddRange(
+            cleanup.Select(cause =>
+                ReportError.Of(ErrorSerializer.Serialize(cause, config.ProjectRoot, redact), "cleanup")
+            )
+        );
 
         // A test the interruption cut before the loop reached it (the services were still starting) ends interrupted too.
         if (Interrupted())
