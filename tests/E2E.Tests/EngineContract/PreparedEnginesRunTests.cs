@@ -46,14 +46,35 @@ public sealed class PreparedEnginesRunTests
     }
 
     [Fact]
-    public async Task A_failed_prepare_is_run_again_by_the_next_test_and_its_finish_is_still_called_once()
+    public async Task A_failed_prepare_is_run_again_by_the_next_call_and_its_finish_is_still_called_once()
     {
         var engine = new PreparingEngine { FailPrepares = 1 };
+        var scope = new PrepareScope
+        {
+            RunId = "run",
+            ProjectRoot = Directory.GetCurrentDirectory(),
+            Env = PreparedEngines.ProcessEnvironment(),
+            Notice = (_, _, _) => { },
+        };
+        var prepared = new PreparedEngines();
 
-        await RunTwoTestsAsync(engine, env: null);
+        // A test framework's run prepares when a session first needs the engine, so the next test asks again.
+        await Assert.ThrowsAsync<EngineException>(() =>
+            prepared.PrepareAsync(engine, "web", 1, scope, CancellationToken.None)
+        );
+        Assert.NotNull(await prepared.PrepareAsync(engine, "web", 1, scope, CancellationToken.None));
+        await prepared.FinishAsync(
+            new FinishScope
+            {
+                RunId = "run",
+                Env = PreparedEngines.ProcessEnvironment(),
+                CleanupTimeout = TimeSpan.FromSeconds(30),
+                Notice = (_, _) => { },
+                OnFailure = _ => { },
+            }
+        );
 
         Assert.Equal(2, engine.Prepares);
-        Assert.Equal(1, engine.StartCount);
         Assert.Equal(1, engine.Finishes);
     }
 

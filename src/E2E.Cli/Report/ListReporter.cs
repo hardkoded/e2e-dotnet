@@ -135,10 +135,13 @@ internal sealed partial class ListReporter
 
     private bool _interrupted;
 
-    /// <summary>The setup step in flight, ticking in the live window (upstream's <c>inFlight</c>).</summary>
-    private SetupInFlight? _inFlight;
+    /// <summary>The setup steps in flight, ticking in the live window in the order they started (upstream's <c>inFlight</c>).</summary>
+    private readonly OrderedDictionary<SetupStep, SetupInFlight> _inFlight = [];
 
-    /// <summary>The summed waits of the service and app processes, split out of the summary's <c>Duration</c> (upstream's <c>startupMs</c>).</summary>
+    /// <summary>Since when the service processes in flight are not counted into <c>_startupMs</c> yet (upstream's <c>startupSince</c>).</summary>
+    private long _startupSince;
+
+    /// <summary>The time waited for service and app processes, counting time two start at once only once, split out of the summary's <c>Duration</c> (upstream's <c>startupMs</c>).</summary>
     private long _startupMs;
     private readonly Format.AiUsage _runUsage = Format.EmptyUsage();
     private readonly Dictionary<string, int> _runModels = new(StringComparer.Ordinal);
@@ -205,9 +208,12 @@ internal sealed partial class ListReporter
                 Plan(plan);
                 break;
             case NoticeEvent notice:
-                if (_inFlight is { } running && Narrates(notice.Source, running.Step))
+                foreach (var running in _inFlight.Values)
                 {
-                    running.Narrated = true;
+                    if (Narrates(notice.Source, running.Step))
+                    {
+                        running.Narrated = true;
+                    }
                 }
 
                 Print(
@@ -242,7 +248,7 @@ internal sealed partial class ListReporter
             case RunErrorEvent error:
                 _errors.Add(ErrorOf(error.Error));
                 // A setup step that fails ends as a run error, with no `finished`.
-                _inFlight = null;
+                _inFlight.Clear();
                 _window.Redraw();
                 break;
             case RunInterruptedEvent interrupted:
@@ -540,7 +546,10 @@ internal sealed partial class ListReporter
     private void RunInterrupted(RunInterruptedEvent interrupted)
     {
         _interrupted = true;
-        var during = _inFlight is null ? null : $"{_inFlight.Verb} {_inFlight.Subject}";
+        var during =
+            _inFlight.Count == 0
+                ? null
+                : string.Join(" and ", _inFlight.Values.Select(step => $"{step.Verb} {step.Subject}"));
         Print(
             _pc.Yellow(
                 interrupted.Mode == InterruptMode.Forced ? "interrupted again: tearing every worker down now"
@@ -551,25 +560,33 @@ internal sealed partial class ListReporter
     }
 
     /// <summary>
-    /// The setup stretch before any test: the step in flight ticks in the live window; a finished process prints once with its wait, a finished collection, provisioning, or filter only when
+    /// The setup stretch before any test: the steps in flight tick in the live window; a finished process prints once with its wait, a finished collection, provisioning, or filter only when
     /// it narrated, and a filter that failed or timed out in yellow and never checked off. The process waits sum into the summary's startup split.
     /// </summary>
     private void Setup(SetupEvent setup)
     {
         var (verb, subject, done) = SetupWording(setup.Step);
+        var process = setup.Step is ServiceSetupStep;
+        var now = NowMs();
         if (setup.State == SetupState.Started)
         {
-            _inFlight = new SetupInFlight(setup.Step, verb, subject, NowMs());
+            if (process && !_inFlight.Values.Any(step => step.Step is ServiceSetupStep))
+            {
+                _startupSince = now;
+            }
+
+            _inFlight[setup.Step] = new SetupInFlight(setup.Step, verb, subject, now);
             _window.Redraw();
             return;
         }
 
-        var narrated = _inFlight?.Narrated ?? false;
-        _inFlight = null;
-        var process = setup.Step is ServiceSetupStep;
+        var known = _inFlight.TryGetValue(setup.Step, out var started);
+        var narrated = started?.Narrated ?? false;
+        _inFlight.Remove(setup.Step);
         if (process)
         {
-            _startupMs += setup.DurationMs;
+            _startupMs += known ? Math.Max(0, now - _startupSince) : setup.DurationMs;
+            _startupSince = now;
         }
 
         if (!process && !narrated)
@@ -1564,7 +1581,7 @@ internal sealed partial class ListReporter
                 SummaryRows(false),
                 NowMs(),
                 room,
-                _inFlight
+                [.. _inFlight.Values]
             );
 
     /// <summary>

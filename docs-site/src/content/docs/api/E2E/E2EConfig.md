@@ -364,9 +364,9 @@ public IReadOnlyDictionary<string, Service> Services { get; }
 ```
 
 
-The services the run starts, in key order (upstream's `E2EConfig.services`, `run-types.ts`), each defined with
-`DefineService<T>`. They start before the tests and stop in reverse, one instance shared by
-every test.
+The services the run starts (upstream's `E2EConfig.services`, `run-types.ts`), each defined with
+`DefineService<T>`. Independent services start in parallel before the tests, each waiting only for the
+services in its `needs`, and stop after them in reverse, before the services they need. One instance is shared by every test.
 
 **Value:** [IReadOnlyDictionary&lt;string, Service&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 

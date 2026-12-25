@@ -211,6 +211,7 @@ public abstract class E2ERunFixture
                 await HostTestFilters.WriteReportAsync(config, selection, token).ConfigureAwait(false);
             }
 
+            HostRun.RunNotices(config, discovered, excluded);
             HostRun.Planned(config.Target.Name, discovered, excluded);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

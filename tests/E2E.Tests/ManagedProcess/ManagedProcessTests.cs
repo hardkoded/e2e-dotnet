@@ -69,6 +69,68 @@ public sealed class ManagedProcessTests
         await app.StopAsync();
     }
 
+    // Spawning a missing executable throws at once here, where upstream's child has no pid and its start resolves, so the start fails.
+    [Fact]
+    public async Task Partial_Finishes_stopping_when_startup_is_cancelled_as_a_missing_executable_fails_to_spawn()
+    {
+        using var cancel = new CancellationTokenSource();
+        var app = new ManagedProcessUnderTest(
+            "command",
+            new CommandConfig { Executable = "no-such-executable" },
+            Directory.GetCurrentDirectory(),
+            new Readiness("http://127.0.0.1:1/"),
+            new ManagedProcessHooks
+            {
+                // Upstream's `env` getter queues the abort; this one runs as the child's environment is read.
+                Env = new CancellingEnvironment(cancel),
+            }
+        );
+
+        await Assert.ThrowsAnyAsync<Exception>(() => app.StartAsync(cancel.Token));
+
+        Assert.True(cancel.IsCancellationRequested);
+        await ManagedProcessUnderTest.StopsSettled().WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    private sealed class CancellingEnvironment(CancellationTokenSource cancel) : IReadOnlyDictionary<string, string?>
+    {
+        public IEnumerable<string> Keys
+        {
+            get
+            {
+                cancel.Cancel();
+                return [];
+            }
+        }
+
+        public IEnumerable<string?> Values => [];
+
+        public int Count => 0;
+
+        public string? this[string key] => null;
+
+        public bool ContainsKey(string key)
+        {
+            cancel.Cancel();
+            return false;
+        }
+
+        public bool TryGetValue(string key, out string? value)
+        {
+            cancel.Cancel();
+            value = null;
+            return false;
+        }
+
+        public IEnumerator<KeyValuePair<string, string?>> GetEnumerator()
+        {
+            cancel.Cancel();
+            return Enumerable.Empty<KeyValuePair<string, string?>>().GetEnumerator();
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
     [Fact]
     public async Task Waits_for_an_in_flight_stop_when_stop_is_called_a_second_time_concurrently()
     {

@@ -144,29 +144,47 @@ internal sealed class ServicePool
     /// <summary>Joins the service <paramref name="key"/> names, or starts it with <paramref name="start"/> once a stop of it still running has finished.</summary>
     public async Task<PooledService> AcquireAsync(
         string key,
-        Func<CancellationToken, Action, Task<PooledService>> start,
-        CancellationToken signal
+        Func<CancellationToken, Action, Action<Exception>, Task<PooledService>> start,
+        CancellationToken signal,
+        Action<Exception>? startFailed = null,
+        Action<Exception>? stopFailed = null,
+        Action<PooledService>? stopLater = null
     )
     {
         ArgumentNullException.ThrowIfNull(key);
         ArgumentNullException.ThrowIfNull(start);
+        var handlers = new SharedProcesses.AcquireHandlers(
+            startFailed,
+            stopFailed,
+            stopLater is null
+                ? null
+                : later => stopLater(Held((PooledService)((SharedProcesses.LaterStop)later).Processes, later))
+        );
         var hold = await _shared
-            .AcquireAsync(key, async (scope, exited) => await start(scope, exited).ConfigureAwait(false), signal)
+            .AcquireAsync(
+                key,
+                async (scope, exited, failed) => await start(scope, exited, failed).ConfigureAwait(false),
+                signal,
+                handlers
+            )
             .ConfigureAwait(false);
 
         // The hold carries the service it started or joined, even one that exited and left the pool already.
-        var running = (PooledService)((SharedProcesses.Hold)hold).Processes;
-        return new PooledService(
+        return Held((PooledService)((SharedProcesses.Hold)hold).Processes, hold);
+    }
+
+    // The service as one holder has it: stopping it gives back that hold.
+    private static PooledService Held(PooledService running, IAppProcesses hold) =>
+        new(
             running.Order,
             running.Values,
             () => hold.Running,
-            (onFailure, force) => hold.StopAsync(onFailure, force),
+            hold.StopAsync,
             running.Cancel,
             running.Exited,
             () => running.ExitCause,
             running.Failures
         );
-    }
 
     /// <summary>The place in the start order of a service whose own start begins now, after the services it needs are held.</summary>
     public int NextOrder() => Interlocked.Increment(ref _started);

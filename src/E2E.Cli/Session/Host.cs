@@ -478,6 +478,13 @@ internal class SessionHost : IDisposable
     private void ServiceNotice(string message, NoticeLevel level) =>
         Log(level == NoticeLevel.Warning ? "warning" : "info", "service: " + message);
 
+    // Upstream's `ready` hook of the session's `ServicePool`.
+    private void ServiceStarted(string name, TimeSpan duration) =>
+        ServiceNotice(
+            string.Create(CultureInfo.InvariantCulture, $"\"{name}\" started in {(long)duration.TotalMilliseconds} ms"),
+            NoticeLevel.Info
+        );
+
     private async Task<OpenSessionResult> OpenSessionAsync(
         string id,
         OpenSessionOptions options,
@@ -581,7 +588,7 @@ internal class SessionHost : IDisposable
                 // The host holds the config's services for the test, as for any session: the test's fixture
                 // takes them instead of starting its own.
                 var testAcquisition = await RunApps
-                    .AcquireAsync(config, target, ServiceNotice, abort.Token)
+                    .AcquireAsync(config, target, ServiceNotice, abort.Token, serviceReady: ServiceStarted)
                     .ConfigureAwait(false);
                 var hostTarget = testAcquisition.Target;
                 testHold = testAcquisition.Processes;
@@ -712,7 +719,7 @@ internal class SessionHost : IDisposable
 
                 // The target's services start before the session opens, and a served app's URL is the service's.
                 var acquisition = await RunApps
-                    .AcquireAsync(config, target, ServiceNotice, abort.Token)
+                    .AcquireAsync(config, target, ServiceNotice, abort.Token, serviceReady: ServiceStarted)
                     .ConfigureAwait(false);
                 (target, apps) = acquisition;
                 var sessionServices = acquisition.Services;

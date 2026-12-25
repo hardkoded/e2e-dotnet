@@ -5,9 +5,12 @@
 namespace E2E;
 
 /// <summary>Whether a collected test is an ordinary test or a setup test that saves a session (upstream's <c>kind: 'test' | 'setup'</c>, <c>collect/collect.ts</c>).</summary>
-internal enum TestKind
+public enum TestKind
 {
+    /// <summary>An ordinary test.</summary>
     Test,
+
+    /// <summary>A test that saves a session for others.</summary>
     Setup,
 }
 

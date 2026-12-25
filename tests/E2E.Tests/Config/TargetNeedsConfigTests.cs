@@ -46,6 +46,42 @@ public sealed class TargetNeedsConfigTests
     }
 
     [Fact]
+    public void Partial_Orders_services_after_their_dependencies_and_otherwise_by_key_order_dropping_undefined_entries()
+    {
+        var backend = Define.DefineService(_ => Yielding(), autoStart: false);
+        var seed = Define.DefineService(
+            _ => Yielding(),
+            needs: new Dictionary<string, Service> { ["backend"] = backend }
+        );
+        var mailbox = Define.DefineService(_ => Yielding());
+
+        // A null entry is not registered, where upstream's `undefined` one is dropped as the config resolves.
+        var config = Parse("""{ "targets": [{ "name": "web" }] }""")
+            .WithService("disabled", null)
+            .WithService("seed", seed)
+            .WithService("mailbox", mailbox)
+            .WithService("backend", backend);
+
+        var services = ResolvedServices.Resolve(config.ServiceEntries);
+
+        Assert.Equal(["mailbox", "backend", "seed"], services.Select(entry => entry.Name));
+        Assert.Equal(
+            [
+                [],
+                [],
+                ["backend"],
+            ],
+            services.Select(entry => entry.Needs.ToArray())
+        );
+    }
+
+    private static async IAsyncEnumerable<object> Yielding()
+    {
+        await Task.Yield();
+        yield return new object();
+    }
+
+    [Fact]
     public void Refuses_needs_that_are_not_an_object()
     {
         foreach (var needs in new[] { "\"email\"", "3", "[\"email\"]" })

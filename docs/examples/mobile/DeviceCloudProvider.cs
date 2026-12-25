@@ -10,7 +10,7 @@ namespace E2E.Docs.Examples.Mobile;
 /// <summary>What <see cref="DeviceCloudProvider.CloudDevices"/> leases: a device of a cloud agent-device itself speaks to.</summary>
 /// <param name="Provider">agent-device's name for the cloud.</param>
 /// <param name="Plugin">The npm package of its agent-device plugin, such as <c>@agent-device/&lt;plugin&gt;</c> (upstream's <c>plugin</c>, the entry of the package).</param>
-/// <param name="StateDir">The directory the run's leases keep their state in: each run's leases share <c>&lt;StateDir&gt;/&lt;runId&gt;</c>.</param>
+/// <param name="StateDir">The directory the run's leases keep their state under: each lease has its own directory in <c>&lt;StateDir&gt;/&lt;runId&gt;</c>.</param>
 public sealed record CloudDevicesOptions(string Provider, string Plugin, string StateDir);
 
 /// <summary>

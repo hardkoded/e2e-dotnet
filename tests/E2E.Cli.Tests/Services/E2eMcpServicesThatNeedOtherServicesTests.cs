@@ -537,13 +537,13 @@ public sealed partial class E2eMcpTests
         {
             var opening = host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" });
 
-            await WaitForAsync(() => EventLines().SequenceEqual(["start delay"]));
+            await WaitForAsync(() => EventLines().SequenceEqual(["start delay", "start b"]));
 
             var reopening = host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" });
 
-            await WaitForAsync(() => EventLines().SequenceEqual(["start delay", "start a", "start b"]));
-
             var second = SessionId(await reopening);
+
+            Assert.Equal(["start delay", "start b", "start a"], EventLines());
 
             delayed.SetResult();
 
@@ -555,7 +555,7 @@ public sealed partial class E2eMcpTests
 
             await host.CloseAsync("done", second);
 
-            Assert.Equal(["stop b", "stop a"], EventLines()[4..]);
+            Assert.Equal(["stop a", "stop b"], EventLines()[4..]);
         }
         finally
         {
@@ -1060,6 +1060,778 @@ public sealed partial class E2eMcpTests
         finally
         {
             stopping.TrySetResult();
+            await host.CloseAllAsync("done");
+        }
+    }
+
+    private static TaskCompletionSource Gate() => new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    // Upstream's `gated`: a service that logs its start, waits for `until`, yields, and logs its stop.
+    private Service Gated(
+        string name,
+        Task? until = null,
+        IReadOnlyDictionary<string, Service>? needs = null,
+        TimeSpan? startupTimeout = null
+    ) => Define.DefineService(_ => GatedOnceRun(name, until), startupTimeout: startupTimeout, needs: needs);
+
+    private async IAsyncEnumerable<object> GatedOnceRun(string name, Task? until)
+    {
+        Log($"start {name}");
+        if (until is not null)
+        {
+            await until;
+        }
+
+        yield return new object();
+        Log($"stop {name}");
+    }
+
+    // Upstream's `neverReady`: a service that waits for its signal and never yields.
+    private Service NeverReady(string name) => Define.DefineService(context => NeverReadyRun(name, context));
+
+    private async IAsyncEnumerable<object> NeverReadyRun(string name, ServiceStartContext context)
+    {
+        Log($"start {name}");
+        try
+        {
+            await Task.Delay(Timeout.Infinite, context.Signal);
+            yield return new object();
+        }
+        finally
+        {
+            Log($"cancel {name}");
+        }
+    }
+
+    // Upstream's `tiedServices`.
+    private (string Name, Service? Service)[] TiedServices(Task until)
+    {
+        var db = Gated("db", until);
+        var cache = Gated("cache");
+        return
+        [
+            ("db", db),
+            ("api", Gated("api", needs: Needs(("db", db), ("cache", cache)))),
+            ("worker", Gated("worker", needs: Needs(("db", db)))),
+            ("cache", cache),
+        ];
+    }
+
+    private static readonly string[] TiedStarts = ["start db", "start cache", "start api", "start worker"];
+
+    private static readonly string[] TiedStops = ["stop worker", "stop api", "stop cache", "stop db"];
+
+    private static readonly string[] SlowDatabaseEvents =
+    [
+        "start database",
+        "start backend",
+        "stop backend",
+        "stop database",
+    ];
+
+    [Fact]
+    public async Task Stops_the_services_a_failed_open_still_starts_reports_one_that_fails_to_stop_and_keeps_one_another_session_waits_for()
+    {
+        var sharing = Gate();
+        var failing = Gate();
+        var messages = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var load = 0;
+        var host = HostWithLog(
+            _ =>
+            {
+                var shared = Gated("shared", sharing.Task);
+                var own = Define.DefineService(context => FailsToStopOwnRun(context));
+                return load++ == 0
+                    ? ConfigFor([("web", [], null)], ("shared", shared))
+                    : ConfigFor(
+                        [("web", [], null)],
+                        ("shared", shared),
+                        ("own", own),
+                        ("x", Needing("x", autoStart: true, fails: failing.Task)),
+                        ("y", Needing("y", Needs(("own", own)), autoStart: true))
+                    );
+            },
+            (_, message) => messages.Enqueue(message),
+            maxSessions: 3
+        );
+        try
+        {
+            var opening = host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" });
+
+            await WaitForAsync(() => EventLines().SequenceEqual(["start shared"]));
+
+            var failed = host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" });
+
+            await WaitForAsync(() => EventLines().SequenceEqual(["start shared", "start own", "start x"]));
+            failing.SetResult();
+
+            var failure = await Assert.ThrowsAnyAsync<E2EException>(() => failed);
+            Assert.Equal("SERVICE_START_FAILED", failure.Code);
+            Assert.Equal("service \"x\" failed to start: x is down", failure.Message);
+            Assert.Equal(["stop own"], EventLines()[3..]);
+            Assert.Contains(messages, message => message.Contains("own failed to stop", StringComparison.Ordinal));
+
+            sharing.SetResult();
+
+            await host.CloseAsync("done", SessionId(await opening));
+
+            Assert.Equal(["stop shared"], EventLines()[4..]);
+        }
+        finally
+        {
+            sharing.TrySetResult();
+            failing.TrySetResult();
+            await host.CloseAllAsync("done");
+        }
+    }
+
+    private async IAsyncEnumerable<object> FailsToStopOwnRun(ServiceStartContext context)
+    {
+        var aborted = Gate();
+        using var registration = context.Signal.Register(() => aborted.TrySetResult());
+        Log("start own");
+        await aborted.Task;
+        yield return new object();
+        Log("stop own");
+        throw new InvalidOperationException("own failed to stop");
+    }
+
+    [Fact]
+    public async Task Starts_the_services_of_a_session_that_one_service_held_up_in_key_order_however_many_others_each_needs()
+    {
+        var cacheReady = Gate();
+        var host = HostWithLog(
+            _ => ConfigFor([("web", [], null)], TiedServices(cacheReady.Task)),
+            (_, message) =>
+            {
+                if (message.Contains("\"cache\" started", StringComparison.Ordinal))
+                {
+                    // Later, so the session has seen cache ready before db is (upstream's microtasks order the two by themselves).
+                    Task.Delay(100).ContinueWith(_ => cacheReady.TrySetResult(), TaskScheduler.Default);
+                }
+            },
+            maxSessions: 3
+        );
+        try
+        {
+            await host.CloseAsync(
+                "done",
+                SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }))
+            );
+
+            Assert.Equal([.. TiedStarts, .. TiedStops], EventLines());
+        }
+        finally
+        {
+            cacheReady.TrySetResult();
+            await host.CloseAllAsync("done");
+        }
+    }
+
+    // Upstream runs this on fake timers (5 s of waiting, 999 ms of a 1 s limit); the port's timers are real, so the limit is 3 s, the wait 4 s.
+    [Fact]
+    public async Task Leaves_the_time_a_service_waits_for_the_services_it_needs_out_of_its_start_limit_when_a_session_opens()
+    {
+        var databaseStarted = Gate();
+        var databaseReady = Gate();
+        var backendStarted = Gate();
+        var backendReady = Gate();
+        var host = HostWithLog(
+            _ =>
+            {
+                var database = Define.DefineService(_ =>
+                    SignallingRun("database", databaseStarted, databaseReady.Task)
+                );
+                var backend = Define.DefineService(
+                    _ => SignallingRun("backend", backendStarted, backendReady.Task),
+                    startupTimeout: TimeSpan.FromSeconds(3),
+                    needs: Needs(("database", database))
+                );
+                return ConfigFor([("web", [], null)], ("database", database), ("backend", backend));
+            },
+            (_, _) => { },
+            maxSessions: 3
+        );
+        try
+        {
+            var opening = host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" });
+
+            await databaseStarted.Task.WaitAsync(Patience);
+            await Task.Delay(TimeSpan.FromSeconds(4));
+            databaseReady.SetResult();
+            await backendStarted.Task.WaitAsync(Patience);
+            await Task.Delay(TimeSpan.FromMilliseconds(500));
+            backendReady.SetResult();
+            await host.CloseAsync("done", SessionId(await opening));
+
+            Assert.Equal(SlowDatabaseEvents, EventLines());
+        }
+        finally
+        {
+            databaseReady.TrySetResult();
+            backendReady.TrySetResult();
+            await host.CloseAllAsync("done");
+        }
+    }
+
+    private async IAsyncEnumerable<object> SignallingRun(string name, TaskCompletionSource started, Task ready)
+    {
+        Log($"start {name}");
+        started.TrySetResult();
+        await ready;
+        yield return new object();
+        Log($"stop {name}");
+    }
+
+    // Upstream runs this on fake timers with a 1 s shutdown limit on `stuck`; the port's timers are real, so the limit is 3 s.
+    [Fact]
+    public async Task Stops_the_services_that_are_slow_to_react_to_a_failed_open_all_at_once_then_the_ready_ones_in_reverse_even_when_one_never_reacts()
+    {
+        var failing = Gate();
+        var leftStopping = Gate();
+        var rightStopping = Gate();
+        var host = HostWithLog(
+            _ =>
+                ConfigFor(
+                    [("web", [], null)],
+                    ("first", Gated("first")),
+                    (
+                        "left",
+                        Define.DefineService(context => SlowToReactRun("left", context, leftStopping, rightStopping))
+                    ),
+                    (
+                        "right",
+                        Define.DefineService(context => SlowToReactRun("right", context, rightStopping, leftStopping))
+                    ),
+                    ("stuck", Define.DefineService(_ => StuckRun(), shutdownTimeout: TimeSpan.FromSeconds(3))),
+                    ("second", Gated("second")),
+                    ("broken", Define.DefineService(_ => BrokenRun(failing.Task)))
+                ),
+            (_, message) =>
+            {
+                if (message.Contains("\"second\" started", StringComparison.Ordinal))
+                {
+                    failing.TrySetResult();
+                }
+            },
+            maxSessions: 3
+        );
+        try
+        {
+            var failed = host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" });
+
+            await Task.WhenAll(leftStopping.Task, rightStopping.Task).WaitAsync(Patience);
+            await WaitForAsync(() => EventLines().Length >= 8);
+
+            Assert.Equal(
+                ["start first", "start left", "start right", "start stuck", "start second", "start broken"],
+                EventLines()[..6]
+            );
+            Assert.Equal(["stop left", "stop right"], EventLines()[6..].Order(StringComparer.Ordinal).ToArray());
+
+            var failure = await Assert.ThrowsAnyAsync<E2EException>(() => failed.WaitAsync(Patience));
+            Assert.Equal("SERVICE_START_FAILED", failure.Code);
+            Assert.Equal("service \"broken\" failed to start: port 4010 is taken", failure.Message);
+            Assert.Equal(["stop second", "stop first"], EventLines()[8..]);
+        }
+        finally
+        {
+            failing.TrySetResult();
+            await host.CloseAllAsync("done");
+        }
+    }
+
+    private async IAsyncEnumerable<object> SlowToReactRun(
+        string name,
+        ServiceStartContext context,
+        TaskCompletionSource own,
+        TaskCompletionSource other
+    )
+    {
+        var aborted = Gate();
+        using var registration = context.Signal.Register(() => aborted.TrySetResult());
+        Log($"start {name}");
+        await aborted.Task;
+        await Task.Yield();
+        yield return new object();
+        own.TrySetResult();
+        await other.Task;
+        Log($"stop {name}");
+    }
+
+    private async IAsyncEnumerable<object> StuckRun()
+    {
+        Log("start stuck");
+        await Gate().Task;
+        yield return new object();
+    }
+
+    private async IAsyncEnumerable<object> BrokenRun(Task failing)
+    {
+        Log("start broken");
+        await failing;
+        if (failing.IsCompleted)
+        {
+            throw new InvalidOperationException("port 4010 is taken");
+        }
+
+        yield return new object();
+    }
+
+    /// <summary>Partial: upstream reads the services the waiting session sees with <c>run_code</c>, which the port does not have; the opening text lists them.</summary>
+    [Fact]
+    public async Task Partial_Cancels_every_service_a_cancelled_open_still_starts_and_keeps_starting_the_one_it_shares_with_a_waiting_session()
+    {
+        var sharing = Gate();
+        var joined = Gate();
+        var load = 0;
+        var host = HostWithLog(
+            _ =>
+            {
+                var shared = Gated("shared", sharing.Task);
+                if (load == 1)
+                {
+                    joined.TrySetResult();
+                }
+
+                return load++ == 0
+                    ? ConfigFor(
+                        [("web", [], null)],
+                        ("shared", shared),
+                        ("inbox", NeverReady("inbox")),
+                        ("outbox", NeverReady("outbox"))
+                    )
+                    : ConfigFor([("web", [], null)], ("shared", shared));
+            },
+            (_, _) => { },
+            maxSessions: 3
+        );
+        using var request = new CancellationTokenSource();
+        try
+        {
+            var cancelled = host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }, request.Token);
+
+            await WaitForAsync(() => EventLines().SequenceEqual(["start shared", "start inbox", "start outbox"]));
+
+            var opening = host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" });
+
+            await joined.Task.WaitAsync(Patience);
+            await Task.Delay(50);
+            await request.CancelAsync();
+
+            Assert.Equal(
+                EngineErrorCodes.Cancelled,
+                (await Assert.ThrowsAsync<InfrastructureException>(() => cancelled)).Code
+            );
+            Assert.Equal(["cancel inbox", "cancel outbox"], EventLines()[3..].Order(StringComparer.Ordinal).ToArray());
+
+            sharing.SetResult();
+
+            var text = await opening;
+            var waiting = SessionId(text);
+
+            Assert.Contains("Services: shared.", text, StringComparison.Ordinal);
+            Assert.Equal(5, EventLines().Length);
+
+            await host.CloseAsync("done", waiting);
+
+            Assert.Equal(["stop shared"], EventLines()[5..]);
+        }
+        finally
+        {
+            sharing.TrySetResult();
+            await host.CloseAllAsync("done");
+        }
+    }
+
+    [Theory]
+    [InlineData("right before it yields")]
+    [InlineData("as it is reported ready")]
+    public async Task Stops_a_service_once_when_its_open_is_cancelled_and_starts_it_again_for_the_next_open(
+        string moment
+    )
+    {
+        using var request = new CancellationTokenSource();
+        var host = HostWithLog(
+            _ =>
+                ConfigFor(
+                    [("web", [], null)],
+                    ("inbox", Define.DefineService(_ => InboxRun(moment == "right before it yields" ? request : null)))
+                ),
+            (_, message) =>
+            {
+                if (
+                    moment == "as it is reported ready"
+                    && message.Contains("\"inbox\" started", StringComparison.Ordinal)
+                )
+                {
+                    request.Cancel();
+                }
+            },
+            maxSessions: 3
+        );
+        try
+        {
+            Assert.Equal(
+                EngineErrorCodes.Cancelled,
+                (
+                    await Assert.ThrowsAsync<InfrastructureException>(() =>
+                        host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }, request.Token)
+                    )
+                ).Code
+            );
+            Assert.Equal(["start inbox", "stop inbox"], EventLines());
+
+            await host.CloseAsync(
+                "done",
+                SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }))
+            );
+
+            Assert.Equal(["start inbox", "stop inbox"], EventLines()[2..]);
+        }
+        finally
+        {
+            await host.CloseAllAsync("done");
+        }
+    }
+
+    private async IAsyncEnumerable<object> InboxRun(CancellationTokenSource? cancel)
+    {
+        Log("start inbox");
+        if (cancel is not null)
+        {
+            await cancel.CancelAsync();
+        }
+
+        yield return new object();
+        await Task.Yield();
+        Log("stop inbox");
+    }
+
+    [Theory]
+    [InlineData("its session closes")]
+    [InlineData("it failed")]
+    public async Task Waits_for_a_service_that_still_stops_when_the_server_shuts_down(string reason)
+    {
+        var cleanup = Gate();
+        var failures = new System.Collections.Concurrent.ConcurrentQueue<Action<Exception>>();
+        var host = HostWithLog(
+            _ =>
+                ConfigFor(
+                    [("web", [], null)],
+                    (
+                        "queue",
+                        Define.DefineService(context => QueueRun(context, failures, cleanup.Task, logStart: false))
+                    )
+                ),
+            (_, _) => { },
+            maxSessions: 3
+        );
+        try
+        {
+            var id = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }));
+            Task closing = Task.CompletedTask;
+            if (reason == "it failed")
+            {
+                Assert.True(failures.TryPeek(out var fail));
+                fail(new InvalidOperationException("the queue disconnected"));
+            }
+            else
+            {
+                closing = host.CloseAsync("done", id);
+            }
+
+            await WaitForAsync(() => EventLines().SequenceEqual(["stopping queue"]));
+
+            var shuttingDown = host.CloseAllAsync("done");
+
+            await Task.Delay(50);
+
+            Assert.False(shuttingDown.IsCompleted);
+
+            cleanup.SetResult();
+            await Task.WhenAll(closing, shuttingDown).WaitAsync(Patience);
+
+            Assert.Equal(["stopping queue", "stop queue"], EventLines());
+        }
+        finally
+        {
+            cleanup.TrySetResult();
+            await host.CloseAllAsync("done");
+        }
+    }
+
+    private async IAsyncEnumerable<object> QueueRun(
+        ServiceStartContext context,
+        System.Collections.Concurrent.ConcurrentQueue<Action<Exception>> failures,
+        Task cleanup,
+        bool logStart
+    )
+    {
+        if (logStart)
+        {
+            Log("start queue");
+        }
+
+        failures.Enqueue(context.Fail);
+        yield return new object();
+        Log("stopping queue");
+        await cleanup;
+        Log("stop queue");
+    }
+
+    [Fact]
+    public async Task Starts_a_service_that_failed_again_only_after_it_has_stopped_even_when_the_session_that_used_it_closes_meanwhile()
+    {
+        var cleanup = Gate();
+        var reloaded = Gate();
+        var failures = new System.Collections.Concurrent.ConcurrentQueue<Action<Exception>>();
+        var load = 0;
+        var host = HostWithLog(
+            _ =>
+            {
+                if (load++ == 1)
+                {
+                    reloaded.TrySetResult();
+                }
+
+                return ConfigFor(
+                    [("web", [], null)],
+                    (
+                        "queue",
+                        Define.DefineService(context => QueueRun(context, failures, cleanup.Task, logStart: true))
+                    )
+                );
+            },
+            (_, _) => { },
+            maxSessions: 3
+        );
+        try
+        {
+            var first = SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }));
+
+            Assert.True(failures.TryPeek(out var fail));
+            fail(new InvalidOperationException("the queue disconnected"));
+            await WaitForAsync(() => EventLines().SequenceEqual(["start queue", "stopping queue"]));
+
+            var closing = host.CloseAsync("done", first);
+            var reopening = host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" });
+
+            await reloaded.Task.WaitAsync(Patience);
+            await Task.Delay(50);
+
+            Assert.Equal(["start queue", "stopping queue"], EventLines());
+
+            cleanup.SetResult();
+            await closing;
+            await reopening;
+
+            Assert.Equal(["start queue", "stopping queue", "stop queue", "start queue"], EventLines());
+        }
+        finally
+        {
+            cleanup.TrySetResult();
+            await host.CloseAllAsync("done");
+        }
+    }
+
+    [Fact]
+    public async Task Logs_no_warning_for_a_failure_a_service_reports_while_it_stops()
+    {
+        var messages = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var host = HostWithLog(
+            _ =>
+                ConfigFor(
+                    [("web", [], null)],
+                    ("queue", Define.DefineService(context => FailsWhileStoppingRun(context)))
+                ),
+            (_, message) => messages.Enqueue(message),
+            maxSessions: 3
+        );
+        try
+        {
+            await host.CloseAsync(
+                "done",
+                SessionId(await host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" }))
+            );
+
+            Assert.Contains(messages, message => message.Contains("\"queue\" started", StringComparison.Ordinal));
+            Assert.DoesNotContain(messages, message =>
+                message.Contains("the queue disconnected", StringComparison.Ordinal)
+            );
+        }
+        finally
+        {
+            await host.CloseAllAsync("done");
+        }
+    }
+
+    private static async IAsyncEnumerable<object> FailsWhileStoppingRun(ServiceStartContext context)
+    {
+        await Task.Yield();
+        yield return new object();
+        context.Fail(new InvalidOperationException("the queue disconnected"));
+    }
+
+    // Upstream's `service`: yields `value`, then logs `stopping`, waits for `stopped`, and logs its stop.
+    private async IAsyncEnumerable<object> YieldingRun(string name, object? value, Task? stopped)
+    {
+        Log($"start {name}");
+        // Ready at once, as upstream's generator is.
+        await Task.CompletedTask;
+        yield return value!;
+        Log($"stopping {name}");
+        if (stopped is not null)
+        {
+            await stopped;
+        }
+
+        Log($"stop {name}");
+    }
+
+    /// <summary>Partial: upstream yields a symbol, which C# has no form of; the invalid value here is null, so the message says "yielded null".</summary>
+    [Fact]
+    public async Task Partial_Fails_every_open_that_waits_on_a_service_with_its_first_error_and_starts_no_more_services_while_it_still_cleans_up()
+    {
+        var breaking = Gate();
+        var siblingFailing = Gate();
+        var databaseReady = Gate();
+        var cleanup = Gate();
+        var load = 0;
+        var host = HostWithLog(
+            _ =>
+            {
+                var broken = Define.DefineService(_ => BrokenValueRun(breaking.Task, cleanup.Task));
+                var sibling = Needing("sibling", autoStart: true, fails: siblingFailing.Task);
+                var database = Gated("database", databaseReady.Task);
+                var dependent = Needing("dependent", Needs(("database", database)), autoStart: true);
+                return ConfigFor(
+                    [("web", [], null)],
+                    ("broken", broken),
+                    ("sibling", sibling),
+                    ("database", database),
+                    ("dependent", dependent),
+                    ("extra", load++ == 1 ? Needing("extra", autoStart: true) : null)
+                );
+            },
+            (_, _) => { },
+            maxSessions: 3
+        );
+        var settled = 0;
+
+        async Task OpenAsync()
+        {
+            var failure = await Assert.ThrowsAnyAsync<E2EException>(() =>
+                host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" })
+            );
+            Assert.Equal("INVALID_SERVICE_VALUE", failure.Code);
+            Assert.Contains("service \"broken\" yielded null", failure.Message, StringComparison.Ordinal);
+            Interlocked.Increment(ref settled);
+        }
+
+        try
+        {
+            var first = OpenAsync();
+
+            await WaitForAsync(() => EventLines().SequenceEqual(["start broken", "start sibling", "start database"]));
+
+            var second = OpenAsync();
+
+            await WaitForAsync(() => EventLines().Contains("start extra"));
+            breaking.SetResult();
+            await WaitForAsync(() => EventLines().Contains("stopping broken"));
+            siblingFailing.SetResult();
+            databaseReady.SetResult();
+            await WaitForAsync(() => EventLines().Contains("stop database"));
+            await Task.Delay(50);
+
+            Assert.Equal(0, Volatile.Read(ref settled));
+
+            cleanup.SetResult();
+            await Task.WhenAll(first, second).WaitAsync(Patience);
+
+            Assert.Equal(["stopping broken", "stop database", "stop broken", "stop extra"], EventLines()[4..]);
+        }
+        finally
+        {
+            breaking.TrySetResult();
+            siblingFailing.TrySetResult();
+            databaseReady.TrySetResult();
+            cleanup.TrySetResult();
+            await host.CloseAllAsync("done");
+        }
+    }
+
+    private async IAsyncEnumerable<object> BrokenValueRun(Task breaking, Task cleanup)
+    {
+        Log("start broken");
+        await breaking;
+        yield return null!;
+        Log("stopping broken");
+        await cleanup;
+        Log("stop broken");
+    }
+
+    /// <summary>
+    /// Partial: upstream's <c>c</c> yields a symbol, which C# has no form of; it yields null here, so the message says "yielded null". Upstream
+    /// also sees <c>a</c> stop and start again for the reopening session: its failed open still waited on <c>a</c> when <c>c</c> failed (microtask
+    /// order). The port's open already held <c>a</c> then, so the reopening session joins it, and <c>a</c> stops only when that session closes.
+    /// </summary>
+    [Fact]
+    public async Task Partial_Stops_the_services_that_were_ready_when_an_open_failed_one_at_a_time_in_reverse_and_starts_none_again_before_it_has_stopped()
+    {
+        var cleanup = Gate();
+        var reloaded = Gate();
+        var load = 0;
+        var host = HostWithLog(
+            _ =>
+            {
+                Service Yielding(string name, object? value, Task? stopped = null) =>
+                    Define.DefineService(_ => YieldingRun(name, value, stopped));
+
+                var a = Yielding("a", new object());
+                var current = load++;
+                if (current == 1)
+                {
+                    reloaded.TrySetResult();
+                }
+
+                return current == 0
+                    ? ConfigFor(
+                        [("web", [], null)],
+                        ("a", a),
+                        ("b", Yielding("b", new object(), cleanup.Task)),
+                        ("c", Yielding("c", null))
+                    )
+                    : ConfigFor([("web", [], null)], ("a", a));
+            },
+            (_, _) => { },
+            maxSessions: 3
+        );
+        try
+        {
+            var failed = host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" });
+
+            await WaitForAsync(() => EventLines().Contains("stopping b"));
+
+            var reopening = host.OpenAsync(new E2E.Cli.Session.OpenSessionOptions { Target = "web" });
+
+            await reloaded.Task.WaitAsync(Patience);
+            await Task.Delay(50);
+
+            Assert.Equal(["start a", "start b", "start c", "stopping c", "stop c", "stopping b"], EventLines());
+
+            cleanup.SetResult();
+            var failure = await Assert.ThrowsAnyAsync<E2EException>(() => failed);
+            Assert.Equal("INVALID_SERVICE_VALUE", failure.Code);
+            Assert.Contains("service \"c\" yielded null", failure.Message, StringComparison.Ordinal);
+            await host.CloseAsync("done", SessionId(await reopening));
+
+            Assert.Equal(["stop b", "stopping a", "stop a"], EventLines()[6..]);
+        }
+        finally
+        {
+            cleanup.TrySetResult();
             await host.CloseAllAsync("done");
         }
     }

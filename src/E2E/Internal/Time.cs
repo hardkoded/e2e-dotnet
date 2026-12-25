@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using E2E.Engine;
 
 namespace E2E.Internal;
@@ -379,13 +380,78 @@ public static class Time
             }
         );
 
-    /// <summary>
-    /// <see cref="PollConditionAsync"/> with its reads run through <c>options.Reads</c>: a window with a cap lets the last read run past
-    /// the deadline by the longest read the poll has finished, and a read cut off (see <see cref="ReadWindow.CutOff"/>) is one that
-    /// started with under one poll tick, or that longest read, left.
-    /// </summary>
+    /// <summary><see cref="PollConditionAsync"/> with its reads run through <c>options.Reads</c>: a window with a cap lets the last read run past the deadline by the longest read the poll has finished, and a read cut off (see <see cref="ReadWindow.CutOff"/>) is one that started with under one poll tick, or that longest read, left. Upstream's <c>pollReads</c>.</summary>
     internal static async Task PollReadsAsync(PollReadsOptions options)
     {
+        var poll = new ActivePoll(options);
+        ActivePoll? outermost;
+        lock (OutermostPollsGate)
+        {
+            outermost = s_outermostPolls.TryGetValue(options.Deadline, out var running) ? running : null;
+            if (outermost is null)
+            {
+                s_outermostPolls.Add(options.Deadline, poll);
+            }
+        }
+
+        // A poll inside another poll on the same deadline (such as a wait's read that waits again) runs without registering: the call that
+        // times out asks the outermost wait what it last saw.
+        if (outermost is not null)
+        {
+            await RunPollAsync(poll).ConfigureAwait(false);
+            return;
+        }
+
+        try
+        {
+            await RunPollAsync(poll).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (OutermostPollsGate)
+            {
+                if (s_outermostPolls.TryGetValue(options.Deadline, out var running) && ReferenceEquals(running, poll))
+                {
+                    s_outermostPolls.Remove(options.Deadline);
+                }
+            }
+        }
+    }
+
+    // Holds the poll running on a deadline, and whether one of its reads has finished (upstream's ActivePoll).
+    private sealed class ActivePoll(PollReadsOptions options)
+    {
+        private volatile bool _sampled;
+
+        public PollReadsOptions Options { get; } = options;
+
+        public bool Sampled
+        {
+            get => _sampled;
+            set => _sampled = value;
+        }
+    }
+
+    private static readonly Lock OutermostPollsGate = new();
+
+    // Weakly held, as upstream's WeakMap is: a poll a hanging read never finishes stops being asked about once its deadline is garbage.
+    private static readonly ConditionalWeakTable<Deadline, ActivePoll> s_outermostPolls = new();
+
+    /// <summary>
+    /// The options of the outermost poll running on <paramref name="deadline"/> once one of its reads has finished, or null when none runs or
+    /// none finished a read yet. Upstream's <c>sampledPoll</c>: a call that ends while a wait is in a later read reports what the wait last saw.
+    /// </summary>
+    internal static PollReadsOptions? SampledPoll(Deadline deadline)
+    {
+        lock (OutermostPollsGate)
+        {
+            return s_outermostPolls.TryGetValue(deadline, out var poll) && poll.Sampled ? poll.Options : null;
+        }
+    }
+
+    private static async Task RunPollAsync(ActivePoll poll)
+    {
+        var options = poll.Options;
         var (deadline, reads, clock, token, negated) = (
             options.Deadline,
             options.Reads,
@@ -394,7 +460,6 @@ public static class Time
             options.Negated
         );
         var startedAt = clock.GetUtcNow();
-        var sampled = false;
         while (true)
         {
             token.ThrowIfCancellationRequested();
@@ -403,9 +468,9 @@ public static class Time
             try
             {
                 value = await options.Evaluate(reads).ConfigureAwait(false);
-                sampled = true;
+                poll.Sampled = true;
             }
-            catch (Exception ex) when (sampled && reads.CutOff(ex))
+            catch (Exception ex) when (poll.Sampled && reads.CutOff(ex))
             {
                 throw await options.TimedOutAsync(ex).ConfigureAwait(false);
             }

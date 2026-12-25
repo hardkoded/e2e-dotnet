@@ -8,10 +8,10 @@ namespace E2E;
 
 /// <summary>Context passed to a service's <see cref="Service.Start"/> function (upstream's <c>ServiceStartContext</c>, <c>types/services.ts</c>).</summary>
 /// <param name="Signal">
-/// Cancelled in these cases: startup is cancelled, or the service does not yield within <see cref="Service.StartupTimeout"/> (60 seconds by
-/// default); when the services are no longer needed, the code after <c>yield</c> does not finish within <see cref="Service.ShutdownTimeout"/>
-/// (10 seconds by default); and Ctrl+C is pressed a second time in <c>e2e run</c> or <c>e2e explore</c>. Upstream's <c>signal</c>, an
-/// <c>AbortSignal</c>.
+/// Cancelled when: startup is cancelled, another service fails while this one is still starting, or the service does not yield within
+/// <see cref="Service.StartupTimeout"/> (60 seconds by default); the code after <c>yield</c> does not finish within
+/// <see cref="Service.ShutdownTimeout"/> (10 seconds by default); or Ctrl+C is pressed a second time in <c>e2e run</c> or
+/// <c>e2e explore</c>, during the tests or while services are stopping. Upstream's <c>signal</c>, an <c>AbortSignal</c>.
 /// </param>
 /// <param name="Services">
 /// The values of the services in <see cref="Service.Needs"/>, keyed by name (upstream's <c>services</c>). A service the start function does not
@@ -19,6 +19,10 @@ namespace E2E;
 /// </param>
 public sealed record ServiceStartContext(CancellationToken Signal, ServiceValues Services)
 {
+    // Completes once the services started together with this one ran their first code (.NET-only: upstream's event loop runs all of it
+    // before any I/O of one of them completes).
+    internal Task Launched { get; init; } = Task.CompletedTask;
+
     private static readonly Action<string> s_noNotice = static _ => { };
     private static readonly Action<Exception> s_noFail = static _ => { };
     private IReadOnlyDictionary<string, string?>? _env;
@@ -104,8 +108,8 @@ public sealed class Service
     public bool StartsOnItsOwn => AutoStart != false;
 
     /// <summary>
-    /// How long the service gets to yield (default 60 seconds). When the timeout passes, the service's signal is cancelled and startup fails
-    /// with <c>SERVICE_START_FAILED</c>.
+    /// How long <see cref="Start"/> gets to yield after the services in <see cref="Needs"/> are ready (default 60 seconds). If it times
+    /// out, the signal is cancelled and startup fails with <c>SERVICE_START_FAILED</c>.
     /// </summary>
     public TimeSpan? StartupTimeout { get; }
 

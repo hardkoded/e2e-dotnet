@@ -180,6 +180,7 @@ targets run on one engine object, and its worker shuts down after its tests.
   the request a route's `ContinueAsync` sent. After a local Chromium crash,
   `App.OpenAsync()` or `Screen.NavigateAsync()` launches a fresh browser with
   empty cookies and storage. `Clock.PauseAtAsync` keeps a `SetFixedTimeAsync` time on an open page.
+  `performance.mark` and `measure` are timed on the clock.
 - **Requests after the fact:** `await using var calls = await WebContext.TrackRequestsAsync("**/api/orders")`
   before the action, then `await calls.WaitForAsync()`, `calls.Count`, or
   `calls.Requests()` after it. Use it for call counts and request bodies instead
@@ -320,7 +321,11 @@ targets run on one engine object, and its worker shuts down after its tests.
   `context.Services.Get<T>(name)`. A service with `autoStart: false` also
   starts when a service that starts needs it. A key that is not the service's
   name, a value that is not the config's object, and a cycle are
-  `INVALID_CONFIG` before any service starts.
+  `INVALID_CONFIG` before any service starts. Independent services start in
+  parallel and each waits only for its `needs`, so never rely on the order
+  they were added; each `startupTimeout` counts from when its `needs` are
+  ready. A failed start cancels the services still starting and stops the
+  ready ones in reverse.
 - **Server services:** `Define.Server(new ServerOptions { Executable = "node",
   ArgsFunction = (context, _) => ... })` is a service that spawns a process,
   waits for `ReadyPath` (default `/`), and yields a `ServerValue` (`Url`,

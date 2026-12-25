@@ -339,6 +339,9 @@ internal sealed record RunOptions
     /// </summary>
     public IReadOnlyDictionary<string, InMemoryTargetEngine>? TargetEngines { get; init; }
 
+    /// <summary>The v2 engine each named target of the config runs (upstream's <c>engine</c> of a target; .NET-only: the JSON config holds no engine).</summary>
+    public IReadOnlyDictionary<string, Engine<object>>? DeclaredEngines { get; init; }
+
     /// <summary>Every target the config declares, when a multi-target run runs one target at a time (.NET-only: a context another type opens on names a target this run's narrowed config does not declare).</summary>
     internal IReadOnlyList<TargetConfig>? AllTargets { get; init; }
 
@@ -500,9 +503,29 @@ internal static partial class Runner
             config = config.WithService(name, service);
         }
 
+        // A target run of a multi-target run is part of that run, which said it started and collected.
+        var announce = options.SharedPrepared is null && RunEvents.HasSubscribers;
+        if (announce)
+        {
+            await HostRun.StartedAsync(config).ConfigureAwait(false);
+            _ = HostRun.Collect(() => ScheduleSetups(options.Tests.Tests));
+        }
+
+        foreach (var (name, engine) in options.DeclaredEngines ?? new Dictionary<string, Engine<object>>())
+        {
+            // A target run of a multi-target run declares its own target only.
+            if (config.Targets.Any(target => string.Equals(target.Name, name, StringComparison.Ordinal)))
+            {
+                config = config.WithTarget(name, engine);
+            }
+        }
+
         if (config.Targets.Count > 1)
         {
-            return await RunMultipleTargetsAsync(options, config, cancellationToken).ConfigureAwait(false);
+            return await RunAnnouncedAsync(announce, config, () =>
+                    RunMultipleTargetsAsync(options, config, cancellationToken)
+                )
+                .ConfigureAwait(false);
         }
 
         var sharing = Secrecy.Share(config.AllSecrets.Select(secret => (secret.Name, secret.Value)));
@@ -524,6 +547,10 @@ internal static partial class Runner
         ResolvedConfig? resolvedConfig = null;
         var startedAt = DateTimeOffset.UtcNow;
         Report1Document? first = null;
+        // Upstream's `startedAt`, taken as the plan is said: the engines are prepared by then.
+        DateTimeOffset? plannedAt = null;
+        // Upstream's `recordFailure(cause, 'launch')`: an engine could not be prepared, so no test runs.
+        var launchFailed = false;
         var exitCodes = new List<int>();
         var errors = new List<Exception>();
         var prepared = options.SharedPrepared ?? new PreparedEngines();
@@ -835,6 +862,48 @@ internal static partial class Runner
                 exitCodes.Add(ExitCodeOf(factoryFailure));
             }
 
+            // Upstream's `provisionEngines`: the engine is prepared before the plan. A multi-target run did it for every target.
+            if (
+                options.SharedPrepared is null
+                && factoryFailure is null
+                && !interrupted
+                && targetHasTests
+                && !interrupt.IsCancellationRequested
+            )
+            {
+                try
+                {
+                    await ProvisionEnginesAsync(options, config, prepared, reservations, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (signal.IsCancellationRequested)
+                {
+                    interrupted = true;
+                }
+#pragma warning disable CA1031 // Upstream's `recordFailure(cause, 'launch')` takes whatever a prepare throws.
+                catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
+                {
+                    var configured = Redactor.For(config.AllSecrets);
+                    var error = ReportError.Of(
+                        ErrorSerializer.Serialize(ex, config.ProjectRoot, text =>
+                            Secrecy.RedactError(configured.Redact(text))
+                        ),
+                        "launch"
+                    );
+                    suiteRunErrors.Add(error);
+                    RunEvents.Emit(new RunErrorEvent(EventWire.Error(error)));
+                    exitCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(ex).Category));
+                    launchFailed = true;
+                }
+            }
+
+            if (options.SharedPrepared is null && factoryFailure is null && !launchFailed && !interrupted)
+            {
+                plannedAt = DateTimeOffset.UtcNow;
+                EmitPlan(options, config.Targets.Count > 0 ? [config.Targets[0]] : []);
+            }
+
             // The setup tests the tests list the sessions of run first, in declaration order, and the setup tests nothing lists do not run (upstream schedules a
             // `test.setup` ahead of the tests that declare its session).
             var order = ScheduleSetups(options.Tests.Tests);
@@ -859,7 +928,7 @@ internal static partial class Runner
                 );
             }
 
-            for (var turn = 0; factoryFailure is null && turn < order.Count; turn++)
+            for (var turn = 0; factoryFailure is null && !launchFailed && turn < order.Count; turn++)
             {
                 var index = order[turn];
                 var test = options.Tests.Tests[index];
@@ -1242,7 +1311,9 @@ internal static partial class Runner
                             Status = ResultStatus.Skipped,
                             Skip = new ReportSkip(
                                 "hook-failed",
-                                Redactor.For(config.AllSecrets).Redact(hookSkip.Message)
+                                Redactor
+                                    .For(config.AllSecrets)
+                                    .Redact(RealmManager.HookFailureMessage("beforeAll", hookSkip))
                             ),
                         }
                     );
@@ -1436,7 +1507,7 @@ internal static partial class Runner
             : status == RunStatus.Blocked ? E2E.ReportRunStatus.Blocked
             : status == RunStatus.Passed ? E2E.ReportRunStatus.Passed
             : E2E.ReportRunStatus.Failed;
-        if (traceFailure is not null && exitCode is not (1 or 130))
+        if ((traceFailure is not null || launchFailed) && exitCode is not (1 or 130))
         {
             runStatus = E2E.ReportRunStatus.Error;
         }
@@ -1456,7 +1527,7 @@ internal static partial class Runner
             {
                 RunId = first?.Run.Id ?? Guid.CreateVersion7().ToString(),
                 ProjectRoot = config.ProjectRoot,
-                StartedAt = first?.Run.StartedAt ?? startedAt,
+                StartedAt = plannedAt ?? first?.Run.StartedAt ?? startedAt,
                 Config = resolvedConfig,
                 Status = runStatus,
                 ExitCode = exitCode,
@@ -1486,12 +1557,13 @@ internal static partial class Runner
             serialGroups: [.. serialGroups.Select(group => (JsonNode)ReportWire.SerialGroup(group, resultsRoot))]
         );
         var merged = ReportSerializer.Read(wire);
-        return new RunOutcome(exitCode, status, merged)
+        var outcome = new RunOutcome(exitCode, status, merged)
         {
             Document = wire,
             Model = runReport,
             Failures = failed,
         };
+        return Finished(announce, outcome);
     }
 
     /// <summary>
@@ -1866,18 +1938,12 @@ internal static partial class Runner
             )
         );
 
-        // A failure to stop is a cleanup error of the run; the failure of the start, when there is one, is recorded after it, as upstream's is.
-        var cleanupErrors = cleanup
-            .Select(cause => ReportError.Of(ErrorSerializer.Serialize(cause, config.ProjectRoot, redact), "cleanup"))
-            .ToList();
-        if (failure is not null && cleanupErrors.Count > 0)
-        {
-            errors.InsertRange(0, cleanupErrors);
-        }
-        else
-        {
-            errors.AddRange(cleanupErrors);
-        }
+        // A failure to stop is a cleanup error of the run, recorded after the failure of the start, as upstream's is.
+        errors.AddRange(
+            cleanup.Select(cause =>
+                ReportError.Of(ErrorSerializer.Serialize(cause, config.ProjectRoot, redact), "cleanup")
+            )
+        );
 
         // A test the interruption cut before the loop reached it (the services were still starting) ends interrupted too.
         if (Interrupted())

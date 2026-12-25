@@ -22,6 +22,7 @@ namespace E2E;
 /// <param name="Fixme">Whether the test is registered fixme with the host's <c>[Fixme]</c> (upstream's <c>test.fixme(title, fn)</c>); it runs far enough to report the cause <c>fixme</c>.</param>
 /// <param name="Serial">Whether the test is a member of a serial group; a fixme test in one is a collection error.</param>
 /// <param name="OnlyMarkers">The ids of the <c>[Only]</c> markers on the test and the fixtures around it, outermost first (upstream's <c>describe.only</c> and <c>test.only</c> on the test's path); <see cref="HostTestFilters.FocusedTests"/> narrows them, and the run keeps only focused tests.</param>
+/// <param name="Retries">How often the test framework runs the test again after a failure, as its retry attribute says.</param>
 /// <param name="Scope">The test's <c>[Platforms]</c> and <c>[Targets]</c> (upstream's <c>platforms</c> and <c>targets</c> options), or why they are refused at collection; null for none.</param>
 /// <param name="FailError">Why the test's <c>fail</c> marks are refused at collection (a bad value, or a mark on, inside, or around a serial group); null when they are fine.</param>
 /// <param name="Saves">The sessions the test saves when it is a setup test (<see cref="ISessionSetup"/>); null for an ordinary test (upstream's <c>kind: 'setup'</c> and <c>sessions</c>).</param>
@@ -39,7 +40,8 @@ internal sealed record DiscoveredTest(
     IReadOnlyList<string>? OnlyMarkers = null,
     TestTargetOptions? Scope = null,
     IReadOnlyList<string>? Saves = null,
-    string? Session = null
+    string? Session = null,
+    int Retries = 0
 )
 {
     /// <summary>Whether the test, or a fixture around it, carries <c>[Only]</c>.</summary>

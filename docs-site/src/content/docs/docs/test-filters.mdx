@@ -51,11 +51,11 @@ In GitLab CI/CD, set `E2E_CHANGED_SINCE` to the merge request's base: see [Run o
 
 ## Rerun what failed
 
-Set `E2E_LAST_FAILED=1` (or `true`), or override `protected virtual bool LastFailed` on the run fixture, to run only the tests the last run did not pass. The fixture reads the previous `report.json` from the output folder. Without one, the run stops with `NO_LAST_RUN`: run once without the flag first. A rerun removes the files in `results/` that the previous report does not name, and writes its own attempts to `results/<test>/rerun-<n>/attempt-<n>`. The evidence of the attempt it reruns, its video included, stays, even when the rerun passes.
+Set `E2E_LAST_FAILED=1` (or `true`), or override `protected virtual bool LastFailed` on the run fixture, to run only the tests the last run did not pass, or every test it selected when it reported `UNHANDLED_REJECTION`. The fixture reads the previous `report.json` from the output folder. Without one, the run stops with `NO_LAST_RUN`: run once without the flag first. A rerun removes the files in `results/` that the previous report does not name, and writes its own attempts to `results/<test>/rerun-<n>/attempt-<n>`. The evidence of the attempt it reruns, its video included, stays, even when the rerun passes.
 
-- A test that failed, timed out, was interrupted, or was skipped by a setup, a predecessor, the worker, or a limit runs again. Every other test skips itself with `did not fail in the last run`.
+- A test that failed, timed out, was interrupted, or was skipped by a setup, a predecessor, the worker, or a limit runs again. Every test the run selected also runs again when it reported `UNHANDLED_REJECTION`: no single test can be blamed for certain. Every other test skips itself with `did not fail in the last run`.
 - If a base ref is also set, the filters are not asked: a filter cannot turn a real failure green.
-- What the last run owed and this run did not run is kept in `run.carried` of the new `report.json`, until a session runs it.
+- What the last run owed and this run did not run is kept in `run.carried` of the new `report.json`, until a session runs it. Its last result, and the hook failure whose scope holds it or the `UNHANDLED_REJECTION`, are carried; the next rerun selects it again, and the GitHub reporter's page stays red until it passes.
 - Reporters get the previous report as `FinishedRun.LastRun`. The GitHub reporter folds the rerun into it.
 - When nothing is owed, every test skips itself. Upstream ends that run with `NO_TESTS`.
 

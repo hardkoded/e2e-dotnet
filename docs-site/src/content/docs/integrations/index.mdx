@@ -1,6 +1,6 @@
 ---
 title: Integrations
-description: "Run e2e tests on hosted browsers and devices, read app emails with AgentMail and Resend, and run local API emulators with emulate."
+description: "Run e2e tests on hosted browsers and devices, read app emails with AgentMail, Resend, and MailDev, and run local API emulators with emulate."
 ---
 
 import { CardGrid, LinkCard } from '@astrojs/starlight/components';
@@ -22,6 +22,7 @@ You can use e2e with hosted browsers and devices, email services, and API emulat
 <CardGrid>
   <LinkCard title="AgentMail" href="/integrations/agentmail/" description="A temporary AgentMail inbox per test, for reading the emails your app sends." />
   <LinkCard title="Resend" href="/integrations/resend/" description="The emails your app sends through Resend, read from your tests." />
+  <LinkCard title="MailDev" href="/integrations/maildev/" description="A local SMTP server that catches your app's emails, read from your tests." />
 </CardGrid>
 
 ## API emulators

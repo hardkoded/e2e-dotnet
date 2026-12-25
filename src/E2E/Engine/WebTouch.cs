@@ -151,6 +151,10 @@ internal static class WebTouch
 
     private static Point Whole(double x, double y) => Whole(new Point(x, y));
 
+    /// <summary>Upstream's <c>hundredths</c>: a point truncated to hundredths of a CSS pixel, as Playwright rounds its action points.</summary>
+    private static Point Hundredths(Point point) =>
+        new(Math.Truncate(point.X * 100) / 100, Math.Truncate(point.Y * 100) / 100);
+
     private static double Distance(Point a, Point b) =>
         Math.Sqrt(((b.X - a.X) * (b.X - a.X)) + ((b.Y - a.Y) * (b.Y - a.Y)));
 
@@ -841,7 +845,8 @@ internal static class WebTouch
         OperationBudget budget,
         bool enabled,
         bool scroll,
-        Func<bool> dialogOpen
+        Func<bool> dialogOpen,
+        bool hundredths = false
     )
     {
         const string closedRootsKey = DocumentScripts.ClosedShadowRootsKey;
@@ -855,6 +860,7 @@ internal static class WebTouch
 
         var deadline = budget.PollWindowLeft;
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        Point Rounded(Point point) => hundredths ? Hundredths(point) : Whole(point);
         while (true)
         {
             budget.ThrowIfCancellationRequested();
@@ -873,6 +879,7 @@ internal static class WebTouch
                                 ["enabled"] = enabled,
                                 ["scroll"] = scroll,
                                 ["align"] = align,
+                                ["exact"] = hundredths,
                                 ["closedRootsKey"] = closedRootsKey,
                             }
                         )
@@ -899,7 +906,7 @@ internal static class WebTouch
                 var local = new Point(checkedDto.Point?.X ?? 0, checkedDto.Point?.Y ?? 0);
                 if (frame.ParentFrame is null)
                 {
-                    found = new ActionableTarget(Whole(local), local);
+                    found = new ActionableTarget(Rounded(local), local);
                 }
                 else
                 {
@@ -985,12 +992,12 @@ internal static class WebTouch
                                 else
                                 {
                                     settled = third;
-                                    found = new ActionableTarget(Whole(settled.Point), local);
+                                    found = new ActionableTarget(Rounded(settled.Point), local);
                                 }
                             }
                             else
                             {
-                                found = new ActionableTarget(Whole(settled.Point), local);
+                                found = new ActionableTarget(Rounded(settled.Point), local);
                             }
                         }
                     }
@@ -1412,7 +1419,16 @@ internal static class WebTouch
         try
         {
             await verifyUnique().ConfigureAwait(false);
-            return await ActionableTargetAsync(page, target, budget, enabled: false, scroll: scroll, dialogOpen)
+            // The drop point is the target's centre to hundredths, not the whole pixel: a sortable list reads which half it fell in.
+            return await ActionableTargetAsync(
+                    page,
+                    target,
+                    budget,
+                    enabled: false,
+                    scroll: scroll,
+                    dialogOpen,
+                    hundredths: true
+                )
                 .ConfigureAwait(false);
         }
         catch (EngineException cause) when (cause.Code is EngineErrorCodes.NotActionable or EngineErrorCodes.NodeStale)

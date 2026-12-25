@@ -4,12 +4,16 @@
 
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using E2E.Reports;
 
 namespace E2E;
 
-/// <summary>A configured service, with the names of the services it needs (upstream's <c>ResolvedService</c>, <c>run/services.ts</c>).</summary>
-internal sealed record ResolvedService(string Name, Service Service, IReadOnlyList<string> Needs);
+/// <summary>
+/// A configured service, with its position in the config's <c>services</c> and the names of the services it needs (upstream's
+/// <c>ResolvedService</c>, <c>config/resolve-run.ts</c>).
+/// </summary>
+internal sealed record ResolvedService(int Index, string Name, Service Service, IReadOnlyList<string> Needs);
 
 /// <summary>
 /// Orders the configured services for a run and picks the ones a set of targets starts and sees (upstream's <c>resolveServices</c> and
@@ -43,11 +47,15 @@ internal static class ResolvedServices
         }
 
         return StartupOrder([
-            .. entries.Select(entry => new ResolvedService(
-                entry.Name,
-                entry.Service,
-                NeededNames("service \"" + entry.Name + "\"", entry.Service.Needs, names, entries)
-            )),
+            .. entries.Select(
+                (entry, index) =>
+                    new ResolvedService(
+                        index,
+                        entry.Name,
+                        entry.Service,
+                        NeededNames("service \"" + entry.Name + "\"", entry.Service.Needs, names, entries)
+                    )
+            ),
         ]);
     }
 
@@ -274,6 +282,9 @@ internal sealed class ServiceHooks
     /// <summary>A service yielded, after this long.</summary>
     public Action<string, TimeSpan>? Ready { get; init; }
 
+    /// <summary>A service failed to start: called once, with the first failure, before what started is stopped.</summary>
+    public Action<Exception>? StartFailed { get; init; }
+
     /// <summary>Stopping an already-started service failed after another service failed to start.</summary>
     public Action<Exception>? StopFailed { get; init; }
 
@@ -294,6 +305,81 @@ internal sealed class ServiceHooks
 
     /// <summary>Whether the run is in CI, for a service that reads it.</summary>
     public bool? Ci { get; init; }
+}
+
+/// <summary>
+/// The first run of each service's code started together, one after another in the order they were added, once every one of them has announced
+/// itself (.NET-only: upstream defers the generator's first <c>next()</c> to a microtask of its one thread).
+/// </summary>
+internal sealed class StartTurns
+{
+    private readonly Lock _gate = new();
+    private readonly List<Func<Action>> _waiting = [];
+    private readonly TaskCompletionSource _launched = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private bool _released;
+
+    /// <summary>Completes once every turn ran and what waits on each has seen its outcome.</summary>
+    public Task Launched => _launched.Task;
+
+    /// <summary>Runs <paramref name="run"/> at <see cref="Release"/>, or now when the turns were released already.</summary>
+    public Task<TResult> Take<TResult>(Func<TResult> run)
+    {
+        var done = new TaskCompletionSource<TResult>();
+        Action Turn()
+        {
+            try
+            {
+                var result = run();
+                return () => done.SetResult(result);
+            }
+            catch (Exception cause)
+            {
+                return () => done.SetException(cause);
+            }
+        }
+
+        lock (_gate)
+        {
+            if (!_released)
+            {
+                _waiting.Add(Turn);
+                return done.Task;
+            }
+        }
+
+        Turn()();
+        return done.Task;
+    }
+
+    public void Release()
+    {
+        Func<Action>[] turns;
+        lock (_gate)
+        {
+            _released = true;
+            turns = [.. _waiting];
+            _waiting.Clear();
+        }
+
+        // Every turn runs before anything that waits on one does, as upstream's microtasks run before the reactions to them.
+        var settle = turns.Select(turn => turn()).ToArray();
+
+        // Without a synchronization context, what waits on a turn runs inline, so a start that failed at once is seen before Launched.
+        var context = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(null);
+        try
+        {
+            foreach (var each in settle)
+            {
+                each();
+            }
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(context);
+            _launched.TrySetResult();
+        }
+    }
 }
 
 /// <summary>Started services for an active run (upstream's <c>RunServices</c>, <c>run/services.ts</c>).</summary>
@@ -346,8 +432,9 @@ internal sealed class RunServices : IAppProcesses
     }
 
     /// <summary>
-    /// Stops all started services in reverse order. Any failure is passed to <paramref name="onFailure"/> without preventing the remaining
-    /// services from stopping. Without a forced stop, the shutdown timeouts bound each wait.
+    /// Stops the services still starting all at once, then the ready ones one at a time in reverse of the order they started. Any failure is
+    /// passed to <paramref name="onFailure"/> without preventing the remaining services from stopping. Without a forced stop, the shutdown
+    /// timeouts bound each wait.
     /// </summary>
     /// <remarks><paramref name="force"/> is the second Ctrl+C: it cancels every service's signal.</remarks>
     public async Task StopAsync(Action<Exception> onFailure, CancellationToken force = default)
@@ -383,7 +470,11 @@ internal sealed class RunServices : IAppProcesses
         }
 
         using var registration = force.Register(AbortAll);
-        foreach (var service in stopping)
+        var reporting = new Lock();
+        var starting = stopping.Where(service => !service.First.IsCompleted).ToArray();
+        var ready = stopping.Except(starting).ToArray();
+
+        async Task StopOneAsync(StartedService service)
         {
             try
             {
@@ -391,12 +482,21 @@ internal sealed class RunServices : IAppProcesses
             }
             catch (Exception cause) when (cause is not OperationCanceledException || !force.IsCancellationRequested)
             {
-                onFailure(cause);
+                lock (reporting)
+                {
+                    onFailure(cause);
+                }
             }
             finally
             {
                 service.Dispose();
             }
+        }
+
+        await Task.WhenAll(starting.Select(StopOneAsync)).ConfigureAwait(false);
+        foreach (var service in ready)
+        {
+            await StopOneAsync(service).ConfigureAwait(false);
         }
 
         lock (_started)
@@ -406,11 +506,12 @@ internal sealed class RunServices : IAppProcesses
     }
 
     /// <summary>
-    /// Starts <paramref name="services"/> in order and keeps each yielded value (upstream's <c>startServices</c>). When
-    /// <paramref name="signal"/> is cancelled, the remaining services do not start. If a service fails to start, the ones already created are
-    /// stopped before the error is rethrown. When <paramref name="force"/> is cancelled (a second Ctrl+C), the active service's stop signal
-    /// is cancelled along with the signals of the remaining services. <c>E2EHost</c> and the MCP session start services before a session holds the
-    /// config's secrets, so they pass <paramref name="registry"/>, which is held while the start and stop code run.
+    /// Starts <paramref name="services"/>, each as soon as the services it needs are ready, and keeps each yielded value (upstream's
+    /// <c>startServices</c>). When <paramref name="signal"/> is cancelled, the services not started yet do not start. If a service fails to
+    /// start, the others still starting are cancelled and all that were created are stopped before the error is rethrown. When
+    /// <paramref name="force"/> is cancelled (a second Ctrl+C), every service's signal is cancelled. <c>E2EHost</c> and the MCP session start
+    /// services before a session holds the config's secrets, so they pass <paramref name="registry"/>, which is held while the start and stop
+    /// code run. A caller that starts one service of a set passes the set's <paramref name="turns"/>.
     /// </summary>
     public static async Task<RunServices> StartAsync(
         IReadOnlyList<ResolvedService> services,
@@ -419,7 +520,8 @@ internal sealed class RunServices : IAppProcesses
         ServiceHooks hooks,
         Secrets? registry = null,
         ServiceValues? needed = null,
-        Action? takeOrder = null
+        Action? takeOrder = null,
+        StartTurns? turns = null
     )
     {
         ArgumentNullException.ThrowIfNull(services);
@@ -428,36 +530,87 @@ internal sealed class RunServices : IAppProcesses
         var values = new Dictionary<string, object>(StringComparer.Ordinal);
         var run = new RunServices(started, values, registry);
         using var held = Hold(registry);
+
+        async Task StartOneAsync(ResolvedService entry, CancellationToken starting, StartTurns batch)
+        {
+            var (_, name, service, needs) = entry;
+            if (starting.IsCancellationRequested)
+            {
+                return;
+            }
+
+            hooks.Starting?.Invoke(name);
+
+            // A handler of the starting event can cancel the run.
+            if (starting.IsCancellationRequested)
+            {
+                return;
+            }
+
+            var startedAt = DateTime.UtcNow;
+
+            // The values of the services it needs: started before it, or held in `needed` when they were started elsewhere.
+            ServiceValues available;
+            lock (values)
+            {
+                // In the order of `services`, whichever of the ones it needs became ready first.
+                available =
+                    needs.Count == 0
+                        ? ServiceValues.Empty
+                        : Pick(
+                            needed ?? run.Values,
+                            needed is null
+                                ? [.. services.Select(each => each.Name).Where(each => needs.Contains(each))]
+                                : [.. needed.Keys.Where(each => needs.Contains(each))]
+                        );
+            }
+
+            var value = await StartServiceAsync(
+                    name,
+                    service,
+                    available,
+                    starting,
+                    started,
+                    hooks,
+                    turns ?? batch,
+                    takeOrder
+                )
+                .ConfigureAwait(false);
+            if (value is null)
+            {
+                return;
+            }
+
+            lock (values)
+            {
+                values[name] = value;
+            }
+
+            hooks.Ready?.Invoke(name, DateTime.UtcNow - startedAt);
+        }
+
         try
         {
-            foreach (var (name, service, needs) in services)
+            await StartByNeedsAsync(
+                    services,
+                    signal,
+                    (entry, starting, _, batch) => StartOneAsync(entry, starting, batch),
+                    hooks.StartFailed
+                )
+                .ConfigureAwait(false);
+
+            // The values read in the order of `services`, not in the order the services became ready (upstream's `wire`).
+            lock (values)
             {
-                if (signal.IsCancellationRequested)
+                var ordered = services
+                    .Where(entry => values.ContainsKey(entry.Name))
+                    .Select(entry => (entry.Name, Value: values[entry.Name]))
+                    .ToArray();
+                values.Clear();
+                foreach (var (name, value) in ordered)
                 {
-                    break;
+                    values[name] = value;
                 }
-
-                hooks.Starting?.Invoke(name);
-
-                // A handler of the starting event can cancel the run.
-                if (signal.IsCancellationRequested)
-                {
-                    break;
-                }
-
-                var startedAt = DateTime.UtcNow;
-
-                // The values of the services it needs: started before it, or held in `needed` when they were started elsewhere.
-                var available = needs.Count == 0 ? ServiceValues.Empty : Pick(needed ?? run.Values, needs);
-                var value = await StartServiceAsync(name, service, available, signal, started, hooks, takeOrder)
-                    .ConfigureAwait(false);
-                if (value is null)
-                {
-                    break;
-                }
-
-                values[name] = value;
-                hooks.Ready?.Invoke(name, DateTime.UtcNow - startedAt);
             }
 
             return run;
@@ -467,6 +620,100 @@ internal sealed class RunServices : IAppProcesses
             await run.StopAsync(failure => hooks.StopFailed?.Invoke(failure), force).ConfigureAwait(false);
             throw;
         }
+    }
+
+    /// <summary>
+    /// Runs <paramref name="start"/> for every service in <paramref name="services"/>, each once the ones it needs have started, and those that
+    /// are ready together in the order of the config's <c>services</c> (upstream's <c>startByNeeds</c>). The first failure goes to
+    /// <paramref name="startFailed"/>, cancels the other starts, and is thrown once every one of them has ended. A start reports a failure
+    /// early through the callback it is given, and takes the first run of the service's code from the turns it is given.
+    /// </summary>
+    public static async Task StartByNeedsAsync(
+        IReadOnlyList<ResolvedService> services,
+        CancellationToken signal,
+        Func<ResolvedService, CancellationToken, Action<Exception>, StartTurns, Task> start,
+        Action<Exception>? startFailed = null
+    )
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(start);
+        using var failure = new CancellationTokenSource();
+        using var starting = CancellationTokenSource.CreateLinkedTokenSource(signal, failure.Token);
+        ExceptionDispatchInfo? first = null;
+        var gate = new Lock();
+        var waiting = services.OrderBy(entry => entry.Index).ToList();
+        var unready = new HashSet<string>(services.Select(entry => entry.Name), StringComparer.Ordinal);
+
+        void Failed(Exception cause)
+        {
+            lock (gate)
+            {
+                if (first is not null)
+                {
+                    return;
+                }
+
+                first = ExceptionDispatchInfo.Capture(cause);
+            }
+
+            startFailed?.Invoke(cause);
+            failure.Cancel();
+        }
+
+        async Task AwaitStartAsync(ResolvedService entry, Task running)
+        {
+            try
+            {
+                await running.ConfigureAwait(false);
+            }
+            catch (Exception cause)
+            {
+                Failed(cause);
+                return;
+            }
+
+            lock (gate)
+            {
+                unready.Remove(entry.Name);
+            }
+
+            await LaunchReadyAsync().ConfigureAwait(false);
+        }
+
+        Task LaunchReadyAsync()
+        {
+            ResolvedService[] eligible;
+            lock (gate)
+            {
+                if (first is not null)
+                {
+                    return Task.CompletedTask;
+                }
+
+                eligible = [.. waiting.Where(entry => !entry.Needs.Any(unready.Contains))];
+                waiting.RemoveAll(entry => eligible.Contains(entry));
+            }
+
+            var turns = new StartTurns();
+            var running = new List<(ResolvedService Entry, Task Start)>();
+            foreach (var entry in eligible)
+            {
+                try
+                {
+                    running.Add((entry, start(entry, starting.Token, Failed, turns)));
+                }
+                catch (Exception cause)
+                {
+                    running.Add((entry, Task.FromException(cause)));
+                }
+            }
+
+            turns.Release();
+            return Task.WhenAll(running.Select(each => AwaitStartAsync(each.Entry, each.Start)));
+        }
+
+        await LaunchReadyAsync().ConfigureAwait(false);
+        first?.Throw();
     }
 
     // The values of `services` named in `names` (upstream's `pickServices`): a service left out has no entry.
@@ -487,8 +734,8 @@ internal sealed class RunServices : IAppProcesses
     // Upstream's `holdSecretRegistry` of an optional registry: a hold on nothing when there is none.
     private static IDisposable? Hold(Secrets? registry) => registry is null ? null : SecretRegistry.Hold(registry);
 
-    // Runs one service's iterator up to its first yield. The service is added to `started` as soon as the iterator is created, so cleanup
-    // still resumes it if it yields after the runner stops waiting. Returns the yielded value, or null when `signal` was cancelled first.
+    // Runs one service's iterator up to its first yield. The service is added to `started` as its code first runs, so cleanup still resumes it
+    // if it yields after the runner stops waiting. Returns the yielded value, or null when `signal` was cancelled first.
     private static async Task<object?> StartServiceAsync(
         string name,
         Service service,
@@ -496,6 +743,7 @@ internal sealed class RunServices : IAppProcesses
         CancellationToken signal,
         List<StartedService> started,
         ServiceHooks hooks,
+        StartTurns turns,
         Action? takeOrder = null
     )
     {
@@ -506,6 +754,7 @@ internal sealed class RunServices : IAppProcesses
         Action<string> notice = message => hooks.Notice?.Invoke(name, message, NoticeLevel.Info);
         var context = new ServiceStartContext(controller.Token, needed)
         {
+            Launched = turns.Launched,
             Publishing = live.Publish,
             Ci = hooks.Ci,
             Exiting = () =>
@@ -545,24 +794,54 @@ internal sealed class RunServices : IAppProcesses
             throw StartFailure(name, cause);
         }
 
-        Task<bool> first;
-        lock (StartOrderGate)
+        // A start cancelled before its turn runs none of the service's code, and leaves nothing to stop.
+        var taken = await turns
+            .Take(() =>
+            {
+                if (signal.IsCancellationRequested)
+                {
+                    return null;
+                }
+
+                Task<bool> running;
+                lock (StartOrderGate)
+                {
+                    takeOrder?.Invoke();
+                    running = MoveFirstAsync(name, enumerator, live.Publish);
+                }
+
+                // A start the runner stopped waiting for still has its failure observed.
+                _ = running.ContinueWith(
+                    static failed => _ = failed.Exception,
+                    CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
+                );
+
+                var added = new StartedService(
+                    name,
+                    enumerator,
+                    controller,
+                    running,
+                    service.ShutdownTimeout ?? DefaultShutdownTimeout,
+                    live
+                );
+                lock (started)
+                {
+                    started.Add(added);
+                }
+
+                return added;
+            })
+            .ConfigureAwait(false);
+        if (taken is not { } entry)
         {
-            takeOrder?.Invoke();
-            first = MoveFirstAsync(name, enumerator, live.Publish);
+            await enumerator.DisposeAsync().ConfigureAwait(false);
+            controller.Dispose();
+            return null;
         }
-        var entry = new StartedService(
-            name,
-            enumerator,
-            controller,
-            first,
-            service.ShutdownTimeout ?? DefaultShutdownTimeout,
-            live
-        );
-        lock (started)
-        {
-            started.Add(entry);
-        }
+
+        var first = entry.First;
 
         var timedOut = false;
         using var timer = new Timer(
@@ -579,14 +858,15 @@ internal sealed class RunServices : IAppProcesses
         var aborted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var abortRegistration = controller.Token.Register(() => aborted.TrySetResult());
         var result = await Task.WhenAny(first, aborted.Task).ConfigureAwait(false);
+        // A cancelled start reports neither what the service yielded nor how it failed.
+        if (signal.IsCancellationRequested)
+        {
+            return null;
+        }
+
         // The abort wins a tie, as upstream's race against the abort event does: cancelling ends the service's iterator, so `first` can complete in the same moment.
         if (result != first || (aborted.Task.IsCompleted && !(first.IsCompletedSuccessfully && first.Result)))
         {
-            if (signal.IsCancellationRequested)
-            {
-                return null;
-            }
-
             throw timedOut
                 ? DidNotYield(name, limit)
                 : new EngineException("SERVICE_START_FAILED", "service \"" + name + "\" was cancelled while starting");
@@ -595,7 +875,7 @@ internal sealed class RunServices : IAppProcesses
         if (!await first.ConfigureAwait(false))
         {
             // A service that ends when its signal aborts can finish before the abort is seen: the timeout is still the reason, as upstream's abort reason is.
-            if (timedOut && !signal.IsCancellationRequested)
+            if (timedOut)
             {
                 throw DidNotYield(name, limit);
             }
@@ -867,6 +1147,11 @@ internal sealed class RunServices : IAppProcesses
             {
                 // Stopped already: there is nothing left to cancel.
                 return;
+            }
+            catch (AggregateException thrown)
+            {
+                // A service's own cancellation callback threw: it must not replace the failure that cancelled the service.
+                System.Diagnostics.Debug.WriteLine("service " + Name + " threw as it was cancelled: " + thrown.Message);
             }
         }
 

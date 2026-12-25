@@ -337,7 +337,7 @@ await WebContext.Clock.RunForAsync("00:10"); // fires every timer due in 10 seco
 await Expect.That(Screen.GetByText("Offer expired")).ToBeVisibleAsync();
 ```
 
-The clock covers every tab and holds for the rest of the test. Your test's own timeouts and waits keep real time. A time is epoch milliseconds, a date string, or a `DateTimeOffset`; ticks are milliseconds, or `"ss"`, `"mm:ss"`, or `"hh:mm:ss"`. Playwright for .NET takes whole milliseconds and a time from year 1 to 9999: a fraction of a millisecond is dropped, and a time outside that range is `INVALID_ARGUMENT`. See [`BrowserClock`](/api/E2E/BrowserClock/).
+The clock covers every tab and holds for the rest of the test. `performance.mark` and `performance.measure` are timed on it, so a measure from a mark is the time run between them, and `performance.getEntries()` and its variants stay empty. Your test's own timeouts and waits keep real time. A time is epoch milliseconds, a date string, or a `DateTimeOffset`; ticks are milliseconds, or `"ss"`, `"mm:ss"`, or `"hh:mm:ss"`. Playwright for .NET takes whole milliseconds and a time from year 1 to 9999: a fraction of a millisecond is dropped, and a time outside that range is `INVALID_ARGUMENT`. See [`BrowserClock`](/api/E2E/BrowserClock/).
 
 ## SurfaceOf
 
@@ -587,12 +587,20 @@ Locators still find inert content, and `ToBeVisibleAsync` still passes, as in Pl
   CDP, so they need Chromium.
 - `Headless` is on unless `E2E_HEADLESS` is `0` or `false`. `Viewport` is 1280
   by 720 by default; `null` follows the browser window.
+- On a high-density display, giving a headed `Viewport = null` Chromium window a
+  size later, through `Context.SetViewportAsync` or a shared browser's `launch()`
+  override, can make actions inside nested cross-site iframes miss their target.
+  Set `Viewport` on the engine instead, or launch the client with
+  `DedicatedProcess = true` and a size.
 - `DeviceScaleFactor` (default `1`) sets how many device pixels draw one CSS
   pixel, as `window.devicePixelRatio` reads it. At `2` a 1280 by 720 viewport
   makes a 2560 by 1440 `Screen.ScreenshotAsync()` file, while the image the
   model reads and an observation's pixels stay in CSS pixels. The factor
   outlives a state reset and a session restore. A value that is not a number
   above 0, or one beside `Viewport = null`, is `INVALID_CONFIG`.
+  A headed Chromium window the engine launches for a set viewport opens at this
+  factor, so the default `1` looks less sharp on a high-density display such as
+  Retina. `2` makes it sharp and doubles each side of saved screenshots.
 - `Touchscreen` (default `false`) emulates a touchscreen on Chromium: touch
   actions and agent touches use touch input while `ClickAsync()`,
   `DblClickAsync()`, `HoverAsync()`, `SecondaryTapAsync()`, and
@@ -601,6 +609,10 @@ Locators still find inert content, and `ToBeVisibleAsync` still passes, as in Pl
   `CredentialOrigins`, and turn the browser HTTP cache off. `BasicAuth` answers
   a `401` from the same origins, and turns the cache off too. `Locale` and an `accept-language` header
   together are `INVALID_CONFIG`.
+- The engine cannot set the window scale of a Chromium it connects to. A window
+  at another scale than `DeviceScaleFactor` (default `1`) can make actions inside
+  nested cross-site iframes miss their target, so start that Chromium with
+  `--force-device-scale-factor` set to the same value.
 - `Connect` with `ReconnectEndpoint` rides one persistent context and does not
   take `Headers`, `BasicAuth`, `Touchscreen = true`, `UserAgent`, `Locale`,
   `TimezoneId`, or `DeviceScaleFactor` (`INVALID_CONFIG`), or

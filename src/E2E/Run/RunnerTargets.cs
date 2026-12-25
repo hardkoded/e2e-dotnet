@@ -36,6 +36,7 @@ internal static partial class Runner
         // What no target's run saw: a server that exited, or a service that failed, between two of them while a target was still to run.
         var betweenTargets = new System.Collections.Concurrent.ConcurrentQueue<E2EException>();
         var next = 0;
+        DateTimeOffset? plannedAt = null;
         using var failureObservation = targetFailures.Observe(failure =>
         {
             if (
@@ -55,6 +56,8 @@ internal static partial class Runner
 
             await ProvisionEnginesAsync(options, config, prepared, reservations, cancellationToken)
                 .ConfigureAwait(false);
+            plannedAt = DateTimeOffset.UtcNow;
+            EmitPlan(options, config.Targets);
 
             for (var index = 0; index < config.Targets.Count; index++)
             {
@@ -219,7 +222,7 @@ internal static partial class Runner
             {
                 RunId = first.Run.Id,
                 ProjectRoot = config.ProjectRoot,
-                StartedAt = models.Min(model => model.Run.StartedAt ?? DateTimeOffset.UtcNow),
+                StartedAt = plannedAt ?? models.Min(model => model.Run.StartedAt ?? DateTimeOffset.UtcNow),
                 Config = resolved,
                 Status = reportStatus,
                 ExitCode = exitCode,
@@ -318,6 +321,101 @@ internal static partial class Runner
                 prepared.AllocationOf(target.Name)?.Limit
             );
         }
+    }
+
+    // A run that said it started says it ended, a throw included (upstream's `recordFailure`, then `run-finished`).
+    private static async Task<RunOutcome> RunAnnouncedAsync(
+        bool announced,
+        E2EConfig config,
+        Func<Task<RunOutcome>> run
+    )
+    {
+        try
+        {
+            return Finished(announced, await run().ConfigureAwait(false));
+        }
+        catch (Exception ex) when (announced)
+        {
+            var cancelled = ex is OperationCanceledException;
+            if (!cancelled)
+            {
+                RunEvents.Emit(
+                    new RunErrorEvent(EventWire.Error(ex, config.ProjectRoot, Redactor.For(config.AllSecrets).Redact))
+                );
+            }
+
+            RunEvents.Emit(
+                new RunFinishedEvent
+                {
+                    Status = cancelled ? ReportRunStatus.Interrupted : ReportRunStatus.Error,
+                    ExitCode = cancelled
+                        ? 130
+                        : ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(ex).Category),
+                }
+            );
+            throw;
+        }
+    }
+
+    // Upstream's `run-finished` fact, for a run that said it started.
+    private static RunOutcome Finished(bool announced, RunOutcome outcome)
+    {
+        if (announced)
+        {
+            RunEvents.Emit(
+                new RunFinishedEvent
+                {
+                    Status = outcome.Model!.Run.Status ?? ReportRunStatus.Error,
+                    ExitCode = outcome.ExitCode,
+                }
+            );
+        }
+
+        return outcome;
+    }
+
+    // Upstream's `plan` and `collected` facts, over its `plannedFiles` and `collectedTests`: every test on every target, one a test's
+    // `targets` leaves out included, as filtered.
+    private static void EmitPlan(RunOptions options, IReadOnlyList<TargetConfig> targets)
+    {
+        if (!RunEvents.HasSubscribers)
+        {
+            return;
+        }
+
+        var registered = InMemoryRegistration.Build(options.Tests.Tests).Tests;
+        var scheduled = ScheduleSetups(options.Tests.Tests);
+        var tests = targets
+            .SelectMany(target =>
+                scheduled.Select(index =>
+                {
+                    var test = options.Tests.Tests[index];
+                    var file = test.File ?? options.Tests.File;
+                    var declared = InMemoryRegistration.TargetsOptionOf(test);
+                    var offTarget = declared?.Contains(target.Name, StringComparer.Ordinal) == false;
+                    var serial = Registry.OutermostSerialGroup(registered[index].Group);
+                    return new CollectedTestInfo
+                    {
+                        TestId = Ids.TestId(file, registered[index].TitlePath),
+                        Target = target.Name,
+                        File = file,
+                        Kind = test.Saves is null ? TestKind.Test : TestKind.Setup,
+                        Title = registered[index].Title,
+                        TitlePath = registered[index].TitlePath,
+                        SerialId = serial is null ? null : "serial::" + Ids.TestId(file, Registry.GroupTitles(serial)),
+                        Disposition = offTarget ? Disposition.Filtered : Disposition.Run,
+                        Reason = offTarget ? Selector.OffTargetReason("targets", declared!) : null,
+                    };
+                })
+            )
+            .ToList();
+        var files = tests
+            .Where(test => test.Disposition != Disposition.Filtered)
+            .GroupBy(test => (test.File, test.Target))
+            .Select(group => (group.Key.File, group.Key.Target, Tests: group.Count()))
+            .ToList();
+        RunEvents.Emit(new PlanEvent(tests.Count, files));
+        RunEvents.Emit(new CollectedEvent(tests.Count, files, 1, tests));
     }
 
     // Upstream's `run` notices: a retry mode that will record nothing, then each target no test runs on.

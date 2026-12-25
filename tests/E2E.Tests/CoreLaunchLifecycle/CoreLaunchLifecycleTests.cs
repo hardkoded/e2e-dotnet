@@ -252,6 +252,9 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
         );
         Assert.Contains("startup failed", direct.Message, StringComparison.Ordinal);
         Assert.Contains("release failed", direct.Message, StringComparison.Ordinal);
+        var message = ErrorSerializer.Classify(direct).Message;
+        Assert.Equal(1, message.Split("startup failed").Length - 1);
+        Assert.Contains("release failed", message, StringComparison.Ordinal);
     }
 
     [Fact]

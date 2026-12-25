@@ -599,7 +599,10 @@ internal sealed class PreparedEngines
         return PrepareCoreAsync(
             key,
             engine.Platform,
-            token => PrepareOneAsync(key, engine.Name, null, preparable, slots, scope, null, token),
+            token =>
+                PrepareStepAsync(targetName, engine.Name, token, () =>
+                    PrepareOneAsync(key, engine.Name, null, preparable, slots, scope, null, token)
+                ),
             shared,
             cancellationToken,
             scope.Track
@@ -650,7 +653,10 @@ internal sealed class PreparedEngines
         return PrepareCoreAsync(
             prepareKey,
             engine.Platform,
-            token => PrepareOneAsync(prepareKey, engine.Name, engine, null, slots, scope, app, token),
+            token =>
+                PrepareStepAsync(targetName, engine.Name, token, () =>
+                    PrepareOneAsync(prepareKey, engine.Name, engine, null, slots, scope, app, token)
+                ),
             shared,
             cancellationToken,
             scope.Track
@@ -689,7 +695,10 @@ internal sealed class PreparedEngines
         return PrepareCoreAsync(
             key,
             engine.Platform,
-            token => PrepareDefinitionAsync(engine, targetName, slots, scope, app, token),
+            token =>
+                PrepareStepAsync(targetName, engine.Name, token, () =>
+                    PrepareDefinitionAsync(engine, targetName, slots, scope, app, token)
+                ),
             shared,
             cancellationToken,
             scope.Track
@@ -935,6 +944,30 @@ internal sealed class PreparedEngines
 
             throw translated;
         }
+    }
+
+    // The `prepare` setup step around one hook (upstream's `provisionEngines`), once per engine and target, wherever it runs: the
+    // in-memory run prepares up front, and a test framework's run when the first session needs the engine. A step that fails or is cut
+    // short emits no `finished`.
+    private static async Task<EnginePrepareResult<object>?> PrepareStepAsync(
+        string targetName,
+        string engine,
+        CancellationToken hookToken,
+        Func<Task<EnginePrepareResult<object>?>> prepare
+    )
+    {
+        var step = new PrepareSetupStep(targetName, engine);
+        RunEvents.Emit(new SetupEvent(step, SetupState.Started));
+        var started = Stopwatch.GetTimestamp();
+        var result = await prepare().ConfigureAwait(false);
+        if (!hookToken.IsCancellationRequested)
+        {
+            RunEvents.Emit(
+                new SetupEvent(step, SetupState.Finished, (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds)
+            );
+        }
+
+        return result;
     }
 
     // Runs the engine's Engine<T>.Prepare (an in-tree engine expressed by EngineHandleBridge.ToPrepare). What releases it is registered before the hook
@@ -1469,9 +1502,9 @@ internal sealed class PreparedEngines
         }
         catch (Exception cause)
         {
-            scope.OnFailure(
-                ErrorSerializer.TranslateProvisioningError(cause, $" while {label}", CancellationToken.None)
-            );
+            // Upstream's engine-host lifecycle: a dispose failure is translated as an engine error, whose suffix names the wait only for the
+            // engine codes that carry it (a plain error keeps its own message).
+            scope.OnFailure(ErrorSerializer.TranslateEngineError(cause, $" while {label}"));
         }
     }
 

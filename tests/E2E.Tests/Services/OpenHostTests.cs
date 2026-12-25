@@ -216,13 +216,14 @@ public sealed class OpenHostTests : IDisposable
     private E2EConfig LoggingConfig(int port, string? failing = null)
     {
         var alpha = Define.DefineService(_ => Logged("alpha", failing));
+        var beta = Define.DefineService(_ => Logged("beta", failing));
         var app = Define.Server(
             new ServerOptions
             {
                 Executable = AppProgram.Executable,
                 Args = ["serve-events", port.ToString(System.Globalization.CultureInfo.InvariantCulture), Log],
                 Port = port,
-                Needs = new Dictionary<string, Service> { ["alpha"] = alpha },
+                Needs = new Dictionary<string, Service> { ["alpha"] = alpha, ["beta"] = beta },
                 ShutdownTimeout = TimeSpan.FromSeconds(2),
                 InheritEnv = ["DOTNET_ROOT"],
                 EnvFunction = (context, _) =>
@@ -245,7 +246,7 @@ public sealed class OpenHostTests : IDisposable
         );
         return Config("""{ "service": "app" }""")
             .WithService("alpha", alpha)
-            .WithService("beta", Define.DefineService(_ => Logged("beta", failing)))
+            .WithService("beta", beta)
             .WithService("app", app);
     }
 

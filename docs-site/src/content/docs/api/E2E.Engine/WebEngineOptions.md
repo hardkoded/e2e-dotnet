@@ -108,7 +108,9 @@ public WebConnectOptions? Connect { get; init; }
 ```
 
 
-Attach to a remote Chromium over CDP instead of launching a local one.
+Attach to a remote Chromium over CDP instead of launching a local one. The engine cannot set the window scale of a Chromium it
+connects to, so a window at another scale than [DeviceScaleFactor](#E2E_Engine_WebEngineOptions_DeviceScaleFactor) (default 1) can make actions inside nested
+cross-site iframes miss their target. Start that Chromium with `--force-device-scale-factor` set to the same value.
 
 **Value:** [WebConnectOptions](/api/E2E.Engine/WebConnectOptions/)
 
@@ -161,7 +163,9 @@ How many device pixels draw one CSS pixel, such as `2` for a Retina display; def
 is then that many times the viewport on each side, while an observation's pixels stay in CSS pixels. The factor outlives a
 state reset and a session restore. Must be a number above 0 and needs a [Viewport](#E2E_Engine_WebEngineOptions_Viewport) size: `Viewport = null` leaves
 the window at its own scale. A persistent context
-(`Connect.ReconnectEndpoint`, or a provider with `Scope = Attempt`) refuses it.
+(`Connect.ReconnectEndpoint`, or a provider with `Scope = Attempt`) refuses it. A headed Chromium window the engine
+launches for a set viewport opens at this factor, so the default `1` looks less sharp on a high-density display such as
+Retina; `2` makes it sharp and doubles each side of saved screenshots.
 
 **Value:** [double?](https://learn.microsoft.com/dotnet/api/system.double)
 
@@ -354,6 +358,10 @@ public WebViewport? Viewport { get; init; }
 
 Initial viewport of every attempt's page; default 1280 by 720. null
 emulates no size: the page fills the browser window, whatever size it has. A side below 1 is `INVALID_CONFIG`.
+On a high-density display, giving a headed null-viewport Chromium window a size later, through
+`SetViewportAsync` or a shared browser's [Viewport](/api/E2E.Engine/WebLaunchOptions/#E2E_Engine_WebLaunchOptions_Viewport),
+can make actions inside nested cross-site iframes miss their target. Set the size here instead, or launch the client with
+[DedicatedProcess](/api/E2E.Engine/WebLaunchOptions/#E2E_Engine_WebLaunchOptions_DedicatedProcess) and a size.
 
 **Value:** [WebViewport](/api/E2E.Engine/WebViewport/)
 

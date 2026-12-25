@@ -52,7 +52,22 @@ public sealed class HostRunTests
             );
         }
 
-        var plan = Assert.IsType<PlanEvent>(Assert.Single(facts));
+        Assert.Equal(2, facts.Count);
+        var plan = Assert.IsType<PlanEvent>(facts[0]);
+        var collected = Assert.IsType<CollectedEvent>(facts[1]);
+        Assert.Equal(plan.Files, collected.Files);
+        Assert.Equal(
+            [
+                Disposition.Run,
+                Disposition.Run,
+                Disposition.Filtered,
+                Disposition.Skip,
+                Disposition.Run,
+                Disposition.Run,
+            ],
+            collected.Tests.Select(test => test.Disposition)
+        );
+        Assert.Equal("App.Tests.CartTests::Adds_an_item", collected.Tests[0].TestId);
         Assert.Equal(4, plan.Total);
         Assert.Equal(
             [
@@ -61,6 +76,39 @@ public sealed class HostRunTests
                 ("App.Tests.Outer+Inner", "web", 1),
             ],
             plan.Files
+        );
+    }
+
+    [Fact]
+    public void Warns_once_that_a_retry_only_mode_records_nothing_for_the_tests_the_framework_does_not_retry()
+    {
+        var config = E2EConfig.Parse(
+            """{ "trace": "on-first-retry", "retries": 2 }""",
+            Directory.GetCurrentDirectory()
+        );
+        var facts = Listen(out var listening);
+        using (listening)
+        {
+            HostRun.RunNotices(
+                config,
+                [
+                    Found("CartTests", "Adds_an_item"),
+                    Found("CartTests", "Is_retried") with
+                    {
+                        Retries = 1,
+                    },
+                    Found("CartTests", "Is_ignored", skip: "not yet"),
+                    Found("CartTests", "Is_left_out"),
+                ],
+                new Dictionary<string, string> { ["App.Tests.CartTests.Is_left_out"] = "did not change" }
+            );
+        }
+
+        var notice = Assert.IsType<NoticeEvent>(Assert.Single(facts));
+        Assert.Equal(NoticeLevel.Warning, notice.Level);
+        Assert.Equal(
+            "trace: 'on-first-retry' records retries only, and 1 test runs with retries: 0, so no traces will be recorded for it; retry with your test framework, or trace: 'on'",
+            notice.Message
         );
     }
 

@@ -20,7 +20,8 @@ public sealed record ReportCarried : IEquatable<ReportCarried>
 
 
 What earlier runs left unresolved that a `--last-failed` rerun did not run again (upstream's `run.carried`): their results as
-they reported them, the serial groups their members' attempts live on, and the suite hook failures whose scope still holds one of them. The next `--last-failed` selects these tests too.
+they reported them, the serial groups their members' attempts live on, the suite hook failures whose scope still holds one of them, and the
+rejections no test carries. The next `--last-failed` selects these tests too.
 Not part of the run's status, exit code, or summary.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
@@ -42,7 +43,7 @@ public IReadOnlyList<ReportError> Errors { get; init; }
 ```
 
 
-The suite hook failures whose scope still holds a carried result.
+The suite hook failures whose scope still holds a carried result, and the rejections no test carries.
 
 **Value:** [IReadOnlyList&lt;ReportError&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 

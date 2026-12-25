@@ -28,23 +28,54 @@ public sealed class ServicesTests
     private static readonly IReadOnlyDictionary<string, string?> NoEnv = new Dictionary<string, string?>();
 
     [Fact]
-    public async Task Stops_the_services_that_started_when_a_later_one_fails_to_start_and_starts_no_server_after_it()
+    public async Task Stops_the_services_that_started_or_still_start_when_one_fails_to_start_reports_only_its_error_and_starts_none_that_wait()
     {
         var dir = Directory.CreateTempSubdirectory("e2e-services-").FullName;
         var log = Path.Combine(dir, "events.log");
         var events = new List<string>();
+        var ready = new List<string>();
+        var hangingStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var broken = Define.DefineService(_ => FailsAfter(events, hangingStarted.Task, firstReady.Task));
+        var hanging = Define.DefineService(context => YieldsOnceAborted(events, hangingStarted, context.Signal));
         var config = ServerAppConfig(
             dir,
-            ["serve-env", "{port}", log, "PORT"],
+            ["serve-events", "{port}", log],
             new Dictionary<string, Service?>
             {
                 ["first"] = Define.DefineService(context => Recording(events, "first", context)),
-                ["broken"] = Define.DefineService(context => Failing(events, "broken", "port 4010 is taken")),
-                ["never"] = Define.DefineService(context => Recording(events, "never", context)),
-            }
+                ["broken"] = broken,
+                ["hanging"] = hanging,
+                ["listening"] = NeverReady("listening", events),
+                ["never"] = Define.DefineService(
+                    context => Recording(events, "never", context),
+                    needs: new Dictionary<string, Service> { ["hanging"] = hanging }
+                ),
+            },
+            needs: new Dictionary<string, Service> { ["broken"] = broken }
         );
+        using var subscription = E2E.RunEvents.Subscribe(new RunEventSubscriber("ready", runEvent =>
+            {
+                if (runEvent.Fact is SetupEvent { State: SetupState.Finished, Step: ServiceSetupStep service })
+                {
+                    lock (ready)
+                    {
+                        ready.Add(service.Name);
+                    }
+
+                    if (service.Name == "first")
+                    {
+                        firstReady.TrySetResult();
+                    }
+                }
+            }));
+
         var outcome = await RunInProcess(config);
-        Assert.Equal(["start first", "start broken", "stop first"], events);
+
+        Assert.Equal(["start first", "start broken", "start hanging", "start listening"], events.Take(4));
+        Assert.Equal(["cancel listening", "stop hanging"], events.Skip(4).Take(2).Order(StringComparer.Ordinal));
+        Assert.Equal(["stop first"], events.Skip(6));
+        Assert.Equal(["first"], ready);
         Assert.Equal(
             [("SERVICE_START_FAILED", "service \"broken\" failed to start: port 4010 is taken")],
             RunErrors(outcome)
@@ -57,27 +88,163 @@ public sealed class ServicesTests
     [Fact]
     public async Task Reports_a_cleanup_error_for_a_service_that_fails_to_stop_after_a_later_one_fails_to_start()
     {
+        var first = Define.DefineService(_ => StopThrows("could not flush the inbox"));
         var config = ServerAppConfig(
             Directory.CreateTempSubdirectory("e2e-services-").FullName,
             ["serve", "{port}"],
             new Dictionary<string, Service?>
             {
-                ["first"] = Define.DefineService(_ => StopThrows("could not flush the inbox")),
-                ["broken"] = Define.DefineService(_ => Failing([], "broken", "port 4010 is taken", false)),
+                ["first"] = first,
+                ["broken"] = Define.DefineService(
+                    _ => Failing([], "broken", "port 4010 is taken", false),
+                    needs: new Dictionary<string, Service> { ["first"] = first }
+                ),
             }
         );
         var outcome = await RunInProcess(config);
         Assert.Equal(
             [
+                ("SERVICE_START_FAILED", "service \"broken\" failed to start: port 4010 is taken", (ErrorPhase?)null),
                 (
                     "SERVICE_STOP_FAILED",
                     "service \"first\" failed to stop: could not flush the inbox",
                     ErrorPhase.Cleanup
                 ),
-                ("SERVICE_START_FAILED", "service \"broken\" failed to start: port 4010 is taken", (ErrorPhase?)null),
             ],
             RunErrorsWithPhase(outcome)
         );
+    }
+
+    [Fact]
+    public async Task Cancels_every_service_still_starting_when_the_run_is_interrupted_and_starts_none_that_wait_for_one()
+    {
+        using var interrupt = new CancellationTokenSource();
+        var events = new List<string>();
+        var inbox = NeverReady("inbox", events);
+        var config = ServerAppConfig(
+            Directory.CreateTempSubdirectory("e2e-services-").FullName,
+            ["serve", "{port}"],
+            new Dictionary<string, Service?>
+            {
+                ["inbox"] = inbox,
+                ["outbox"] = NeverReady("outbox", events),
+                ["ready"] = Define.DefineService(_ => StopLogged(events, "ready")),
+                ["waiting"] = Define.DefineService(
+                    context => Recording(events, "waiting", context),
+                    needs: new Dictionary<string, Service> { ["inbox"] = inbox }
+                ),
+            }
+        );
+        using var subscription = E2E.RunEvents.Subscribe(new RunEventSubscriber("interrupt", runEvent =>
+            {
+                if (runEvent.Fact is SetupEvent { State: SetupState.Finished, Step: ServiceSetupStep })
+                {
+                    interrupt.Cancel();
+                }
+            }));
+
+        var outcome = await Runner.RunDiscoveredAsync(config, [Passes], _ => Task.CompletedTask, interrupt.Token);
+
+        Assert.Equal(RunStatus.Interrupted, outcome.Status);
+        Assert.Empty(RunErrors(outcome));
+        Assert.Equal(["start inbox", "start outbox"], events.Take(2));
+        Assert.Equal(["cancel inbox", "cancel outbox"], events.Skip(2).Take(2).Order(StringComparer.Ordinal));
+        Assert.Equal(["stop ready"], events.Skip(4));
+    }
+
+    [Fact]
+    public async Task Starts_server_services_that_do_not_need_each_other_at_once_each_on_a_port_of_its_own()
+    {
+        var dir = Directory.CreateTempSubdirectory("e2e-peers-").FullName;
+        Service Peer(string name, string other) =>
+            Define.Server(
+                new ServerOptions
+                {
+                    Executable = AppProgram.Executable,
+                    ArgsFunction = (context, _) => Arguments("serve-peer", name, other, Port(context.Port)),
+                    Cwd = dir,
+                    InheritEnv = ["DOTNET_ROOT"],
+                    StartupTimeout = TimeSpan.FromSeconds(20),
+                    ShutdownTimeout = TimeSpan.FromSeconds(2),
+                }
+            );
+        var config = ServerConfig(("web", Peer("web", "api")), ("api", Peer("api", "web")));
+        var answers = new List<string>();
+        using var http = new HttpClient();
+
+        var outcome = await Runner.RunDiscoveredAsync(config, [Passes], async _ =>
+        {
+            var services = E2E.RunApps.ServicesOf(config);
+            foreach (var name in new[] { "web", "api" })
+            {
+                var url = services.Get<ServerValue>(name).Url;
+                answers.Add(name + " answers " + await http.GetStringAsync(new Uri(url)));
+            }
+        });
+
+        Assert.Empty(RunErrors(outcome));
+        Assert.Equal(["web answers web", "api answers api"], answers);
+    }
+
+    [Fact]
+    public async Task Calls_no_args_or_env_function_of_a_server_that_is_still_picking_its_port_when_another_service_fails_to_start()
+    {
+        var called = new List<string>();
+        var app = Define.Server(
+            new ServerOptions
+            {
+                Executable = AppProgram.Executable,
+                ArgsFunction = (context, _) =>
+                {
+                    called.Add("args");
+                    return Arguments("serve", Port(context.Port));
+                },
+                EnvFunction = (context, _) =>
+                {
+                    called.Add("env");
+                    return Variables(("PORT", Port(context.Port)));
+                },
+                InheritEnv = ["DOTNET_ROOT"],
+            }
+        );
+
+        var outcome = await RunInProcess(
+            ServerConfig(("app", app), ("broken", Define.DefineService(_ => FailsAtOnce("port 4010 is taken"))))
+        );
+
+        Assert.Equal(
+            [("SERVICE_START_FAILED", "service \"broken\" failed to start: port 4010 is taken")],
+            RunErrors(outcome)
+        );
+        Assert.Empty(called);
+    }
+
+    [Fact]
+    public async Task Stops_the_process_of_a_server_that_still_starts_when_another_service_fails_to_start()
+    {
+        var events = EventsFile();
+        var port = AppProgram.FreePort();
+        var app = Define.Server(
+            new ServerOptions
+            {
+                Executable = AppProgram.Executable,
+                Args = ["serve-events", Port(port), events],
+                EnvFunction = (_, _) => Variables(("PORT", Port(port))),
+                Port = port,
+                ReadyPath = "/never-ready",
+                InheritEnv = ["DOTNET_ROOT"],
+                ShutdownTimeout = TimeSpan.FromSeconds(2),
+            }
+        );
+        var broken = Define.DefineService(_ => FailsOnceServed(port));
+
+        var outcome = await RunInProcess(ServerConfig(("app", app), ("broken", broken)));
+
+        Assert.Equal(
+            [("SERVICE_START_FAILED", "service \"broken\" failed to start: port 4010 is taken")],
+            RunErrors(outcome)
+        );
+        Assert.Equal([$"app start {Port(port)} ", "app stop"], Lines(events));
     }
 
     [Fact]
@@ -135,17 +302,31 @@ public sealed class ServicesTests
         Assert.True(await reason.Task.WaitAsync(TimeSpan.FromSeconds(10)));
     }
 
-    [Fact]
-    public async Task Starts_no_service_code_when_a_handler_of_the_starting_event_cancels_the_run()
+    [Theory]
+    [InlineData("first", new[] { "inbox" })]
+    [InlineData("second", new[] { "inbox", "outbox" })]
+    public async Task Starts_no_service_code_when_a_handler_of_the_starting_event_cancels_the_run(
+        string cancelled,
+        string[] starting
+    )
     {
+        _ = cancelled;
+        var announced = new List<string>();
         using var interrupt = new CancellationTokenSource();
         var entered = false;
         // Upstream's `onEvent` run option: a sink of the run's events that aborts the interrupt signal on a service's `started` setup.
         using var subscription = E2E.RunEvents.Subscribe(new RunEventSubscriber("interrupt", runEvent =>
             {
-                if (runEvent.Fact is SetupEvent { State: SetupState.Started, Step: ServiceSetupStep })
+                if (
+                    runEvent.Fact is SetupEvent { State: SetupState.Started, Step: ServiceSetupStep service }
+                    && service.Name is "inbox" or "outbox"
+                )
                 {
-                    interrupt.Cancel();
+                    announced.Add(service.Name);
+                    if (service.Name == starting[^1])
+                    {
+                        interrupt.Cancel();
+                    }
                 }
             }));
         var project = RunProject.CreateProject();
@@ -160,12 +341,14 @@ public sealed class ServicesTests
                     Services = new Dictionary<string, Service>
                     {
                         ["inbox"] = Define.DefineService(_ => Entered(() => entered = true)),
+                        ["outbox"] = Define.DefineService(_ => Entered(() => entered = true)),
                     },
                     InterruptSignal = interrupt.Token,
                 }
             );
             Assert.Equal(RunStatus.Interrupted, outcome.Status);
             Assert.Equal(130, outcome.ExitCode);
+            Assert.Equal(starting, announced);
             Assert.False(entered);
         }
         finally
@@ -1697,7 +1880,8 @@ public sealed class ServicesTests
             {
                 interrupt.Cancel();
                 return ServerHelpers.Variables();
-            }
+            },
+            needs: services.ToDictionary(entry => entry.Name, entry => entry.Service)
         );
 
     // Upstream's `runInProcess`: the run the config describes, one passing test, and the report it ends with. The port's run is
@@ -1754,7 +1938,8 @@ public sealed class ServicesTests
         IReadOnlyDictionary<string, Service?> services,
         string[]? inheritEnv = null,
         string? agents = null,
-        ServerEnvFunction? env = null
+        ServerEnvFunction? env = null,
+        IReadOnlyDictionary<string, Service>? needs = null
     )
     {
         var agentsJson = agents is null ? "" : $"\"agents\": {{ {agents} }}, ";
@@ -1783,6 +1968,7 @@ public sealed class ServicesTests
                     StartupTimeout = TimeSpan.FromSeconds(20),
                     ShutdownTimeout = TimeSpan.FromSeconds(2),
                     InheritEnv = ["DOTNET_ROOT", .. inheritEnv ?? []],
+                    Needs = needs,
                 }
             )
         );
@@ -1831,6 +2017,95 @@ public sealed class ServicesTests
         entered();
         await Task.Yield();
         yield return new object();
+    }
+
+    // Upstream's `neverReady`: logs its start, waits for its signal, and never yields.
+    private static Service NeverReady(string name, List<string> events) =>
+        Define.DefineService(context => NeverReadyRun(name, events, context.Signal));
+
+    private static async IAsyncEnumerable<object> NeverReadyRun(
+        string name,
+        List<string> events,
+        [EnumeratorCancellation] CancellationToken signal
+    )
+    {
+        lock (events)
+        {
+            events.Add("start " + name);
+        }
+
+        try
+        {
+            await Task.Delay(Timeout.Infinite, signal).ConfigureAwait(false);
+            yield return new object();
+        }
+        finally
+        {
+            lock (events)
+            {
+                events.Add("cancel " + name);
+            }
+        }
+    }
+
+    private static async IAsyncEnumerable<object> YieldsOnceAborted(
+        List<string> events,
+        TaskCompletionSource started,
+        [EnumeratorCancellation] CancellationToken signal
+    )
+    {
+        var aborted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var registration = signal.Register(() => aborted.TrySetResult());
+        events.Add("start hanging");
+        started.TrySetResult();
+        await aborted.Task;
+        yield return new object();
+        lock (events)
+        {
+            events.Add("stop hanging");
+        }
+    }
+
+    private static async IAsyncEnumerable<object> FailsAfter(List<string> events, Task first, Task second)
+    {
+        events.Add("start broken");
+        await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(30));
+        throw new InvalidOperationException("port 4010 is taken");
+#pragma warning disable CS0162
+        yield break;
+#pragma warning restore CS0162
+    }
+
+    private static async IAsyncEnumerable<object> FailsAtOnce(string message)
+    {
+        await Task.CompletedTask;
+        throw new InvalidOperationException(message);
+#pragma warning disable CS0162
+        yield break;
+#pragma warning restore CS0162
+    }
+
+    private static async IAsyncEnumerable<object> FailsOnceServed(int port)
+    {
+        using var http = new HttpClient();
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (true)
+        {
+            try
+            {
+                using var response = await http.GetAsync(new Uri($"http://127.0.0.1:{Port(port)}/"));
+                break;
+            }
+            catch (HttpRequestException) when (DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(50);
+            }
+        }
+
+        throw new InvalidOperationException("port 4010 is taken");
+#pragma warning disable CS0162
+        yield break;
+#pragma warning restore CS0162
     }
 
     private static async IAsyncEnumerable<object> Recording(

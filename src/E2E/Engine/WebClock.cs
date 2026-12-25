@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Playwright;
@@ -137,6 +138,11 @@ internal static partial class WebClock
 
     private static readonly long s_maxMs = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
 
+    /// <summary>The contexts <see cref="PageScript.ClockControl"/> is registered on.</summary>
+    private static readonly ConditionalWeakTable<IBrowserContext, IBrowserContext> s_controlled = new();
+
+    private static readonly TimeSpan s_frameWait = TimeSpan.FromSeconds(1);
+
     /// <summary>The calls that run the page's timers while they move the clock.</summary>
     private static readonly HashSet<ClockMethod> RunsTimers =
     [
@@ -203,8 +209,27 @@ internal static partial class WebClock
     /// <summary>The step label of <c>install</c>: its start time, if it names one (upstream's <c>clockInstallLabel</c>).</summary>
     public static string ClockInstallLabel(BrowserClockInstallOptions? options) => ClockTimeLabel(options?.Time);
 
-    /// <summary>Runs one logged call on a context's clock (upstream's <c>applyClockCall</c>).</summary>
+    /// <summary>
+    /// Runs one logged call on a context's clock (upstream's <c>applyClockCall</c>), then times the context's
+    /// <c>performance.mark</c> and <c>measure</c> on that clock, even after a failed call, which installed the clock too.
+    /// </summary>
     public static async Task ApplyClockCallAsync(IBrowserContext context, ClockCall call, CancellationToken token)
+    {
+        try
+        {
+            await CallClockAsync(context, call).ConfigureAwait(false);
+        }
+        catch
+        {
+            // The failed call is the one to report, over whatever a broken context refuses here.
+            await ControlPerformanceAsync(context).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            throw;
+        }
+
+        await ControlPerformanceAsync(context).ConfigureAwait(false);
+    }
+
+    private static async Task CallClockAsync(IBrowserContext context, ClockCall call)
     {
         var clock = context.Clock;
         switch (call.Method)
@@ -263,6 +288,42 @@ internal static partial class WebClock
         }
 
         return new TestException("EVALUATE_FAILED", label + ": a page timer threw: " + first, cause);
+    }
+
+    /// <summary>
+    /// Registers <see cref="PageScript.ClockControl"/> once per context, after Playwright's clock script, which the context's
+    /// first clock call registered, and runs it in the documents already open.
+    /// </summary>
+    private static async Task ControlPerformanceAsync(IBrowserContext context)
+    {
+        if (s_controlled.TryGetValue(context, out _))
+        {
+            return;
+        }
+
+        await context.AddInitScriptAsync("(" + PageScript.ClockControl + ")();").ConfigureAwait(false);
+        s_controlled.TryAdd(context, context);
+        await Task.WhenAll(context.Pages.SelectMany(page => page.Frames).Select(ControlFrameAsync))
+            .ConfigureAwait(false);
+    }
+
+    private static async Task ControlFrameAsync(IFrame frame)
+    {
+        // A lazy frame that never loads has no document to answer, and the init script reaches the one it gets later.
+        var evaluation = frame.EvaluateAsync(PageScript.ClockControl);
+        try
+        {
+            await evaluation.WaitAsync(s_frameWait).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is TimeoutException || WebErrors.IsPlaywright(ex))
+        {
+            _ = evaluation.ContinueWith(
+                static task => task.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted,
+                TaskScheduler.Default
+            );
+        }
     }
 
     private static DateTime Instant(long ms) => DateTimeOffset.FromUnixTimeMilliseconds(ms).UtcDateTime;

@@ -20,7 +20,9 @@ public sealed record SetupEvent : RunEventFact, IEquatable<RunEventFact>, IEquat
 
 
 Upstream's `setup` fact: the work before the tests start. Upstream has two members of one type, `started` and `finished`; here
-[DurationMs](#E2E_Reports_SetupEvent_DurationMs) and [Outcome](#E2E_Reports_SetupEvent_Outcome) are set only when [State](#E2E_Reports_SetupEvent_State) is [Finished](/api/E2E.Reports/SetupState/#E2E_Reports_SetupState_Finished).
+[DurationMs](#E2E_Reports_SetupEvent_DurationMs) and [Outcome](#E2E_Reports_SetupEvent_Outcome) are set only when [State](#E2E_Reports_SetupEvent_State) is [Finished](/api/E2E.Reports/SetupState/#E2E_Reports_SetupState_Finished). Several
+`service` steps can run at the same time. A step that fails ends as a run error instead, and a step cut short by an interrupt or
+another step's failure emits no further event.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [RunEventFact](/api/E2E.Reports/RunEventFact/)
 
@@ -42,7 +44,9 @@ public SetupEvent(SetupStep Step, SetupState State, long DurationMs = 0, SetupOu
 
 
 Upstream's `setup` fact: the work before the tests start. Upstream has two members of one type, `started` and `finished`; here
-[DurationMs](#E2E_Reports_SetupEvent_DurationMs) and [Outcome](#E2E_Reports_SetupEvent_Outcome) are set only when [State](#E2E_Reports_SetupEvent_State) is [Finished](/api/E2E.Reports/SetupState/#E2E_Reports_SetupState_Finished).
+[DurationMs](#E2E_Reports_SetupEvent_DurationMs) and [Outcome](#E2E_Reports_SetupEvent_Outcome) are set only when [State](#E2E_Reports_SetupEvent_State) is [Finished](/api/E2E.Reports/SetupState/#E2E_Reports_SetupState_Finished). Several
+`service` steps can run at the same time. A step that fails ends as a run error instead, and a step cut short by an interrupt or
+another step's failure emits no further event.
 
 **Parameters**
 
