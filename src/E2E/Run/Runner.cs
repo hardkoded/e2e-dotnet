@@ -2048,6 +2048,8 @@ internal static partial class Runner
         protected override IReadOnlyDictionary<string, string?> RunEnvironment =>
             options.Env ?? PreparedEngines.ProcessEnvironment();
 
+        internal override IReadOnlyDictionary<string, string?>? ServiceEnvironment => options.ServiceEnv;
+
         protected override bool TargetScopedResults => options.TargetScopedResults;
 
         internal override string? TestFile => file;
@@ -2104,7 +2106,7 @@ internal static partial class Runner
                     runtime.Handle,
                     null,
                     config.ProjectRoot,
-                    ServicesForTarget(config, target, options.ServiceEnv)
+                    ServicesForTarget(config, target, ServiceEnvironment)
                 );
             }
 
@@ -2117,7 +2119,7 @@ internal static partial class Runner
                 handle,
                 definition,
                 config.ProjectRoot,
-                ServicesForTarget(config, target, options.ServiceEnv)
+                ServicesForTarget(config, target, ServiceEnvironment)
             );
         }
 

@@ -104,6 +104,9 @@ public abstract class E2EFixture
     /// </summary>
     protected virtual IReadOnlyDictionary<string, string?> RunEnvironment => PreparedEngines.ProcessEnvironment();
 
+    /// <summary>The environment this run's services resolve against. Defaults to <see cref="RunEnvironment"/>. .NET-only.</summary>
+    internal virtual IReadOnlyDictionary<string, string?>? ServiceEnvironment => RunEnvironment;
+
     /// <summary>The model for <c>agents.default</c>, or null when the config sets no model.</summary>
     protected virtual IAgentModel? CreateModel() => HostedConfig.Agent.CreateModel() ?? Config.Agent.CreateModel();
 
@@ -202,7 +205,7 @@ public abstract class E2EFixture
             handle,
             definition,
             ProjectRoot,
-            ServicesForTarget(Config, target, RunEnvironment)
+            ServicesForTarget(Config, target, ServiceEnvironment)
         );
     }
 
@@ -564,13 +567,14 @@ public abstract class E2EFixture
         // host's; it starts none of its own. A host that carried no view falls back to the running values of its target.
         // Captured once, so the services, the prepare, and the session all resolve against the same environment.
         var runEnvironment = RunEnvironment;
+        var serviceEnvironment = ServiceEnvironment;
         var hostConfig = SessionHandover.HostConfig;
         ServiceValues services;
         if (hostConfig is { } host)
         {
             services = SessionHandover.HostServices
                 ?? TargetServiceValues.Of(
-                    RunApps.ServicesOf(host, runEnvironment),
+                    RunApps.ServicesOf(host, serviceEnvironment),
                     host.ServiceEntries,
                     SessionHandover.HostTarget ?? declared
                 );
@@ -579,7 +583,15 @@ public abstract class E2EFixture
         {
             services = TargetServiceValues.Of(
                 await RunApps
-                    .StartServicesAsync(Config, [declared], null, cancellationToken, null, ForceSignal, runEnvironment)
+                    .StartServicesAsync(
+                        Config,
+                        [declared],
+                        null,
+                        cancellationToken,
+                        null,
+                        ForceSignal,
+                        serviceEnvironment
+                    )
                     .ConfigureAwait(false),
                 Config.ServiceEntries,
                 declared

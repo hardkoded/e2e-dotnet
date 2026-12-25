@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
+using E2E.Tests.Core;
 using E2E.Tests.ManagedProcess;
 using E2E.Tests.ScreenshotAssertions;
 
@@ -149,6 +150,38 @@ public sealed class RunAppsTests
             await same.Processes.StopAsync(_ => { });
             await other.Processes.StopAsync(_ => { });
         }
+    }
+
+    // .NET-only: a multi-target run adds E2E_TARGET to each target's worker environment; the shared service gets the run's own environment.
+    [Fact]
+    public async Task Shares_one_service_across_the_targets_of_a_run_under_the_runs_own_environment()
+    {
+        var seen = new List<(string? User, bool HasTarget)>();
+        var config = E2EConfig.Parse("{}", Directory.CreateTempSubdirectory("e2e-runapps-").FullName, _ => null);
+        var seed = Define.DefineService(context =>
+        {
+            seen.Add((context.Env["SEED_USER"], context.Env.ContainsKey("E2E_TARGET")));
+            return Once(new SeedValue(context.Env["SEED_USER"]!));
+        });
+        var outcome = await Runner.RunAsync(
+            new RunOptions
+            {
+                Cwd = config.ProjectRoot,
+                RawConfig = """
+                { "cache": "off", "targets": [
+                  { "name": "chromium", "platform": "web", "app": { "url": "http://127.0.0.1:3000" } },
+                  { "name": "firefox", "platform": "web", "app": { "url": "http://127.0.0.1:3000" } }
+                ] }
+                """,
+                Tests = new InMemoryTests(RunProject.SuiteFile, [new("passes", _ => Task.CompletedTask)]),
+                Env = new Dictionary<string, string?> { ["CI"] = "", ["SEED_USER"] = "ada" },
+                Engine = new CoreFakeEngine(),
+                Services = new Dictionary<string, Service> { ["seed"] = seed },
+            }
+        );
+
+        Assert.Equal(0, outcome.ExitCode);
+        Assert.Equal([("ada", false)], seen);
     }
 
     // .NET-only: upstream's runner has no test base class whose run environment is overridden in code.
