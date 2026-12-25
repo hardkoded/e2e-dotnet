@@ -125,10 +125,15 @@ internal sealed class RawServer : IDisposable
     public void CloseStdin() => _process.StandardInput.Close();
 
     /// <summary>Sends the server SIGINT, as a terminal's Ctrl-C does. Unix only: Windows ends the process without running its handler.</summary>
-    public void Interrupt()
+    public void Interrupt() => Signal("-INT");
+
+    /// <summary>Sends the server SIGHUP, as a terminal that closes does. Unix only.</summary>
+    public void HangUp() => Signal("-HUP");
+
+    private void Signal(string signal)
     {
         var info = new ProcessStartInfo("kill") { RedirectStandardError = true };
-        info.ArgumentList.Add("-INT");
+        info.ArgumentList.Add(signal);
         info.ArgumentList.Add(_process.Id.ToString(System.Globalization.CultureInfo.InvariantCulture));
         using var kill = Process.Start(info)!;
         kill.WaitForExit();

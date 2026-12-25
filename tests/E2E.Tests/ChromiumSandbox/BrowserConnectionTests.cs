@@ -12,7 +12,7 @@ namespace E2E.Tests.ChromiumSandbox;
 public sealed class BrowserConnectionTests
 {
     [Fact]
-    public async Task Launches_chromium_with_the_sandbox_on_when_asked()
+    public async Task Partial_Launches_chromium_with_the_sandbox_on_when_asked()
     {
         var (playwright, launches) = Launcher(BrowserName.Chromium, null);
         var connection = new BrowserConnection(playwright);
@@ -20,6 +20,9 @@ public sealed class BrowserConnectionTests
         await connection.DisposeAsync();
         var launch = Assert.Single(launches);
         Assert.True(launch.Headless);
+        Assert.False(launch.HandleSIGINT);
+        Assert.False(launch.HandleSIGTERM);
+        Assert.False(launch.HandleSIGHUP);
         Assert.True(launch.ChromiumSandbox);
     }
 

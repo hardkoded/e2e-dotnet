@@ -140,11 +140,13 @@ internal static class ExploreHarness
         RecordingMode? video = null,
         bool aiTrace = false,
         TimeSpan? timeout = null,
-        bool catchUncaught = false
+        bool catchUncaught = false,
+        CancellationToken forceSignal = default
     ) =>
         new()
         {
             CatchUncaught = catchUncaught,
+            ForceSignal = forceSignal,
             Cwd = root,
             RawConfig = config ?? Config(root, "\"actionTimeout\": 10000"),
             Agents = agents

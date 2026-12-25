@@ -157,6 +157,7 @@ public static partial class Program
 
         if (args[0] == "explore")
         {
+            using var signals = new SignalLadder();
             return await ExploreCommand
                 .RunAsync(
                     args.Skip(1),
@@ -177,15 +178,22 @@ public static partial class Program
                             },
                             stdout,
                             token
-                        )
+                        ),
+                    signals
                 )
                 .ConfigureAwait(false);
         }
 
         if (args[0] == "doctor")
         {
+            using var signals = new SignalLadder();
+            using var armed = signals.Arm();
+            using var interrupt = CancellationTokenSource.CreateLinkedTokenSource(
+                cancellationToken,
+                signals.InterruptSignal
+            );
             return await DoctorCommand
-                .RunAsync(args.Skip(1), stdout, stderr, interactive, cancellationToken, cwd)
+                .RunAsync(args.Skip(1), stdout, stderr, interactive, interrupt.Token, cwd)
                 .ConfigureAwait(false);
         }
 
