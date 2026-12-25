@@ -184,7 +184,8 @@ internal static class RunSelection
                             around.IsDefined(typeof(SerialAttribute), true)
                         ),
                         Saves: SessionAttributes.Saves(method),
-                        Session: SessionAttributes.Restore(type, method)
+                        Session: SessionAttributes.Restore(type, method),
+                        Retries: RetriesOf(method)
                     )
                 );
             }
@@ -192,6 +193,19 @@ internal static class RunSelection
 
         return found;
     }
+
+    // [Retry(n)] is n tries, so n - 1 retries. A derived attribute may count otherwise; it retries at least once.
+    private static int RetriesOf(MethodInfo method) =>
+        method
+            .GetCustomAttributesData()
+            .FirstOrDefault(data => typeof(RetryAttribute).IsAssignableFrom(data.AttributeType)) switch
+        {
+            // An override inherits the attribute, which the data of the method does not list.
+            null => method.IsDefined(typeof(RetryAttribute), true) ? 1 : 0,
+            { AttributeType: var type, ConstructorArguments: [{ Value: int tries }, ..] }
+                when type == typeof(RetryAttribute) => Math.Max(0, tries - 1),
+            _ => 1,
+        };
 
     /// <summary>
     /// Why the <c>E2E.Fail</c> marks of a test are refused at collection, or null (upstream's registry checks, <c>collect/registry.ts</c>): a value that is not a

@@ -48,10 +48,15 @@ internal sealed record ResolvedTestOptions(
 }
 
 /// <summary>What a pair does (upstream's <c>disposition</c>): run it, report it skipped, or report it as unselected.</summary>
-internal enum Disposition
+public enum Disposition
 {
+    /// <summary>The test runs.</summary>
     Run,
+
+    /// <summary>The test or the run skips it.</summary>
     Skip,
+
+    /// <summary>The selection left it out.</summary>
     Filtered,
 }
 

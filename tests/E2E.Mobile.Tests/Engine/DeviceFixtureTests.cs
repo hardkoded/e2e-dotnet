@@ -87,27 +87,6 @@ public sealed class DeviceFixtureTests
         );
     }
 
-    private static async Task<(Harness H, DeviceSession Session, Screen Screen)> WithSteps()
-    {
-        var h = Harness.Create();
-        var session = await OpenAttempt(h);
-        var screen = new Screen(
-            session.ObserveAsync,
-            session.PerformAsync,
-            () => CancellationToken.None,
-            () => { },
-            TimeSpan.FromSeconds(5),
-            TimeSpan.FromSeconds(5),
-            locate: async (expression, timeout, token) =>
-                (await session.LocateAsync(expression, timeout, token)).ToArray()
-        )
-        {
-            Steps = new StepRecorder("attempt"),
-        };
-        ((IEngineFixtureHost)session).CreateFixtures(new EngineFixtureContext(screen));
-        return (h, session, screen);
-    }
-
     private static JsonObject LocaleResult(JsonObject? args, string? previous) =>
         new() { ["locale"] = args?["state"]?.DeepClone(), ["previousLocale"] = previous };
 
@@ -117,8 +96,7 @@ public sealed class DeviceFixtureTests
             h.Fake.Calls.Skip(skip).Select(call => call.Method + ":" + call.Args?["state"]?.GetValue<string>())
         );
 
-    // .NET-only: upstream's engine.test.ts has no `it` for context.locator. The attempt's context reaches the fixture through IEngineFixtureHost,
-    // which upstream has as EngineFixtureContext handed to the engine's fixture factory.
+    // .NET-only: upstream's engine.test.ts has no `it` for context.locator; its screen.locator is covered by ContextAppsAndSettingsTests.
     [Fact]
     public async Task Mints_a_locator_from_an_agent_device_selector_on_the_attempts_screen()
     {
@@ -136,12 +114,12 @@ public sealed class DeviceFixtureTests
             locate: async (expression, timeout, token) =>
                 (await session.LocateAsync(expression, timeout, token)).ToArray()
         );
-        ((IEngineFixtureHost)session).CreateFixtures(new EngineFixtureContext(screen));
+        var device = TestExtension.Device(session, screen);
 
-        var about = session.Device.Locator("id=ABOUT").First();
+        var about = device.Locator("id=ABOUT").First();
         Assert.Equal(1, await about.CountAsync());
-        Assert.Equal(0, await session.Device.Locator("id=NOPE").CountAsync());
-        Assert.Equal(1, await session.Device.Locator("id=NOPE || label=\"About\"").First().CountAsync());
+        Assert.Equal(0, await device.Locator("id=NOPE").CountAsync());
+        Assert.Equal(1, await device.Locator("id=NOPE || label=\"About\"").First().CountAsync());
         await about.TapAsync();
         JsonAssert.Args("""{"ref":"@e4","settle":true,"settleQuietMs":150}""", h.Fake.LastArgs("interactions.press"));
     }

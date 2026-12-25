@@ -29,7 +29,12 @@ public sealed class ServerExitsAfterReadinessTests
             var portA = AppProgram.FreePort();
             var portB = AppProgram.FreePort();
             // The exit comes while the target's next service is still starting.
-            var slow = Define.DefineService(_ => AfterExit(project, "a-"), autoStart: false);
+            var appA = AppServer(portA, "1", "a-");
+            var slow = Define.DefineService(
+                _ => AfterExit(project, "a-"),
+                autoStart: false,
+                needs: new Dictionary<string, Service> { ["app-a"] = appA }
+            );
             var ran = new List<string>();
             InMemoryTest Recording(string title) => new(title, session =>
                 {
@@ -47,7 +52,7 @@ public sealed class ServerExitsAfterReadinessTests
                 """,
                 new Dictionary<string, Service>
                 {
-                    ["app-a"] = AppServer(portA, "1", "a-"),
+                    ["app-a"] = appA,
                     ["slow"] = slow,
                     ["app-b"] = AppServer(portB, "1", "b-"),
                 },

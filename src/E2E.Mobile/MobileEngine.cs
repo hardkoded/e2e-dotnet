@@ -8,44 +8,49 @@ using E2E.Internal;
 namespace E2E.Mobile;
 
 /// <summary>
-/// The agent-device engine for e2e: a mobile body built with the public <see cref="EngineManifest.DefineEngine"/>, validated by the same
-/// rules and graded by the same capabilities as any other engine. Upstream's <c>mobile()</c> in <c>@e2e-dev/mobile</c> <c>engine.ts</c>; it
-/// contributes the <c>device</c> fixture the way the browser engine contributes <c>browser</c>. .NET-only holder name: C# has no free
-/// functions. The handle owns one <see cref="MobileSurface"/> per worker (<see cref="MobileWorkerScope"/>) over the
-/// <see cref="MobileRuntime"/> every worker shares, as upstream's <c>buildEngine</c> assembles its engine over a
-/// <c>MobileRuntime</c> (<c>worker.ts</c>) whose <c>startWorker</c> drives an <c>AgentDeviceSurface</c> (<c>surface.ts</c>).
+/// The agent-device engine for e2e: a mobile body built as <see cref="Engine{TWorkerData}"/> (<see cref="MobileWorkerData"/>), validated by the
+/// same rules and graded by the same capabilities as any other engine. Upstream's <c>mobile()</c> in <c>@e2e-dev/mobile</c> <c>engine.ts</c>; it
+/// contributes the <see cref="Device"/> members on <c>context</c> and as the deprecated <c>device</c> alias, the way the browser engine
+/// contributes <c>browser</c>. .NET-only holder name: C# has no free functions. A worker owns one <see cref="MobileSurface"/> per worker
+/// (<see cref="MobileWorkerScope"/>) over the <see cref="MobileRuntime"/> every worker shares, as upstream's <c>buildEngine</c> assembles
+/// its engine over a <c>MobileRuntime</c> (<c>worker.ts</c>) whose <c>startWorker</c> drives an <c>AgentDeviceSurface</c> (<c>surface.ts</c>).
 /// <see cref="MobileEngineAdapter"/> remains the in-tree <see cref="IEngine"/> the fixture hosts and the standalone
-/// hosts still start sessions on, until #3019 retires <see cref="IEngine"/>.
+/// hosts still start sessions on, until #4431 moves them and retires <see cref="MobileEngineAdapter"/>.
 /// </summary>
 public static class MobileEngine
 {
     /// <summary>The engine's name, <c>mobile</c>.</summary>
     public const string Name = "mobile";
 
-    /// <summary>The name of the deprecated fixture the engine contributes, <see cref="Device"/>: the same members as <see cref="MobileContext"/>.</summary>
+    /// <summary>The name of the deprecated fixture alias the engine adds beside <c>context</c>, <see cref="Device"/>: the same members as <c>context</c>.</summary>
     public const string FixtureName = "device";
 
     /// <summary>The version of the engine, as upstream's <c>@e2e-dev/mobile</c> numbers the surface this one follows.</summary>
     public const string EngineVersion = MobileEngineAdapter.EngineVersion;
 
     /// <summary>
-    /// Creates one agent-device engine: one device session per worker; a test launches the pinned app with <c>app.open()</c>. Upstream's
-    /// <c>mobile(options)</c>. The handle declares the device's <c>selectsDevice</c> and <c>grantsAllPermissions</c>,
-    /// serves one worker per device the options name, and keeps its worker fixtures across attempts
-    /// (<see cref="EngineIsolation.Worker"/>): a device keeps permissions, keychain, and installed apps from one attempt to the next.
+    /// Creates one agent-device engine: one device per worker; a test launches the pinned app with <c>app.open()</c>. Upstream's
+    /// <c>mobile(options)</c>. Core opens it through <c>Prepare</c>, which binds one device per worker slot and hands each worker its
+    /// <see cref="MobileWorkerData"/>, and <c>Start</c>, whose <c>EngineWorker.Open</c> returns one attempt's <c>EngineSessionHandle</c>. Its
+    /// <c>Extend</c> adds the device members on <c>context</c> (and the deprecated <c>device</c> alias), the metadata naming the device, the app's
+    /// builds, the screen's viewport and selector, and the keyboard's <c>IsShownAsync</c>. A device keeps permissions, keychain, and installed apps
+    /// from one attempt to the next. Contract v2 has no manifest <c>selectsDevice</c>, <c>grantsAllPermissions</c>, <c>isolation</c>, or
+    /// <c>workers</c> fact: <c>Prepare</c> reports the workers it bound and their limit, the pool reads <c>E2E_DEVICE</c> itself, and the app's
+    /// permissions (<c>all</c> included) are read as declared.
     /// </summary>
     /// <param name="options">The engine's options. Needs a platform.</param>
     /// <exception cref="ConfigurationException"><c>INVALID_CONFIG</c>: the options are invalid.</exception>
-    public static EngineHandle Create(MobileOptions options)
+    public static Engine<MobileWorkerData> Create(MobileOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        return BuildHandle(new MobileRuntime(options));
+        return BuildEngine(new MobileRuntime(options));
     }
 
     /// <summary>
-    /// Assembles the v2 engine for one runtime, which <see cref="Create"/> returns once the <c>device</c> members run on the step factory (#3462): the seam unit tests script. Upstream's <c>buildEngine</c>: <c>Prepare</c> binds a device per worker
-    /// slot and hands each worker its <see cref="MobileWorkerData"/>, <c>Start</c> starts one worker scope on it, and each <c>Open</c> of that worker
-    /// is one attempt's handle (the first on the worker's own device, a further one, as upstream's <c>openAnother</c>, on another free device).
+    /// Assembles the v2 engine for one runtime, which <see cref="Create"/> returns: the seam unit tests script. Upstream's <c>buildEngine</c>:
+    /// <c>Prepare</c> binds a device per worker slot and hands each worker its <see cref="MobileWorkerData"/>, <c>Start</c> starts one worker
+    /// scope on it, and each <c>Open</c> of that worker is one attempt's handle (the first on the worker's own device, a further one, as
+    /// upstream's <c>openAnother</c>, on another free device).
     /// </summary>
     internal static Engine<MobileWorkerData> BuildEngine(MobileRuntime runtime)
     {
@@ -85,7 +90,6 @@ public static class MobileEngine
         ArgumentNullException.ThrowIfNull(runtime);
         ArgumentNullException.ThrowIfNull(scope);
         MobileSurface Surface() => attemptId is null ? scope.Require() : scope.RequireFor(attemptId);
-        Device DeviceOf(EngineFixtureContext context) => scope.DeviceOf(context);
         bool SupportsStorage() => scope.Current?.SupportsStorage == true;
         var storage = new EngineStateSpec
         {
@@ -199,21 +203,12 @@ public static class MobileEngine
                     StartVideo = operation => Surface().StartVideoAsync(operation.Signal),
                     StopVideo = operation => Surface().StopVideoAsync(operation.Signal),
                 },
-                // The device's members sit flat on the context (`MobileContext`), and `device` is their deprecated alias: one object.
-                Members = new EngineMembersSpec
-                {
-                    Context = new Func<EngineFixtureContext, Device>(DeviceOf),
-                    ContextFactory = MobileContext.Create,
-                },
-                // The app's builds, the screen's viewport and selector, and the keyboard's isShown, as upstream's handle extend adds them.
+                // The device's members on `context` and as the deprecated `device` alias, the metadata, the app's builds, the screen's viewport
+                // and selector, and the keyboard's isShown, as upstream's handle extend adds them.
                 Extend = (step, screen) =>
                 {
                     var surface = Surface();
                     return MobileExtension.Create(step, screen, surface, surface.Held);
-                },
-                Fixtures = new Dictionary<string, Delegate>
-                {
-                    [FixtureName] = new Func<EngineFixtureContext, Device>(DeviceOf),
                 },
             }
         );

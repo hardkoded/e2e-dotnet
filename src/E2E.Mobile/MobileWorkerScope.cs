@@ -64,33 +64,6 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
             ? surface
             : throw new EngineException("INVALID_STATE", "this mobile handle was disposed", retryable: false);
 
-    /// <summary>
-    /// The device of the attempt <paramref name="context"/> was made for, read through that attempt's handle: a context kept past its attempt, and first
-    /// read after the next one started, fails with <c>INVALID_STATE</c> instead of driving the next attempt's surface. Upstream binds the members to
-    /// the handle's <c>RevocableHandle</c> when the handle is made (<c>extend</c>); the members here are built on first read, so the context names its attempt.
-    /// </summary>
-    internal Device DeviceOf(EngineFixtureContext context)
-    {
-        ArgumentNullException.ThrowIfNull(context);
-        MobileSurface surface;
-        if (context.AttemptId is null)
-        {
-            // A bare fixture names no attempt: the live one's surface.
-            surface = Require();
-        }
-        else if (_held is { } held && held.AttemptId == context.AttemptId)
-        {
-            surface = held.Value;
-        }
-        else
-        {
-            throw new EngineException("INVALID_STATE", "this mobile handle was disposed", retryable: false);
-        }
-
-        surface.SetFixtureContext(context);
-        return surface.Device;
-    }
-
     /// <summary>Hands the attempt's surface to a handle that revokes it once the attempt ends, and that closes the surface once.</summary>
     private void Bind(MobileSurface surface, string attemptId)
     {

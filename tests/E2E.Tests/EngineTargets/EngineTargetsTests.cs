@@ -15,9 +15,8 @@ namespace E2E.Tests.EngineTargets;
 /// <summary>
 /// An agent step over a toy engine and a hand-rolled executor, with no model and no browser. Not ported, because the port has no such
 /// feature: every other test of upstream's file needs the <c>defineEngine</c> hooks (init, state, isolation, fixtures,
-/// <c>requires</c>), the runner (workers, the report, notices), or the screen tier over <c>engine.locate</c>. The two that exercise
-/// <c>prepare</c> and <c>finish</c> are ported through <c>Standalone.OpenAttemptAsync</c>, the port's one host, and are partial: there is
-/// no run to end, no run-level error event, and no report, so each says what it checks instead.
+/// <c>requires</c>), the runner (workers, the report, notices), or the screen tier over <c>engine.locate</c>. The one that exercises
+/// <c>finish</c> is ported through <c>Standalone.OpenAttemptAsync</c> and is partial, so it says what it checks instead.
 /// </summary>
 public sealed partial class EngineTargetsTests
 {
@@ -88,32 +87,34 @@ public sealed partial class EngineTargetsTests
         Assert.Equal("ios", (string)reportTarget["platform"]!);
     }
 
-    /// <summary>
-    /// Partial: the attempt does not open, with the failure of prepare, and the engine is finished. The port has no run, so upstream's
-    /// outcome (<c>status: 'error'</c>, no results, one <c>run-error</c> event in the <c>launch</c> phase) has nothing to check.
-    /// </summary>
     [Fact]
-    public async Task Partial_Ends_the_run_before_any_worker_starts_when_prepare_fails()
+    public async Task Ends_the_run_before_any_worker_starts_when_prepare_fails()
     {
-        var toy = new ToyEngine(ToyPrepare.Fail);
-        using var report = new ReportDirectory();
-        var failure = await Assert.ThrowsAsync<EngineException>(() =>
-            Standalone.OpenAttemptAsync(
-                new E2ESessionOptions
-                {
-                    ResultsDirectory = report.Results,
-                    TargetName = "toy-sim",
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(toy),
-                    CacheEnabled = false,
-                    TestTitle = "screen and expect drive the toy device over locate",
-                }
-            )
+        var toy = new ToyDefinition(failPrepare: true);
+        using var capture = new NoticeCapture();
+        using var project = new ReportDirectory();
+
+        var outcome = await Runner.RunAsync(
+            new RunOptions
+            {
+                Cwd = project.Output,
+                RawConfig = "{ \"targets\": [{ \"name\": \"toy-sim\", \"platform\": \"ios\" }] }",
+                NoCache = true,
+                Tests = new InMemoryTests(
+                    "tests/screen.e2e",
+                    [new InMemoryTest("screen and expect drive the toy device over locate", _ => Task.CompletedTask)]
+                ),
+                DeclaredEngines = new Dictionary<string, Engine<object>> { ["toy-sim"] = toy.Engine },
+                Env = new Dictionary<string, string?> { ["CI"] = "" },
+            }
         );
 
-        Assert.Contains("toolchain missing", failure.Message, StringComparison.Ordinal);
-
-        // No worker ever booted: nothing to init, nothing to dispose. What the failed prepare may have acquired is still released.
-        Assert.Equal(["prepare", "finish"], toy.Lifecycle);
+        Assert.Equal(ReportRunStatus.Error, outcome.Report.Run.Status);
+        Assert.Empty(outcome.Report.Run.Results);
+        Assert.Equal(["prepare"], toy.Lifecycle);
+        var error = Assert.Single(capture.Events.Select(each => each.Fact).OfType<RunErrorEvent>()).Error;
+        Assert.Contains("toolchain missing", error.Message, StringComparison.Ordinal);
+        Assert.Equal(E2E.Reports.ErrorPhase.Launch, error.Phase);
     }
 
     /// <summary>
@@ -145,30 +146,46 @@ public sealed partial class EngineTargetsTests
         Assert.Equal("CLEANUP_TIMEOUT", timeout.Code);
     }
 
-    /// <summary>
-    /// Partial: the notices and the engine's lifecycle are checked. The port's in-memory run emits no <c>setup</c> <c>prepare</c> step,
-    /// <c>plan</c>, or <c>collected</c> event, so upstream's event order, its step durations, and <c>startedAt</c> have nothing to check. Its
-    /// over-provisioning warning comes from a prepare that returns more worker entries than asked, which an in-memory run's engine
-    /// cannot return.
-    /// </summary>
     [Fact]
-    public async Task Partial_Provisions_an_engine_once_in_the_runner_as_a_setup_step_before_the_plan_narrating_through_notice_events()
+    public async Task Provisions_an_engine_once_in_the_runner_as_a_setup_step_before_the_plan_narrating_through_notice_events()
     {
-        var toy = new ToyEngine
-        {
-            PrepareLog = "provisioning toy devices for toy-sim",
-            OnStart = Booted("booted sim-a"),
-        };
+        var toy = new ToyDefinition();
         using var capture = new NoticeCapture();
+        using var project = new ReportDirectory();
 
-        var outcome = await RunToyAsync(toy, "toy-sim", ["screen"]);
+        var outcome = await Runner.RunAsync(
+            new RunOptions
+            {
+                Cwd = project.Output,
+                RawConfig = "{ \"targets\": [{ \"name\": \"toy-sim\", \"platform\": \"ios\" }] }",
+                NoCache = true,
+                Tests = new InMemoryTests(
+                    "tests/screen.e2e",
+                    [new InMemoryTest("screen and expect drive the toy device over locate", async session =>
+                        {
+                            await session.App.OpenAsync();
+                            await session.Screen.GetByRole("button", "Increment").TapAsync();
+                            await session.Screen.GetByRole("button", "Increment").TapAsync();
+                            await Expect.That(session.Screen.GetByRole("status")).ToHaveTextAsync("2");
+                        })]
+                ),
+                DeclaredEngines = new Dictionary<string, Engine<object>> { ["toy-sim"] = toy.Engine },
+                Env = new Dictionary<string, string?> { ["CI"] = "" },
+            }
+        );
 
         Assert.Equal(0, outcome.ExitCode);
-        Assert.Equal(["prepare", "init", "dispose", "finish"], toy.Lifecycle);
+        Assert.Equal(["prepare", "start", "open", "restart", "close", "dispose", "prepare.dispose"], toy.Lifecycle);
         var target = new PrepareNoticeSource("toy-sim");
         Assert.Equal(
             [
                 new NoticeEvent("toy-sim", NoticeLevel.Info, target, "provisioning toy devices for toy-sim"),
+                new NoticeEvent(
+                    "toy-sim",
+                    NoticeLevel.Warning,
+                    target,
+                    "engine toy-device provisioned 2 resources for a demand of 1. Using the first 1"
+                ),
                 new NoticeEvent(
                     "toy-sim",
                     NoticeLevel.Info,
@@ -178,6 +195,38 @@ public sealed partial class EngineTargetsTests
             ],
             capture.Notices
         );
+        var sequence = capture.Events.Select(each => each.Fact).ToList();
+        Assert.True(
+            sequence.FindIndex(fact => fact is NoticeEvent { Message: "worker 0: booted sim-a" })
+                > sequence.FindIndex(fact => fact is CollectedEvent)
+        );
+        Assert.Equal("sim-a", toy.Booted);
+        Assert.Equal(
+            [
+                typeof(RunStartedEvent),
+                typeof(SetupEvent),
+                typeof(NoticeEvent),
+                typeof(PlanEvent),
+                typeof(CollectedEvent),
+                typeof(TestStartedEvent),
+            ],
+            sequence.Select(fact => fact.GetType()).Distinct().Take(6)
+        );
+        var setup = sequence.OfType<SetupEvent>().ToList();
+        Assert.Equal(
+            [
+                (typeof(CollectSetupStep), SetupState.Started),
+                (typeof(CollectSetupStep), SetupState.Finished),
+                (typeof(PrepareSetupStep), SetupState.Started),
+                (typeof(PrepareSetupStep), SetupState.Finished),
+            ],
+            setup.Select(step => (step.Step.GetType(), step.State))
+        );
+        var prepared = setup[3];
+        Assert.Equal("toy-device", ((PrepareSetupStep)prepared.Step).Engine);
+        Assert.True(prepared.DurationMs >= 40);
+        var noticeAt = capture.Events.First(each => each.Fact is NoticeEvent).At;
+        Assert.True(outcome.Report.Run.StartedAt >= noticeAt.AddMilliseconds(40));
     }
 
     [Fact]

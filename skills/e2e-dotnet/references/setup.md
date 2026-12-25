@@ -301,7 +301,7 @@ Override `CreateEngineHandle()` instead to supply an `EngineHandle`, served as i
 `Touchscreen = true` emulates a touchscreen on Chromium (touch taps and
 gestures, `(pointer: coarse)`, `(hover: none)`; `UNSUPPORTED_CAPABILITY` on
 Firefox or WebKit, `INVALID_CONFIG` on a persistent context),
-`Headers`, `BasicAuth`, `Connect`, and `Browser` have their own rules, and `DeviceScaleFactor` (default 1, needs a `Viewport` size) renders at device pixels for `Screen.ScreenshotAsync()` only
+`Headers`, `BasicAuth`, `Connect`, and `Browser` have their own rules, and `DeviceScaleFactor` (default 1, needs a `Viewport` size) renders at device pixels for `Screen.ScreenshotAsync()` only and sets the scale of a headed Chromium window launched for that viewport (so `1` looks soft on Retina; start a `Connect`ed Chromium with `--force-device-scale-factor` set to the same value, or clicks in nested cross-site iframes can miss)
 (docs/reference/web.mdx, "WebEngineAdapter options"). On Electron,
 `ElectronOptions.Touchscreen = true` emulates a touchscreen in every window and
 frame for touch taps and gestures. To test without a browser or

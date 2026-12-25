@@ -74,6 +74,33 @@ public sealed class V2EngineTargetTests
     }
 
     [Fact]
+    public void CheckTargetApp_leaves_app_permissions_all_to_the_v2_engine_validate()
+    {
+        var declared = new List<EngineAppDeclaration>();
+        var engine = new Engine<object?>
+        {
+            AppIdentity = (_, _) => "identity",
+            Name = "fake",
+            Version = "1.0.0",
+            Platform = "ios",
+            Validate = (app, _) => declared.Add(app),
+        };
+        var target = new TargetConfig
+        {
+            Name = "ios",
+            Platform = engine.Platform,
+            App = new AppConfig { BundleId = "com.example.app", AllPermissions = true },
+            Engine = engine,
+        };
+
+        TargetApps.CheckTargetApp(target, engine);
+
+        var app = Assert.Single(declared);
+        Assert.True(app.AllPermissions);
+        Assert.Null(app.Permissions);
+    }
+
+    [Fact]
     public void ResolveTarget_reads_the_engine_secrets_from_the_definition()
     {
         var secret = Secret.Create("token", "token-value");

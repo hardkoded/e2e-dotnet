@@ -64,7 +64,7 @@ Context passed to a service's [Start](/api/E2E/Service/#E2E_Service_Start) funct
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `Signal` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) | Cancelled in these cases: startup is cancelled, or the service does not yield within [StartupTimeout](/api/E2E/Service/#E2E_Service_StartupTimeout) (60 seconds by default); when the services are no longer needed, the code after `yield` does not finish within [ShutdownTimeout](/api/E2E/Service/#E2E_Service_ShutdownTimeout) (10 seconds by default); and Ctrl+C is pressed a second time in `e2e run` or `e2e explore`. Upstream's `signal`, an `AbortSignal`. |
+| `Signal` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) | Cancelled when: startup is cancelled, another service fails while this one is still starting, or the service does not yield within [StartupTimeout](/api/E2E/Service/#E2E_Service_StartupTimeout) (60 seconds by default); the code after `yield` does not finish within [ShutdownTimeout](/api/E2E/Service/#E2E_Service_ShutdownTimeout) (10 seconds by default); or Ctrl+C is pressed a second time in `e2e run` or `e2e explore`, during the tests or while services are stopping. Upstream's `signal`, an `AbortSignal`. |
 | `Services` | [ServiceValues](/api/E2E/ServiceValues/) | The values of the services in [Needs](/api/E2E/Service/#E2E_Service_Needs), keyed by name (upstream's `services`). A service the start function does not list has no entry. |
 
 ## Properties
@@ -158,9 +158,9 @@ public CancellationToken Signal { get; init; }
 ```
 
 
-Cancelled in these cases: startup is cancelled, or the service does not yield within [StartupTimeout](/api/E2E/Service/#E2E_Service_StartupTimeout) (60 seconds by
-default); when the services are no longer needed, the code after `yield` does not finish within [ShutdownTimeout](/api/E2E/Service/#E2E_Service_ShutdownTimeout)
-(10 seconds by default); and Ctrl+C is pressed a second time in `e2e run` or `e2e explore`. Upstream's `signal`, an
-`AbortSignal`.
+Cancelled when: startup is cancelled, another service fails while this one is still starting, or the service does not yield within
+[StartupTimeout](/api/E2E/Service/#E2E_Service_StartupTimeout) (60 seconds by default); the code after `yield` does not finish within
+[ShutdownTimeout](/api/E2E/Service/#E2E_Service_ShutdownTimeout) (10 seconds by default); or Ctrl+C is pressed a second time in `e2e run` or
+`e2e explore`, during the tests or while services are stopping. Upstream's `signal`, an `AbortSignal`.
 
 **Value:** [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken)

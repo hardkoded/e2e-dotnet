@@ -1258,32 +1258,64 @@ public sealed class SessionHostTests : IAsyncLifetime
     }
 
     [Fact]
-    [SlopwatchSuppress("SW003", "As upstream: the first session ended with its app, so its close may refuse")]
-    public async Task Logs_a_warning_with_recent_output_when_a_shared_server_exits_and_restarts_it_for_the_next_session()
+    public async Task Stops_the_server_a_hung_start_left_running_when_the_request_is_cancelled_and_starts_it_again_for_the_next_one()
     {
         var port = FreePort();
-        var shared = Host(
-            new FakeEngine(),
+        using var client = new HttpClient();
+        var cancelling = AppHost(
+            maxSessions: 4,
+            new ServerOptions
+            {
+                Executable = TestApp(),
+                Args = ["serve-logged", port.ToString(CultureInfo.InvariantCulture)],
+                Port = port,
+                ReadyPath = "/never-ready",
+                StartupTimeout = TimeSpan.FromSeconds(600),
+                InheritEnv = ["DOTNET_ROOT"],
+            }
+        );
+
+        foreach (var starts in new[] { "app\n", "app\napp\n" })
+        {
+            using var request = new CancellationTokenSource();
+            var opening = cancelling.OpenAsync(new E2E.Cli.Session.OpenSessionOptions(), request.Token);
+            await UntilAsync(async () =>
+            {
+                try
+                {
+                    using var response = await client.GetAsync($"http://127.0.0.1:{port}");
+                    return response.IsSuccessStatusCode;
+                }
+                catch (HttpRequestException)
+                {
+                    return false;
+                }
+            });
+            Assert.Equal(starts, StartupLog());
+            await request.CancelAsync();
+            Assert.Equal(
+                EngineErrorCodes.Cancelled,
+                (await Assert.ThrowsAsync<InfrastructureException>(() => opening)).Code
+            );
+            Assert.False(await ListeningAsync(port));
+            Assert.False(cancelling.IsOpen);
+        }
+    }
+
+    [Fact]
+    public async Task Logs_a_warning_with_recent_output_when_a_shared_server_exits_and_restarts_it_for_the_sessions_opened_after()
+    {
+        var port = FreePort();
+        var shared = AppHost(
             maxSessions: 2,
-            create: () => new FakeEngine(),
-            config: """{ "cache": "off", "targets": [{ "name": "web", "platform": "web", "app": { "service": "app" } }] }""",
-            configure: (parsed, _) =>
-                parsed.WithService(
-                    "app",
-                    Define.Server(
-                        new ServerOptions
-                        {
-                            Executable = Path.Combine(
-                                AppContext.BaseDirectory,
-                                "E2E.Tests.App" + (OperatingSystem.IsWindows() ? ".exe" : "")
-                            ),
-                            Args = ["serve-crash", port.ToString(CultureInfo.InvariantCulture)],
-                            Port = port,
-                            Log = "app.log",
-                            InheritEnv = ["DOTNET_ROOT"],
-                        }
-                    )
-                )
+            new ServerOptions
+            {
+                Executable = TestApp(),
+                Args = ["serve-crash", port.ToString(CultureInfo.InvariantCulture)],
+                Port = port,
+                Log = "app.log",
+                InheritEnv = ["DOTNET_ROOT"],
+            }
         );
         var first = SessionId(await shared.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()));
         try
@@ -1301,27 +1333,190 @@ public sealed class SessionHostTests : IAsyncLifetime
             );
             File.Delete(crash);
             var second = SessionId(await shared.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()));
-            Assert.Equal("app\napp\n", await File.ReadAllTextAsync(Path.Combine(_dir, "startup.log")));
+            Assert.Equal("app\napp\n", StartupLog());
+            await shared.CloseAsync("done", first);
+            var third = SessionId(await shared.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()));
+            Assert.Equal("app\napp\n", StartupLog());
             await shared.CloseAsync("done", second);
+            using (var client = new HttpClient())
+            {
+                Assert.Equal("ok", await client.GetStringAsync($"http://127.0.0.1:{port}"));
+            }
+
+            await shared.CloseAsync("done", third);
+            Assert.False(await ListeningAsync(port));
         }
         finally
         {
-            try
-            {
-                await shared.CloseAsync("done", first);
-            }
-#pragma warning disable CA1031 // As upstream: the first session ended with its app, so its close may refuse.
-            catch (Exception)
-#pragma warning restore CA1031
-            { }
+            await shared.CloseAllAsync("done");
+        }
+    }
+
+    [Fact]
+    public async Task Stops_the_processes_a_shared_server_leaves_behind_when_it_exits_before_the_next_session_starts_it_again()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
         }
 
-        List<string> Logged()
-        {
-            lock (_logs)
+        var port = FreePort();
+        var shared = AppHost(
+            maxSessions: 2,
+            new ServerOptions
             {
-                return [.. _logs];
+                Executable = TestApp(),
+                Args = ["serve-launcher", port.ToString(CultureInfo.InvariantCulture)],
+                Port = port,
+                InheritEnv = ["DOTNET_ROOT"],
             }
+        );
+        await shared.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
+        try
+        {
+            var exit = Path.Combine(_dir, "exit-leader");
+            await File.WriteAllTextAsync(exit, "");
+            await UntilAsync(() =>
+                Logged()
+                    .Any(line =>
+                        line.Contains("the server exited with code 0 after becoming ready", StringComparison.Ordinal)
+                    )
+            );
+            File.Delete(exit);
+            await shared.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
+            Assert.Equal("app\napp\n", StartupLog());
+        }
+        finally
+        {
+            await shared.CloseAllAsync("done");
+        }
+
+        await UntilAsync(async () => !await ListeningAsync(port));
+    }
+
+    [Fact]
+    public async Task Fails_open_session_instead_of_mixing_a_service_that_failed_while_the_session_started_with_its_replacement()
+    {
+        var failures = new System.Collections.Concurrent.ConcurrentQueue<Action<Exception>>();
+        var running = 0;
+        var shared = Host(
+            new FakeEngine(),
+            create: () => new FakeEngine(),
+            config: """{ "cache": "off", "targets": [{ "name": "web", "platform": "web", "app": { "url": "http://127.0.0.1:1" }, "needs": { "backend": true, "seed": true, "frontend": true } }] }""",
+            configure: (parsed, _) =>
+            {
+                var backend = Define.DefineService(context => Backend(context), autoStart: false);
+                var seed = Define.DefineService(
+                    _ => Seed(),
+                    autoStart: false,
+                    needs: new Dictionary<string, Service> { ["backend"] = backend }
+                );
+                var frontend = Define.DefineService(
+                    _ => Frontend(),
+                    autoStart: false,
+                    needs: new Dictionary<string, Service> { ["backend"] = backend, ["seed"] = seed }
+                );
+                return parsed
+                    .WithService("backend", backend)
+                    .WithService("seed", seed)
+                    .WithService("frontend", frontend);
+            }
+        );
+
+        var failure = await Assert.ThrowsAnyAsync<E2EException>(() =>
+            shared.OpenAsync(new E2E.Cli.Session.OpenSessionOptions())
+        );
+        Assert.Equal("APP_UNREACHABLE", failure.Code);
+        Assert.Contains(
+            "service \"backend\" stopped while the session started its services: service \"backend\" failed: the seed dropped the database",
+            failure.Message,
+            StringComparison.Ordinal
+        );
+        Assert.Equal(2, failures.Count);
+        await UntilAsync(() => Volatile.Read(ref running) == 0);
+
+        await shared.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
+        Assert.Equal(3, failures.Count);
+        await shared.CloseAsync("done");
+
+        async IAsyncEnumerable<object> Backend(ServiceStartContext context)
+        {
+            failures.Enqueue(context.Fail);
+            Interlocked.Increment(ref running);
+            try
+            {
+                await Task.Yield();
+                yield return new { Generation = failures.Count };
+            }
+            finally
+            {
+                Interlocked.Decrement(ref running);
+            }
+        }
+
+        async IAsyncEnumerable<object> Seed()
+        {
+            if (failures.Count == 1)
+            {
+                Assert.True(failures.TryPeek(out var fail));
+                fail(new InvalidOperationException("the seed dropped the database"));
+            }
+
+            await Task.Yield();
+            yield return new object();
+        }
+
+        static async IAsyncEnumerable<object> Frontend()
+        {
+            await Task.Yield();
+            yield return new object();
+        }
+    }
+
+    private static string TestApp() =>
+        Path.Combine(AppContext.BaseDirectory, "E2E.Tests.App" + (OperatingSystem.IsWindows() ? ".exe" : ""));
+
+    // Upstream's `needsApp`: a config whose target opens the URL of the `app` server.
+    private SessionHost AppHost(int maxSessions, ServerOptions app) =>
+        Host(
+            new FakeEngine(),
+            maxSessions: maxSessions,
+            create: () => new FakeEngine(),
+            config: """{ "cache": "off", "targets": [{ "name": "web", "platform": "web", "app": { "service": "app" } }] }""",
+            configure: (parsed, _) => parsed.WithService("app", Define.Server(app))
+        );
+
+    private string StartupLog() => File.ReadAllText(Path.Combine(_dir, "startup.log"));
+
+    private List<string> Logged()
+    {
+        lock (_logs)
+        {
+            return [.. _logs];
+        }
+    }
+
+    private static async Task<bool> ListeningAsync(int port)
+    {
+        using var client = new System.Net.Sockets.TcpClient();
+        try
+        {
+            await client.ConnectAsync(System.Net.IPAddress.Loopback, port);
+            return true;
+        }
+        catch (System.Net.Sockets.SocketException)
+        {
+            return false;
+        }
+    }
+
+    private static async Task UntilAsync(Func<Task<bool>> condition)
+    {
+        var deadline = DateTime.UtcNow + Patience;
+        while (!await condition())
+        {
+            Assert.True(DateTime.UtcNow < deadline, "the condition did not hold in time");
+            await Task.Delay(20);
         }
     }
 

@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
+
 namespace E2E.Tests.Lifecycle;
 
 /// <summary>The pages of upstream's fixture app (<c>tests/helpers/fixture-app.ts</c>) the lifecycle tests open.</summary>
@@ -200,6 +202,19 @@ internal static class FixtureApp
             if (path == "/slow")
             {
                 await Task.Delay(TimeSpan.FromSeconds(5));
+            }
+
+            // A web font that arrives after `?ms=` milliseconds, one second without it.
+            if (path == "/late-font")
+            {
+                var ms = int.TryParse(context.Request.QueryString["ms"], CultureInfo.InvariantCulture, out var given)
+                    ? given
+                    : 1_000;
+                await Task.Delay(ms);
+                context.Response.ContentType = "font/ttf";
+                context.Response.Headers["cache-control"] = "no-store";
+                context.Response.Close();
+                return;
             }
 
             await TinySite.RespondAsync(context, Pages.GetValueOrDefault(path, Home));

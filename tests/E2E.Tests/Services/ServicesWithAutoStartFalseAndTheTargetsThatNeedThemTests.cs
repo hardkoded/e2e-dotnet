@@ -287,6 +287,19 @@ public sealed class ServicesWithAutoStartFalseAndTheTargetsThatNeedThemTests
     }
 
     [Fact]
+    public async Task Starts_no_service_when_the_run_has_no_test_to_run()
+    {
+        var project = new Project();
+        var config = ConfigOf(project, [("web", [], null)], [("alpha", LoggedService(project, "alpha"))]);
+
+        var outcome = await Runner.RunDiscoveredAsync(config, [], _ => Task.CompletedTask);
+
+        Assert.Empty(RunErrors(outcome));
+        Assert.Equal(0, outcome.ExitCode);
+        Assert.Empty(project.Lines());
+    }
+
+    [Fact]
     public async Task Partial_Starts_each_service_once_in_key_order_when_several_targets_need_it_and_stops_them_in_reverse()
     {
         var project = new Project();

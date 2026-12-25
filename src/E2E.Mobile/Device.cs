@@ -120,7 +120,7 @@ internal static class DeviceFixtureNames
 }
 
 /// <summary>
-/// What <see cref="MobileContext.Metadata"/> names about the device a mobile context drives. Upstream's <c>MobileMetadata</c> (<c>mobile/device.ts</c>).
+/// What <c>context.Metadata</c> names about the device a mobile context drives. Upstream's <c>MobileMetadata</c> (<c>mobile/device.ts</c>).
 /// </summary>
 /// <param name="DeviceId">The device id: a simulator UDID or an Android serial.</param>
 /// <param name="DeviceName">The device's name, such as <c>iPhone 16</c>.</param>
@@ -128,11 +128,13 @@ internal static class DeviceFixtureNames
 public sealed record MobileMetadata(string DeviceId, string DeviceName, string Session);
 
 /// <summary>
-/// The device fixture: deterministic device management this engine contributes. It is not an agent tool. A test calls
-/// these directly to arrange or assert device state. Every method reads the cancellation token of its own call, so a
-/// fixture follows a harness from the test body into its teardown.
+/// The device members a mobile context adds: deterministic device management this engine contributes, read as
+/// <c>context.Members&lt;Device&gt;()</c> and as the deprecated <c>device</c> alias. It is not an agent tool. A test calls these directly
+/// to arrange or assert device state. Every method reads the cancellation token of its own call, so a fixture follows a harness from
+/// the test body into its teardown, and records a step through <see cref="EngineStepFactory"/> when the extension built it.
+/// Upstream's <c>MobileContextMembers</c> (<c>mobile/device.ts</c>).
 /// </summary>
-internal sealed class Device
+public sealed class Device
 {
     // Why iOS refuses to take the device offline, before any device command: agent-device's iOS wifi and airplane
     // settings only override a simulator's status bar, and a physical iPhone takes no settings at all. A success would
@@ -142,14 +144,23 @@ internal sealed class Device
 
     private readonly MobileSurface _own;
     private readonly RevocableHandle<MobileSurface>? _held;
+    private readonly EngineStepFactory? _step;
+    private readonly Screen? _screen;
 
     /// <summary>The surface this device drives. Fails with <c>INVALID_STATE</c> once the attempt's handle was disposed (upstream's <c>held.value</c>).</summary>
     internal MobileSurface Session => _held?.Value ?? _own;
 
-    internal Device(MobileSurface session, RevocableHandle<MobileSurface>? held = null)
+    internal Device(
+        MobileSurface session,
+        RevocableHandle<MobileSurface>? held = null,
+        EngineStepFactory? step = null,
+        Screen? screen = null
+    )
     {
         _own = session;
         _held = held;
+        _step = step;
+        _screen = screen;
     }
 
     /// <summary>
@@ -166,12 +177,16 @@ internal sealed class Device
     /// <summary>
     /// A locator from an agent-device selector (<c>"id=SW_VERSION_SPECIFIER"</c>, <c>"role=text label=\"26.2\""</c>), for nodes the closed
     /// <c>screen</c> query vocabulary cannot name. Same polling and strictness as any locator. A selector agent-device cannot parse fails
-    /// when the locator resolves, as <c>ENGINE_FAILURE</c>.
+    /// when the locator resolves, as <c>ENGINE_FAILURE</c>. .NET-only: upstream has <c>screen.locator</c> only.
     /// </summary>
-    public Locator Locator(string selector)
+    internal Locator Locator(string selector)
     {
         ArgumentNullException.ThrowIfNull(selector);
-        return Session.FixtureContext.Locator(DeviceLocator.SelectorExpression(selector));
+        var screen = _screen
+            ?? throw DeviceSupport.InvalidState(
+                "screen.locator needs the attempt's test session: start the engine through a test, not on its own"
+            );
+        return EngineExtend.CustomLocator(screen, DeviceLocator.SelectorExpression(selector));
     }
 
     /// <summary>
@@ -181,47 +196,52 @@ internal sealed class Device
     /// bar; <see cref="NetworkState.Online"/> sends nothing there, so a cleanup hook shared with Android passes.
     /// </summary>
     public Task SetNetworkAsync(NetworkState state, CancellationToken cancellationToken = default) =>
-        RunAsync("context.setNetwork", state == NetworkState.Offline ? "offline" : "online", () =>
-        {
-            if (Session.Options.Platform == MobilePlatform.Ios)
+        RunAsync(
+            "context.setNetwork",
+            state == NetworkState.Offline ? "offline" : "online",
+            (call, token) =>
             {
-                return state == NetworkState.Offline
-                    ? Task.FromException(
-                        DeviceSupport.Unsupported(
-                            $"context.setNetwork('offline') turns off an Android device's Wi-Fi; {IosOffline}"
+                if (Session.Options.Platform == MobilePlatform.Ios)
+                {
+                    return state == NetworkState.Offline
+                        ? Task.FromException(
+                            DeviceSupport.Unsupported(
+                                $"context.setNetwork('offline') turns off an Android device's Wi-Fi; {IosOffline}"
+                            )
                         )
-                    )
-                    : Task.CompletedTask;
-            }
+                        : Task.CompletedTask;
+                }
 
-            return Setting(
-                "context.setNetwork",
-                "wifi",
-                state == NetworkState.Offline ? "off" : "on",
-                cancellationToken
-            );
-        });
+                return Setting("context.setNetwork", "wifi", state == NetworkState.Offline ? "off" : "on", token);
+            },
+            cancellationToken
+        );
 
     /// <summary>
     /// Switches an Android device's airplane mode, Wi-Fi and cellular together; Android 11 or newer. On iOS, as for
     /// <see cref="SetNetworkAsync"/>, <c>true</c> is <c>UNSUPPORTED_CAPABILITY</c> and <c>false</c> sends nothing.
     /// </summary>
     public Task SetAirplaneModeAsync(bool enabled, CancellationToken cancellationToken = default) =>
-        RunAsync("context.setAirplaneMode", "", () =>
-        {
-            if (Session.Options.Platform == MobilePlatform.Ios)
+        RunAsync(
+            "context.setAirplaneMode",
+            "",
+            (call, token) =>
             {
-                return enabled
-                    ? Task.FromException(
-                        DeviceSupport.Unsupported(
-                            $"context.setAirplaneMode(true) cuts an Android device's radios; {IosOffline}"
+                if (Session.Options.Platform == MobilePlatform.Ios)
+                {
+                    return enabled
+                        ? Task.FromException(
+                            DeviceSupport.Unsupported(
+                                $"context.setAirplaneMode(true) cuts an Android device's radios; {IosOffline}"
+                            )
                         )
-                    )
-                    : Task.CompletedTask;
-            }
+                        : Task.CompletedTask;
+                }
 
-            return Setting("context.setAirplaneMode", "airplane", enabled ? "on" : "off", cancellationToken);
-        });
+                return Setting("context.setAirplaneMode", "airplane", enabled ? "on" : "off", token);
+            },
+            cancellationToken
+        );
 
     /// <summary>
     /// Grants, denies, or resets one permission for the pinned app, which need not be running. A change terminates a
@@ -235,7 +255,8 @@ internal sealed class Device
         RunAsync(
             "context.setPermission",
             Enum.IsDefined(permission) ? permission.WireName() : permission.ToString(),
-            () => Session.SetPermissionAsync(permission, state, cancellationToken)
+            (call, token) => Session.SetPermissionAsync(permission, state, token),
+            cancellationToken
         );
 
     /// <summary>
@@ -254,7 +275,8 @@ internal sealed class Device
             permission is null ? "undefined"
                 : MobileSurface.PermissionWireNames.Contains(permission) ? permission
                 : "unknown",
-            () => Session.SetPermissionAsync(permission, state, cancellationToken)
+            (call, token) => Session.SetPermissionAsync(permission, state, token),
+            cancellationToken
         );
 
     /// <summary>
@@ -263,7 +285,12 @@ internal sealed class Device
     /// command.
     /// </summary>
     public Task SetLocationAsync(Coordinates coordinates, CancellationToken cancellationToken = default) =>
-        RunAsync("context.setLocation", "", () => SetLocationCoreAsync(coordinates, cancellationToken));
+        RunAsync(
+            "context.setLocation",
+            "",
+            (call, token) => SetLocationCoreAsync(coordinates, token),
+            cancellationToken
+        );
 
     /// <summary>Throws <c>INVALID_ARGUMENT</c> naming the coordinate of <c>context.setLocation</c> that is out of range.</summary>
     private static void RequireCoordinates(Coordinates coordinates)
@@ -319,19 +346,21 @@ internal sealed class Device
 
     /// <summary>Turns simulated location off. On Android that is location services off, until the next <see cref="SetLocationAsync"/>.</summary>
     public Task ClearLocationAsync(CancellationToken cancellationToken = default) =>
-        RunAsync("context.clearLocation", "", () =>
-            Setting("context.clearLocation", "location", "off", cancellationToken)
+        RunAsync(
+            "context.clearLocation",
+            "",
+            (call, token) => Setting("context.clearLocation", "location", "off", token),
+            cancellationToken
         );
 
     /// <summary>Sets the system appearance.</summary>
     public Task SetAppearanceAsync(Appearance appearance, CancellationToken cancellationToken = default) =>
-        RunAsync("context.setAppearance", appearance == Appearance.Dark ? "dark" : "light", () =>
-            Setting(
-                "context.setAppearance",
-                "appearance",
-                appearance == Appearance.Dark ? "dark" : "light",
-                cancellationToken
-            )
+        RunAsync(
+            "context.setAppearance",
+            appearance == Appearance.Dark ? "dark" : "light",
+            (call, token) =>
+                Setting("context.setAppearance", "appearance", appearance == Appearance.Dark ? "dark" : "light", token),
+            cancellationToken
         );
 
     /// <summary>
@@ -344,46 +373,52 @@ internal sealed class Device
     /// <c>UNSUPPORTED_CAPABILITY</c>.
     /// </summary>
     public Task SetLocaleAsync(string locale, CancellationToken cancellationToken = default) =>
-        RunAsync("context.setLocale", locale ?? "undefined", () => Session.SetLocaleAsync(locale, cancellationToken));
+        RunAsync(
+            "context.setLocale",
+            locale ?? "undefined",
+            (call, token) => Session.SetLocaleAsync(locale, token),
+            cancellationToken
+        );
 
     /// <summary>Rotates the device.</summary>
     public Task SetOrientationAsync(DeviceOrientation orientation, CancellationToken cancellationToken = default) =>
-        RunAsync("context.setOrientation", orientation.WireName(), () =>
-            Session.DeviceScreenCommandAsync(
-                "context.setOrientation",
-                (client, token) =>
-                    client.CallAsync(
-                        DeviceMethods.CommandOrientation,
-                        Session.Selection.ToArgs(("orientation", JsonValue.Create(orientation.WireName()))),
-                        token
-                    ),
-                cancellationToken
-            )
+        RunAsync(
+            "context.setOrientation",
+            orientation.WireName(),
+            (call, token) =>
+                Session.DeviceScreenCommandAsync(
+                    "context.setOrientation",
+                    (client, inner) =>
+                        client.CallAsync(
+                            DeviceMethods.CommandOrientation,
+                            Session.Selection.ToArgs(("orientation", JsonValue.Create(orientation.WireName()))),
+                            inner
+                        ),
+                    token
+                ),
+            cancellationToken
         );
 
     /// <summary>
     /// Reads the screen size in the coordinate space of screen taps. Each call takes a fresh snapshot, but a snapshot without bounds
     /// (a landscape tree, say) returns the size this session already learned, or the logical size a screenshot reports.
-    /// <c>ENGINE_FAILURE</c> only when no size can be determined.
+    /// <c>ENGINE_FAILURE</c> only when no size can be determined. .NET-only: upstream has <c>screen.viewport</c> only.
     /// </summary>
-    public Task<ViewportSize> ViewportAsync(CancellationToken cancellationToken = default) =>
-        RunAsync("context.viewport", "", async () =>
-        {
-            // Upstream's `context.operation()`: the budget and signal in force for this call.
-            var operation = Session.FixtureContextOrNull?.Operation();
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(
-                cancellationToken,
-                operation?.Signal ?? CancellationToken.None
-            );
-            if (linked.Token.IsCancellationRequested)
+    internal Task<ViewportSize> ViewportAsync(CancellationToken cancellationToken = default) =>
+        RunAsync(
+            "context.viewport",
+            "",
+            async (call, token) =>
             {
-                throw DeviceSupport.Cancelled("context.viewport cancelled");
-            }
+                if (token.IsCancellationRequested)
+                {
+                    throw DeviceSupport.Cancelled("context.viewport cancelled");
+                }
 
-            return await Session
-                .ViewportAsync(operation?.Timeout ?? Session.ActionTimeout, linked.Token)
-                .ConfigureAwait(false);
-        });
+                return await Session.ViewportAsync(call.Timeout, token).ConfigureAwait(false);
+            },
+            cancellationToken
+        );
 
     /// <summary>
     /// Puts a foldable simulator or emulator in a hinge pose. On the iPhone Duo it resolves once agent-device reads the
@@ -405,7 +440,8 @@ internal sealed class Device
                 FoldPose.HalfOpen => "half-open",
                 _ => "open",
             },
-            () => Session.FoldAsync(pose, cancellationToken)
+            (call, token) => Session.FoldAsync(pose, token),
+            cancellationToken
         );
 
     /// <summary>
@@ -419,13 +455,17 @@ internal sealed class Device
         BiometricResult result,
         CancellationToken cancellationToken = default
     ) =>
-        RunAsync("context.setBiometrics", "", () =>
-            Setting(
-                "context.setBiometrics",
-                sensor.WireName(),
-                result == BiometricResult.Match ? "match" : "nonmatch",
-                cancellationToken
-            )
+        RunAsync(
+            "context.setBiometrics",
+            "",
+            (call, token) =>
+                Setting(
+                    "context.setBiometrics",
+                    sensor.WireName(),
+                    result == BiometricResult.Match ? "match" : "nonmatch",
+                    token
+                ),
+            cancellationToken
         );
 
     /// <summary>
@@ -437,17 +477,19 @@ internal sealed class Device
         bool enrolled,
         CancellationToken cancellationToken = default
     ) =>
-        RunAsync("context.enrollBiometrics", "", () =>
-            sensor == BiometricSensor.Fingerprint
-                ? Task.FromException(
-                    new TestException("INVALID_ARGUMENT", "enrollBiometrics takes the simulator's Face ID or Touch ID")
-                )
-                : Setting(
-                    "context.enrollBiometrics",
-                    sensor.WireName(),
-                    enrolled ? "enroll" : "unenroll",
-                    cancellationToken
-                )
+        RunAsync(
+            "context.enrollBiometrics",
+            "",
+            (call, token) =>
+                sensor == BiometricSensor.Fingerprint
+                    ? Task.FromException(
+                        new TestException(
+                            "INVALID_ARGUMENT",
+                            "enrollBiometrics takes the simulator's Face ID or Touch ID"
+                        )
+                    )
+                    : Setting("context.enrollBiometrics", sensor.WireName(), enrolled ? "enroll" : "unenroll", token),
+            cancellationToken
         );
 
     /// <summary>
@@ -464,13 +506,16 @@ internal sealed class Device
     /// <c>INVALID_ARGUMENT</c>, before any device command, when the explicit path is empty or blank, or a required
     /// runner-side build is missing.
     /// </summary>
-    public Task<InstalledApp> InstallAppAsync(
+    internal Task<InstalledApp> InstallAppAsync(
         string? appPath = null,
         InstallAppOptions? options = null,
         CancellationToken cancellationToken = default
     ) =>
-        RunAsync("context.installApp", appPath ?? Session.Options.App.AppPath ?? "appPath", () =>
-            Session.InstallAppAsync(appPath, options, cancellationToken)
+        RunAsync(
+            "context.installApp",
+            appPath ?? Session.Options.App.AppPath ?? "appPath",
+            (call, token) => Session.InstallAppAsync(appPath, options, token),
+            cancellationToken
         );
 
     /// <summary>
@@ -478,18 +523,24 @@ internal sealed class Device
     /// installed, so removing an app id that is not there passes. Without <c>AppBundleId</c> on the target, removing the
     /// build <see cref="InstallAppAsync"/> pinned unpins it: <c>app.open()</c> then needs another install.
     /// </summary>
-    public Task<bool> UninstallAppAsync(string? app = null, CancellationToken cancellationToken = default) =>
-        RunAsync("context.uninstallApp", DeviceLinks.AppLabel(app ?? Session.PinnedApp ?? "app"), () =>
-            Session.UninstallAppAsync(app, cancellationToken)
+    internal Task<bool> UninstallAppAsync(string? app = null, CancellationToken cancellationToken = default) =>
+        RunAsync(
+            "context.uninstallApp",
+            DeviceLinks.AppLabel(app ?? Session.PinnedApp ?? "app"),
+            (call, token) => Session.UninstallAppAsync(app, token),
+            cancellationToken
         );
 
     /// <summary>
     /// Whether an app, by bundle id or package, is on the device, system apps included (Android: launchable apps only);
     /// without one, the pinned app.
     /// </summary>
-    public Task<bool> IsAppInstalledAsync(string? app = null, CancellationToken cancellationToken = default) =>
-        RunAsync("context.isAppInstalled", DeviceLinks.AppLabel(app ?? Session.PinnedApp ?? "app"), () =>
-            Session.IsAppInstalledAsync(app, cancellationToken)
+    internal Task<bool> IsAppInstalledAsync(string? app = null, CancellationToken cancellationToken = default) =>
+        RunAsync(
+            "context.isAppInstalled",
+            DeviceLinks.AppLabel(app ?? Session.PinnedApp ?? "app"),
+            (call, token) => Session.IsAppInstalledAsync(app, token),
+            cancellationToken
         );
 
     /// <summary>
@@ -497,13 +548,16 @@ internal sealed class Device
     /// permissions apply to this launch alone. The target's own apply to a relaunch of the pinned app, and to no
     /// foreground-only open.
     /// </summary>
-    public Task OpenAppAsync(
+    internal Task OpenAppAsync(
         string app,
         OpenAppOptions? options = null,
         CancellationToken cancellationToken = default
     ) =>
-        RunAsync("context.openApp", DeviceLinks.AppLabel(app), () =>
-            Session.OpenAppAsync(app, options, cancellationToken)
+        RunAsync(
+            "context.openApp",
+            DeviceLinks.AppLabel(app),
+            (call, token) => Session.OpenAppAsync(app, options, token),
+            cancellationToken
         );
 
     /// <summary>
@@ -515,31 +569,34 @@ internal sealed class Device
     /// links are <c>POLICY_DENIED</c>. The report shows the link without its userinfo (<c>user:password@</c> or <c>token@</c>),
     /// query, or fragment, where a login or a magic link's token rides. A string that does not parse shows as <c>&lt;link&gt;</c>, never as typed.
     /// </summary>
-    public Task OpenLinkAsync(string url, string? app = null, CancellationToken cancellationToken = default) =>
-        RunAsync("context.openLink", DeviceLinks.LinkLabel(url), () =>
-            Session.OpenLinkAsync(DeviceLinks.LinkTarget(url), app, cancellationToken)
+    internal Task OpenLinkAsync(string url, string? app = null, CancellationToken cancellationToken = default) =>
+        RunAsync(
+            "context.openLink",
+            DeviceLinks.LinkLabel(url),
+            (call, token) => Session.OpenLinkAsync(DeviceLinks.LinkTarget(url), app, token),
+            cancellationToken
         );
 
     /// <summary>
     /// Terminates the session's app and ends the session, so the next <see cref="OpenAppAsync"/> launches it fresh. Until
     /// then the screen is unobservable.
     /// </summary>
-    public Task CloseAppAsync(CancellationToken cancellationToken = default) =>
-        RunAsync("context.closeApp", "", () => Session.CloseAppAsync(cancellationToken));
+    internal Task CloseAppAsync(CancellationToken cancellationToken = default) =>
+        RunAsync("context.closeApp", "", (call, token) => Session.CloseAppAsync(token), cancellationToken);
 
     /// <summary>
     /// Resets the simulator's keychain, every app's, since simctl has no per-app reset: what <c>context.storage.clear()</c>
     /// leaves behind (a session token, a Firebase sign-in). iOS simulator only. Android is <c>UNSUPPORTED_CAPABILITY</c>.
     /// </summary>
     public Task ClearKeychainAsync(CancellationToken cancellationToken = default) =>
-        RunAsync("context.clearKeychain", "", () => Session.ClearKeychainAsync(cancellationToken));
+        RunAsync("context.clearKeychain", "", (call, token) => Session.ClearKeychainAsync(token), cancellationToken);
 
     /// <summary>
     /// The app the session is on. iOS answers from the session, not the device, so it names the app the session opened
     /// even after <see cref="HomeAsync"/>. Android reads the device's foreground activity.
     /// </summary>
     public Task<ForegroundApp> ForegroundAppAsync(CancellationToken cancellationToken = default) =>
-        RunAsync("context.foregroundApp", "", () => ForegroundAppCoreAsync(cancellationToken));
+        RunAsync("context.foregroundApp", "", (call, token) => ForegroundAppCoreAsync(token), cancellationToken);
 
     private async Task<ForegroundApp> ForegroundAppCoreAsync(CancellationToken cancellationToken)
     {
@@ -554,12 +611,16 @@ internal sealed class Device
 
     /// <summary>Sends the device to its home screen.</summary>
     public Task HomeAsync(CancellationToken cancellationToken = default) =>
-        RunAsync("context.home", "", () =>
-            Session.DeviceScreenCommandAsync(
-                "context.home",
-                (client, token) => client.CallAsync(DeviceMethods.CommandHome, Session.Selection.ToArgs(), token),
-                cancellationToken
-            )
+        RunAsync(
+            "context.home",
+            "",
+            (call, token) =>
+                Session.DeviceScreenCommandAsync(
+                    "context.home",
+                    (client, inner) => client.CallAsync(DeviceMethods.CommandHome, Session.Selection.ToArgs(), inner),
+                    token
+                ),
+            cancellationToken
         );
 
     /// <summary>
@@ -571,20 +632,25 @@ internal sealed class Device
     /// </summary>
     /// <exception cref="TestException"><c>INVALID_ARGUMENT</c>: a value that is not one of the three buttons. Nothing is sent to the device.</exception>
     public Task PressButtonAsync(HardwareButton button, CancellationToken cancellationToken = default) =>
-        RunAsync("context.pressButton", Enum.IsDefined(button) ? button.WireName() : button.ToString(), () =>
-        {
-            Buttons.RequireHardwareButton(button);
-            var input = Session.InputBudget("context.pressButton", cancellationToken);
-            return Session.DeviceScreenCommandAsync(
-                "context.pressButton",
-                (client, token) =>
-                    input.SendAsync(
-                        signal => Buttons.PressButtonAsync(client, button, Session.Selection, signal),
-                        token
-                    ),
-                cancellationToken
-            );
-        });
+        RunAsync(
+            "context.pressButton",
+            Enum.IsDefined(button) ? button.WireName() : button.ToString(),
+            (call, token) =>
+            {
+                Buttons.RequireHardwareButton(button);
+                var input = Session.InputBudget("context.pressButton", token);
+                return Session.DeviceScreenCommandAsync(
+                    "context.pressButton",
+                    (client, inner) =>
+                        input.SendAsync(
+                            signal => Buttons.PressButtonAsync(client, button, Session.Selection, signal),
+                            inner
+                        ),
+                    token
+                );
+            },
+            cancellationToken
+        );
 
     /// <summary>
     /// Presses one TV remote button: the D-pad's <see cref="RemoteKey.Up"/>, <see cref="RemoteKey.Down"/>, <see cref="RemoteKey.Left"/>
@@ -597,17 +663,25 @@ internal sealed class Device
     /// </summary>
     /// <exception cref="TestException"><c>INVALID_ARGUMENT</c>: a value that is not one of the remote keys. Nothing is sent to the device.</exception>
     public Task PressRemoteAsync(RemoteKey key, CancellationToken cancellationToken = default) =>
-        RunAsync("context.pressRemote", Enum.IsDefined(key) ? key.WireName() : key.ToString(), () =>
-        {
-            Remote.RequireRemoteKey(key);
-            var input = Session.InputBudget("context.pressRemote", cancellationToken);
-            return Session.DeviceScreenCommandAsync(
-                "context.pressRemote",
-                (client, token) =>
-                    input.SendAsync(signal => Remote.PressRemoteAsync(client, key, Session.Selection, signal), token),
-                cancellationToken
-            );
-        });
+        RunAsync(
+            "context.pressRemote",
+            Enum.IsDefined(key) ? key.WireName() : key.ToString(),
+            (call, token) =>
+            {
+                Remote.RequireRemoteKey(key);
+                var input = Session.InputBudget("context.pressRemote", token);
+                return Session.DeviceScreenCommandAsync(
+                    "context.pressRemote",
+                    (client, inner) =>
+                        input.SendAsync(
+                            signal => Remote.PressRemoteAsync(client, key, Session.Selection, signal),
+                            inner
+                        ),
+                    token
+                );
+            },
+            cancellationToken
+        );
 
     /// <summary>
     /// Shakes the device once: the simulator's shake gesture on an iPhone or iPad simulator, the emulator console's accelerometer
@@ -616,22 +690,30 @@ internal sealed class Device
     /// React Native dev build opens its dev menu, and an app with a shake handler runs it.
     /// </summary>
     public Task ShakeAsync(CancellationToken cancellationToken = default) =>
-        RunAsync("context.shake", "", () =>
-            Session.DeviceScreenCommandAsync(
-                "context.shake",
-                (client, token) => client.CallAsync(DeviceMethods.CommandShake, Session.Selection.ToArgs(), token),
-                cancellationToken
-            )
+        RunAsync(
+            "context.shake",
+            "",
+            (call, token) =>
+                Session.DeviceScreenCommandAsync(
+                    "context.shake",
+                    (client, inner) => client.CallAsync(DeviceMethods.CommandShake, Session.Selection.ToArgs(), inner),
+                    token
+                ),
+            cancellationToken
         );
 
     /// <summary>Navigates back once (in-app back). It settles as <see cref="MobileOptions.Settle"/> and <see cref="MobileOptions.SettleMilliseconds"/> say, which a test's own steps do not.</summary>
-    public Task BackAsync(CancellationToken cancellationToken = default) =>
-        RunAsync("context.back", "", () =>
-            Session.ScreenCommandAsync(
-                "context.back",
-                (client, token) => client.CallAsync(DeviceMethods.CommandBack, Session.SettleArgs(), token),
-                cancellationToken
-            )
+    internal Task BackAsync(CancellationToken cancellationToken = default) =>
+        RunAsync(
+            "context.back",
+            "",
+            (call, token) =>
+                Session.ScreenCommandAsync(
+                    "context.back",
+                    (client, inner) => client.CallAsync(DeviceMethods.CommandBack, Session.SettleArgs(), inner),
+                    token
+                ),
+            cancellationToken
         );
 
     /// <summary>
@@ -646,7 +728,12 @@ internal sealed class Device
     /// a lock or an unlock that would change the state fails with <c>ENGINE_FAILURE</c> before any key is sent.
     /// </summary>
     public Task LockAsync(CancellationToken cancellationToken = default) =>
-        RunAsync("context.lock", "", () => LockScreenAsync("context.lock", "lock", cancellationToken));
+        RunAsync(
+            "context.lock",
+            "",
+            (call, token) => LockScreenAsync("context.lock", "lock", token),
+            cancellationToken
+        );
 
     /// <summary>
     /// Unlocks the screen and completes once the device reports it unlocked. Nothing brings an app to the front: check the
@@ -659,7 +746,12 @@ internal sealed class Device
     /// device a provider drives through a backend that has no lock command).
     /// </summary>
     public Task UnlockAsync(CancellationToken cancellationToken = default) =>
-        RunAsync("context.unlock", "", () => LockScreenAsync("context.unlock", "unlock", cancellationToken));
+        RunAsync(
+            "context.unlock",
+            "",
+            (call, token) => LockScreenAsync("context.unlock", "unlock", token),
+            cancellationToken
+        );
 
     private Task LockScreenAsync(string label, string action, CancellationToken cancellationToken) =>
         Session.DeviceScreenCommandAsync(
@@ -685,7 +777,7 @@ internal sealed class Device
     /// <see cref="CloseAppAsync"/> it fails with <c>APP_NOT_OPEN</c> until <see cref="OpenAppAsync"/> opens an app.
     /// </summary>
     public Task<bool> IsLockedAsync(CancellationToken cancellationToken = default) =>
-        RunAsync("context.isLocked", "", () => IsLockedCoreAsync(cancellationToken));
+        RunAsync("context.isLocked", "", (call, token) => IsLockedCoreAsync(token), cancellationToken);
 
     private Task<bool> IsLockedCoreAsync(CancellationToken cancellationToken) =>
         Session.DeviceCommandAsync(
@@ -696,19 +788,23 @@ internal sealed class Device
 
     /// <summary>Accepts or dismisses the visible system alert.</summary>
     public Task AlertAsync(AlertAction action, CancellationToken cancellationToken = default) =>
-        RunAsync("context.alert", action == AlertAction.Accept ? "accept" : "dismiss", () =>
-            Session.DeviceScreenCommandAsync(
-                "context.alert",
-                (client, token) =>
-                    client.CallAsync(
-                        DeviceMethods.CommandAlert,
-                        Session.Selection.ToArgs(
-                            ("action", JsonValue.Create(action == AlertAction.Accept ? "accept" : "dismiss"))
+        RunAsync(
+            "context.alert",
+            action == AlertAction.Accept ? "accept" : "dismiss",
+            (call, token) =>
+                Session.DeviceScreenCommandAsync(
+                    "context.alert",
+                    (client, inner) =>
+                        client.CallAsync(
+                            DeviceMethods.CommandAlert,
+                            Session.Selection.ToArgs(
+                                ("action", JsonValue.Create(action == AlertAction.Accept ? "accept" : "dismiss"))
+                            ),
+                            inner
                         ),
-                        token
-                    ),
-                cancellationToken
-            )
+                    token
+                ),
+            cancellationToken
         );
 
     /// <summary>
@@ -722,8 +818,13 @@ internal sealed class Device
     /// above it), or a keyboard that outlives both drags, fails with <c>UNSUPPORTED_CAPABILITY</c>; the message names the
     /// alternatives (the app's own Done or close control, or pressing Enter on the field).
     /// </summary>
-    public Task DismissKeyboardAsync(CancellationToken cancellationToken = default) =>
-        RunAsync("context.dismissKeyboard", "", () => Session.DismissKeyboardAsync(cancellationToken));
+    internal Task DismissKeyboardAsync(CancellationToken cancellationToken = default) =>
+        RunAsync(
+            "context.dismissKeyboard",
+            "",
+            (call, token) => Session.DismissKeyboardAsync(token),
+            cancellationToken
+        );
 
     /// <summary>
     /// Whether the soft keyboard is on screen, from a capture (taken again, within the action timeout, while the keyboard is
@@ -737,15 +838,15 @@ internal sealed class Device
     /// <c>UNSUPPORTED_CAPABILITY</c> that lasts (a provider that cannot read the keyboard at all) makes the poll wait out its
     /// whole timeout before it fails. Changes nothing on the device.
     /// </summary>
-    public Task<bool> IsKeyboardShownAsync(CancellationToken cancellationToken = default) =>
-        RunAsync("context.isKeyboardShown", "", () => Session.KeyboardShownAsync(cancellationToken));
+    internal Task<bool> IsKeyboardShownAsync(CancellationToken cancellationToken = default) =>
+        RunAsync("context.isKeyboardShown", "", (call, token) => Session.KeyboardShownAsync(token), cancellationToken);
 
     /// <summary>
     /// Input to whatever field holds focus, with no locator, as a person types on the soft keyboard once a field has it. Prefer
     /// <c>FillAsync</c> and <c>PressAsync</c> on the field's locator when the tree lists it; these are for a field it leaves out, or for
-    /// input after the app moved focus on its own.
+    /// input after the app moved focus on its own. .NET-only: upstream has <c>screen.keyboard</c> only.
     /// </summary>
-    public DeviceKeyboard Keyboard => _keyboard ??= new DeviceKeyboard(this);
+    internal DeviceKeyboard Keyboard => _keyboard ??= new DeviceKeyboard(this);
 
     private DeviceKeyboard? _keyboard;
 
@@ -754,7 +855,7 @@ internal sealed class Device
     /// clipboard service (the Android 16 emulator is one); paste into a field and read the field back instead.
     /// </summary>
     public Task<string> ClipboardAsync(CancellationToken cancellationToken = default) =>
-        RunAsync("context.clipboard", "", () => ClipboardCoreAsync(cancellationToken));
+        RunAsync("context.clipboard", "", (call, token) => ClipboardCoreAsync(token), cancellationToken);
 
     private async Task<string> ClipboardCoreAsync(CancellationToken cancellationToken)
     {
@@ -783,36 +884,82 @@ internal sealed class Device
         return RunAsync(
             "context.setClipboard",
             text.Length.ToString(System.Globalization.CultureInfo.InvariantCulture) + " chars",
-            () =>
+            (call, token) =>
                 Session.DeviceCommandAsync(
                     "context.setClipboard",
-                    (client, token) =>
+                    (client, inner) =>
                         client.CallAsync(
                             DeviceMethods.CommandClipboard,
                             Session.Selection.ToArgs(
                                 ("action", JsonValue.Create("write")),
                                 ("text", JsonValue.Create(text))
                             ),
-                            token
+                            inner
                         ),
-                    cancellationToken
-                )
+                    token
+                ),
+            cancellationToken
         );
     }
 
-    /// <summary>Runs one fixture call as a recorded <c>resource</c> step of the attempt, or as it is for a session no test harness started.</summary>
-    internal async Task RunAsync(string api, string label, Func<Task> body) =>
-        await RunAsync(api, label, async () =>
+    /// <summary>Runs one device member as a recorded <c>resource</c> step of the attempt, over its step factory and screen, or unrecorded for a surface no extension built.</summary>
+    internal Task RunAsync(
+        string api,
+        string label,
+        Func<EngineCall, CancellationToken, Task> body,
+        CancellationToken cancellationToken = default
+    ) =>
+        RunAsync(
+            api,
+            label,
+            async (call, token) =>
             {
-                await body().ConfigureAwait(false);
+                await body(call, token).ConfigureAwait(false);
                 return true;
-            })
-            .ConfigureAwait(false);
+            },
+            cancellationToken
+        );
 
-    private Task<T> RunAsync<T>(string api, string label, Func<Task<T>> body) =>
-        Session.FixtureContextOrNull is { } context
-            ? context.RunOperationAsync(StepKind.Resource, api, label, body, null, EngineStepBudget.None)
-            : body();
+    private Task<T> RunAsync<T>(
+        string api,
+        string label,
+        Func<EngineCall, CancellationToken, Task<T>> body,
+        CancellationToken cancellationToken = default
+    )
+    {
+        if (_step is null)
+        {
+            var call = new EngineCall(cancellationToken, Session.ActionTimeout, OperationOrigin.Test);
+            return body(call, cancellationToken);
+        }
+
+        var step = _step.Step<CancellationToken, T>(
+            new EngineStepOptions { Name = api, Label = _ => label },
+            (call, token) => InCallAsync(call, token, body)
+        );
+        return step(cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs <paramref name="body"/> under the call's signal and the caller's token, like upstream's <c>step(...)</c> run: the step's own
+    /// timeout is left to the step factory, as the engine's own budget handles it (upstream's <c>withTimeout</c>).
+    /// </summary>
+    private static async Task<T> InCallAsync<T>(
+        EngineCall call,
+        CancellationToken cancellationToken,
+        Func<EngineCall, CancellationToken, Task<T>> body
+    )
+    {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using var signal = call.Signal.Register(() =>
+        {
+            if (!call.TimeoutSignal.IsCancellationRequested)
+            {
+                linked.Cancel();
+            }
+        });
+        return await body(call, linked.Token).ConfigureAwait(false);
+    }
 
     private Task Setting(
         string label,
@@ -843,7 +990,7 @@ internal sealed class Device
 /// <see cref="Device.Keyboard"/>: input to the focused field. Each call is a recorded step labelled without the typed text, so typed
 /// input never reaches the report.
 /// </summary>
-public sealed class DeviceKeyboard
+internal sealed class DeviceKeyboard
 {
     private readonly Device _device;
 
@@ -856,13 +1003,12 @@ public sealed class DeviceKeyboard
     public Task TypeAsync(string text, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(text);
-        return _device.RunAsync("context.keyboard.type", $"{text.Length} chars", async () =>
-        {
-            using var linked = LinkedWithOperation(cancellationToken);
-            await _device
-                .Session.TypeTextAsync(text, false, "context.keyboard.type", linked.Token)
-                .ConfigureAwait(false);
-        });
+        return _device.RunAsync(
+            "context.keyboard.type",
+            $"{text.Length} chars",
+            (call, token) => _device.Session.TypeTextAsync(text, false, "context.keyboard.type", token),
+            cancellationToken
+        );
     }
 
     /// <summary>
@@ -875,27 +1021,24 @@ public sealed class DeviceKeyboard
     public Task PressAsync(string key, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(key);
-        return _device.RunAsync("context.keyboard.press", PressLabel(key), async () =>
-        {
-            if (KeyGrammar.ParseKey(key) is null)
+        return _device.RunAsync(
+            "context.keyboard.press",
+            PressLabel(key),
+            async (call, token) =>
             {
-                throw new TestException(
-                    "INVALID_ARGUMENT",
-                    $"context.keyboard.press(a string of {key.Length} chars): not a key; press Enter, Space, Backspace, or one character"
-                );
-            }
+                if (KeyGrammar.ParseKey(key) is null)
+                {
+                    throw new TestException(
+                        "INVALID_ARGUMENT",
+                        $"context.keyboard.press(a string of {key.Length} chars): not a key; press Enter, Space, Backspace, or one character"
+                    );
+                }
 
-            using var linked = LinkedWithOperation(cancellationToken);
-            await _device.Session.PressFocusedKeyAsync(key, linked.Token).ConfigureAwait(false);
-        });
-    }
-
-    /// <summary>The caller's token linked with the signal of the fixture operation in force, as upstream's <c>context.operation()</c> supplies it.</summary>
-    private CancellationTokenSource LinkedWithOperation(CancellationToken cancellationToken) =>
-        CancellationTokenSource.CreateLinkedTokenSource(
-            cancellationToken,
-            _device.Session.FixtureContextOrNull?.Operation().Signal ?? CancellationToken.None
+                await _device.Session.PressFocusedKeyAsync(key, token).ConfigureAwait(false);
+            },
+            cancellationToken
         );
+    }
 
     /// <summary>
     /// The step label of <see cref="PressAsync"/>: a named key as written, since it says nothing of what was typed; a character, or a

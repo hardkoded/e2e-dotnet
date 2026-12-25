@@ -174,8 +174,11 @@ public sealed class ContextDeviceMembersViewportTests
             locate: async (expression, timeout, token) =>
                 (await session.LocateAsync(expression, timeout, token)).ToArray()
         );
-        ((IEngineFixtureHost)session).CreateFixtures(new EngineFixtureContext(screen, operation));
-        return session.Device;
+        return TestExtension.Device(session, screen, () =>
+        {
+            var current = operation();
+            return new EngineCall(current.Signal, current.Timeout ?? TimeSpan.FromSeconds(5), OperationOrigin.Test);
+        });
     }
 
     [Fact]
@@ -199,10 +202,7 @@ public sealed class ContextDeviceMembersViewportTests
 
         var first = device.ViewportAsync();
         await h.Clock.SpendUntil(first, TimeSpan.FromMilliseconds(10));
-        // The fixture step maps the engine error onto the runner taxonomy; the engine's own error is its cause.
-        var timedOut = Assert.IsType<EngineException>(
-            (await Assert.ThrowsAsync<TestException>(() => first)).InnerException
-        );
+        var timedOut = await Assert.ThrowsAsync<EngineException>(() => first);
         Assert.Equal("OPERATION_TIMEOUT", timedOut.Code);
         Assert.Contains("screen.viewport", timedOut.Message);
         h.Clock.Spend(TimeSpan.FromMilliseconds(20));

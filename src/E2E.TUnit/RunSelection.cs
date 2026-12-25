@@ -170,7 +170,13 @@ internal static class RunSelection
                             around.IsDefined(typeof(SerialAttribute), true)
                         ),
                         Saves: SessionAttributes.Saves(method),
-                        Session: SessionAttributes.Restore(type, method)
+                        Session: SessionAttributes.Restore(type, method),
+                        Retries: (
+                            method.GetCustomAttribute<RetryAttribute>(true)
+                            ?? type.GetCustomAttribute<RetryAttribute>(true)
+                            ?? assembly.GetCustomAttribute<RetryAttribute>()
+                        )?.Times
+                            ?? 0
                     )
                 );
             }

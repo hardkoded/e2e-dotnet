@@ -15,7 +15,7 @@ internal sealed class NoticeCapture : IDisposable
 {
     private static readonly AsyncLocal<object?> Flow = new();
 
-    private readonly ConcurrentQueue<NoticeEvent> _notices = new();
+    private readonly ConcurrentQueue<RunEvent> _events = new();
     private readonly IDisposable _subscription;
 
     public NoticeCapture()
@@ -24,14 +24,17 @@ internal sealed class NoticeCapture : IDisposable
         Flow.Value = flow;
         _subscription = E2E.RunEvents.Subscribe(new RunEventSubscriber("notices", runEvent =>
             {
-                if (runEvent.Fact is NoticeEvent notice && ReferenceEquals(Flow.Value, flow))
+                if (ReferenceEquals(Flow.Value, flow))
                 {
-                    _notices.Enqueue(notice);
+                    _events.Enqueue(runEvent);
                 }
             }));
     }
 
-    public IReadOnlyList<NoticeEvent> Notices => [.. _notices];
+    public IReadOnlyList<NoticeEvent> Notices => [.. _events.Select(each => each.Fact).OfType<NoticeEvent>()];
+
+    /// <summary>Every event of the flow, the envelope included.</summary>
+    public IReadOnlyList<RunEvent> Events => [.. _events];
 
     public void Dispose() => _subscription.Dispose();
 }

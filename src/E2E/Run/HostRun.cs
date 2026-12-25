@@ -257,7 +257,64 @@ internal sealed class HostRun : IDisposable
             .GroupBy(test => FileOf(test), StringComparer.Ordinal)
             .Select(group => (File: group.Key, Target: target, Tests: group.Count()))
             .ToList();
-        RunEvents.Emit(new PlanEvent(files.Sum(file => file.Tests), files));
+        var total = files.Sum(file => file.Tests);
+        RunEvents.Emit(new PlanEvent(total, files));
+        RunEvents.Emit(new CollectedEvent(total, files, 1, CollectedOf(target, discovered, excluded)));
+    }
+
+    // Upstream's `collectedTests`, from what reflection found.
+    private static List<CollectedTestInfo> CollectedOf(
+        string target,
+        IReadOnlyList<DiscoveredTest> discovered,
+        IReadOnlyDictionary<string, string> excluded
+    ) =>
+        [
+            .. discovered.Select(test =>
+            {
+                var filtered = excluded.GetValueOrDefault(test.Key);
+                return new CollectedTestInfo
+                {
+                    TestId = Ids.TestId(FileOf(test), [test.Title]),
+                    Target = target,
+                    File = FileOf(test),
+                    Kind = test.Saves is null ? TestKind.Test : TestKind.Setup,
+                    Title = test.Title,
+                    TitlePath = [test.TypeName, test.Title],
+                    Tags = [.. test.Tags.Distinct(StringComparer.Ordinal)],
+                    SerialId = test.Serial ? AttemptReport.SerialIdOf(FileOf(test)) : null,
+                    Disposition =
+                        filtered is not null ? Disposition.Filtered
+                        : test.SkipReason is not null || test.Fixme ? Disposition.Skip
+                        : Disposition.Run,
+                    Reason = filtered ?? test.SkipReason,
+                };
+            }),
+        ];
+
+    /// <summary>
+    /// Upstream's <c>run</c> notices, which its runner says before the plan: a retry mode that will record nothing. A test framework
+    /// owns retries, so the count is of the tests found by reflection that carry no retry attribute of the framework. Upstream's other
+    /// notice, a target with no matching tests, names one target of several that runs none; a test process runs one target, so it never applies.
+    /// </summary>
+    public static void RunNotices(
+        E2EConfig config,
+        IReadOnlyList<DiscoveredTest> discovered,
+        IReadOnlyDictionary<string, string> excluded
+    )
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(discovered);
+        ArgumentNullException.ThrowIfNull(excluded);
+        var target = config.Target;
+        var pairs = discovered
+            .Where(test => test.SkipReason is null && !test.Fixme && !excluded.ContainsKey(test.Key))
+            .Select(test => (target.Trace.Mode, target.Video.Mode, test.Retries))
+            .ToList();
+        foreach (var message in RecordingNotices.Of(pairs, framework: true))
+        {
+            Notice(config.AllSecrets, new RunNotice(new RunNoticeSource(), NoticeLevel.Warning, message));
+            Unshown(config.AllSecrets, "run", message);
+        }
     }
 
     /// <summary>A failure that stopped the run before, between, or after its tests (<c>run-error</c>). The failure is the caller's to rethrow.</summary>

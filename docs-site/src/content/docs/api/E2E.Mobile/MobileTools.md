@@ -91,7 +91,7 @@ public static RawDeviceSession UnstableDeviceSession(params IEngine[] handles)
 
 
 The running attempt's raw driver session, for a custom tool that needs capabilities e2e does not wrap yet: the object a test reads from
-`UnstableRaw`, with a client bound to the engine's daemon, lease, and session (upstream's `unstable_deviceSession`).
+[UnstableRaw](/api/E2E.Mobile/Device/#E2E_Mobile_Device_UnstableRaw), with a client bound to the engine's daemon, lease, and session (upstream's `unstable_deviceSession`).
 Pass every device engine the config declares. Outside an attempt it throws `INVALID_STATE`. Client calls are not steps, and like
 `UnstableRaw` this can change in any release.
 

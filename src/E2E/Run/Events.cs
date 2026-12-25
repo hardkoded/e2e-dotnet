@@ -64,6 +64,49 @@ public sealed record RunStartedEvent : RunEventFact
 /// </summary>
 public sealed record PlanEvent(int Total, IReadOnlyList<(string File, string Target, int Tests)> Files) : RunEventFact;
 
+/// <summary>
+/// Upstream's <c>collected</c> fact: the tests the run collected, emitted once right after <c>plan</c>. <c>Total</c> and <c>Files</c> are
+/// <c>plan</c>'s; <c>Tests</c> lists every collected test of every target, the ones left out included. <c>RepeatEach</c> is how many times each test runs.
+/// </summary>
+public sealed record CollectedEvent(
+    int Total,
+    IReadOnlyList<(string File, string Target, int Tests)> Files,
+    int RepeatEach,
+    IReadOnlyList<CollectedTestInfo> Tests
+) : RunEventFact;
+
+/// <summary>Upstream's <c>CollectedTestInfo</c>: one test on one target, as the <c>collected</c> fact lists it.</summary>
+public sealed record CollectedTestInfo
+{
+    /// <summary>Stable test id (<c>&lt;file&gt;::&lt;titles&gt;</c>), the id of this test's events and results.</summary>
+    public required string TestId { get; init; }
+
+    public required string Target { get; init; }
+
+    /// <summary>The configured agent this pair runs as.</summary>
+    public string Agent { get; init; } = "default";
+
+    /// <summary>The test file; the full name of the test class under a test framework.</summary>
+    public required string File { get; init; }
+
+    public required TestKind Kind { get; init; }
+
+    public required string Title { get; init; }
+
+    /// <summary>The describe titles, then the test title.</summary>
+    public required IReadOnlyList<string> TitlePath { get; init; }
+
+    public IReadOnlyList<string> Tags { get; init; } = [];
+
+    /// <summary>Set when the test belongs to a serial group.</summary>
+    public string? SerialId { get; init; }
+
+    public required Disposition Disposition { get; init; }
+
+    /// <summary>Why it is skipped or filtered, when the run gave a reason.</summary>
+    public string? Reason { get; init; }
+}
+
 /// <summary>Severity of a <see cref="NoticeEvent"/> (upstream's <c>NoticeLevel</c>).</summary>
 public enum NoticeLevel
 {
@@ -166,7 +209,9 @@ public enum SetupState
 
 /// <summary>
 /// Upstream's <c>setup</c> fact: the work before the tests start. Upstream has two members of one type, <c>started</c> and <c>finished</c>; here
-/// <see cref="DurationMs"/> and <see cref="Outcome"/> are set only when <see cref="State"/> is <see cref="SetupState.Finished"/>.
+/// <see cref="DurationMs"/> and <see cref="Outcome"/> are set only when <see cref="State"/> is <see cref="SetupState.Finished"/>. Several
+/// <c>service</c> steps can run at the same time. A step that fails ends as a run error instead, and a step cut short by an interrupt or
+/// another step's failure emits no further event.
 /// </summary>
 public sealed record SetupEvent(SetupStep Step, SetupState State, long DurationMs = 0, SetupOutcome? Outcome = null)
     : RunEventFact;

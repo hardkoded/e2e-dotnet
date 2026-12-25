@@ -326,6 +326,64 @@ public sealed class WebEngineLifecycleTests
     }
 
     [Fact]
+    public async Task Waits_for_the_web_fonts_the_page_is_loading_for_the_whole_timeout_before_a_screenshot_and_an_observations_pixels()
+    {
+        using var site = await FixtureApp.StartAsync();
+        await using var session = await WebSemanticsTests.OpenAsync(site.Url, new WebEngineOptions { Headless = true });
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
+        Task<string> LoadFontAsync(string url) =>
+            page.EvaluateAsync<string>(
+                """
+                (source) => {
+                  const face = new FontFace('Late', `url(${source})`);
+                  document.fonts.add(face);
+                  face.load().catch(() => undefined);
+                  return document.fonts.status;
+                }
+                """,
+                url
+            );
+        Task<string> FontsStatusAsync() => page.EvaluateAsync<string>("() => document.fonts.status");
+
+        Assert.Equal("loading", await LoadFontAsync("/late-font?shot"));
+        await session.ScreenshotAsync(CancellationToken.None);
+        Assert.Equal("loaded", await FontsStatusAsync());
+
+        Assert.Equal("loading", await LoadFontAsync("/late-font?observe"));
+        var snapshot = await session.ObserveAsync(
+            new ObserveOptions { Pixels = true },
+            TimeSpan.FromSeconds(10),
+            CancellationToken.None
+        );
+        Assert.NotNull(snapshot.Pixels);
+        Assert.Equal("loaded", await FontsStatusAsync());
+
+        Assert.Equal("loading", await LoadFontAsync("/late-font?ms=6000"));
+        await session.ScreenshotAsync(
+            OperationContext.Test with
+            {
+                Timeout = TimeSpan.FromSeconds(15),
+            },
+            CancellationToken.None
+        );
+        Assert.Equal("loaded", await FontsStatusAsync());
+
+        // Long enough never to load within the test, short enough not to outlive the run.
+        Assert.Equal("loading", await LoadFontAsync("/late-font?ms=60000"));
+        var timedOut = await Assert.ThrowsAsync<EngineException>(() =>
+            session.ScreenshotAsync(
+                OperationContext.Test with
+                {
+                    Timeout = TimeSpan.FromSeconds(1),
+                },
+                CancellationToken.None
+            )
+        );
+        Assert.Equal("OPERATION_TIMEOUT", timedOut.Code);
+        Assert.Equal("loading", await FontsStatusAsync());
+    }
+
+    [Fact]
     public async Task Renders_at_deviceScaleFactor_screen_screenshot_is_at_device_pixels_the_observation_at_CSS_pixels()
     {
         using var site = await FixtureApp.StartAsync();
