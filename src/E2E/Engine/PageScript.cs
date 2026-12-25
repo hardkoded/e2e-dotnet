@@ -1141,6 +1141,47 @@ internal static class PageScript
         """;
 
     /// <summary>
+    /// True when a press on the element at <c>x</c>/<c>y</c> starts an HTML5 drag instead of a pointer drag, upstream's
+    /// <c>startsHtmlDrag</c> in <c>web/src/chromium/in-page/node-ops.ts</c>: an element under the point (or above it) is draggable or has
+    /// <c>-webkit-user-drag: element</c>, or it holds a selection that is not collapsed. Runs on the drag's source element.
+    /// </summary>
+    public const string StartsHtmlDrag = """
+        (element, args) => {
+          const doc = element.ownerDocument;
+          const view = doc.defaultView ?? window;
+          const closedRoots = args.closedRootsKey ? globalThis[Symbol.for(args.closedRootsKey)] : undefined;
+          const shadowOf = (el) => el.shadowRoot ?? closedRoots?.get(el) ?? null;
+          const parentOf = (at) => {
+            if (at.assignedSlot !== null) return at.assignedSlot;
+            if (at.parentElement !== null) return at.parentElement;
+            const parent = at.parentNode;
+            return parent !== null && parent.nodeType === 11 && "host" in parent ? parent.host : null;
+          };
+          const deepAt = (x, y) => {
+            if (typeof doc.elementFromPoint !== "function") return null;
+            let hit = doc.elementFromPoint(x, y);
+            let depth = 0;
+            while (hit !== null && depth < 32) {
+              depth += 1;
+              const shadow = shadowOf(hit);
+              if (shadow === null) break;
+              const inner = shadow.elementFromPoint?.(x, y) ?? shadow.elementsFromPoint?.(x, y)?.[0] ?? null;
+              if (inner === null || inner === hit) break;
+              hit = inner;
+            }
+            return hit;
+          };
+          const hit = deepAt(args.x, args.y) ?? element;
+          for (let at = hit; at !== null; at = parentOf(at)) {
+            const drag = view.getComputedStyle(at).getPropertyValue("-webkit-user-drag");
+            if (drag === "element" || (drag !== "none" && at.draggable === true)) return true;
+          }
+          const selection = doc.getSelection();
+          return selection !== null && !selection.isCollapsed && selection.containsNode(hit, true);
+        }
+        """;
+
+    /// <summary>
     /// Reports where a point of an iframe's document lands in the viewport of its parent document, whether the iframe is hit there, whether
     /// it or an ancestor is animating, and can scroll it into view on an alignment. Upstream's <c>FRAME_BOX</c> in <c>web/src/chromium/page.ts</c>.
     /// Runs on the iframe element handle in its parent document.

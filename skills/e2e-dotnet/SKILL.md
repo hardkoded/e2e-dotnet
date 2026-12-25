@@ -254,6 +254,9 @@ targets run on one engine object, and its worker shuts down after its tests.
   keeps `about:blank` in its history, so back from the first loaded page goes
   there instead of failing; a tab opened to a URL with `target="_blank"` or
   `window.open(url)` does not.
+- **Window size over CDP:** on a headless Chromium attached over CDP,
+  `outerWidth` and `outerHeight` match the viewport; a `resize` listener can
+  still read the larger `outerHeight` from before the window is sized.
 - **Downloads:** `WebContext.WaitForDownloadAsync` and `WaitForDownloadsAsync`
   return the saved file itself: `Path` is its absolute path (there is no
   `AbsolutePath`), with the bytes the app served, and it is deleted when the
@@ -324,6 +327,7 @@ targets run on one engine object, and its worker shuts down after its tests.
   `APP_UNREACHABLE`, and so does every later test on a target that depends on
   it. Fix the server (set its `Log`) and run again.
 - **Uncaught errors in `e2e explore`:** an uncaught exception or unobserved task exception in the CLI's process, such as one an engine leaves, is `UNCAUGHT_ERROR`: the exploration stops, services shut down, and it exits 3.
+- **Signals in `e2e explore` and `e2e doctor`:** the first Ctrl-C, `SIGTERM`, or closed terminal interrupts (exit 130), a second Ctrl-C or `SIGTERM` cuts the teardown of services short, and a third exits at once.
 - **Unreachable apps:** when a navigation fails with `APP_UNREACHABLE`, the error message's hint says, for an app a service serves, to check that the service still serves it and to set `Log` on its `server()`; for a fixed `app.url`, to start the app there, point `app.url` at where it runs, or serve it from a `server()` service.
 - **Run facts:** `report.json` names the checkout in `run.git` and the CI run
   in `run.ci` (`provider`, `runId`, `attempt`, `job`, `url`, `pullRequest`).

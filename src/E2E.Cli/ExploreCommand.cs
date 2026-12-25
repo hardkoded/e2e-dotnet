@@ -124,7 +124,8 @@ internal static partial class ExploreCommand
         Func<ExploreOptions, CancellationToken, Task<ExploreOutcome>> explore,
         CancellationToken cancellationToken,
         string? cwd = null,
-        Func<string, IReadOnlyList<string>, CancellationToken, Task<InitRunOutcome>>? init = null
+        Func<string, IReadOnlyList<string>, CancellationToken, Task<InitRunOutcome>>? init = null,
+        SignalLadder? signals = null
     )
     {
         ArgumentNullException.ThrowIfNull(args);
@@ -165,6 +166,15 @@ internal static partial class ExploreCommand
                 return initOutcome.ExitCode;
             }
         }
+
+        // Armed only once init is done, as upstream's `initBeforeExplore` runs before `runToOutcome`: its prompts read the console, which no
+        // token cuts short.
+        using var armed = signals?.Arm();
+        using var interrupt = CancellationTokenSource.CreateLinkedTokenSource(
+            cancellationToken,
+            signals?.InterruptSignal ?? CancellationToken.None
+        );
+        cancellationToken = interrupt.Token;
 
         var config = TryLoadConfig(parsed, cwd, out var configFailed);
         List<(string Name, UserCredential Credential)> accounts;
@@ -224,6 +234,7 @@ internal static partial class ExploreCommand
         {
             Goal = parsed.Goal,
             CatchUncaught = true,
+            ForceSignal = signals?.ForceSignal ?? CancellationToken.None,
             Cwd = cwd,
             ConfigPath = parsed.Config,
             Target = parsed.Target,
@@ -288,7 +299,10 @@ internal static partial class ExploreCommand
         await run.FinishAsync().ConfigureAwait(false);
         reporter.Rows([]);
 
-        return outcome.ExitCode;
+        // An interrupt that arrived once the exploration was done, during its teardown, still counts (upstream's `currentExitCode`).
+        return cancellationToken.IsCancellationRequested
+            ? ErrorSerializer.CombineExitCodes([outcome.ExitCode, 130])
+            : outcome.ExitCode;
     }
 
     /// <summary>

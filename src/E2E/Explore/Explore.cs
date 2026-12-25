@@ -93,6 +93,12 @@ public sealed class ExploreOptions
     internal bool CatchUncaught { get; init; }
 
     /// <summary>
+    /// Upstream's <c>forceSignal</c> (a second Ctrl+C): it aborts the stop signal of the services the exploration started, so their
+    /// teardown is cut short.
+    /// </summary>
+    internal CancellationToken ForceSignal { get; init; }
+
+    /// <summary>
     /// Builds the engine of an <c>ios</c> or <c>android</c> target when <see cref="Engine"/> is not set. .NET-only: <c>E2E</c> cannot reference
     /// <c>E2E.Mobile</c>, so the host (<c>e2e explore</c>) supplies it.
     /// </summary>
@@ -366,7 +372,7 @@ public static class Explore
         try
         {
             acquisition = await RunApps
-                .AcquireAsync(config, target, (line, _) => options.Notice?.Invoke(line), runToken)
+                .AcquireAsync(config, target, (line, _) => options.Notice?.Invoke(line), runToken, options.ForceSignal)
                 .ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -442,7 +448,7 @@ public static class Explore
         catch (Exception ex)
         {
             // The app this exploration started stops with it, whichever way the open failed.
-            await appProcesses.StopAsync(appFailures.Add).ConfigureAwait(false);
+            await appProcesses.StopAsync(appFailures.Add, options.ForceSignal).ConfigureAwait(false);
             await ThrowUncaughtAsync(uncaught, ex, config, cancellationToken).ConfigureAwait(false);
             throw;
         }
@@ -495,6 +501,12 @@ public static class Explore
             {
                 error = ex;
             }
+            catch (OperationCanceledException ex) when (cancellationToken.IsCancellationRequested)
+            {
+                // The caller's interrupt: the attempt is completed as interrupted before the cancellation goes on.
+                session.Complete(ex, cancellationToken);
+                throw;
+            }
             finally
             {
                 // Set whatever ended the body, so the release never writes a page for the verdict.
@@ -515,7 +527,7 @@ public static class Explore
             finally
             {
                 // A service stops once the engine is done with it, even when closing the attempt throws; its failure joins the cleanup errors the same way.
-                await appProcesses.StopAsync(appFailures.Add).ConfigureAwait(false);
+                await appProcesses.StopAsync(appFailures.Add, options.ForceSignal).ConfigureAwait(false);
             }
 
             cleanup = [.. closed, .. appFailures];

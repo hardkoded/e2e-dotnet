@@ -194,6 +194,8 @@ A run summary counts the cache by step: replayed when the cache finished the ste
 
 `WebEngineOptions.Viewport` sets the initial size of each attempt (1280 by 720 by default), and `WebContext.SetViewportAsync(width, height)` resizes the page for the rest of the attempt. A narrow viewport tests responsive layout only. The browser is still a desktop browser: scale factor 1, desktop pointer, and its usual user agent. Use `WebEngineOptions.Touchscreen = true` on Chromium to emulate a touchscreen (`navigator.maxTouchPoints > 0`, `'ontouchstart' in window`, and media queries matching `(pointer: coarse)` and `(hover: none)`), or the [mobile engine](/get-started/mobile/) to test on a simulator or emulator. See [`Touchscreen`](/reference/web#touchscreen) for the touch actions.
 
+On a headless Chromium the engine attaches to over CDP (`WebEngineOptions.Connect`, or a hosted browser), the window is sized to the viewport too, so `outerWidth` and `outerHeight` match it. A `resize` listener can still read the larger `outerHeight` from before the window is sized.
+
 ## Go offline
 
 `WebContext.SetNetworkAsync(WebNetworkState.Offline)` cuts the network for every tab and service worker, until the test ends or goes back online:

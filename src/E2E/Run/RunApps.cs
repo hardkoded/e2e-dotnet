@@ -85,7 +85,8 @@ internal static class RunApps
         E2EConfig config,
         TargetConfig target,
         Action<string, NoticeLevel>? notice,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        CancellationToken force = default
     )
     {
         ArgumentNullException.ThrowIfNull(config);
@@ -96,7 +97,8 @@ internal static class RunApps
                 notice,
                 cancellationToken,
                 cancelOnCallerCancel: false,
-                failOnExit: true
+                failOnExit: true,
+                force: force
             )
             .ConfigureAwait(false);
         try
@@ -110,7 +112,7 @@ internal static class RunApps
         }
         catch
         {
-            await lease.StopAsync(_ => { }).ConfigureAwait(false);
+            await lease.StopAsync(_ => { }, force).ConfigureAwait(false);
             throw;
         }
     }

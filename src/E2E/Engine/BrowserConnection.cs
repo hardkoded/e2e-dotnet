@@ -126,7 +126,14 @@ internal sealed class BrowserConnection(
     /// </summary>
     internal static async Task<IBrowser> LaunchLocalAsync(IPlaywright playwright, BrowserAcquireOptions options)
     {
-        var launch = new BrowserTypeLaunchOptions { Headless = !options.Headed };
+        // Upstream's `RUNNER_OWNS_SIGNALS`: a Ctrl-C must not close the browser under a run that is still tearing down.
+        var launch = new BrowserTypeLaunchOptions
+        {
+            Headless = !options.Headed,
+            HandleSIGINT = false,
+            HandleSIGTERM = false,
+            HandleSIGHUP = false,
+        };
         if (options.Name == BrowserName.Chromium)
         {
             launch.ChromiumSandbox = options.ChromiumSandbox;

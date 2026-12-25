@@ -111,3 +111,7 @@ A flag out of range exits 2 and names the range. `--session` and `--reporter` ex
 | Every step was blocked, with no `issue` finding | blocked | 1, 2, or 3: the class of the first blocker's error code (see [Errors](/reference/errors/)) |
 | Config, engine, or model provider error | error | 2 or 3 |
 | Ctrl-C | | 130 |
+
+### Signals
+
+The first `SIGINT` (Ctrl-C), `SIGTERM`, or `SIGHUP` (a closed terminal) interrupts: the exploration stops, then the session closes and the services stop. A second `SIGINT` or `SIGTERM` cuts the services' stop short. A third exits at once, after killing the app processes the command started. A repeated `SIGHUP` is ignored, because shells send it twice when a terminal closes. `e2e doctor` handles signals the same way.
