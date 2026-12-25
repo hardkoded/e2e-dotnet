@@ -131,7 +131,7 @@ public sealed class HeldInputAcrossWindowsTests : IAsyncLifetime
             )
             .ContinueWith(_ => { }, TaskScheduler.Default);
         await busy.Task;
-        var shortOperation = Reading.Operation(TimeSpan.FromMilliseconds(120));
+        var shortOperation = Reading.Operation(TimeSpan.FromSeconds(1));
         var hung = await Assert.ThrowsAnyAsync<E2EException>(() =>
             Budgets.WithBudgetAsync(shortOperation, "press", budget =>
                 ElectronActions.PressKeyAsync(open[1], "Control+A", budget)

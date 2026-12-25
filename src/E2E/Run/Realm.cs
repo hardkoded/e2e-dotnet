@@ -244,18 +244,26 @@ internal sealed class RealmManager(
     private static List<SuiteHook> ScopeHooks(Realm realm, GroupNode? scope, string kind) =>
         [.. realm.Registration.Hooks.OfType<SuiteHook>().Where(hook => hook.Kind == kind && hook.Group == scope)];
 
+    /// <summary>
+    /// The message a suite hook's failure is reported with: the phase, then what the failure means. It is also the reason of the
+    /// <c>hook-failed</c> skip the tests left behind get. Upstream's <c>hookFailed</c> message.
+    /// </summary>
+    /// <param name="phase"><c>beforeAll</c> or <c>afterAll</c>.</param>
+    /// <param name="cause">What the hook threw.</param>
+    internal static string HookFailureMessage(string phase, Exception cause) =>
+        $"{phase} failed: {ErrorSerializer.Classify(cause).Message}";
+
+    /// <summary>The <c>HOOK_FAILED</c> error of a suite hook's failure, without the scope a run error carries (upstream's <c>hookFailed</c>).</summary>
+    internal static ReportError HookFailureError(string phase, Exception cause, Func<string, string>? redact = null) =>
+        new("HOOK_FAILED", (redact ?? (text => text))(HookFailureMessage(phase, cause)), phase) { Category = "test" };
+
     /// <summary>A suite hook failure as a run error (upstream's <c>hookFailed</c>); the run's file and target name the scope, as results do.</summary>
     private ReportError HookFailed(Realm realm, GroupNode? scope, string phase, Exception cause)
     {
         // A group with an empty title is an in-memory run's file scope: it names no title path.
         var titlePath = Registry.GroupTitles(scope).Where(title => title.Length > 0).ToList();
-        return new(
-            "HOOK_FAILED",
-            (redact ?? (text => text))($"{phase} failed: {ErrorSerializer.Classify(cause).Message}"),
-            phase
-        )
+        return HookFailureError(phase, cause, redact) with
         {
-            Category = "test",
             ScopeId = titlePath.Count == 0 ? "file" : string.Join(" \u203a ", titlePath),
             Scope = new E2E.Reports.HookScope
             {

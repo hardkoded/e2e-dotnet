@@ -560,6 +560,7 @@ public sealed class CoreContextOpeningTests : IAsyncLifetime
                     string.Join(' ', failure.InnerExceptions.Select(error => error.Message)),
                     StringComparison.Ordinal
                 );
+                Assert.Equal(1, ErrorSerializer.Classify(failure).Message.Split("runtime cleanup failed").Length - 1);
             }
             else
             {

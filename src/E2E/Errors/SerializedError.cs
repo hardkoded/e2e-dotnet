@@ -335,28 +335,80 @@ internal static class ErrorSerializer
     }
 
     /// <summary>
-    /// An error's message followed by its causes, innermost last: <c>fetch failed: connect ECONNREFUSED</c>. The detail an
-    /// operator acts on is often in the inner exception, which a bare message hides. An aggregate lists each member once, a
-    /// cause with an empty message contributes its <c>code</c>, and a message already present is not repeated.
+    /// An error's message followed by its causes, innermost last: <c>fetch failed: connect ECONNREFUSED</c>, and for an aggregate its members
+    /// joined by <c>; </c>. The detail an operator acts on is often in the inner exception, which a bare message hides. An aggregate lists each
+    /// member once, a cause with an empty message contributes its <c>code</c>, and a detail already present in the message is not repeated.
+    /// Upstream's <c>messageWithCauses</c>.
     /// </summary>
-    internal static string MessageWithCauses(Exception error)
+    internal static string MessageWithCauses(Exception error) => FormatMessage(error, 0);
+
+    private static string FormatMessage(Exception error, int depth)
     {
-        var parts = new List<string> { error.Message };
-        var current = ReportedCause(error);
-        for (var depth = 0; current is not null && depth < MaxCauseDepth; depth++)
+        var parts = new List<string> { OwnMessage(error) };
+        void Append(string text)
         {
-            var text = DescribeCause(current);
-            if (text.Length > 0 && !parts.Contains(text, StringComparer.Ordinal))
+            if (text.Length > 0 && !parts.Any(part => ContainsDetail(part, text)))
             {
                 parts.Add(text);
             }
+        }
 
-            // An AggregateException's InnerException is only its first member, which DescribeCause already listed; an
-            // AggregateError upstream has no cause of its own.
+        if (error is AggregateException aggregate && depth < MaxCauseDepth)
+        {
+            var members = aggregate
+                .InnerExceptions.Select(member => DescribeCause(member, depth + 1, withCauses: true))
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            var unreported = members
+                .Where(text => text.Length > 0 && !ContainsDetail(OwnMessage(error), text))
+                .ToList();
+            if (unreported.Count > 0)
+            {
+                parts.Add(string.Join("; ", unreported));
+            }
+        }
+
+        // An AggregateException's InnerException is only its first member, which the aggregate already listed; an AggregateError upstream
+        // has no cause of its own.
+        var current = error is AggregateException ? null : ReportedCause(error);
+        for (var currentDepth = depth; current is not null && currentDepth < MaxCauseDepth; currentDepth++)
+        {
+            Append(DescribeCause(current, currentDepth + 1));
             current = current is AggregateException ? null : ReportedCause(current);
         }
 
-        return string.Join(": ", parts);
+        return string.Join(": ", parts.Where(text => text.Length > 0));
+    }
+
+    // What separates details in a cause chain: the causes are joined by ": " and an aggregate's members by "; ".
+    private static readonly string[] DetailSeparators = [": ", "; "];
+
+    // Whether the message already carries the detail, bounded by a separator on both sides (upstream's containsDetail).
+    private static bool ContainsDetail(string message, string detail)
+    {
+        if (detail.Length > message.Length)
+        {
+            return false;
+        }
+
+        var padded = $"; {message}; ";
+        return DetailSeparators.Any(before =>
+            DetailSeparators.Any(after => padded.Contains($"{before}{detail}{after}", StringComparison.Ordinal))
+        );
+    }
+
+    // .NET's AggregateException.Message appends each member's message in parentheses; upstream's AggregateError carries its own message only.
+    private static string OwnMessage(Exception error)
+    {
+        if (error is not AggregateException aggregate || aggregate.InnerExceptions.Count == 0)
+        {
+            return error.Message;
+        }
+
+        var suffix = " " + string.Join(" ", aggregate.InnerExceptions.Select(member => "(" + member.Message + ")"));
+        return aggregate.Message.EndsWith(suffix, StringComparison.Ordinal)
+            ? aggregate.Message[..^suffix.Length]
+            : aggregate.Message;
     }
 
     // Errors whose InnerException is the caller's own reason, kept off reports and assertion text (upstream's e2e.caller-cause symbol).
@@ -389,12 +441,12 @@ internal static class ErrorSerializer
     /// <summary>The cause to follow for reporting or redaction: null when the error's cause is the caller's alone.</summary>
     internal static Exception? ReportedCause(Exception error) => HasCallerCause(error) ? null : error.InnerException;
 
-    private static string DescribeCause(Exception cause)
+    private static string DescribeCause(Exception cause, int depth, bool withCauses = false)
     {
-        if (cause is AggregateException aggregate)
+        if (cause is AggregateException aggregate && depth < MaxCauseDepth)
         {
             var members = aggregate
-                .InnerExceptions.Select(DescribeCause)
+                .InnerExceptions.Select(member => DescribeCause(member, depth + 1, withCauses: true))
                 .Where(text => text.Length > 0)
                 .Distinct(StringComparer.Ordinal)
                 .ToList();
@@ -404,9 +456,10 @@ internal static class ErrorSerializer
             }
         }
 
-        if (cause.Message.Length > 0)
+        var message = OwnMessage(cause);
+        if (message.Length > 0)
         {
-            return cause.Message;
+            return withCauses ? FormatMessage(cause, depth) : message;
         }
 
         // The counterpart of upstream's string `code` property, which .NET keeps in Exception.Data.

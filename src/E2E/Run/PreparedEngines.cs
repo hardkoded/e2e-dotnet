@@ -1469,9 +1469,9 @@ internal sealed class PreparedEngines
         }
         catch (Exception cause)
         {
-            scope.OnFailure(
-                ErrorSerializer.TranslateProvisioningError(cause, $" while {label}", CancellationToken.None)
-            );
+            // Upstream's engine-host lifecycle: a dispose failure is translated as an engine error, whose suffix names the wait only for the
+            // engine codes that carry it (a plain error keeps its own message).
+            scope.OnFailure(ErrorSerializer.TranslateEngineError(cause, $" while {label}"));
         }
     }
 

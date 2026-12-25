@@ -281,11 +281,13 @@ public class CallBudget : IDisposable
 
     /// <summary>
     /// Runs <paramref name="work"/> within the budget and the call's signal, its failures translated into engine errors. A call that already
-    /// ended never runs it. Upstream's <c>run</c>.
+    /// ended never runs it. A call that times out while a wait inside it is in a later read reports what the wait last saw. Upstream's <c>run</c>.
     /// </summary>
     public async Task<T> RunAsync<T>(Func<Task<T>> work)
     {
         ArgumentNullException.ThrowIfNull(work);
+        PollReadsOptions? poll = null;
+        using var aborted = Call.Signal.Register(() => poll = Time.SampledPoll(Waits));
         try
         {
             Check();
@@ -295,7 +297,11 @@ public class CallBudget : IDisposable
                         Time.WithTimeout(
                             Observed(work()),
                             Max(TimeSpan.FromMilliseconds(1), Deadline.Remaining(Clock.GetUtcNow())),
-                            End
+                            () =>
+                            {
+                                poll = Time.SampledPoll(Waits);
+                                return End();
+                            }
                         ),
                     Call.Signal,
                     Label
@@ -304,8 +310,43 @@ public class CallBudget : IDisposable
         }
         catch (Exception cause)
         {
-            throw _translate(Reclassified(cause), Label, _committed);
+            var failure = Reclassified(cause);
+            var timedOut = !_committed && failure is EngineException { Code: EngineErrorCodes.OperationTimeout };
+
+            // .NET-only: a token's callbacks run in reverse order of registration and on another thread, so the wait may not be captured yet
+            // when the abort reaches here; a wait still inside its read is running when the failure is read.
+            poll ??= Time.SampledPoll(Waits);
+            throw _translate(timedOut && poll is not null ? PollFailure(poll, failure) : failure, Label, _committed);
         }
+    }
+
+    /// <summary>
+    /// The failure of a call that timed out during a wait: what the wait gives up with (such as why the element was not actionable), unless
+    /// that failure is a retryable engine error, which the caller would ask again, so the plain timeout stands. Upstream's <c>pollFailure</c>.
+    /// </summary>
+    private static Exception PollFailure(PollReadsOptions poll, Exception timeout)
+    {
+        if (poll.OnTimeout is not { } onTimeout)
+        {
+            // .NET-only: an async onTimeout is a task here where upstream's is a promise, which is no Error there either: the plain timeout stands.
+            if (poll.OnTimeoutAsync is { } asynchronous)
+            {
+                _ = asynchronous(timeout)
+                    .ContinueWith(
+                        static settled => _ = settled.Exception,
+                        CancellationToken.None,
+                        TaskContinuationOptions.OnlyOnFaulted,
+                        TaskScheduler.Default
+                    );
+            }
+
+            return timeout;
+        }
+
+        var failure = onTimeout(timeout);
+        return failure is EngineException { Retryable: true } engine && EngineErrorCodes.IsRetryable(engine.Code)
+            ? timeout
+            : failure;
     }
 
     /// <inheritdoc cref="RunAsync{T}(Func{Task{T}})"/>
