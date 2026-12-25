@@ -306,6 +306,10 @@ internal static partial class CacheCommand
     /// point anywhere, and a mistyped one must not take a project's files with it. A file that cannot be deleted is left in place and named,
     /// the rest still go, and the exit code is 2.
     /// </summary>
+    [SlopwatchSuppress(
+        "SW003",
+        "A file already gone is cleared, and a directory that stays non-empty is left in place, as upstream does"
+    )]
     private static int Clear(CacheContents contents, TextWriter stdout, TextWriter stderr, Action<string> delete)
     {
         // Leftover temporaries are neither entries nor foreign files; they go too.
