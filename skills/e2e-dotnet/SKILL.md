@@ -250,7 +250,9 @@ targets run on one engine object, and its worker shuts down after its tests.
   takes every tab and service worker offline, and `WebNetworkState.Online`
   restores them; every attempt starts online. `Screen.NavigateAsync()` and the
   first navigation of `App.OpenAsync()` wait for `DOMContentLoaded` by default,
-  so a stalled image does not hold them; `Screen.BackAsync()`,
+  so a stalled image does not hold them, and then wait up to 150 ms for a
+  document's external async scripts to settle while counting the page's own
+  history changes from `DOMContentLoaded` on; `Screen.BackAsync()`,
   `WebContext.ForwardAsync()`, and `WebContext.ReloadAsync()` wait for `load`.
   When the tab has no page in that direction, `Screen.BackAsync()` and
   `WebContext.ForwardAsync()` fail and stay on the current URL. A new tab

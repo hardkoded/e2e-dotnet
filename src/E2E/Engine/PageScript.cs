@@ -1663,6 +1663,27 @@ internal static class PageScript
         }
         """;
 
+    // Waits for the async scripts a document is still starting after DOMContentLoaded (upstream's settleScripts of chromium/page.ts):
+    // none, a hidden page, or a document with no external async script settles at once; otherwise a frame and idle after load, or 150 ms.
+    public const string SettleScripts = """
+        () => {
+          if (document.hidden || !document.querySelector('script[async][src]')) return undefined;
+          return new Promise((resolve) => {
+            const finish = () => {
+              clearTimeout(timer);
+              window.removeEventListener('load', loaded);
+              resolve();
+            };
+            const loaded = () => {
+              requestAnimationFrame(() => requestIdleCallback(finish));
+            };
+            const timer = setTimeout(finish, 150);
+            if (document.readyState === 'complete') loaded();
+            else window.addEventListener('load', loaded, { once: true });
+          });
+        }
+        """;
+
     // Runs in a frame: the time its page clock reads, or undefined before the clock is installed there (upstream's readClockNow).
     public const string ReadClockNow = """
         () => globalThis.__pwClock?.controller.now()
