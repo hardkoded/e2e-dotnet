@@ -140,7 +140,15 @@ internal static class ContextOptionChecks
         }
 
         var label = $"{api} overrides";
-        if (value is string or bool or Array or System.Text.Json.Nodes.JsonArray or System.Text.Json.Nodes.JsonValue)
+        if (
+            value
+            is string
+                or bool
+                or Array
+                or System.Text.Json.Nodes.JsonArray
+                or System.Text.Json.Nodes.JsonValue
+                or JsonElement { ValueKind: not JsonValueKind.Object }
+        )
         {
             throw new TestException("INVALID_ARGUMENT", $"{label} must be an object");
         }
@@ -193,6 +201,7 @@ internal static class ContextOptionChecks
                 or System.Text.Json.Nodes.JsonNode
                 or System.Collections.IDictionary
                 or System.Collections.IList
+                or JsonElement
         )
         {
             JsonValueValidation.ValidateJsonValue(value, label);

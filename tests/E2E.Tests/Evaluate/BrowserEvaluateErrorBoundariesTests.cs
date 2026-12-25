@@ -435,6 +435,29 @@ public sealed class BrowserEvaluateErrorBoundariesTests
         return await Assert.ThrowsAnyAsync<E2EException>(() => pending);
     }
 
+    // .NET-only: no upstream it. A JavaScript string may hold a lone surrogate, which upstream passes back to the page as it is.
+    [Theory]
+    [InlineData("() => 'a\\ud800'", "\"a\\ud800\"")]
+    [InlineData("() => ['a\\udc00', 1.5, null, true]", "[\"a\\udc00\",1.5,null,true]")]
+    [InlineData("""() => ({ 'k\ud800': { ['__proto__']: 'x" : y' } })""", """{"k\ud800":{"__proto__":"x\" : y"}}""")]
+    public async Task Passes_a_result_with_a_lone_surrogate_back_to_the_page(string source, string expected)
+    {
+        await AttemptAsync(async session =>
+        {
+            var result = await session.Web().EvaluateAsync<JsonElement>(source);
+            Assert.Equal(expected, await session.Web().EvaluateAsync<string>("(v) => JSON.stringify(v)", result));
+            var nested = await session.Web().EvaluateAsync<string>("(v) => JSON.stringify(v.result)", new { result });
+            Assert.Equal(expected, nested);
+            var refused = await Assert.ThrowsAsync<TestException>(() =>
+                session.Web().EvaluateAsync<string>("(v) => v", new { result, bad = double.NaN })
+            );
+            Assert.Equal("INVALID_ARGUMENT", refused.Code);
+            // Without the page's Array, Chromium runs the evaluation over CDP.
+            await session.Web().EvaluateAsync<object>("() => { delete globalThis.Array; }");
+            Assert.Equal(expected, await session.Web().EvaluateAsync<string>("(v) => JSON.stringify(v)", result));
+        });
+    }
+
     private static async Task AttemptAsync(Func<E2ESession, Task> body)
     {
         using var site = await TinySite.StartAsync("<!doctype html><title>Cart</title><h1>Cart</h1>");

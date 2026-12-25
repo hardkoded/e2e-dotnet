@@ -5777,9 +5777,35 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 try
                 {
                     // A handle, not a value: the boundary resolves to a string, which Playwright keeps out of its in-page serializer when it is taken back from a handle.
-                    var handle = await budget
-                        .WithinAsync(Page.EvaluateHandleAsync(Evaluation.CompileEvaluation(expression, hasArg), arg))
-                        .ConfigureAwait(false);
+                    IJSHandle handle;
+                    try
+                    {
+                        handle = (
+                            await budget
+                                .WithinAsync(
+                                    Page.EvaluateHandleAsync(Evaluation.CompileEvaluation(expression, hasArg), arg)
+                                )
+                                .ConfigureAwait(false)
+                        )!;
+                    }
+                    catch (InvalidOperationException) when (hasArg)
+                    {
+                        // A non-finite number beside the surrogate throws ArgumentException, refused below.
+                        if (Evaluation.LoneSurrogateLiteral(arg) is not { } literal)
+                        {
+                            throw;
+                        }
+
+                        // Playwright's serializer cannot read the argument, and failed before it sent anything.
+                        handle = (
+                            await budget
+                                .WithinAsync(
+                                    Page.EvaluateHandleAsync(Evaluation.CompileEvaluation(expression, hasArg, literal))
+                                )
+                                .ConfigureAwait(false)
+                        )!;
+                    }
+
                     try
                     {
                         report = await budget.WithinAsync(handle.JsonValueAsync<string>()).ConfigureAwait(false);
@@ -5852,14 +5878,12 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                         )
                         .ConfigureAwait(false);
                     var objectId = global!.Value.GetProperty("result").GetProperty("objectId").GetString();
+                    var (argument, literal) = CdpArgument(arg, hasArg);
                     var parameters = new Dictionary<string, object>
                     {
                         ["objectId"] = objectId!,
-                        ["functionDeclaration"] = Evaluation.CompileEvaluation(expression, hasArg),
-                        ["arguments"] = new object[]
-                        {
-                            new Dictionary<string, object?> { ["value"] = CdpArgument(arg, hasArg) },
-                        },
+                        ["functionDeclaration"] = Evaluation.CompileEvaluation(expression, hasArg, literal),
+                        ["arguments"] = new object[] { new Dictionary<string, object?> { ["value"] = argument } },
                         ["returnByValue"] = true,
                         ["awaitPromise"] = true,
                     };
@@ -5896,16 +5920,19 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
 
         // The argument as the protocol's JSON value, without Playwright's serializer changing property names. Playwright passes one argument
         // even for an evaluation with none, which the page's own code can observe through `arguments.length`.
-        private static object? CdpArgument(object? arg, bool hasArg)
+        // An argument that holds a lone surrogate cannot be written as a value, so it comes back as a literal for the function's source.
+        private static (object? Value, string? Literal) CdpArgument(object? arg, bool hasArg)
         {
             if (!hasArg || arg is null)
             {
-                return null;
+                return (null, null);
             }
 
             try
             {
-                return JsonSerializer.SerializeToElement(arg);
+                return Evaluation.LoneSurrogateLiteral(arg) is { } literal
+                    ? (null, literal)
+                    : (JsonSerializer.SerializeToElement(arg), null);
             }
             catch (Exception ex) when (ex is JsonException or NotSupportedException or ArgumentException)
             {
