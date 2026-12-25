@@ -25,7 +25,7 @@ The web engine for e2e. [Create(WebEngineOptions)](#E2E_Engine_WebEngine_Create_
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
-[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/WebEngineFactory.cs)
+[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/WebEngine.cs)
 
 ## Methods
 
