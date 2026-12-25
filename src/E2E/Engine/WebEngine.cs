@@ -225,6 +225,10 @@ public sealed class WebEngineOptions
     /// <summary>
     /// Initial viewport of every attempt's page; default 1280 by 720. <see langword="null"/>
     /// emulates no size: the page fills the browser window, whatever size it has. A side below 1 is <c>INVALID_CONFIG</c>.
+    /// On a high-density display, giving a headed <see langword="null"/>-viewport Chromium window a size later, through
+    /// <see cref="WebContext.SetViewportAsync(int, int, CancellationToken)"/> or a shared browser's <see cref="WebLaunchOptions.Viewport"/>,
+    /// can make actions inside nested cross-site iframes miss their target. Set the size here instead, or launch the client with
+    /// <see cref="WebLaunchOptions.DedicatedProcess"/> and a size.
     /// </summary>
     public WebViewport? Viewport { get; init; } = WebViewport.Default;
 
@@ -233,7 +237,9 @@ public sealed class WebEngineOptions
     /// is then that many times the viewport on each side, while an observation's pixels stay in CSS pixels. The factor outlives a
     /// state reset and a session restore. Must be a number above 0 and needs a <see cref="Viewport"/> size: <c>Viewport = null</c> leaves
     /// the window at its own scale. A persistent context
-    /// (<c>Connect.ReconnectEndpoint</c>, or a provider with <c>Scope = Attempt</c>) refuses it.
+    /// (<c>Connect.ReconnectEndpoint</c>, or a provider with <c>Scope = Attempt</c>) refuses it. A headed Chromium window the engine
+    /// launches for a set viewport opens at this factor, so the default <c>1</c> looks less sharp on a high-density display such as
+    /// Retina; <c>2</c> makes it sharp and doubles each side of saved screenshots.
     /// </summary>
     public double? DeviceScaleFactor { get; init; }
 
@@ -331,7 +337,11 @@ public sealed class WebEngineOptions
     /// </summary>
     public BrowserName BrowserName { get; init; } = BrowserName.Chromium;
 
-    /// <summary>Attach to a remote Chromium over CDP instead of launching a local one.</summary>
+    /// <summary>
+    /// Attach to a remote Chromium over CDP instead of launching a local one. The engine cannot set the window scale of a Chromium it
+    /// connects to, so a window at another scale than <see cref="DeviceScaleFactor"/> (default 1) can make actions inside nested
+    /// cross-site iframes miss their target. Start that Chromium with <c>--force-device-scale-factor</c> set to the same value.
+    /// </summary>
     public WebConnectOptions? Connect { get; init; }
 
     /// <summary>
@@ -1010,6 +1020,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 return persistentSession;
             }
 
+            // The shared browser outlives the attempt's `launch()` overrides, so it takes the engine's own size (upstream's worker-level `viewport`).
+            var sized = dedicated ? settings : _options;
             Task<IBrowser> AcquireBrowserAsync(CancellationToken signal) =>
                 connection!
                     .AcquireAsync(
@@ -1018,6 +1030,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             Name = _options.BrowserName,
                             Headed = !(_headless && !options.Headed),
                             ChromiumSandbox = _options.ChromiumSandbox ?? BrowserConnection.DefaultChromiumSandbox(),
+                            DeviceScaleFactor = sized.Viewport is null ? null : sized.DeviceScaleFactor ?? 1,
                             Launch = _options.WebMcp ? WebMcp.Launch(_options.BrowserName) : null,
                             Connect = connect is null
                                 ? null

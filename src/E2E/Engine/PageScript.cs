@@ -1087,7 +1087,9 @@ internal static class PageScript
             const right = Math.min(viewWidth(), box.x + box.width);
             const bottom = Math.min(viewHeight(), box.y + box.height);
             if (right <= left || bottom <= top) return { ok: false, reason: "it is outside the viewport" };
-            const centre = { x: pixel(left, right), y: pixel(top, bottom) };
+            const centre = args.exact === true
+              ? { x: left + (right - left) / 2, y: top + (bottom - top) / 2 }
+              : { x: pixel(left, right), y: pixel(top, bottom) };
             const hit = hitTestFor(element, centre.x, centre.y);
             if (!hit.ok) return { ok: false, reason: hit.reason, covered: true };
             return { ok: true, point: centre, box: boxOf(element) };

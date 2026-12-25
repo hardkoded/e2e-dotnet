@@ -9,9 +9,9 @@ namespace WebBenchmark.E2ETests.VirtualizedTable;
 
 /// <summary>
 /// Ported from upstream's <c>apps/web-benchmark/tests/virtualized-table.e2e.ts</c>: its one test is outside any <c>describe</c>.
-/// The Golden Row is row index 4321 at 36 px a row, 155 556 px down a 480 px viewport. A scroll step on the table moves 0.65 of its height
-/// (312 px), so about 499 steps reach it, and no row passes unseen because a step is shorter than the viewport; measured at about
-/// 23 s on a developer machine, under 50 ms a step. The 140 s timeout is about six times that, so a slower CI box fails the scroll and not the
+/// The Golden Row is row index 4321 at 36 px a row, 155 556 px down a 480 px viewport. A scroll step on the table moves 0.9 of its height
+/// (432 px), so about 360 steps reach it, and no row passes unseen because a step is over a row shorter than the viewport; at under
+/// 50 ms a step that is under 18 s on a developer machine. The 140 s timeout is well over six times that, so a slower CI box fails the scroll and not the
 /// attempt. The attempt gets the default budget on top for opening and claiming.
 /// </summary>
 public sealed class VirtualizedTableTests : BenchmarkTest
@@ -36,7 +36,7 @@ public sealed class VirtualizedTableTests : BenchmarkTest
         // The table is its own scroll container, so the table pages, not the page.
         await viewport.ScrollUntilVisibleAsync(
             claim,
-            new ScrollUntilVisibleOptions { Timeout = TimeSpan.FromMilliseconds(ScrollTimeoutMs) }
+            new ScrollUntilVisibleOptions { Distance = 0.9, Timeout = TimeSpan.FromMilliseconds(ScrollTimeoutMs) }
         );
 
         await Expect.That(rows.Filter(hasText: "Golden Row")).ToHaveTextAsync(GoldenRowText);

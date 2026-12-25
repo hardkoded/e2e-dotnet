@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
 using System.Runtime.InteropServices;
 using Microsoft.Playwright;
 
@@ -54,6 +55,12 @@ internal sealed record BrowserAcquireOptions
 
     /// <summary>Whether a Chromium launch keeps its OS sandbox on; other browsers ignore it.</summary>
     public bool ChromiumSandbox { get; init; }
+
+    /// <summary>
+    /// The window scale of a sized Chromium launch (upstream <c>deviceScaleFactor</c>); <see langword="null"/> without a viewport.
+    /// A headed window at another scale than the context's makes input inside nested cross-site iframes miss its target.
+    /// </summary>
+    public double? DeviceScaleFactor { get; init; }
 
     /// <summary>What the engine's options add to a launch; a browser <see cref="Connect"/> attaches to was started elsewhere and takes none (upstream <c>launch</c>).</summary>
     public BrowserLaunchOptions? Launch { get; init; }
@@ -139,10 +146,8 @@ internal sealed class BrowserConnection(
             launch.ChromiumSandbox = options.ChromiumSandbox;
         }
 
-        if (options.Launch?.Args is { } args)
-        {
-            launch.Args = [.. args];
-        }
+        // A headless launch is Playwright's headless shell, never the full build.
+        launch.Args = ChromiumArgs(options, fullBuild: false);
 
         if (options.Launch?.Preferences is { } preferences)
         {
@@ -166,6 +171,25 @@ internal sealed class BrowserConnection(
                 retryable: false
             );
         }
+    }
+
+    /// <summary>
+    /// The arguments a launch adds to Playwright's own (upstream <c>chromiumArgs</c>): the feature's arguments, and the window scale
+    /// for a headed or full-build Chromium, which the headless shell does not need.
+    /// </summary>
+    internal static string[] ChromiumArgs(BrowserAcquireOptions options, bool fullBuild)
+    {
+        List<string> args = [.. options.Launch?.Args ?? []];
+        if (
+            options.Name == BrowserName.Chromium
+            && options.DeviceScaleFactor is { } deviceScaleFactor
+            && (options.Headed || fullBuild)
+        )
+        {
+            args.Add(string.Create(CultureInfo.InvariantCulture, $"--force-device-scale-factor={deviceScaleFactor}"));
+        }
+
+        return [.. args];
     }
 
     /// <summary>
