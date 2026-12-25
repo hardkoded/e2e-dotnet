@@ -56,28 +56,28 @@ public sealed class ReadSelectorTests
     [InlineData("css=input[checked]", "css=input[checked]")]
     [InlineData(
         "css=li >> internal:has=\"role=checkbox[checked]\"",
-        "css=li >> internal:has=\"role=checkbox >> e2e-state={\"checked\":true}\""
+        "css=li >> internal:has=\"role=checkbox >> e2e-state={\\\"checked\\\":true}\""
     )]
     [InlineData(
         "internal:has=\"role=option[selected]\"",
-        "internal:has=\"role=option >> e2e-state={\"selected\":true}\""
+        "internal:has=\"role=option >> e2e-state={\\\"selected\\\":true}\""
     )]
     [InlineData(
         "css=li >> internal:has=\"css=span >> role=checkbox[checked]\"",
-        "css=li >> internal:has=\"css=span >> role=checkbox >> e2e-state={\"checked\":true}\""
+        "css=li >> internal:has=\"css=span >> role=checkbox >> e2e-state={\\\"checked\\\":true}\""
     )]
     [InlineData("css=li >> internal:has=\"Hello\"", "css=li >> internal:has=\"Hello\"")]
     [InlineData(
         "css=input >> internal:and=\"role=checkbox[checked]\"",
-        "css=input >> internal:and=\"role=checkbox >> e2e-state={\"checked\":true}\""
+        "css=input >> internal:and=\"role=checkbox >> e2e-state={\\\"checked\\\":true}\""
     )]
     [InlineData(
         "internal:or=\"role=option[selected]\"",
-        "internal:or=\"role=option >> e2e-state={\"selected\":true}\""
+        "internal:or=\"role=option >> e2e-state={\\\"selected\\\":true}\""
     )]
     [InlineData(
         "internal:chain=\"role=checkbox[checked]\"",
-        "internal:chain=\"role=checkbox >> e2e-state={\"checked\":true}\""
+        "internal:chain=\"role=checkbox >> e2e-state={\\\"checked\\\":true}\""
     )]
     [InlineData("role=form[name=\"role=checkbox[checked=true]\"]", "role=form[name=\"role=checkbox[checked=true]\"]")]
     [InlineData("text=\"role=checkbox[checked=true]\"", "text=\"role=checkbox[checked=true]\"")]

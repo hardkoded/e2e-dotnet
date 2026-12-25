@@ -1483,7 +1483,7 @@ internal static class PageScript
           };
           const stop = () => {
             el.removeEventListener("focus", check);
-            root?.removeEventListener("focusin", check, true);
+            doc?.removeEventListener("focusin", check, true);
             root?.removeEventListener("input", stopOnOwnInput, true);
             root?.removeEventListener("keydown", stopOnOwnInput, true);
           };
@@ -1500,7 +1500,7 @@ internal static class PageScript
             }
           };
           el.addEventListener("focus", check);
-          root?.addEventListener("focusin", check, true);
+          doc?.addEventListener("focusin", check, true);
           root?.addEventListener("input", stopOnOwnInput, true);
           root?.addEventListener("keydown", stopOnOwnInput, true);
           el[stopKey] = stop;

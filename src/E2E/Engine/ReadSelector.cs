@@ -297,11 +297,36 @@ internal static partial class ReadSelector
         {
             result.Append(part, copied, value.Index - copied);
             var rewritten = WithNativeState(value.Content);
-            result.Append(value.Quote).Append(rewritten).Append(value.Quote);
+            result.Append(value.Quote).Append(EscapeQuote(rewritten, value.Quote[0])).Append(value.Quote);
             copied = value.Index + value.Length;
         }
 
         result.Append(part, copied, part.Length - copied);
+        return result.ToString();
+    }
+
+    private static string EscapeQuote(string text, char quote)
+    {
+        var result = new StringBuilder(text.Length);
+        var slashes = 0;
+        foreach (var c in text)
+        {
+            if (c == '\\')
+            {
+                slashes++;
+                result.Append(c);
+                continue;
+            }
+
+            if (c == quote && slashes % 2 == 0)
+            {
+                result.Append('\\');
+            }
+
+            result.Append(c);
+            slashes = 0;
+        }
+
         return result.ToString();
     }
 
