@@ -162,6 +162,82 @@ public sealed class MasksShadowAnimationsTests(ChromiumPage chromium) : IClassFi
     }
 
     [Fact]
+    public async Task Hides_a_caret_whose_inline_style_sets_caret_color_with_important_while_masks_are_placed_and_restores_the_style_after()
+    {
+        var page = chromium.Page;
+        const string style = "caret-color: #ff0000 !important; font: 28px monospace";
+        await page.SetContentAsync(
+            $"""<input id="notes" value="Deliver after 10" style="{style}"><form id="order" style="{style}"><input name="style"></form><div id="host"></div>"""
+        );
+        await page.EvaluateAsync(
+            $$"""
+            (inline) => {
+              const shadow = document.getElementById('host').attachShadow({ mode: 'open' });
+              shadow.innerHTML = `<textarea style="${inline}"></textarea>`;
+            }
+            """,
+            style
+        );
+        Task<string[]> CaretsAsync() =>
+            page.EvaluateAsync<string[]>(
+                """
+                () => [
+                  getComputedStyle(document.getElementById('notes')).caretColor,
+                  getComputedStyle(document.getElementById('order')).caretColor,
+                  getComputedStyle(document.getElementById('host').shadowRoot.querySelector('textarea')).caretColor,
+                ]
+                """
+            );
+        Task<string?[]> StylesAsync() =>
+            page.EvaluateAsync<string?[]>(
+                """
+                () => [
+                  document.getElementById('notes').getAttribute('style'),
+                  document.getElementById('order').getAttribute('style'),
+                  document.getElementById('host').shadowRoot.querySelector('textarea').getAttribute('style'),
+                ]
+                """
+            );
+        Assert.Equal(["rgb(255, 0, 0)", "rgb(255, 0, 0)", "rgb(255, 0, 0)"], await CaretsAsync());
+        await page.EvaluateAsync<MaskState>(Masks.PlaceMasks, "input[type=password i]");
+        Assert.Equal(["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)"], await CaretsAsync());
+        await page.EvaluateAsync(
+            "() => document.getElementById('notes').style.setProperty('caret-color', 'transparent')"
+        );
+        await page.EvaluateAsync<MaskState>(Masks.RemoveMasks, "input[type=password i]");
+        Assert.Equal(["rgba(0, 0, 0, 0)", "rgb(255, 0, 0)", "rgb(255, 0, 0)"], await CaretsAsync());
+        Assert.Equal(new string?[] { style, style }, (await StylesAsync()).Skip(1));
+    }
+
+    [Fact]
+    public async Task Restores_a_caret_whose_inline_important_caret_color_the_page_set_through_CSSOM_under_a_CSP_that_blocks_style_attributes()
+    {
+        // A fresh page: a meta CSP outlives SetContentAsync on the class page and would block the inline styles of later tests.
+        var page = await chromium.NewPageAsync();
+        try
+        {
+            await page.SetContentAsync(
+                """
+                <meta http-equiv="Content-Security-Policy" content="style-src 'self'"><input id="notes" value="Deliver after 10">
+                """
+            );
+            await page.EvaluateAsync(
+                "() => document.getElementById('notes').style.setProperty('caret-color', '#ff0000', 'important')"
+            );
+            Task<string> CaretAsync() =>
+                page.EvaluateAsync<string>("() => getComputedStyle(document.getElementById('notes')).caretColor");
+            await page.EvaluateAsync<MaskState>(Masks.PlaceMasks, "input[type=password i]");
+            Assert.Equal("rgba(0, 0, 0, 0)", await CaretAsync());
+            await page.EvaluateAsync<MaskState>(Masks.RemoveMasks, "input[type=password i]");
+            Assert.Equal("rgb(255, 0, 0)", await CaretAsync());
+        }
+        finally
+        {
+            await page.CloseAsync();
+        }
+    }
+
+    [Fact]
     public async Task Finishes_a_finite_CSS_animation_the_page_paused_before_its_start_while_masks_are_placed()
     {
         var page = chromium.Page;
