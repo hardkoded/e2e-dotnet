@@ -5,6 +5,7 @@
 using System.Buffers.Binary;
 using System.Text.RegularExpressions;
 using E2E.Engine;
+using E2E.Internal;
 using E2E.Reports;
 
 namespace E2E.Tests.WebPlatform;
@@ -43,6 +44,138 @@ public sealed class WebPlatformIntegrationTests
     public async Task Ported_scenario_passes(string title)
     {
         Assert.Null(await RunAsync(Scenarios[title]));
+    }
+
+    [Fact]
+    public async Task Masks_a_canvas_area_that_repaints_every_frame_with_maskRegions_at_CSS_and_device_scale()
+    {
+        using var site = await FixtureApp.StartAsync();
+        var project = Path.Combine(Path.GetTempPath(), "e2e-regions-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(project);
+        try
+        {
+            await using var session = await E2ESession.StartAsync(
+                new E2ESessionOptions
+                {
+                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
+                        new WebEngineAdapter(
+                            new WebEngineOptions
+                            {
+                                Headless = true,
+                                DeviceScaleFactor = 2,
+                                Viewport = new WebViewport(640, 480),
+                            }
+                        )
+                    ),
+                    BaseUrl = site.Url,
+                    TestTitle = "regions",
+                    TargetName = "scaled",
+                    ProjectRoot = project,
+                    SnapshotTestFileOf = _ => "tests/regions.e2e.ts",
+                    UpdateSnapshots = true,
+                    AssertionTimeout = TimeSpan.FromSeconds(10),
+                }
+            );
+            var screen = session.Screen;
+            await screen.NavigateAsync("/about");
+            await session
+                .Web()
+                .EvaluateAsync<object>(
+                    """
+                    () => {
+                      document.documentElement.style.background = 'rgb(255, 255, 255)';
+                      document.body.style.margin = '0';
+                      document.body.innerHTML = '<canvas width="600" height="400" style="display: block; width: 300px; height: 200px"></canvas><div style="height: 1000px"></div><section data-testid="tall" style="width: 200px; height: 1500px; background: rgb(0, 0, 255)"></section>';
+                      const canvas = document.querySelector('canvas').getContext('2d');
+                      canvas.fillStyle = 'rgb(0, 0, 255)';
+                      canvas.fillRect(0, 0, 600, 400);
+                      let frame = 0;
+                      const paint = () => {
+                        frame += 1;
+                        canvas.fillStyle = frame % 2 === 0 ? 'rgb(255, 0, 0)' : 'rgb(255, 255, 0)';
+                        canvas.fillRect(44, 64, 90, 30);
+                        requestAnimationFrame(paint);
+                      };
+                      paint();
+                    }
+                    """
+                );
+
+            static ScreenScreenshotOptions Options(
+                ScreenshotScale? scale = null,
+                ScreenshotClip? clip = null,
+                bool? fullPage = null
+            ) =>
+                new()
+                {
+                    MaskRegions = [new ScreenshotClip(20.5, 30.5, 50, 20)],
+                    MaskColor = "#00ff00",
+                    Scale = scale,
+                    Clip = clip,
+                    FullPage = fullPage,
+                };
+
+            await Expect.That(screen).ToHaveScreenshotAsync("css", Options());
+            await Expect.That(screen).ToHaveScreenshotAsync("device", Options(ScreenshotScale.Device));
+            await Expect
+                .That(screen)
+                .ToHaveScreenshotAsync("clip", Options(ScreenshotScale.Device, new ScreenshotClip(10, 10, 100, 100)));
+            await Expect.That(screen).ToHaveScreenshotAsync("page", Options(ScreenshotScale.Device, fullPage: true));
+            await Expect
+                .That(screen.GetByTestId("tall"))
+                .ToHaveScreenshotAsync(
+                    "tall",
+                    new ScreenshotOptions
+                    {
+                        MaskRegions = [new ScreenshotClip(20.5, 30.5, 50, 20)],
+                        MaskColor = "#00ff00",
+                        Scale = ScreenshotScale.Device,
+                    }
+                );
+
+            (int[] Size, int[] Corner, int Count) Painted(string name)
+            {
+                var file = Assert.Single(
+                    Directory.GetFiles(Path.Combine(project, "tests", "regions.e2e.ts-snapshots"), name + "-*")
+                );
+                var image = ImageOps.DecodePng(File.ReadAllBytes(file));
+                var at = new List<int>();
+                for (var index = 0; index < image.Width * image.Height; index++)
+                {
+                    if (
+                        image.Data[index * 4] == 0
+                        && image.Data[(index * 4) + 1] == 255
+                        && image.Data[(index * 4) + 2] == 0
+                    )
+                    {
+                        at.Add(index);
+                    }
+                }
+
+                Assert.NotEmpty(at);
+                return ([image.Width, image.Height], [at[0] % image.Width, at[0] / image.Width], at.Count);
+            }
+
+            void Check(string name, int[] size, int[] corner, int count)
+            {
+                var painted = Painted(name);
+                Assert.Equal(size, painted.Size);
+                Assert.Equal(corner, painted.Corner);
+                Assert.Equal(count, painted.Count);
+            }
+
+            Check("css", [640, 480], [21, 31], 50 * 20);
+            Check("device", [1280, 960], [41, 61], 100 * 40);
+            Check("clip", [200, 200], [21, 41], 100 * 40);
+            Check("page", [1280, 5400], [41, 61], 100 * 40);
+            var tall = Painted("tall");
+            Assert.Equal([400, 3000], tall.Size);
+            Assert.Equal(100 * 40, tall.Count);
+        }
+        finally
+        {
+            Directory.Delete(project, recursive: true);
+        }
     }
 
     [Fact]
