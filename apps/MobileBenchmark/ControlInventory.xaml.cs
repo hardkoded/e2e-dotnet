@@ -13,6 +13,7 @@ public partial class ControlInventory : ContentPage
     private const int DelayedButtonMilliseconds = 1500;
     private const int DoubleTapWindowMilliseconds = 300;
     private const int LongPressMilliseconds = 500;
+    private const string TokenKey = "benchmark-token";
 
     private readonly Stopwatch _held = new();
     private long _lastTapTicks = long.MinValue;
@@ -127,11 +128,24 @@ public partial class ControlInventory : ContentPage
     }
 #endif
 
-    private void OnDeviceTabClicked(object? sender, EventArgs e)
+    private async void OnDeviceTabClicked(object? sender, EventArgs e)
     {
         ShowSection(DeviceSection);
         ShowNetwork();
         ShowLocale();
+        await ShowTokenAsync();
+    }
+
+    private async void OnSaveTokenClicked(object? sender, EventArgs e)
+    {
+        await SecureStorage.Default.SetAsync(TokenKey, "saved");
+        await ShowTokenAsync();
+    }
+
+    private async Task ShowTokenAsync()
+    {
+        var token = await SecureStorage.Default.GetAsync(TokenKey);
+        TokenStatus.Text = $"token: {token ?? "none"}";
     }
 
     private void OnNameChanged(object? sender, TextChangedEventArgs e) =>

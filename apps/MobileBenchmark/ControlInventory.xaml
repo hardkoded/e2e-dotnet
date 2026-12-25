@@ -278,6 +278,14 @@
           Clicked="OnUnlockBiometricsClicked"
         />
         <Label x:Name="BiometricsStatus" AutomationId="biometrics-status" Text="biometrics: locked" />
+        <Button
+          x:Name="SaveToken"
+          AutomationId="save-token"
+          Text="Save token"
+          SemanticProperties.Description="Save token"
+          Clicked="OnSaveTokenClicked"
+        />
+        <Label x:Name="TokenStatus" AutomationId="token-status" Text="token: none" />
       </VerticalStackLayout>
     </VerticalStackLayout>
   </ScrollView>

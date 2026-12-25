@@ -2,7 +2,6 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Diagnostics;
 using System.Text.Json.Nodes;
 using E2E.Engine;
 
@@ -220,53 +219,173 @@ internal sealed class DeviceActions : IDeviceActions
             throw RefuseSwipeOfUnknownOrigin();
         }
 
-        try
+        var client = session.Client;
+        Exception? covered = null;
+        LocatorExpression? coveredBy = null;
+        var tryStartedAt = session.NowUtc;
+        var sendingFrom = default(DateTimeOffset);
+        var steadyUntil = DateTimeOffset.MinValue;
+
+        async Task RunOnceAsync()
         {
-            await session
-                .ActAsync(
-                    label,
-                    async (client, token) =>
+            NodeBinding target;
+            if (covered is null)
+            {
+                var aimed = await session
+                    .AimedAsync(
+                        entry,
+                        KindOf(action),
+                        context,
+                        input,
+                        binding => RefuseFill(action, binding),
+                        cancellationToken
+                    )
+                    .ConfigureAwait(false);
+                target = aimed.Target;
+                steadyUntil = aimed.SteadyUntil;
+                tryStartedAt = session.NowUtc - target.Read.Duration;
+            }
+            else
+            {
+                var locatedBy = coveredBy!;
+                ProjectedNode? Pick(IReadOnlyList<ProjectedNode> index) =>
+                    session.OnlyMatch(locatedBy, entry, index, action is LocatorAction.Press);
+                target = await session
+                    .RelocatedAsync(entry, input, cancellationToken, filling, Pick)
+                    .ConfigureAwait(false);
+                var waitingFrom = session.NowUtc;
+                try
+                {
+                    target = await session
+                        .SettledAsync(target, input, cancellationToken, filling, false, Pick)
+                        .ConfigureAwait(false);
+                    if (steadyUntil > session.NowUtc)
                     {
-                        var target = await session
-                            .AimedAsync(
-                                entry,
-                                KindOf(action),
-                                context,
+                        target = await session
+                            .SettledAsync(
+                                await session
+                                    .SteadiedAsync(target, input, cancellationToken, filling, steadyUntil, Pick)
+                                    .ConfigureAwait(false),
                                 input,
-                                binding => RefuseFill(action, binding),
-                                token
+                                cancellationToken,
+                                filling,
+                                false,
+                                Pick
                             )
                             .ConfigureAwait(false);
-                        before = session.LatestScreen;
-                        await RunAsync(
-                                session,
-                                client,
-                                target,
-                                action,
-                                context,
-                                before,
-                                session.ActionSettle(context),
-                                MobileSurface.GestureStabilization(context),
-                                input,
-                                token
-                            )
-                            .ConfigureAwait(false);
-                    },
-                    cancellationToken
+                    }
+                }
+                finally
+                {
+                    tryStartedAt += session.NowUtc - waitingFrom;
+                }
+
+                if (filling && !target.TakesText)
+                {
+                    throw RefuseFill(action, target);
+                }
+            }
+
+            before = session.LatestScreen;
+            sendingFrom = session.NowUtc;
+            await RunAsync(
+                    session,
+                    client,
+                    target,
+                    action,
+                    context,
+                    before,
+                    session.ActionSettle(context),
+                    MobileSurface.GestureStabilization(context),
+                    input,
+                    cancellationToken,
+                    covered is not null
                 )
                 .ConfigureAwait(false);
         }
-        catch
-        {
-            // A split swipe that fails after its first drag still moved the screen, so the next action waits for it to settle.
-            if (action is LocatorAction.Swipe or LocatorAction.ScrollIntoView && input.Sent)
-            {
-                session.NoteGesture(context);
-                session.MarkAction(before);
-            }
 
-            throw;
+        async Task TriesAsync()
+        {
+            for (; ; )
+            {
+                tryStartedAt = session.NowUtc;
+                Exception cause;
+                try
+                {
+                    await Timing
+                        .RaceAbortAsync(
+                            () => session.Track(RunOnceAsync()),
+                            cancellationToken,
+                            label,
+                            context.TimeoutSignal
+                        )
+                        .ConfigureAwait(false);
+                    return;
+                }
+                catch (Exception caught)
+                {
+                    cause = caught;
+                }
+
+                if (
+                    cancellationToken.IsCancellationRequested
+                    && cause is OperationCanceledException or EngineException { Code: EngineErrorCodes.Cancelled }
+                )
+                {
+                    cause = Timing.CallAborted(cancellationToken, context.TimeoutSignal, label);
+                }
+
+                if (
+                    covered is not null
+                    && !input.Sent
+                    && cause is EngineException { Code: EngineErrorCodes.OperationTimeout }
+                )
+                {
+                    throw DeviceErrors.StaleOr(covered, label, session.Where);
+                }
+
+                var refusal =
+                    covered is not null
+                    && !input.Sent
+                    && (DeviceErrors.IsUnreadableCapture(cause) || DeviceErrors.IsIncompleteAndroidCapture(cause))
+                        ? covered
+                        : cause;
+                if (
+                    entry.LocatedBy is null
+                    || !session.RetriesCover(refusal, context, input, session.NowUtc - tryStartedAt)
+                )
+                {
+                    if ((action is LocatorAction.Swipe or LocatorAction.ScrollIntoView) && input.Sent)
+                    {
+                        session.NoteGesture(context);
+                        session.MarkAction(before);
+                    }
+
+                    if (covered is null || !input.Sent)
+                    {
+                        throw DeviceErrors.StaleOr(refusal, label, session.Where);
+                    }
+
+                    throw DeviceErrors.AfterCover(
+                        DeviceErrors.StaleOr(input.Settle(refusal), label, session.Where),
+                        DeviceErrors.StaleOr(covered, label, session.Where)
+                    );
+                }
+
+                covered = refusal;
+                coveredBy = entry.LocatedBy;
+                if (ReferenceEquals(refusal, cause))
+                {
+                    input.ReserveFirstSend(session.NowUtc - sendingFrom, () =>
+                        DeviceErrors.StaleOr(refusal, label, session.Where)
+                    );
+                }
+
+                await session.PauseCoverAsync(cancellationToken).ConfigureAwait(false);
+            }
         }
+
+        await session.Track(TriesAsync()).ConfigureAwait(false);
 
         if (input.Sent && action is LocatorAction.Swipe or LocatorAction.ScrollIntoView)
         {
@@ -307,7 +426,8 @@ internal sealed class DeviceActions : IDeviceActions
         JsonObject settle,
         JsonObject stabilization,
         InputBudget input,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        bool retryingCover
     )
     {
         switch (action)
@@ -443,7 +563,14 @@ internal sealed class DeviceActions : IDeviceActions
                 await HoverNodeAsync(client, target, input, cancellationToken).ConfigureAwait(false);
                 break;
             case LocatorAction.DragTo drag:
-                await DragNodeAsync(session, client, target, session.Resolve(drag.Target), input, cancellationToken)
+                await DragNodeAsync(
+                        session,
+                        client,
+                        target,
+                        session.DropTarget(drag.Target, retryingCover),
+                        input,
+                        cancellationToken
+                    )
                     .ConfigureAwait(false);
                 break;
             default:
@@ -633,15 +760,7 @@ internal sealed class DeviceActions : IDeviceActions
         SemanticNode node,
         TimeSpan? duration,
         CancellationToken cancellationToken
-    ) =>
-        RunNodeAsync(
-            session,
-            node,
-            "longPress",
-            (client, target, settle, input, token) =>
-                LongPressNodeAsync(session, client, target, duration, settle, input, token),
-            cancellationToken
-        );
+    ) => session.PerformAsync(node, new LocatorAction.LongPress(duration), OperationContext.Test, cancellationToken);
 
     private static async Task LongPressNodeAsync(
         MobileSurface session,
@@ -687,13 +806,7 @@ internal sealed class DeviceActions : IDeviceActions
 
     /// <summary>A pointer hover over a node. agent-device sends no settle wait with it.</summary>
     internal static Task HoverAsync(MobileSurface session, SemanticNode node, CancellationToken cancellationToken) =>
-        RunNodeAsync(
-            session,
-            node,
-            "hover",
-            (client, target, _, input, token) => HoverNodeAsync(client, target, input, token),
-            cancellationToken
-        );
+        session.PerformAsync(node, new LocatorAction.Hover(), OperationContext.Test, cancellationToken);
 
     private static Task HoverNodeAsync(
         IDeviceClient client,
@@ -719,14 +832,7 @@ internal sealed class DeviceActions : IDeviceActions
         SemanticNode destination,
         CancellationToken cancellationToken
     ) =>
-        RunNodeAsync(
-            session,
-            node,
-            "dragTo",
-            (client, target, _, input, token) =>
-                DragNodeAsync(session, client, target, session.Resolve(destination), input, token),
-            cancellationToken
-        );
+        session.PerformAsync(node, new LocatorAction.DragTo(destination.Ref), OperationContext.Test, cancellationToken);
 
     private static Task DragNodeAsync(
         MobileSurface session,
@@ -763,50 +869,6 @@ internal sealed class DeviceActions : IDeviceActions
         LocatorAction.Swipe swipe,
         CancellationToken cancellationToken
     ) => session.PerformAsync(node, swipe, session.DefaultContext, cancellationToken);
-
-    /// <summary>One action the fixture methods above run: a test's own step, as upstream marks every action a test performs.</summary>
-    private static async Task RunNodeAsync(
-        MobileSurface session,
-        SemanticNode node,
-        string kind,
-        Func<IDeviceClient, NodeBinding, JsonObject, InputBudget, CancellationToken, Task> run,
-        CancellationToken cancellationToken
-    )
-    {
-        var input = session.InputBudget(kind, cancellationToken);
-        var label = $"perform {kind}";
-        var entry = session.Resolve(node);
-        var before = session.LatestScreen;
-        if (kind == "swipe" && entry.OriginUnknown)
-        {
-            throw RefuseSwipeOfUnknownOrigin();
-        }
-
-        await session
-            .ActAsync(
-                label,
-                async (client, token) =>
-                {
-                    var settle = session.ActionSettle(OperationContext.Test);
-                    // None of the fixture actions below types, so there is no fill to refuse.
-                    var target = await session
-                        .AimedAsync(
-                            entry,
-                            kind,
-                            OperationContext.Test,
-                            input,
-                            binding => throw new UnreachableException(),
-                            token
-                        )
-                        .ConfigureAwait(false);
-                    before = session.LatestScreen;
-                    await run(client, target, settle, input, token).ConfigureAwait(false);
-                },
-                cancellationToken
-            )
-            .ConfigureAwait(false);
-        session.MarkAction(before);
-    }
 
     /// <summary>
     /// Issues one pointer action at a screen point in logical pixels. A double tap is two presses (<c>count: 2</c>), as
