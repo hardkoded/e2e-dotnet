@@ -1689,7 +1689,8 @@ public sealed class PageResponse : WebResponse
 }
 
 /// <summary>
-/// Keyboard input for whatever holds focus in the active tab. A call the page does not
+/// Keyboard input for whatever holds focus in the active tab, by Playwright's key names: <c>Enter</c>, <c>Digit5</c>,
+/// <c>ControlOrMeta+KeyA</c>. An unknown key or modifier throws <c>INVALID_ARGUMENT</c>, without the key in the message. A call the page does not
 /// answer within the action timeout fails with <c>ACTION_MAY_HAVE_COMMITTED</c>: the input may have reached the page.
 /// </summary>
 public sealed class BrowserKeyboard
@@ -1718,10 +1719,11 @@ public sealed class BrowserKeyboard
         Task.FromException(Keys.KeyboardRefusesSecret("browser", "type"));
 
     /// <summary>Sends one key, such as <c>Enter</c> or <c>Control+A</c>.</summary>
+    /// <exception cref="TestException"><c>INVALID_ARGUMENT</c>: a key or modifier Playwright does not know, without the key in the message.</exception>
     public Task PressAsync(string key, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(key);
-        return _browser.RunStepAsync(StepKind.Resource, "context.keyboard.press", key, () =>
+        return _browser.RunStepAsync(StepKind.Resource, "context.keyboard.press", Keys.KeyLabel(key), () =>
             AppNotOpen.GuardAsync(() =>
                 _browser.Require("keyboard.press").KeyboardPressAsync(key, _browser.Token(cancellationToken))
             )
@@ -1729,10 +1731,11 @@ public sealed class BrowserKeyboard
     }
 
     /// <summary>Holds one key until <see cref="UpAsync(string, CancellationToken)"/>; a repeated down sends a repeat event.</summary>
+    /// <exception cref="TestException"><c>INVALID_ARGUMENT</c>: a key or modifier Playwright does not know, without the key in the message.</exception>
     public Task DownAsync(string key, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(key);
-        return _browser.RunStepAsync(StepKind.Resource, "context.keyboard.down", key, () =>
+        return _browser.RunStepAsync(StepKind.Resource, "context.keyboard.down", Keys.KeyLabel(key), () =>
             AppNotOpen.GuardAsync(() =>
                 _browser.Require("keyboard.down").KeyboardDownAsync(key, _browser.Token(cancellationToken))
             )
@@ -1740,10 +1743,11 @@ public sealed class BrowserKeyboard
     }
 
     /// <summary>Releases a held key.</summary>
+    /// <exception cref="TestException"><c>INVALID_ARGUMENT</c>: a key or modifier Playwright does not know, without the key in the message.</exception>
     public Task UpAsync(string key, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(key);
-        return _browser.RunStepAsync(StepKind.Resource, "context.keyboard.up", key, () =>
+        return _browser.RunStepAsync(StepKind.Resource, "context.keyboard.up", Keys.KeyLabel(key), () =>
             AppNotOpen.GuardAsync(() =>
                 _browser.Require("keyboard.up").KeyboardUpAsync(key, _browser.Token(cancellationToken))
             )
