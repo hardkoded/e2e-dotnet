@@ -68,7 +68,7 @@ Roles use the names the web uses: `textbox`, `checkbox`, `combobox`, `button`. S
 | `WaitForScreenAsync(new ScreenMatcher { Title = ... }, options)` | Waits for a window by title and returns it, without making it active |
 | `Keyboard.PressAsync(key)` | Presses a key or a combo such as `ControlOrMeta+2` into the active window, for an app with no control that takes keyboard focus |
 | `Keyboard.TypeAsync(text)` | Types text into the focused field |
-| `CloseAppAsync()` | Quits the app. `App.OpenAsync()` launches it again (also `App.CloseAsync()`) |
+| `CloseAppAsync()` | Quits the app, as `App.CloseAsync()` does. `App.OpenAsync()` launches it again |
 
 ### Work with several windows
 

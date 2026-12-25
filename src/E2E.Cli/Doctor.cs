@@ -263,6 +263,7 @@ internal static partial class Doctor
                         // An engine that failed to build is named after the platform that chose it; its failure is the engine check's.
                         item.Handle?.Name
                             ?? item.Engine?.Name
+                            ?? item.Definition?.Name
                             ?? item.Target.Platform
                     )),
                 ],

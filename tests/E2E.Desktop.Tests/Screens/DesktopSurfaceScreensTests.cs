@@ -189,10 +189,17 @@ public sealed class DesktopSurfaceScreensTests : ScreensTestBase
                 OnNotice = Logs.Add,
             }
         );
-        var handle = await worker.Open(new EngineOpenOptions());
-        var screens = handle.Screens;
-        Assert.NotNull(screens);
-        Assert.Null(screens.Open);
-        await worker.Dispose(new EngineDisposeOptions());
+        try
+        {
+            var handle = await worker.Open(new EngineOpenOptions());
+            var screens = handle.Screens;
+            Assert.NotNull(screens);
+            Assert.Null(screens.Open);
+        }
+        finally
+        {
+            // The worker's dispose closes what the handle holds.
+            await worker.Dispose(new EngineDisposeOptions());
+        }
     }
 }

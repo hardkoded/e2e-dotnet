@@ -204,4 +204,19 @@ public sealed class DesktopTests : EngineTestBase
         Assert.Equal("/buildhost/share/App.exe", Identity(first, "\\buildhost\\share\\App.exe"));
         Assert.Equal("com.example.app", Identity(first, "Example.app", "com.example.app"));
     }
+
+    /// <summary>.NET-only (no upstream <c>it</c>): a framework builds a test class instance per test, and upstream's config holds one engine.</summary>
+    [Fact]
+    public async Task Gives_the_test_base_classes_one_engine_per_set_of_options_which_reserves_no_resource()
+    {
+        var engine = DesktopEngine.ForTests(new DesktopOptions { Settle = false });
+        Assert.Same(engine, DesktopEngine.ForTests(new DesktopOptions { Settle = false }));
+        Assert.NotSame(engine, DesktopEngine.ForTests(new DesktopOptions { Settle = false, PhysicalInput = true }));
+        var scripted = DesktopEngine.WithoutReservation(
+            DesktopEngine.Create(null, () => NewFake(), new DesktopHost("darwin"))
+        );
+        var prepared = await scripted.Prepare!(Preparing(1));
+        Assert.Null(prepared.ReservedResources);
+        Assert.Equal(1, prepared.Limit);
+    }
 }

@@ -59,7 +59,7 @@ An `e2e mcp` session can work in the copy you already run instead, with `open_se
 
 ## 3. Write a test
 
-Derive from `DesktopTest`. By default, `App.OpenAsync()` leaves the app in the background. It leaves a running app alone; `App.OpenAsync(new AppOpenOptions { Restart = true })` relaunches it. Run with `--headed` for apps that need to come forward before they show a window. Returning `new DesktopOptions { PhysicalInput = true }` from `CreateDesktopOptions()` brings the app forward too, and turns on the physical input described below. When the engine launched the app before, it quits that copy first. A copy you opened yourself is left alone, and the engine never reads or drives it. Every test ends with the app quit, and no window the app saved at its last quit comes back.
+Derive from `DesktopTest`. By default, `App.OpenAsync()` leaves the app in the background. It leaves a running app alone; `App.OpenAsync(new AppOpenOptions { Restart = true })` relaunches it. Run with `--headed` for apps that need to come forward before they show a window. Returning `new DesktopOptions { PhysicalInput = true }` from `CreateDesktopOptions()` brings the app forward too, and turns on the physical input described below. A relaunch quits the copy the engine launched before. A copy you opened yourself is left alone, and the engine never reads or drives it. Every test ends with the app quit, and no window the app saved at its last quit comes back.
 
 ```csharp
 using E2E.Desktop.NUnit;

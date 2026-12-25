@@ -37,9 +37,9 @@ public abstract class DesktopTest : E2ETest
     /// <summary>The options of the engine: what an observation captures, whether physical input is allowed, how long to settle, how deep to read.</summary>
     protected virtual DesktopOptions CreateDesktopOptions() => new();
 
-    /// <summary>The <see cref="DesktopEngine"/> over the app the target names, one for the test's whole run.</summary>
+    /// <summary>The <see cref="DesktopEngine"/> over the app the target names, one per run for each set of options.</summary>
     protected override IEngineDefinition? CreateEngineDefinition() =>
-        _engine ??= DesktopEngine.Create(CreateDesktopOptions());
+        _engine ??= DesktopEngine.ForTests(CreateDesktopOptions());
 
     /// <summary>A desktop app is slower than a browser: each action waits for the window to settle, and the model sees a new tree after it.</summary>
     protected override TimeSpan StepTimeout => TimeSpan.FromSeconds(90);

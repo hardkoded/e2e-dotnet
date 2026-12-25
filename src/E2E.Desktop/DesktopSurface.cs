@@ -73,7 +73,7 @@ internal sealed partial class DesktopSurface
     /// <summary>Whether the app is launched in the foreground: with <c>desktop({ physicalInput })</c>, or a run that asked for a visible surface (<c>--headed</c>). Physical input stays with <c>desktop({ physicalInput })</c> alone, since the engine declares it when it is created.</summary>
     private bool _foreground;
 
-    private Handle? _handle;
+    private volatile Handle? _handle;
 
     /// <summary>Whether <c>app.open()</c> launched or attached the app, so a later one without <c>restart</c> leaves it running. Upstream's <c>opened</c>.</summary>
     private bool _opened;
@@ -261,12 +261,13 @@ internal sealed partial class DesktopSurface
     /// </summary>
     public async Task CloseAsync(CancellationToken signal, int timeoutMs)
     {
-        _handle = null;
-        _copied = null;
-        Forget();
+        // Counted before the handle is let go, so an open on another thread never sees neither.
         Interlocked.Increment(ref _closing);
         try
         {
+            _handle = null;
+            _copied = null;
+            Forget();
             await ReleaseClipboardAsync(signal, timeoutMs).ConfigureAwait(false);
             await _appProcess.QuitAsync(signal, timeoutMs).ConfigureAwait(false);
         }
@@ -431,6 +432,12 @@ internal sealed partial class DesktopSurface
         await _appProcess
             .Serially(async () =>
             {
+                // Cancelled or timed out while it waited for another launch or quit: not a success, even with the app running.
+                if (operation.Signal.IsCancellationRequested)
+                {
+                    throw Timing.CallAborted(operation.Signal, operation.TimeoutSignal, "open the app");
+                }
+
                 if (
                     !restart
                     && _opened

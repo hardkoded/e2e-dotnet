@@ -15,7 +15,7 @@ On Windows, `DesktopEngine` is used from code: `DesktopTest` or `DesktopEngine.C
 
 ### Options
 
-`DesktopEngine.Create(new DesktopOptions { ... })` returns the engine handle (`EngineHandle`, upstream's `desktop(options)`); it sets how the engine drives the app. A `DesktopTest` returns the options from `CreateDesktopOptions()`. The app itself is the target's `app`; see [The app under test](#the-app-under-test).
+`DesktopEngine.Create(new DesktopOptions { ... })` returns the engine (an `Engine<DesktopWorkerData>`, upstream's `desktop(options)`); it sets how the engine drives the app. A `DesktopTest` returns the options from `CreateDesktopOptions()`. The app itself is the target's `app`; see [The app under test](#the-app-under-test).
 
 A `DesktopTest` takes the app from `targets[0]` of `e2e.config.json`:
 
