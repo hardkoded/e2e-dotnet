@@ -531,63 +531,68 @@ internal static partial class ArtifactPaths
         );
     }
 
+    /// <summary>The media types that hold text beside <c>text/*</c> (upstream's <c>TEXT_MEDIA_TYPES</c>).</summary>
+    private static readonly HashSet<string> TextMediaTypes = new(StringComparer.Ordinal)
+    {
+        "application/json",
+        "application/rtf",
+        "application/x-ndjson",
+        "application/xml",
+        "application/yaml",
+        "application/javascript",
+        "image/svg+xml",
+    };
+
+    /// <summary>The media types the port knows by extension, in the order <see cref="MediaTypeFor"/> matches them (upstream's <c>MEDIA_TYPES</c>).</summary>
+    private static readonly (string Extension, string MediaType)[] MediaTypes =
+    [
+        (".png", "image/png"),
+        (".zip", "application/zip"),
+        (".webm", "video/webm"),
+        (".mp4", "video/mp4"),
+        (".css", "text/css"),
+        (".csv", "text/csv"),
+        (".htm", "text/html"),
+        (".html", "text/html"),
+        (".ics", "text/calendar"),
+        (".js", "text/javascript"),
+        (".json", "application/json"),
+        (".jsonl", "application/x-ndjson"),
+        (".log", "text/plain"),
+        (".md", "text/markdown"),
+        (".ndjson", "application/x-ndjson"),
+        (".rtf", "application/rtf"),
+        (".svg", "image/svg+xml"),
+        (".tsv", "text/tab-separated-values"),
+        (".txt", "text/plain"),
+        (".vcf", "text/vcard"),
+        (".xml", "application/xml"),
+        (".yaml", "application/yaml"),
+        (".yml", "application/yaml"),
+    ];
+
     /// <summary>The media type of a file by its extension (upstream's <c>mediaTypeFor</c>).</summary>
     public static string MediaTypeFor(string relativePath)
     {
-        if (relativePath.EndsWith(".png", StringComparison.OrdinalIgnoreCase))
+        var name = relativePath.ToLowerInvariant();
+        foreach (var (extension, mediaType) in MediaTypes)
         {
-            return "image/png";
-        }
-
-        if (relativePath.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
-        {
-            return "application/zip";
-        }
-
-        if (relativePath.EndsWith(".webm", StringComparison.OrdinalIgnoreCase))
-        {
-            return "video/webm";
-        }
-
-        if (relativePath.EndsWith(".mp4", StringComparison.OrdinalIgnoreCase))
-        {
-            return "video/mp4";
-        }
-
-        if (relativePath.EndsWith(".txt", StringComparison.OrdinalIgnoreCase))
-        {
-            return "text/plain";
-        }
-
-        if (relativePath.EndsWith(".csv", StringComparison.OrdinalIgnoreCase))
-        {
-            return "text/csv";
-        }
-
-        if (relativePath.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
-        {
-            return "application/json";
-        }
-
-        if (relativePath.EndsWith(".jsonl", StringComparison.OrdinalIgnoreCase))
-        {
-            return "application/x-ndjson";
-        }
-
-        if (
-            relativePath.EndsWith(".html", StringComparison.OrdinalIgnoreCase)
-            || relativePath.EndsWith(".htm", StringComparison.OrdinalIgnoreCase)
-        )
-        {
-            return "text/html";
+            if (name.EndsWith(extension, StringComparison.Ordinal))
+            {
+                return mediaType;
+            }
         }
 
         return "application/octet-stream";
     }
 
     /// <summary>Whether the bytes of a media type are text the secret redactor can rewrite (upstream's <c>isTextLike</c>).</summary>
-    public static bool IsTextLike(string mediaType) =>
-        mediaType.StartsWith("text/", StringComparison.Ordinal) || mediaType == "application/json";
+    public static bool IsTextLike(string mediaType)
+    {
+        var separator = mediaType.IndexOf(';');
+        var baseType = (separator >= 0 ? mediaType[..separator] : mediaType).Trim().ToLowerInvariant();
+        return baseType.StartsWith("text/", StringComparison.Ordinal) || TextMediaTypes.Contains(baseType);
+    }
 
     /// <summary>
     /// Rewrites a text-like download through the session's ledger, and returns the redaction the record can claim: <c>Complete</c> once

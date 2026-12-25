@@ -173,6 +173,35 @@ public sealed class DeviceFixtureTests : BenchmarkTest
         await Expect.That(Screen.GetByTestId("Login Form")).ToBeVisibleAsync();
     }
 
+    // The app keeps a token in the keychain, which storage.clear() (the app's container) leaves behind; clearKeychain removes it.
+    [Test]
+    public async Task ClearKeychain_removes_the_token_storage_clear_leaves_behind()
+    {
+        Assume.That(Platform, Is.EqualTo(MobilePlatform.Ios), "only the iOS simulator has a keychain to clear");
+        var token = Screen.GetByTestId("token-status");
+        async Task ReopenAsync()
+        {
+            await OpenScenarioAsync("Control Inventory", async () =>
+            {
+                await App.CloseAsync();
+                await App.OpenAsync();
+            });
+            await TapTabAtPointAsync("tab-device");
+        }
+
+        await MobileContext.ClearKeychainAsync();
+        await ReopenAsync();
+        await Expect.That(token).ToHaveTextAsync("token: none");
+        await Screen.GetByTestId("save-token").TapAsync();
+        await Expect.That(token).ToHaveTextAsync("token: saved");
+        await Context.Storage.ClearAsync();
+        await ReopenAsync();
+        await Expect.That(token).ToHaveTextAsync("token: saved");
+        await MobileContext.ClearKeychainAsync();
+        await ReopenAsync();
+        await Expect.That(token).ToHaveTextAsync("token: none");
+    }
+
     // The reference promises APP_NOT_OPEN for a lost session.
     [Test]
     public async Task ForegroundApp_after_closeApp_reports_the_closed_session_as_APP_NOT_OPEN()

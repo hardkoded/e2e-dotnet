@@ -89,9 +89,26 @@ public string? MaskColor { get; init; }
 ```
 
 
-Color of the [Mask](/api/E2E/ScreenshotOptions/#E2E_ScreenshotOptions_Mask) boxes, written `#rrggbb`. Default `#ff00ff`.
+Color of the [Mask](/api/E2E/ScreenshotOptions/#E2E_ScreenshotOptions_Mask) boxes and [MaskRegions](/api/E2E/ScreenshotOptions/#E2E_ScreenshotOptions_MaskRegions), written `#rrggbb`. Default `#ff00ff`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_ScreenScreenshotOptions_MaskRegions_"></a>
+<a id="E2E_ScreenScreenshotOptions_MaskRegions"></a>
+
+### MaskRegions
+
+
+```csharp
+public IReadOnlyList<ScreenshotClip>? MaskRegions { get; init; }
+```
+
+
+Rectangles painted over before comparing, for content no locator reaches, such as a part of a canvas. Measured as `Clip` is:
+in CSS pixels from the viewport's top-left corner, or the page's with `FullPage`, never from the clip's or the locator's box.
+Painted beside [Mask](/api/E2E/ScreenshotOptions/#E2E_ScreenshotOptions_Mask)'s boxes, after the engine masks secure fields; the part outside the screenshot is left out.
+
+**Value:** [IReadOnlyList&lt;ScreenshotClip&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 
 <a id="E2E_ScreenScreenshotOptions_MaxDiffPixelRatio_"></a>
 <a id="E2E_ScreenScreenshotOptions_MaxDiffPixelRatio"></a>

@@ -634,6 +634,9 @@ internal sealed partial class MobileSurface
     /// <summary>Waits for every command an earlier attempt abandoned. Upstream's <c>settleInflight</c>.</summary>
     internal Task SettleInflightAsync(CancellationToken cancellationToken) => _inflight.SettleAsync(cancellationToken);
 
+    /// <summary>Runs <paramref name="done"/> right away when no device command is still pending, else once every dispatched one has settled. Upstream's <c>whenSettled</c>.</summary>
+    public void WhenSettled(Action done) => _inflight.WhenSettled(done);
+
     /// <summary>Sends an input under its operation's budget, or directly from a fixture call, which has none. Upstream's <c>sendInput</c>.</summary>
     internal static Task<T> SendInputAsync<T>(
         InputBudget? input,

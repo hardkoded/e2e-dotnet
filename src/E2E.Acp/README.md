@@ -19,7 +19,7 @@ IStepExecutor antigravity = AcpExecutor.Antigravity();
 IStepExecutor other = AcpExecutor.Create("agent", ["acp"]);
 ```
 
-`ClaudeCode` and `Codex` start the agent through its npm adapter, found in `node_modules` from the working directory up and run with `node`, so Node must be on the `PATH`: `npm install -D @agentclientprotocol/claude-agent-acp` or `@agentclientprotocol/codex-acp`. They turn off the agent's own tools, settings, and MCP servers, so the step tools are all it has. Sign in with `claude` or `codex login`. The agent's environment has no `E2E_SECRET_*` or `E2E_USER_*` variable. On Windows, a command for `Create` must be an executable, not a `.cmd` shim.
+`ClaudeCode` and `Codex` start the agent through its npm adapter, found in `node_modules` from the working directory up and run with `node`, so Node must be on the `PATH`: `npm install -D @agentclientprotocol/claude-agent-acp` or `@agentclientprotocol/codex-acp`. They turn off the agent's own tools, settings, and MCP servers, so the step tools are all it has. Sign in with `claude` or `codex login`. The agent's environment has no `E2E_SECRET_*`, `E2E_USER_*`, or `E2E_OAUTH_CREDENTIALS` variable. On Windows, a command for `Create` must be an executable, not a `.cmd` shim.
 
 The agent signs in the way it does on its own. The client advertises no file system or terminal, and it denies every permission request that is not for one of the step tools. A step where the agent runs a tool of its own without asking fails with `POLICY_DENIED`.
 

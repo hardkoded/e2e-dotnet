@@ -18,7 +18,7 @@ internal static partial class ScreenshotAssertion
     /// <summary>
     /// Captures for one call: the engine's viewport, or the whole page, at one image pixel per CSS pixel, so a
     /// screenshot is the same size on every device density, cut to the subject's box or the clip when there is one,
-    /// the masks painted over. A locator's match is scrolled into view before every capture, and one larger than the
+    /// the masks and mask regions painted over. A locator's match is scrolled into view before every capture, and one larger than the
     /// viewport is compared on a full-page capture where the engine takes one; a match
     /// that is not there yet is a capture still missing, so the call's poll keeps waiting and fails as an assertion. A capture the deadline cut short throws,
     /// and the poll judges it as it judges any read it cut off.
@@ -196,12 +196,29 @@ internal static partial class ScreenshotAssertion
                 image = ImageOps.FillBoxes(image, masks, call.MaskColor);
             }
 
+            // Painted on the uncut image, so a region falls on the same pixels whatever the call keeps.
+            if (call.MaskRegions.Count > 0)
+            {
+                var regionsScroll = cut.Keep?.Scrolls == true;
+                image = ImageOps.FillBoxes(
+                    image,
+                    call.MaskRegions.Select(region => ScaleBox(ScrolledBox(region, regionsScroll, scroll), boxScale)),
+                    call.MaskColor
+                );
+            }
+
             if (cut.Keep is not { } keep)
             {
                 return new Capture(image, null);
             }
 
-            return ImageOps.ClipBox(image.Width, image.Height, ScaleBox(KeptBox(keep, scroll), boxScale)) is { } clipped
+            return
+                ImageOps.ClipBox(
+                    image.Width,
+                    image.Height,
+                    ScaleBox(ScrolledBox(keep.Box, keep.Scrolls, scroll), boxScale)
+                )
+                    is { } clipped
                 ? new Capture(ImageOps.CropImage(image, clipped), null)
                 : keep.Outside(image);
         }
@@ -232,9 +249,9 @@ internal static partial class ScreenshotAssertion
         private static bool Exceeds(BoundingBox box, TraceViewport viewport) =>
             box.Width > viewport.Width || box.Height > viewport.Height;
 
-        /// <summary>A locator's box is relative to the viewport, so on a full page it moves by how far the page is scrolled. Upstream's <c>keptBox</c>.</summary>
-        private static BoundingBox KeptBox(Keep keep, Point scroll) =>
-            keep.Scrolls ? Shift(keep.Box, scroll) : keep.Box;
+        /// <summary>A box relative to the viewport (<paramref name="scrolls"/>) moves on a full page by how far the page is scrolled. Upstream's <c>scrolledBox</c>.</summary>
+        private static BoundingBox ScrolledBox(BoundingBox box, bool scrolls, Point scroll) =>
+            scrolls ? Shift(box, scroll) : box;
 
         /// <summary>
         /// Whether the expression reaches into a nested document (an engine's <c>custom</c> node with a source, such as a frame), whose hidden

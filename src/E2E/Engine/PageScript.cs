@@ -1397,6 +1397,130 @@ internal static class PageScript
         }
         """;
 
+    // The point inside the first piece of the element's own content that is in the viewport, relative to its padding box, or null. Runs in
+    // the page (upstream's firstContentArea and firstArea of box(), node-ops.ts): a label whose first content is its checkbox is clicked
+    // there, not on a link it ends with or on a floated or hidden leading child.
+    public const string FirstContentPoint = """
+        (element) => {
+          const doc = element.ownerDocument;
+          const view = doc.defaultView;
+          const ownStyle = view.getComputedStyle(element);
+          if (ownStyle.display !== 'inline') return null;
+          for (let at = element; at !== null; at = at.parentElement) {
+            const style = at === element ? ownStyle : view.getComputedStyle(at);
+            if (style.transform !== 'none') return null;
+          }
+          const firstArea = (rects) => {
+            for (const rect of rects) {
+              if (rect.width > 0 && rect.height > 0) return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+            }
+            return null;
+          };
+          const replacedTags = new Set(['img', 'video', 'audio', 'canvas', 'iframe', 'embed', 'object', 'input', 'textarea', 'select', 'button', 'meter', 'progress']);
+          const contentArea = (el, keep) => {
+            const own = () => firstArea(Array.from(el.getClientRects()).filter(keep));
+            if (!(el instanceof HTMLElement) || replacedTags.has(el.tagName.toLowerCase()) || view.getComputedStyle(el).display !== 'inline') return own();
+            const visit = (container) => {
+              const assigned = container instanceof HTMLSlotElement ? container.assignedNodes() : [];
+              const nodes = assigned.length > 0 ? assigned : Array.from(container.childNodes);
+              for (const child of nodes) {
+                if (child.nodeType === 3) {
+                  const parent = child.assignedSlot ?? child.parentElement;
+                  if (parent !== null && view.getComputedStyle(parent).visibility !== 'visible') continue;
+                  const range = doc.createRange();
+                  range.selectNode(child);
+                  const box = firstArea(Array.from(range.getClientRects()).filter(keep));
+                  if (box !== null) return box;
+                  continue;
+                }
+                if (!(child instanceof Element)) continue;
+                const style = view.getComputedStyle(child);
+                if (style.display === 'none' || style.float !== 'none' || style.position === 'absolute' || style.position === 'fixed') continue;
+                const box = style.display === 'contents' || style.visibility !== 'visible' ? visit(child.shadowRoot ?? child) : contentArea(child, keep);
+                if (box !== null) return box;
+              }
+              return null;
+            };
+            return visit(el.shadowRoot ?? el) ?? own();
+          };
+          const width = view.innerWidth;
+          const height = view.innerHeight;
+          const visible = contentArea(element, (rect) => rect.x < width && rect.y < height && rect.x + rect.width > 0 && rect.y + rect.height > 0);
+          const area = visible === null
+            ? contentArea(element, () => true)
+            : (() => {
+                const left = Math.max(0, visible.x);
+                const top = Math.max(0, visible.y);
+                const right = Math.min(width, visible.x + visible.width);
+                const bottom = Math.min(height, visible.y + visible.height);
+                return { x: left, y: top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
+              })();
+          if (area === null) return null;
+          const outer = element.getBoundingClientRect();
+          const borderLeft = Number.parseInt(ownStyle.borderLeftWidth || '', 10) || 0;
+          const borderTop = Number.parseInt(ownStyle.borderTopWidth || '', 10) || 0;
+          return { x: area.x + area.width / 2 - outer.x - borderLeft, y: area.y + area.height / 2 - outer.y - borderTop };
+        }
+        """;
+
+    // Watches whether the app replaces the element as it takes focus, before any input is committed: the focus listener runs after the
+    // page's own and a focusin on a focused replacement catches a microtask upgrade. Pair with StopFocusWatch. .NET-only.
+    public const string StartFocusWatch = """
+        (el, token) => {
+          const stopKey = Symbol.for("e2e.focusWatchStop:" + token);
+          const replacedKey = Symbol.for("e2e.focusReplaced:" + token);
+          const doc = el.ownerDocument;
+          const root = el.getRootNode();
+          const roots = globalThis[Symbol.for("e2e.closedShadowRoots")];
+          const activeOf = () => {
+            let active = root?.activeElement ?? doc?.activeElement ?? null;
+            while (active !== null && active !== undefined) {
+              const leaf = (active.shadowRoot ?? roots?.get(active))?.activeElement;
+              if (leaf === null || leaf === undefined) break;
+              active = leaf;
+            }
+            return active;
+          };
+          const stop = () => {
+            el.removeEventListener("focus", check);
+            doc?.removeEventListener("focusin", check, true);
+            root?.removeEventListener("input", stopOnOwnInput, true);
+            root?.removeEventListener("keydown", stopOnOwnInput, true);
+          };
+          const stopOnOwnInput = (event) => {
+            const path = event.composedPath ? event.composedPath() : [event.target];
+            if (path.includes(el)) stop();
+          };
+          const check = () => {
+            if (el.isConnected) return;
+            const active = activeOf();
+            if (active !== null && active !== undefined && active !== doc.body) {
+              el[replacedKey] = true;
+              stop();
+            }
+          };
+          el.addEventListener("focus", check);
+          doc?.addEventListener("focusin", check, true);
+          root?.addEventListener("input", stopOnOwnInput, true);
+          root?.addEventListener("keydown", stopOnOwnInput, true);
+          el[stopKey] = stop;
+          return true;
+        }
+        """;
+
+    /// <summary>Stops <see cref="StartFocusWatch"/> and answers whether it saw the element replaced as focus arrived. .NET-only.</summary>
+    public const string StopFocusWatch = """
+        (el, token) => {
+          const stopKey = Symbol.for("e2e.focusWatchStop:" + token);
+          const replacedKey = Symbol.for("e2e.focusReplaced:" + token);
+          if (typeof el[stopKey] === "function") el[stopKey]();
+          delete el[stopKey];
+          const replaced = el[replacedKey] === true;
+          delete el[replacedKey];
+          return replaced;
+        }
+        """;
+
     // Runs in the page (upstream's pickStandIn, actions.ts). A component library (Element Plus) hides a native checkbox or radio under its
     // label's styled spans with z-index: -1, or gives it no box at all, so Playwright refuses the input itself though a user's click there
     // reaches it through the label. Returns that label, or null to click the control itself. The choice reads the control and its labels

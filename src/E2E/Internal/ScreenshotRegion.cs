@@ -22,6 +22,10 @@ internal static class ScreenshotRegions
     public static ScreenshotRegion ParseScreenshotRegion(string api, bool? fullPage, ScreenshotClip? clip) =>
         new(fullPage ?? false, ParseClip(api, clip));
 
+    /// <summary>The <c>maskRegions</c> option of <paramref name="api"/>, checked; <c>INVALID_ARGUMENT</c> before anything is captured. Upstream's <c>parseMaskRegions</c>.</summary>
+    public static IReadOnlyList<BoundingBox> ParseMaskRegions(string api, IReadOnlyList<ScreenshotClip>? regions) =>
+        regions is null ? [] : [.. regions.Select((region, index) => ParseBox(api, $"maskRegions[{index}]", region))];
+
     /// <summary>A clip of the viewport with nothing of the viewport inside it, which no wait can fix. Upstream's <c>clipOutsideViewport</c>.</summary>
     public static TestException ClipOutsideViewport(string api, BoundingBox clip, double width, double height) =>
         new(
@@ -62,32 +66,36 @@ internal static class ScreenshotRegions
         return true;
     }
 
-    /// <summary>The <c>clip</c> option: <c>{ x, y, width, height }</c> in finite CSS pixels, with a width and height above 0.</summary>
-    private static BoundingBox? ParseClip(string api, ScreenshotClip? clip)
+    /// <summary>The <c>clip</c> option, checked as <see cref="ParseBox"/> checks it. Upstream's <c>parseClip</c>.</summary>
+    private static BoundingBox? ParseClip(string api, ScreenshotClip? clip) =>
+        clip is null ? null : ParseBox(api, "clip", clip);
+
+    /// <summary>One rectangle option: <c>{ x, y, width, height }</c> in finite CSS pixels, with a width and height above 0. Upstream's <c>parseBox</c>.</summary>
+    private static BoundingBox ParseBox(string api, string option, ScreenshotClip? box)
     {
-        if (clip is null)
+        var shape =
+            $"{api} option {option} must be {{ x, y, width, height }} in CSS pixels, with a width and height above 0";
+        if (box is null)
         {
-            return null;
+            throw new TestException("INVALID_ARGUMENT", $"{shape}, got null");
         }
 
-        var shape =
-            $"{api} option clip must be {{ x, y, width, height }} in CSS pixels, with a width and height above 0";
         if (
-            !double.IsFinite(clip.X)
-            || !double.IsFinite(clip.Y)
-            || !double.IsFinite(clip.Width)
-            || !double.IsFinite(clip.Height)
+            !double.IsFinite(box.X)
+            || !double.IsFinite(box.Y)
+            || !double.IsFinite(box.Width)
+            || !double.IsFinite(box.Height)
         )
         {
             throw new TestException("INVALID_ARGUMENT", shape);
         }
 
-        if (clip.Width <= 0 || clip.Height <= 0)
+        if (box.Width <= 0 || box.Height <= 0)
         {
-            throw new TestException("INVALID_ARGUMENT", $"{shape}, got {Number(clip.Width)}x{Number(clip.Height)}");
+            throw new TestException("INVALID_ARGUMENT", $"{shape}, got {Number(box.Width)}x{Number(box.Height)}");
         }
 
-        return new BoundingBox(clip.X, clip.Y, clip.Width, clip.Height);
+        return new BoundingBox(box.X, box.Y, box.Width, box.Height);
     }
 
     /// <summary>An engine's screenshot as pixels, for <paramref name="api"/> to cut. An engine may write another format, which a plain <c>app.screenshot()</c> passes on and a cut cannot read.</summary>

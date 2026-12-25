@@ -4656,8 +4656,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// Sends one key or chord to a tab, for whatever holds focus there: Playwright's key names, and a character off the US layout. An
         /// unknown key is <c>INVALID_ARGUMENT</c>, without the key in the message. Upstream's <c>tabKeyboard.press</c>.
         /// </summary>
-        public Task TabPressAsync(string key, OperationContext context, CancellationToken cancellationToken) =>
-            TabKeyAsync(
+        public Task TabPressAsync(string key, OperationContext context, CancellationToken cancellationToken)
+        {
+            Keys.RequirePlaywrightChord(key, "screen.keyboard.press");
+            return TabKeyAsync(
                 "keyboard.press",
                 budget =>
                 {
@@ -4688,6 +4690,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 context,
                 cancellationToken
             );
+        }
 
         /// <summary>Holds one key on a tab until <see cref="TabUpAsync"/>. Upstream's <c>tabKeyboard.down</c>.</summary>
         public Task TabDownAsync(string key, OperationContext context, CancellationToken cancellationToken) =>
@@ -4811,6 +4814,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         // Sends one key to whatever holds focus: Playwright presses a key of its US layout, and the engine sends a character off it itself (upstream's `pressKey`).
         private Task PressKeyAsync(string key, CancellationToken cancellationToken, TimeSpan? timeout)
         {
+            Keys.RequirePlaywrightChord(key, "keyboard.press");
             var character = CharacterPressing.RequireCharacterPress(key, _options.BrowserName);
             var page = Page;
             return character is null
@@ -8259,16 +8263,13 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         .ConfigureAwait(false);
                     break;
                 case LocatorAction.Hover:
-                    await element
-                        .HoverAsync(new ElementHandleHoverOptions { Timeout = budget.PlaywrightTimeout })
-                        .ConfigureAwait(false);
+                    await HoverElementAsync(element, budget).ConfigureAwait(false);
                     break;
                 case LocatorAction.Fill fill:
-                    await element
-                        .FillAsync(fill.Value, new ElementHandleFillOptions { Timeout = budget.PlaywrightTimeout })
-                        .ConfigureAwait(false);
+                    await FillElementAsync(element, fill.Value, budget).ConfigureAwait(false);
                     break;
                 case LocatorAction.Press press:
+                    Keys.RequirePlaywrightChord(press.Key, "keyboard.press");
                     await element
                         .PressAsync(press.Key, new ElementHandlePressOptions { Timeout = budget.PlaywrightTimeout })
                         .ConfigureAwait(false);
@@ -8310,9 +8311,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     await SetCheckedAsync(element, false, budget).ConfigureAwait(false);
                     break;
                 case LocatorAction.Clear:
-                    await element
-                        .FillAsync("", new ElementHandleFillOptions { Timeout = budget.PlaywrightTimeout })
-                        .ConfigureAwait(false);
+                    await FillElementAsync(element, "", budget).ConfigureAwait(false);
                     break;
                 case LocatorAction.Focus:
                     await element.FocusAsync().ConfigureAwait(false);
@@ -8344,6 +8343,223 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         EngineErrorCodes.UnsupportedCapability,
                         "Web engine cannot perform " + action.GetType().Name + "."
                     );
+            }
+        }
+
+        /// <summary>
+        /// Fills <paramref name="element"/> and, when the app swaps the field in as it takes focus, fills the copy that has focus
+        /// (e2e-inc/e2e#4018 and #4034). .NET-only: Playwright keeps writing into the detached original.
+        /// </summary>
+        private static async Task FillElementAsync(IElementHandle element, string value, OperationBudget budget)
+        {
+            var token = Guid.NewGuid().ToString("N");
+            await StartFocusWatchAsync(element, token).ConfigureAwait(false);
+            Exception? failure = null;
+            var replaced = false;
+            try
+            {
+                await element
+                    .FillAsync(value, new ElementHandleFillOptions { Timeout = budget.PlaywrightTimeout })
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+            {
+                failure = ex;
+            }
+            finally
+            {
+                replaced = await StopFocusWatchAsync(element, token).ConfigureAwait(false);
+            }
+
+            if (replaced && !await ConnectedAsync(element).ConfigureAwait(false))
+            {
+                budget.ThrowIfExpired();
+                var focused = await FocusedHandleAsync(element).ConfigureAwait(false);
+                try
+                {
+                    if (focused is IElementHandle replacement)
+                    {
+                        await replacement
+                            .FillAsync(value, new ElementHandleFillOptions { Timeout = budget.PlaywrightTimeout })
+                            .ConfigureAwait(false);
+                        return;
+                    }
+                }
+                finally
+                {
+                    if (focused is not null)
+                    {
+                        WebSupport.DisposeQuietly(focused);
+                    }
+                }
+            }
+
+            if (failure is not null)
+            {
+                throw failure;
+            }
+        }
+
+        private static async Task StartFocusWatchAsync(IElementHandle element, string token)
+        {
+            try
+            {
+                await element.EvaluateAsync<object>(PageScript.StartFocusWatch, token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+            {
+                return;
+            }
+        }
+
+        private static async Task<bool> StopFocusWatchAsync(IElementHandle element, string token)
+        {
+            try
+            {
+                return await element.EvaluateAsync<bool>(PageScript.StopFocusWatch, token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Hovers <paramref name="element"/>, through its label when the label is the only part a pointer can reach (e2e-inc/e2e#4020).
+        /// .NET-only: Playwright refuses a checkbox or radio its own label draws or covers.
+        /// </summary>
+        private static async Task HoverElementAsync(IElementHandle element, OperationBudget budget)
+        {
+            var label = await HoverLabelAsync(element).ConfigureAwait(false);
+            try
+            {
+                await (label ?? element)
+                    .HoverAsync(
+                        new ElementHandleHoverOptions { Timeout = budget.PlaywrightTimeout, Force = label is not null }
+                    )
+                    .ConfigureAwait(false);
+            }
+            finally
+            {
+                if (label is not null)
+                {
+                    WebSupport.DisposeQuietly(label);
+                }
+            }
+        }
+
+        private static async Task<IElementHandle?> HoverLabelAsync(IElementHandle element)
+        {
+            try
+            {
+                var picked = await element
+                    .EvaluateHandleAsync(PageScript.PickStandIn, Unrendered)
+                    .ConfigureAwait(false);
+                if (picked is IElementHandle label)
+                {
+                    if (await LabelCentreHitAsync(label).ConfigureAwait(false))
+                    {
+                        return label;
+                    }
+
+                    WebSupport.DisposeQuietly(label);
+                }
+                else
+                {
+                    WebSupport.DisposeQuietly(picked);
+                }
+            }
+            catch (PlaywrightException ex) when (WebErrors.Message(ex).Contains(Unrendered, StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            var fallback = await element
+                .EvaluateHandleAsync(
+                    """
+                    (node) => {
+                      const type = node instanceof HTMLInputElement ? Reflect.get(HTMLInputElement.prototype, "type", node) : undefined;
+                      if (!(node instanceof HTMLInputElement) || (type !== "checkbox" && type !== "radio")) return null;
+                      const box = node.getBoundingClientRect();
+                      if (box.width > 1 || box.height > 1) return null;
+                      return [...(node.labels ?? [])].find((label) => {
+                        const rect = label.getBoundingClientRect();
+                        if (!(rect.width > 0 && rect.height > 0 && label.checkVisibility({ visibilityProperty: true }))) return false;
+                        const hit = label.ownerDocument.elementsFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)[0];
+                        return hit !== undefined && (hit === label || label.contains(hit));
+                      }) ?? null;
+                    }
+                    """
+                )
+                .ConfigureAwait(false);
+            if (fallback is IElementHandle fallbackLabel)
+            {
+                return fallbackLabel;
+            }
+
+            WebSupport.DisposeQuietly(fallback);
+            return null;
+        }
+
+        private static async Task<bool> LabelCentreHitAsync(IElementHandle label)
+        {
+            try
+            {
+                return await label
+                    .EvaluateAsync<bool>(
+                        """
+                        (label) => {
+                          const rect = label.getBoundingClientRect();
+                          if (!(rect.width > 0 && rect.height > 0)) return false;
+                          const hit = label.ownerDocument.elementsFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)[0];
+                          return hit !== undefined && (hit === label || label.contains(hit));
+                        }
+                        """
+                    )
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+            {
+                return false;
+            }
+        }
+
+        private static async Task<IJSHandle?> FocusedHandleAsync(IElementHandle element)
+        {
+            try
+            {
+                return await element
+                    .EvaluateHandleAsync(
+                        """
+                        (el) => {
+                          const roots = globalThis[Symbol.for("e2e.closedShadowRoots")];
+                          let active = el.ownerDocument?.activeElement ?? null;
+                          while (active !== null && active !== undefined) {
+                            const leaf = (active.shadowRoot ?? roots?.get(active))?.activeElement;
+                            if (leaf === null || leaf === undefined) break;
+                            active = leaf;
+                          }
+                          return active !== null && active !== undefined && active !== el.ownerDocument?.body ? active : null;
+                        }
+                        """
+                    )
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+            {
+                return null;
+            }
+        }
+
+        private static async Task<bool> ConnectedAsync(IElementHandle element)
+        {
+            try
+            {
+                return await element.EvaluateAsync<bool>("el => el.isConnected").ConfigureAwait(false);
+            }
+            catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+            {
+                return false;
             }
         }
 
@@ -10031,16 +10247,26 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             {
                 // The operation abandons this call when cancelled; a read still in flight then must not lead to a click (upstream's signal.throwIfAborted()).
                 budget.ThrowIfExpired();
-                await element
-                    .ClickAsync(
-                        new ElementHandleClickOptions
-                        {
-                            Timeout = budget.PlaywrightTimeout,
-                            Modifiers = modifiers,
-                            Trial = trial,
-                        }
-                    )
+                var contentPoint = await element
+                    .EvaluateAsync<System.Text.Json.JsonElement?>(PageScript.FirstContentPoint)
                     .ConfigureAwait(false);
+                budget.ThrowIfExpired();
+                var options = new ElementHandleClickOptions
+                {
+                    Timeout = budget.PlaywrightTimeout,
+                    Modifiers = modifiers,
+                    Trial = trial,
+                };
+                if (contentPoint is { ValueKind: System.Text.Json.JsonValueKind.Object } position)
+                {
+                    options.Position = new Position
+                    {
+                        X = (float)position.GetProperty("x").GetDouble(),
+                        Y = (float)position.GetProperty("y").GetDouble(),
+                    };
+                }
+
+                await element.ClickAsync(options).ConfigureAwait(false);
                 return;
             }
 

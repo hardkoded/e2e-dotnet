@@ -875,10 +875,21 @@ public sealed class AcpTests : IDisposable
     [Fact]
     public async Task Keeps_e2es_secret_and_credential_variables_from_the_agent()
     {
-        var names = new[] { "E2E_SECRET_STRIPE_KEY", "E2E_USER_ADMIN_PASSWORD", "e2e_secret_lower" };
-        foreach (var name in names)
+        var variables = new (string Name, string Value)[]
         {
-            Environment.SetEnvironmentVariable(name, "value");
+            ("E2E_SECRET_STRIPE_KEY", "sk_test_value"),
+            ("E2E_USER_ADMIN_PASSWORD", "hunter2"),
+            ("e2e_secret_lower", "lower"),
+            (
+                "E2E_OAUTH_CREDENTIALS",
+                """{"openai":{"access":"oauth-access-token","refresh":"oauth-refresh-token","expires":0}}"""
+            ),
+            ("e2e_oauth_credentials", """{"openai":{"access":"lower","refresh":"lower","expires":0}}"""),
+        };
+        var before = variables.Select(v => (v.Name, Value: Environment.GetEnvironmentVariable(v.Name))).ToList();
+        foreach (var (name, value) in variables)
+        {
+            Environment.SetEnvironmentVariable(name, value);
         }
 
         try
@@ -890,6 +901,7 @@ public sealed class AcpTests : IDisposable
                 env: new Dictionary<string, string>
                 {
                     ["E2E_SECRET_OTHER"] = "also-secret",
+                    ["E2E_OAUTH_CREDENTIALS"] = """{"openai":{"access":"override"}}""",
                     ["E2E_ACP_TEST_KEPT"] = "1",
                 }
             );
@@ -905,13 +917,14 @@ public sealed class AcpTests : IDisposable
             Assert.DoesNotContain(env, name =>
                 name.StartsWith("E2E_SECRET_", StringComparison.OrdinalIgnoreCase)
                 || name.StartsWith("E2E_USER_", StringComparison.OrdinalIgnoreCase)
+                || name.Equals("E2E_OAUTH_CREDENTIALS", StringComparison.OrdinalIgnoreCase)
             );
         }
         finally
         {
-            foreach (var name in names)
+            foreach (var (name, value) in before)
             {
-                Environment.SetEnvironmentVariable(name, null);
+                Environment.SetEnvironmentVariable(name, value);
             }
         }
     }
