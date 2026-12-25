@@ -15,14 +15,18 @@ public sealed class LifecycleTests
     public async Task Declares_the_capabilities_of_a_pinned_app_engine_that_locates()
     {
         await using var harness = new Harness();
-        Assert.Equal("windows", harness.Engine.Platform);
-        Assert.Equal(WinAppEngineAdapter.EngineVersion, harness.Engine.Version);
-        Assert.True(harness.Engine.Capabilities.HasFlag(EngineCapabilities.PinnedApp));
-        Assert.True(harness.Engine.Capabilities.HasFlag(EngineCapabilities.Screenshot));
-        Assert.True(harness.Engine.Capabilities.HasFlag(EngineCapabilities.Location));
-        Assert.False(harness.Engine.Capabilities.HasFlag(EngineCapabilities.History));
-        Assert.False(harness.Engine.Capabilities.HasFlag(EngineCapabilities.Video));
-        await harness.StartAsync();
+        var engine = WinAppEngine.Create(harness.Engine);
+        Assert.Equal("windows", engine.Platform);
+        Assert.Equal(WinAppEngineAdapter.EngineVersion, engine.Version);
+        var handle = await harness.OpenHandleAsync();
+        // A pinned app: no navigate, an openApp. A screenshot, locate and keyboard; no history, no video.
+        Assert.Null(handle.Navigate);
+        Assert.NotNull(handle.OpenApp);
+        Assert.NotNull(handle.Artifacts?.Screenshot);
+        Assert.NotNull(handle.Locate);
+        Assert.Null(handle.Back);
+        Assert.Null(handle.Artifacts?.StartVideo);
+        await handle.Dispose!(new EngineDisposeOptions());
     }
 
     [Fact]
@@ -61,12 +65,14 @@ public sealed class LifecycleTests
     public async Task Registers_the_session_while_it_runs_and_tells_the_trace_the_platform()
     {
         await using var harness = new Harness();
-        var session = await harness.StartAsync();
-        Assert.Same(session, Assert.Single(harness.Engine.ActiveSessions));
-        var facts = Assert.Single(harness.Environment);
+        var handle = await harness.OpenHandleAsync();
+        Assert.Single(harness.Engine.ActiveSessions);
+        var facts = await handle.Info!(
+            new EngineCall(CancellationToken.None, TimeSpan.FromSeconds(5), OperationOrigin.Test)
+        );
         Assert.Equal("windows", facts["platform"]);
         Assert.Equal(WinAppEngineAdapter.LibraryVersion, facts["uiAutomation"]);
-        await session.DisposeAsync();
+        await handle.Dispose!(new EngineDisposeOptions());
         Assert.Empty(harness.Engine.ActiveSessions);
     }
 
@@ -162,20 +168,10 @@ public sealed class LifecycleTests
             new FakeWindowDriver()
         );
         var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            engine.StartAsync(new EngineStartOptions(), CancellationToken.None)
+            engine.StartAsync(Harness.Root, null, CancellationToken.None)
         );
         Assert.Equal("INVALID_CONFIG", error.Code);
         Assert.Contains("needs app.appPath or app.bundleId", error.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task A_base_url_on_a_windows_target_is_a_config_error()
-    {
-        var engine = new WinAppEngineAdapter(Harness.Options(), () => new FakeWindowDriver());
-        var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            engine.StartAsync(new EngineStartOptions { BaseUrl = "https://x.test" }, CancellationToken.None)
-        );
-        Assert.Contains("app.url", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]

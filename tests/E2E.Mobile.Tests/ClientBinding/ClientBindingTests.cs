@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json.Nodes;
+using E2E.Engine;
 
 namespace E2E.Mobile.Tests.ClientBinding;
 
@@ -66,20 +67,46 @@ public sealed class ClientBindingTests
     }
 
     [Fact]
-    public async Task Partial_Omits_storage_on_opened_handles_when_AGENT_DEVICE_DAEMON_BASE_URL_points_at_a_remote_daemon()
+    public async Task Omits_storage_on_opened_handles_when_AGENT_DEVICE_DAEMON_BASE_URL_points_at_a_remote_daemon()
     {
         var dir = Directory.CreateTempSubdirectory("e2e-client-binding-").FullName;
         try
         {
-            var h = await StateHarness.BootAsync(
-                MobilePlatform.Android,
-                "com.example.app",
-                receiptDir: dir,
-                daemonBaseUrl: "https://ambient.example",
-                device: "R5CT1234ABC"
+            var h = Harness.Create(
+                options => options with { Platform = MobilePlatform.Android, Device = "R5CT1234ABC" },
+                app: app => app with { BundleId = "com.example.app" }
             );
-            Assert.False(h.DeclaresStorage);
-            await h.EndAttemptAsync();
+            h.Environment["AGENT_DEVICE_DAEMON_BASE_URL"] = "https://ambient.example";
+            h.Fake.Respond(DeviceMethods.DevicesBoot, _ => new JsonObject
+            {
+                ["platform"] = "android",
+                ["target"] = "mobile",
+                ["device"] = "Test Device",
+                ["id"] = "R5CT1234ABC",
+                ["kind"] = "device",
+                ["booted"] = true,
+            });
+            var (worker, handle) = await StateHarness.LaunchAsync(
+                MobileEngine.BuildEngine(h.Engine.Runtime),
+                StateHarness.WorkerData("android", dir, "R5CT1234ABC"),
+                h.Root
+            );
+            var cleanup = new EngineDisposeOptions { Timeout = TimeSpan.FromSeconds(10) };
+            try
+            {
+                Assert.Null(handle.Storage);
+            }
+            finally
+            {
+                try
+                {
+                    await handle.Dispose!(cleanup);
+                }
+                finally
+                {
+                    await worker.Dispose(cleanup);
+                }
+            }
         }
         finally
         {

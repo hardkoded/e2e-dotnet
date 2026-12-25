@@ -22,8 +22,9 @@ public sealed class WindowsTargetsTests
     [Fact]
     public void Builds_the_windows_engine_of_the_target_on_windows()
     {
-        var engine = Targets.Create(Target, Environment(), isWindows: true);
+        var engine = Targets.Adapter(Target, Environment(), isWindows: true);
         Assert.Equal("windows", engine.Platform);
+        Assert.Equal("windows", Targets.Create(Target, Environment(), isWindows: true).Platform);
         Assert.Equal("desk", engine.Options.TargetName);
         Assert.Equal("bin/Desk.exe", engine.Options.App.AppPath);
         Assert.Equal("Desk", engine.Options.App.BundleId);
@@ -32,7 +33,7 @@ public sealed class WindowsTargetsTests
     [Fact]
     public void Lets_E2E_WINAPP_APP_PATH_name_the_build_over_the_target()
     {
-        var engine = Targets.Create(Target, Environment(("E2E_WINAPP_APP_PATH", "out/Desk.exe")), isWindows: true);
+        var engine = Targets.Adapter(Target, Environment(("E2E_WINAPP_APP_PATH", "out/Desk.exe")), isWindows: true);
         Assert.Equal("out/Desk.exe", engine.Options.App.AppPath);
     }
 

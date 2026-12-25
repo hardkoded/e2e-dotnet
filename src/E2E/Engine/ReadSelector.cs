@@ -56,6 +56,22 @@ internal static partial class ReadSelector
     public static bool FiltersNativeState(LocatorExpression expression) =>
         HasStateRoleSelector(expression) && !HasQuery(expression);
 
+    /// <summary>
+    /// Whether <paramref name="expression"/> can be projected without our main-world engines, so Playwright matches it in its utility world,
+    /// past getters the page or a named form control defines. A <c>visible</c>, <c>displayValue</c>, or exact string label query runs an
+    /// engine of ours in the main world, and a <c>*</c> capture is only refused by <c>e2e-read</c>. .NET-only.
+    /// </summary>
+    public static bool ReadsOffPage(LocatorExpression expression) =>
+        !expression.Visible
+        && expression.Kind != "displayValue"
+        && !(expression is { Kind: "label", Exact: true, Value.Pattern: null })
+        && !(
+            expression is { Kind: "custom", Type: "selector" }
+            && expression.CustomValue?.AsString() is { } selector
+            && WebLocators.SelectorParts(selector).Any(part => part.TrimStart().StartsWith('*'))
+        )
+        && Children(expression).All(ReadsOffPage);
+
     private static bool HasStateRoleSelector(LocatorExpression expression) =>
         (
             expression is { Kind: "custom", Type: "selector" }
@@ -352,6 +368,32 @@ internal static partial class ReadSelector
             return nodeOf;
           };
           return arg.elements.map((element) => readerOf()(element, arg.testIdAttribute));
+        }
+        """;
+
+    /// <summary>
+    /// Whether the document of the element it is evaluated on recorded a closed shadow root, which only our main-world engines reach.
+    /// </summary>
+    public const string HasClosedShadowRootsFunction =
+        """(elements) => elements.length > 0 && (globalThis[Symbol.for("e2e.closedShadowRoots")]?.count ?? 0) > 0""";
+
+    /// <summary>
+    /// <see cref="ReadElementsFunction"/> for the matches of a utility-world query: null, which sends the locate to the main-world path,
+    /// when the document recorded a closed shadow root the query could not search, or the page removed a match between the query and
+    /// this read. .NET-only.
+    /// </summary>
+    public static readonly string ReadOffPageFunction = $$"""
+        (first, arg) => {
+          if ((globalThis[Symbol.for("e2e.closedShadowRoots")]?.count ?? 0) > 0) return null;
+          if (!arg.elements.every((element) => element.isConnected)) return null;
+          // Each element keeps the mark e2e-read leaves on the ones it read.
+          const key = Symbol.for({{JsonSerializer.Serialize(ReadsKey)}});
+          for (const element of arg.elements) {
+            if (!Object.prototype.hasOwnProperty.call(element, key)) {
+              Object.defineProperty(element, key, { value: new Map(), enumerable: false, configurable: false, writable: false });
+            }
+          }
+          return ({{ReadElementsFunction}})(first, arg);
         }
         """;
 

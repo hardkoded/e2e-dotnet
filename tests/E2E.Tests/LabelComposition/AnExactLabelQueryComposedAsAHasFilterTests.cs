@@ -112,10 +112,10 @@ public sealed class AnExactLabelQueryComposedAsAHasFilterTests
         });
     }
 
-    // Partial: upstream queries substrings (exact: false), which the port hands to Playwright's getByLabel in the page's main world,
-    // where the shadowing controls still answer for the property, and the reader's exact query reads aria-label beside
+    // Partial: upstream queries substrings (exact: false), which the port hands to Playwright's getByLabel, whose label engine reads the
+    // form's ariaLabelledByElements property that the controls shadow, and the reader's exact query reads aria-label beside
     // aria-labelledby, where upstream reads one label source (e2e-inc/e2e#3664, not ported). The exact queries of the three labels are
-    // checked, without upstream's empty "Fallback" one (issue #4386).
+    // checked, without upstream's empty "Fallback" one.
     [Fact]
     public async Task Partial_Finds_a_form_by_its_label_when_named_controls_shadow_ariaLabelledByElements()
     {
