@@ -15,10 +15,10 @@ public sealed class ContextDeviceMembersTests
     public async Task Adds_the_device_members_to_context_flat_names_the_device_in_metadata_and_keeps_device_as_the_deprecated_alias()
     {
         var harness = Harness.Create();
-        var handle = await Started(harness);
+        var (worker, handle) = await Started(harness);
         try
         {
-            var session = Assert.Single(harness.Engine.ActiveSessions);
+            var session = Assert.Single(harness.Engine.ActiveSurfaces);
             var screen = new Screen(
                 session.ObserveAsync,
                 session.PerformAsync,
@@ -41,7 +41,7 @@ public sealed class ContextDeviceMembersTests
         }
         finally
         {
-            await Ended(handle);
+            await Ended(worker, handle);
         }
     }
 
@@ -450,13 +450,13 @@ public sealed class ContextDeviceMembersTests
         Assert.Equal(before, h.Fake.Calls.Count);
     }
 
-    private static Task Tap(DeviceSession session, SemanticNode node) =>
+    private static Task Tap(MobileSurface session, SemanticNode node) =>
         session.PerformAsync(node, new LocatorAction.Tap(), OperationContext.Test, CancellationToken.None);
 
     /// <summary>One <c>tv_remote</c> call, as the agent makes it.</summary>
     private static Task<string> RemoteTool(Harness h, string key) =>
         MobileTools
-            .TvTools(h.Engine)["tv_remote"]
+            .TvTools(h.Engine.Definition)["tv_remote"]
             .ExecuteAsync(new JsonObject { ["key"] = key }, CancellationToken.None);
 
     private static Harness Android(string? bundleId = null, bool pinned = true) =>
@@ -466,7 +466,7 @@ public sealed class ContextDeviceMembersTests
             app => bundleId is null ? app : app with { BundleId = bundleId }
         );
 
-    private static async Task<(Harness H, DeviceSession Session, Screen Screen, Device Device)> WithSteps()
+    private static async Task<(Harness H, MobileSurface Session, Screen Screen, Device Device)> WithSteps()
     {
         var h = Harness.Create();
         var session = await OpenAttempt(h);
@@ -495,39 +495,15 @@ public sealed class ContextDeviceMembersTests
             h.Fake.Calls.Skip(skip).Select(call => call.Method + ":" + call.Args?["state"]?.GetValue<string>())
         );
 
-    private static async Task<EngineHandle> Started(Harness harness)
+    private static async Task<(TestWorker Worker, EngineSessionHandle Handle)> Started(Harness harness)
     {
-        var handle = MobileEngine.BuildHandle(harness.Engine.Runtime);
-        await handle.Init!(
-            new EngineInitInfo
-            {
-                RunId = "run",
-                TargetName = "ios",
-                WorkerSlot = 0,
-                Env = new Dictionary<string, string?>(),
-                ProjectRoot = harness.Root,
-                Log = _ => { },
-            }
-        );
-        await handle.StartAttempt!(
-            new EngineAttemptContext
-            {
-                AttemptId = "a1",
-                ArtifactsDir = Path.Combine(harness.Root, "artifacts"),
-                ResolveSecret = (_, _) => throw new InvalidOperationException("no secrets"),
-                AppLog = _ => { },
-                Navigation = _ => { },
-                Environment = _ => { },
-            }
-        );
-        return handle;
+        var worker = await TestWorker.StartAsync(harness);
+        return (worker, await worker.OpenAsync());
     }
 
-    private static async Task Ended(EngineHandle handle)
+    private static async Task Ended(TestWorker worker, EngineSessionHandle handle)
     {
-        await handle.EndAttempt!(new EngineCleanupContext(CancellationToken.None, TimeSpan.FromSeconds(5)));
-        await handle.Dispose!(
-            new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(5), Signal = CancellationToken.None }
-        );
+        await handle.Dispose!(new EngineDisposeOptions { Timeout = TimeSpan.FromSeconds(5) });
+        await worker.DisposeAsync();
     }
 }

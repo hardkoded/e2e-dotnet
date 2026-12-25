@@ -1,6 +1,6 @@
 ---
 title: "MobileTargetEngine"
-description: "Builds the MobileEngineAdapter of an ios or android config target, for e2e explore and e2e mcp. There is no upstream counterpart: upstream's config holds a l..."
+description: "Builds the MobileEngine of an ios or android config target, for e2e explore and e2e mcp. There is no upstream counterpart: upstream's config holds a live eng..."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public static class MobileTargetEngine
 ```
 
 
-Builds the [MobileEngineAdapter](/api/E2E.Mobile/MobileEngineAdapter/) of an `ios` or `android` config target, for `e2e explore` and `e2e mcp`.
+Builds the [MobileEngine](/api/E2E.Mobile/MobileEngine/) of an `ios` or `android` config target, for `e2e explore` and `e2e mcp`.
 There is no upstream counterpart: upstream's config holds a live engine handle, provider included. The target's platform and its
 `app.bundleId` or `app.appPath` decide the engine, as for the NUnit and xUnit adapters; `E2E_MOBILE_DEVICE` names the
 simulator or emulator, and `E2E_MOBILE_PROVIDER` names a hosted provider, which the host supplies. The engine leases the hosted
@@ -38,7 +38,7 @@ device when its session opens and releases it when the session closes.
 
 
 ```csharp
-public static MobileEngineAdapter Create(TargetConfig target)
+public static Engine<MobileWorkerData> Create(TargetConfig target)
 ```
 
 
@@ -50,7 +50,7 @@ Builds the engine of `target`, which drives a local device.
 | --- | --- | --- |
 | `target` | [TargetConfig](/api/E2E/TargetConfig/) |  |
 
-**Returns:** [MobileEngineAdapter](/api/E2E.Mobile/MobileEngineAdapter/)
+**Returns:** `Engine<MobileWorkerData>`
 
 **Exceptions**
 
@@ -64,7 +64,7 @@ Builds the engine of `target`, which drives a local device.
 
 
 ```csharp
-public static MobileEngineAdapter Create(TargetConfig target, Func<string, IDeviceProvider> hostedProvider)
+public static Engine<MobileWorkerData> Create(TargetConfig target, Func<string, IDeviceProvider> hostedProvider)
 ```
 
 
@@ -78,7 +78,7 @@ Builds the engine of `target`. With `E2E_MOBILE_PROVIDER` set to a name other th
 | `target` | [TargetConfig](/api/E2E/TargetConfig/) |  |
 | `hostedProvider` | [Func&lt;string, IDeviceProvider&gt;](https://learn.microsoft.com/dotnet/api/system.func-2) |  |
 
-**Returns:** [MobileEngineAdapter](/api/E2E.Mobile/MobileEngineAdapter/)
+**Returns:** `Engine<MobileWorkerData>`
 
 <a id="E2E_Mobile_MobileTargetEngine_DevicePermissionsOf_"></a>
 <a id="E2E_Mobile_MobileTargetEngine_DevicePermissionsOf_System_String_System_Collections_Generic_IReadOnlyDictionary_System_String_E2E_AppPermissionState__"></a>

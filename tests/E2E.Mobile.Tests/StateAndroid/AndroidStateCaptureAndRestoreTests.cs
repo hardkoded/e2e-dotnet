@@ -44,12 +44,12 @@ public sealed class AndroidStateCaptureAndRestoreTests : StateTestBase
         await h.OpenAppAsync(StateCall());
         var state = await h.GetStorageAsync(StateCall());
         Assert.Equal("INVALID_STATE", (await Rejection(h.ObserveAsync(StateCall()))).Code);
-        await h.Handle.Session!.OpenApp!(
+        await h.Handle.OpenApp!(
             new MobileAppOpenOptions
             {
                 LaunchArgumentValues = new Dictionary<string, LaunchArgumentValue?> { ["restored"] = true },
             },
-            StateCall()
+            StateHarness.Of(StateCall())
         );
         Assert.True(h.Fake.LastArgs("apps.open")!["relaunch"]!.GetValue<bool>());
         // The blob is gzip: the port's EngineStorageData carries bytes, with no media type of its own.

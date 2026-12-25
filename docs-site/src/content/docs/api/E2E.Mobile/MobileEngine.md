@@ -25,8 +25,6 @@ contributes the [Device](/api/E2E.Mobile/Device/) members on `context` and as th
 contributes `browser`. .NET-only holder name: C# has no free functions. A worker owns one `MobileSurface` per worker
 (`MobileWorkerScope`) over the `MobileRuntime` every worker shares, as upstream's `buildEngine` assembles
 its engine over a `MobileRuntime` (`worker.ts`) whose `startWorker` drives an `AgentDeviceSurface` (`surface.ts`).
-[MobileEngineAdapter](/api/E2E.Mobile/MobileEngineAdapter/) remains the in-tree [IEngine](/api/E2E.Engine/IEngine/) the fixture hosts and the standalone
-hosts still start sessions on, until #4431 moves them and retires [MobileEngineAdapter](/api/E2E.Mobile/MobileEngineAdapter/).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 

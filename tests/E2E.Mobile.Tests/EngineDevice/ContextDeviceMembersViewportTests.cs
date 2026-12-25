@@ -162,7 +162,7 @@ public sealed class ContextDeviceMembersViewportTests
         Assert.Contains("viewport is unknown", failure.Message);
     }
 
-    private static Device Fixture(DeviceSession session, Func<OperationContext> operation)
+    private static Device Fixture(MobileSurface session, Func<OperationContext> operation)
     {
         var screen = new Screen(
             session.ObserveAsync,

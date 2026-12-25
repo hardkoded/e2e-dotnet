@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Engine;
+
 namespace E2E.Mobile;
 
 /// <summary>
@@ -17,7 +19,7 @@ internal static class MobileAppHost
     // Guards s_engine and AttachesToRunningApp; Gate above guards InstalledDevices.
     private static readonly Lock EngineLock = new();
     private static readonly HashSet<string> InstalledDevices = new(StringComparer.Ordinal);
-    private static MobileEngineAdapter? s_engine;
+    private static Engine<MobileWorkerData>? s_engine;
 
     /// <summary>The next <see cref="ShareEngine"/> starts from no shared engine. .NET-only: a test of the host runs in a process that other tests share.</summary>
     internal static void Reset()
@@ -40,7 +42,7 @@ internal static class MobileAppHost
     }
 
     /// <summary>The engine whose hosted device the run shares, or null when the tests drive a local one.</summary>
-    internal static MobileEngineAdapter? Engine => s_engine;
+    internal static Engine<MobileWorkerData>? SharedEngine => s_engine;
 
     /// <summary>True when the tests attach to an app that is already running (the DevFlow agent): there is no build to install and no relaunch.</summary>
     internal static bool AttachesToRunningApp { get; private set; }
@@ -130,7 +132,7 @@ internal static class MobileAppHost
                 ?? throw new InvalidOperationException(
                     $"E2E_MOBILE_PROVIDER must be local, {HostedDeviceProviders.Names}, not {name}."
                 );
-            var engine = new MobileEngineAdapter(options(provider));
+            var engine = MobileEngine.Create(options(provider));
             AttachesToRunningApp = name == "devflow";
             s_engine = engine;
         }
@@ -140,24 +142,27 @@ internal static class MobileAppHost
     /// The engine of one local test attempt. With <see cref="MobileOptions.Devices"/> set, the engine leases one device of the pool
     /// for its attempt, so parallel fixtures take distinct devices from it and a test waits while every device is in use.
     /// </summary>
-    internal static MobileEngineAdapter CreateLocalEngine(Func<IDeviceProvider?, MobileOptions> options)
+    internal static Engine<MobileWorkerData> CreateLocalEngine(Func<IDeviceProvider?, MobileOptions> options)
     {
-        var engine = new MobileEngineAdapter(options(null));
-        if (
-            engine.Options.Devices is { Count: > 0 }
-            && engine.Options.Device is null
-            && engine.Options.Provider is null
-        )
+        var declared = options(null);
+        var engine = MobileEngine.Create(declared);
+        if (declared.Devices is { Count: > 0 } && declared.Device is null && declared.Provider is null)
         {
-            engine.Runtime.DevicePoolCoordinator = MobileDevicePoolCoordinator.Shared;
+            MobileEngine.RuntimeOf(engine)!.DevicePoolCoordinator = MobileDevicePoolCoordinator.Shared;
         }
 
         return engine;
     }
 
+    /// <summary>Gives back the pool device <paramref name="engine"/> leased for an attempt that could not start.</summary>
+    internal static Task ReleaseUnstartedAttemptAsync(Engine<MobileWorkerData>? engine) =>
+        engine is null || MobileEngine.RuntimeOf(engine) is not { } runtime
+            ? Task.CompletedTask
+            : runtime.ReleaseUnstartedAttemptAsync();
+
     /// <summary>Installs the build once per device, then launches the app fresh. A device keeps the build between tests.</summary>
     internal static async Task InstallAndOpenAsync(
-        MobileContext device,
+        E2E.Context context,
         string appId,
         string? appPath,
         CancellationToken cancellationToken
@@ -166,14 +171,14 @@ internal static class MobileAppHost
         if (AttachesToRunningApp)
         {
             // The DevFlow agent runs inside the app you launched: there is no build to install, and an open attaches to it without a relaunch.
-            await device.App.OpenAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+            await context.App.OpenAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
             return;
         }
 
         await Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var metadata = device.Metadata;
+            var metadata = (MobileMetadata)context.Metadata!;
             var installedKey =
                 !string.IsNullOrEmpty(metadata.DeviceId) ? metadata.DeviceId
                 : !string.IsNullOrEmpty(metadata.DeviceName) ? metadata.DeviceName
@@ -182,7 +187,7 @@ internal static class MobileAppHost
             {
                 if (appPath is not null)
                 {
-                    await device.App.Members<MobileApp>().InstallAsync().ConfigureAwait(false);
+                    await context.App.Members<MobileApp>().InstallAsync().ConfigureAwait(false);
                 }
 
                 InstalledDevices.Add(installedKey);
@@ -194,6 +199,6 @@ internal static class MobileAppHost
         }
 
         // A device target has no URL: app.open() launches the pinned app fresh, and Restart keeps the fresh launch every test starts with.
-        await device.App.OpenAsync(new AppOpenOptions { Restart = true }, cancellationToken).ConfigureAwait(false);
+        await context.App.OpenAsync(new AppOpenOptions { Restart = true }, cancellationToken).ConfigureAwait(false);
     }
 }

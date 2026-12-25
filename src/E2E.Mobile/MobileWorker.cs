@@ -129,17 +129,26 @@ internal static class MobileWorker
         private volatile bool _disposed;
 
         /// <summary>Ends the worker: an open still under way stops, and none starts after. Upstream's <c>dispose</c>.</summary>
-        public Task DisposeAsync(EngineDisposeOptions dispose)
+        public async Task DisposeAsync(EngineDisposeOptions dispose)
         {
             _disposed = true;
-            return root.DisposeAsync(
-                new EngineDisposeContext
-                {
-                    CleanupTimeout = dispose.Timeout ?? E2EDefaults.CleanupTimeout,
-                    Signal = dispose.Signal,
-                    ReuseSignal = dispose.ReuseSignal,
-                }
-            );
+            try
+            {
+                await root.DisposeAsync(
+                        new EngineDisposeContext
+                        {
+                            CleanupTimeout = dispose.Timeout ?? E2EDefaults.CleanupTimeout,
+                            Signal = dispose.Signal,
+                            ReuseSignal = dispose.ReuseSignal,
+                        }
+                    )
+                    .ConfigureAwait(false);
+            }
+            finally
+            {
+                // .NET-only: a runtime that leased one device of a shared pool for its test gives it back with its worker.
+                runtime.ReleaseDeviceLease();
+            }
         }
 
         /// <summary>Opens one handle: an app on one device. Upstream's <c>launch</c> of <c>MobileWorkerScope</c>.</summary>
@@ -221,11 +230,7 @@ internal static class MobileWorker
                     );
                 }
 
-                session = EngineHandleBridge.ToSessionHandle(
-                    MobileEngine.HandleOver(runtime, scope, attemptId),
-                    init.RunId,
-                    attemptId
-                );
+                session = MobileHandle.SessionHandle(scope, init.RunId, attemptId);
             }
             catch
             {

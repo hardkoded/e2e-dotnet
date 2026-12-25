@@ -11,13 +11,13 @@ namespace E2E.Mobile.Tests.Engine;
 
 public sealed class DeviceFixtureTests
 {
-    private static Task Tap(DeviceSession session, SemanticNode node) =>
+    private static Task Tap(MobileSurface session, SemanticNode node) =>
         session.PerformAsync(node, new LocatorAction.Tap(), OperationContext.Test, CancellationToken.None);
 
     /// <summary>One <c>tv_remote</c> call, as the agent makes it.</summary>
     private static Task<string> RemoteTool(Harness h, string key) =>
         MobileTools
-            .TvTools(h.Engine)["tv_remote"]
+            .TvTools(h.Engine.Definition)["tv_remote"]
             .ExecuteAsync(new JsonObject { ["key"] = key }, CancellationToken.None);
 
     private static Harness Android(string? bundleId = null, bool pinned = true) =>
@@ -137,7 +137,7 @@ public sealed class DeviceFixtureTests
         var session = await OpenAttempt(h);
         await session.Device.SetLocaleAsync("fr-FR");
         await Assert.ThrowsAsync<EngineException>(() =>
-            session.Surface.CloseAsync(TimeSpan.FromMilliseconds(400), CancellationToken.None)
+            session.CloseAsync(TimeSpan.FromMilliseconds(400), CancellationToken.None)
         );
     }
 }

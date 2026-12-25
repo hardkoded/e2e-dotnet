@@ -10,7 +10,7 @@ namespace E2E.Mobile.Tests.Provider;
 /// <remarks>
 /// Upstream's <c>describe('device provider recording')</c> of <c>provider.test.ts</c>. Upstream's worker is the engine here, which keeps the device of
 /// its slot across the attempts that run on it: <c>startAttempt</c> is <see cref="Harness.Boot"/> (with the attempt's id), <c>endAttempt</c> is
-/// <see cref="MobileEngineAdapter.EndAttemptAsync"/>, and <c>dispose</c> with a <c>reuseSignal</c> is the internal <c>DisposeAsync</c> overload.
+/// <see cref="TestEngine.EndAttemptAsync"/>, and <c>dispose</c> with a <c>reuseSignal</c> is the internal <c>DisposeAsync</c> overload.
 /// </remarks>
 public sealed class DeviceProviderRecordingTests : IDisposable
 {
@@ -158,7 +158,7 @@ public sealed class DeviceProviderRecordingTests : IDisposable
     private static readonly Dictionary<string, string?> Token = new() { ["DEVICE_SERVICE_TOKEN"] = "t" };
 
     /// <summary>Prepares one leased slot in the runner, then boots a worker on it from the environment prepare returned.</summary>
-    private async Task<(Harness Worker, DeviceSession Session)> LeasedWorker(
+    private async Task<(Harness Worker, MobileSurface Session)> LeasedWorker(
         IDeviceProvider provider,
         string attemptId = "a1"
     )

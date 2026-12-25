@@ -9,7 +9,7 @@ dotnet add package E2E.Mobile.DevFlow
 DevFlow is an HTTP agent that runs inside a MAUI app in Debug builds (`builder.AddMauiDevFlowAgent()` from the `Microsoft.Maui.DevFlow.Agent` package). This package holds an `IDeviceClient` over that agent and the provider, `DevFlowAgents`, that finds it. `MobileEngine` reads the app's visual tree from the agent instead of the OS accessibility tree, so every control reports its `AutomationId`, and no Node or agent-device daemon is needed.
 
 ```csharp
-var engine = new MobileEngineAdapter(new MobileOptions
+var engine = MobileEngine.Create(new MobileOptions
 {
     Platform = MobilePlatform.Ios,
     Provider = new DevFlowAgents(),
@@ -46,57 +46,33 @@ Give each control a test calls an `AutomationId`. The tests find a control by it
 
 Add `E2E`, `E2E.NUnit`, `E2E.Mobile`, and this package (`dotnet add package E2E.Mobile.DevFlow`). Put an `e2e.config.json` next to the tests. It holds the agent's model and a short description of the app, as in the [sample](https://github.com/hardkoded/e2e-dotnet/tree/main/samples/MobileAppDeclaration.E2ETests/e2e.config.json). Steps that use the agent (`Agent.ActAsync`) need a model login. Steps that only use `Screen` and `Expect` do not.
 
-The NUnit adapter starts one engine per test and does not run the engine's prepare and finish hooks. So one `[SetUpFixture]` runs them once for the whole run. Every test then shares one engine, and so one lease on the agent:
-
-```csharp
-using E2E;
-using E2E.Mobile;
-using E2E.Mobile.DevFlow;
-
-[SetUpFixture]
-public sealed class DevFlowSetup
-{
-    private static readonly MobileOptions Options = new()
-    {
-        Platform = MobilePlatform.Ios,
-        TargetName = "myapp",
-        App = new E2E.Mobile.MobileAppDeclaration { BundleId = "com.example.myapp" },
-        Provider = new DevFlowAgents(new DevFlowAgentsOptions { AppName = "MyApp" }),
-    };
-
-    private static readonly string RunId = Guid.NewGuid().ToString("N")[..12];
-    private static readonly Dictionary<string, string?> Env = Environment.GetEnvironmentVariables()
-        .Cast<System.Collections.DictionaryEntry>()
-        .ToDictionary(entry => (string)entry.Key, entry => (string?)entry.Value, StringComparer.Ordinal);
-
-    internal static MobileEngine Engine { get; } = new(Options);
-
-    [OneTimeSetUp]
-    public Task AttachAsync() => Engine.PrepareAsync(
-        new MobilePrepareInfo { RunId = RunId, TargetName = "myapp", ProjectRoot = E2EConfig.Discover().ProjectRoot, Slots = 1, Env = Env, App = Options.App, Log = NUnit.Framework.TestContext.Progress.WriteLine },
-        NUnit.Framework.TestContext.CurrentContext.CancellationToken);
-
-    [OneTimeTearDown]
-    public Task ReleaseAsync() => Engine.FinishAsync(
-        new MobileFinishInfo { RunId = RunId, TargetName = "myapp", Env = Env, Log = NUnit.Framework.TestContext.Progress.WriteLine },
-        CancellationToken.None);
-}
-```
-
-Then a base class that hands the shared engine to each test, and a test:
+A test base class holds one engine and returns it from `CreateEngineDefinition`. Every test then shares that engine, and so one lease on the agent:
 
 ```csharp
 using E2E.Engine;
+using E2E.Mobile;
+using E2E.Mobile.DevFlow;
 using E2E.NUnit;
+using NUnit.Framework;
 
 public abstract class MyAppTest : E2ETest
 {
-    protected override IEngine CreateEngine() => DevFlowSetup.Engine;
+    // One engine for the whole run: the run prepares it before the first test and releases it after the last.
+    private static readonly Engine<MobileWorkerData> DevFlow = MobileEngine.Create(
+        new MobileOptions
+        {
+            Platform = MobilePlatform.Ios,
+            TargetName = "myapp",
+            App = new MobileAppDeclaration { BundleId = "com.example.myapp" },
+            Provider = new DevFlowAgents(new DevFlowAgentsOptions { AppName = "MyApp" }),
+        }
+    );
 
-    // Checks that the agent runs the app the target names. It does not launch or relaunch it.
+    protected override IEngineDefinition? CreateEngineDefinition() => DevFlow;
+
+    // Attaches to the app you launched, and checks that the agent runs it. It does not launch or relaunch it.
     [SetUp]
-    public Task OpenAppAsync() =>
-        DevFlowSetup.Engine.ActiveSessions.Single().Device.OpenAppAsync("com.example.myapp");
+    public Task OpenAppAsync() => App.OpenAsync();
 }
 
 public sealed class CounterTests : MyAppTest

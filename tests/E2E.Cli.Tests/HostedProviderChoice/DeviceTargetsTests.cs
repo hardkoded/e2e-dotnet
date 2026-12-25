@@ -21,11 +21,14 @@ public sealed class DeviceTargetsTests
     private static Func<string, string?> Environment(params (string Name, string Value)[] variables) =>
         name => variables.Where(variable => variable.Name == name).Select(variable => variable.Value).FirstOrDefault();
 
+    private static MobileOptions OptionsOf(E2E.Engine.Engine<MobileWorkerData> engine) =>
+        MobileEngine.RuntimeOf(engine)!.Options;
+
     [Fact]
     public void Drives_a_local_device_without_E2E_MOBILE_PROVIDER()
     {
         var engine = Targets.Create(Target, Environment());
-        Assert.Null(engine.Options.Provider);
+        Assert.Null(OptionsOf(engine).Provider);
     }
 
     [Theory]
@@ -35,8 +38,8 @@ public sealed class DeviceTargetsTests
     public void Makes_the_hosted_provider_the_variable_names(string value, string expected)
     {
         var engine = Targets.Create(Target, Environment(("E2E_MOBILE_PROVIDER", value)));
-        Assert.Equal(expected, engine.Options.Provider?.Name);
-        Assert.Null(engine.Options.Device);
+        Assert.Equal(expected, OptionsOf(engine).Provider?.Name);
+        Assert.Null(OptionsOf(engine).Device);
     }
 
     [Theory]
@@ -45,7 +48,7 @@ public sealed class DeviceTargetsTests
     public void Reads_only_the_options_of_the_provider_the_call_names(string name, string options)
     {
         var call = new E2E.Cli.ProviderCall(name, System.Text.Json.JsonDocument.Parse(options).RootElement.Clone());
-        var provider = Targets.Create(Target, call).Options.Provider;
+        var provider = OptionsOf(Targets.Create(Target, call)).Provider;
         Assert.Equal(name, provider?.Name);
         if (provider is DevFlowAgents devflow)
         {
@@ -81,17 +84,17 @@ public sealed class DeviceTargetsTests
     public void Tells_a_devflow_provider_to_attach_and_a_limrun_one_to_relaunch()
     {
         Assert.True(
-            Targets
-                .Create(Target, Environment(("E2E_MOBILE_PROVIDER", "devflow")))
-                .Options.Provider!.AttachesToRunningApp
+            OptionsOf(
+                Targets.Create(Target, Environment(("E2E_MOBILE_PROVIDER", "devflow")))
+            ).Provider!.AttachesToRunningApp
         );
         Assert.False(
-            Targets
-                .Create(Target, Environment(("E2E_MOBILE_PROVIDER", "limrun")))
-                .Options.Provider!.AttachesToRunningApp
+            OptionsOf(
+                Targets.Create(Target, Environment(("E2E_MOBILE_PROVIDER", "limrun")))
+            ).Provider!.AttachesToRunningApp
         );
         Assert.IsType<DevFlowAgents>(
-            Targets.Create(Target, Environment(("E2E_MOBILE_PROVIDER", "devflow"))).Options.Provider
+            OptionsOf(Targets.Create(Target, Environment(("E2E_MOBILE_PROVIDER", "devflow")))).Provider
         );
     }
 

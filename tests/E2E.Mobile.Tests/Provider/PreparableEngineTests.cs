@@ -9,7 +9,7 @@ namespace E2E.Mobile.Tests.Provider;
 
 /// <summary>
 /// .NET-only: upstream's engine carries <c>prepare</c> and <c>finish</c> as members and has no <c>it</c> for the lease a hosted device
-/// takes through them. A hosted device bills until it is released, so these test that <see cref="MobileEngineAdapter"/> leases in
+/// takes through them. A hosted device bills until it is released, so these test that <see cref="TestEngine"/> leases in
 /// <see cref="IPreparableEngine.PrepareAsync"/>, releases in <see cref="IPreparableEngine.FinishAsync"/>, and leases nothing else. The
 /// host that calls the pair around an attempt is tested in <c>OpenHostLifecycleTests</c> and <c>EngineTargetsTests</c> of <c>E2E.Tests</c>.
 /// </summary>
@@ -76,38 +76,37 @@ public sealed class PreparableEngineTests
     {
         var cloud = new CountingCloud();
         var h = Over(cloud);
-        var engine = (IPreparableEngine)h.Engine;
+        var engine = h.Engine.Runtime;
 
         // Building the engine leases nothing: a hosted session bills from the moment it is prepared.
         Assert.Equal(0, cloud.Acquired);
-        var prepared = await engine.PrepareAsync(PrepareInfo("ios-simulator"), CancellationToken.None);
+        var prepared = await engine.PrepareEngineAsync(PrepareInfo("ios-simulator"), CancellationToken.None);
         Assert.Equal((1, 0), (cloud.Acquired, cloud.Released));
         Assert.Equal(1, prepared.Workers);
 
         // The attempt rides the device prepare bound, and its end gives nothing back.
         var session = await h.Engine.StartAsync(
-            new EngineStartOptions
-            {
-                ProjectRoot = Harness.ProjectRoot,
-                Env = prepared.Env.ToDictionary(pair => pair.Key, pair => (string?)pair.Value),
-            },
+            StartInfo(h, prepared.Env.ToDictionary(pair => pair.Key, pair => (string?)pair.Value)),
             CancellationToken.None
         );
         Assert.Equal(new DeviceDaemon("https://1.example", "token-1"), h.Connections[^1]?.Daemon);
         await session.DisposeAsync();
         Assert.Equal((1, 0), (cloud.Acquired, cloud.Released));
 
-        await engine.FinishAsync(FinishInfo("ios-simulator"), CancellationToken.None);
+        await engine.FinishEngineAsync(FinishInfo("ios-simulator"), CancellationToken.None);
         Assert.Equal((1, 1), (cloud.Acquired, cloud.Released));
     }
 
     [Fact]
-    public async Task Refuses_a_target_with_a_url_before_it_starts_and_leases_nothing_for_it()
+    public void Refuses_a_target_with_a_url_before_it_starts_and_leases_nothing_for_it()
     {
         var cloud = new CountingCloud();
         var h = Over(cloud);
-        var refused = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            h.Engine.StartAsync(new EngineStartOptions { BaseUrl = "https://example.com" }, CancellationToken.None)
+        var refused = Assert.Throws<ConfigurationException>(() =>
+            h.Engine.Definition.Validate!(
+                new EngineAppDeclaration { BundleId = "Settings", Url = "https://example.com" },
+                new EngineValidateOptions()
+            )
         );
         Assert.Contains("app.url", refused.Message, StringComparison.Ordinal);
         Assert.Equal(0, cloud.Acquired);
@@ -179,15 +178,20 @@ public sealed class PreparableEngineTests
         await session.DisposeAsync();
     }
 
-    private static async Task<IEngineSession> StartPrepared(Harness h)
+    private static async Task<MobileSurface> StartPrepared(Harness h)
     {
         var prepared = await h.Engine.PrepareAsync(
             h.PrepareInfo(1, targetName: h.Engine.Options.TargetName),
             CancellationToken.None
         );
-        return await h.Engine.StartAsync(
-            new EngineStartOptions { ProjectRoot = Harness.ProjectRoot, Env = Harness.WorkerEnv(prepared) },
-            CancellationToken.None
-        );
+        return await h.Engine.StartAsync(StartInfo(h, Harness.WorkerEnv(prepared)), CancellationToken.None);
     }
+
+    private static MobileStartInfo StartInfo(Harness h, IReadOnlyDictionary<string, string?> env) =>
+        new()
+        {
+            TargetName = h.Engine.Options.TargetName,
+            ProjectRoot = Harness.ProjectRoot,
+            Env = env,
+        };
 }

@@ -438,10 +438,7 @@ internal static partial class Doctor
             .Targets.Select(target => new ResolvedTarget(target.Name, target.Platform, target.App))
             .ToList();
         var create = options.CreateEngine
-            ?? (
-                (target, headed) =>
-                    TargetEngines.Create(target, headed ? false : null, DeviceTargets.Create, MacosTargets.Create)
-            );
+            ?? ((target, headed) => TargetEngines.Create(target, headed ? false : null, MacosTargets.Create));
         var items = new List<TargetItem>();
         foreach (var selected in Selector.SelectTargets(declared, options.Targets))
         {
@@ -459,15 +456,16 @@ internal static partial class Doctor
                     options.CreateEngine is null && definition is null
                         ? target.EngineHandle ?? options.CreateEngineHandle?.Invoke(target, options.Headed)
                         : null;
-                // A windows target no handle factory serves runs on the v2 engine of E2E.WinApp.
+                // A windows, ios, or android target no handle factory serves runs on the v2 engine of E2E.WinApp or E2E.Mobile.
                 if (
                     options.CreateEngine is null
                     && definition is null
                     && held is null
-                    && target is { EngineHandle: null, Platform: "windows" }
+                    && target is { EngineHandle: null, Platform: "windows" or "ios" or "android" }
                 )
                 {
-                    definition = WindowsTargets.Create(target);
+                    definition =
+                        target.Platform == "windows" ? WindowsTargets.Create(target) : DeviceTargets.Create(target);
                 }
 
                 // A v2 engine is checked as it is, with its own doctor, and so is a handle: not through an IEngine built for it.

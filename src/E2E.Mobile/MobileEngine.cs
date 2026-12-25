@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Runtime.CompilerServices;
 using E2E.Engine;
 using E2E.Internal;
 
@@ -14,8 +15,6 @@ namespace E2E.Mobile;
 /// contributes <c>browser</c>. .NET-only holder name: C# has no free functions. A worker owns one <see cref="MobileSurface"/> per worker
 /// (<see cref="MobileWorkerScope"/>) over the <see cref="MobileRuntime"/> every worker shares, as upstream's <c>buildEngine</c> assembles
 /// its engine over a <c>MobileRuntime</c> (<c>worker.ts</c>) whose <c>startWorker</c> drives an <c>AgentDeviceSurface</c> (<c>surface.ts</c>).
-/// <see cref="MobileEngineAdapter"/> remains the in-tree <see cref="IEngine"/> the fixture hosts and the standalone
-/// hosts still start sessions on, until #4431 moves them and retires <see cref="MobileEngineAdapter"/>.
 /// </summary>
 public static class MobileEngine
 {
@@ -26,7 +25,17 @@ public static class MobileEngine
     public const string FixtureName = "device";
 
     /// <summary>The version of the engine, as upstream's <c>@e2e-dev/mobile</c> numbers the surface this one follows.</summary>
-    public const string EngineVersion = MobileEngineAdapter.EngineVersion;
+    public const string EngineVersion = "0.11.0";
+
+    // Upstream's `runtimes`: what the device tools read an engine's running surface from.
+    private static readonly ConditionalWeakTable<IEngineDefinition, MobileRuntime> Runtimes = new();
+
+    private static readonly Dictionary<MobilePlatform, string> LoopbackNotes = new()
+    {
+        [MobilePlatform.Ios] = "a simulator shares this machine's loopback, and a hosted device cannot reach it at all",
+        [MobilePlatform.Android] =
+            "127.0.0.1 on an Android emulator is the emulator itself (this machine is 10.0.2.2), and a hosted device cannot reach this machine's loopback at all",
+    };
 
     /// <summary>
     /// Creates one agent-device engine: one device per worker; a test launches the pinned app with <c>app.open()</c>. Upstream's
@@ -56,190 +65,122 @@ public static class MobileEngine
     {
         ArgumentNullException.ThrowIfNull(runtime);
         var platform = runtime.Options.Platform.WireName();
-        return new Engine<MobileWorkerData>
+        var engine = new Engine<MobileWorkerData>
         {
             Name = Name,
             Version = EngineVersion,
             Platform = platform,
-            AppIdentity = (app, projectRoot) =>
-                MobileEngineAdapter.AppIdentityOf(runtime.Options.App, app, projectRoot),
+            AppIdentity = (app, projectRoot) => AppIdentityOf(runtime.Options.App, app, projectRoot),
             Validate = (app, info) =>
             {
                 runtime.Pool.LaunchDevice(info.Overrides);
-                MobileEngineAdapter.Validate(app, info, runtime.Options.Platform);
+                Validate(app, info, runtime.Options.Platform);
             },
             Doctor = info => runtime.DoctorAsync(info, info.Signal),
             Prepare = options => MobileWorker.PrepareAsync(runtime, options),
             Start = options => MobileWorker.StartAsync(runtime, options),
         };
+        Runtimes.Add(engine, runtime);
+        return engine;
     }
+
+    /// <summary>The runtime <paramref name="engine"/> was built over, or null for an engine <see cref="Create"/> did not make. Upstream's <c>runtimeOf</c>.</summary>
+    internal static MobileRuntime? RuntimeOf(IEngineDefinition engine) =>
+        Runtimes.TryGetValue(engine, out var runtime) ? runtime : null;
 
     /// <summary>
-    /// Assembles the handle one worker scope drives, which the v2 engine's <c>Open</c> expresses as an <see cref="EngineSessionHandle"/>. .NET-only, temporary:
-    /// the in-tree <see cref="EngineSpec"/> every hook below is declared on goes with <see cref="EngineHandle"/> (#3735).
+    /// The engine's <c>appIdentity</c> over the app its options carry (an engine built in code), else the target's declaration: the bundle id, else the build path from the project root (upstream's <c>appIdentity</c>).
     /// </summary>
-    internal static EngineHandle BuildHandle(MobileRuntime runtime, MobileWorkerScope? parent = null)
+    internal static string AppIdentityOf(MobileAppDeclaration? own, EngineAppDeclaration app, string projectRoot)
     {
-        ArgumentNullException.ThrowIfNull(runtime);
-        return HandleOver(runtime, new MobileWorkerScope(runtime, parent));
+        ArgumentNullException.ThrowIfNull(app);
+        var bundleId = own?.BundleId ?? app.BundleId;
+        var appPath = own?.AppPath ?? app.AppPath;
+        return bundleId ?? (appPath is null ? MobileEngine.Name : Paths.PortableAppPath(appPath, projectRoot));
     }
 
-    /// <summary>The handle over <paramref name="scope"/>, a worker scope the caller made and started. With an <paramref name="attemptId"/> it drives the surface of that attempt only: once the attempt ends, or a later one replaced it, every call fails with <c>INVALID_STATE</c> (upstream's <c>RevocableHandle</c>).</summary>
-    internal static EngineHandle HandleOver(MobileRuntime runtime, MobileWorkerScope scope, string? attemptId = null)
+    /// <summary>The device-app checks over the declaration the harness checked and this platform: the engine's <c>validate</c>.</summary>
+    internal static void Validate(EngineAppDeclaration app, EngineValidateOptions options, MobilePlatform platform)
     {
-        ArgumentNullException.ThrowIfNull(runtime);
-        ArgumentNullException.ThrowIfNull(scope);
-        MobileSurface Surface() => attemptId is null ? scope.Require() : scope.RequireFor(attemptId);
-        bool SupportsStorage() => scope.Current?.SupportsStorage == true;
-        var storage = new EngineStateSpec
-        {
-            Capture = operation => Surface().CaptureStateAsync(operation),
-            Restore = (saved, operation) => Surface().RestoreStateAsync(saved, operation),
-        };
-
-        // A handle declares storage when its worker's device keeps some: a leased one whose provider implements it, or a local one a host command
-        // can read (upstream's `supportsStorage`, which `sessionHandle` reads). A handle of one attempt is built on a booted device, so it declares
-        // storage or leaves it out. The in-tree handle is built before any device boots, so it is asked per attempt (#4431 removes it).
-        var state =
-            attemptId is null ? storage with { Available = SupportsStorage }
-            : SupportsStorage() ? storage
-            : null;
-        return EngineManifest.DefineEngine(
-            new EngineSpec
+        ArgumentNullException.ThrowIfNull(app);
+        ArgumentNullException.ThrowIfNull(options);
+        Validate(
+            new MobileAppDeclaration
             {
-                Name = Name,
-                Version = EngineVersion,
-                Platform = runtime.Options.Platform.WireName(),
-                Workers = runtime.Pool.Size,
-                // `e2e run --device` names the device `prepare` binds; a provider's leases have none to name.
-                SelectsDevice = runtime.Pool.SelectsDevice ? true : null,
-                // The device engine grants `app.permissions: 'all'` as one agent-device `all` grant.
-                GrantsAllPermissions = true,
-                // A device keeps permissions, keychain, and installed apps from one attempt to the next, so `device`, `app`, and `screen`
-                // are worker fixtures: `beforeAll` and `afterAll` can drive them.
-                Isolation = EngineIsolation.Worker,
-                // A context beside the test's drives another free device of the target's pool, under a session named after this worker's.
-                Sibling = () => BuildHandle(runtime, scope),
-                AppIdentity = (app, projectRoot) =>
-                    MobileEngineAdapter.AppIdentityOf(runtime.Options.App, app, projectRoot),
-                Validate = (app, info) =>
-                {
-                    runtime.Pool.LaunchDevice(info.Overrides);
-                    MobileEngineAdapter.Validate(app, info, runtime.Options.Platform);
-                },
-                Prepare = async info =>
-                    (EnginePrepareResult?)await runtime.PrepareEngineAsync(info, info.Signal).ConfigureAwait(false),
-                Finish = info => runtime.FinishEngineAsync(info, info.Signal),
-                Doctor = info => runtime.DoctorAsync(info, info.Signal),
-                Init = info =>
-                {
-                    scope.Init(info);
-                    return Task.CompletedTask;
-                },
-                StartAttempt = scope.StartAttemptAsync,
-                SettleAttempt = scope.SettleAttemptAsync,
-                EndAttempt = scope.EndAttemptAsync,
-                Dispose = scope.DisposeAsync,
-                Observe = async (operation, options) =>
-                    EngineHandleAdapter.ToSnapshot(
-                        await Surface()
-                            .ObserveAsync(options, operation.Timeout ?? Time.Unbounded, operation.Signal)
-                            .ConfigureAwait(false),
-                        node => node.Ref.Id
-                    ),
-                Locate = (expression, operation) =>
-                    Surface().LocateAsync(expression, operation.Timeout ?? Time.Unbounded, operation.Signal),
-                Perform = (reference, action, operation) => Perform(Surface(), reference, action, operation),
-                Actions = DeviceActions.NodeActionKinds,
-                ViewportIntersection = (reference, operation) =>
-                    Surface().ViewportIntersectionAsync(Surface().Resolve(reference).Node, operation, operation.Signal),
-                PerformAt = (point, action, operation) =>
-                    Surface().PerformAtAsync(point, action, operation, operation.Signal),
-                PointerActions = DeviceActions.PointerActionKinds,
-                Keyboard = new EngineKeyboardSpec
-                {
-                    Dismiss = operation =>
-                    {
-                        var surface = Surface();
-                        return surface.DismissKeyboardAsync(
-                            operation.Signal,
-                            surface.InputBudget("keyboard dismiss", operation.Signal, operation.TimeoutSignal)
-                        );
-                    },
-                    Type = (text, replace, operation) => Surface().TypeTextAsync(text, replace, operation.Signal),
-                    Press = (key, operation) => Surface().PressAsync(key, operation.Signal),
-                },
-                // A pinned-app engine opens no URL: its restart launches the app (upstream's launchesPinnedApp reads restart-without-open).
-                Session = new EngineSessionSpec
-                {
-                    OpenApp = (options, operation) =>
-                        Surface().OpenRequestedAppAsync(options, operation, operation.Signal),
-                    OpenLink = (url, operation) => Surface().OpenLinkAsync(url, operation, operation.Signal),
-                    Navigate = (navigate, operation) =>
-                        Surface()
-                            .NavigateAsync(
-                                navigate.Url,
-                                MobileLaunchOptionChecks.NavigateOptions(navigate.Options),
-                                operation,
-                                operation.Signal
-                            ),
-                    Back = operation => Surface().BackAsync(operation, operation.Signal),
-                    Restart = operation => Surface().RestartAsync(operation, operation.Signal),
-                    Reset = operation => Surface().ClearStateAsync(operation.Signal),
-                    Close = operation => Surface().CloseAppAsync(operation.Signal),
-                },
-                State = state,
-                Artifacts = new EngineArtifactsSpec
-                {
-                    Screenshot = (options, operation) =>
-                        options is null
-                            ? Surface().ScreenshotArtifactAsync(operation.Timeout ?? Time.Unbounded, operation.Signal)
-                            : Task.FromException<Blob>(
-                                new EngineException(
-                                    "UNSUPPORTED_CAPABILITY",
-                                    "full-page screenshots are not supported by this engine."
-                                )
-                            ),
-                    StartVideo = operation => Surface().StartVideoAsync(operation.Signal),
-                    StopVideo = operation => Surface().StopVideoAsync(operation.Signal),
-                },
-                // The device's members on `context` and as the deprecated `device` alias, the metadata, the app's builds, the screen's viewport
-                // and selector, and the keyboard's isShown, as upstream's handle extend adds them.
-                Extend = (step, screen) =>
-                {
-                    var surface = Surface();
-                    return MobileExtension.Create(step, screen, surface, surface.Held);
-                },
-            }
+                BundleId = app.BundleId,
+                AppPath = app.AppPath,
+                LaunchArguments = app.LaunchArguments,
+                LaunchArgumentValues = app.LaunchArgumentValues?.ToDictionary(
+                    pair => pair.Key,
+                    pair => (LaunchArgumentValue?)pair.Value,
+                    StringComparer.Ordinal
+                ),
+                AllPermissions = app.AllPermissions,
+                LinkBase = app.LinkBase,
+            },
+            app.Url,
+            options.FileApp,
+            platform
         );
     }
 
     /// <summary>
-    /// Performs one action on the surface: the screen root takes a swipe or a scrollTo of the whole viewport, every
-    /// other ref is the surface's own, resolved against its newest observation or its located nodes. Upstream's
-    /// <c>perform</c> on <c>AgentDeviceSurface</c> (<c>surface.ts</c>), root branch included.
+    /// The device-app checks over the target's app and URL. Upstream's <c>validateApp</c> in <c>mobile/src/app.ts</c>.
     /// </summary>
-    private static Task Perform(
-        MobileSurface surface,
-        NodeRef reference,
-        LocatorAction action,
-        OperationContext operation
-    )
+    internal static void Validate(MobileAppDeclaration app, string? url, bool fileApp, MobilePlatform platform)
     {
-        ArgumentNullException.ThrowIfNull(surface);
-        ArgumentNullException.ThrowIfNull(reference);
-        ArgumentNullException.ThrowIfNull(action);
-        ArgumentNullException.ThrowIfNull(operation);
-        if (reference.Id == SnapshotProjection.RootId)
+        ArgumentNullException.ThrowIfNull(app);
+        if (app.BundleId is not null && string.IsNullOrWhiteSpace(app.BundleId))
         {
-            return action switch
-            {
-                LocatorAction.ScrollTo scrollTo => surface.ScrollToAsync(scrollTo.Edge, operation, operation.Signal),
-                LocatorAction.Swipe swipe => surface.SwipeAsync(swipe, operation, operation.Signal),
-                _ => throw new EngineException("NODE_STALE", "the screen root takes only a swipe or a scrollTo."),
-            };
+            throw new ConfigurationException("INVALID_CONFIG", "app.bundleId must be a non-empty string");
         }
 
-        return surface.PerformAsync(surface.Resolve(reference).Node, action, operation, operation.Signal);
+        if (app.AppPath is not null && string.IsNullOrWhiteSpace(app.AppPath))
+        {
+            throw new ConfigurationException("INVALID_CONFIG", "app.appPath must be a non-empty string");
+        }
+
+        if (fileApp)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                "app.url names a file on this machine, and a mobile() target drives an installed app, not a local file; test the app with app.bundleId or app.appPath"
+            );
+        }
+
+        if (url is not null)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                $"app.url is declared, but a mobile() target cannot open a website in the device's browser yet; test the installed app with app.bundleId or app.appPath. When it lands, note that {LoopbackNotes[platform]}"
+            );
+        }
+
+        if (app.BundleId is null && app.AppPath is null)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                "mobile() needs app.bundleId or app.appPath: it launches an installed app, such as app: { bundleId: 'com.example.app' }"
+            );
+        }
+
+        if (app.BundleId is not null && DeviceLinks.IsLink(app.BundleId))
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                "app.bundleId names an app by bundle id, package, or display name, not a link; a test opens a deep link or web link with screen.navigate"
+            );
+        }
+
+        DeviceLinks.CheckLinkBase(app.LinkBase);
+        DeviceLaunchArguments.AssertLaunchArgumentsFor(
+            platform,
+            "app.launchArguments",
+            DeviceLaunchArguments.CheckLaunchArguments(
+                "app.launchArguments",
+                app.LaunchArguments,
+                app.LaunchArgumentValues
+            )
+        );
     }
 }

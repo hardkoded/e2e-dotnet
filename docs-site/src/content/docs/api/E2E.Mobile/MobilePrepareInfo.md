@@ -1,6 +1,6 @@
 ---
 title: "MobilePrepareInfo"
-description: "What PrepareAsync is given, once per run and target, before any worker exists."
+description: "What the engine's Prepare hands its devices, once per run and target, before any worker exists."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public sealed record MobilePrepareInfo : IEquatable<MobilePrepareInfo>
 ```
 
 
-What `PrepareAsync` is given, once per run and target, before any worker exists.
+What the engine's `Prepare` hands its devices, once per run and target, before any worker exists.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 

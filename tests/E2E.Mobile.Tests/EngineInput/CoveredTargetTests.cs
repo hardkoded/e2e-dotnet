@@ -143,7 +143,7 @@ public sealed class CoveredTargetTests
 
     private static LocatorExpression DeleteIn(string row) => Delete() with { Parent = TestIdQuery(row) };
 
-    private static async Task<SemanticNode> Located(DeviceSession session, LocatorExpression expression)
+    private static async Task<SemanticNode> Located(MobileSurface session, LocatorExpression expression)
     {
         var matches = await session.LocateAsync(expression, TimeSpan.FromSeconds(30), CancellationToken.None);
         return matches.Count > 0 ? matches[0] : throw new InvalidOperationException("the locator matched nothing");
@@ -156,7 +156,7 @@ public sealed class CoveredTargetTests
 
     private static int Drags(Harness h) => h.Fake.Methods().Count(method => method == DeviceMethods.InteractionsDrag);
 
-    private static Task Tap(DeviceSession session, SemanticNode node, OperationContext context) =>
+    private static Task Tap(MobileSurface session, SemanticNode node, OperationContext context) =>
         session.PerformAsync(node, new LocatorAction.Tap(), context, context.Signal);
 
     private static JsonObject AndroidIdSnapshot() =>
@@ -830,7 +830,7 @@ public sealed class CoveredTargetTests
         Assert.Equal(1, h.Fake.Methods().Count(method => method == DeviceMethods.InteractionsType));
     }
 
-    private static Screen ScreenFor(DeviceSession session) =>
+    private static Screen ScreenFor(MobileSurface session) =>
         new(
             new LocatorEngine(
                 new LocatorEngineOptions
@@ -996,7 +996,7 @@ public sealed class CoveredTargetTests
         var settled = new TaskCompletionSource<DateTimeOffset>();
         var ended = EndedAtAsync();
         await paused.Task.WaitAsync(TimeSpan.FromSeconds(30));
-        session.Surface.WhenSettled(() => settled.TrySetResult(h.Clock.GetUtcNow()));
+        session.WhenSettled(() => settled.TrySetResult(h.Clock.GetUtcNow()));
         release.SetResult();
 
         var endedAt = await ended;

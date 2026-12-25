@@ -11,27 +11,43 @@ namespace E2E.Mobile.Tests.Engine;
 public sealed class ManifestTests : StateTestBase
 {
     [Fact]
-    public async Task Declares_observation_actions_location_keyboard_scroll_history_screenshot_and_video()
+    public async Task Keeps_the_engine_static_and_declares_every_operation_on_the_handle_it_opens()
     {
-        // The handle declares storage, `get` and `set`, on the device it opens.
+        var h = Harness.Create(options => options with { Platform = MobilePlatform.Android });
+        var engine = h.Engine.Definition;
+        Assert.Equal("mobile", engine.Name);
+        Assert.NotEqual("unknown", engine.Version);
+        Assert.Null(engine.ReplayProfile?.Invoke(new MobileLaunchOptions { Device = "local-udid" }));
+        Assert.NotNull(engine.Doctor);
+        Assert.NotNull(engine.Prepare);
+
         var opened = await Boot(MobilePlatform.Android, "com.example.app");
+        var handle = opened.Handle;
+        Assert.NotNull(handle.Actions);
+        Assert.NotNull(handle.Artifacts);
+        Assert.NotNull(handle.Back);
+        Assert.NotNull(handle.CloseApp);
+        Assert.NotNull(handle.Dispose);
+        Assert.NotNull(handle.Extend);
+        Assert.NotNull(handle.Info);
+        Assert.NotNull(handle.Keyboard);
+        Assert.NotNull(handle.Locate);
+        Assert.NotNull(handle.MeasureViewportIntersection);
+        Assert.NotNull(handle.Navigate);
+        Assert.NotNull(handle.Observe);
+        Assert.NotNull(handle.OpenApp);
+        Assert.NotNull(handle.Perform);
+        Assert.NotNull(handle.PerformAt);
+        Assert.NotNull(handle.PointerActions);
+        Assert.NotNull(handle.Reset);
+        Assert.NotNull(handle.Storage);
+        Assert.NotNull(handle.Keyboard.Dismiss);
+        Assert.NotNull(handle.Keyboard.Press);
+        Assert.NotNull(handle.Keyboard.Type);
+        Assert.NotNull(handle.Artifacts.Screenshot);
+        Assert.NotNull(handle.Artifacts.StartVideo);
+        Assert.NotNull(handle.Artifacts.StopVideo);
         Assert.Equal(["get", "set"], opened.StorageKeys);
-        var engine = Harness.Create().Engine;
-        Assert.Equal(
-            EngineCapabilities.Observation
-                | EngineCapabilities.Actions
-                | EngineCapabilities.Location
-                | EngineCapabilities.Keyboard
-                | EngineCapabilities.Scroll
-                | EngineCapabilities.History
-                | EngineCapabilities.Screenshot
-                | EngineCapabilities.Video
-                | EngineCapabilities.PinnedApp // .NET-only: upstream's launchesPinnedApp, which the port holds as a capability
-                | EngineCapabilities.OpenLink // .NET-only: upstream's session.openLink hook, which the port holds as a capability
-                | EngineCapabilities.ViewportIntersection
-                | EngineCapabilities.CloseApp, // .NET-only: upstream's engine.closeApp hook, which the port holds as a capability
-            engine.Capabilities
-        );
         Assert.Equal(
             [
                 "tap",
@@ -50,14 +66,9 @@ public sealed class ManifestTests : StateTestBase
                 "scrollTo",
                 "scrollIntoView",
             ],
-            DeviceActions.NodeActionKinds
+            handle.Actions.Kinds
         );
-        Assert.Equal("ios", engine.Platform);
-        Assert.Equal(
-            "android",
-            Harness.Create(options => options with { Platform = MobilePlatform.Android }).Engine.Platform
-        );
-        Assert.NotEqual("unknown", engine.Version);
+        Assert.Equal(["tap", "doubleTap", "longPress", "swipeTo"], handle.PointerActions.Kinds);
     }
 
     [Fact]
@@ -179,8 +190,8 @@ public sealed class ManifestTests : StateTestBase
     public void Refuses_an_iOS_launch_argument_in_an_object_on_an_Android_target_and_passes_a_list_through()
     {
         var info = new EngineValidateOptions();
-        var android = (IEngine)Harness.Create(options => options with { Platform = MobilePlatform.Android }).Engine;
-        var ios = (IEngine)Harness.Create().Engine;
+        var android = Harness.Create(options => options with { Platform = MobilePlatform.Android }).Engine.Definition;
+        var ios = Harness.Create().Engine.Definition;
         static EngineAppDeclaration App(params (string Name, LaunchArgumentValue Value)[] values) =>
             new()
             {
@@ -188,7 +199,7 @@ public sealed class ManifestTests : StateTestBase
                 LaunchArgumentValues = values.ToDictionary(pair => pair.Name, pair => pair.Value),
             };
 
-        var apple = Assert.Throws<ConfigurationException>(() => android.Validate(App(("AppleLocale", "fr_FR")), info));
+        var apple = Assert.Throws<ConfigurationException>(() => android.Validate!(App(("AppleLocale", "fr_FR")), info));
         Assert.Equal("INVALID_CONFIG", apple.Code);
         Assert.Equal(
             "app.launchArguments.AppleLocale is an iOS launch argument, and Android reads none of Apple's; set the device's language before the run, or language and locale on a hosted device provider",
@@ -197,15 +208,15 @@ public sealed class ManifestTests : StateTestBase
         Assert.Equal(
             "INVALID_CONFIG",
             Assert
-                .Throws<ConfigurationException>(() => android.Validate(App(("AppleLanguages", new[] { "fr" })), info))
+                .Throws<ConfigurationException>(() => android.Validate!(App(("AppleLanguages", new[] { "fr" })), info))
                 .Code
         );
-        android.Validate(App(("e2e", true), ("locale", "fr_FR")), info);
-        android.Validate(
+        android.Validate!(App(("e2e", true), ("locale", "fr_FR")), info);
+        android.Validate!(
             new EngineAppDeclaration { BundleId = "com.example.app", LaunchArguments = ["-AppleLocale", "fr_FR"] },
             info
         );
-        ios.Validate(App(("AppleLocale", "fr_FR"), ("AppleLanguages", new[] { "fr" })), new EngineValidateOptions());
+        ios.Validate!(App(("AppleLocale", "fr_FR"), ("AppleLanguages", new[] { "fr" })), new EngineValidateOptions());
     }
 
     [Fact]
@@ -214,7 +225,7 @@ public sealed class ManifestTests : StateTestBase
         var first = Path.GetFullPath("/runner/a/repo");
         var second = Path.GetFullPath("/runner/b/repo");
         static string Identity(string projectRoot, string? appPath, string? bundleId = null) =>
-            MobileEngineAdapter.AppIdentityOf(
+            MobileEngine.AppIdentityOf(
                 null,
                 new EngineAppDeclaration { AppPath = appPath, BundleId = bundleId },
                 projectRoot
@@ -232,26 +243,26 @@ public sealed class ManifestTests : StateTestBase
     [Fact]
     public void Requires_a_bundle_id_or_a_build_on_the_target_and_refuses_a_URL_or_a_local_file()
     {
-        MobileEngineAdapter.Validate(
+        MobileEngine.Validate(
             new MobileAppDeclaration { BundleId = "com.example.app" },
             null,
             false,
             MobilePlatform.Ios
         );
-        MobileEngineAdapter.Validate(
+        MobileEngine.Validate(
             new MobileAppDeclaration { AppPath = "./build/App.app" },
             null,
             false,
             MobilePlatform.Ios
         );
         var missing = Assert.Throws<ConfigurationException>(() =>
-            MobileEngineAdapter.Validate(new MobileAppDeclaration(), null, false, MobilePlatform.Ios)
+            MobileEngine.Validate(new MobileAppDeclaration(), null, false, MobilePlatform.Ios)
         );
         Assert.Equal("INVALID_CONFIG", missing.Code);
         Assert.Contains("mobile() needs app.bundleId or app.appPath", missing.Message, StringComparison.Ordinal);
 
         var file = Assert.Throws<ConfigurationException>(() =>
-            MobileEngineAdapter.Validate(
+            MobileEngine.Validate(
                 new MobileAppDeclaration { BundleId = "com.example.app" },
                 "file:///tmp/index.html",
                 true,
@@ -261,7 +272,7 @@ public sealed class ManifestTests : StateTestBase
         Assert.Contains("names a file on this machine", file.Message, StringComparison.Ordinal);
 
         var url = Assert.Throws<ConfigurationException>(() =>
-            MobileEngineAdapter.Validate(
+            MobileEngine.Validate(
                 new MobileAppDeclaration { BundleId = "com.example.app" },
                 "http://127.0.0.1:3000",
                 false,
@@ -274,12 +285,7 @@ public sealed class ManifestTests : StateTestBase
             url.Message
         );
         var android = Assert.Throws<ConfigurationException>(() =>
-            MobileEngineAdapter.Validate(
-                new MobileAppDeclaration(),
-                "http://127.0.0.1:3000",
-                false,
-                MobilePlatform.Android
-            )
+            MobileEngine.Validate(new MobileAppDeclaration(), "http://127.0.0.1:3000", false, MobilePlatform.Android)
         );
         Assert.Contains(
             "127.0.0.1 on an Android emulator is the emulator itself (this machine is 10.0.2.2)",
@@ -294,7 +300,7 @@ public sealed class ManifestTests : StateTestBase
     {
         foreach (var good in new[] { "shopapp://", "shopapp://shop", "https://shop.example.com/app" })
         {
-            MobileEngineAdapter.Validate(
+            MobileEngine.Validate(
                 new MobileAppDeclaration { BundleId = "com.example.app", LinkBase = good },
                 null,
                 false,
@@ -317,7 +323,7 @@ public sealed class ManifestTests : StateTestBase
         )
         {
             var error = Assert.Throws<ConfigurationException>(() =>
-                MobileEngineAdapter.Validate(
+                MobileEngine.Validate(
                     new MobileAppDeclaration { BundleId = "com.example.app", LinkBase = bad },
                     null,
                     false,
@@ -329,7 +335,7 @@ public sealed class ManifestTests : StateTestBase
         }
 
         var secret = Assert.Throws<ConfigurationException>(() =>
-            MobileEngineAdapter.Validate(
+            MobileEngine.Validate(
                 new MobileAppDeclaration
                 {
                     BundleId = "com.example.app",

@@ -21,8 +21,8 @@ namespace E2E.Mobile.XUnit.V3;
 /// </summary>
 public abstract class MobileAppTest : E2ETest
 {
-    private MobileEngineAdapter? _engine;
-    private MobileEngineAdapter? _pending;
+    private Engine<MobileWorkerData>? _engine;
+    private Engine<MobileWorkerData>? _pending;
 
     /// <summary>The bundle id on iOS and the package on Android: <c>targets[0].app.bundleId</c>.</summary>
     protected virtual string AppId => MobileAppHost.AppId(Config);
@@ -37,22 +37,22 @@ public abstract class MobileAppTest : E2ETest
     protected static bool AttachesToRunningApp => MobileAppHost.AttachesToRunningApp;
 
     /// <summary>
-    /// The test's context on this engine's target, with the device's members flat on it. .NET-only: upstream's <c>context</c>
-    /// narrows to the engine's context type, which a C# base class cannot do through <see cref="E2EFixture.Context"/>.
+    /// The device members of the test's context, flat: <c>MobileContext.HomeAsync()</c>. Upstream's <c>MobileContextMembers</c>. .NET-only:
+    /// upstream's <c>context</c> narrows to the engine's context type, which a C# base class cannot do through <see cref="E2EFixture.Context"/>.
     /// </summary>
-    protected MobileContext MobileContext =>
-        (MobileContext)(
-            Context.Context ?? throw new InvalidOperationException("The engine starts with the test session.")
-        );
+    protected Device MobileContext => FixtureContext.Members<Device>();
+
+    private E2E.Context FixtureContext =>
+        Context.Context ?? throw new InvalidOperationException("The engine starts with the test session.");
 
     /// <summary>The options of the engine: the local device, or the provider's hosted device.</summary>
     protected virtual MobileOptions CreateMobileOptions(IDeviceProvider? provider) =>
         MobileAppHost.Options(Config, Platform, AppId, AppPath, MobileAppHost.DeviceName(), provider);
 
-    /// <summary>The hosted device the run leased, or a <see cref="MobileEngineAdapter"/> for the local device.</summary>
-    protected override IEngine CreateEngine()
+    /// <summary>The <see cref="MobileEngine"/> over the hosted device the run leased, or over the local device.</summary>
+    protected override IEngineDefinition? CreateEngineDefinition()
     {
-        // The tools of the session may already have built the adapter they bind to; the session runs that same one.
+        // The tools of the session may already have built the engine they bind to; the session runs that same one.
         var engine = _pending ?? NewEngine();
         _pending = null;
         return _engine = engine;
@@ -62,8 +62,12 @@ public abstract class MobileAppTest : E2ETest
     protected override IReadOnlyDictionary<string, AgentTool>? AgentTools =>
         MobileTools.Create(_pending ??= NewEngine());
 
-    private MobileEngineAdapter NewEngine() =>
-        MobileAppHost.Engine ?? MobileAppHost.CreateLocalEngine(CreateMobileOptions);
+    private Engine<MobileWorkerData> NewEngine() =>
+        MobileAppHost.SharedEngine ?? MobileAppHost.CreateLocalEngine(CreateMobileOptions);
+
+    internal override bool RunsWorkerPerTest => true;
+
+    internal override Task ReleaseUnstartedAttemptAsync() => MobileAppHost.ReleaseUnstartedAttemptAsync(_engine);
 
     /// <summary>A device is slower than a browser: each action waits for the screen to settle, and the model sees a new snapshot after it.</summary>
     protected override TimeSpan StepTimeout => TimeSpan.FromSeconds(90);
@@ -83,6 +87,6 @@ public abstract class MobileAppTest : E2ETest
         );
         MobileAppHost.ShareEngine(CreateMobileOptions);
         await base.InitializeAsync();
-        await MobileAppHost.InstallAndOpenAsync(MobileContext, AppId, AppPath, cancellationToken);
+        await MobileAppHost.InstallAndOpenAsync(FixtureContext, AppId, AppPath, cancellationToken);
     }
 }

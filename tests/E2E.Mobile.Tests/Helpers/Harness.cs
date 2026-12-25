@@ -18,7 +18,7 @@ internal sealed class Harness
     public static readonly string ProjectRoot = Path.GetFullPath("/project");
 
     private Harness(
-        MobileEngineAdapter engine,
+        TestEngine engine,
         FakeDeviceClient fake,
         List<string> sessions,
         List<string> clientSessions,
@@ -58,7 +58,7 @@ internal sealed class Harness
     /// <summary>The project root this harness boots with: <see cref="ProjectRoot"/>, unless a test passed a real directory.</summary>
     public string Root { get; }
 
-    public MobileEngineAdapter Engine { get; }
+    public TestEngine Engine { get; }
 
     public FakeDeviceClient Fake { get; }
 
@@ -120,7 +120,7 @@ internal sealed class Harness
             App = appInfo,
         };
         options = configure?.Invoke(options) ?? options;
-        var engine = new MobileEngineAdapter(options, (session, connection) =>
+        var engine = new TestEngine(options, (session, connection) =>
         {
             clientSessions.Add(session);
             if (session != "e2e-inventory")
@@ -168,7 +168,7 @@ internal sealed class Harness
     }
 
     /// <summary>Starts the worker of one slot, as its init does, with the environment the runner left.</summary>
-    public Task<DeviceSession> Boot(
+    public Task<MobileSurface> Boot(
         string targetName = "ios-simulator",
         int workerSlot = 0,
         IReadOnlyDictionary<string, string?>? env = null,

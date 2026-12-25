@@ -32,7 +32,7 @@ public sealed class ObservationTests
         }
     }
 
-    private static async Task<DeviceSession> OpenAttempt(Harness h)
+    private static async Task<MobileSurface> OpenAttempt(Harness h)
     {
         var session = await h.Boot();
         if (h.App.BundleId is not null || h.App.AppPath is not null)
@@ -254,7 +254,7 @@ public sealed class ObservationTests
             ["appName"] = "Example",
             ["appBundleId"] = "com.example.store",
         });
-        await session.Surface.OpenAppAsync("com.example.store");
+        await session.OpenAppAsync("com.example.store");
 
         h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => Snapshot("Example", "com.example.store"));
         Assert.Equal("com.example.store / General", (await session.ObserveAsync(CancellationToken.None)).Route);
@@ -601,7 +601,7 @@ public sealed class ObservationTests
         var closed = await Assert.ThrowsAsync<EngineException>(() => session.ObserveAsync(CancellationToken.None));
         Assert.Equal("INVALID_STATE", closed.Code);
         free.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => FakeDeviceClient.SettingsSnapshot());
-        await session.Surface.OpenAppAsync("Settings", cancellationToken: CancellationToken.None);
+        await session.OpenAppAsync("Settings", cancellationToken: CancellationToken.None);
         free.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
             throw new AgentDeviceError("SESSION_NOT_FOUND", "No active app session")
         );
@@ -621,7 +621,7 @@ public sealed class ObservationTests
         blind.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => new JsonObject { ["nodes"] = new JsonArray() });
         blind.Fake.Respond(DeviceMethods.CaptureScreenshot, _ => new JsonObject());
         var blindSession = await OpenAttempt(blind);
-        await blindSession.Surface.OpenAppAsync("Settings", cancellationToken: CancellationToken.None);
+        await blindSession.OpenAppAsync("Settings", cancellationToken: CancellationToken.None);
         var unknown = await Assert.ThrowsAsync<EngineException>(() =>
             blindSession.ObserveAsync(CancellationToken.None)
         );
@@ -690,9 +690,9 @@ public sealed class ObservationTests
             ),
             "type" => session.TypeTextAsync("hi", replace: false, CancellationToken.None),
             "press" => session.PressAsync("Enter", CancellationToken.None),
-            "keyboard dismiss" => ((IEngineSession)session).DismissKeyboardAsync(CancellationToken.None),
+            "keyboard dismiss" => session.DismissKeyboardAsync(CancellationToken.None),
             "back" => session.BackAsync(OperationContext.Test, CancellationToken.None),
-            "open link" => ((IEngineSession)session).OpenLinkAsync(
+            "open link" => session.OpenLinkAsync(
                 "https://example.com/orders/42",
                 OperationContext.Test,
                 CancellationToken.None
@@ -764,7 +764,7 @@ public sealed class ObservationTests
         var session = await Screens.OpenAttempt(h, actionTimeout: TimeSpan.FromSeconds(2));
         var about = await Screens.Observed(session, "About");
         var onNode = await Assert.ThrowsAsync<EngineException>(() =>
-            session.Surface.LongPressAsync(about, TimeSpan.FromSeconds(3))
+            session.LongPressAsync(about, TimeSpan.FromSeconds(3))
         );
         Assert.Equal("NOT_ACTIONABLE", onNode.Code);
         var atPoint = await Assert.ThrowsAsync<EngineException>(() =>
@@ -901,9 +901,9 @@ public sealed class ObservationTests
             dragged.TrySetResult();
             return Never();
         });
-        var dismiss = session.Surface.DismissKeyboardAsync(
+        var dismiss = session.DismissKeyboardAsync(
             CancellationToken.None,
-            session.Surface.InputBudget("keyboard dismiss", TimeSpan.FromMilliseconds(300), CancellationToken.None)
+            session.InputBudget("keyboard dismiss", TimeSpan.FromMilliseconds(300), CancellationToken.None)
         );
         await dragged.Task;
         await h.Clock.SpendUntil(dismiss, TimeSpan.FromMilliseconds(350));

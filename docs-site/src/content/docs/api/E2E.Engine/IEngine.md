@@ -23,7 +23,7 @@ The body of one target. Core knows this contract and never an engine's internals
 [Version](#E2E_Engine_IEngine_Version) is the engine version. It is not part of the replay cache key:
 a recording re-finds its nodes at replay.
 
-**Derived:** [DesktopEngineAdapter](/api/E2E.Desktop/DesktopEngineAdapter/), [WebEngineAdapter](/api/E2E.Engine/WebEngineAdapter/), [MobileEngineAdapter](/api/E2E.Mobile/MobileEngineAdapter/)
+**Derived:** [DesktopEngineAdapter](/api/E2E.Desktop/DesktopEngineAdapter/), [WebEngineAdapter](/api/E2E.Engine/WebEngineAdapter/)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/IEngine.cs)
 

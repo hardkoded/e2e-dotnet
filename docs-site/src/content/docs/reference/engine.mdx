@@ -513,7 +513,7 @@ The app under test is declared on the target (`targets[].app`); an engine only d
 
 `EngineAppInfo` (`Site`, `BundleId`, `AppPath`, `LaunchArguments`, `LaunchArgumentValues`, `Permissions`, `AllPermissions`) is what `EngineDoctorInfo.App` carries; `Site` is the registrable domain of the app URL. `AppPermissionState` is `Grant`, `Deny`, or `Reset`: held, refused, or not asked for yet, so the OS asks again.
 
-Upstream's `validate` hook and `EngineAppDeclaration` are not members of `IEngine`. `WebEngineAdapter.Validate`, `MobileEngineAdapter.Validate`, and `WinAppEngine.Validate` check their app at configuration time from their target engines; throw `ConfigurationException` `INVALID_CONFIG` (the harness prefixes the target's name).
+Upstream's `validate` hook and `EngineAppDeclaration` are not members of `IEngine`. `WebEngineAdapter.Validate`, `MobileEngine`'s `Validate`, and `WinAppEngine.Validate` check their app at configuration time from their target engines; throw `ConfigurationException` `INVALID_CONFIG` (the harness prefixes the target's name).
 
 ### Session steering
 

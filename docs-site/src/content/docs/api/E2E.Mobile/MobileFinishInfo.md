@@ -1,6 +1,6 @@
 ---
 title: "MobileFinishInfo"
-description: "What FinishAsync is given, once per run and target, after the last worker ended."
+description: "What the engine's prepare Dispose hands its devices, once per run and target, after the last worker ended."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public sealed record MobileFinishInfo : IEquatable<MobileFinishInfo>
 ```
 
 
-What `FinishAsync` is given, once per run and target, after the last worker ended.
+What the engine's prepare `Dispose` hands its devices, once per run and target, after the last worker ended.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 

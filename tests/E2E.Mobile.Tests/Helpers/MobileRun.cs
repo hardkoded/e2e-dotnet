@@ -16,7 +16,7 @@ internal static class MobileRun
 {
     /// <summary>Runs the tests on <paramref name="engine"/> in a throwaway project, and returns the run's outcome.</summary>
     public static async Task<RunOutcome> RunAsync(
-        IEngine engine,
+        Engine<MobileWorkerData> engine,
         IReadOnlyList<InMemoryTest> tests,
         IReadOnlyDictionary<string, AgentOptions>? agents = null
     )
@@ -30,7 +30,11 @@ internal static class MobileRun
                 {
                     Cwd = project,
                     Tests = new InMemoryTests("tests/mobile.e2e", tests),
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                    RawConfig =
+                        "{\"targets\":[{\"name\":\"mobile\",\"platform\":\""
+                        + engine.Platform
+                        + "\",\"app\":{\"bundleId\":\"Settings\"}}]}",
+                    DeclaredEngines = new Dictionary<string, Engine<object>> { ["mobile"] = engine.AsDefinition() },
                     Agents = agents,
                     Env = new Dictionary<string, string?> { ["CI"] = "" },
                 }

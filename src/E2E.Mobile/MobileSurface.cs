@@ -189,7 +189,7 @@ internal sealed partial class MobileSurface
 
     /// <summary>
     /// Who acts through this session when a caller does not say: the members that take no <see cref="OperationContext"/> (the ones
-    /// <see cref="IEngineSession"/> had before it). The default is the agent's.
+    /// the engine session had before it). The default is the agent's.
     /// </summary>
     [Obsolete(
         "Every action now carries an OperationContext: call the overload that takes one. Removed in the next release."
@@ -204,11 +204,6 @@ internal sealed partial class MobileSurface
 
     internal OperationContext DefaultContext =>
         _origin == OperationOrigin.Test ? OperationContext.Test : OperationContext.Agent;
-
-    /// <summary>The attempt's view of this surface, the session the runner drives (see <see cref="DeviceSession"/>).</summary>
-    internal DeviceSession View => _view ??= new DeviceSession(this);
-
-    private DeviceSession? _view;
 
     /// <summary>The device members of this session, unrecorded: the fixture the legacy session tests read. A mobile context's members come from the handle's <see cref="MobileExtension"/>.</summary>
     internal Device Device => _device ??= new Device(this, Held);
@@ -1221,7 +1216,7 @@ internal sealed partial class MobileSurface
     }
 
     /// <summary>
-    /// Ends this attempt (the run's <c>IEngineSession.DisposeAsync</c>, once per test attempt). The device stays booted under its
+    /// Ends this attempt (the handle's <c>Dispose</c>, once per test attempt). The device stays booted under its
     /// session for the next attempt on the slot, as upstream's <c>endAttempt</c> leaves its worker; the run's finish closes it, for a
     /// device with or without a lease.
     /// </summary>

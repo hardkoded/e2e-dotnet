@@ -44,6 +44,8 @@ public sealed class MobileTargetEngineTests
         ) => throw new InvalidOperationException("nothing is leased when the engine is built");
     }
 
+    private static MobileOptions OptionsOf(Engine<MobileWorkerData> engine) => MobileEngine.RuntimeOf(engine)!.Options;
+
     [Theory]
     [InlineData("ios", MobilePlatform.Ios)]
     [InlineData("android", MobilePlatform.Android)]
@@ -54,13 +56,13 @@ public sealed class MobileTargetEngineTests
             NoEnvironment,
             null
         );
-        Assert.Equal(expected, engine.Options.Platform);
-        Assert.Equal("shop", engine.Options.TargetName);
-        Assert.Equal("com.example.shop", engine.Options.App.BundleId);
-        Assert.Equal("build/shop.app", engine.Options.App.AppPath);
-        Assert.Null(engine.Options.Device);
-        Assert.Null(engine.Options.Provider);
-        Assert.True(engine.Capabilities.HasFlag(EngineCapabilities.PinnedApp));
+        Assert.Equal(expected, OptionsOf(engine).Platform);
+        Assert.Equal("shop", OptionsOf(engine).TargetName);
+        Assert.Equal("com.example.shop", OptionsOf(engine).App.BundleId);
+        Assert.Equal("build/shop.app", OptionsOf(engine).App.AppPath);
+        Assert.Null(OptionsOf(engine).Device);
+        Assert.Null(OptionsOf(engine).Provider);
+        Assert.Equal(platform, engine.Platform);
     }
 
     [Fact]
@@ -78,7 +80,7 @@ public sealed class MobileTargetEngineTests
             },
         };
         var engine = MobileTargetEngine.Create(Target("ios", app), NoEnvironment, null);
-        Assert.Equal(["-e2e"], engine.Options.App.LaunchArguments);
+        Assert.Equal(["-e2e"], OptionsOf(engine).App.LaunchArguments);
         Assert.Equal(
             new Dictionary<DevicePermission, PermissionState>
             {
@@ -86,7 +88,7 @@ public sealed class MobileTargetEngineTests
                 [DevicePermission.MediaLibrary] = PermissionState.Reset,
                 [DevicePermission.Location] = PermissionState.Deny,
             },
-            engine.Options.App.Permissions
+            OptionsOf(engine).App.Permissions
         );
     }
 
@@ -95,11 +97,10 @@ public sealed class MobileTargetEngineTests
     {
         var app = new AppConfig { BundleId = "com.example.shop", AllPermissions = true };
         var engine = MobileTargetEngine.Create(Target("ios", app), NoEnvironment, null);
-        Assert.True(engine.GrantsAllPermissions);
-        Assert.True(engine.Options.App.AllPermissions);
-        Assert.Null(engine.Options.App.Permissions);
+        Assert.True(OptionsOf(engine).App.AllPermissions);
+        Assert.Null(OptionsOf(engine).App.Permissions);
         // Config load hands an engine 'all' as AllPermissions, never as a map.
-        ((IEngine)engine).Validate(TargetApps.EngineAppDeclarationOf("ios", app), new EngineValidateOptions());
+        engine.Validate!(TargetApps.EngineAppDeclarationOf("ios", app), new EngineValidateOptions());
     }
 
     [Fact]
@@ -128,8 +129,8 @@ public sealed class MobileTargetEngineTests
             NoEnvironment,
             null
         );
-        Assert.Null(engine.Options.App.BundleId);
-        Assert.Equal("build/shop.app", engine.Options.App.AppPath);
+        Assert.Null(OptionsOf(engine).App.BundleId);
+        Assert.Equal("build/shop.app", OptionsOf(engine).App.AppPath);
     }
 
     [Fact]
@@ -140,7 +141,7 @@ public sealed class MobileTargetEngineTests
             name => name == "E2E_MOBILE_DEVICE" ? "iPhone 16" : null,
             null
         );
-        Assert.Equal("iPhone 16", engine.Options.Device);
+        Assert.Equal("iPhone 16", OptionsOf(engine).Device);
     }
 
     [Fact]
@@ -194,7 +195,7 @@ public sealed class MobileTargetEngineTests
             Environment("local"),
             name => throw new InvalidOperationException(name)
         );
-        Assert.Null(engine.Options.Provider);
+        Assert.Null(OptionsOf(engine).Provider);
     }
 
     [Theory]
@@ -213,9 +214,9 @@ public sealed class MobileTargetEngineTests
             }
         );
         Assert.Equal(["limrun"], made);
-        Assert.Equal("limrun", engine.Options.Provider?.Name);
-        Assert.Null(engine.Options.Device);
-        Assert.Equal(MobilePlatform.Android, engine.Options.Platform);
+        Assert.Equal("limrun", OptionsOf(engine).Provider?.Name);
+        Assert.Null(OptionsOf(engine).Device);
+        Assert.Equal(MobilePlatform.Android, OptionsOf(engine).Platform);
     }
 
     [Fact]

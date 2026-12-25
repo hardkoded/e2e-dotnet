@@ -10,7 +10,7 @@ namespace E2E.Cli.Tests.ExploreHostedDevice;
 
 /// <summary>
 /// .NET-only: upstream's <c>explore</c> opens whatever engine its config holds, a hosted device included. The port builds the device engine
-/// from <c>E2E_MOBILE_PROVIDER</c>, so these run <c>Explore.ExploreAsync</c> over a real <see cref="E2E.Mobile.MobileEngineAdapter"/> and a fake provider
+/// from <c>E2E_MOBILE_PROVIDER</c>, so these run <c>Explore.ExploreAsync</c> over a real <see cref="E2E.Mobile.MobileEngine"/> and a fake provider
 /// that counts what it leased and what came back. The host's own close and finish are tested in <c>OpenHostLifecycleTests</c> and
 /// <c>EngineTargetsTests</c> of <c>E2E.Tests</c>; these test that the exploration uses it. No test reaches Limrun or a DevFlow agent.
 /// </summary>
@@ -45,7 +45,7 @@ public sealed class ExploreHostedDeviceTests : IDisposable
             Cwd = _root,
             RawConfig = config,
             Agents = new Dictionary<string, AgentOptions> { ["default"] = new AgentOptions { Model = model } },
-            EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(cloud.Engine(config.Targets[0])),
+            EngineDefinition = cloud.Engine(config.Targets[0]),
             Goal = "Explore the greeter and find bugs",
             Target = target,
             MaxSteps = 2,

@@ -9,19 +9,14 @@ namespace E2E.Mobile.Tests.Tools;
 
 public sealed class AgentToolPackTests
 {
-    private sealed class ForeignEngine : IEngine
-    {
-        public string AppIdentity(EngineAppDeclaration app, string projectRoot) => "test-app";
-
-        public string Platform => "other";
-
-        public string Version => "1";
-
-        public EngineCapabilities Capabilities => default;
-
-        public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-    }
+    private static Engine<object> ForeignEngine() =>
+        new()
+        {
+            Name = "foreign",
+            Version = "1",
+            Platform = "other",
+            AppIdentity = (_, _) => "test-app",
+        };
 
     private static Harness Android() =>
         Harness.Create(options => options with { Platform = MobilePlatform.Android, Device = "emulator-5554" });
@@ -32,13 +27,13 @@ public sealed class AgentToolPackTests
     [Fact]
     public void Scopes_every_tool_to_the_platforms_of_its_engines_and_rejects_a_foreign_handle()
     {
-        var ios = Harness.Create().Engine;
-        var android = Android().Engine;
+        var ios = Harness.Create().Engine.Definition;
+        var android = Android().Engine.Definition;
         var tools = MobileTools.Create(ios);
         Assert.Equal(["alert", "open_app"], tools.Keys.Order());
         Assert.All(tools.Values, tool => Assert.Equal(["ios"], tool.Platforms));
         Assert.All(MobileTools.Create(ios, android).Values, tool => Assert.Equal(["ios", "android"], tool.Platforms));
-        var foreign = Assert.Throws<EngineException>(() => MobileTools.Create(new ForeignEngine()));
+        var foreign = Assert.Throws<EngineException>(() => MobileTools.Create(ForeignEngine()));
         Assert.Equal("INVALID_STATE", foreign.Code);
     }
 
@@ -46,12 +41,12 @@ public sealed class AgentToolPackTests
     public async Task Keeps_the_TV_remote_in_a_pack_of_its_own_which_presses_the_button_on_the_running_device_once_per_press()
     {
         var tv = Android();
-        Assert.DoesNotContain("tv_remote", MobileTools.Create(tv.Engine).Keys);
-        var tools = MobileTools.TvTools(tv.Engine);
+        Assert.DoesNotContain("tv_remote", MobileTools.Create(tv.Engine.Definition).Keys);
+        var tools = MobileTools.TvTools(tv.Engine.Definition);
         Assert.Equal(["tv_remote"], tools.Keys);
         Assert.Equal(["android"], tools["tv_remote"].Platforms);
         Assert.True(tools["tv_remote"].Mutates);
-        var foreign = Assert.Throws<EngineException>(() => MobileTools.TvTools(new ForeignEngine()));
+        var foreign = Assert.Throws<EngineException>(() => MobileTools.TvTools(ForeignEngine()));
         Assert.Equal("INVALID_STATE", foreign.Code);
 
         var idle = await Assert.ThrowsAsync<EngineException>(() => Run(tools, "tv_remote", """{"key":"down"}"""));
@@ -89,7 +84,7 @@ public sealed class AgentToolPackTests
         Assert.Equal(count, tv.Fake.Calls.Count);
         var refused = await Assert.ThrowsAsync<EngineException>(() => Run(tools, "tv_remote", """{"key":"menu"}"""));
         Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
-        await session.Surface.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+        await session.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
     }
 
     [Fact]
@@ -99,7 +94,7 @@ public sealed class AgentToolPackTests
         var androidHarness = Android();
         iosHarness.Fake.Respond(DeviceMethods.AppsOpen, _ => new JsonObject { ["appName"] = "Reminders" });
         androidHarness.Fake.Respond(DeviceMethods.AppsOpen, _ => new JsonObject { ["appName"] = "Clock" });
-        var tools = MobileTools.Create(iosHarness.Engine, androidHarness.Engine);
+        var tools = MobileTools.Create(iosHarness.Engine.Definition, androidHarness.Engine.Definition);
 
         var idle = await Assert.ThrowsAsync<EngineException>(() => Run(tools, "alert", """{"action":"dismiss"}"""));
         Assert.Equal("INVALID_STATE", idle.Code);
@@ -119,7 +114,7 @@ public sealed class AgentToolPackTests
             androidHarness.Fake.LastArgs("command.alert")
         );
         Assert.Empty(iosHarness.Fake.Methods());
-        await androidSession.Surface.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+        await androidSession.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
 
         await iosHarness.Boot("ios");
         Assert.Equal("Opened Reminders.", await Run(tools, "open_app", """{"app":"Reminders"}"""));
@@ -129,15 +124,13 @@ public sealed class AgentToolPackTests
         );
     }
 
-    // Partial: upstream also hands unstable_deviceSession an engine handle that mobile() did not return and expects INVALID_STATE. The port
-    // takes MobileEngineAdapter, so the compiler refuses that handle.
     [Fact]
-    public async Task Partial_Hands_a_custom_tool_the_running_attempts_session_and_client()
+    public async Task Hands_a_custom_tool_the_running_attempts_session_and_client()
     {
         var iosHarness = Harness.Create();
         var androidHarness = Android();
-        var ios = iosHarness.Engine;
-        var android = androidHarness.Engine;
+        var ios = iosHarness.Engine.Definition;
+        var android = androidHarness.Engine.Definition;
 
         Assert.Equal(
             "INVALID_STATE",
@@ -148,15 +141,15 @@ public sealed class AgentToolPackTests
         var raw = MobileTools.UnstableDeviceSession(ios, android);
         Assert.Equal(MobilePlatform.Android, raw.Platform);
         Assert.Equal(Harness.SessionFor("android", 0), raw.Session);
-        Assert.Same(androidSession.Surface.Client, raw.Client);
+        Assert.Same(androidSession.Client, raw.Client);
 
         var iosSession = await iosHarness.Boot("ios");
         var several = Assert.Throws<EngineException>(() => MobileTools.UnstableDeviceSession(ios, android));
         Assert.Equal("INVALID_STATE", several.Code);
         Assert.Contains("several mobile attempts", several.Message, StringComparison.Ordinal);
 
-        await iosSession.Surface.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
-        await androidSession.Surface.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+        await iosSession.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+        await androidSession.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
         Assert.Equal(
             "INVALID_STATE",
             Assert.Throws<EngineException>(() => MobileTools.UnstableDeviceSession(ios, android)).Code
@@ -165,6 +158,10 @@ public sealed class AgentToolPackTests
         await iosSession.DisposeAsync();
         await androidSession.DisposeAsync();
         Assert.Equal("INVALID_STATE", Assert.Throws<EngineException>(() => raw.Client).Code);
+        Assert.Equal(
+            "INVALID_STATE",
+            Assert.Throws<EngineException>(() => MobileTools.UnstableDeviceSession(ForeignEngine())).Code
+        );
     }
 
     [Fact]
@@ -173,7 +170,7 @@ public sealed class AgentToolPackTests
         var h = Harness.Create();
         h.Fake.Respond(DeviceMethods.AppsOpen, _ => new JsonObject { ["appName"] = "Settings" });
         await h.Boot("ios");
-        var tools = MobileTools.Create(h.Engine);
+        var tools = MobileTools.Create(h.Engine.Definition);
         var before = h.Fake.Calls.Count;
         foreach (
             var denied in new[]
@@ -219,7 +216,7 @@ public sealed class AgentToolPackTests
     {
         var h = Harness.Create(pinned: pinned, app: app);
         await h.Boot("ios");
-        var tools = MobileTools.Create(h.Engine);
+        var tools = MobileTools.Create(h.Engine.Definition);
         return (h, input => Run(tools, "open_app", input));
     }
 

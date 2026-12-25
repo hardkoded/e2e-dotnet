@@ -102,7 +102,7 @@ public sealed class ExploreOptions
     /// Builds the engine of an <c>ios</c> or <c>android</c> target when <see cref="Engine"/> is not set. .NET-only: <c>E2E</c> cannot reference
     /// <c>E2E.Mobile</c>, so the host (<c>e2e explore</c>) supplies it.
     /// </summary>
-    internal Func<TargetConfig, IEngine>? CreateMobileEngine { get; init; }
+    internal Func<TargetConfig, IEngineDefinition>? CreateMobileEngine { get; init; }
 
     /// <summary>
     /// Builds the v2 engine of a <c>windows</c> target when no engine is set. .NET-only: <c>E2E</c> cannot reference
@@ -338,9 +338,10 @@ public static class Explore
                 options.Engine is null && options.EngineHandle is null
                     ? target.Engine
                         ?? (
-                            target is { EngineHandle: null, Platform: "windows" }
-                                ? options.CreateWindowsEngine?.Invoke(target)
-                                : null
+                            target.EngineHandle is not null ? null
+                            : target.Platform == "windows" ? options.CreateWindowsEngine?.Invoke(target)
+                            : target.Platform is "ios" or "android" ? options.CreateMobileEngine?.Invoke(target)
+                            : null
                         )
                     : null
             );
@@ -361,12 +362,7 @@ public static class Explore
             handle is not null || definition is not null
                 ? null
                 : options.Engine
-                    ?? TargetEngines.Create(
-                        target,
-                        options.Headed ? false : null,
-                        options.CreateMobileEngine,
-                        options.CreateMacosEngine
-                    );
+                    ?? TargetEngines.Create(target, options.Headed ? false : null, options.CreateMacosEngine);
         var trace = options.Trace is { } traceFlag
             ? new ResolvedRecording(traceFlag, RecordingSource.Run)
             : target.Trace;

@@ -71,7 +71,7 @@ public sealed class ScrollContainersTests
             },
         };
 
-    private static async Task<(Harness H, DeviceSession Session)> ListHarness(
+    private static async Task<(Harness H, MobileSurface Session)> ListHarness(
         JsonObject? snapshot = null,
         int transition = 0
     )
@@ -84,7 +84,7 @@ public sealed class ScrollContainersTests
     }
 
     private static Task Perform(
-        DeviceSession session,
+        MobileSurface session,
         SemanticNode node,
         LocatorAction action,
         OperationContext context
@@ -511,7 +511,7 @@ public sealed class ScrollContainersTests
         // The keyboard came up from y 500 after the screen was read.
         var keyboard = Snap(ListNodes, VisibleKeyboard(500, 344));
         h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => keyboard.DeepClone());
-        Assert.True(await session.Surface.KeyboardShownAsync(CancellationToken.None));
+        Assert.True(await session.KeyboardShownAsync(CancellationToken.None));
         await Perform(session, root, Swipe(ScrollDirection.Down), OperationContext.Agent);
         // The list shows y 100..500 above the keyboard.
         AssertPans(h, """{"x":195,"y":400,"dx":0,"dy":-200,"durationMs":400}""");
