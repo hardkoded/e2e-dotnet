@@ -86,7 +86,7 @@ internal static partial class ReadSelector
     // Whether a selector part is a raw role= state filter, or holds one inside a quoted nested selector body.
     private static bool HasStateRoleSelectorInPart(string part) =>
         NativeStateRoleSelector().IsMatch(BlankValues(part))
-        || QuotedValues(part).Any(quoted => HasStateRoleSelectorInSelector(quoted.Content));
+        || NestedSelectorBodies(part).Any(quoted => HasStateRoleSelectorInSelector(quoted.Content));
 
     /// <summary>
     /// Whether <paramref name="expression"/> holds a semantic query, which is composed onto a main-world engine of ours, so Playwright's
@@ -145,6 +145,17 @@ internal static partial class ReadSelector
             }
         }
     }
+
+    // The quoted values that are the body of a nested selector: internal:has= and internal:has-not= only, not text= or a role name.
+    private static IEnumerable<QuotedValueSpan> NestedSelectorBodies(string part) =>
+        QuotedValues(part).Where(quoted => NestedSelectorBodyPrefix().IsMatch(part[..quoted.Index]));
+
+    [GeneratedRegex(
+        @"(?:^|\s)internal:(?:has|has-not|and|or|chain)\s*=\s*\z",
+        RegexOptions.None,
+        matchTimeoutMilliseconds: 1000
+    )]
+    private static partial Regex NestedSelectorBodyPrefix();
 
     // The attribute-bracket depth of a position in a selector part, counting brackets outside quoted values.
     private static int BracketDepth(string part, int index)
@@ -271,10 +282,10 @@ internal static partial class ReadSelector
         return changed ? string.Join(">>", parts) : selector;
     }
 
-    // A part with each quoted value that is a nested selector rewritten by <see cref="WithNativeState"/>.
+    // A part with each quoted nested selector body rewritten by <see cref="WithNativeState"/>.
     private static string WithNativeStateQuoted(string part)
     {
-        var quoted = QuotedValues(part).ToList();
+        var quoted = NestedSelectorBodies(part).ToList();
         if (quoted.Count == 0)
         {
             return part;
@@ -286,13 +297,298 @@ internal static partial class ReadSelector
         {
             result.Append(part, copied, value.Index - copied);
             var rewritten = WithNativeState(value.Content);
-            result.Append(value.Quote).Append(rewritten).Append(value.Quote);
+            result.Append(value.Quote).Append(EscapeQuote(rewritten, value.Quote[0])).Append(value.Quote);
             copied = value.Index + value.Length;
         }
 
         result.Append(part, copied, part.Length - copied);
         return result.ToString();
     }
+
+    private static string EscapeQuote(string text, char quote)
+    {
+        var result = new StringBuilder(text.Length);
+        var slashes = 0;
+        foreach (var c in text)
+        {
+            if (c == '\\')
+            {
+                slashes++;
+                result.Append(c);
+                continue;
+            }
+
+            if (c == quote && slashes % 2 == 0)
+            {
+                result.Append('\\');
+            }
+
+            result.Append(c);
+            slashes = 0;
+        }
+
+        return result.ToString();
+    }
+
+    /// <summary>
+    /// <paramref name="selector"/> with the string <c>name</c> filter of each raw <c>role=form</c> part moved into a
+    /// <see cref="FormNameSelector"/> part after it: Playwright computes the form's name through <c>form.ariaLabelledByElements</c>, which
+    /// a control named <c>ariaLabelledByElements</c> shadows (e2e-inc/e2e#3958). .NET-only.
+    /// </summary>
+    public static string WithFormName(string selector)
+    {
+        var parts = WebLocators.SelectorParts(selector);
+        var changed = false;
+        for (var i = 0; i < parts.Count; i++)
+        {
+            var part = parts[i];
+            var head = FormRolePart().Match(part);
+            if (!head.Success)
+            {
+                continue;
+            }
+
+            var rest = part[head.Length..];
+            var attributes = ParseRoleAttributes(rest);
+            var names = attributes?.Where(attribute => attribute.Name == "name").ToList();
+            if (attributes is null || names is not { Count: 1 })
+            {
+                continue;
+            }
+
+            var name = names[0];
+            if (name.IsRegex || !name.IsQuoted || name.Value is null)
+            {
+                continue;
+            }
+
+            var internalRole = head.Value.Contains("internal:", StringComparison.Ordinal);
+            var flags = name.Flags?.ToLowerInvariant() ?? string.Empty;
+            var remaining = rest.Remove(name.Start, name.Length);
+            parts[i] =
+                head.Value
+                + remaining.TrimEnd()
+                + " >> "
+                + FormNameSelector(name.Value, flags != "i", internalRole && flags == "i")
+                + (i < parts.Count - 1 ? " " : "");
+            changed = true;
+        }
+
+        return changed ? string.Join(">>", parts) : selector;
+    }
+
+    /// <summary>Whether <see cref="WithFormName"/> rewrites <paramref name="selector"/>. .NET-only.</summary>
+    public static bool HasFormName(string selector) => WithFormName(selector) != selector;
+
+    /// <summary>Playwright selector engine name of <see cref="FormNameSelectorEngineSource"/>. .NET-only.</summary>
+    public const string FormNameSelectorEngine = "e2e-form-name";
+
+    /// <summary>The selector that keeps the forms whose accessible name matches <paramref name="value"/>, read natively. .NET-only.</summary>
+    private static string FormNameSelector(string value, bool caseSensitive, bool substring) =>
+        FormNameSelectorEngine
+        + "="
+        + JsonSerializer.Serialize(new FormNameSelectorBody(value, caseSensitive, substring), Json);
+
+    /// <summary>
+    /// The engine behind <c>e2e-form-name=&lt;json&gt;</c>: forms under the query root whose accessible name, read by the reader's native
+    /// getters, matches the body's. .NET-only: Playwright's role selector reads the name through the control-shadowed property.
+    /// </summary>
+    public const string FormNameSelectorEngineSource = $$"""
+        () => {
+        {{PageScript.ClosedShadowHelpersSource}}
+          const readerOf = () => {
+        {{ReadSemantics.PlainAttributeKey}}
+        {{ReadSemantics.Prelude}}
+            return { accessibleName, roleOf };
+          };
+          const normalize = (text) => text.replace(/[\u200b\u00ad]/gu, "").replace(/\s+/gu, " ").trim();
+          const queryAll = (root, selector) => {
+            const reader = readerOf();
+            const body = JSON.parse(selector);
+            const expected = normalize(body.value);
+            const fold = body.caseSensitive ? expected : expected.toUpperCase();
+            const candidates = [];
+            if (root.nodeType === 1) candidates.push(root);
+            else {
+              matchesIn(root, "form, [role]", candidates);
+              for (const closed of closedRootsUnder(root, [])) matchesIn(closed, "form, [role]", candidates);
+            }
+            return candidates.filter((el) => {
+              if (reader.roleOf(el) !== "form") return false;
+              const name = normalize(reader.accessibleName(el, "form", false) ?? "");
+              const hay = body.caseSensitive ? name : name.toUpperCase();
+              return body.substring ? hay.includes(fold) : hay === fold;
+            });
+          };
+          return { queryAll, query: (root, selector) => queryAll(root, selector)[0] ?? null };
+        }
+        """;
+
+    private static List<RoleAttribute>? ParseRoleAttributes(string rest)
+    {
+        var attributes = new List<RoleAttribute>();
+        var i = 0;
+        while (true)
+        {
+            while (i < rest.Length && char.IsWhiteSpace(rest[i]))
+            {
+                i++;
+            }
+
+            if (i >= rest.Length)
+            {
+                return attributes;
+            }
+
+            if (rest[i] != '[')
+            {
+                return null;
+            }
+
+            var start = i++;
+            while (i < rest.Length && char.IsWhiteSpace(rest[i]))
+            {
+                i++;
+            }
+
+            var nameStart = i;
+            while (i < rest.Length && (char.IsLetterOrDigit(rest[i]) || rest[i] == '-'))
+            {
+                i++;
+            }
+
+            if (i == nameStart)
+            {
+                return null;
+            }
+
+            var name = rest[nameStart..i];
+            while (i < rest.Length && char.IsWhiteSpace(rest[i]))
+            {
+                i++;
+            }
+
+            if (i < rest.Length && rest[i] == ']')
+            {
+                i++;
+                attributes.Add(new RoleAttribute(start, i - start, name, null, null, false, false));
+                continue;
+            }
+
+            if (i >= rest.Length || rest[i] != '=')
+            {
+                return null;
+            }
+
+            i++;
+            while (i < rest.Length && char.IsWhiteSpace(rest[i]))
+            {
+                i++;
+            }
+
+            if (i >= rest.Length)
+            {
+                return null;
+            }
+
+            string? value = null;
+            string? flags = null;
+            var isRegex = false;
+            var quoted = false;
+            if (rest[i] is '"' or '\'')
+            {
+                quoted = true;
+                var quote = rest[i++];
+                var text = new StringBuilder();
+                while (i < rest.Length && rest[i] != quote)
+                {
+                    if (rest[i] == '\\' && i + 1 < rest.Length)
+                    {
+                        i++;
+                    }
+
+                    text.Append(rest[i++]);
+                }
+
+                if (i >= rest.Length)
+                {
+                    return null;
+                }
+
+                i++;
+                value = text.ToString();
+                while (i < rest.Length && char.IsWhiteSpace(rest[i]))
+                {
+                    i++;
+                }
+
+                if (i < rest.Length && rest[i] is 'i' or 'I' or 's' or 'S')
+                {
+                    flags = rest[i++].ToString();
+                    while (i < rest.Length && char.IsWhiteSpace(rest[i]))
+                    {
+                        i++;
+                    }
+                }
+            }
+            else if (rest[i] == '/')
+            {
+                isRegex = true;
+                i++;
+                while (i < rest.Length && rest[i] != '/')
+                {
+                    if (rest[i] == '\\' && i + 1 < rest.Length)
+                    {
+                        i++;
+                    }
+
+                    i++;
+                }
+
+                if (i >= rest.Length)
+                {
+                    return null;
+                }
+
+                i++;
+                while (i < rest.Length && char.IsLetter(rest[i]))
+                {
+                    i++;
+                }
+            }
+            else
+            {
+                var valueStart = i;
+                while (i < rest.Length && rest[i] != ']' && !char.IsWhiteSpace(rest[i]))
+                {
+                    i++;
+                }
+
+                value = rest[valueStart..i];
+            }
+
+            if (i >= rest.Length || rest[i] != ']')
+            {
+                return null;
+            }
+
+            i++;
+            attributes.Add(new RoleAttribute(start, i - start, name, value, flags, isRegex, quoted));
+        }
+    }
+
+    [GeneratedRegex(@"^\s*\*?(?:internal:)?role\s*=\s*form\b", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex FormRolePart();
+
+    private sealed record RoleAttribute(
+        int Start,
+        int Length,
+        string Name,
+        string? Value,
+        string? Flags,
+        bool IsRegex,
+        bool IsQuoted
+    );
 
     [GeneratedRegex(
         @"^\s*\*?(internal:)?role\s*=\s*(?<role>[^\[\s]+)",
@@ -451,4 +747,6 @@ internal static partial class ReadSelector
 
     // What the e2e-read selector body carries into the page: the locate's token and the reader's options (upstream's ReadSelectorBody).
     private sealed record ReadSelectorBody(string Token, string TestIdAttribute, string SecureFieldSelector);
+
+    private sealed record FormNameSelectorBody(string Value, bool CaseSensitive, bool Substring);
 }

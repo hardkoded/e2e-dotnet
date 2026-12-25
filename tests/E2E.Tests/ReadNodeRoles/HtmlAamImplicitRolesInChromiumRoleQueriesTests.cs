@@ -10,14 +10,13 @@ namespace E2E.Tests.ReadNodeRoles;
 /// Upstream's <c>describe('HTML-AAM implicit roles in Chromium role queries')</c> (<c>packages/web/tests/integration/read-node-roles.test.ts</c>)
 /// holds the two <c>it</c>s e2e-inc/e2e#3272 adds and the one of e2e-inc/e2e#3958. The describe's other <c>it</c>s come from e2e-inc/e2e#3184, the direct-CDP Chromium
 /// role-query reader the port replaces with Playwright's role selector (COMPATIBILITY.md, "Not ported"), and are not ported: one of them
-/// expects Playwright's <c>&lt;s&gt;</c> role to differ and another exercises the direct-CDP 50,000 candidate limit. The <c>it</c>
-/// e2e-inc/e2e#3958 adds is <c>Partial_</c>.
+/// expects Playwright's <c>&lt;s&gt;</c> role to differ and another exercises the direct-CDP 50,000 candidate limit.
 /// </summary>
 [Collection(BrowserCollection.Name)]
 public sealed class HtmlAamImplicitRolesInChromiumRoleQueriesTests
 {
     [Fact]
-    public async Task Partial_Keeps_unnamed_forms_out_of_raw_role_queries_when_named_controls_shadow_ariaLabelledByElements()
+    public async Task Keeps_unnamed_forms_out_of_raw_role_queries_when_named_controls_shadow_ariaLabelledByElements()
     {
         using var site = await TinySite.StartAsync(
             Page(
@@ -44,8 +43,7 @@ public sealed class HtmlAamImplicitRolesInChromiumRoleQueriesTests
                 ).Select(node => node.TestId!),
             ];
         Assert.Equal(["named", "billing"], await LocateIdsAsync("role=form"));
-        // Upstream also reads role=form[name="Billing details"] as ["billing"]. Playwright's own role selector computes the name
-        // through form.ariaLabelledByElements, which the two inputs of that name shadow, and answers [].
+        Assert.Equal(["billing"], await LocateIdsAsync("role=form[name=\"Billing details\"]"));
     }
 
     [Fact]

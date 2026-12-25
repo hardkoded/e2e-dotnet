@@ -729,7 +729,9 @@ internal static partial class WebLocators
                 var inner = expression.Parent is null
                     ? scope
                     : PwScope.Of(RequireComposable(Project(scope, expression.Parent, options)));
-                return Plain(inner.Locator(options.MainWorld ? ReadSelector.WithNativeState(selector) : selector));
+                var mainWorld = options.MainWorld || ReadSelector.HasFormName(selector);
+                var rewritten = mainWorld ? ReadSelector.WithNativeState(selector) : selector;
+                return Plain(inner.Locator(ReadSelector.WithFormName(rewritten)));
             }
             default:
             {

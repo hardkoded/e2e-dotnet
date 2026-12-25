@@ -20,5 +20,7 @@ internal static class SelectorEngines
         (ShownSelector.ShownSelectorEngine, ShownSelector.ShownSelectorEngineSource),
         // .NET-only: native checked and selected states for a role query (ReadSelector).
         (ReadSelector.NativeStateSelectorEngine, ReadSelector.NativeStateSelectorEngineSource),
+        // .NET-only: a form's accessible name, past a control named ariaLabelledByElements (ReadSelector).
+        (ReadSelector.FormNameSelectorEngine, ReadSelector.FormNameSelectorEngineSource),
     ];
 }
