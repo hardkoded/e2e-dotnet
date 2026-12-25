@@ -61,7 +61,8 @@ public sealed class ProviderExampleTests
             """{"tenant":"cloud","runId":"run-1","leaseBackend":"ios-instance","leaseProvider":"cloud","retainOnClose":true,"platform":"ios","target":"mobile"}""",
             host.Starts[0].Request.Allocate
         );
-        var stateDirectory = Path.Combine(StateDir, "run-1");
+        var stateDirectory = host.Starts[0].Request.StateDirectory;
+        Assert.Equal(Path.Combine(StateDir, "run-1"), Path.GetDirectoryName(stateDirectory));
         Assert.Equal(["0.22.9"], plugin.Versions);
         Assert.Single(plugin.Homes);
         Assert.Equal("allocated-lease", lease.Id);
