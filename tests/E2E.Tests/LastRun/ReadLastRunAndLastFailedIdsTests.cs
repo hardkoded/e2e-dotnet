@@ -180,6 +180,24 @@ public sealed partial class ReadLastRunAndLastFailedIdsTests : IDisposable
     }
 
     [Fact]
+    public async Task Names_every_selected_test_after_a_rejection_no_test_carries_but_no_setup_which_would_bring_in_consumers_the_run_left_out()
+    {
+        JsonObject[] results =
+        [
+            Result(("id", "sign in"), ("kind", "setup"), ("status", "passed")),
+            Result(("id", "a"), ("status", "passed")),
+            Result(("id", "b"), ("file", "tests/b.e2e.ts"), ("status", "failed")),
+            LeftOut("unselected"),
+        ];
+        Assert.Equal(
+            new[] { "a", "b" }.Select(IdOf),
+            await ReadLastFailedAsync(
+                ReportFile(_roots, ReportText(results, [Result(("code", "UNHANDLED_REJECTION"))]))
+            )
+        );
+    }
+
+    [Fact]
     public async Task Is_NO_LAST_RUN_when_no_report_exists_with_the_path_and_the_way_out()
     {
         var dir = Directory.CreateTempSubdirectory("e2e-last-run-").FullName;

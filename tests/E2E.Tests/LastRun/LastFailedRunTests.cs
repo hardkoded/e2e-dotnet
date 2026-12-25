@@ -249,6 +249,121 @@ public sealed class LastFailedRunTests : IDisposable
         Assert.Equal(ReportRunStatus.Failed, finished.LastRun.Run.Status);
     }
 
+    /// <summary>Partial: the port has no runner to run twice; this runs the host's selection and the report's carry over a report with a stray rejection, which is what a rerun does with the previous report.</summary>
+    [Fact]
+    public async Task Partial_Reruns_every_selected_test_after_a_rejection_no_test_carries_and_keeps_the_rejection_carried_while_it_comes_back()
+    {
+        var first = Project();
+        var target = new ReportTarget(
+            first.Target.Name,
+            0,
+            first.Target.Platform,
+            BuildReport.DescribeTarget(null),
+            "test-app"
+        );
+        var leaking = ReportBuilders.Result(
+            id: new string('a', 64),
+            titlePath: ["leaves a promise behind"],
+            attempts: [ReportBuilders.Attempt()]
+        ) with
+        {
+            TestId = TestIdOf("leaves_a_promise_behind"),
+            TargetId = target.Id,
+        };
+        var failing = ReportBuilders.Result(
+            id: new string('b', 64),
+            titlePath: ["fails"],
+            attempts: [ReportBuilders.Attempt(AttemptStatus.Failed)]
+        ) with
+        {
+            Status = ResultStatus.Failed,
+            TestId = TestIdOf("fails"),
+            TargetId = target.Id,
+        };
+        var resultsRoot = Path.Combine(first.Output, "results");
+        await ReportFile.WriteAsync(
+            new Report1Document(new ReportRun(Guid.CreateVersion7().ToString(), "1.0.0", [target], [leaking, failing])),
+            first.ProjectRoot,
+            resultsRoot,
+            text => text
+        );
+        await ReportFile.RecordRunErrorAsync(
+            resultsRoot,
+            ReportBuilders.Error("UNHANDLED_REJECTION", "order was not saved"),
+            abort: false
+        );
+
+        var config = Project();
+        Directory.CreateDirectory(config.Output);
+        File.Copy(ReportPath(first), ReportPath(config));
+        DiscoveredTest[] tests = [Found("leaves_a_promise_behind"), Found("fails")];
+
+        // The rerun selects every test: the rejection names no test for certain. Its report carries the rejection and the tests until sessions run them.
+        var selection = await HostTestFilters.ExcludeAsync(
+            config,
+            [],
+            null,
+            tests,
+            _ => { },
+            CancellationToken.None,
+            lastFailed: true
+        );
+        Assert.Empty(selection.Excluded);
+        await HostTestFilters.WriteReportAsync(config, selection, CancellationToken.None);
+        var started = JsonNode.Parse(File.ReadAllText(ReportPath(config)))!;
+        ReportSchema.AssertValidReport(started);
+        var carried = started["run"]!["carried"]!;
+        Assert.Equal(
+            [TestIdOf("fails"), TestIdOf("leaves_a_promise_behind")],
+            carried["results"]!.AsArray().Select(result => (string)result!["testId"]!)
+        );
+        Assert.Equal(["UNHANDLED_REJECTION"], carried["errors"]!.AsArray().Select(error => (string)error!["code"]!));
+
+        // One test runs again and passes: the other test and the rejection stay owed.
+        var rerunResultsRoot = Path.Combine(config.Output, "results");
+        await ReportFile.WriteAsync(
+            new Report1Document(
+                new ReportRun(
+                    AttemptReport.RunId,
+                    "1.0.0",
+                    [target],
+                    [leaking with { Attempts = [ReportBuilders.Attempt()] }]
+                )
+            ),
+            config.ProjectRoot,
+            rerunResultsRoot,
+            text => text
+        );
+        var stillOwed = JsonNode.Parse(File.ReadAllText(ReportPath(config)))!;
+        ReportSchema.AssertValidReport(stillOwed);
+        Assert.Equal(
+            [TestIdOf("fails")],
+            stillOwed["run"]!["carried"]!["results"]!.AsArray().Select(result => (string)result!["testId"]!)
+        );
+        Assert.Equal(
+            ["UNHANDLED_REJECTION"],
+            stillOwed["run"]!["carried"]!["errors"]!.AsArray().Select(error => (string)error!["code"]!)
+        );
+
+        // Both ran again and passed: nothing is owed, the rejection included.
+        await ReportFile.WriteAsync(
+            new Report1Document(
+                new ReportRun(
+                    AttemptReport.RunId,
+                    "1.0.0",
+                    [target],
+                    [failing with { Status = ResultStatus.Passed, Attempts = [ReportBuilders.Attempt()] }]
+                )
+            ),
+            config.ProjectRoot,
+            rerunResultsRoot,
+            text => text
+        );
+        var finished = JsonNode.Parse(File.ReadAllText(ReportPath(config)))!;
+        ReportSchema.AssertValidReport(finished);
+        Assert.Null(finished["run"]!["carried"]);
+    }
+
     private sealed class Filter(Action called) : ITestFilter
     {
         public string Name => "jev";

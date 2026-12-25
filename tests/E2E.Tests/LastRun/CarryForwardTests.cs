@@ -200,6 +200,36 @@ public sealed class CarryForwardTests : IDisposable
     }
 
     [Fact]
+    public void Carries_a_rejection_no_test_carries_until_every_test_of_its_run_ran_again_and_owes_none_of_them_twice()
+    {
+        var stray = Result(("code", "UNHANDLED_REJECTION"), ("message", "order was not saved"));
+        var first = DocumentOf([Passed("a"), Passed("b"), Failed("c")], [stray]);
+        Assert.Null(Carry(first, DocumentOf([Passed("a"), Passed("b"), Passed("c")])));
+
+        var narrowed = Carry(first, DocumentOf([LeftOut("a"), LeftOut("b"), Passed("c")]));
+        Assert.Equal(["a", "b"], CarriedIds(narrowed));
+        Assert.Equal(["order was not saved"], narrowed!.Errors.Select(error => error.Message));
+
+        var second = DocumentOf(
+            [LeftOut("a"), LeftOut("b"), Passed("c")],
+            [],
+            Result(("carried", new PreviousRun(first.Report, first.Document).Carried(narrowed)))
+        );
+        Assert.Equal(new[] { "a", "b" }.Select(IdOf).ToArray(), Last.LastFailedIds(second.Report));
+        var cameBack = DocumentOf(
+            [LeftOut("a"), LeftOut("b"), Passed("c")],
+            [stray],
+            Result(("carried", new PreviousRun(first.Report, first.Document).Carried(narrowed)))
+        );
+        var stillOwed = Carry(cameBack, DocumentOf([Passed("a"), LeftOut("b"), LeftOut("c")]));
+        Assert.Equal(["order was not saved"], stillOwed!.Errors.Select(error => error.Message));
+        var third = Carry(second, DocumentOf([Passed("a"), LeftOut("b"), LeftOut("c")]));
+        Assert.Equal(["b"], CarriedIds(third));
+        Assert.Equal(["order was not saved"], third!.Errors.Select(error => error.Message));
+        Assert.Null(Carry(second, DocumentOf([Passed("a"), Passed("b"), LeftOut("c")])));
+    }
+
+    [Fact]
     public void Carries_a_test_on_a_target_or_agent_the_rerun_did_not_select_while_the_test_and_the_target_are_still_there()
     {
         var before = DocumentOf([
