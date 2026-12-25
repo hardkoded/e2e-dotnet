@@ -3372,7 +3372,8 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// <summary>
         /// Checks that every frame selector along <paramref name="frames"/> matches exactly one element, each counted inside the frame
         /// before it (upstream's <c>frameOf</c>; a frame-scoped count is 0 until that frame's document has loaded, which is what makes
-        /// <c>FRAME_NOT_FOUND</c> worth retrying), and returns whether a frame along the chain is hidden: a frame element's own hidden state,
+        /// <c>FRAME_NOT_FOUND</c> worth retrying). A selector that matches one element that is not an <c>iframe</c> or a frameset's
+        /// <c>frame</c> fails at once with <c>INVALID_LOCATOR</c> (e2e-inc/e2e#3683). It returns whether a frame along the chain is hidden: a frame element's own hidden state,
         /// read in the document around it, so a cross-origin frame reads too. Every node in a hidden frame is hidden, and so are the frames
         /// under it. Also returns the innermost frame's content box in the top-level viewport, where its document's viewport starts (null for
         /// a frame with no box); <see cref="FrameScope.InFrame"/> is false for an expression in the main document.
@@ -3401,6 +3402,23 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                     );
                 }
 
+                // A selector counts one element; only an iframe or a frameset's frame is a frame boundary. Read without waiting for the element: an iframe that went since the count is no frame, not an element to wait for.
+                var isFrame = await budget
+                    .WithinAsync(element.EvaluateAllAsync<bool[]>(PageScript.AreFrameElements))
+                    .ConfigureAwait(false);
+                if (isFrame.Length == 0)
+                {
+                    throw NoFrame(selector);
+                }
+
+                if (!isFrame[0])
+                {
+                    throw new TestException(
+                        "INVALID_LOCATOR",
+                        $"the frame selector {selector} matches an element that is not an <iframe>"
+                    );
+                }
+
                 if (!hidden)
                 {
                     hidden =
@@ -3416,24 +3434,6 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             if (element is null)
             {
                 return new FrameScope(Hidden: false, InFrame: false, Content: null, Bounds: null);
-            }
-
-            // A selector counts one element; only an iframe is a frame boundary. Read without waiting for the element: an iframe that went since the count is no frame, not an element to wait for.
-            var isFrame = await budget
-                .WithinAsync(element.EvaluateAllAsync<bool[]>(PageScript.AreFrameElements))
-                .ConfigureAwait(false);
-            if (isFrame.Length == 0)
-            {
-                throw NoFrame(frames[^1]);
-            }
-
-            if (!isFrame[0])
-            {
-                throw new EngineException(
-                    EngineErrorCodes.FrameNotFound,
-                    $"{frames[^1]} matches an element that is not an iframe",
-                    retryable: true
-                );
             }
 
             // Read every frame element in the chain, as upstream's frameOf does: a frame with no box shows nothing of the frames inside it.

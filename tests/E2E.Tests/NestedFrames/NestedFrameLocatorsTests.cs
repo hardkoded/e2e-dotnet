@@ -141,6 +141,36 @@ public sealed class NestedFrameLocatorsTests
     }
 
     [Fact]
+    public async Task Rejects_a_frame_selector_that_matches_an_element_other_than_an_iframe_alone_or_beside_an_iframe_rather_than_reading_it_as_a_missing_frame()
+    {
+        await using var host = await HostAsync();
+
+        var notIFrame = await Assert.ThrowsAsync<TestException>(() =>
+            host.Session.LocateAsync(WithinFrames(["#outer", "h2"], InnerButton), Timeout, CancellationToken.None)
+        );
+        Assert.Equal("INVALID_LOCATOR", notIFrame.Code);
+        Assert.Equal("the frame selector h2 matches an element that is not an <iframe>", notIFrame.Message);
+
+        var ambiguous = await Assert.ThrowsAsync<EngineException>(() =>
+            host.Session.LocateAsync(WithinFrames([":is(h1, #aside)"], InnerButton), Timeout, CancellationToken.None)
+        );
+        Assert.Equal("FRAME_AMBIGUOUS", ambiguous.Code);
+    }
+
+    [Fact]
+    public async Task Enters_an_iframe_whose_role_attribute_is_document()
+    {
+        await using var host = await HostAsync("<iframe role=\"document\" srcdoc=\"<button>Save</button>\"></iframe>");
+
+        var matches = await host.Session.LocateAsync(
+            WithinFrames(["iframe"], ButtonNamed("Save")),
+            Timeout,
+            CancellationToken.None
+        );
+        Assert.Equal(["Save"], matches.Select(node => node.Name));
+    }
+
+    [Fact]
     public async Task Enters_each_frame_of_a_frameset_page_and_taps_inside_one()
     {
         static string Frame(string name, string html) =>
