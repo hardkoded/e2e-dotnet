@@ -236,6 +236,66 @@ public sealed class AgentDeviceLeasesTests : IDisposable
         Assert.Equal(before, Snapshot());
     }
 
+    /// <summary>.NET-only: <see cref="AgentDeviceLeaseOptions.StateDir"/>, which no upstream <c>it</c> covers. A stop ends every session of the daemon it reaches.</summary>
+    [Fact]
+    public async Task Gives_each_leases_daemon_its_own_state_under_a_shared_StateDir_so_a_release_stops_only_its_own()
+    {
+        var shared = Directory.CreateTempSubdirectory("e2e-state-dir-").FullName;
+        try
+        {
+            var provider = new AgentDeviceLeases(
+                new AgentDeviceLeaseOptions
+                {
+                    Provider = "cloud",
+                    Label = "Cloud",
+                    StateDir = shared,
+                },
+                _host,
+                _time
+            );
+            var first = await provider.AcquireAsync(Request(), Allocation(), CancellationToken.None);
+            var second = await provider.AcquireAsync(Request(slot: 1), Allocation(), CancellationToken.None);
+
+            var states = _host.Starts.Select(start => start.Request.StateDirectory).ToList();
+            Assert.NotEqual(states[0], states[1]);
+            Assert.All(states, state => Assert.Equal(Path.Combine(shared, "run-1"), Path.GetDirectoryName(state)));
+
+            await provider.ReleaseAsync(first, ReleaseContext, CancellationToken.None);
+
+            Assert.Equal(states[0], Assert.Single(_host.Stops).StateDirectory);
+            await provider.ReleaseAsync(second, ReleaseContext, CancellationToken.None);
+        }
+        finally
+        {
+            if (Directory.Exists(shared))
+            {
+                Directory.Delete(shared, recursive: true);
+            }
+        }
+    }
+
+    /// <summary>.NET-only: a <c>~</c> in <see cref="AgentDeviceLeaseOptions.StateDir"/>, which no upstream <c>it</c> covers.</summary>
+    [Fact]
+    public async Task Expands_a_home_relative_StateDir_so_a_failed_starts_daemon_is_looked_for_where_it_started()
+    {
+        var provider = new AgentDeviceLeases(
+            new AgentDeviceLeaseOptions
+            {
+                Provider = "cloud",
+                Label = "Cloud",
+                StateDir = "~/e2e-state",
+            },
+            _host,
+            _time
+        );
+
+        var lease = await provider.AcquireAsync(Request(), Allocation(), CancellationToken.None);
+
+        var expected = Path.Combine(AgentDeviceDaemon.ResolveStateDirectory("~/e2e-state"), "run-1");
+        Assert.Equal(expected, Path.GetDirectoryName(_host.Starts[0].Request.StateDirectory));
+        await provider.ReleaseAsync(lease, ReleaseContext, CancellationToken.None);
+    }
+
     [Fact]
     public async Task Drops_agent_device_daemon_settings_from_the_services_env_too_so_it_cannot_pick_another_daemon_or_home()
     {

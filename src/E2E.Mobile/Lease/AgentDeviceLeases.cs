@@ -93,8 +93,9 @@ public sealed record AgentDeviceLeaseOptions
     public required string Label { get; init; }
 
     /// <summary>
-    /// The state directory the run's leases share, as upstream's <c>cloudDevices({ stateDir })</c> names it: each lease's daemon keeps its
-    /// state in <c>&lt;StateDir&gt;/&lt;runId&gt;</c>. Unset, the lease gets its own temporary directory.
+    /// The directory to keep the daemons' state under: each lease's daemon keeps its own in <c>&lt;StateDir&gt;/&lt;runId&gt;/&lt;lease&gt;</c>, where
+    /// <c>&lt;lease&gt;</c> is a unique name, so stopping one lease's daemon leaves the others running. Unset, the state goes in the lease's own
+    /// temporary directory.
     /// </summary>
     public string? StateDir { get; init; }
 }
@@ -239,7 +240,8 @@ public sealed class AgentDeviceLeases : IAgentDeviceLeases
         var directory = Directory.CreateTempSubdirectory($"e2e-{_options.Provider}-").FullName;
         var home = Path.Combine(directory, "home");
         var stateDirectory = _options.StateDir is { } shared
-            ? Path.Combine(shared, request.RunId)
+            // Expanded here, so a `~` directory is also where a failed start's daemon.json is looked for.
+            ? AgentDeviceDaemon.ResolveStateDirectory(Path.Combine(shared, request.RunId, Path.GetFileName(directory)))
             : Path.Combine(directory, "state");
         var resource = new Held(directory, stateDirectory, DaemonEnvironment(request.Env, lease.Env, home));
         var leaseBackend = request.Platform == MobilePlatform.Ios ? "ios-instance" : "android-instance";

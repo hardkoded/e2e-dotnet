@@ -586,8 +586,11 @@ public sealed class LeaseDaemonTests : IDisposable
         }
         finally
         {
-            var daemonInfo = Path.Combine(stateRoot, runId, "daemon.json");
-            if (pid is null && File.Exists(daemonInfo))
+            var runDirectory = Path.Combine(stateRoot, runId);
+            var daemonInfo = Directory.Exists(runDirectory)
+                ? Directory.EnumerateFiles(runDirectory, "daemon.json", SearchOption.AllDirectories).FirstOrDefault()
+                : null;
+            if (pid is null && daemonInfo is not null)
             {
                 try
                 {

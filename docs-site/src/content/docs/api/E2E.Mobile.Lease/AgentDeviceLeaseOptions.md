@@ -70,7 +70,8 @@ public string? StateDir { get; init; }
 ```
 
 
-The state directory the run's leases share, as upstream's `cloudDevices({ stateDir })` names it: each lease's daemon keeps its
-state in `<StateDir>/<runId>`. Unset, the lease gets its own temporary directory.
+The directory to keep the daemons' state under: each lease's daemon keeps its own in `<StateDir>/<runId>/<lease>`, where
+`<lease>` is a unique name, so stopping one lease's daemon leaves the others running. Unset, the state goes in the lease's own
+temporary directory.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
