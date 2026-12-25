@@ -1406,6 +1406,10 @@ internal static class PageScript
           const view = doc.defaultView;
           const ownStyle = view.getComputedStyle(element);
           if (ownStyle.display !== 'inline') return null;
+          for (let at = element; at !== null; at = at.parentElement) {
+            const style = at === element ? ownStyle : view.getComputedStyle(at);
+            if (style.transform !== 'none') return null;
+          }
           const firstArea = (rects) => {
             for (const rect of rects) {
               if (rect.width > 0 && rect.height > 0) return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
