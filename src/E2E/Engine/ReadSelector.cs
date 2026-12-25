@@ -321,22 +321,19 @@ internal static partial class ReadSelector
             }
 
             var name = names[0];
-            if (name.IsRegex || name.Value is null)
+            if (name.IsRegex || !name.IsQuoted || name.Value is null)
             {
                 continue;
             }
 
             var internalRole = head.Value.Contains("internal:", StringComparison.Ordinal);
             var flags = name.Flags?.ToLowerInvariant() ?? string.Empty;
-            var includeHidden = attributes.Any(attribute =>
-                attribute.Name == "include-hidden" && attribute.Value is null or "true"
-            );
             var remaining = rest.Remove(name.Start, name.Length);
             parts[i] =
                 head.Value
                 + remaining.TrimEnd()
                 + " >> "
-                + FormNameSelector(name.Value, flags != "i", internalRole && flags == "i", includeHidden)
+                + FormNameSelector(name.Value, flags != "i", internalRole && flags == "i")
                 + (i < parts.Count - 1 ? " " : "");
             changed = true;
         }
@@ -344,14 +341,17 @@ internal static partial class ReadSelector
         return changed ? string.Join(">>", parts) : selector;
     }
 
+    /// <summary>Whether <see cref="WithFormName"/> rewrites <paramref name="selector"/>. .NET-only.</summary>
+    public static bool HasFormName(string selector) => WithFormName(selector) != selector;
+
     /// <summary>Playwright selector engine name of <see cref="FormNameSelectorEngineSource"/>. .NET-only.</summary>
     public const string FormNameSelectorEngine = "e2e-form-name";
 
     /// <summary>The selector that keeps the forms whose accessible name matches <paramref name="value"/>, read natively. .NET-only.</summary>
-    private static string FormNameSelector(string value, bool caseSensitive, bool substring, bool includeHidden) =>
+    private static string FormNameSelector(string value, bool caseSensitive, bool substring) =>
         FormNameSelectorEngine
         + "="
-        + JsonSerializer.Serialize(new FormNameSelectorBody(value, caseSensitive, substring, includeHidden), Json);
+        + JsonSerializer.Serialize(new FormNameSelectorBody(value, caseSensitive, substring), Json);
 
     /// <summary>
     /// The engine behind <c>e2e-form-name=&lt;json&gt;</c>: forms under the query root whose accessible name, read by the reader's native
@@ -363,9 +363,9 @@ internal static partial class ReadSelector
           const readerOf = () => {
         {{ReadSemantics.PlainAttributeKey}}
         {{ReadSemantics.Prelude}}
-            return { accessibleName, nameOf, roleOf };
+            return { accessibleName, roleOf };
           };
-          const normalize = (text) => text.replace(/\s+/gu, " ").trim();
+          const normalize = (text) => text.replace(/[\u200b\u00ad]/gu, "").replace(/\s+/gu, " ").trim();
           const queryAll = (root, selector) => {
             const reader = readerOf();
             const body = JSON.parse(selector);
@@ -379,7 +379,7 @@ internal static partial class ReadSelector
             }
             return candidates.filter((el) => {
               if (reader.roleOf(el) !== "form") return false;
-              const name = normalize((body.includeHidden ? reader.accessibleName(el, "form", false) : reader.nameOf(el, "form", true)) ?? "");
+              const name = normalize(reader.accessibleName(el, "form", false) ?? "");
               const hay = body.caseSensitive ? name : name.toUpperCase();
               return body.substring ? hay.includes(fold) : hay === fold;
             });
@@ -435,7 +435,7 @@ internal static partial class ReadSelector
             if (i < rest.Length && rest[i] == ']')
             {
                 i++;
-                attributes.Add(new RoleAttribute(start, i - start, name, null, null, false));
+                attributes.Add(new RoleAttribute(start, i - start, name, null, null, false, false));
                 continue;
             }
 
@@ -458,8 +458,10 @@ internal static partial class ReadSelector
             string? value = null;
             string? flags = null;
             var isRegex = false;
+            var quoted = false;
             if (rest[i] is '"' or '\'')
             {
+                quoted = true;
                 var quote = rest[i++];
                 var text = new StringBuilder();
                 while (i < rest.Length && rest[i] != quote)
@@ -535,14 +537,22 @@ internal static partial class ReadSelector
             }
 
             i++;
-            attributes.Add(new RoleAttribute(start, i - start, name, value, flags, isRegex));
+            attributes.Add(new RoleAttribute(start, i - start, name, value, flags, isRegex, quoted));
         }
     }
 
     [GeneratedRegex(@"^\s*\*?(?:internal:)?role\s*=\s*form\b", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex FormRolePart();
 
-    private sealed record RoleAttribute(int Start, int Length, string Name, string? Value, string? Flags, bool IsRegex);
+    private sealed record RoleAttribute(
+        int Start,
+        int Length,
+        string Name,
+        string? Value,
+        string? Flags,
+        bool IsRegex,
+        bool IsQuoted
+    );
 
     [GeneratedRegex(
         @"^\s*\*?(internal:)?role\s*=\s*(?<role>[^\[\s]+)",
@@ -702,5 +712,5 @@ internal static partial class ReadSelector
     // What the e2e-read selector body carries into the page: the locate's token and the reader's options (upstream's ReadSelectorBody).
     private sealed record ReadSelectorBody(string Token, string TestIdAttribute, string SecureFieldSelector);
 
-    private sealed record FormNameSelectorBody(string Value, bool CaseSensitive, bool Substring, bool IncludeHidden);
+    private sealed record FormNameSelectorBody(string Value, bool CaseSensitive, bool Substring);
 }

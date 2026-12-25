@@ -35,6 +35,22 @@ internal static class Keys
     );
 
     /// <summary>
+    /// A name Playwright's US keyboard layout defines, plus the contract's modifiers and <c>ControlOrMeta</c> (which Playwright resolves to
+    /// Control or Meta): the names that reach <c>keyboard.press</c> without pressing a modifier first and failing later. .NET-only.
+    /// </summary>
+    private static readonly Regex PlaywrightNamedKey = new(
+        $"^(?:{string.Join("|", [.. KeyGrammar.KeyNames, .. KeyModifiers.Names])}|"
+            + "Key[A-Z]|Digit[0-9]|Numpad(?:[0-9]|Add|Subtract|Multiply|Divide|Decimal|Enter)|"
+            + "F(?:[1-9]|1[0-2])|Arrow(?:Up|Down|Left|Right)|Page(?:Up|Down)|AudioVolume(?:Mute|Up|Down)|"
+            + "Media(?:PlayPause|Stop|TrackNext|TrackPrevious)|(?:Shift|Control|Alt|Meta)(?:Left|Right)|"
+            + "AltGraph|CapsLock|NumLock|ScrollLock|PrintScreen|Pause|ContextMenu|Insert|Delete|Home|End|"
+            + "Space|Tab|Enter|Escape|Backspace|Backquote|Minus|Equal|BracketLeft|BracketRight|Backslash|Semicolon|"
+            + "Quote|Comma|Period|Slash)\\z",
+        RegexOptions.CultureInvariant,
+        TimeSpan.FromSeconds(1)
+    );
+
+    /// <summary>
     /// A key as a step's label shows it: a named key or a chord of modifiers and one key (<c>Shift+Tab</c>, <c>ControlOrMeta+KeyA</c>,
     /// <c>Control+a</c>) as written; anything else, a single character or text, as its length, since it can be part of a value typed key by
     /// key. Upstream's <c>keyLabel</c>.
@@ -84,7 +100,7 @@ internal static class Keys
             : key.Split('+');
         if (
             parts.Length > 0
-            && parts.All(part => NamedKey.IsMatch(part) || KeyGrammar.ParseKey(part)?.Character is not null)
+            && parts.All(part => PlaywrightNamedKey.IsMatch(part) || KeyGrammar.ParseKey(part)?.Character is not null)
         )
         {
             return;
