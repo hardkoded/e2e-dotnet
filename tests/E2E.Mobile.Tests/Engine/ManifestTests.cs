@@ -23,24 +23,40 @@ public sealed class ManifestTests : StateTestBase
 
         var opened = await Boot(MobilePlatform.Android, "com.example.app");
         var handle = opened.Handle;
-        Assert.NotNull(handle.Actions);
-        Assert.NotNull(handle.Artifacts);
-        Assert.NotNull(handle.Back);
-        Assert.NotNull(handle.CloseApp);
-        Assert.NotNull(handle.Dispose);
-        Assert.NotNull(handle.Extend);
-        Assert.NotNull(handle.Info);
+        // Upstream's sorted keys of the handle. .NET-only beside them: Restart, which core's app restart calls.
+        Assert.Equal(
+            new[]
+            {
+                "Actions",
+                "Artifacts",
+                "Back",
+                "CloseApp",
+                "Dispose",
+                "Extend",
+                "Info",
+                "Keyboard",
+                "Locate",
+                "MeasureViewportIntersection",
+                "Navigate",
+                "Observe",
+                "OpenApp",
+                "Perform",
+                "PerformAt",
+                "PointerActions",
+                "Reset",
+                "Restart",
+                "Storage",
+            },
+            typeof(EngineSessionHandle)
+                .GetProperties()
+                .Where(property => property.GetValue(handle) is not (null or false))
+                .Select(property => property.Name)
+                .Order(StringComparer.Ordinal)
+        );
         Assert.NotNull(handle.Keyboard);
-        Assert.NotNull(handle.Locate);
-        Assert.NotNull(handle.MeasureViewportIntersection);
-        Assert.NotNull(handle.Navigate);
-        Assert.NotNull(handle.Observe);
-        Assert.NotNull(handle.OpenApp);
-        Assert.NotNull(handle.Perform);
-        Assert.NotNull(handle.PerformAt);
+        Assert.NotNull(handle.Artifacts);
+        Assert.NotNull(handle.Actions);
         Assert.NotNull(handle.PointerActions);
-        Assert.NotNull(handle.Reset);
-        Assert.NotNull(handle.Storage);
         Assert.NotNull(handle.Keyboard.Dismiss);
         Assert.NotNull(handle.Keyboard.Press);
         Assert.NotNull(handle.Keyboard.Type);
