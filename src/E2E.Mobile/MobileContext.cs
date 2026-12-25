@@ -7,11 +7,12 @@ using E2E.Engine;
 namespace E2E.Mobile;
 
 /// <summary>
-/// The context of a mobile target: the app on one device, with the deterministic device management of that device flat on it:
-/// <c>context.SetLocaleAsync(...)</c>, <c>context.HomeAsync()</c>. <see cref="Metadata"/> names the device. Each call is a
+/// The context a <see cref="MobileEngineAdapter"/> builds for a mobile target: the app on one device, with the deterministic device management of
+/// that device flat on it: <c>context.SetLocaleAsync(...)</c>, <c>context.HomeAsync()</c>. <see cref="Metadata"/> names the device. Each call is a
 /// <c>context.&lt;method&gt;</c> step. The app's builds are <c>app.Members&lt;MobileApp&gt;()</c>, the screen's viewport and selector are
 /// <c>screen.Members&lt;MobileScreenMembers&gt;()</c>, the keyboard is <c>screen.Keyboard</c>, and app lifecycle is <c>App.OpenAsync()</c> and
-/// <c>App.CloseAsync()</c>. Upstream's <c>MobileContext</c> (<c>mobile/fixtures.ts</c>).
+/// <c>App.CloseAsync()</c>. Upstream's <c>MobileContext</c> (<c>mobile/fixtures.ts</c>). A contract-v2 mobile handle returns the core
+/// <c>Context</c>, whose same device members are <see cref="Device"/> via <c>context.Members&lt;Device&gt;()</c> and the deprecated <c>device</c> alias.
 /// </summary>
 public sealed class MobileContext : Context
 {

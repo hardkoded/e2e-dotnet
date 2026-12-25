@@ -1,6 +1,6 @@
 ---
 title: "MobileContext"
-description: "The context of a mobile target: the app on one device, with the deterministic device management of that device flat on it: context.SetLocaleAsync(...), conte..."
+description: "The context a MobileEngineAdapter builds for a mobile target: the app on one device, with the deterministic device management of that device flat on it: cont..."
 editUrl: false
 prev: false
 next: false
@@ -19,11 +19,12 @@ public sealed class MobileContext : Context, IAsyncDisposable
 ```
 
 
-The context of a mobile target: the app on one device, with the deterministic device management of that device flat on it:
-`context.SetLocaleAsync(...)`, `context.HomeAsync()`. [Metadata](#E2E_Mobile_MobileContext_Metadata) names the device. Each call is a
+The context a [MobileEngineAdapter](/api/E2E.Mobile/MobileEngineAdapter/) builds for a mobile target: the app on one device, with the deterministic device management of
+that device flat on it: `context.SetLocaleAsync(...)`, `context.HomeAsync()`. [Metadata](#E2E_Mobile_MobileContext_Metadata) names the device. Each call is a
 `context.<method>` step. The app's builds are `app.Members<MobileApp>()`, the screen's viewport and selector are
 `screen.Members<MobileScreenMembers>()`, the keyboard is `screen.Keyboard`, and app lifecycle is `App.OpenAsync()` and
-`App.CloseAsync()`. Upstream's `MobileContext` (`mobile/fixtures.ts`).
+`App.CloseAsync()`. Upstream's `MobileContext` (`mobile/fixtures.ts`). A contract-v2 mobile handle returns the core
+`Context`, whose same device members are `Device` via `context.Members<Device>()` and the deprecated `device` alias.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [Context](/api/E2E/Context/)
 
@@ -221,7 +222,7 @@ public Task<ForegroundApp> ForegroundAppAsync(CancellationToken cancellationToke
 
 
 The app the session is on. iOS answers from the session, not the device, so it names the app the session opened
-even after `HomeAsync(CancellationToken)`. Android reads the device's foreground activity.
+even after [HomeAsync(CancellationToken)](/api/E2E.Mobile/Device/#E2E_Mobile_Device_HomeAsync_System_Threading_CancellationToken_). Android reads the device's foreground activity.
 
 **Parameters**
 
@@ -265,7 +266,7 @@ public Task<bool> IsLockedAsync(CancellationToken cancellationToken = default)
 
 Whether the screen is currently locked, read directly from the device without changing anything on it: Android's
 keyguard state on a phone or tablet, SpringBoard's lock state on an iPhone or iPad simulator (the same state
-`LockAsync(CancellationToken)` and `UnlockAsync(CancellationToken)` wait for). Reads `false` when no lock screen is up,
+[LockAsync(CancellationToken)](/api/E2E.Mobile/Device/#E2E_Mobile_Device_LockAsync_System_Threading_CancellationToken_) and [UnlockAsync(CancellationToken)](/api/E2E.Mobile/Device/#E2E_Mobile_Device_UnlockAsync_System_Threading_CancellationToken_) wait for). Reads `false` when no lock screen is up,
 including an Android device whose screen lock is set to None or an iOS simulator whose display turned off without
 locking. Does not count as an action for the transition budget. `UNSUPPORTED_CAPABILITY` on a device
 agent-device cannot lock (a physical iPhone or iPad, a TV, a device a provider drives through a backend with no
@@ -294,7 +295,7 @@ public Task LockAsync(CancellationToken cancellationToken = default)
 
 Locks the screen and completes once the device reports it locked: the sleep key on an Android phone or tablet, the
 lock button on an iPhone or iPad simulator. A screen that is already locked stays locked. A lock that asks for a PIN,
-pattern, password, or passcode is locked too, but `UnlockAsync(CancellationToken)` refuses it, so the device stays locked
+pattern, password, or passcode is locked too, but [UnlockAsync(CancellationToken)](/api/E2E.Mobile/Device/#E2E_Mobile_Device_UnlockAsync_System_Threading_CancellationToken_) refuses it, so the device stays locked
 until someone unlocks it by hand: use Swipe on Android and no passcode on iOS. `UNSUPPORTED_CAPABILITY` on a
 device agent-device cannot lock (a physical iPhone or iPad, a TV, a device a provider drives through a backend that
 has no lock command), and on an Android device whose screen lock is set to None, which has no lock screen to show.

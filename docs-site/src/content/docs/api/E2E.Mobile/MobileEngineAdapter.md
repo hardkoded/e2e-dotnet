@@ -147,22 +147,6 @@ as a mobile engine's `MobileContext`. .NET-only and transitional, removed with [
 
 **Value:** [Func&lt;ContextInit, Context&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
-<a id="E2E_Mobile_MobileEngineAdapter_ContextMembers_"></a>
-<a id="E2E_Mobile_MobileEngineAdapter_ContextMembers"></a>
-
-### ContextMembers
-
-
-```csharp
-public Func<IEngineSession, EngineFixtureContext, object>? ContextMembers { get; }
-```
-
-
-What this engine adds to the `context` ([Context](/api/E2E.Engine/EngineMembersSpec/#E2E_Engine_EngineMembersSpec_Context)): given the session and the context, the object a test reads as
-`context.Members<T>()`. .NET-only and transitional, removed with [IEngine](/api/E2E.Engine/IEngine/) (#2341). The default adds none.
-
-**Value:** [Func&lt;IEngineSession, EngineFixtureContext, object&gt;](https://learn.microsoft.com/dotnet/api/system.func-3)
-
 <a id="E2E_Mobile_MobileEngineAdapter_Extend_"></a>
 <a id="E2E_Mobile_MobileEngineAdapter_Extend"></a>
 

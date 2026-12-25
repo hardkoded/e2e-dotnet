@@ -19,7 +19,7 @@ public sealed class RawDeviceSession
 ```
 
 
-The raw driver session behind `device`; see `UnstableRaw`. Upstream's `MobileSurface` interface
+The raw driver session behind `device`; see [UnstableRaw](/api/E2E.Mobile/Device/#E2E_Mobile_Device_UnstableRaw). Upstream's `MobileSurface` interface
 (`device.ts`). .NET-only name: the port's `MobileSurface` is the surface (upstream's `AgentDeviceSurface`), so the
 interface cannot take its name.
 

@@ -1,6 +1,6 @@
 ---
 title: "MobileMetadata"
-description: "What Metadata names about the device a mobile context drives. Upstream's MobileMetadata (mobile/device.ts)."
+description: "What context.Metadata names about the device a mobile context drives. Upstream's MobileMetadata (mobile/device.ts)."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public sealed record MobileMetadata : IEquatable<MobileMetadata>
 ```
 
 
-What [Metadata](/api/E2E.Mobile/MobileContext/#E2E_Mobile_MobileContext_Metadata) names about the device a mobile context drives. Upstream's `MobileMetadata` (`mobile/device.ts`).
+What `context.Metadata` names about the device a mobile context drives. Upstream's `MobileMetadata` (`mobile/device.ts`).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -40,7 +40,7 @@ public MobileMetadata(string DeviceId, string DeviceName, string Session)
 ```
 
 
-What [Metadata](/api/E2E.Mobile/MobileContext/#E2E_Mobile_MobileContext_Metadata) names about the device a mobile context drives. Upstream's `MobileMetadata` (`mobile/device.ts`).
+What `context.Metadata` names about the device a mobile context drives. Upstream's `MobileMetadata` (`mobile/device.ts`).
 
 **Parameters**
 

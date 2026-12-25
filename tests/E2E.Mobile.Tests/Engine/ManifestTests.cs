@@ -156,6 +156,26 @@ public sealed class ManifestTests : StateTestBase
     }
 
     [Fact]
+    public void Create_returns_the_v2_engine_over_the_public_worker_data()
+    {
+        Engine<MobileWorkerData> engine = MobileEngine.Create(
+            new MobileOptions
+            {
+                Platform = MobilePlatform.Ios,
+                App = new MobileAppDeclaration { BundleId = "com.example.app" },
+            }
+        );
+        Assert.Equal("mobile", engine.Name);
+        Assert.Equal("ios", engine.Platform);
+        Assert.NotEqual("unknown", engine.Version);
+        Assert.NotNull(engine.AppIdentity);
+        Assert.NotNull(engine.Validate);
+        Assert.NotNull(engine.Doctor);
+        Assert.NotNull(engine.Prepare);
+        Assert.NotNull(engine.Start);
+    }
+
+    [Fact]
     public void Refuses_an_iOS_launch_argument_in_an_object_on_an_Android_target_and_passes_a_list_through()
     {
         var info = new EngineValidateOptions();

@@ -254,14 +254,13 @@ internal static class TargetApps
     /// <summary>
     /// <see cref="CheckTargetApp(TargetConfig, IEngine)"/> for a v2 engine definition, the form upstream's <c>checkTargetApp</c> takes for
     /// an engine target: the same checks, then the definition's <see cref="IEngineDefinition.Validate"/>, which a definition may leave
-    /// out.
+    /// out. A v2 engine declares no <c>grantsAllPermissions</c>: it reads <c>app.permissions</c> as declared, <c>'all'</c> included.
     /// </summary>
     public static void CheckTargetApp(TargetConfig target, IEngineDefinition engine)
     {
         ArgumentNullException.ThrowIfNull(target);
         ArgumentNullException.ThrowIfNull(engine);
         var where = $"target \"{target.Name}\" app";
-        CheckAllPermissions(target.App.AllPermissions, engine.Name, false, where);
         var file = target.App.Url is { } url && Urls.NamesFile(url);
         CheckBasicAuth(target.App.BasicAuth, target.App.Url, file, where, target.App.Service is not null);
         Validate(target.Name, engine, target.App);

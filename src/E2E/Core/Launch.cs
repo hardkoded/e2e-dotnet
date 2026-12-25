@@ -406,18 +406,9 @@ public static class Launch
             {
                 TargetApps.CheckAllPermissions(app?.AllPermissions ?? false, engine, "target \"" + target + "\" app");
             }
-            else if (definition is not null)
+            else if (handle is not null)
             {
-                TargetApps.CheckAllPermissions(
-                    app?.AllPermissions ?? false,
-                    definition.Name,
-                    false,
-                    "target \"" + target + "\" app"
-                );
-            }
-            else
-            {
-                TargetApps.CheckAllPermissions(app?.AllPermissions ?? false, handle!, "target \"" + target + "\" app");
+                TargetApps.CheckAllPermissions(app?.AllPermissions ?? false, handle, "target \"" + target + "\" app");
             }
             TargetApps.CheckEnvironment("launch", options.Environment);
             var declaredApp = new AppConfig

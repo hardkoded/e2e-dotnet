@@ -1,6 +1,6 @@
 ---
 title: "MobileEngine"
-description: "The agent-device engine for e2e: a mobile body built with the public DefineEngine(EngineSpec), validated by the same rules and graded by the same capabilitie..."
+description: "The agent-device engine for e2e: a mobile body built as Engine<T> (MobileWorkerData), validated by the same rules and graded by the same capabilities as any..."
 editUrl: false
 prev: false
 next: false
@@ -19,14 +19,14 @@ public static class MobileEngine
 ```
 
 
-The agent-device engine for e2e: a mobile body built with the public [DefineEngine(EngineSpec)](/api/E2E.Engine/EngineManifest/#E2E_Engine_EngineManifest_DefineEngine_E2E_Engine_EngineSpec_), validated by the same
-rules and graded by the same capabilities as any other engine. Upstream's `mobile()` in `@e2e-dev/mobile` `engine.ts`; it
-contributes the `device` fixture the way the browser engine contributes `browser`. .NET-only holder name: C# has no free
-functions. The handle owns one `MobileSurface` per worker (`MobileWorkerScope`) over the
-`MobileRuntime` every worker shares, as upstream's `buildEngine` assembles its engine over a
-`MobileRuntime` (`worker.ts`) whose `startWorker` drives an `AgentDeviceSurface` (`surface.ts`).
+The agent-device engine for e2e: a mobile body built as `Engine<T>` ([MobileWorkerData](/api/E2E.Mobile/MobileWorkerData/)), validated by the
+same rules and graded by the same capabilities as any other engine. Upstream's `mobile()` in `@e2e-dev/mobile` `engine.ts`; it
+contributes the [Device](/api/E2E.Mobile/Device/) members on `context` and as the deprecated `device` alias, the way the browser engine
+contributes `browser`. .NET-only holder name: C# has no free functions. A worker owns one `MobileSurface` per worker
+(`MobileWorkerScope`) over the `MobileRuntime` every worker shares, as upstream's `buildEngine` assembles
+its engine over a `MobileRuntime` (`worker.ts`) whose `startWorker` drives an `AgentDeviceSurface` (`surface.ts`).
 [MobileEngineAdapter](/api/E2E.Mobile/MobileEngineAdapter/) remains the in-tree [IEngine](/api/E2E.Engine/IEngine/) the fixture hosts and the standalone
-hosts still start sessions on, until #3019 retires [IEngine](/api/E2E.Engine/IEngine/).
+hosts still start sessions on, until #4431 moves them and retires [MobileEngineAdapter](/api/E2E.Mobile/MobileEngineAdapter/).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -58,7 +58,7 @@ public const string FixtureName = "device"
 ```
 
 
-The name of the deprecated fixture the engine contributes, `Device`: the same members as [MobileContext](/api/E2E.Mobile/MobileContext/).
+The name of the deprecated fixture alias the engine adds beside `context`, [Device](/api/E2E.Mobile/Device/): the same members as `context`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
@@ -85,14 +85,18 @@ The engine's name, `mobile`.
 
 
 ```csharp
-public static EngineHandle Create(MobileOptions options)
+public static Engine<MobileWorkerData> Create(MobileOptions options)
 ```
 
 
-Creates one agent-device engine: one device session per worker; a test launches the pinned app with `app.open()`. Upstream's
-`mobile(options)`. The handle declares the device's `selectsDevice` and `grantsAllPermissions`,
-serves one worker per device the options name, and keeps its worker fixtures across attempts
-([Worker](/api/E2E.Engine/EngineIsolation/#E2E_Engine_EngineIsolation_Worker)): a device keeps permissions, keychain, and installed apps from one attempt to the next.
+Creates one agent-device engine: one device per worker; a test launches the pinned app with `app.open()`. Upstream's
+`mobile(options)`. Core opens it through `Prepare`, which binds one device per worker slot and hands each worker its
+[MobileWorkerData](/api/E2E.Mobile/MobileWorkerData/), and `Start`, whose `EngineWorker.Open` returns one attempt's `EngineSessionHandle`. Its
+`Extend` adds the device members on `context` (and the deprecated `device` alias), the metadata naming the device, the app's
+builds, the screen's viewport and selector, and the keyboard's `IsShownAsync`. A device keeps permissions, keychain, and installed apps
+from one attempt to the next. Contract v2 has no manifest `selectsDevice`, `grantsAllPermissions`, `isolation`, or
+`workers` fact: `Prepare` reports the workers it bound and their limit, the pool reads `E2E_DEVICE` itself, and the app's
+permissions (`all` included) are read as declared.
 
 **Parameters**
 
@@ -100,7 +104,7 @@ serves one worker per device the options name, and keeps its worker fixtures acr
 | --- | --- | --- |
 | `options` | [MobileOptions](/api/E2E.Mobile/MobileOptions/) | The engine's options. Needs a platform. |
 
-**Returns:** [EngineHandle](/api/E2E.Engine/EngineHandle/)
+**Returns:** `Engine<MobileWorkerData>`
 
 **Exceptions**
 

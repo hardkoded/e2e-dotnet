@@ -29,27 +29,15 @@ public sealed class ContextDeviceMembersTests
                 locate: async (expression, timeout, token) =>
                     (await session.LocateAsync(expression, timeout, token)).ToArray()
             );
-            var members = handle.Members!;
-            var fixture = new EngineFixtureContext(screen);
-            var init = new ContextInit(
-                "default",
-                "ios",
-                null!,
-                screen,
-                () => null!,
-                new EngineMembers("the context", members.Context, () => fixture)
-            );
+            var extension = TestExtension.Create(session, screen);
 
-            var context = Assert.IsType<MobileContext>(members.ContextFactory!(init));
-
+            var context = Assert.IsType<Device>(extension.Context);
             Assert.NotNull(context.SetLocaleAsync("fr-FR"));
-            var deprecated = Assert.IsType<Func<EngineFixtureContext, Device>>(
-                handle.Fixtures![MobileEngine.FixtureName]
-            );
-            Assert.Same(context.Device, deprecated(fixture));
-            Assert.Same(session.Device, context.Device);
+            var alias = Assert.IsType<Device>(extension.Aliases![MobileEngine.FixtureName]);
+            Assert.Same(context, alias);
             var raw = context.UnstableRaw;
-            Assert.Equal(new MobileMetadata(raw.DeviceId, raw.DeviceName, raw.Session), context.Metadata);
+            var metadata = Assert.IsType<MobileMetadata>(extension.Metadata);
+            Assert.Equal(new MobileMetadata(raw.DeviceId, raw.DeviceName, raw.Session), metadata);
         }
         finally
         {
@@ -246,8 +234,7 @@ public sealed class ContextDeviceMembersTests
     [Fact]
     public async Task ContextKeyboard_types_and_presses_into_the_focused_field_labelling_each_step_without_the_text()
     {
-        var (h, session, screen) = await WithSteps();
-        var device = session.Device;
+        var (h, session, screen, device) = await WithSteps();
         var before = h.Fake.Calls.Count;
         await device.Keyboard.TypeAsync("hello");
         await device.Keyboard.PressAsync("Backspace");
@@ -479,7 +466,7 @@ public sealed class ContextDeviceMembersTests
             app => bundleId is null ? app : app with { BundleId = bundleId }
         );
 
-    private static async Task<(Harness H, DeviceSession Session, Screen Screen)> WithSteps()
+    private static async Task<(Harness H, DeviceSession Session, Screen Screen, Device Device)> WithSteps()
     {
         var h = Harness.Create();
         var session = await OpenAttempt(h);
@@ -496,8 +483,7 @@ public sealed class ContextDeviceMembersTests
         {
             Steps = new StepRecorder("attempt"),
         };
-        ((IEngineFixtureHost)session).CreateFixtures(new EngineFixtureContext(screen));
-        return (h, session, screen);
+        return (h, session, screen, TestExtension.Device(session, screen));
     }
 
     private static JsonObject LocaleResult(JsonObject? args, string? previous) =>

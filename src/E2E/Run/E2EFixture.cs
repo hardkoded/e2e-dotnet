@@ -612,16 +612,7 @@ public abstract class E2EFixture
         // The replay cache keys on the declared app: its identity keeps a free port at :0, so entries survive the port changing every run.
         // A fixture that points BaseUrl somewhere else is keyed by that URL, in the declared app's identity and environment.
         var engine = handle is null && definition is null ? CreateEngine() : null;
-        if (definition is not null)
-        {
-            TargetApps.CheckAllPermissions(
-                AllPermissions && Permissions is null,
-                definition.Name,
-                false,
-                $"target \"{declared.Name}\" app"
-            );
-        }
-        else if (handle is null)
+        if (definition is null && handle is null)
         {
             TargetApps.CheckAllPermissions(
                 AllPermissions && Permissions is null,
@@ -629,11 +620,11 @@ public abstract class E2EFixture
                 $"target \"{declared.Name}\" app"
             );
         }
-        else
+        else if (definition is null)
         {
             TargetApps.CheckAllPermissions(
                 AllPermissions && Permissions is null,
-                handle,
+                handle!,
                 $"target \"{declared.Name}\" app"
             );
         }
