@@ -210,28 +210,13 @@ internal sealed partial class MobileSurface
 
     private DeviceSession? _view;
 
-    /// <summary>The device fixture of this session: deterministic device management for a test.</summary>
-    public Device Device => _device ??= new Device(this, Held);
+    /// <summary>The device members of this session, unrecorded: the fixture the legacy session tests read. A mobile context's members come from the handle's <see cref="MobileExtension"/>.</summary>
+    internal Device Device => _device ??= new Device(this, Held);
 
     /// <summary>The revocable handle the attempt's scope drives this surface through, or null for a surface no scope started.</summary>
     internal RevocableHandle<MobileSurface>? Held { get; set; }
 
     private Device? _device;
-
-    private EngineFixtureContext? _fixtureContext;
-
-    /// <summary>Takes the context the harness hands the device fixture when the attempt starts (the view's <c>CreateFixtures</c>): the locator <see cref="Device.Locator"/> mints with.</summary>
-    internal void SetFixtureContext(EngineFixtureContext context) => _fixtureContext = context;
-
-    /// <summary>The attempt's fixture context, or <c>INVALID_STATE</c> for a session no test harness started.</summary>
-    internal EngineFixtureContext FixtureContext =>
-        _fixtureContext
-        ?? throw DeviceSupport.InvalidState(
-            "screen.locator needs the attempt's test session: start the engine through a test, not on its own"
-        );
-
-    /// <summary>The attempt's fixture context, or null for a session no test harness started, whose fixture calls then run unrecorded.</summary>
-    internal EngineFixtureContext? FixtureContextOrNull => _fixtureContext;
 
     /// <summary>The agent-device client of the live session, or <c>INVALID_STATE</c> once it closed.</summary>
     internal IDeviceClient Client =>

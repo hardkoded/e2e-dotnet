@@ -15,7 +15,7 @@ Namespace: [E2E.Mobile](/api/E2E.Mobile/)
 
 
 ```csharp
-public sealed class DeviceSession : IEngineSession, IAsyncDisposable, IEngineFixtureHost
+public sealed class DeviceSession : IEngineSession, IAsyncDisposable
 ```
 
 
@@ -27,7 +27,7 @@ observation, locate, and input, as upstream's surface does.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
-**Implements:** [IEngineSession](/api/E2E.Engine/IEngineSession/), [IAsyncDisposable](https://learn.microsoft.com/dotnet/api/system.iasyncdisposable), [IEngineFixtureHost](/api/E2E.Engine/IEngineFixtureHost/)
+**Implements:** [IEngineSession](/api/E2E.Engine/IEngineSession/), [IAsyncDisposable](https://learn.microsoft.com/dotnet/api/system.iasyncdisposable)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Mobile/DeviceSession.cs)
 

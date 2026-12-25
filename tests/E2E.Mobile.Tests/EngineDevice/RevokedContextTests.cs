@@ -8,10 +8,23 @@ namespace E2E.Mobile.Tests.EngineDevice;
 
 /// <summary>
 /// .NET-only: upstream binds the device members to the attempt's <c>RevocableHandle</c> when the handle is made (<c>extend</c>), so upstream has no
-/// <c>it</c> for a context first read after the next attempt started. The port builds members on first read, so it checks the context's attempt (#3372).
+/// <c>it</c> for a context first read after the next attempt started. The port's extension binds its context members to the same handle, so this
+/// checks a context kept past its attempt (#3372).
 /// </summary>
 public sealed class RevokedContextTests
 {
+    private static Screen ScreenOf(DeviceSession session) =>
+        new(
+            session.ObserveAsync,
+            session.PerformAsync,
+            () => CancellationToken.None,
+            () => { },
+            TimeSpan.FromSeconds(5),
+            TimeSpan.FromSeconds(5),
+            locate: async (expression, timeout, token) =>
+                (await session.LocateAsync(expression, timeout, token)).ToArray()
+        );
+
     [Fact]
     public async Task A_context_kept_past_its_attempt_fails_with_INVALID_STATE_and_never_reaches_the_next_attempt()
     {
@@ -28,26 +41,26 @@ public sealed class RevokedContextTests
                 Log = _ => { },
             }
         );
-        var deviceOf = (Func<EngineFixtureContext, Device>)handle.Members!.Context!;
-        var first = new EngineFixtureContext(null!, null, "a1");
-        var second = new EngineFixtureContext(null!, null, "a2");
         var cleanup = new EngineCleanupContext(CancellationToken.None, TimeSpan.FromSeconds(5));
         try
         {
             await handle.StartAttempt!(Attempt(harness, "a1"));
-            var live = deviceOf(first);
-            Assert.Same(live, deviceOf(first));
+            var firstSession = Assert.Single(harness.Engine.ActiveSessions);
+            var firstScreen = ScreenOf(firstSession);
+            var first = Assert.IsType<Device>(handle.Extend!(new TestEngineSteps(firstScreen), firstScreen).Context);
+            Assert.NotNull(first.UnstableRaw);
 
             await handle.EndAttempt!(cleanup);
             await handle.StartAttempt!(Attempt(harness, "a2"));
 
-            var stale = Assert.Throws<EngineException>(() => deviceOf(first));
+            var stale = Assert.Throws<EngineException>(() => first.UnstableRaw);
             Assert.Equal("INVALID_STATE", stale.Code);
             Assert.Equal("this mobile handle was disposed", stale.Message);
-            var next = deviceOf(second);
-            Assert.NotSame(live, next);
-            Assert.Throws<EngineException>(() => live.Session);
-            Assert.Same(next, deviceOf(second));
+            var nextSession = Assert.Single(harness.Engine.ActiveSessions);
+            var nextScreen = ScreenOf(nextSession);
+            var next = Assert.IsType<Device>(handle.Extend!(new TestEngineSteps(nextScreen), nextScreen).Context);
+            Assert.NotSame(first, next);
+            Assert.NotNull(next.UnstableRaw);
         }
         finally
         {

@@ -38,32 +38,18 @@ public sealed class ContextAppsAndSettingsTests
                 locate: async (expression, timeout, token) =>
                     (await session.LocateAsync(expression, timeout, token)).ToArray()
             );
-            var step = new TestSteps();
+            var step = new TestEngineSteps();
             var extension = handle.Extend!(step, screen);
             var info = new EngineScreen(OperationContext.FirstScreen, "", false, true);
 
-            // The port reads the context's own type rather than a members object, since its flat members are MobileContext's public members.
-            var members = handle.Members!;
-            var fixture = new EngineFixtureContext(screen);
-            var init = new ContextInit(
-                "default",
-                "ios",
-                null!,
-                screen,
-                () => null!,
-                new EngineMembers("the context", members.Context, () => fixture)
-            );
-            var context = Assert.IsType<MobileContext>(members.ContextFactory!(init));
-            Assert.NotNull(
-                typeof(MobileContext).GetMethod("SetLocaleAsync", BindingFlags.Public | BindingFlags.Instance)
-            );
-            var contextMembers = context
-                .GetType()
+            var context = Assert.IsType<Device>(extension.Context);
+            Assert.Same(context, extension.Aliases![MobileEngine.FixtureName]);
+            Assert.NotNull(typeof(Device).GetMethod("SetLocaleAsync", BindingFlags.Public | BindingFlags.Instance));
+            var contextMembers = typeof(Device)
                 .GetMethods(BindingFlags.Public | BindingFlags.Instance)
                 .Select(method => method.Name)
                 .Concat(
-                    context
-                        .GetType()
+                    typeof(Device)
                         .GetProperties(BindingFlags.Public | BindingFlags.Instance)
                         .Select(property => property.Name)
                 )
@@ -175,26 +161,6 @@ public sealed class ContextAppsAndSettingsTests
         );
     }
 
-    private sealed class TestSteps : EngineStepFactory
-    {
-        private static EngineCall Call => new(CancellationToken.None, TimeSpan.FromSeconds(5), OperationOrigin.Test);
-
-        public override Func<Task<TResult>> Step<TResult>(
-            EngineStepOptions options,
-            Func<EngineCall, Task<TResult>> run
-        ) => () => run(Call);
-
-        public override Func<T1, Task<TResult>> Step<T1, TResult>(
-            EngineStepOptions options,
-            Func<EngineCall, T1, Task<TResult>> run
-        ) => first => run(Call, first);
-
-        public override Func<T1, T2, Task<TResult>> Step<T1, T2, TResult>(
-            EngineStepOptions options,
-            Func<EngineCall, T1, T2, Task<TResult>> run
-        ) => (first, second) => run(Call, first, second);
-    }
-
     private static Task Tap(DeviceSession session, SemanticNode node) =>
         session.PerformAsync(node, new LocatorAction.Tap(), OperationContext.Test, CancellationToken.None);
 
@@ -275,27 +241,6 @@ public sealed class ContextAppsAndSettingsTests
             ("command.appState", "{}"),
             ("capture.snapshot", """{"interactiveOnly":false}""")
         );
-    }
-
-    private static async Task<(Harness H, DeviceSession Session, Screen Screen)> WithSteps()
-    {
-        var h = Harness.Create();
-        var session = await OpenAttempt(h);
-        var screen = new Screen(
-            session.ObserveAsync,
-            session.PerformAsync,
-            () => CancellationToken.None,
-            () => { },
-            TimeSpan.FromSeconds(5),
-            TimeSpan.FromSeconds(5),
-            locate: async (expression, timeout, token) =>
-                (await session.LocateAsync(expression, timeout, token)).ToArray()
-        )
-        {
-            Steps = new StepRecorder("attempt"),
-        };
-        ((IEngineFixtureHost)session).CreateFixtures(new EngineFixtureContext(screen));
-        return (h, session, screen);
     }
 
     private static JsonObject LocaleResult(JsonObject? args, string? previous) =>
@@ -1984,8 +1929,7 @@ public sealed class ContextAppsAndSettingsTests
         {
             Steps = new StepRecorder("attempt"),
         };
-        ((IEngineFixtureHost)session).CreateFixtures(new EngineFixtureContext(screen));
-        var device = session.Device;
+        var device = TestExtension.Device(session, screen);
 
         async Task<string> LabelOf(Func<Task> call, string? refusedAs = null)
         {

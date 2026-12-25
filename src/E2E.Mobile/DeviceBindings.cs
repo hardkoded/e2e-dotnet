@@ -16,7 +16,7 @@ namespace E2E.Mobile;
 /// target the worker belongs to, its slot, and the environment the pool's binding of the target travels in. .NET-only shape: upstream's worker data is the
 /// slot's resource itself; this port's pool keeps its bindings behind <see cref="DeviceBindings.Variable"/>, so the worker data names them.
 /// </summary>
-internal sealed record MobileWorkerData
+public sealed record MobileWorkerData
 {
     /// <summary>The run <c>Prepare</c> bound the devices for.</summary>
     public required string RunId { get; init; }

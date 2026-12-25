@@ -140,20 +140,6 @@ public sealed partial class MobileEngineAdapter
     public bool CanDismissKeyboard => true;
 
     /// <inheritdoc/>
-    public Func<IEngineSession, EngineFixtureContext, object>? ContextMembers =>
-        (session, context) =>
-        {
-            var device =
-                session as DeviceSession
-                ?? throw new EngineException(
-                    "WORKER_PROTOCOL",
-                    "a mobile engine builds its context members from the device session it started"
-                );
-            ((IEngineFixtureHost)device).CreateFixtures(context);
-            return device.Device;
-        };
-
-    /// <inheritdoc/>
     public Func<ContextInit, Context>? ContextFactory => MobileContext.Create;
 
     /// <inheritdoc/>

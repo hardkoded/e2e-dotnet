@@ -22,8 +22,8 @@ public sealed class MobileFixtures
 What a context on a [MobileEngineAdapter](/api/E2E.Mobile/MobileEngineAdapter/) holds beside `App`: its [Context](#E2E_Mobile_MobileFixtures_Context) (the app on the device, with the device's
 members flat on it), its [Screen](#E2E_Mobile_MobileFixtures_Screen), and the app's builds as [App](#E2E_Mobile_MobileFixtures_App). Read it from `context.Members<MobileFixtures>()`
 after a typed `LaunchAsync<T>`. Upstream's
-`MobileFixtures` (`mobile/fixtures.ts`); the deprecated `device` alias is not exposed, since `Device` is internal here and
-[MobileContext](/api/E2E.Mobile/MobileContext/) carries the device's own members.
+`MobileFixtures` (`mobile/fixtures.ts`); a handle's extension adds the same [Device](/api/E2E.Mobile/Device/) members as `context.Members<Device>()`
+and as the deprecated `device` alias.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 

@@ -21,7 +21,7 @@ public sealed class HandleTests
         Assert.True(handle.SelectsDevice);
         Assert.True(handle.GrantsAllPermissions);
         Assert.Equal(EngineIsolation.Worker, handle.Isolation);
-        Assert.Contains(MobileEngine.FixtureName, handle.Fixtures!.Keys);
+        Assert.NotNull(handle.Extend);
         Assert.Contains("tap", handle.Actions!);
         Assert.NotNull(handle.PointerActions);
         Assert.NotNull(handle.Session?.Back);
@@ -233,7 +233,7 @@ public sealed class HandleTests
     }
 
     [Fact]
-    public async Task Serves_the_device_fixture_of_the_attempt_it_started()
+    public async Task Serves_the_device_members_and_their_deprecated_alias_of_the_attempt_it_started()
     {
         var harness = Harness.Create();
         var handle = await Started(harness);
@@ -250,10 +250,10 @@ public sealed class HandleTests
                 locate: async (expression, timeout, token) =>
                     (await session.LocateAsync(expression, timeout, token)).ToArray()
             );
-            var factory = Assert.IsType<Func<EngineFixtureContext, Device>>(handle.Fixtures![MobileEngine.FixtureName]);
-            var device = factory(new EngineFixtureContext(screen));
-            Assert.Same(session.Device, device);
-            // The factory told the attempt's context to the surface, so the fixture mints locators.
+            var extension = handle.Extend!(new TestEngineSteps(), screen);
+            var device = Assert.IsType<Device>(extension.Context);
+            Assert.Same(device, extension.Aliases![MobileEngine.FixtureName]);
+            // The extension built the device members on the attempt's screen, so they mint locators.
             Assert.NotNull(device.Locator("id=ABOUT"));
         }
         finally

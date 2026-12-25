@@ -13,7 +13,7 @@ namespace E2E.Mobile;
 /// its own beyond its <see cref="Device"/> fixture: every call goes to its <see cref="MobileSurface"/>, which owns the client, the device,
 /// observation, locate, and input, as upstream's surface does.
 /// </summary>
-public sealed class DeviceSession : IEngineSession, IEngineFixtureHost
+public sealed class DeviceSession : IEngineSession
 {
     private readonly MobileSurface _surface;
 
@@ -25,11 +25,8 @@ public sealed class DeviceSession : IEngineSession, IEngineFixtureHost
     /// <summary>The surface this session drives: the seam the engine's own tests read.</summary>
     internal MobileSurface Surface => _surface;
 
-    /// <summary>The device fixture of this session: deterministic device management for a test.</summary>
+    /// <summary>The device members of this session, unrecorded. A mobile context's members come from the handle's <see cref="MobileExtension"/>.</summary>
     internal Device Device => _surface.Device;
-
-    /// <summary>What the harness hands the device fixture when the attempt starts: the locator <see cref="Device.Locator"/> mints with.</summary>
-    void IEngineFixtureHost.CreateFixtures(EngineFixtureContext context) => _surface.SetFixtureContext(context);
 
     /// <inheritdoc />
     public string Route => _surface.Route;
