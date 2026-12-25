@@ -1,0 +1,319 @@
+---
+title: Test emails with MailDev
+description: "Catch the emails your .NET app sends with a local MailDev server and read them in your e2e tests."
+---
+
+This ports upstream's MailDev guide (`docs/integrations/maildev.mdx`, with
+`docs/examples/services/maildev`). [MailDev](https://github.com/maildev/maildev)
+is a Node package, and the port has no MailDev package to call from C#. The
+service below runs its `maildev` command as a child process instead.
+
+[MailDev](https://github.com/maildev/maildev) is an open-source SMTP server
+with a web UI and a REST API. It catches every email your app sends locally,
+so nothing reaches a real inbox and you don't need an external account or
+network access. Start it as a [service](/docs/services/) before your app runs, then
+read those emails from its API in your tests.
+
+## Installation
+
+MailDev needs Node. The service runs it with `npx`, so install it as a dev
+dependency to pin its version:
+
+```bash
+npm install --save-dev maildev
+```
+
+The examples in this guide use MailDev 3. Earlier versions have a different
+Node.js and REST API.
+
+## Start MailDev
+
+Define a service that starts MailDev and yields its web URL and SMTP address.
+Upstream passes `0` for `smtp` and `web` so each server gets a free port. The
+`maildev` command refuses `0`, so the helper below picks two free ports and
+passes them instead. MailDev also writes each email to disk as an `.eml` file,
+so point `--mail-directory` at a temporary directory and delete it when the
+service stops. Otherwise, the files pile up in MailDev's shared temp directory:
+
+```csharp title="Services.cs"
+public sealed record SmtpAddress(string Host, int Port);
+
+public sealed record EmailService(string Url, SmtpAddress Smtp);
+
+public sealed class MailDevProcess : IAsyncDisposable
+{
+    private readonly Process _process;
+    private readonly string _mailDirectory;
+
+    private MailDevProcess(Process process, string url, int smtpPort, string mailDirectory)
+    {
+        _process = process;
+        Url = url;
+        SmtpPort = smtpPort;
+        _mailDirectory = mailDirectory;
+    }
+
+    public string Url { get; }
+    public string SmtpHost => "127.0.0.1";
+    public int SmtpPort { get; }
+
+    public static async Task<MailDevProcess> StartAsync(CancellationToken signal)
+    {
+        var webPort = FreePort();
+        int smtpPort;
+        do
+        {
+            smtpPort = FreePort();
+        } while (smtpPort == webPort);
+
+        var mailDirectory = Directory.CreateTempSubdirectory("maildev-").FullName;
+        var startInfo = new ProcessStartInfo("npx")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        foreach (
+            var argument in new[]
+            {
+                "maildev",
+                "--ip",
+                "127.0.0.1",
+                "--web-ip",
+                "127.0.0.1",
+                "--smtp",
+                smtpPort.ToString(CultureInfo.InvariantCulture),
+                "--web",
+                webPort.ToString(CultureInfo.InvariantCulture),
+                "--mail-directory",
+                mailDirectory,
+                "--silent",
+            }
+        )
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        Process process;
+        try
+        {
+            process = Process.Start(startInfo)!;
+        }
+        catch
+        {
+            Directory.Delete(mailDirectory, recursive: true);
+            throw;
+        }
+
+        // Read both streams so a full pipe cannot stop MailDev.
+        process.OutputDataReceived += (_, _) => { };
+        process.ErrorDataReceived += (_, _) => { };
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+
+        var maildev = new MailDevProcess(process, $"http://127.0.0.1:{webPort}", smtpPort, mailDirectory);
+        try
+        {
+            await Task.WhenAll(
+                WaitForPortAsync(webPort, TimeSpan.FromSeconds(30), signal),
+                WaitForPortAsync(smtpPort, TimeSpan.FromSeconds(30), signal)
+            );
+            return maildev;
+        }
+        catch
+        {
+            await maildev.DisposeAsync();
+            throw;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (!_process.HasExited)
+            {
+                _process.Kill(entireProcessTree: true);
+            }
+
+            await _process.WaitForExitAsync();
+        }
+        finally
+        {
+            _process.Dispose();
+            Directory.Delete(_mailDirectory, recursive: true);
+        }
+    }
+
+    private static int FreePort()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+
+    private static async Task WaitForPortAsync(int port, TimeSpan timeout, CancellationToken signal)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(signal);
+        limit.CancelAfter(timeout);
+        while (true)
+        {
+            try
+            {
+                using var client = new TcpClient();
+                await client.ConnectAsync(IPAddress.Loopback, port, limit.Token);
+                return;
+            }
+            catch (SocketException)
+            {
+                await Task.Delay(100, limit.Token);
+            }
+        }
+    }
+}
+
+public static class Services
+{
+    public static Service Email() => Define.DefineService(Start);
+
+    private static async IAsyncEnumerable<EmailService> Start(ServiceStartContext context)
+    {
+        await using var maildev = await MailDevProcess.StartAsync(context.Signal);
+        context.Notice($"MailDev web UI: {maildev.Url}");
+
+        yield return new EmailService(
+            maildev.Url,
+            new SmtpAddress(maildev.SmtpHost, maildev.SmtpPort)
+        );
+    }
+}
+```
+
+MailDev's web UI and API don't require a login and accept requests from any
+website open in your browser. Keep MailDev bound to `127.0.0.1` and only send
+it test emails.
+
+## Pass the SMTP address to your app
+
+Add the `email` service to your config, list it in `Needs` on the `app`
+server so it starts first, and pass its SMTP host and port through
+`EnvFunction`:
+
+```json title="e2e.config.json"
+{
+  "targets": [{ "name": "web", "platform": "web", "app": { "service": "app" } }]
+}
+```
+
+```csharp title="SignupTests.cs"
+public abstract class SignupTest : E2ETest
+{
+    private static readonly E2EConfig SignupConfig = BuildConfig();
+
+    protected override E2EConfig Config => SignupConfig;
+
+    private static E2EConfig BuildConfig()
+    {
+        var email = Services.Email();
+
+        return E2EConfig
+            .Load("e2e.config.json")
+            .WithService("email", email)
+            .WithService(
+                "app",
+                Define.Server(
+                    new ServerOptions
+                    {
+                        Executable = "node",
+                        Args = ["app/server.mjs"],
+                        Needs = new Dictionary<string, Service> { ["email"] = email },
+                        EnvFunction = (context, _) =>
+                        {
+                            var maildev = context.Services.Get<EmailService>("email");
+
+                            return Task.FromResult<IReadOnlyDictionary<string, string?>>(
+                                new Dictionary<string, string?>
+                                {
+                                    ["PORT"] = context.Port.ToString(CultureInfo.InvariantCulture),
+                                    ["SMTP_HOST"] = maildev.Smtp.Host,
+                                    ["SMTP_PORT"] = maildev.Smtp.Port.ToString(
+                                        CultureInfo.InvariantCulture
+                                    ),
+                                }
+                            );
+                        },
+                    }
+                )
+            );
+    }
+}
+```
+
+Swap `SMTP_HOST` and `SMTP_PORT` for the environment variables your app reads.
+With this setup, MailDev accepts plain SMTP without authentication, so turn off
+TLS and leave out the username and password in your app's SMTP settings.
+
+## Read emails in a test
+
+Upstream passes its config's type to `test.extend` so `services` is typed in
+the tests. In C#, the test reads the config's services from `Context.Services`
+with the service's type, so it needs no fixture:
+
+```csharp title="SignupTests.cs"
+[TestFixture]
+public sealed class SignupTests : SignupTest
+{
+    [Test]
+    public async Task SigningUpSendsAWelcomeEmail()
+    {
+        var maildev = Context.Services.Get<EmailService>("email");
+        var address = $"{Guid.NewGuid()}@maildev.test";
+
+        await Screen.NavigateAsync("/");
+        await Screen.GetByRole("textbox", "Email").FillAsync(address);
+        await Screen.GetByRole("button", "Sign up").ClickAsync();
+
+        using var http = new HttpClient();
+
+        await Expect
+            .That(async token =>
+            {
+                using var response = await http.GetAsync(
+                    $"{maildev.Url}/api/email?envelope.to.address={Uri.EscapeDataString(address)}",
+                    token
+                );
+
+                Expect.That((int)response.StatusCode).ToBe(200);
+                using var sent = JsonDocument.Parse(await response.Content.ReadAsStringAsync(token));
+                var messages = sent.RootElement.EnumerateArray().ToList();
+
+                Expect.That(messages.Count).ToBe(1);
+                Expect.That(messages[0].GetProperty("subject").GetString()).ToBe("Welcome");
+                Expect.That(messages[0].GetProperty("html").GetString())
+                    .ToContain("Confirm your email");
+            })
+            .ToPassAsync(new PassOptions { Timeout = TimeSpan.FromSeconds(10) });
+    }
+}
+```
+
+All workers share the same MailDev server, so use a fresh address in each test
+instead of clearing the inbox. Wiping the inbox can delete emails that another
+test is still waiting for.
+
+The MailDev service prints its web UI's URL as a notice when it starts. Open it
+in a browser to look at the emails while a run is active, for example during
+`e2e explore`.
+
+## Next
+
+- [Services](/docs/services/): how services start, stop, and share data with your tests.
+- [Retrying a block](/features/assertions/#retrying-a-block): how `ToPassAsync` retries assertions until they pass or time out.
+
+## Not ported
+
+- The MailDev Node API (`new MailDev({ smtp: 0, ip: '127.0.0.1', web: 0, webIp: '127.0.0.1', mailDirectory, silent: true })`) and the `docs/examples/services/maildev` example project. The service runs `npx maildev` as a child process instead, and picks free ports because the `maildev` command refuses port `0`. `docs/examples/services/maildev/tests/fixtures.ts` has no counterpart: tests read `Context.Services.Get<T>` without `test.extend`.
+- The package-manager install tabs (`npm`, `pnpm`, `bun`).
+- The `projectId` of the example config: the port has no `projectId`.
+- The `maildev` devDependency and lockfile change of the docs example suite, and its `scripts/check-docs-examples.ts` entries: the port has no TypeScript docs-example project.
+- The `docs/images/integrations/maildev.svg` logo: the port's overview uses text links.
+- The `<CardGroup>` links under "Next". See [Services](/docs/services/) and [Retrying a block](/features/assertions/#retrying-a-block).
