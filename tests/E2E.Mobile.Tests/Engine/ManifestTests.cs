@@ -2,7 +2,9 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json.Nodes;
 using E2E.Engine;
+using E2E.Mobile.State;
 
 namespace E2E.Mobile.Tests.Engine;
 
@@ -59,50 +61,98 @@ public sealed class ManifestTests : StateTestBase
     }
 
     [Fact]
-    public async Task Partial_Declares_storage_on_opened_handles_only_when_a_DeviceProvider_implements_storage_or_a_local_device_supports_it()
+    public async Task Declares_storage_on_opened_handles_only_when_a_DeviceProvider_implements_storage_or_a_local_device_supports_it()
     {
-        async Task<StateHarness> Leased(IDeviceProvider device, string name)
+        var cleanups = new List<Func<Task>>();
+        var releaseFailures = new List<Exception>();
+        var cleanup = new EngineDisposeOptions { Timeout = TimeSpan.FromSeconds(10) };
+
+        async Task<EngineSessionHandle> Opened(Engine<MobileWorkerData> engine, MobileWorkerData data, string root)
         {
-            var h = StateHarness.Create(options => options with { Provider = device }, target: "cloud", runId: name);
-            var prepared = await h.H.Engine.PrepareAsync(
-                h.H.PrepareInfo(slots: 1, targetName: "cloud") with
-                {
-                    RunId = name,
-                },
-                CancellationToken.None
-            );
-            await h.StartAsync(prepared, receiptDir: MakeTempDir());
-            await h.OpenAsync();
-            return h;
+            var (worker, handle) = await StateHarness.LaunchAsync(engine, data, root);
+            cleanups.Add(() => worker.Dispose(cleanup));
+            cleanups.Add(() => handle.Dispose!(cleanup));
+            return handle;
         }
 
-        var stateless = await Leased(new StorageTestProvider("cloud", "lease-1"), "run-stateless");
-        Assert.False(stateless.DeclaresStorage);
+        async Task<EngineSessionHandle> Leased(IDeviceProvider device)
+        {
+            var h = Harness.Create(options => options with { Provider = device });
+            var engine = MobileEngine.BuildEngine(h.Engine.Runtime);
+            var prepared = await engine.Prepare!(
+                new EnginePrepareOptions
+                {
+                    RunId = $"run-{device.Name}",
+                    TargetName = "cloud",
+                    MaxWorkers = 1,
+                    ProjectRoot = h.Root,
+                    App = new EngineAppDeclaration { BundleId = "com.example.app" },
+                    OnNotice = _ => { },
+                }
+            );
+            cleanups.Add(() => prepared.Dispose!(cleanup));
+            return await Opened(engine, prepared.Workers![0], h.Root);
+        }
 
-        var stateful = await Leased(
-            new StorageTestProvider("cloud-stateful", "lease-2", storage: new StorageHooks()),
-            "run-stateful"
-        );
-        Assert.Equal(["get", "set"], stateful.StorageKeys);
+        Task<EngineSessionHandle> Local(IStateCommandRunner runner, string deviceKind = "simulator")
+        {
+            var h = Harness.Create(app: app => app with { BundleId = "com.example.app" });
+            h.Engine.Runtime.StateRunner = runner;
+            h.Fake.Respond(DeviceMethods.DevicesBoot, _ => new JsonObject
+            {
+                ["platform"] = "ios",
+                ["target"] = "mobile",
+                ["device"] = "Test Device",
+                ["id"] = "UDID-1",
+                ["kind"] = deviceKind,
+                ["booted"] = true,
+            });
+            return Opened(
+                MobileEngine.BuildEngine(h.Engine.Runtime),
+                StateHarness.WorkerData("ios", MakeTempDir()),
+                h.Root
+            );
+        }
 
-        var runner = StateRunners.CreateIosRunner(new Dictionary<string, FakeSimConfig>()).Runner;
-        var iosSim = await Boot(MobilePlatform.Ios, "com.example.app", runner: runner);
-        Assert.Equal(["get", "set"], iosSim.StorageKeys);
+        try
+        {
+            var stateless = await Leased(new StorageTestProvider("cloud", "lease-1"));
+            Assert.Null(stateless.Storage);
 
-        var iosPhysical = await Boot(MobilePlatform.Ios, "com.example.app", deviceKind: "device", runner: runner);
-        Assert.False(iosPhysical.DeclaresStorage);
+            var stateful = await Leased(
+                new StorageTestProvider("cloud-stateful", "lease-2", storage: new StorageHooks())
+            );
+            Assert.NotNull(stateful.Storage!.Get);
+            Assert.NotNull(stateful.Storage.Set);
 
-        var iosLinux = await Boot(
-            MobilePlatform.Ios,
-            "com.example.app",
-            runner: StateRunners
-                .CreateIosRunner(
-                    new Dictionary<string, FakeSimConfig>(),
-                    new IosRunnerOptions { HostPlatform = "linux" }
-                )
-                .Runner
-        );
-        Assert.False(iosLinux.DeclaresStorage);
+            static IStateCommandRunner IosRunner(IosRunnerOptions? options = null) =>
+                StateRunners.CreateIosRunner(new Dictionary<string, FakeSimConfig>(), options).Runner;
+
+            var iosSim = await Local(IosRunner());
+            Assert.NotNull(iosSim.Storage!.Get);
+            Assert.NotNull(iosSim.Storage.Set);
+
+            var iosPhysical = await Local(IosRunner(), "device");
+            Assert.Null(iosPhysical.Storage);
+
+            var iosLinux = await Local(IosRunner(new IosRunnerOptions { HostPlatform = "linux" }));
+            Assert.Null(iosLinux.Storage);
+        }
+        finally
+        {
+            // Every release runs, so one that throws never skips the next.
+            // In order: a handle goes before its worker, and the worker before what prepare bound.
+            foreach (var release in Enumerable.Reverse(cleanups))
+            {
+                if (await Record.ExceptionAsync(release) is { } failure)
+                {
+                    releaseFailures.Add(failure);
+                }
+            }
+        }
+
+        // Outside the finally, so a failed assertion surfaces as itself.
+        Assert.Empty(releaseFailures);
     }
 
     [Fact]

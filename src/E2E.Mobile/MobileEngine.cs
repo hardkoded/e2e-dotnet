@@ -86,6 +86,20 @@ public static class MobileEngine
         ArgumentNullException.ThrowIfNull(scope);
         MobileSurface Surface() => attemptId is null ? scope.Require() : scope.RequireFor(attemptId);
         Device DeviceOf(EngineFixtureContext context) => scope.DeviceOf(context);
+        bool SupportsStorage() => scope.Current?.SupportsStorage == true;
+        var storage = new EngineStateSpec
+        {
+            Capture = operation => Surface().CaptureStateAsync(operation),
+            Restore = (saved, operation) => Surface().RestoreStateAsync(saved, operation),
+        };
+
+        // A handle declares storage when its worker's device keeps some: a leased one whose provider implements it, or a local one a host command
+        // can read (upstream's `supportsStorage`, which `sessionHandle` reads). A handle of one attempt is built on a booted device, so it declares
+        // storage or leaves it out. The in-tree handle is built before any device boots, so it is asked per attempt (#4431 removes it).
+        var state =
+            attemptId is null ? storage with { Available = SupportsStorage }
+            : SupportsStorage() ? storage
+            : null;
         return EngineManifest.DefineEngine(
             new EngineSpec
             {
@@ -170,14 +184,7 @@ public static class MobileEngine
                     Reset = operation => Surface().ClearStateAsync(operation.Signal),
                     Close = operation => Surface().CloseAppAsync(operation.Signal),
                 },
-                // A handle declares storage when its worker's device keeps some: a leased one whose provider implements it, or a local one a host command
-                // can read (upstream's `supportsStorage`).
-                State = new EngineStateSpec
-                {
-                    Capture = operation => Surface().CaptureStateAsync(operation),
-                    Restore = (state, operation) => Surface().RestoreStateAsync(state, operation),
-                    Available = () => scope.Current?.SupportsStorage == true,
-                },
+                State = state,
                 Artifacts = new EngineArtifactsSpec
                 {
                     Screenshot = (options, operation) =>
