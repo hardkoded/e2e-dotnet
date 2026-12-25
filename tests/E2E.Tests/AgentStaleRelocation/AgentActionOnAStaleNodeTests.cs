@@ -322,6 +322,72 @@ public sealed class AgentActionOnAStaleNodeTests
         Assert.Equal([tappedId], performedIds);
     }
 
+    [Theory]
+    [InlineData("scroll")]
+    [InlineData("scrollTo")]
+    public async Task Re_finds_a_list_and_retries_a_rerendered_scroll_action_when_the_engine_says_the_action_may_be_retried(
+        string action
+    )
+    {
+        var counts = new Counts();
+        var performedIds = counts.PerformedIds;
+        SemanticNode List(int gen) => new(new NodeRef($"feed-{gen}", ""), Role: "list", Name: "Feed", TestId: "feed");
+        var engine = EngineManifest.DefineEngine(
+            new EngineSpec
+            {
+                AppIdentity = (_, _) => "test-app",
+                Name = "fake",
+                Version = "1",
+                Platform = "custom",
+                Observe = (_, _) => Task.FromResult(Snapshot(List(counts.Observe()))),
+                Actions = ["swipe", "scrollIntoView"],
+                Perform = (nodeRef, _, _) =>
+                {
+                    if (counts.Record(nodeRef.Id) == 1)
+                    {
+                        throw new EngineException(EngineErrorCodes.NodeStale, "the list remounted", retryable: true);
+                    }
+
+                    return Task.CompletedTask;
+                },
+            }
+        );
+        Exception? failure = null;
+        var scrolledId = "";
+        await ActAsync(engine, "scroll feed", async (context, token) =>
+        {
+            await context.ObserveAsync(cancellationToken: token);
+            scrolledId = $"feed-{counts.Observes}";
+            try
+            {
+                if (action == "scroll")
+                {
+                    await context
+                        .Actions.ScrollAsync(
+                            new ExecutorTarget(scrolledId),
+                            ScrollDirection.Down,
+                            cancellationToken: token
+                        )
+                        .ConfigureAwait(false);
+                }
+                else
+                {
+                    await context.Actions.ScrollToAsync(new ExecutorTarget(scrolledId), token).ConfigureAwait(false);
+                }
+            }
+            catch (Exception cause) when (cause is not OperationCanceledException)
+            {
+                failure = cause;
+            }
+
+            return Passed("scrolled");
+        });
+        Assert.Null(failure);
+        Assert.Equal(2, counts.Performs);
+        Assert.Equal([scrolledId, $"feed-{counts.ObservesAtPerform[1]}"], performedIds);
+        Assert.NotEqual(performedIds[0], performedIds[1]);
+    }
+
     /// <summary>Runs one agent step that observes and taps the current <c>save</c> node, keeping what the tap threw.</summary>
     private static async Task<(Exception? Failure, string TappedId)> TapSaveAsync(StaleOnce fake)
     {

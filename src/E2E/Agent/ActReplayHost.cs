@@ -479,7 +479,7 @@ public sealed partial class Agent
             ExecutorTarget target,
             CancellationToken cancellationToken,
             Func<SemanticNode, Task> perform
-        ) => dispatcher.TargetedAsync(Resolve(target), cancellationToken, (found, _) => perform(found), target);
+        ) => dispatcher.TargetedAsync(Resolve(target), cancellationToken, (found, _, _) => perform(found), target);
 
         private async Task PerformAsync(
             ExecutorTarget target,
