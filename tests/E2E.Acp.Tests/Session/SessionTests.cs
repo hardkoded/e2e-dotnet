@@ -7,6 +7,24 @@ namespace E2E.Acp.Tests.Session;
 /// <summary>The tests of <c>packages/acp/tests/session.test.ts</c> (3d247e8) that sit outside any <c>describe</c>.</summary>
 public sealed class SessionTests : SessionTestBase
 {
+    [Fact]
+    public void Drops_e2e_authentication_variables_from_the_agent_environment()
+    {
+        var env = AcpSession.AgentEnvironment(
+            new Dictionary<string, string>
+            {
+                ["E2E_OAUTH_CREDENTIALS"] = """{"openai":{"access":"secret"}}""",
+                ["e2e_oauth_credentials"] = """{"openai":{"access":"lower"}}""",
+                ["E2E_SECRET_KEY"] = "secret",
+                ["E2E_USER_ADMIN_PASSWORD"] = "secret",
+                ["NODE_DEBUG"] = "child_process",
+                ["E2E_PROBE_KEPT"] = "kept",
+            }
+        );
+
+        Assert.Equal(new Dictionary<string, string> { ["E2E_PROBE_KEPT"] = "kept" }, env);
+    }
+
     [Theory]
     [InlineData("GEMINI_API_KEY")]
     [InlineData("WINDSURF_API_KEY")]

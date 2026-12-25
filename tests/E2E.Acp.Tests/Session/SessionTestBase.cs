@@ -105,12 +105,18 @@ public abstract class SessionTestBase : IDisposable
     {
         var (env, logFile) = ScriptedAgent(moves);
         var ownTool = new List<string>();
+        var merged = new Dictionary<string, string>(launch?.Env ?? new Dictionary<string, string>());
+        foreach (var (name, value) in env)
+        {
+            merged[name] = value;
+        }
+
         var session = await AcpSession.StartAsync(
             (launch ?? new AgentLaunch(AgentExecutable, [], env)) with
             {
                 Command = AgentExecutable,
                 Args = [],
-                Env = env,
+                Env = new Dictionary<string, string>((launch?.Env ?? new Dictionary<string, string>()).Concat(env)),
             },
             served ?? Tools,
             CancellationToken.None,

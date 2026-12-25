@@ -19,6 +19,7 @@ namespace E2E.Acp;
 /// <param name="Effort">A value of the session's reasoning effort config option (category <c>thought_level</c>).</param>
 /// <param name="Mode">A session mode id to select.</param>
 /// <param name="SessionMeta"><c>_meta</c> for <c>session/new</c>.</param>
+/// <param name="ToolMeta"><c>_meta</c> of every step tool the agent lists.</param>
 /// <param name="SignIn">How the user signs the agent in, for a session it refuses until they do.</param>
 /// <param name="IsSignInError">Narrows the startup authentication code for agents that reuse it for other errors.</param>
 /// <param name="ToolIdentity">Reads a preset's tool identity format. Null means the format is absent.</param>
@@ -31,6 +32,7 @@ internal sealed record AgentLaunch(
     string? Effort = null,
     string? Mode = null,
     IReadOnlyDictionary<string, object?>? SessionMeta = null,
+    IReadOnlyDictionary<string, object?>? ToolMeta = null,
     string? SignIn = null,
     string? LoginRefused = null,
     Func<Exception, bool>? IsSignInError = null,
@@ -415,7 +417,7 @@ internal sealed partial class AcpSession
 
     private async Task OpenAsync(CancellationToken token)
     {
-        _server = McpToolServer.Start(_tools, _serverName);
+        _server = McpToolServer.Start(_tools, _serverName, _launch.ToolMeta);
         StartProcess();
 
         var initialize = await RequestAsync(
@@ -688,7 +690,10 @@ internal sealed partial class AcpSession
     }
 
     /// <summary>The variables e2e reads secrets and credentials from, in any casing.</summary>
-    [GeneratedRegex(@"^E2E_(?:SECRET|USER)_", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(
+        @"^E2E_(?:(?:SECRET|USER)_|OAUTH_CREDENTIALS\z)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant
+    )]
     private static partial Regex SecretVariable();
 
     /// <summary>

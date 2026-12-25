@@ -178,26 +178,93 @@ public sealed class InputFreshnessTests
     }
 
     [Theory]
-    [MemberData(nameof(GainedCases))]
-    public async Task Rejects_an_unclassified_iOS_element_that_gained_a_control_before_typing_for_origin_and_kind(
+    [MemberData(nameof(GainedControlCases))]
+    public async Task Rejects_an_unclassified_iOS_element_that_gained_a_control(
+        string when,
         OperationOrigin origin,
-        string kind
+        int refusals,
+        bool swiped,
+        int hiddenFor
     )
     {
-        var h = Harness.Create();
+        var h = Harness.Create(options => options with { TransitionMilliseconds = 0 });
         var session = await OpenAttempt(h);
         h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => Unclassified(inside: Child("static-text", "Loading")));
-        var observed = await Observed(session, "Account");
-        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => Unclassified(inside: Child("button", "Loading")));
+        if (swiped)
+        {
+            await session.PerformAsync(
+                await RootOf(session),
+                new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
+                OperationContext.Test with
+                {
+                    Timeout = TimeSpan.FromSeconds(30),
+                },
+                CancellationToken.None
+            );
+        }
+
+        var element = Assert.Single(
+            await session.LocateAsync(
+                LocatorExpression.For("testid", TextMatch.FromString("account"), new TextMatchOptions(), "value"),
+                TimeSpan.FromSeconds(30),
+                CancellationToken.None
+            )
+        );
+        var refused = 0;
+        var shown = 0;
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+        {
+            var ready = refused >= refusals;
+            if (ready)
+            {
+                shown += 1;
+            }
+
+            return Unclassified(inside: Child(ready && shown > hiddenFor ? "button" : "static-text", "Loading"));
+        });
+        h.Fake.Respond(DeviceMethods.InteractionsFill, _ =>
+        {
+            if (refused >= refusals)
+            {
+                return new JsonObject();
+            }
+
+            refused += 1;
+            throw new AgentDeviceError(
+                "COMMAND_FAILED",
+                "@e20 is covered by another visible element and cannot be tapped safely",
+                new Dictionary<string, object?> { ["reason"] = "target_covered", ["dispatched"] = "no" }
+            );
+        });
 
         var failure = await Assert.ThrowsAsync<EngineException>(() =>
-            session.PerformAsync(observed, Act(kind), new OperationContext(origin), CancellationToken.None)
+            session.PerformAsync(
+                element,
+                new LocatorAction.Fill("example"),
+                new OperationContext(origin) { Timeout = TimeSpan.FromSeconds(30) },
+                CancellationToken.None
+            )
         );
 
         Assert.Equal("UNSUPPORTED_CAPABILITY", failure.Code);
         Assert.False(failure.Retryable);
-        Assert.DoesNotContain("interactions.fill", h.Fake.Methods());
+        Assert.Equal(refusals, Fills(h));
+        _ = when;
     }
+
+    public static TheoryData<string, OperationOrigin, int, bool, int> GainedControlCases() =>
+        new()
+        {
+            { "before typing", OperationOrigin.Agent, 0, false, 0 },
+            { "while a cover kept the fill from landing", OperationOrigin.Test, 1, false, 0 },
+            {
+                "while it waited for the screen to stop moving after a swipe and a cover kept the fill from landing",
+                OperationOrigin.Test,
+                1,
+                true,
+                1
+            },
+        };
 
     public static TheoryData<OperationOrigin, string> GainedCases()
     {

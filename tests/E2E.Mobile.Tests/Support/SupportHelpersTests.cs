@@ -66,6 +66,66 @@ public sealed class SupportHelpersTests
         );
         Assert.Equal("OPERATION_TIMEOUT", unsentAfter.Code);
 
+        // A refusal that proved nothing was dispatched withdraws the input; one that may have sent it keeps the mark.
+        AgentDeviceError Covered(string dispatched) =>
+            new(
+                "COMMAND_FAILED",
+                "covered",
+                new Dictionary<string, object?> { ["reason"] = "target_covered", ["dispatched"] = dispatched }
+            );
+        var coveredUnsent = new InputBudget("press", TimeSpan.FromMilliseconds(100), static _ => { }, time);
+        Assert.Equal(
+            "COMMAND_FAILED",
+            (
+                await Assert.ThrowsAsync<AgentDeviceError>(() =>
+                    coveredUnsent.SendAsync<object>(
+                        _ => Task.FromException<object>(Covered("no")),
+                        CancellationToken.None
+                    )
+                )
+            ).Code
+        );
+        var unknown = new InputBudget("press", TimeSpan.FromMilliseconds(100), static _ => { }, time);
+        Assert.Equal(
+            "COMMAND_FAILED",
+            (
+                await Assert.ThrowsAsync<AgentDeviceError>(() =>
+                    unknown.SendAsync<object>(
+                        _ => Task.FromException<object>(Covered("unknown")),
+                        CancellationToken.None
+                    )
+                )
+            ).Code
+        );
+        var partial = new InputBudget("press", TimeSpan.FromMilliseconds(100), static _ => { }, time);
+        await partial.SendAsync(_ => Task.FromResult(0), CancellationToken.None);
+        Assert.Equal(
+            "COMMAND_FAILED",
+            (
+                await Assert.ThrowsAsync<AgentDeviceError>(() =>
+                    partial.SendAsync<object>(_ => Task.FromException<object>(Covered("no")), CancellationToken.None)
+                )
+            ).Code
+        );
+        Assert.True(partial.Sent);
+        time.Advance(TimeSpan.FromMilliseconds(100));
+        Assert.Equal(
+            "OPERATION_TIMEOUT",
+            (
+                await Assert.ThrowsAsync<EngineException>(() =>
+                    coveredUnsent.SendAsync(_ => Task.FromResult(0), CancellationToken.None)
+                )
+            ).Code
+        );
+        Assert.Equal(
+            "ACTION_MAY_HAVE_COMMITTED",
+            (
+                await Assert.ThrowsAsync<EngineException>(() =>
+                    unknown.SendAsync(_ => Task.FromResult(0), CancellationToken.None)
+                )
+            ).Code
+        );
+
         // A hold the budget cannot cover is refused unsent, with the reason.
         var held = false;
         var hold = await Assert.ThrowsAsync<EngineException>(() =>

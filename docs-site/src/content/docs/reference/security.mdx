@@ -23,6 +23,16 @@ Redaction matches strings, so these pass through:
 
 Error messages and skip reasons in a report only lose their ANSI escapes, and each control character other than tab, newline, and the `\r` of a `\r\n` line break becomes U+FFFD (a lone `\r` included), so treat them as untrusted. A reason from a test filter also has its whitespace collapsed, so its `\r\n` becomes a space.
 
+### Downloads
+
+The harness scans UTF-8 text downloads (`.css`, `.csv`, `.htm`, `.html`, `.ics`, `.js`, `.json`, `.jsonl`, `.log`, `.md`, `.ndjson`, `.rtf`, `.svg`, `.tsv`, `.txt`, `.vcf`, `.xml`, `.yaml`, or `.yml`) when the session knows an app secret or a [provider key](#provider-keys). When only provider keys are known, it scans files up to 16 MiB. The scan runs on the report's copy. The file `WaitForDownloadAsync` returns is the test's own: it keeps the original bytes and is deleted when the test's browser context closes. The scan replaces the following with `<secret:name>`:
+
+- every whole occurrence of a value,
+- for a secret, any run of 8 or more of its characters, whitespace collapsed or not, so unrelated text that shares 8 characters with a value is masked too; a provider key matches only whole,
+- a base64 or base64url run that decodes to either.
+
+A successful scan with an app secret labels the download `redaction: "complete"`. A provider-key-only scan keeps the label `redaction: "incomplete"` even when it replaces a key. Skipped or failed scans leave the download as served and label it `incomplete`.
+
 ### Network traces
 
 | Rule | Detail |
