@@ -83,8 +83,9 @@ E2E_VIDEO=retain-on-failure dotnet test --filter ...    # keep the failures
 `video` is `off` by default. Set it with `E2E_VIDEO` for one run (`e2e explore
 --video` is the flag itself), or `video` at the config root, on a target, or in
 a fixture's `Video` property: `off`, `on`, `retain-on-failure`,
-`on-first-retry`, `on-all-retries`. The retry modes need NUnit `[Retry]`; xUnit
-v3 has no retry. The web engine records with Playwright's screencast into
+`on-first-retry`, `on-all-retries`. The retry modes need NUnit or TUnit `[Retry]`; xUnit
+v3 has no retry. When a mode records retries only and tests have none, the run
+warns once, from the run fixture (`E2ERunFixture`), that they will record nothing. The web engine records with Playwright's screencast into
 `.e2e/results/<result>/attempt-<n>/video/` (`video.webm`, then
 `video-part<n>.webm` per later page); `new WebEngineOptions { Screencast = ... }`
 sets the frame size and JPEG quality. `MobileEngine` writes `video/video.mp4`
