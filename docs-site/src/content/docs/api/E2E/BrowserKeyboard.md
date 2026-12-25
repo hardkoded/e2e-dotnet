@@ -1,6 +1,6 @@
 ---
 title: "BrowserKeyboard"
-description: "Keyboard input for whatever holds focus in the active tab. A call the page does not answer within the action timeout fails with ACTION_MAY_HAVE_COMMITTED: th..."
+description: "Keyboard input for whatever holds focus in the active tab, by Playwright's key names: Enter, Digit5, ControlOrMeta+KeyA. An unknown key or modifier throws IN..."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,8 @@ public sealed class BrowserKeyboard
 ```
 
 
-Keyboard input for whatever holds focus in the active tab. A call the page does not
+Keyboard input for whatever holds focus in the active tab, by Playwright's key names: `Enter`, `Digit5`,
+`ControlOrMeta+KeyA`. An unknown key or modifier throws `INVALID_ARGUMENT`, without the key in the message. A call the page does not
 answer within the action timeout fails with `ACTION_MAY_HAVE_COMMITTED`: the input may have reached the page.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
@@ -71,6 +72,12 @@ Holds one key until `UpAsync`; a repeated down sends a repeat event.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
+**Exceptions**
+
+| Type | Condition |
+| --- | --- |
+| [TestException](/api/E2E/TestException/) | `INVALID_ARGUMENT`: a key or modifier Playwright does not know, without the key in the message. |
+
 <a id="E2E_BrowserKeyboard_PressAsync_"></a>
 <a id="E2E_BrowserKeyboard_PressAsync_E2E_Secret_System_Threading_CancellationToken_"></a>
 
@@ -113,6 +120,12 @@ Sends one key, such as `Enter` or `Control+A`.
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+**Exceptions**
+
+| Type | Condition |
+| --- | --- |
+| [TestException](/api/E2E/TestException/) | `INVALID_ARGUMENT`: a key or modifier Playwright does not know, without the key in the message. |
 
 <a id="E2E_BrowserKeyboard_TypeAsync_"></a>
 <a id="E2E_BrowserKeyboard_TypeAsync_E2E_Secret_System_Threading_CancellationToken_"></a>
@@ -199,3 +212,9 @@ Releases a held key.
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+**Exceptions**
+
+| Type | Condition |
+| --- | --- |
+| [TestException](/api/E2E/TestException/) | `INVALID_ARGUMENT`: a key or modifier Playwright does not know, without the key in the message. |

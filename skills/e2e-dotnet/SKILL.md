@@ -66,7 +66,8 @@ On the web engine `Screen.Keyboard` is a `WebKeyboard`: `PressAsync` takes
 Playwright's key names (an unknown key is `INVALID_ARGUMENT`), `DownAsync(key)`
 holds a key until `UpAsync(key)` or a press that names it, `InsertTextAsync(text)` inserts text with an
 `input` event and no key events, and `new WebTypeOptions { Delay = ... }` on
-`TypeAsync` paces typing on the test's budget (`screen.keyboard.type`). On Electron,
+`TypeAsync` paces typing on the test's budget (`screen.keyboard.type`). `WebContext.Keyboard`
+(`BrowserKeyboard`) takes Playwright's key names and refuses an unknown key with `INVALID_ARGUMENT` as well. On Electron,
 `ElectronContext.Keyboard.TypeAsync(text, delay)` takes an optional `TimeSpan`
 delay and runs paced typing on the test's timeout.
 `Keyboard.TypeAsync(Secret)` and `PressAsync(Secret)` throw `POLICY_DENIED`: fill a

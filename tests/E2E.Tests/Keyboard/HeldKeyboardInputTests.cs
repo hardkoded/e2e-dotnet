@@ -98,6 +98,32 @@ public sealed class HeldKeyboardInputTests
         });
     }
 
+    /// <summary>
+    /// .NET-only: <see cref="WebContext.Keyboard"/> is the port's browser fixture keyboard, which upstream exposes only as
+    /// <c>screen.keyboard</c>; an unknown key is refused as upstream's <c>WebKeyboard</c> does, without echoing it.
+    /// </summary>
+    [Fact]
+    public async Task Rejects_an_unknown_key_through_the_web_context_keyboard()
+    {
+        await AttemptAsync(async session =>
+        {
+            foreach (
+                var call in new Func<Task>[]
+                {
+                    () => session.Web().Keyboard.PressAsync("Shift+UnknownKey"),
+                    () => session.Web().Keyboard.DownAsync("UnknownKey"),
+                    () => session.Web().Keyboard.UpAsync("UnknownKey"),
+                }
+            )
+            {
+                var error = await Assert.ThrowsAnyAsync<E2EException>(call);
+                Assert.Equal("INVALID_ARGUMENT", error.Code);
+                Assert.DoesNotContain("UnknownKey", error.Message, StringComparison.Ordinal);
+                Assert.Null(error.InnerException);
+            }
+        });
+    }
+
     private static async Task<string> EventsAsync(E2ESession session) =>
         await session.Web().EvaluateAsync<string>("() => document.querySelector('#events')?.textContent ?? ''")
         ?? string.Empty;
