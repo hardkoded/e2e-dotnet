@@ -8076,20 +8076,7 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
             }
 
             budget.ThrowIfExpired();
-            IJSHandle? focused = null;
-            try
-            {
-                focused = await element
-                    .EvaluateHandleAsync(
-                        "el => { const active = el.ownerDocument?.activeElement; return active !== null && active !== undefined && active !== el.ownerDocument.body ? active : null; }"
-                    )
-                    .ConfigureAwait(false);
-            }
-            catch (Exception ex) when (WebErrors.IsPlaywright(ex))
-            {
-                // The element's frame went away with it; fill followed it above or the action reports the loss.
-            }
-
+            var focused = await FocusedHandleAsync(element).ConfigureAwait(false);
             try
             {
                 if (focused is IElementHandle replacement)
@@ -8120,53 +8107,9 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
         /// </summary>
         private static async Task HoverElementAsync(IElementHandle element, OperationBudget budget)
         {
-            IElementHandle? label = null;
+            var label = await HoverLabelAsync(element).ConfigureAwait(false);
             try
             {
-                try
-                {
-                    var picked = await element
-                        .EvaluateHandleAsync(PageScript.PickStandIn, Unrendered)
-                        .ConfigureAwait(false);
-                    label = picked as IElementHandle;
-                    if (label is null)
-                    {
-                        WebSupport.DisposeQuietly(picked);
-                    }
-                }
-                catch (PlaywrightException ex)
-                    when (WebErrors.Message(ex).Contains(Unrendered, StringComparison.Ordinal))
-                {
-                    // Nothing of the control or its labels renders yet; let Playwright's hover report it.
-                }
-
-                if (label is null)
-                {
-                    var picked = await element
-                        .EvaluateHandleAsync(
-                            """
-                            (node) => {
-                              const type = node instanceof HTMLInputElement ? Reflect.get(HTMLInputElement.prototype, "type", node) : undefined;
-                              if (!(node instanceof HTMLInputElement) || (type !== "checkbox" && type !== "radio")) return null;
-                              const box = node.getBoundingClientRect();
-                              if (box.width > 1 || box.height > 1) return null;
-                              return [...(node.labels ?? [])].find((label) => {
-                                const rect = label.getBoundingClientRect();
-                                if (!(rect.width > 0 && rect.height > 0 && label.checkVisibility({ visibilityProperty: true }))) return false;
-                                const hit = label.ownerDocument.elementsFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)[0];
-                                return hit !== undefined && (hit === label || label.contains(hit));
-                              }) ?? null;
-                            }
-                            """
-                        )
-                        .ConfigureAwait(false);
-                    label = picked as IElementHandle;
-                    if (label is null)
-                    {
-                        WebSupport.DisposeQuietly(picked);
-                    }
-                }
-
                 await (label ?? element)
                     .HoverAsync(
                         new ElementHandleHoverOptions { Timeout = budget.PlaywrightTimeout, Force = label is not null }
@@ -8179,6 +8122,68 @@ public sealed partial class WebEngine : IEngine, IEngine<WebFixtures>
                 {
                     WebSupport.DisposeQuietly(label);
                 }
+            }
+        }
+
+        private static async Task<IElementHandle?> HoverLabelAsync(IElementHandle element)
+        {
+            try
+            {
+                var picked = await element
+                    .EvaluateHandleAsync(PageScript.PickStandIn, Unrendered)
+                    .ConfigureAwait(false);
+                if (picked is IElementHandle label)
+                {
+                    return label;
+                }
+
+                WebSupport.DisposeQuietly(picked);
+            }
+            catch (PlaywrightException ex) when (WebErrors.Message(ex).Contains(Unrendered, StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            var fallback = await element
+                .EvaluateHandleAsync(
+                    """
+                    (node) => {
+                      const type = node instanceof HTMLInputElement ? Reflect.get(HTMLInputElement.prototype, "type", node) : undefined;
+                      if (!(node instanceof HTMLInputElement) || (type !== "checkbox" && type !== "radio")) return null;
+                      const box = node.getBoundingClientRect();
+                      if (box.width > 1 || box.height > 1) return null;
+                      return [...(node.labels ?? [])].find((label) => {
+                        const rect = label.getBoundingClientRect();
+                        if (!(rect.width > 0 && rect.height > 0 && label.checkVisibility({ visibilityProperty: true }))) return false;
+                        const hit = label.ownerDocument.elementsFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)[0];
+                        return hit !== undefined && (hit === label || label.contains(hit));
+                      }) ?? null;
+                    }
+                    """
+                )
+                .ConfigureAwait(false);
+            if (fallback is IElementHandle fallbackLabel)
+            {
+                return fallbackLabel;
+            }
+
+            WebSupport.DisposeQuietly(fallback);
+            return null;
+        }
+
+        private static async Task<IJSHandle?> FocusedHandleAsync(IElementHandle element)
+        {
+            try
+            {
+                return await element
+                    .EvaluateHandleAsync(
+                        "el => { const active = el.ownerDocument?.activeElement; return active !== null && active !== undefined && active !== el.ownerDocument.body ? active : null; }"
+                    )
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+            {
+                return null;
             }
         }
 
