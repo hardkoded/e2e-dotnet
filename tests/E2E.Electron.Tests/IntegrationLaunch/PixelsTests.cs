@@ -36,12 +36,13 @@ public sealed class PixelsTests : IAsyncLifetime
 
     /// <summary>
     /// An app whose one window shows <paramref name="page"/>, at <paramref name="scale"/> device pixels per CSS pixel. The page is a file beside
-    /// the main script, so none of its text becomes part of the script's code. Upstream's <c>pageApp</c>.
+    /// the main script, so none of its text becomes part of the script's code. It has no menu bar: on Linux one arrives after the page loads and
+    /// resizes the window, which can blank part of a whole-page capture or move an element from under its mask. Upstream's <c>pageApp</c>.
     /// </summary>
     private LaunchApp.Launched PageApp(string page, int width, int height, int scale)
     {
         var launched = _apps.AppWith(
-            $"app.whenReady().then(() => new BrowserWindow({{ show: {s_shown}, width: {width}, height: {height} }}).loadFile(require('node:path').join(__dirname, 'page.html')));",
+            $"require('electron').Menu.setApplicationMenu(null);\napp.whenReady().then(() => new BrowserWindow({{ show: {s_shown}, width: {width}, height: {height} }}).loadFile(require('node:path').join(__dirname, 'page.html')));",
             [$"--force-device-scale-factor={scale}"]
         );
         File.WriteAllText(Path.Combine(launched.Directory, "page.html"), page);
@@ -244,11 +245,7 @@ public sealed class PixelsTests : IAsyncLifetime
         var page =
             "<body style=\"margin:0\"><div style=\"height:2000px;background:rgb(255,0,0)\"></div><div style=\"height:2000px;background:rgb(0,128,0)\"></div></body>";
         // Shown where it can be without taking the screen: a window never shown draws no frame under xvfb, and a capture waits seconds for one.
-        // The menu bar is hidden because on Linux it arrives tens of milliseconds after the page loads, and shrinks the viewport between the capture and the size read below.
-        var launched = _apps.AppWith(
-            $"app.whenReady().then(() => new BrowserWindow({{ show: {s_shown}, width: 400, height: 300, autoHideMenuBar: true }}).loadURL('data:text/html,{page}'));",
-            ["--force-device-scale-factor=2"]
-        );
+        var launched = PageApp(page, 400, 300, 2);
         await launched.LaunchAsync();
         var window = launched.Windows.Require();
         Assert.Equal(2, await window.Page.EvaluateAsync<double>("() => devicePixelRatio"));
