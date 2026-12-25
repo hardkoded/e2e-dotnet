@@ -134,6 +134,14 @@ public sealed class ExploreOptions
     public ExploreListener? OnProgress { get; init; }
 
     /// <summary>
+    /// Receives this exploration's run events as they happen: the run's start, the notices decided before it as notices of the run
+    /// (unless <see cref="Notice"/> takes them), an <see cref="ExploreEvent"/> for each planning decision, step, and finding, the test's
+    /// own events, and <c>run-finished</c> last. It must not block; a sink that throws is called no more and does not fail the run. A call
+    /// that throws (a cancel, or an app or engine that fails to start) sends no <c>run-finished</c>. Upstream's <c>onEvent</c>.
+    /// </summary>
+    public Action<RunEvent>? OnEvent { get; init; }
+
+    /// <summary>
     /// Which attempts keep a trace page, upstream's <c>--trace [mode]</c>; over the target's and the config's <c>trace</c>. The exploration is
     /// one attempt, so a retry mode keeps none. Defaults to the target's mode, <c>retain-on-failure</c> unless the config says otherwise.
     /// An exploration's own verdict, the issues its findings tell, gets no page.
@@ -163,6 +171,18 @@ public sealed class ExploreOptions
 /// <param name="Explore">What was asked, did, and found.</param>
 public sealed record ExploreOutcome(RunStatus Status, int ExitCode, E2EException? Error, ReportExplore Explore)
 {
+    /// <summary>
+    /// The run's report, as <see cref="ReportPath"/> holds it; null when the file could not be read back. Explorations and tests
+    /// of one process that share an output directory share one document.
+    /// </summary>
+    public Report? Report { get; init; }
+
+    /// <summary>Where <c>report.json</c> was written; null when <see cref="Report"/> is.</summary>
+    public string? ReportPath { get; init; }
+
+    /// <summary>Where the process's model calls were written; null when the exploration was not traced.</summary>
+    public string? AiTracePath { get; init; }
+
     /// <summary>The artifacts the exploration's attempt kept, where a finding's <see cref="ReportExploreFinding.ArtifactId"/> is found. .NET-only: upstream's list reporter reads them from the run's result event.</summary>
     internal IReadOnlyList<ArtifactRecord> Artifacts { get; init; } = [];
 
@@ -228,6 +248,7 @@ public static class Explore
     )
     {
         ArgumentNullException.ThrowIfNull(options);
+        using var events = options.OnEvent is { } sink ? new EventSink(sink) : null;
         // Without a sink of the caller's, what is decided before the run starts waits for its start and reaches the run's events.
         var earlyNotices = new List<string>();
         var notice = options.Notice ?? earlyNotices.Add;
@@ -556,6 +577,20 @@ public static class Explore
             )
             .Select(failure => (E2EException)ErrorRedaction.Cause(failure, redactor.Redact)!)
             .ToList();
+        // As upstream's runner records them, so the report ends with the errors the outcome ends with.
+        foreach (var failure in cleanupErrors)
+        {
+            HostRun.Failed(config, failure);
+            await ReportFile
+                .RecordRunErrorAsync(
+                    resultsDirectory,
+                    ReportError.Of(ErrorSerializer.Serialize(failure, config.ProjectRoot, redactor.Redact)),
+                    false,
+                    CancellationToken.None
+                )
+                .ConfigureAwait(false);
+        }
+
         E2EException[] runErrors = uncaughtError is null ? [] : [uncaughtError];
         var exitCode = ErrorSerializer.CombineExitCodes(
             cleanupErrors
@@ -564,11 +599,108 @@ public static class Explore
                 .Append(Runner.ExitCodeOf(error))
         );
         var status = cleanupErrors.Count > 0 || runErrors.Length > 0 ? RunStatus.Failed : Runner.StatusOf(error);
+        // As a run does at its end: a trace file that could not be written is an error of the report, so it is settled before the report is read.
+        await ReportFile.WriteAiTraceAsync(resultsDirectory, CancellationToken.None).ConfigureAwait(false);
+        var (report, reportPath, traces) = await ReportFile.ReadRunAsync(resultsDirectory).ConfigureAwait(false);
+
+        // The trace file is the process's, so only a traced exploration names it.
+        var aiTracePath =
+            options.AiTrace || E2EFixture.IsOn("E2E_AI_TRACE")
+                ? AiTrace.WrittenPath(Path.GetDirectoryName(Path.GetFullPath(resultsDirectory))!)
+                : null;
+        events?.Finished(exitCode, reportPath, aiTracePath, traces);
         return new ExploreOutcome(status, exitCode, error ?? uncaughtError ?? cleanupErrors.FirstOrDefault(), record)
         {
+            Report = report,
+            ReportPath = reportPath,
+            AiTracePath = aiTracePath,
             Artifacts = attempt.Session.Artifacts,
             ArtifactsRoot = Path.GetFullPath(resultsDirectory),
         };
+    }
+
+    /// <summary>
+    /// <see cref="ExploreOptions.OnEvent"/> on the process's run events, hearing only what this exploration's flow emits. .NET-only:
+    /// upstream's runner hands its sink to an emitter of the run's own, and ends the run itself.
+    /// </summary>
+    private sealed class EventSink : IDisposable
+    {
+        private static readonly AsyncLocal<EventSink?> Flow = new();
+
+        private readonly Action<RunEvent> _sink;
+        private readonly IDisposable _subscription;
+        private long _seq;
+        private bool _failed;
+
+        public EventSink(Action<RunEvent> sink)
+        {
+            _sink = sink;
+            Flow.Value = this;
+            _subscription = RunEvents.Subscribe(new RunEventSubscriber("onEvent", runEvent =>
+                {
+                    if (ReferenceEquals(Flow.Value, this))
+                    {
+                        Hear(runEvent);
+                    }
+                }));
+        }
+
+        /// <summary>Sends <c>run-finished</c> to this sink alone: the host that owns the process's run ends it for its reporters.</summary>
+        public void Finished(
+            int exitCode,
+            string? reportPath,
+            string? aiTracePath,
+            IReadOnlyDictionary<string, string>? traces
+        )
+        {
+            // Nothing is heard after it: an event still being delivered is delivered before the subscription is gone.
+            _subscription.Dispose();
+            Hear(
+                new RunEvent(
+                    _seq + 1,
+                    DateTimeOffset.UtcNow,
+                    new RunFinishedEvent
+                    {
+                        Status = exitCode switch
+                        {
+                            0 => ReportRunStatus.Passed,
+                            1 => ReportRunStatus.Failed,
+                            130 => ReportRunStatus.Interrupted,
+                            _ => ReportRunStatus.Error,
+                        },
+                        ExitCode = exitCode,
+                        ReportPath = reportPath,
+                        AiTracePath = aiTracePath,
+                        Traces = traces,
+                    }
+                )
+            );
+        }
+
+        public void Dispose() => _subscription.Dispose();
+
+        private void Hear(RunEvent runEvent)
+        {
+            if (_failed)
+            {
+                return;
+            }
+
+            _seq = runEvent.Seq;
+            try
+            {
+                _sink(runEvent);
+            }
+#pragma warning disable CA1031 // A broken sink never fails the run.
+            catch (Exception cause)
+#pragma warning restore CA1031
+            {
+                _failed = true;
+                Console.Error.WriteLine(
+                    "e2e: onEvent threw: " + cause.Message + "; ignoring it for the rest of the run"
+                );
+            }
+        }
     }
 
     // Before a test started there is no report: an uncaught error that cut the start short is what the exploration throws, and one beside a

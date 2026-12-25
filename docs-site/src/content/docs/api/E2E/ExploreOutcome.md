@@ -53,6 +53,21 @@ What an exploration ended with. Upstream's `ExploreOutcome`, which extends the r
 
 ## Properties
 
+<a id="E2E_ExploreOutcome_AiTracePath_"></a>
+<a id="E2E_ExploreOutcome_AiTracePath"></a>
+
+### AiTracePath
+
+
+```csharp
+public string? AiTracePath { get; init; }
+```
+
+
+Where the run's model calls were written; null when the exploration was not traced.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 <a id="E2E_ExploreOutcome_Error_"></a>
 <a id="E2E_ExploreOutcome_Error"></a>
 
@@ -97,6 +112,37 @@ public ReportExplore Explore { get; init; }
 What was asked, did, and found.
 
 **Value:** [ReportExplore](/api/E2E/ReportExplore/)
+
+<a id="E2E_ExploreOutcome_Report_"></a>
+<a id="E2E_ExploreOutcome_Report"></a>
+
+### Report
+
+
+```csharp
+public Report? Report { get; init; }
+```
+
+
+The run's report, as [ReportPath](#E2E_ExploreOutcome_ReportPath) holds it; null when the file could not be written or read back. Explorations and tests
+of one process that share an output directory share one document.
+
+**Value:** [Report](/api/E2E.Reports/Report/)
+
+<a id="E2E_ExploreOutcome_ReportPath_"></a>
+<a id="E2E_ExploreOutcome_ReportPath"></a>
+
+### ReportPath
+
+
+```csharp
+public string? ReportPath { get; init; }
+```
+
+
+Where `report.json` was written; null when [Report](#E2E_ExploreOutcome_Report) is.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 <a id="E2E_ExploreOutcome_Status_"></a>
 <a id="E2E_ExploreOutcome_Status"></a>

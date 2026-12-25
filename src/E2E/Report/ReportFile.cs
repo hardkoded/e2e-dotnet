@@ -10,6 +10,7 @@ using FinishedRun = E2E.Reports.FinishedRun;
 using GitInfo = E2E.Reports.GitInfo;
 using LastRun = E2E.Reports.LastRun;
 using PreviousRun = E2E.Reports.PreviousRun;
+using Report = E2E.Reports.Report;
 using RerunCollection = E2E.Reports.RerunCollection;
 
 namespace E2E;
@@ -614,6 +615,47 @@ internal static class ReportFile
                 Errors = [],
             },
         };
+
+    /// <summary>
+    /// The document of the run whose results go to <paramref name="resultsRoot"/>, read back from <c>report.json</c>, that file's path, and
+    /// the trace pages the run kept; all null when the document cannot be read. .NET-only: upstream's runner holds the document it built.
+    /// </summary>
+    public static async Task<(Report? Report, string? Path, IReadOnlyDictionary<string, string>? Traces)> ReadRunAsync(
+        string resultsRoot
+    )
+    {
+        resultsRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(resultsRoot));
+        var path = PathFor(resultsRoot);
+        RunState? state;
+        lock (Gate)
+        {
+            Runs.TryGetValue(resultsRoot, out state);
+        }
+
+        try
+        {
+            var text = await File.ReadAllTextAsync(path).ConfigureAwait(false);
+            var report = ReportSerializer.Read(JsonNode.Parse(text)!.AsObject());
+
+            // A file this process could not replace is an earlier run's.
+            if (state is null || !string.Equals(report.Run.Id, AttemptReport.RunId, StringComparison.Ordinal))
+            {
+                return (null, null, null);
+            }
+
+            lock (state.Traces)
+            {
+                return (report, path, state.Traces.Count == 0 ? null : new Dictionary<string, string>(state.Traces));
+            }
+        }
+#pragma warning disable CA1031 // The report is a record: one that cannot be read never changes what the run ends with.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            Console.Error.WriteLine("[e2e] could not read " + FileName + ": " + ex.Message);
+            return (null, null, null);
+        }
+    }
 
     /// <summary>
     /// What each run this process wrote a report for looks like to a reporter (upstream's <c>FinishedRun</c>): the document read back from
