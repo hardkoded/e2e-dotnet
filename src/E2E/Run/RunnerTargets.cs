@@ -74,6 +74,7 @@ internal static partial class Runner
                 {
                     RawConfig = narrowed,
                     Env = env,
+                    ServicesEnv = options.ServiceEnv,
                     Engine = runtime?.Engine ?? (options.TargetEngines is null ? options.Engine : null),
                     EngineHandle = runtime?.Handle ?? (options.TargetEngines is null ? options.EngineHandle : null),
                     EngineFixtures = runtime?.Fixtures
@@ -495,7 +496,8 @@ internal static partial class Runner
                             [target],
                             cancellationToken,
                             targetFailures.ServiceFailed,
-                            options.ForceSignal
+                            options.ForceSignal,
+                            options.ServiceEnv
                         )
                         .ConfigureAwait(false)
                 );

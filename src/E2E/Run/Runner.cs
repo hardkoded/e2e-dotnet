@@ -279,6 +279,12 @@ internal sealed record RunOptions
     /// <summary>The environment the run resolves against, instead of the process's.</summary>
     public IReadOnlyDictionary<string, string?>? Env { get; init; }
 
+    /// <summary>The run's own environment for its services, before a multi-target run adds <c>E2E_TARGET</c> to <see cref="Env"/> for each target (.NET-only).</summary>
+    internal IReadOnlyDictionary<string, string?>? ServicesEnv { get; init; }
+
+    /// <summary>The environment the run's services resolve against: <see cref="ServicesEnv"/> for a multi-target run, else <see cref="Env"/>.</summary>
+    internal IReadOnlyDictionary<string, string?>? ServiceEnv => ServicesEnv ?? Env;
+
     /// <summary>Runs with the trace cache off (<c>--no-cache</c>), overriding the config.</summary>
     public bool NoCache { get; init; }
 
@@ -780,7 +786,15 @@ internal static partial class Runner
                     // A target an earlier one's failure took down starts nothing.
                     var services = targetFailures.For(targetName) is null
                         ? await RunApps
-                            .StartServicesAsync(config, activeTargets, null, signal, null, options.ForceSignal)
+                            .StartServicesAsync(
+                                config,
+                                activeTargets,
+                                null,
+                                signal,
+                                null,
+                                options.ForceSignal,
+                                options.ServiceEnv
+                            )
                             .ConfigureAwait(false)
                         : ServiceValues.Empty;
                     if (
@@ -797,7 +811,8 @@ internal static partial class Runner
                                     activeTargets,
                                     signal,
                                     targetFailures.ServiceFailed,
-                                    options.ForceSignal
+                                    options.ForceSignal,
+                                    options.ServiceEnv
                                 )
                                 .ConfigureAwait(false)
                         );
@@ -1703,13 +1718,15 @@ internal static partial class Runner
     /// each test itself, so <paramref name="body"/> stands for that run). The selection is made first, as the host's does with none of those: a <c>.only</c> keeps only the
     /// focused tests and is refused in CI with <c>ONLY_IN_CI</c>, which ends the run with exit code 2 and the error in the report's <c>run.errors</c>.
     /// Each test that is not left out passes when <paramref name="body"/> returns and fails (exit code 1) when it throws; a test left out is skipped and unselected, with the reason the selection gave. The selection is the host's with no filters, no changed-since and no last-failed.
+    /// The run's services resolve against <paramref name="env"/> when it is set, the process's otherwise.
     /// </summary>
     public static async Task<RunOutcome> RunDiscoveredAsync(
         E2EConfig config,
         IReadOnlyList<DiscoveredTest> discovered,
         Func<DiscoveredTest, Task> body,
         CancellationToken cancellationToken = default,
-        CancellationToken forceToken = default
+        CancellationToken forceToken = default,
+        IReadOnlyDictionary<string, string?>? env = null
     )
     {
         ArgumentNullException.ThrowIfNull(config);
@@ -1781,7 +1798,7 @@ internal static partial class Runner
             {
                 started = true;
                 var services = await RunApps
-                    .StartServicesAsync(config, activeTargets, null, cancellationToken, cleanup.Add, forceToken)
+                    .StartServicesAsync(config, activeTargets, null, cancellationToken, cleanup.Add, forceToken, env)
                     .ConfigureAwait(false);
                 var configAgents = config.Agents.ToDictionary(
                     pair => pair.Key,
@@ -2097,6 +2114,8 @@ internal static partial class Runner
         protected override IReadOnlyDictionary<string, string?> RunEnvironment =>
             options.Env ?? PreparedEngines.ProcessEnvironment();
 
+        internal override IReadOnlyDictionary<string, string?>? ServiceEnvironment => options.ServiceEnv;
+
         protected override bool TargetScopedResults => options.TargetScopedResults;
 
         internal override string? TestFile => file;
@@ -2153,7 +2172,7 @@ internal static partial class Runner
                     runtime.Handle,
                     null,
                     config.ProjectRoot,
-                    ServicesForTarget(config, target)
+                    ServicesForTarget(config, target, ServiceEnvironment)
                 );
             }
 
@@ -2166,7 +2185,7 @@ internal static partial class Runner
                 handle,
                 definition,
                 config.ProjectRoot,
-                ServicesForTarget(config, target)
+                ServicesForTarget(config, target, ServiceEnvironment)
             );
         }
 
