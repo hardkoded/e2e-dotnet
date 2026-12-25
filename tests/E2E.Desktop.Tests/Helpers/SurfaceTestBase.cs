@@ -60,7 +60,7 @@ public abstract class SurfaceTestBase : IAsyncLifetime
 
     public Task InitializeAsync() => Task.CompletedTask;
 
-    public async Task DisposeAsync()
+    public virtual async Task DisposeAsync()
     {
         // Disposing removes each surface's private state directory.
         foreach (var surface in _surfaces)
@@ -132,7 +132,8 @@ public abstract class SurfaceTestBase : IAsyncLifetime
     ) => new(origin, timeoutMs, signal, screen);
 
     /// <summary>The <c>desktop</c> fixture on a surface, every call on the test's own budget and nothing recorded. Upstream's <c>fixtureContext</c> with <c>createDesktopFixture</c>.</summary>
-    internal static Desktop FixtureOf(DesktopSurface surface) => new(surface, () => null, TimeSpan.FromSeconds(10));
+    internal static Desktop FixtureOf(DesktopSurface surface) =>
+        new(() => surface, () => null, TimeSpan.FromSeconds(10));
 
     internal static Answer Ok(object? data) => Answer.Of(data);
 
@@ -259,8 +260,8 @@ public abstract class SurfaceTestBase : IAsyncLifetime
             () => fake
         );
         _surfaces.Add(surface);
-        await surface.InitAsync(
-            new DesktopInitInfo
+        await surface.StartAsync(
+            new DesktopStartOptions
             {
                 ProjectRoot = launch.ProjectRoot ?? Directory.GetCurrentDirectory(),
                 App = launch.App
@@ -280,7 +281,6 @@ public abstract class SurfaceTestBase : IAsyncLifetime
                         ["E2E_PROBE_SECRET"] = "hunter2",
                     },
                 Headed = launch.RunHeaded,
-                TargetName = launch.Platform,
                 Log = Logs.Add,
             }
         );
@@ -300,7 +300,7 @@ public abstract class SurfaceTestBase : IAsyncLifetime
     {
         launch ??= new LaunchOptions();
         var (surface, fake) = await Initialized(fakeDriver, launch);
-        await surface.RestartAsync(Operation(timeoutMs: launch.OpenTimeoutMs));
+        await surface.OpenAppAsync(Operation(timeoutMs: launch.OpenTimeoutMs), restart: true);
         List<SemanticNode> nodes = [];
         if (launch.Observe)
         {
@@ -332,8 +332,7 @@ public abstract class SurfaceTestBase : IAsyncLifetime
             ),
         ];
 
-    internal void StartAttempt(DesktopSurface surface) =>
-        surface.StartAttempt(new DesktopAttemptContext { ArtifactsDir = Artifacts() });
+    internal static void Open(DesktopSurface surface) => surface.Open(new DesktopOpenOptions());
 
     /// <summary>A state directory a worker left behind, owned by the process <paramref name="owner"/> names. Upstream's <c>leftDirectory</c>.</summary>
     internal static string LeftDirectory(string owner, object? record = null, string prefix = "e2e-desktop-worker-")

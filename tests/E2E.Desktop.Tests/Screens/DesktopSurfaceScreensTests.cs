@@ -162,10 +162,34 @@ public sealed class DesktopSurfaceScreensTests : ScreensTestBase
     }
 
     [Fact]
-    public void Declares_screens_with_no_open_since_only_the_app_opens_a_window()
+    public async Task Launches_the_app_once_per_handle_and_again_after_the_handle_closed_it()
     {
-        var screens = DesktopEngine.Create().Screens;
+        var (surface, fake, _, _) = await LaunchedApp([Main]);
+        // `LaunchedApp` opened the app once; a second open with no restart leaves it running.
+        await surface.OpenAppAsync(Operation());
+        Assert.Single(fake.Of("launch"));
+        await surface.CloseAppAsync(Operation(timeoutMs: 2_000));
+        await surface.OpenAppAsync(Operation());
+        Assert.Equal(2, fake.Of("launch").Count);
+    }
+
+    [Fact]
+    public async Task Declares_screens_with_no_open_since_only_the_app_opens_a_window()
+    {
+        var fake = NewFake();
+        var engine = DesktopEngine.Create(new DesktopOptions { Settle = false }, () => fake, new DesktopHost("darwin"));
+        var worker = await engine.Start!(
+            new EngineStartOptions<DesktopWorkerData>
+            {
+                ProjectRoot = Directory.GetCurrentDirectory(),
+                App = new EngineAppInfo { BundleId = "dev.e2e.spike.form" },
+                OnNotice = Logs.Add,
+            }
+        );
+        var handle = await worker.Open(new EngineOpenOptions());
+        var screens = handle.Screens;
         Assert.NotNull(screens);
         Assert.Null(screens.Open);
+        await worker.Dispose(new EngineDisposeOptions());
     }
 }

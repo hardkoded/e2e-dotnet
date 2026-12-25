@@ -182,11 +182,11 @@ public sealed class SignInFormTests : TestbedTest
     [Test]
     public async Task Starts_every_test_from_a_fresh_launch()
     {
-        Assert.That(DesktopContext.Platform, Is.EqualTo("macos"));
+        Assert.That(WindowContext.Platform, Is.EqualTo("macos"));
         await Expect.That(Screen.GetByTestId("username")).ToHaveValueAsync("");
         await Expect.That(Screen.GetByRole("checkbox", "Remember me")).Not.ToBeCheckedAsync();
         await Expect.That(Screen.GetByRole("combobox", "Plan")).ToHaveValueAsync("Pro");
-        var windows = await DesktopContext.ScreensAsync();
+        var windows = await WindowContext.ScreensAsync();
         var titles = new List<string>();
         foreach (var window in windows)
         {

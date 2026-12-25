@@ -8,26 +8,32 @@ using E2E.Engine;
 namespace E2E.Desktop.Tests.Engine;
 
 /// <summary>Ported from <c>describe('desktop()')</c> in upstream's <c>packages/desktop/tests/unit/engine.test.ts</c>.</summary>
-public sealed class DesktopTests : SurfaceTestBase
+public sealed class DesktopTests : EngineTestBase
 {
     [Fact]
-    public void Offers_keys_without_physicalInput_and_the_pointer_only_actions_with_physicalInput_alone()
+    public async Task Offers_keys_without_physicalInput_and_the_pointer_only_actions_with_physicalInput_alone()
     {
-        var plain = DesktopEngine.Create();
-        var physical = DesktopEngine.Create(new DesktopOptions { PhysicalInput = true });
-        Assert.DoesNotContain("doubleTap", plain.Actions!);
-        Assert.DoesNotContain("hover", plain.Actions!);
+        var (plainWorker, _, _) = await Started();
+        var plain = await Open(plainWorker);
+        Assert.DoesNotContain("doubleTap", plain.Actions!.Kinds);
+        Assert.DoesNotContain("hover", plain.Actions!.Kinds);
         // A key goes into the app's own event queue, which reaches its key window while it stays in the background.
-        Assert.Contains("press", plain.Actions!);
+        Assert.Contains("press", plain.Actions!.Kinds);
         Assert.NotNull(plain.Keyboard);
         Assert.Null(plain.PointerActions);
-        Assert.Subset(physical.Actions!.ToHashSet(), new HashSet<string> { "doubleTap", "hover", "press" });
+        Assert.Null(plain.PerformAt);
+        await plain.Dispose!(Disposing());
+        var (physicalWorker, _, _) = await Started(
+            options: new DesktopOptions { Settle = false, PhysicalInput = true }
+        );
+        var physical = await Open(physicalWorker);
+        Assert.Subset(physical.Actions!.Kinds.ToHashSet(), new HashSet<string> { "doubleTap", "hover", "press" });
         Assert.Subset(
-            physical.PointerActions!.ToHashSet(),
+            physical.PointerActions!.Kinds.ToHashSet(),
             new HashSet<string> { "tap", "doubleTap", "secondaryTap", "hover" }
         );
         Assert.NotNull(physical.Keyboard);
-        Assert.Equal(1, plain.Workers);
+        await physical.Dispose!(Disposing());
     }
 
     [Fact]
@@ -60,28 +66,6 @@ public sealed class DesktopTests : SurfaceTestBase
     {
         Assert.False(DesktopOptionsResolver.Resolve(new DesktopOptions()).Attach);
         Assert.True(DesktopOptionsResolver.Resolve(new DesktopOptions { Attach = true }).Attach);
-    }
-
-    [Fact]
-    public async Task Attaches_to_a_running_copy_on_macOS_in_any_session_and_refuses_attach_on_Windows()
-    {
-        var (surface, _) = await Initialized(
-            NewFake(),
-            new LaunchOptions { Options = new DesktopOptions { Attach = true } }
-        );
-        Assert.NotNull(surface);
-        var thrown = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            Initialized(
-                NewFake(),
-                new LaunchOptions
-                {
-                    Platform = "windows",
-                    Options = new DesktopOptions { Attach = true },
-                }
-            )
-        );
-        Assert.Equal("INVALID_CONFIG", thrown.Code);
-        Assert.Matches("attaches on macOS only", thrown.Message);
     }
 
     [Fact]
@@ -137,6 +121,27 @@ public sealed class DesktopTests : SurfaceTestBase
         Assert.Equal("windows", DesktopEngine.Create(null, null, new DesktopHost("win32")).Platform);
     }
 
+    /// <summary>Partial: upstream reads the engine's <c>provision</c>; the port's <c>prepare</c> is both, so it also reads the workers it hands out.</summary>
+    [Fact]
+    public async Task Limits_the_target_to_one_runtime_reserves_the_desktop_and_checks_the_driver()
+    {
+        var loads = 0;
+        var engine = DesktopEngine.Create(
+            new DesktopOptions(),
+            () =>
+            {
+                loads += 1;
+                return NewFake();
+            },
+            new DesktopHost("darwin")
+        );
+        var prepared = await engine.Prepare!(Preparing(4));
+        Assert.Equal(1, prepared.Limit);
+        Assert.Equal(["desktop"], prepared.ReservedResources);
+        Assert.Single(prepared.Workers!);
+        Assert.Equal(1, loads);
+    }
+
     [Theory]
     [InlineData("linux")]
     [InlineData("freebsd")]
@@ -144,32 +149,10 @@ public sealed class DesktopTests : SurfaceTestBase
     {
         var engine = DesktopEngine.Create(null, null, new DesktopHost(platform));
         var message = $"desktop() is not supported on {platform}: it drives macOS and Windows apps only";
-        var prepare = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            engine.Prepare!(
-                new EnginePrepareInfo
-                {
-                    RunId = "run",
-                    TargetName = "mac",
-                    Slots = 1,
-                    Env = new Dictionary<string, string?>(),
-                    Log = _ => { },
-                }
-            )
-        );
+        var prepare = await Assert.ThrowsAsync<ConfigurationException>(() => engine.Prepare!(Preparing(1)));
         Assert.Equal(("UNSUPPORTED_CAPABILITY", message), (prepare.Code, prepare.Message));
-        var init = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            engine.Init!(
-                new EngineInitInfo
-                {
-                    RunId = "run",
-                    TargetName = "mac",
-                    WorkerSlot = 0,
-                    Env = new Dictionary<string, string?>(),
-                    Log = _ => { },
-                }
-            )
-        );
-        Assert.Equal(("UNSUPPORTED_CAPABILITY", message), (init.Code, init.Message));
+        var start = await Assert.ThrowsAsync<ConfigurationException>(() => engine.Start!(Starting([])));
+        Assert.Equal(("UNSUPPORTED_CAPABILITY", message), (start.Code, start.Message));
         var doctor = await engine.Doctor!(
             new EngineDoctorInfo
             {
@@ -187,38 +170,20 @@ public sealed class DesktopTests : SurfaceTestBase
     [Fact]
     public async Task Refuses_an_open_once_its_dispose_began_so_no_context_drives_the_app_it_quits()
     {
-        var fake = NewFake();
-        var engine = DesktopEngine.Create(new DesktopOptions { Settle = false }, () => fake, new DesktopHost("darwin"));
-        await engine.Init!(
-            new EngineInitInfo
-            {
-                RunId = "run",
-                TargetName = "desktop",
-                WorkerSlot = 0,
-                Env = new Dictionary<string, string?> { ["PATH"] = "/usr/bin:/bin" },
-                ProjectRoot = Directory.GetCurrentDirectory(),
-                App = new EngineAppInfo { BundleId = "dev.e2e.spike.form" },
-                Log = Logs.Add,
-            }
-        );
-        var disposing = engine.Dispose!(new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(2) });
-        await Rejects(
-            engine.StartAttempt!(
-                new EngineAttemptContext
-                {
-                    AttemptId = "attempt",
-                    ArtifactsDir = Artifacts(),
-                    ResolveSecret = (_, _) => Task.FromResult(""),
-                    AppLog = _ => { },
-                    Navigation = _ => { },
-                    Environment = _ => { },
-                }
-            ),
-            "INVALID_STATE",
-            message: "cannot open a context on a disposed desktop runtime"
-        );
+        var (worker, _, _) = await Started();
+        var disposing = worker.Dispose(Disposing());
+        await Rejects(Open(worker), "INVALID_STATE", "cannot open a context on a disposed desktop runtime");
         await disposing;
     }
+
+    private static EnginePrepareOptions Preparing(int workers) =>
+        new()
+        {
+            RunId = "run",
+            TargetName = "mac",
+            MaxWorkers = workers,
+            OnNotice = _ => { },
+        };
 
     [Fact]
     public void Identifies_an_app_by_its_bundle_id_else_by_its_path_relative_to_the_project()

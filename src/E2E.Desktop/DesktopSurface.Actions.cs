@@ -36,7 +36,7 @@ internal sealed partial class DesktopSurface
         ArgumentNullException.ThrowIfNull(action);
         var operation = context.WithDeadline();
         // Taken before the first wait: a key this call sends belongs to the attempt open when it began.
-        var owner = _attempt;
+        var owner = _handle;
         var kind = EngineActionKinds.Of(action);
         // Only a call that names a window lists them here: one that names none acts on the node's own window, as read.
         var listed = operation.Screen is null
@@ -656,7 +656,7 @@ internal sealed partial class DesktopSurface
         }
 
         var operation = context.WithDeadline();
-        var owner = _attempt;
+        var owner = _handle;
         // A call that names a window types into that one: it is made the key window before its focused field is read.
         var where = await KeyWindowAsync("type", operation).ConfigureAwait(false);
         if (where is CallWindow.PendingFirstWindow)
@@ -772,7 +772,7 @@ internal sealed partial class DesktopSurface
     public async Task PressKeyAsync(string key, DesktopOperation context)
     {
         var operation = context.WithDeadline();
-        var owner = _attempt;
+        var owner = _handle;
         var combo = DesktopKeys.ToCombo(key, Platform);
         var where = await KeyWindowAsync($"press {key}", operation).ConfigureAwait(false);
         var window = where switch
@@ -921,7 +921,7 @@ internal sealed partial class DesktopSurface
         var holder = _clipboardHolder;
         // The attempt the call began under ended during its reads: its key, and a Paste of its text, must not reach the app the next attempt
         // uses, nor a Copy fill that attempt's buffer.
-        if (!ReferenceEquals(_attempt, owner))
+        if (!ReferenceEquals(_handle, owner))
         {
             throw InvalidState(
                 $"{label}: the context that asked for the key closed before the key went to the driver; nothing was sent"
@@ -958,7 +958,7 @@ internal sealed partial class DesktopSurface
                     }
                 )
                 .ConfigureAwait(false);
-            if (pressed.Copied is not null && ReferenceEquals(_attempt, owner))
+            if (pressed.Copied is not null && ReferenceEquals(_handle, owner))
             {
                 _copied = pressed.Copied;
             }
@@ -982,7 +982,7 @@ internal sealed partial class DesktopSurface
     public async Task<Blob> ScreenshotAsync(DesktopOperation context, BoundingBox? clip = null)
     {
         var operation = context.WithDeadline();
-        _ = _attempt ?? throw InvalidState("screenshot outside an attempt");
+        _ = _handle ?? throw InvalidState("screenshot outside a context");
         // `CaptureAsync` already refused an app that quit and a locked screen, so with a launched process, the app runs with no window.
         var screen = await CaptureAsync(operation).ConfigureAwait(false)
             ?? throw (

@@ -8,7 +8,7 @@ description: "Reference for DesktopEngine and the desktop context on macOS and W
 The engine runs on macOS 13 or later, and on Windows 10 or later on x64. Its platform is the OS it runs on, `macos` or `windows`. A config with a desktop target still loads on Linux, and its other targets run there when you pick them with `Target`. A run that includes the desktop target stops with `UNSUPPORTED_CAPABILITY` before any test starts.
 
 :::note
-On Windows, `DesktopEngine` is used from code: `DesktopTest`, `DesktopEngine.Create`, or `DesktopEngineAdapter`. The `e2e` tool (`e2e doctor`, `e2e explore`, and `e2e mcp`, including an `open_session` that names `@e2e-dev/desktop` with platform `windows`) builds [`WinAppEngine`](/get-started/windows/) for a `windows` target instead.
+On Windows, `DesktopEngine` is used from code: `DesktopTest` or `DesktopEngine.Create`. The `e2e` tool (`e2e doctor`, `e2e explore`, and `e2e mcp`, including an `open_session` that names `@e2e-dev/desktop` with platform `windows`) builds [`WinAppEngine`](/get-started/windows/) for a `windows` target instead.
 :::
 
 ## Reference
@@ -89,7 +89,7 @@ The app is the target's `app`. See [the app under test](/reference/config/).
 - On Windows, a launcher that starts the app and exits works. Every 50 ms the engine looks for a window: the launched process's own first, then those of the processes it started, directly or through others. The first process found with a window is the app. So a launcher that shows a window of its own (a splash screen), or starts another program that does (an updater), is taken for the app.
 - `app.launchArguments` go to every launch. On macOS an object entry becomes `-name value`, as on iOS, so `{ "AppleLanguages": ["fr"] }` opens the app in French. A Windows target takes a list only; an object is `INVALID_CONFIG` at config load.
 - On macOS, every launch also gets `-ApplePersistenceIgnoreState YES` first, so no window or document the app saved at its last quit comes back. Windows has no such switch, so an app that restores its own windows does.
-- `App.OpenAsync()` quits the copy the engine launched before, then launches the app fresh. It leaves the app in the background unless the run is `--headed` or `PhysicalInput` is on.
+- `App.OpenAsync()` launches the app, and leaves a running app it opened alone. `App.OpenAsync(new AppOpenOptions { Restart = true })` quits the copy the engine launched before, then launches the app fresh. It leaves the app in the background unless the run is `--headed` or `PhysicalInput` is on.
 - A copy you opened yourself is left alone, and the engine never reads or drives it, except with [`Attach`](#attach). An app that runs one copy at a time hands the launch to a copy that is already running, so `App.OpenAsync()` fails and names that copy: quit it first, or attach to it from a target with no `launchArguments`.
 - Every test ends with the app quit, and with it the processes the app started that still run, such as a helper tool. An app it opened through LaunchServices (`NSWorkspace`, `open`) on macOS, or through another running process on Windows, is not one of them and keeps running.
 - `Context.Storage.ClearAsync()` (`UNSUPPORTED_CAPABILITY`) and `Screen.BackAsync()` are not supported yet.
@@ -137,17 +137,17 @@ The engine reports these doctor checks. `e2e doctor` runs them for a `macos` tar
 | `Keyboard` | `TypeAsync` and `PressAsync` into whatever has focus. A screen's `Keyboard` makes that screen's window the app's key window first. |
 | `Screens` | Each window is a [screen of the test's `Context`](/reference/context/): `ScreensAsync()` and `WaitForScreenAsync()`, and on each screen `TitleAsync`, `IsClosedAsync`, `IsActiveAsync`, `ActivateAsync`, and `CloseAsync`. No `NewScreenAsync`: only the app opens a window. |
 | Locate | Every `Screen` query except `GetByPlaceholder`. |
-| Session | Restart only. `App.OpenAsync()` is a fresh launch. |
+| Session | `App.OpenAsync()` (with `Restart` for a fresh launch) and `App.CloseAsync()`. |
 | Artifacts | Screenshots, with password fields painted black. No video: it is refused when tests are collected. |
 | State | Not declared. A saved-session test is refused when tests are collected. |
 | Workers | One worker per desktop target. |
 
 ### The desktop context
 
-A desktop target's `Context` is a `DesktopContext` (`E2E.Desktop`, upstream's `DesktopContext`): `context.CloseAppAsync()` and `context.Keyboard` are flat on it, each a `context.<method>` step, and the window calls are `ScreensAsync` and `WaitForScreenAsync` of the context. `context.Metadata` is `DesktopMetadata(DriverVersion)`, the version of the package the native driver came from, and `context.Platform` is the platform that `DesktopContext.Platform` reports.
+A desktop target's `Context` is a [`WindowContext`](/reference/context/), and the engine adds `DesktopContextMembers` (`E2E.Desktop`, upstream's `DesktopContext`), read with `context.Members<DesktopContextMembers>()`: `CloseAppAsync()` and `Keyboard`, each a `context.<method>` step. The window calls are `ScreensAsync` and `WaitForScreenAsync` of the context. `context.Metadata` is a `DesktopMetadata` whose `DriverVersion` is the version of the package the native driver came from. `DesktopTest` holds the context as `WindowContext` and the members as `DesktopContext`.
 
 
-`DesktopContext` is what a test asks of the desktop itself, not of a control on screen.
+`DesktopTest.DesktopContext` is what a test asks of the desktop itself, not of a control on screen.
 
 ```csharp
 [Test]
@@ -186,7 +186,7 @@ Lists the windows of the copy of the app the engine launched or [attached](#atta
 #### `WaitForScreenAsync(trigger)`
 
 ```csharp
-var settings = await DesktopContext.WaitForScreenAsync(() =>
+var settings = await WindowContext.WaitForScreenAsync(() =>
     Screen.GetByRole("button", new() { Name = "Settings…" }).TapAsync());
 ```
 
@@ -202,7 +202,7 @@ var settings = await DesktopContext.WaitForScreenAsync(() =>
 #### `WaitForScreenAsync(matcher)`
 
 ```csharp
-var main = await DesktopContext.WaitForScreenAsync(new ScreenMatcher { Title = "My App" });
+var main = await WindowContext.WaitForScreenAsync(new ScreenMatcher { Title = "My App" });
 await main.ActivateAsync();
 ```
 
@@ -252,7 +252,7 @@ Ends the app at once, with the processes it started, as the end of a test does. 
 
 `Screen` reads the app's first window for the whole test: the one a launch showed. A window opened later is a screen of the test's [`Context`](/reference/context/), and `ScreensAsync()` lists the windows with the first one first, the rest in the order they opened. If the first window disappears from the list while another stays open, a call that names the first screen fails with `ACTION_FAILED`. It works again when the same window returns; a new window with the same title doesn't take its place. A listing that fails while the app runs, or a locked screen's, is never an empty list: it is a retryable `NODE_STALE`.
 
-`DesktopContext` and the agent act on one active window:
+`DesktopContext.Keyboard` and the agent act on one active window:
 
 1. The window a test made active, with `ActivateAsync()`, until it closes or the app quits.
 2. Otherwise the app's focused window, so the agent reads a dialog that takes focus without a step of its own. A window with a sheet open counts as focused.
@@ -416,4 +416,4 @@ A row's node id comes from its text, so two rows with the same text and no test 
 
 ## Types
 
-`DesktopEngine`, `DesktopOptions`, `DesktopSnapshotMode`, `DesktopFixtures`, `DesktopContext`, `DesktopMetadata`, and `DesktopKeyboard` are in the `E2E.Desktop` namespace. See the [API reference](/api/e2e.desktop/).
+`DesktopEngine`, `DesktopOptions`, `DesktopSnapshotMode`, `DesktopWorkerData`, `DesktopContextMembers`, `DesktopMetadata`, and `DesktopKeyboard` are in the `E2E.Desktop` namespace. See the [API reference](/api/e2e.desktop/).

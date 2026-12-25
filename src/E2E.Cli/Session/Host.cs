@@ -62,7 +62,7 @@ internal sealed class SessionHostOptions
     internal bool HasCustomCreateEngine => _createEngine is not null;
 
     private static IEngine DefaultCreateEngine(TargetConfig target, bool headed) =>
-        TargetEngines.Create(target, !headed, DeviceTargets.Create, MacosTargets.Create);
+        TargetEngines.Create(target, !headed, DeviceTargets.Create);
 
     /// <summary>Creates the device engine of a session whose <c>engine.options.device</c> names a hosted provider (<c>limrun</c> or <c>devflow</c>).</summary>
     public Func<TargetConfig, ProviderCall, IEngine> CreateDeviceEngine { get; init; } = DeviceTargets.Create;
@@ -694,6 +694,27 @@ internal class SessionHost : IDisposable
                     TargetApps.CheckTargetApp(target, definition);
                 }
 
+                // A macos target, or a session that asks for desktop options, runs on the v2 engine of E2E.Desktop.
+                if (handle is null && definition is null)
+                {
+                    var desktopOptions = source.Engine is { } desktop ? Config.DesktopOptionsOf(desktop.Engine) : null;
+                    if (
+                        desktopOptions is not null
+                        || (
+                            !_options.HasCustomCreateEngine
+                            && target is { Engine: null, EngineHandle: null, Platform: "macos" }
+                        )
+                    )
+                    {
+                        definition = EngineDefinitions.Of(
+                            desktopOptions is null
+                                ? MacosTargets.Create(target)
+                                : MacosTargets.Create(target, desktopOptions)
+                        );
+                        TargetApps.CheckTargetApp(target, definition);
+                    }
+                }
+
                 engine =
                     handle is not null || definition is not null ? null
                     : source.Engine is { } named && Config.DeviceProviderOf(named.Engine, _hints.Gateway) is { } device
@@ -701,8 +722,6 @@ internal class SessionHost : IDisposable
                     : source.Engine is { } hosted
                     && Config.BrowserProviderOf(hosted.Engine, _hints.Gateway) is { } browser
                         ? _options.CreateBrowserEngine(target, browser, !headed)
-                    : source.Engine is { } desktop && Config.DesktopOptionsOf(desktop.Engine) is { } desktopOptions
-                        ? MacosTargets.Create(target, desktopOptions)
                     : _options.CreateEngine(target, headed);
                 // A v2 engine's capabilities are known once its session is open, where the claim is made below.
                 if (definition is null && CapabilitiesOf(engine, handle, null).HasFlag(EngineCapabilities.PinnedApp))

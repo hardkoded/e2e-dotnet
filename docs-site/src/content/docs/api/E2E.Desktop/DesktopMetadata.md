@@ -1,6 +1,6 @@
 ---
 title: "DesktopMetadata"
-description: "What Metadata names about a desktop target. Upstream's DesktopMetadata (desktop/desktop.ts)."
+description: "What context.Metadata names about a desktop target. Upstream's DesktopMetadata (desktop/fixtures.ts). Each read asks the running driver, and fails with INVAL..."
 editUrl: false
 prev: false
 next: false
@@ -15,38 +15,16 @@ Namespace: [E2E.Desktop](/api/E2E.Desktop/)
 
 
 ```csharp
-public sealed record DesktopMetadata : IEquatable<DesktopMetadata>
+public sealed class DesktopMetadata
 ```
 
 
-What [Metadata](/api/E2E.Desktop/DesktopContext/#E2E_Desktop_DesktopContext_Metadata) names about a desktop target. Upstream's `DesktopMetadata` (`desktop/desktop.ts`).
+What `context.Metadata` names about a desktop target. Upstream's `DesktopMetadata` (`desktop/fixtures.ts`). Each read asks the
+running driver, and fails with `INVALID_STATE` once the context has closed.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
-**Implements:** [IEquatable&lt;DesktopMetadata&gt;](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
-
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Desktop/DesktopContext.cs)
-
-## Constructors
-
-<a id="E2E_Desktop_DesktopMetadata__ctor_"></a>
-<a id="E2E_Desktop_DesktopMetadata__ctor_System_String_"></a>
-
-### DesktopMetadata(string)
-
-
-```csharp
-public DesktopMetadata(string DriverVersion)
-```
-
-
-What [Metadata](/api/E2E.Desktop/DesktopContext/#E2E_Desktop_DesktopContext_Metadata) names about a desktop target. Upstream's `DesktopMetadata` (`desktop/desktop.ts`).
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `DriverVersion` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The version of the package the native driver came from. |
 
 ## Properties
 
@@ -57,7 +35,7 @@ What [Metadata](/api/E2E.Desktop/DesktopContext/#E2E_Desktop_DesktopContext_Meta
 
 
 ```csharp
-public string DriverVersion { get; init; }
+public string DriverVersion { get; }
 ```
 
 

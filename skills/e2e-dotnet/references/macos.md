@@ -2,7 +2,7 @@
 
 This topic covers macOS; the same engine on Windows is in [On Windows](#on-windows).
 
-Native macOS apps run on `DesktopEngine` (project `E2E.Desktop`), the port of upstream's `@e2e-dev/desktop`. The engine reads and drives the app through the macOS Accessibility tree, with a managed driver over the system frameworks that runs in the test process. Tests use the same `Screen`, `Expect`, and agent APIs as web tests. **Desktop support is experimental.** The `DesktopOptions`, the `DesktopContext`, and how the engine behaves can change in any release, including a patch, until it's stable. Pin the `E2E.Desktop` package to an exact version, with no floating version, and read the release notes before you upgrade. The engine runs on macOS 13 or later, and on Windows 10 or later on x64; its platform is the OS it runs on. A config with a desktop target still loads on Linux, and its other targets run there when you pick them with `Target`. A run that includes the desktop target on Linux stops with `UNSUPPORTED_CAPABILITY` before any test starts.
+Native macOS apps run on `DesktopEngine` (project `E2E.Desktop`), the port of upstream's `@e2e-dev/desktop`. The engine reads and drives the app through the macOS Accessibility tree, with a managed driver over the system frameworks that runs in the test process. Tests use the same `Screen`, `Expect`, and agent APIs as web tests. **Desktop support is experimental.** The `DesktopOptions`, the `DesktopContextMembers`, and how the engine behaves can change in any release, including a patch, until it's stable. Pin the `E2E.Desktop` package to an exact version, with no floating version, and read the release notes before you upgrade. The engine runs on macOS 13 or later, and on Windows 10 or later on x64; its platform is the OS it runs on. A config with a desktop target still loads on Linux, and its other targets run there when you pick them with `Target`. A run that includes the desktop target on Linux stops with `UNSUPPORTED_CAPABILITY` before any test starts.
 
 ## Contents
 
@@ -37,7 +37,7 @@ Install `E2E.Desktop.NUnit` (or `E2E.Desktop.XUnit.V3` or `E2E.Desktop.TUnit`). 
 
 ## A test
 
-Derive from `DesktopTest`. By default `App.OpenAsync()` leaves the app in the background; a test launches the app itself, and every test ends with the app quit. Run with `--headed` for apps that need to come forward before they show a window. Override `CreateDesktopOptions()` to return `new DesktopOptions { PhysicalInput = true }` to bring the app forward too and turn on physical input.
+Derive from `DesktopTest`. By default `App.OpenAsync()` leaves the app in the background; it leaves a running app alone, and `App.OpenAsync(new AppOpenOptions { Restart = true })` relaunches it. A test launches the app itself, and every test ends with the app quit. Run with `--headed` for apps that need to come forward before they show a window. Override `CreateDesktopOptions()` to return `new DesktopOptions { PhysicalInput = true }` to bring the app forward too and turn on physical input.
 
 ```csharp
 using E2E.Desktop.NUnit;
@@ -59,6 +59,8 @@ Roles use the names the web uses: `textbox`, `checkbox`, `combobox`, `button`. S
 
 ## The desktop context
 
+`DesktopTest` gives `WindowContext` (the test's context, for its screens) and `DesktopContext` (what the engine adds, `DesktopContextMembers`, read with `context.Members<DesktopContextMembers>()`).
+
 | Method | What it does |
 | --- | --- |
 | `ScreensAsync(matcher)` | The app's open windows. While a window is recorded or shared, macOS 27 puts a Window sharing button, and a small window of its own, in its title bar: neither is read, and the window isn't listed |
@@ -66,8 +68,7 @@ Roles use the names the web uses: `textbox`, `checkbox`, `combobox`, `button`. S
 | `WaitForScreenAsync(new ScreenMatcher { Title = ... }, options)` | Waits for a window by title and returns it, without making it active |
 | `Keyboard.PressAsync(key)` | Presses a key or a combo such as `ControlOrMeta+2` into the active window, for an app with no control that takes keyboard focus |
 | `Keyboard.TypeAsync(text)` | Types text into the focused field |
-| `CloseAppAsync()` | Quits the app. `App.OpenAsync()` launches it again |
-| `Platform` | The OS the app runs on, `macos` or `windows` |
+| `CloseAppAsync()` | Quits the app. `App.OpenAsync()` launches it again (also `App.CloseAsync()`) |
 
 ### Work with several windows
 
@@ -81,7 +82,7 @@ await Expect.That(settings.GetByRole("checkbox", new() { Name = "Launch at login
 await settings.CloseAsync();
 ```
 
-A screen has everything `Screen` has, and `TitleAsync()`, `IsClosedAsync()`, `ActivateAsync()`, and `CloseAsync()`. Reads and taps reach it wherever it is. Its `Keyboard` brings the window to the front first, since the OS sends keys to the front window. For a window that is already open, such as a dialog the app showed by itself, pick it with `context.ScreensAsync(new ScreenMatcher { Title = "Settings" })`. `DesktopContext` and the agent act on one active window instead: the one a test made active with `ActivateAsync()`, else the app's focused window.
+A screen has everything `Screen` has, and `TitleAsync()`, `IsClosedAsync()`, `ActivateAsync()`, and `CloseAsync()`. Reads and taps reach it wherever it is. Its `Keyboard` brings the window to the front first, since the OS sends keys to the front window. For a window that is already open, such as a dialog the app showed by itself, pick it with `context.ScreensAsync(new ScreenMatcher { Title = "Settings" })`. `DesktopContext.Keyboard` and the agent act on one active window instead: the one a test made active with `ActivateAsync()`, else the app's focused window.
 
 ## What differs from the web
 
@@ -116,7 +117,7 @@ A `macos` target works in `e2e explore` and `e2e mcp` on a Mac. The agent launch
 
 ## On Windows
 
-`DesktopTest`, `DesktopEngine.Create`, and `DesktopEngineAdapter` also drive Windows apps, through UI Automation. A `DesktopTest` target is `{ "platform": "windows", "app": { "appPath": "build/MyApp.exe" } }`. `e2e doctor`, `e2e explore`, and `e2e mcp` (with `@e2e-dev/desktop` too) build `WinAppEngine` for a `windows` target instead, see [windows.md](windows.md). Windows asks for no permission, but needs a signed-in desktop session.
+`DesktopTest` and `DesktopEngine.Create` also drive Windows apps, through UI Automation. A `DesktopTest` target is `{ "platform": "windows", "app": { "appPath": "build/MyApp.exe" } }`. `e2e doctor`, `e2e explore`, and `e2e mcp` (with `@e2e-dev/desktop` too) build `WinAppEngine` for a `windows` target instead, see [windows.md](windows.md). Windows asks for no permission, but needs a signed-in desktop session.
 
 - **App.** `app.appPath` is an `.exe`; `app.bundleId` an executable's name, with or without `.exe` (`mspaint`), found through the registry's App Paths, then `PATH`. With both, `bundleId` must name the `appPath` file. `app.launchArguments` is a list only. The app gets only system variables of the run's environment (`SystemRoot`, `PATH`, `TEMP`, `USERPROFILE`, `APPDATA`, and the like). No `Attach`.
 - **Input.** The app stays in the background, but some actions can bring it forward (WPF, WinUI, .NET 8 Windows Forms, an app run as administrator). A control a modal dialog disabled reads as disabled, and an action on it (not a hover or scroll) waits for the dialog to close, then fails with `ACTION_FAILED`.

@@ -110,7 +110,7 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
                 App = new EngineAppInfo { AppPath = "Built.app", BundleId = "dev.e2e.built" },
             }
         );
-        await surface.RestartAsync(Operation());
+        await surface.OpenAppAsync(Operation(), restart: true);
         Assert.Equal(
             new DirectoryInfo(bundle).ResolveLinkTarget(true)?.FullName ?? bundle,
             Last<LaunchRequest>(fake, "launch")!.Path
@@ -153,10 +153,10 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
             }
         );
         await Rejects(
-            surface.RestartAsync(Operation()),
+            surface.OpenAppAsync(Operation(), restart: true),
             message: "no installed app has the name or bundle id \"dev.e2e.spike.form\"; check the target"
         );
-        await surface.EndAttemptAsync(CancellationToken.None, 5_000);
+        await surface.CloseAsync(CancellationToken.None, 5_000);
         Assert.False(await Gone(theirs, 300));
     }
 
@@ -166,7 +166,7 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
         var (surface, fake) = await Initialized();
         using var controller = new CancellationTokenSource();
         await controller.CancelAsync();
-        await Rejects(surface.RestartAsync(Operation(signal: controller.Token)), "CANCELLED");
+        await Rejects(surface.OpenAppAsync(Operation(signal: controller.Token), restart: true), "CANCELLED");
         Assert.Empty(fake.Of("launch"));
     }
 
@@ -187,9 +187,9 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
                 ],
             }
         );
-        await Rejects(surface.RestartAsync(Operation()), "ENGINE_FAILURE", "its executable is missing$");
+        await Rejects(surface.OpenAppAsync(Operation(), restart: true), "ENGINE_FAILURE", "its executable is missing$");
         var started = Stopwatch.StartNew();
-        await surface.EndAttemptAsync(CancellationToken.None, 5_000);
+        await surface.CloseAsync(CancellationToken.None, 5_000);
         Assert.True(started.ElapsedMilliseconds < 1_000);
     }
 
@@ -212,8 +212,12 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
                 ],
             }
         );
-        await Rejects(surface.RestartAsync(Operation()), "ACTION_MAY_HAVE_COMMITTED", "looks for it again");
-        await surface.EndAttemptAsync(CancellationToken.None, 5_000);
+        await Rejects(
+            surface.OpenAppAsync(Operation(), restart: true),
+            "ACTION_MAY_HAVE_COMMITTED",
+            "looks for it again"
+        );
+        await surface.CloseAsync(CancellationToken.None, 5_000);
         Assert.True(await Gone(fake.Pid));
     }
 
@@ -222,14 +226,14 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
     {
         // The process carries no token: only the driver's late answer names it.
         var (surface, fake) = await Initialized(new Scenario { ["launch"] = [SpawnApp(token: false, sleepMs: 1_500)] });
-        await Rejects(surface.RestartAsync(Operation(timeoutMs: 600)), "ACTION_MAY_HAVE_COMMITTED");
+        await Rejects(surface.OpenAppAsync(Operation(timeoutMs: 600), restart: true), "ACTION_MAY_HAVE_COMMITTED");
         // The cut-off launch is cancelled, so a driver whose `open` had not run yet starts nothing.
         var inputId = Last<LaunchRequest>(fake, "launch")!.InputId;
         var cancelled = Assert.Single(fake.Of("cancelInput"));
         Assert.Equal(inputId, cancelled.Args[0]);
         var pid = fake.Pid;
         Assert.True(LaunchOwnership.Alive(pid));
-        await surface.EndAttemptAsync(CancellationToken.None, 5_000);
+        await surface.CloseAsync(CancellationToken.None, 5_000);
         Assert.True(await Gone(pid));
     }
 
@@ -255,7 +259,7 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
                 ],
             }
         );
-        var thrown = await Rejects(surface.RestartAsync(Operation()), "ENGINE_FAILURE");
+        var thrown = await Rejects(surface.OpenAppAsync(Operation(), restart: true), "ENGINE_FAILURE");
         Assert.Equal(
             $"launch dev.e2e.spike.form: open could not start Finder.app: Launchd job spawn failed; a copy of it is already running (process {running}), and an app that always runs, such as Finder, starts no second copy. If this app does, work in the running copy with desktop({{ attach: true }})",
             thrown.Message
@@ -269,8 +273,8 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
         var (surface, fake) = await Initialized(
             new Scenario { ["launch"] = [SpawnApp(answer: Failure("TIMEOUT", "delivered_unverified"))] }
         );
-        await Rejects(surface.RestartAsync(Operation()), "ACTION_MAY_HAVE_COMMITTED");
-        await surface.EndAttemptAsync(CancellationToken.None, 5_000);
+        await Rejects(surface.OpenAppAsync(Operation(), restart: true), "ACTION_MAY_HAVE_COMMITTED");
+        await surface.CloseAsync(CancellationToken.None, 5_000);
         Assert.True(await Gone(fake.Pid));
         Assert.False(await Gone(theirs, 300));
     }
@@ -287,11 +291,11 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
                 ],
             }
         );
-        await Rejects(surface.RestartAsync(Operation()), "ACTION_MAY_HAVE_COMMITTED");
+        await Rejects(surface.OpenAppAsync(Operation(), restart: true), "ACTION_MAY_HAVE_COMMITTED");
         var token = Last<LaunchRequest>(fake, "launch")!.Token;
         var late = StandIn();
         _ = Task.Delay(350).ContinueWith(_ => fake.Carriers[late] = token, TaskScheduler.Default);
-        await surface.EndAttemptAsync(CancellationToken.None, 5_000);
+        await surface.CloseAsync(CancellationToken.None, 5_000);
         Assert.True(await Gone(late));
     }
 
@@ -311,9 +315,9 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
                 ],
             }
         );
-        await Rejects(surface.RestartAsync(Operation(timeoutMs: 1_500)), "ACTION_MAY_HAVE_COMMITTED");
+        await Rejects(surface.OpenAppAsync(Operation(timeoutMs: 1_500), restart: true), "ACTION_MAY_HAVE_COMMITTED");
         var started = Stopwatch.StartNew();
-        await surface.EndAttemptAsync(CancellationToken.None, 5_000);
+        await surface.CloseAsync(CancellationToken.None, 5_000);
         // The quit waits only for the late answer (about 1.5 s after the cut-off), never for the look for a late app.
         Assert.True(started.ElapsedMilliseconds < 2_500);
     }
@@ -330,12 +334,12 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
                 ],
             }
         );
-        await Rejects(surface.RestartAsync(Operation()), "ACTION_MAY_HAVE_COMMITTED");
+        await Rejects(surface.OpenAppAsync(Operation(), restart: true), "ACTION_MAY_HAVE_COMMITTED");
         var token = Last<LaunchRequest>(fake, "launch")!.Token;
-        await Rejects(surface.EndAttemptAsync(CancellationToken.None, 400), "ENGINE_FAILURE", "ran out of time");
+        await Rejects(surface.CloseAsync(CancellationToken.None, 400), "ENGINE_FAILURE", "ran out of time");
         var late = StandIn();
         fake.Carriers[late] = token;
-        await surface.EndAttemptAsync(CancellationToken.None, 5_000);
+        await surface.CloseAsync(CancellationToken.None, 5_000);
         Assert.True(await Gone(late));
     }
 
@@ -351,13 +355,13 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
                 ],
             }
         );
-        await Rejects(surface.RestartAsync(Operation()), "ACTION_MAY_HAVE_COMMITTED");
+        await Rejects(surface.OpenAppAsync(Operation(), restart: true), "ACTION_MAY_HAVE_COMMITTED");
         var token = Last<LaunchRequest>(fake, "launch")!.Token;
         using var timeout = new CancellationTokenSource(150);
-        await Rejects(surface.EndAttemptAsync(timeout.Token, 5_000), "CANCELLED");
+        await Rejects(surface.CloseAsync(timeout.Token, 5_000), "CANCELLED");
         var late = StandIn();
         fake.Carriers[late] = token;
-        await surface.EndAttemptAsync(CancellationToken.None, 5_000);
+        await surface.CloseAsync(CancellationToken.None, 5_000);
         Assert.True(await Gone(late));
     }
 
@@ -370,7 +374,7 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
         fake.StartsUnreadable = true;
         try
         {
-            await surface.EndAttemptAsync(CancellationToken.None, 2_000);
+            await surface.CloseAsync(CancellationToken.None, 2_000);
             Assert.False(await Gone(pid, 300));
         }
         finally
@@ -406,12 +410,9 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
             }
         );
         var (surface, _) = await Initialized(fake);
-        await Rejects(surface.RestartAsync(Operation(timeoutMs: 1_500)), "ACTION_MAY_HAVE_COMMITTED");
+        await Rejects(surface.OpenAppAsync(Operation(timeoutMs: 1_500), restart: true), "ACTION_MAY_HAVE_COMMITTED");
         var pid = fake.Pid;
-        await Rejects(
-            surface.EndAttemptAsync(CancellationToken.None, 5_000),
-            message: "no process it started was found"
-        );
+        await Rejects(surface.CloseAsync(CancellationToken.None, 5_000), message: "no process it started was found");
         Assert.False(await Gone(pid, 300));
     }
 
@@ -422,12 +423,9 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
         var (surface, _) = await Initialized(
             new Scenario { ["launch"] = [Failure("TIMEOUT", "delivered_unverified")] }
         );
-        await Rejects(surface.RestartAsync(Operation()), "ACTION_MAY_HAVE_COMMITTED");
+        await Rejects(surface.OpenAppAsync(Operation(), restart: true), "ACTION_MAY_HAVE_COMMITTED");
         // A budget the whole look for a late app fits in: one cut short proves nothing and keeps the launch pending.
-        await Rejects(
-            surface.EndAttemptAsync(CancellationToken.None, 5_000),
-            message: "no process it started was found"
-        );
+        await Rejects(surface.CloseAsync(CancellationToken.None, 5_000), message: "no process it started was found");
         Assert.False(await Gone(theirs, 300));
     }
 
@@ -438,12 +436,9 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
             new Scenario { ["launch"] = [SpawnApp(answer: Failure("TIMEOUT", "delivered_unverified"))] }
         );
         var (surface, _) = await Initialized(fake);
-        await Rejects(surface.RestartAsync(Operation()), "ACTION_MAY_HAVE_COMMITTED");
+        await Rejects(surface.OpenAppAsync(Operation(), restart: true), "ACTION_MAY_HAVE_COMMITTED");
         fake.LookupFails = true;
-        await Rejects(
-            surface.EndAttemptAsync(CancellationToken.None, 1_000),
-            message: "could not tell whether a launch"
-        );
+        await Rejects(surface.CloseAsync(CancellationToken.None, 1_000), message: "could not tell whether a launch");
         fake.LookupFails = false;
         await surface.DisposeAsync(CancellationToken.None, 5_000);
         Assert.True(await Gone(fake.Pid));
@@ -457,7 +452,7 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
         var home = surface.Home!;
         try
         {
-            await Rejects(surface.RestartAsync(Operation()), "ACTION_MAY_HAVE_COMMITTED");
+            await Rejects(surface.OpenAppAsync(Operation(), restart: true), "ACTION_MAY_HAVE_COMMITTED");
             fake.LookupFails = true;
             await Rejects(surface.DisposeAsync(CancellationToken.None, 1_000), message: "could not tell");
             Assert.Equal(
@@ -482,9 +477,9 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
     public async Task Leaves_nothing_to_look_for_after_an_open_whose_budget_ran_out_before_it_launched()
     {
         var (surface, fake) = await Initialized();
-        await Rejects(surface.RestartAsync(Operation(timeoutMs: 0)), "OPERATION_TIMEOUT");
+        await Rejects(surface.OpenAppAsync(Operation(timeoutMs: 0), restart: true), "OPERATION_TIMEOUT");
         Assert.Empty(fake.Of("launch"));
-        await surface.EndAttemptAsync(CancellationToken.None, 5_000);
+        await surface.CloseAsync(CancellationToken.None, 5_000);
     }
 
     [Fact]
@@ -493,8 +488,8 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
         var (surface, fake) = await Initialized(
             new Scenario { ["launch"] = [Failure("TIMEOUT", "delivered_unverified"), SpawnApp()] }
         );
-        await Rejects(surface.RestartAsync(Operation()), "ACTION_MAY_HAVE_COMMITTED");
-        await surface.RestartAsync(Operation());
+        await Rejects(surface.OpenAppAsync(Operation(), restart: true), "ACTION_MAY_HAVE_COMMITTED");
+        await surface.OpenAppAsync(Operation(), restart: true);
         Assert.Single(fake.Spawned);
     }
 
@@ -503,21 +498,21 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
     {
         var fake = NewFake(new Scenario { ["launch"] = [Failure("TIMEOUT", "delivered_unverified")] });
         var (surface, _) = await Initialized(fake);
-        await Rejects(surface.RestartAsync(Operation()), "ACTION_MAY_HAVE_COMMITTED");
+        await Rejects(surface.OpenAppAsync(Operation(), restart: true), "ACTION_MAY_HAVE_COMMITTED");
         fake.LookupFails = true;
-        await Rejects(surface.EndAttemptAsync(CancellationToken.None, 1_000), message: "could not tell");
+        await Rejects(surface.CloseAsync(CancellationToken.None, 1_000), message: "could not tell");
         await Rejects(surface.DisposeAsync(CancellationToken.None, 1_000), message: "could not tell");
         // The next host's app is healthy: it launches and lists as it should.
         fake.LookupFails = false;
         fake.Rescript([]);
-        await surface.InitAsync(
-            new DesktopInitInfo
+        await surface.StartAsync(
+            new DesktopStartOptions
             {
                 ProjectRoot = Directory.GetCurrentDirectory(),
                 App = new EngineAppInfo { BundleId = "dev.e2e.spike.second" },
             }
         );
-        await surface.RestartAsync(Operation());
+        await surface.OpenAppAsync(Operation(), restart: true);
         Assert.Equal("dev.e2e.spike.second", Last<LaunchRequest>(fake, "launch")!.BundleId);
     }
 
@@ -525,8 +520,11 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
     public async Task Runs_two_overlapping_opens_one_after_the_other_and_leaves_no_copy_running()
     {
         var (surface, fake) = await Initialized();
-        await Task.WhenAll(surface.RestartAsync(Operation()), surface.RestartAsync(Operation()));
-        await surface.EndAttemptAsync(CancellationToken.None, 5_000);
+        await Task.WhenAll(
+            surface.OpenAppAsync(Operation(), restart: true),
+            surface.OpenAppAsync(Operation(), restart: true)
+        );
+        await surface.CloseAsync(CancellationToken.None, 5_000);
         Assert.Equal(2, fake.Spawned.Count);
         foreach (var pid in fake.Spawned)
         {
@@ -565,10 +563,10 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
             new LaunchOptions { Observe = false }
         );
         var started = Stopwatch.StartNew();
-        await Rejects(surface.RestartAsync(Operation()), message: "quit right after it launched");
+        await Rejects(surface.OpenAppAsync(Operation(), restart: true), message: "quit right after it launched");
         Assert.True(started.ElapsedMilliseconds < 3_000);
         Assert.True(LaunchOwnership.Alive(helper!.Value));
-        await surface.EndAttemptAsync(CancellationToken.None, 5_000);
+        await surface.CloseAsync(CancellationToken.None, 5_000);
         Assert.True(await Gone(helper!.Value));
     }
 
@@ -651,7 +649,7 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
             }
         );
         await Rejects(
-            surface.RestartAsync(Operation()),
+            surface.OpenAppAsync(Operation(), restart: true),
             "ACTION_MAY_HAVE_COMMITTED",
             $@"looks for it again; a copy of it was already running \(process {running}\).*quit the running copy first, or drive it with desktop\(\{{ attach: true \}}\): otherwise the engine drives only a copy it launched$"
         );

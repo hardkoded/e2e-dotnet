@@ -9,11 +9,14 @@ using E2E.Reports;
 
 namespace E2E.Desktop;
 
+/// <summary>What <c>Prepare</c> hands the one worker: nothing, since it drives this machine's own screen. .NET-only: upstream's engine has no worker data.</summary>
+public sealed record DesktopWorkerData;
+
 /// <summary>
-/// The desktop engine for e2e: a desktop app's body built with the public <see cref="EngineManifest.DefineEngine"/>, validated by the same rules
-/// and graded by the same capabilities as any other engine. It drives the target's macOS or Windows app on this machine, one worker at a time. A test
-/// launches the app with <c>app.open()</c>; every test ends with the app quit. A run that includes this target stops before any test starts on
-/// any OS but macOS and Windows. Port of upstream's <c>desktop()</c> in <c>@e2e-dev/desktop</c> (<c>engine.ts</c>). .NET-only holder name: C# has no free
+/// The desktop engine for e2e: a desktop app's engine, an <see cref="Engine{TWorkerData}"/> whose handle declares what it can do and is graded by
+/// the members it declares, as any other engine. It drives the target's macOS or Windows app on this machine, one context at a time. A test launches
+/// the app with <c>app.open()</c>; every test ends with the app quit. A run that includes this target stops before any test starts on any OS but
+/// macOS and Windows. Port of upstream's <c>desktop()</c> in <c>@e2e-dev/desktop</c> (<c>engine.ts</c>). .NET-only holder name: C# has no free
 /// functions, and a method cannot take the name of its namespace.
 /// </summary>
 public static partial class DesktopEngine
@@ -21,7 +24,7 @@ public static partial class DesktopEngine
     /// <summary>The engine's name. Upstream's <c>name</c>.</summary>
     public const string Name = "desktop";
 
-    /// <summary>The name of the fixture the engine contributes, <see cref="Desktop"/>. Upstream's <c>fixtures: { desktop }</c>.</summary>
+    /// <summary>The name of the deprecated fixture the engine contributes. Upstream's <c>fixtures: { desktop }</c>.</summary>
     public const string FixtureName = "desktop";
 
     /// <summary>The version of the engine. Upstream's <c>version</c>, read from its <c>package.json</c>.</summary>
@@ -54,178 +57,286 @@ public static partial class DesktopEngine
 
     /// <summary>
     /// Creates one desktop engine. Its platform label is the OS it runs on (<c>macos</c> or <c>windows</c>). A test launches the app with
-    /// <c>app.open()</c>; every test ends with the app quit. Upstream's <c>desktop()</c>.
+    /// <c>app.open()</c>; every test ends with the app quit. A config can load on any OS, but preparation rejects an unsupported host before the
+    /// first test. Upstream's <c>desktop()</c>.
     /// </summary>
     /// <param name="options">The engine's options.</param>
-    public static EngineHandle Create(DesktopOptions? options = null) => Create(options, null, DesktopHost.Current);
+    public static Engine<DesktopWorkerData> Create(DesktopOptions? options = null) =>
+        Create(options, null, DesktopHost.Current);
 
-    /// <summary>The engine over a driver of the caller's making and a host of the caller's naming: the seam unit tests script. Upstream's <c>loadDriver</c> parameter of <c>DesktopSurface</c>.</summary>
-    internal static EngineHandle Create(DesktopOptions? options, Func<IDesktopDriver>? loadDriver, DesktopHost host)
+    /// <summary>The engine over a driver of the caller's making and a host of the caller's naming: the seam unit tests script. Upstream's <c>defineDesktop</c>.</summary>
+    internal static Engine<DesktopWorkerData> Create(
+        DesktopOptions? options,
+        Func<IDesktopDriver>? loadDriver,
+        DesktopHost host
+    )
     {
         var resolved = DesktopOptionsResolver.Resolve(options);
         // Off macOS and Windows the label is never used: the run stops in `prepare`.
         var platform = DesktopOptionsResolver.HostPlatform(host.Description) ?? "macos";
-        var surface = new DesktopSurface(resolved, platform, loadDriver);
-        // One init's disposal, memoized: a repeated dispose reports the original result, even after the driver shut down. Upstream's `disposal ??=`.
-        // The surface is kept and re-inited for the next host, so the memo lives for one init and is cleared when the next one starts.
-        var disposalGate = new object();
-        Task? disposal = null;
-        var physical = resolved.PhysicalInput;
-        var cleanup = (int)Math.Min(E2EDefaults.CleanupTimeout.TotalMilliseconds, int.MaxValue);
-        DesktopOperation Operation(OperationContext context) =>
-            DesktopOperation.Of(context, E2EDefaults.ActionTimeout, context.Signal);
-        return EngineManifest.DefineEngine(
-            new EngineSpec
+        return new Engine<DesktopWorkerData>
+        {
+            Name = Name,
+            Version = EngineVersion,
+            Platform = platform,
+            AppIdentity = AppIdentityOf,
+            Validate = (app, info) => Validate(app, info, platform),
+            Doctor = async info =>
             {
-                Name = Name,
-                Version = EngineVersion,
-                Platform = platform,
+                ArgumentNullException.ThrowIfNull(info);
+                return DesktopOptionsResolver.HostPlatform(host.Description) is not null
+                    ? await new DesktopSurface(resolved, platform, loadDriver).DoctorAsync(info).ConfigureAwait(false)
+                    :
+                    [
+                        new EngineDoctorCheck(
+                            "platform",
+                            EngineDoctorStatus.Fail,
+                            DesktopOptionsResolver.UnsupportedPlatform(host.Description)
+                        ),
+                    ];
+            },
+            Prepare = prepare =>
+            {
+                ArgumentNullException.ThrowIfNull(prepare);
+                DesktopOptionsResolver.RequireSupportedOS(host.Description);
+                new DesktopSurface(resolved, platform, loadDriver).Prepare();
                 // One worker per target: two would share one screen and one app.
-                Workers = 1,
-                AppIdentity = AppIdentityOf,
-                Validate = (app, options) => Validate(app, options, platform),
-                Prepare = info =>
-                {
-                    ArgumentNullException.ThrowIfNull(info);
-                    DesktopOptionsResolver.RequireSupportedOS(host.Description);
-                    return Task.FromResult<EnginePrepareResult?>(
-                        new EnginePrepareResult { Workers = surface.Prepare() }
-                    );
-                },
-                Doctor = async info =>
-                {
-                    ArgumentNullException.ThrowIfNull(info);
-                    return DesktopOptionsResolver.HostPlatform(host.Description) is not null
-                        ? await surface.DoctorAsync(info).ConfigureAwait(false)
-                        :
-                        [
-                            new EngineDoctorCheck(
-                                "platform",
-                                EngineDoctorStatus.Fail,
-                                DesktopOptionsResolver.UnsupportedPlatform(host.Description)
-                            ),
-                        ];
-                },
-                Init = info =>
-                {
-                    ArgumentNullException.ThrowIfNull(info);
-                    lock (disposalGate)
+                return Task.FromResult(
+                    new EnginePrepareResult<DesktopWorkerData>
                     {
-                        disposal = null;
+                        Workers = [new DesktopWorkerData()],
+                        Limit = 1,
+                        ReservedResources = [Name],
                     }
+                );
+            },
+            Start = start => StartWorkerAsync(resolved, platform, loadDriver, host, start),
+        };
+    }
 
-                    DesktopOptionsResolver.RequireSupportedOS(host.Description);
-                    return surface.InitAsync(
-                        new DesktopInitInfo
-                        {
-                            ProjectRoot = info.ProjectRoot ?? Directory.GetCurrentDirectory(),
-                            App = info.App ?? new EngineAppInfo(),
-                            Headed = info.Headed,
-                            Env = info.Env,
-                            Signal = info.Signal,
-                            Log = info.Log,
-                        }
-                    );
-                },
-                StartAttempt = context =>
-                {
-                    ArgumentNullException.ThrowIfNull(context);
-                    try
+    /// <summary>One worker over a started surface, which opens one handle at a time. Upstream's <c>start</c>.</summary>
+    private static async Task<EngineWorker> StartWorkerAsync(
+        ResolvedDesktopOptions options,
+        string platform,
+        Func<IDesktopDriver>? loadDriver,
+        DesktopHost host,
+        EngineStartOptions<DesktopWorkerData> start
+    )
+    {
+        ArgumentNullException.ThrowIfNull(start);
+        DesktopOptionsResolver.RequireSupportedOS(host.Description);
+        var surface = new DesktopSurface(options, platform, loadDriver);
+        try
+        {
+            await surface
+                .StartAsync(
+                    new DesktopStartOptions
                     {
-                        // Desktop takes no launch settings: any override is refused (upstream's `rejectUnknownOptions('desktop launch', overrides, [])`).
-                        Internal.Options.RejectUnknownOptions("desktop launch", context.Overrides);
+                        ProjectRoot = start.ProjectRoot ?? Directory.GetCurrentDirectory(),
+                        App = start.App ?? new EngineAppInfo(),
+                        Headed = start.Headed,
+                        Env = EnvironmentVariables(),
+                        Signal = start.Signal,
+                        Log = start.OnNotice,
                     }
-                    catch (TestException refused)
-                    {
-                        return Task.FromException(refused);
-                    }
-
-                    lock (disposalGate)
-                    {
-                        if (disposal is not null)
-                        {
-                            return Task.FromException(
-                                new EngineException(
-                                    "INVALID_STATE",
-                                    "cannot open a context on a disposed desktop runtime",
-                                    retryable: false
-                                )
-                            );
-                        }
-                    }
-
-                    surface.StartAttempt(
-                        new DesktopAttemptContext
-                        {
-                            ArtifactsDir = context.ArtifactsDir
-                                ?? Path.Combine(Path.GetTempPath(), "e2e-desktop-artifacts"),
-                            Screen = context.Screen is { } sink ? observation => sink(ToSnapshot(observation)) : null,
-                            Environment = context.Environment,
-                        }
-                    );
-                    return Task.CompletedTask;
-                },
-                EndAttempt = context =>
-                {
-                    ArgumentNullException.ThrowIfNull(context);
-                    return surface.EndAttemptAsync(context.Signal, TimeoutMs(context.Timeout));
-                },
-                Dispose = context =>
-                {
-                    ArgumentNullException.ThrowIfNull(context);
-                    lock (disposalGate)
-                    {
-                        return disposal ??= surface.DisposeAsync(context.Signal, TimeoutMs(context.CleanupTimeout));
-                    }
-                },
-                Observe = async (context, options) =>
-                    ToSnapshot(await surface.ObserveAsync(Operation(context), options).ConfigureAwait(false)),
-                Locate = (expression, context) => surface.LocateAsync(expression, Operation(context)),
-                Perform = (nodeRef, action, context) => surface.PerformAsync(nodeRef.Id, action, Operation(context)),
-                Actions = ActionKinds(physical),
-                PerformAt = physical
-                    ? (point, action, context) => surface.PerformAtAsync(point, action, Operation(context))
-                    : null,
-                PointerActions = physical ? PointerActionKinds(physical) : null,
-                Keyboard = new EngineKeyboardSpec
-                {
-                    Type = (text, replace, context) => surface.TypeTextAsync(text, replace, Operation(context)),
-                    Press = (key, context) => surface.PressKeyAsync(key, Operation(context)),
-                },
-                // No `Open`: a desktop app loads its own windows, so the runner serves `app.open()` with `Restart`, a fresh launch.
-                Session = new EngineSessionSpec { Restart = context => surface.RestartAsync(Operation(context)) },
-                // No `Open`: only the app opens a window.
-                Screens = new EngineScreensSpec
-                {
-                    List = async context => await surface.ScreensAsync(Operation(context)).ConfigureAwait(false),
-                    Activate = (id, context) => surface.ActivateScreenAsync(id, Operation(context)),
-                    Close = (id, context) => surface.CloseScreenAsync(id, Operation(context)),
-                },
-                Artifacts = new EngineArtifactsSpec
-                {
-                    Screenshot = (options, context) =>
-                        options?.FullPage == true
-                            ? Task.FromException<Blob>(
-                                new EngineException(
-                                    "UNSUPPORTED_CAPABILITY",
-                                    "a desktop screenshot captures the window; there is no page beyond it to capture"
-                                )
-                            )
-                            : surface.ScreenshotAsync(Operation(context), options?.Clip),
-                },
-                Fixtures = new Dictionary<string, Delegate>
-                {
-                    [FixtureName] = new Func<EngineFixtureContext, Desktop>(context => new Desktop(
-                        surface,
-                        () => context,
-                        E2EDefaults.ActionTimeout
-                    )),
-                },
+                )
+                .ConfigureAwait(false);
+        }
+        catch
+        {
+            try
+            {
+                await surface.DisposeAsync(start.Signal, CleanupMs(null)).ConfigureAwait(false);
             }
-        );
+#pragma warning disable CA1031 // The start's own failure is the one thrown.
+            catch (Exception cleanup)
+#pragma warning restore CA1031
+            {
+                System.Diagnostics.Trace.TraceWarning(
+                    "e2e: disposing a desktop surface that failed to start threw " + cleanup.GetType().Name
+                );
+            }
 
-        int TimeoutMs(TimeSpan timeout) =>
-            timeout == TimeSpan.Zero ? cleanup : (int)Math.Min(timeout.TotalMilliseconds, int.MaxValue);
+            throw;
+        }
+
+        // Upstream's `disposal ??=`: a repeated dispose reports the first one's result, even after the driver shut down.
+        var gate = new object();
+        Task? disposal = null;
+        return new EngineWorker
+        {
+            Open = opening =>
+            {
+                ArgumentNullException.ThrowIfNull(opening);
+                Internal.Options.RejectUnknownOptions("desktop launch", opening.Overrides);
+                lock (gate)
+                {
+                    if (disposal is not null)
+                    {
+                        throw new EngineException(
+                            "INVALID_STATE",
+                            "cannot open a context on a disposed desktop runtime",
+                            retryable: false
+                        );
+                    }
+
+                    if (opening.Signal.IsCancellationRequested)
+                    {
+                        throw new EngineException(
+                            "CANCELLED",
+                            "opening the desktop handle was cancelled",
+                            retryable: false
+                        );
+                    }
+
+                    surface.Open(
+                        new DesktopOpenOptions
+                        {
+                            Screen =
+                                opening.Traced && opening.OnEvent is { } onEvent
+                                    ? observation => onEvent(new EngineEvent.Snapshot(ToSnapshot(observation)))
+                                    : null,
+                        }
+                    );
+                }
+
+                return Task.FromResult(OpenHandle(surface, options.PhysicalInput, opening.AttemptId));
+            },
+            Dispose = dispose =>
+            {
+                ArgumentNullException.ThrowIfNull(dispose);
+                lock (gate)
+                {
+                    return disposal ??= surface.DisposeAsync(dispose.Signal, CleanupMs(dispose.Timeout));
+                }
+            },
+        };
+    }
+
+    /// <summary>The handle over the surface, which reaches it until disposed. Upstream's <c>openHandle</c>.</summary>
+    private static EngineSessionHandle OpenHandle(DesktopSurface surface, bool physical, string? attemptId)
+    {
+        EngineDisposeOptions? closing = null;
+        var held = new RevocableHandle<DesktopSurface>(
+            surface,
+            () => surface.CloseAsync(closing!.Signal, CleanupMs(closing.Timeout)),
+            "desktop context",
+            attemptId
+        );
+        DesktopOperation Operation(EngineCall call) =>
+            DesktopOperation.Of(
+                EngineHandleBridge.Operation(call, null, attemptId),
+                E2EDefaults.ActionTimeout,
+                call.Signal
+            );
+        return new EngineSessionHandle
+        {
+            Observe = async (options, call) =>
+                ToSnapshot(await held.Value.ObserveAsync(Operation(call), options).ConfigureAwait(false)),
+            Locate = async (expression, call) =>
+                await held.Value.LocateAsync(expression, Operation(call)).ConfigureAwait(false),
+            Perform = async (node, action, call) =>
+                await held.Value.PerformAsync(node.Id, action, Operation(call)).ConfigureAwait(false),
+            Actions = new EngineActions { Kinds = ActionKinds(physical) },
+            PerformAt = physical
+                ? async (point, action, call) =>
+                    await held.Value.PerformAtAsync(point, action, Operation(call)).ConfigureAwait(false)
+                : null,
+            PointerActions = physical ? new EnginePointerActions { Kinds = PointerActionKinds(physical) } : null,
+            Info = _ => Task.FromResult(held.Value.Info()),
+            // No `Navigate`: a desktop app loads its own windows, so the runner serves `app.open()` with `OpenApp`.
+            OpenApp = async (given, call) =>
+            {
+                Internal.Options.RejectUnknownOptions("app.open", given, typeof(AppOpenOptions));
+                var restart = (given as AppOpenOptions)?.Restart == true;
+                await held.Value.OpenAppAsync(Operation(call), restart).ConfigureAwait(false);
+            },
+            CloseApp = async call => await held.Value.CloseAppAsync(Operation(call)).ConfigureAwait(false),
+            Keyboard = new EngineKeyboard
+            {
+                Type = async (type, call) =>
+                    await held.Value.TypeTextAsync(type.Text, type.Replace, Operation(call)).ConfigureAwait(false),
+                Press = async (press, call) =>
+                    await held
+                        .Value.PressKeyAsync(
+                            press.Modifiers is { Count: > 0 } modifiers
+                                ? string.Join('+', modifiers.Select(modifier => modifier.ToString()).Append(press.Key))
+                                : press.Key,
+                            Operation(call)
+                        )
+                        .ConfigureAwait(false),
+            },
+            Artifacts = new EngineArtifacts
+            {
+                Screenshot = async (options, call) =>
+                    options?.FullPage == true
+                        ? throw new EngineException("UNSUPPORTED_CAPABILITY", DesktopSurface.FullPageRefusal)
+                        : await held.Value.ScreenshotAsync(Operation(call), options?.Clip).ConfigureAwait(false),
+            },
+            // No `Open`: only the app opens a window.
+            Screens = new EngineScreens
+            {
+                List = async call => await held.Value.ScreensAsync(Operation(call)).ConfigureAwait(false),
+                Focus = async (target, call) =>
+                    await held.Value.ActivateScreenAsync(target.Id, Operation(call)).ConfigureAwait(false),
+                Close = async (target, call) =>
+                    await held.Value.CloseScreenAsync(target.Id, Operation(call)).ConfigureAwait(false),
+            },
+            Extend = (_, screen) => DesktopExtension(held, screen),
+            Dispose = dispose =>
+            {
+                ArgumentNullException.ThrowIfNull(dispose);
+                Interlocked.CompareExchange(ref closing, dispose, null);
+                return held.DisposeAsync();
+            },
+        };
+    }
+
+    /// <summary>
+    /// What the handle adds over the test's context: <see cref="DesktopContextMembers"/>, the driver's version in <c>context.metadata</c>, and the
+    /// deprecated <c>desktop</c> alias. Upstream's <c>extend</c>. .NET-only: the members record their calls as steps of the screen they are built
+    /// over (<see cref="EngineFixtureContext"/>), as the Electron engine's do.
+    /// </summary>
+    private static EngineExtension DesktopExtension(RevocableHandle<DesktopSurface> held, Screen focused)
+    {
+        var desktop = new Desktop(
+            () => held.Value,
+            () =>
+                new EngineFixtureContext(
+                    focused,
+                    () =>
+                        OperationContext.Test with
+                        {
+                            Timeout = focused.ActionTimeout,
+                            Signal = focused.Steps?.PhaseSignal ?? default,
+                        },
+                    held.AttemptId ?? ""
+                ),
+            focused.ActionTimeout
+        );
+        return new EngineExtension
+        {
+            Context = new DesktopContextMembers(desktop),
+            Metadata = new DesktopMetadata(() => held.Value.DriverVersion),
+            Aliases = new Dictionary<string, object> { [FixtureName] = desktop },
+        };
+    }
+
+    private static int CleanupMs(TimeSpan? timeout)
+    {
+        var budget = timeout is { } own && own != TimeSpan.Zero ? own : E2EDefaults.CleanupTimeout;
+        return (int)Math.Min(budget.TotalMilliseconds, int.MaxValue);
+    }
+
+    private static Dictionary<string, string?> EnvironmentVariables()
+    {
+        var env = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (System.Collections.DictionaryEntry entry in Environment.GetEnvironmentVariables())
+        {
+            env[(string)entry.Key] = entry.Value as string;
+        }
+
+        return env;
     }
 
     /// <summary>The locator action kinds a desktop engine declares, with physical input or without it. Upstream's <c>actions</c>.</summary>
@@ -369,4 +480,10 @@ public static partial class DesktopEngine
         matchTimeoutMilliseconds: 1000
     )]
     private static partial Regex AppPathKind();
+}
+
+/// <summary>The machine's OS, by Node's <c>process.platform</c> name. .NET-only: upstream reads <c>process.platform</c>, which its tests replace.</summary>
+internal sealed record DesktopHost(string Description)
+{
+    public static DesktopHost Current { get; } = new(DesktopOptionsResolver.ProcessPlatform());
 }
