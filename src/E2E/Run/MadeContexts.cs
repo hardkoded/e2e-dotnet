@@ -24,6 +24,7 @@ namespace E2E;
 /// <param name="Target">Resolves a configured target another than the test's own, for a context <see cref="Context.CreateAsync"/> opens on it; null when the session knows none.</param>
 /// <param name="ReserveHost">The run's host reservations, which a context that opens its own runtime beside the test reserves and commits through; null uses the process's.</param>
 /// <param name="RunEnvironment">The run's own environment, before any engine prepare; a foreign target's context prepares on it (null falls back to <paramref name="Env"/>).</param>
+/// <param name="SurviveSoftFailure">Settles a made context's kept soft failure by the test's record (the test's <c>SoftFailures.Survive</c>).</param>
 internal sealed record ContextHosting(
     IAttemptGuests Guests,
     IReadOnlyList<string> Sessions,
@@ -32,7 +33,8 @@ internal sealed record ContextHosting(
     Func<string, Func<int, int?>, SessionTargetRuntime?, AgentCacheContext?> Cache,
     Func<string, SessionTargetRuntime?>? Target = null,
     ReserveHost? ReserveHost = null,
-    IReadOnlyDictionary<string, string?>? RunEnvironment = null
+    IReadOnlyDictionary<string, string?>? RunEnvironment = null,
+    Action? SurviveSoftFailure = null
 );
 
 /// <summary>The runtime of a configured target a context <c>Context.CreateAsync</c> makes can open on (.NET-only: upstream's config holds each target's engine).</summary>
@@ -735,6 +737,7 @@ internal sealed class MadeContexts : IContextMaker
             CacheEnabled = false,
             CacheMode = CacheMode.Off,
             AgentCache = _hosting.Cache(key, guest.Placed, destination),
+            SoftFailureElsewhere = _hosting.SurviveSoftFailure,
             // No session deadline of its own: the test's ends it, through the seat's signal.
             TestTimeout = Timeout.InfiniteTimeSpan,
             // A check that passed here confirms what the test's other contexts did before it, as one of the test's own does.

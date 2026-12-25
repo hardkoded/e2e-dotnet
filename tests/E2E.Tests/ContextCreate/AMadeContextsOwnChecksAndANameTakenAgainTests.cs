@@ -87,6 +87,46 @@ public sealed class AMadeContextsOwnChecksAndANameTakenAgainTests(
         Assert.Equal([("Guest", "Guest.webm"), ("guest", "guest~2.webm")], videos);
     }
 
+    // .NET-only: upstream shares one SoftFailures between an attempt's contexts, and the port's made context has its own (the test's verdict: #4488).
+    [Fact]
+    public async Task A_soft_check_that_failed_on_a_made_context_keeps_what_it_had_not_checked_from_being_saved()
+    {
+        var engine = new FakeScreensEngine(new FakeEngineBehavior { Navigation = true, Counter = true });
+        var project = RunProject.CreateProject();
+        try
+        {
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    Tests = [new InMemoryTest("soft on the made context", async session =>
+                        {
+                            var reviewer = await ContextOf(session)
+                                .CreateAsync(new ContextOptions { Name = "reviewer" });
+                            await reviewer.App.OpenAsync();
+                            await reviewer.Agent.ActAsync("increment the counter");
+                            await Expect.Soft(reviewer.Screen.GetByRole("status", "Count")).ToHaveTextAsync("9");
+                            await Expect.That(reviewer.Screen.GetByRole("status", "Count")).ToBeVisibleAsync();
+                        })],
+                    EngineHandle = engine.Handle,
+                    Config = """{ "actionTimeout": 300, "assertionTimeout": 300, "cache": { "mode": "read-write" } }""",
+                    Agents = new Dictionary<string, AgentOptions>
+                    {
+                        ["default"] = new AgentOptions { Executor = IncrementExecutor.Create(new ExecutorCalls()) },
+                    },
+                }
+            );
+
+            var attempt = RunProject.ResultByTitle(outcome, "soft on the made context").Attempts[0];
+            var act = Assert.Single(attempt.Steps, step => step.Api == "agent.act");
+            Assert.Equal(R.CacheWrite.Unconfirmed, act.Cache?.Write);
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
     /// <summary>The run of the suite, once for the class (upstream's <c>beforeAll</c>).</summary>
     public sealed class TheRun : IAsyncLifetime
     {

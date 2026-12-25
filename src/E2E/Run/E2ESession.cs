@@ -1063,6 +1063,7 @@ public sealed class E2ESession : IAsyncDisposable
             };
             softFailures.Redact = text => scope.Redactor.Redact(text);
             softFailures.Steps = scope.Steps;
+            softFailures.Elsewhere = options.SoftFailureElsewhere;
             browser.Redact = text => scope.Redactor.Redact(text);
             app.OperationBudget = api => browser.OperationBudget(api);
 
@@ -1331,7 +1332,8 @@ public sealed class E2ESession : IAsyncDisposable
                                         session._contextRecordings?.Cache(key, placed, destination?.CacheTarget),
                                     options.ResolveTarget,
                                     options.ReserveHost,
-                                    options.RunEnvironment ?? env
+                                    options.RunEnvironment ?? env,
+                                    softFailures.Survive
                                 ),
                                 () => session._failOnAppError
                             )
@@ -3453,6 +3455,9 @@ public sealed record E2ESessionOptions
 
     /// <summary>The replay cache of the agent steps of a context a test made, which the test's attempt gives it (upstream's <c>environment.cache</c>). Null for any other session.</summary>
     internal AgentCacheContext? AgentCache { get; init; }
+
+    /// <summary>For a made context: what settles its kept soft failures by the test's record (<see cref="SoftFailures.Elsewhere"/>).</summary>
+    internal Action? SoftFailureElsewhere { get; init; }
 
     /// <summary>The values of the config's services for <see cref="TestContext.Services"/>.</summary>
     public ServiceValues Services { get; init; } = ServiceValues.Empty;

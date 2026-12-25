@@ -277,6 +277,27 @@ internal sealed class SoftFailures
         }
     }
 
+    /// <summary>
+    /// What else takes each kept failure: a made context's failures also settle the recordings by the test's record (.NET-only: upstream
+    /// shares one <c>SoftFailures</c> between an attempt's contexts, and the port's made context is a session of its own).
+    /// </summary>
+    internal Action? Elsewhere { get; set; }
+
+    /// <summary>
+    /// The test goes on past a kept failure: it settles the recordings it found unconfirmed, and later checks still confirm later steps.
+    /// </summary>
+    internal void Survive()
+    {
+        lock (_gate)
+        {
+            if (Steps is { } steps)
+            {
+                steps.Survive();
+                _survived.Add(new SurvivedFailure(steps.LastVerifiedStepIndex, steps.CompletedAgentSteps, -1, true));
+            }
+        }
+    }
+
     /// <summary>Whether any failure was kept, whether it waits for <see cref="Close"/> or went to the handler.</summary>
     public bool Any
     {
@@ -321,12 +342,8 @@ internal sealed class SoftFailures
             }
 
             _kept = true;
-            if (Steps is { } steps)
-            {
-                // The test goes on: this failure settles the recordings it found unconfirmed, and later checks still confirm later steps.
-                steps.Survive();
-                _survived.Add(new SurvivedFailure(steps.LastVerifiedStepIndex, steps.CompletedAgentSteps, -1, true));
-            }
+            Survive();
+            Elsewhere?.Invoke();
 
             if (_handler is null)
             {
