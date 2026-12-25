@@ -1015,17 +1015,17 @@ internal static class ReadSemantics
             return middle === null ? null : { transform, middle };
           });
           // Upstream's lineCasedText: a text node cased by ::first-line up to where its first line ends, and by its own transform after.
-          const lineCasedText = (node, transform, parent, before) => {
+          const lineCasedText = (node, transform, parent, before, from = 0) => {
             const data = node.data;
             const first = firstLineOf(parent);
-            if (first === null) return casedText(data, transform, parent, before);
+            if (first === null) return casedText(data.slice(from), transform, parent, before);
             const range = ownerDocOf(parent).createRange();
             const onFirstLine = (end) => {
               range.setStart(node, 0);
               range.setEnd(node, end);
               return Array.from(range.getClientRects()).every((rect) => rect.top < first.middle);
             };
-            let low = 0;
+            let low = from;
             let high = data.length;
             if (onFirstLine(high)) low = high;
             while (high - low > 1) {
@@ -1033,7 +1033,7 @@ internal static class ReadSemantics
               if (onFirstLine(mid)) low = mid;
               else high = mid;
             }
-            const head = casedText(data.slice(0, low), first.transform, parent, before);
+            const head = casedText(data.slice(from, low), first.transform, parent, before);
             return head + casedText(data.slice(low), transform, parent, before + head);
           };
           // The text innerText reads from an element that is not HTML: the runs an SVG <text> draws, each on a line of its
@@ -1108,7 +1108,29 @@ internal static class ReadSemantics
             }
             return null;
           };
-          const walkedTextOf = memoized((el) => {
+          // Upstream's FIRST_LETTER: the leading letter or number of a block's text, past leading whitespace and punctuation.
+          const FIRST_LETTER = /^[\s\p{Ps}\p{Pe}\p{Pi}\p{Pf}\p{Po}]*[\p{L}\p{N}]/u;
+          // Upstream's leadsWithBefore: whether an element's ::before adds content in flow before the element's own text.
+          const leadsWithBefore = (view, el) => {
+            const before = view.getComputedStyle(el, "::before");
+            const inFlow = before.float === "none" && before.position !== "absolute" && before.position !== "fixed";
+            return inFlow && !/^(none|normal|"\s*")$/.test(before.content);
+          };
+          // Upstream's firstLetterTransformOf: the ::first-letter text-transform a block's first letter takes, inherited or its own,
+          // none when a ::before leads it.
+          const firstLetterTransformOf = (el, inherited) => {
+            const style = styleOf(el);
+            const view = ownerDocOf(el).defaultView;
+            if (style === undefined || view === null) return undefined;
+            const boxed = /^(block|inline-block|list-item|flow-root|table-cell|table-caption)$/.test(style.display);
+            const transform = boxed ? view.getComputedStyle(el, "::first-letter").textTransform : style.textTransform;
+            const own = transform === style.textTransform ? inherited : transform;
+            return own === undefined || leadsWithBefore(view, el) ? undefined : own;
+          };
+          // Upstream's inheritsFirstLetter: whether a box takes the first letter of the block it sits in.
+          const inheritsFirstLetter = (style) =>
+            /^(inline|contents|ruby|block|list-item|flow-root)$/.test(style.display) && style.float === "none" && style.position !== "absolute" && style.position !== "fixed";
+          const walkedTextWith = (el, inherited) => {
             if (!(el instanceof HTMLElement) || isUnrendered(el)) return { text: textOf(el), shadow: false };
             const skipped = isInSkippedAutoContent(el) || holdsSkippedAutoContent(el);
             if (!skipped && !holdsOpenShadow(el)) return { text: textOf(el), shadow: false };
@@ -1116,9 +1138,11 @@ internal static class ReadSemantics
             let text = "";
             let shadow = false;
             let drawn = false;
+            let firstLetter = firstLetterTransformOf(el, inherited);
             const add = (piece, draws = piece !== "") => {
               text += piece;
               drawn ||= draws;
+              if (piece.trim() !== "") firstLetter = undefined;
             };
             const read = (node) => {
               if (node.nodeType === 3) {
@@ -1128,8 +1152,11 @@ internal static class ReadSemantics
                 const style = styleOf(slot);
                 if (style?.visibility !== "visible" || skipsContents(slot, style)) return;
                 if (localOf(slot) === "details" && isHtml(slot) && foldsBody(slot)) return;
-                const draws = node.data.trim() !== "" || drawsBox(node);
-                const cased = lineCasedText(node, style.textTransform, slot, text);
+                const data = node.data;
+                const draws = data.trim() !== "" || drawsBox(node);
+                const head = firstLetter === undefined ? "" : (FIRST_LETTER.exec(data)?.[0] ?? "");
+                const lead = head === "" ? "" : casedText(head, firstLetter, slot, text);
+                const cased = lead + lineCasedText(node, style.textTransform, slot, text + lead, head.length);
                 add(draws ? securedText(cased, style) : cased, draws);
                 return;
               }
@@ -1145,10 +1172,11 @@ internal static class ReadSemantics
               if (node instanceof HTMLSlotElement && node.assignedNodes().length > 0) return;
               const style = styleOf(node);
               if (localOf(node) === "br") {
+                firstLetter = undefined;
                 add(style.visibility === "visible" ? "\n" : "");
                 return;
               }
-              const inner = walkedTextOf(node);
+              const inner = firstLetter !== undefined && inheritsFirstLetter(style) ? walkedTextWith(node, firstLetter) : walkedTextOf(node);
               shadow ||= inner.shadow;
               const block = isBlockLevel(style) && style.visibility === "visible" && !skipsContents(node, style);
               if (block || (!inner.shadow && edgeBreakOf(node, false))) text += "\n";
@@ -1163,7 +1191,8 @@ internal static class ReadSemantics
             if (root !== null) childNodesOf(root).forEach(read);
             shadow ||= drawn;
             return shadow || skipped ? { text, shadow } : { text: textOf(el), shadow };
-          });
+          };
+          const walkedTextOf = memoized((el) => walkedTextWith(el, undefined));
           // The text a locator reads: textOf, with what an open shadow root renders (walkedTextOf), since innerText stops at a
           // shadow root. Where no open root adds text, this is innerText exactly. A closed root stays unread, as Playwright leaves it.
           const shadowTextOf = (el) => walkedTextOf(el).text;
@@ -1589,7 +1618,9 @@ internal static class ReadSemantics
                 accessible: true,
                 fromContent: false,
               }).replace(/\s+/g, " ").trim();
-            const readsAccname = (target) => accnameOnly || hasOwnName(target);
+            // A locator read (the node projection, no contentNames) also names a hidden label, legend, figcaption, or caption by its
+            // own accname, as upstream's projection.hiddenLabels.
+            const readsAccname = (target) => accnameOnly || hasOwnName(target) || (!contentNames && isReferenceHidden(target));
             const labels = associatedLabels(el);
             if (labels.length > 0) {
               const joined = accnameOnly
@@ -2377,7 +2408,6 @@ internal static class ReadSemantics
               }
               if (remaining === 0) return observation();
               const walkFiltered = (el, parent, aboveUnread, aboveAriaHidden) => {
-                if (truncated || remaining === 0) return;
                 const tag = tagOf(el).toLowerCase();
                 const unread = aboveUnread || unreadTags.has(tagOf(el).toUpperCase());
                 const ariaHiddenNow = aboveAriaHidden || slotPathOf(el).ariaHidden || ariaHidden(el);
@@ -2402,14 +2432,23 @@ internal static class ReadSemantics
                 if (tag === "iframe" && listed) return;
                 if (truncated || remaining === 0) return;
                 const innerUnread = unread || (OPAQUE_TAGS.indexOf(tag) !== -1 && tag !== "svg" && tag !== "math");
-                for (const child of childrenOf(el)) walkFiltered(child, index, innerUnread, ariaHiddenNow);
+                for (let child = firstElChild(el); child !== null; child = nextElSibling(child)) {
+                  walkFiltered(child, index, innerUnread, ariaHiddenNow);
+                  if (truncated || remaining === 0) return;
+                }
                 const shadow = shadowOf(el);
                 if (shadow !== null) {
-                  for (const child of childrenOf(shadow)) walkFiltered(child, index, innerUnread, ariaHiddenNow);
+                  for (let child = shadow.firstElementChild; child !== null; child = nextElSibling(child)) {
+                    walkFiltered(child, index, innerUnread, ariaHiddenNow);
+                    if (truncated || remaining === 0) return;
+                  }
                 }
               };
               const rootAbove = rootAriaHidden;
-              for (const child of childrenOf(element)) walkFiltered(child, 0, false, rootAbove);
+              for (let child = firstElChild(element); child !== null; child = nextElSibling(child)) {
+                walkFiltered(child, 0, false, rootAbove);
+                if (truncated || remaining === 0) break;
+              }
               return observation();
             }
             // Every element, hidden ones too: a locator finds a hidden element (and `toBeHidden` asks about it); a role query

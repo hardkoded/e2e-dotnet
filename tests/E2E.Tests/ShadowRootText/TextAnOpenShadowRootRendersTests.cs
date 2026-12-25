@@ -43,6 +43,14 @@ public sealed class TextAnOpenShadowRootRendersTests : IAsyncLifetime
         data <x-icon></x-icon></p>
           <p data-testid="intro-contents" class="intro" style="white-space: pre-line"><span style="display: contents; position: absolute">How to export</span>
         data <x-icon></x-icon></p>
+          <style>.lead::first-letter { text-transform: uppercase } .noted::before { content: "note: " } .shout { text-transform: uppercase } .shout::first-letter { text-transform: none }</style>
+          <p data-testid="lead" class="lead">"paid <x-icon></x-icon></p>
+          <p data-testid="noted" class="lead noted">paid <x-icon></x-icon></p>
+          <p data-testid="shout" class="shout">paid <x-icon></x-icon></p>
+          <p data-testid="boxed" class="lead"><button>paid</button> <x-icon></x-icon></p>
+          <p data-testid="nested" class="shout"><span>paid <x-icon></x-icon></span></p>
+          <p data-testid="prefixed" class="lead"><span class="noted">paid <x-icon></x-icon></span></p>
+          <p data-testid="broken" class="lead"><br>paid <x-icon></x-icon></p>
           <drop-down data-testid="menu"><div>Delete item</div></drop-down>
           <details data-testid="folded"><summary>More</summary><p data-testid="inside">Folded <x-icon></x-icon></p></details>
           <div contenteditable data-testid="editor"><div>A   B</div><x-icon></x-icon></div>
@@ -142,6 +150,13 @@ public sealed class TextAnOpenShadowRootRendersTests : IAsyncLifetime
         Assert.Equal(["ONLY SHADOW data *"], await TextsAsync(ByTestId("intro-host")));
         Assert.Equal(["zz HOW TO EXPORT data *"], await TextsAsync(ByTestId("intro-abs")));
         Assert.Equal(["HOW TO EXPORT data *"], await TextsAsync(ByTestId("intro-contents")));
+        Assert.Equal(["\"Paid *"], await TextsAsync(ByTestId("lead")));
+        Assert.Equal(["paid *"], await TextsAsync(ByTestId("noted")));
+        Assert.Equal(["pAID *"], await TextsAsync(ByTestId("shout")));
+        Assert.Equal(["paid *"], await TextsAsync(ByTestId("boxed")));
+        Assert.Equal(["pAID *"], await TextsAsync(ByTestId("nested")));
+        Assert.Equal(["paid *"], await TextsAsync(ByTestId("prefixed")));
+        Assert.Equal(["paid *"], await TextsAsync(ByTestId("broken")));
         Assert.Equal(["Menu"], await TextsAsync(ByTestId("menu")));
     }
 

@@ -882,6 +882,38 @@ public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Names_a_located_control_by_its_hidden_label_legend_figcaption_or_caption_as_Playwright_does()
+    {
+        await SetContentAsync(
+            """
+            <label for="email" hidden>Email</label><input id="email" data-testid="email">
+            <fieldset data-testid="billing"><legend style="display:none">Billing <span>address</span></legend><input aria-label="Street"></fieldset>
+            <fieldset title="Fallback" data-testid="shipping"><legend aria-hidden="true">Shipping</legend><input aria-label="City"></fieldset>
+            <figure data-testid="chart"><figcaption style="visibility:hidden">Revenue</figcaption><img alt="Bars" src="data:,"></figure>
+            <table data-testid="prices"><caption hidden>Prices</caption><tr><td>1</td></tr></table>
+            """
+        );
+        var expected = new (string Id, string Name)[]
+        {
+            ("email", "Email"),
+            ("billing", "Billing address"),
+            ("shipping", "Shipping"),
+            ("chart", "Revenue"),
+            ("prices", "Prices"),
+        };
+        var located = (await LocateNodesAsync(RawSelector("[data-testid]")))
+            .Select(node => (node.TestId!, node.Name ?? ""))
+            .ToArray();
+        var playwright = await Task.WhenAll(
+            expected.Select(async entry =>
+                (entry.Id, (await _page.GetByTestId(entry.Id).AriaSnapshotAsync()).Split('"')[1])
+            )
+        );
+        Assert.Equal(expected, playwright);
+        Assert.Equal(expected, located);
+    }
+
+    [Fact]
     public async Task Leaves_an_aria_owns_target_inside_a_hidden_container_out_of_the_owner_name_as_Playwright_getByRole_does()
     {
         await SetContentAsync(

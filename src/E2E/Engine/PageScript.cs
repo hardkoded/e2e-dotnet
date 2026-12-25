@@ -1666,6 +1666,33 @@ internal static class PageScript
         () => globalThis.__pwClock?.controller.now()
         """;
 
+    // The mark and measure part of upstream's clockControl (web/src/chromium/in-page/clock.ts, e2e-inc/e2e#4130), over
+    // Playwright's clock, whose fake performance answers them with stubs: they go back to the native timeline, timed on the
+    // fake clock. getEntries and its variants stay Playwright's empty ones. Runs after Playwright's clock script, once per document.
+    public const string ClockControl = """
+        () => {
+          const clock = globalThis.__pwClock;
+          const native = clock?.builtins.performance;
+          const fake = globalThis.performance;
+          const applied = Symbol.for('e2e.clock.performance');
+          if (native === undefined || fake === native || fake[applied]) return;
+          fake[applied] = true;
+          const { mark, measure, clearMarks, clearMeasures } = native;
+          const elapsed = () => clock.controller.performanceNow();
+          const replace = (name, value) => Object.defineProperty(fake, name, { value, writable: true, configurable: true });
+          replace('mark', (name, options) => mark.call(native, name, { ...options, startTime: options?.startTime ?? elapsed() }));
+          replace('measure', (name, start, end) => {
+            const options = typeof start === 'object' && start !== null
+              ? { ...start }
+              : { ...(start === undefined || start === null ? {} : { start }), ...(end === undefined ? {} : { end }) };
+            if (options.end === undefined && options.duration === undefined) options.end = elapsed();
+            return measure.call(native, name, options);
+          });
+          replace('clearMarks', clearMarks.bind(native));
+          replace('clearMeasures', clearMeasures.bind(native));
+        }
+        """;
+
     // The ref an iframe element carries, so the host can hang that frame's
     // observation under the iframe node.
     public const string RefOf = """
