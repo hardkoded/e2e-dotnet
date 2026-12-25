@@ -4,6 +4,7 @@
 
 using System.Text.Json.Nodes;
 using E2E.Electron.Cdp;
+using Microsoft.Extensions.Time.Testing;
 
 namespace E2E.Electron.Tests.Video;
 
@@ -52,6 +53,55 @@ public sealed class RecorderTests : IDisposable
         Assert.DoesNotContain("Page.startScreencast", two.Sent);
         Assert.False(two.Page.Recording);
         Assert.Equal(0, two.Page.Session.ListenerCount("Page.screencastFrame"));
+    }
+
+    [Fact]
+    public async Task Encodes_the_repeats_of_a_still_window_as_it_stays_still_not_all_at_once_when_the_recording_stops()
+    {
+        // upstream: describe.skipIf(process.platform === 'win32'); the encoder below is a shell script.
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var directory = Directory.CreateTempSubdirectory("e2e-electron-video-").FullName;
+        _directories.Add(directory);
+        var encoder = Path.Combine(directory, "ffmpeg.sh");
+        await File.WriteAllTextAsync(encoder, "#!/bin/sh\nfor output; do :; done\ncat > \"$output\"\n");
+        File.SetUnixFileMode(encoder, (UnixFileMode)0b111_101_101);
+        var output = Path.Combine(directory, "video.webm");
+        double Frames() => (File.Exists(output) ? new FileInfo(output).Length : 0) / 3.0;
+        async Task Until(double count)
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (Frames() < count)
+            {
+                if (DateTime.UtcNow > deadline)
+                {
+                    throw new InvalidOperationException(
+                        FormattableString.Invariant($"the encoder took {Frames()} frames, expected {count}")
+                    );
+                }
+
+                await Task.Delay(20);
+            }
+        }
+
+        var clock = new FakeTimeProvider();
+        var recorder = new Recorder(encoder, directory, "video.webm", _ => true, clock);
+        try
+        {
+            recorder.Follow(new FakePage().Page);
+            await Until(1);
+            clock.Advance(TimeSpan.FromSeconds(1));
+            await Until(25);
+            Assert.Equal(25.0, Frames());
+            Assert.Single(await recorder.StopAsync());
+        }
+        finally
+        {
+            await recorder.AbandonAsync();
+        }
     }
 
     /// <summary>A call the test answers when it chooses.</summary>

@@ -41,6 +41,7 @@ internal sealed class Recorder
     private readonly string _relative;
     private readonly string _absolute;
     private readonly Func<PageTarget, bool> _allowed;
+    private readonly TimeProvider _clock;
     private readonly object _gate = new();
 
     // Source switches run one at a time, in the order the windows were shown.
@@ -55,11 +56,19 @@ internal sealed class Recorder
     /// <param name="artifactsDir">The attempt's artifacts directory.</param>
     /// <param name="relative">The video's path under it.</param>
     /// <param name="allowed">Whether a window's pixels may be kept: frames of one that may not are dropped, and the video holds the frame before.</param>
-    public Recorder(string ffmpeg, string artifactsDir, string relative, Func<PageTarget, bool> allowed)
+    /// <param name="clock">.NET-only: the clock the encoder's timeline and idle ticker run on, which a test moves where upstream fakes vitest's timers.</param>
+    public Recorder(
+        string ffmpeg,
+        string artifactsDir,
+        string relative,
+        Func<PageTarget, bool> allowed,
+        TimeProvider? clock = null
+    )
     {
         _ffmpeg = ffmpeg;
         _relative = relative;
         _allowed = allowed;
+        _clock = clock ?? TimeProvider.System;
         _absolute = Path.Combine(artifactsDir, relative);
     }
 
@@ -233,7 +242,7 @@ internal sealed class Recorder
             );
             Directory.CreateDirectory(Path.GetDirectoryName(_absolute)!);
             _startedAt = DateTimeOffset.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
-            _encoder = new FrameEncoder(_ffmpeg, size, _absolute);
+            _encoder = new FrameEncoder(_ffmpeg, size, _absolute, _clock);
         }
 
         var encoder = _encoder;
@@ -358,23 +367,34 @@ internal sealed class FrameEncoder
     /// <summary>How much of ffmpeg's error output a failed encode reports. Upstream's <c>STDERR_TAIL</c>.</summary>
     private const int StderrTail = 2000;
 
+    /// <summary>How often a still window's last frame is repeated while the recording runs. Upstream's <c>1_000</c> of the ticker.</summary>
+    private static readonly TimeSpan IdleTick = TimeSpan.FromSeconds(1);
+
     private readonly Process _process;
     private readonly string _output;
-    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly TimeProvider _clock;
+    private readonly long _startedAt;
     private readonly object _gate = new();
     private readonly Task _stderrRead;
+    private ITimer? _ticker;
     private byte[]? _last;
     private int _written;
+    private int _pending;
     private Task _writing = Task.CompletedTask;
     private string _stderr = "";
     private Exception? _failure;
     private volatile bool _killed;
 
-    /// <summary>Starts ffmpeg writing <paramref name="output"/>.</summary>
-    public FrameEncoder(string ffmpeg, FrameSize size, string output)
+    /// <summary>
+    /// Starts ffmpeg writing <paramref name="output"/>. <paramref name="clock"/> is .NET-only: the clock the timeline and the idle ticker run
+    /// on, which a test moves where upstream fakes vitest's timers.
+    /// </summary>
+    public FrameEncoder(string ffmpeg, FrameSize size, string output, TimeProvider? clock = null)
     {
         Size = size;
         _output = output;
+        _clock = clock ?? TimeProvider.System;
+        _startedAt = _clock.GetTimestamp();
         var info = new ProcessStartInfo(ffmpeg)
         {
             RedirectStandardInput = true,
@@ -435,6 +455,13 @@ internal sealed class FrameEncoder
             _failure = cause;
             _stderrRead = Task.CompletedTask;
         }
+
+        if (_failure is null)
+        {
+            // Upstream's `ticker.unref()` has no counterpart: a .NET timer does not keep the process alive.
+            _ticker = _clock.CreateTimer(_ => Tick(), null, IdleTick, IdleTick);
+            _ = ClearTickerWhenExitedAsync();
+        }
     }
 
     /// <summary>The size the video is encoded at.</summary>
@@ -463,6 +490,7 @@ internal sealed class FrameEncoder
     /// </summary>
     public async Task CloseAsync()
     {
+        ClearTicker();
         Task writing;
         lock (_gate)
         {
@@ -532,6 +560,7 @@ internal sealed class FrameEncoder
     /// <summary>Kills the encoder: the frames it holds are dropped, and a write waiting on it returns. Upstream's <c>kill</c>.</summary>
     public void Kill()
     {
+        ClearTicker();
         KillProcess();
         // Its input closes on this side too, so a write waiting for room in it returns whatever still holds the pipe.
         CloseInput();
@@ -540,6 +569,7 @@ internal sealed class FrameEncoder
     /// <summary>Kills the encoder and removes what it wrote. Upstream's <c>abort</c>.</summary>
     public async Task AbortAsync()
     {
+        ClearTicker();
         KillProcess();
         try
         {
@@ -554,7 +584,8 @@ internal sealed class FrameEncoder
     }
 
     /// <summary>The tick the timeline is at, <paramref name="ahead"/> from now. Upstream's <c>due</c>.</summary>
-    private int Due(TimeSpan ahead) => (int)Math.Floor((_clock.Elapsed + ahead).TotalSeconds * Recorder.Fps);
+    private int Due(TimeSpan ahead) =>
+        (int)Math.Floor((_clock.GetElapsedTime(_startedAt) + ahead).TotalSeconds * Recorder.Fps);
 
     /// <summary>Repeats the last frame for every tick before <paramref name="due"/> with none. Upstream's <c>fill</c>.</summary>
     private void Fill(int due)
@@ -570,16 +601,56 @@ internal sealed class FrameEncoder
         }
     }
 
+    /// <summary>Repeats the last frame once a second while the window is still and the encoder has caught up. Upstream's ticker callback.</summary>
+    private void Tick()
+    {
+        lock (_gate)
+        {
+            if (Volatile.Read(ref _pending) == 0)
+            {
+                Fill(Due(TimeSpan.Zero));
+            }
+        }
+    }
+
+    private void ClearTicker() => Interlocked.Exchange(ref _ticker, null)?.Dispose();
+
+    /// <summary>Stops the idle ticker once ffmpeg exits, as upstream's <c>exited.then(clearInterval)</c>.</summary>
+    private async Task ClearTickerWhenExitedAsync()
+    {
+        try
+        {
+            await _process.WaitForExitAsync().ConfigureAwait(false);
+        }
+#pragma warning disable CA1031 // Upstream's `exited` resolves on a process error too, and clears the ticker either way.
+        catch (Exception cause)
+            when (cause is InvalidOperationException or ObjectDisposedException or System.ComponentModel.Win32Exception)
+#pragma warning restore CA1031
+        {
+            Debug.WriteLine($"ffmpeg's exit could not be awaited to clear the ticker: {cause.Message}");
+        }
+
+        ClearTicker();
+    }
+
     private void Write(byte[] jpeg)
     {
         _written++;
+        Interlocked.Increment(ref _pending);
         _writing = PushAfterAsync(_writing, jpeg);
     }
 
     private async Task PushAfterAsync(Task before, byte[] jpeg)
     {
-        await before.ConfigureAwait(false);
-        await PushAsync(jpeg).ConfigureAwait(false);
+        try
+        {
+            await before.ConfigureAwait(false);
+            await PushAsync(jpeg).ConfigureAwait(false);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _pending);
+        }
     }
 
     /// <summary>Hands one frame to ffmpeg, waiting for its input to drain when full. Upstream's <c>push</c>.</summary>
@@ -627,7 +698,8 @@ internal sealed class FrameEncoder
 
     private async Task WaitForExitAsync()
     {
-        if (_failure is not null && !HasStarted())
+        // .NET-only: a process that never started, or one released after an earlier exit (an abandon after a stop), has no process to wait for.
+        if (!HasStarted())
         {
             return;
         }
