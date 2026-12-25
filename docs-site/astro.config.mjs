@@ -161,6 +161,7 @@ export default defineConfig({
                             items: [
                                 { label: "AgentMail", slug: "integrations/agentmail" },
                                 { label: "Resend", slug: "integrations/resend" },
+                                { label: "MailDev", slug: "integrations/maildev" },
                             ],
                         },
                         {
