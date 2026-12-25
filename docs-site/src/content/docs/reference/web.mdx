@@ -247,6 +247,13 @@ The agent's observation shows a frame from another site, such as a hosted card f
 
 Inside iframes moved or scaled by CSS transforms, `BoundingBoxAsync()`, `TapAsync(new TapOptions { Position = ... })`, `ClickAsync` with a `Position`, and `Locator.ScreenshotAsync()` match where elements appear on screen, and so does the box the agent's observation shows for an element in such a frame. For other transforms, `BoundingBoxAsync()` returns `null`, and positioned actions and `Locator.ScreenshotAsync()` fail with `LOCATOR_NOT_FOUND`. Chromium supports any transform that keeps the frame upright and unmirrored, while Firefox and WebKit support 2D moves and positive scales.
 
+| Throws | When |
+| --- | --- |
+| `INVALID_LOCATOR` | An empty selector, here or in the frame's `Locator`. |
+| `INVALID_LOCATOR` | The selector matches one element and it isn't an `<iframe>` or a frameset's `<frame>`, such as a placeholder `<div>` that took the iframe's id. It fails at once, even for `CountAsync()` or `ToHaveCountAsync(0)`. |
+| `LOCATOR_NOT_FOUND` | No frame matches; a read that does not wait answers zero matches instead. |
+| `LOCATOR_AMBIGUOUS` | Several elements match, even if only one is a frame. |
+
 #### `Keyboard`
 
 Keys sent to the tab, for whatever has focus there, by Playwright's key names: `Enter`, `Digit5`, `NumpadEnter`, `Shift+Numpad1`, `ControlOrMeta+KeyA`. On a web target `Screen.Keyboard` is a `WebKeyboard`:
