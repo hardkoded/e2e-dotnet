@@ -64,7 +64,7 @@ public sealed class ServerOptions
     /// <summary>The variables as a function of the port and the needed services. .NET-only name, as <see cref="ArgsFunction"/>.</summary>
     public ServerEnvFunction? EnvFunction { get; init; }
 
-    /// <summary>Variable names, or prefixes ending in <c>*</c>, copied from <see cref="ServiceStartContext.Env"/>: the environment of this process.</summary>
+    /// <summary>Variable names, or prefixes ending in <c>*</c>, copied from <see cref="ServiceStartContext.Env"/>: the runner's environment.</summary>
     public IReadOnlyList<string>? InheritEnv { get; init; }
 
     /// <summary>A fixed port, 1 through 65535. Unset, each run picks a free one on <see cref="Host"/>.</summary>
@@ -102,7 +102,7 @@ public static partial class Define
     /// <summary>
     /// A service that spawns <see cref="ServerOptions.Executable"/> on a port, waits until its readiness URL answers 200 through 499, and yields a
     /// <see cref="ServerValue"/> (upstream's <c>server()</c>, <c>config/server.ts</c>). Without a port, each start picks a free one. The targets
-    /// that hold the service share one server, and so do runs in one process that hold the same config and targets. An unexpected exit is reported
+    /// that hold the service share one server, and so do runs in one process that hold the same config, targets, and run environment. An unexpected exit is reported
     /// through
     /// <see cref="ServiceStartContext.Fail"/>.
     /// </summary>

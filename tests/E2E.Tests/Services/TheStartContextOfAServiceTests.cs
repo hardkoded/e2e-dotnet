@@ -26,18 +26,20 @@ public sealed class TheStartContextOfAServiceTests
                 dir,
                 name => name == "E2E_TARGET" ? "local" : null
             )
-            .WithService(
-                "seed",
-                Define.DefineService(context => Seeding(context, Environment.GetEnvironmentVariable("PATH")!))
-            );
+            .WithService("seed", Define.DefineService(Seeding));
         var notices = new List<string>();
         using var subscription = Notices(notices);
+        var env = new Dictionary<string, string?>(PreparedEngines.ProcessEnvironment(), StringComparer.Ordinal)
+        {
+            ["CI"] = "",
+            ["SEED_USER"] = "ada",
+        };
 
-        var outcome = await RunInProcess(config);
+        var outcome = await RunInProcess(config, env);
 
         Assert.Empty(RunErrors(outcome));
         Assert.Contains(
-            $"service:service(seed):Info: seeded {config.ProjectRoot} with token <secret:apiToken> behind <secret:staging.basicAuth.password>",
+            $"service:service(seed):Info: seeded {config.ProjectRoot} for ada with token <secret:apiToken> behind <secret:staging.basicAuth.password>",
             notices
         );
     }
@@ -80,10 +82,11 @@ public sealed class TheStartContextOfAServiceTests
         Assert.Equal(RunStatus.Failed, outcome.Status);
     }
 
-    private static async IAsyncEnumerable<object> Seeding(ServiceStartContext context, string path)
+    private static async IAsyncEnumerable<object> Seeding(ServiceStartContext context)
     {
-        Assert.Equal(path, context.Env["PATH"]);
-        context.Notice($"seeded {context.ProjectRoot} with token tok-svc-7731 behind pw-basic-4821");
+        context.Notice(
+            $"seeded {context.ProjectRoot} for {context.Env["SEED_USER"]} with token tok-svc-7731 behind pw-basic-4821"
+        );
         await Task.Yield();
         yield return new object();
     }

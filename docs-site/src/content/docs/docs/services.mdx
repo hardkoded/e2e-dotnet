@@ -53,7 +53,7 @@ var config = E2EConfig
 
 A test reads where it listens with `Context.Services.Get<ServerValue>("api").Url`.
 
-Without `Port`, each start picks a free one; pass it to the process with `ArgsFunction` or `EnvFunction`, as `{port}` is not a placeholder here. Runs in one process that hold the same config and targets share the server.
+Without `Port`, each start picks a free one; pass it to the process with `ArgsFunction` or `EnvFunction`, as `{port}` is not a placeholder here. Runs in one process that hold the same config, targets, and run environment share the server.
 
 | Option | Default |
 | --- | --- |
@@ -236,7 +236,7 @@ A service that's slow to start or stop might need more time. Pass the timeouts a
 
 Startup is cancelled when Ctrl+C is pressed in a test run, `e2e explore`, or `e2e mcp`, when the `open_session` call is cancelled in `e2e mcp` and no other session is waiting for the same services, or when the cancellation token passed to `E2EHost.OpenAsync` is cancelled. A second Ctrl+C also forces the stop.
 
-`context` also has `ProjectRoot`, `Env` (the environment of the run), `Notice(message)` to print a progress line with the service's name in front, and `Fail(cause)` to report that the service broke after it yielded.
+`context` also has `ProjectRoot`, `Env` (the environment of the run: a fixture's `RunEnvironment`, `OpenHostOptions.Env`, or the process's), `Notice(message)` to print a progress line with the service's name in front, and `Fail(cause)` to report that the service broke after it yielded. Runs in one process with different environments do not share a service: each starts its own.
 
 When startup is cancelled or a timeout runs out, `context.Signal` is cancelled. For the full list, see [`ServiceStartContext`](/api/E2E/ServiceStartContext/).
 

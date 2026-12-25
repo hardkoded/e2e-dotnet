@@ -98,7 +98,10 @@ public abstract class E2EFixture
     /// <summary>The run's host reservations, whose fixed ids are what <see cref="Prepared"/> reserved; a context the test makes opens beside the run with them. .NET-only.</summary>
     internal virtual HostReservations Reservations => HostRun.Reservations;
 
-    /// <summary>The environment the workers of this run start with, under what prepare leaves them. Defaults to the process's.</summary>
+    /// <summary>
+    /// The environment this run's workers and services resolve against, under what prepare leaves them. Defaults to the process's. A service
+    /// reads it in <see cref="ServiceStartContext.Env"/>; runs in one process share a service only when their environments are the same.
+    /// </summary>
     protected virtual IReadOnlyDictionary<string, string?> RunEnvironment => PreparedEngines.ProcessEnvironment();
 
     /// <summary>The model for <c>agents.default</c>, or null when the config sets no model.</summary>
@@ -199,18 +202,22 @@ public abstract class E2EFixture
             handle,
             definition,
             ProjectRoot,
-            ServicesForTarget(Config, target)
+            ServicesForTarget(Config, target, RunEnvironment)
         );
     }
 
     /// <summary>The values of the running services <paramref name="target"/> sees (upstream's <c>servicesForTarget</c>).</summary>
-    private protected static ServiceValues ServicesForTarget(E2EConfig config, TargetConfig target)
+    private protected static ServiceValues ServicesForTarget(
+        E2EConfig config,
+        TargetConfig target,
+        IReadOnlyDictionary<string, string?>? env = null
+    )
     {
         // A test a host runs reads the host's services, as the test's own target does.
         var owner = SessionHandover.HostConfig ?? config;
         // A target whose service exited says so, rather than that the service never started.
         RunApps.FailuresOf(owner).ThrowIfFailed(target.Name);
-        return TargetServiceValues.Of(RunApps.ServicesOf(owner), owner.ServiceEntries, target);
+        return TargetServiceValues.Of(RunApps.ServicesOf(owner, env), owner.ServiceEntries, target);
     }
 
     /// <summary><c>agents.default.context</c>: project context told to every model call.</summary>
@@ -555,13 +562,15 @@ public abstract class E2EFixture
         // Services start before the tests, and each test reads their values.
         // A test a host runs (open_session {test}) takes the services the host acquired for that open, as upstream's test runs with the
         // host's; it starts none of its own. A host that carried no view falls back to the running values of its target.
+        // Captured once, so the services, the prepare, and the session all resolve against the same environment.
+        var runEnvironment = RunEnvironment;
         var hostConfig = SessionHandover.HostConfig;
         ServiceValues services;
         if (hostConfig is { } host)
         {
             services = SessionHandover.HostServices
                 ?? TargetServiceValues.Of(
-                    RunApps.ServicesOf(host),
+                    RunApps.ServicesOf(host, runEnvironment),
                     host.ServiceEntries,
                     SessionHandover.HostTarget ?? declared
                 );
@@ -570,7 +579,7 @@ public abstract class E2EFixture
         {
             services = TargetServiceValues.Of(
                 await RunApps
-                    .StartServicesAsync(Config, [declared], null, cancellationToken, null, ForceSignal)
+                    .StartServicesAsync(Config, [declared], null, cancellationToken, null, ForceSignal, runEnvironment)
                     .ConfigureAwait(false),
                 Config.ServiceEntries,
                 declared
@@ -751,7 +760,7 @@ public abstract class E2EFixture
         {
             RunId = AttemptReport.RunId,
             ProjectRoot = ProjectRoot,
-            Env = RunEnvironment,
+            Env = runEnvironment,
             Notice = (name, line, level) => HostRun.PrepareNotice(Config.AllSecrets, name, line, level),
             WorkerNotice = (name, line) => HostRun.WorkerNotice(Config.AllSecrets, name, line),
             FinishNotice = (name, line) =>
@@ -782,7 +791,7 @@ public abstract class E2EFixture
                 );
             }
 
-            var workerEnv = prepared is null ? null : PreparedEngines.MergeWorkerEnv(RunEnvironment, prepared);
+            var workerEnv = prepared is null ? null : PreparedEngines.MergeWorkerEnv(runEnvironment, prepared);
             EngineSessions? workerSessions = null;
             if (definition is not null)
             {
@@ -791,7 +800,7 @@ public abstract class E2EFixture
                         definition,
                         TargetName,
                         prepareScope,
-                        workerEnv ?? RunEnvironment,
+                        workerEnv ?? runEnvironment,
                         hookApp,
                         prepared?.Workers?[0],
                         LaunchTimeout,
@@ -808,7 +817,7 @@ public abstract class E2EFixture
                         handle,
                         TargetName,
                         prepareScope,
-                        workerEnv ?? RunEnvironment,
+                        workerEnv ?? runEnvironment,
                         hookApp,
                         LaunchTimeout,
                         CleanupTimeout,
@@ -846,7 +855,7 @@ public abstract class E2EFixture
                         Sessions = sessions,
                         ResolveTarget = ResolveSessionTarget,
                         ReserveHost = Reservations.Reserve,
-                        RunEnvironment = RunEnvironment,
+                        RunEnvironment = runEnvironment,
                         TargetScopedResults = TargetScopedResults,
                         Model = defaultModel,
                         Judge = defaultJudge,

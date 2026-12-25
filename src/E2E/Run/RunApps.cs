@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Collections.Concurrent;
+using System.Text;
 using E2E.Internal;
 using E2E.Reports;
 
@@ -24,8 +25,10 @@ internal sealed record AppAcquisition(TargetConfig Target, IAppProcesses Process
 
 /// <summary>
 /// The services one process has started (a .NET-only holder: a .NET test framework has no run-level start and finish hooks of its own, where
-/// upstream's runner owns them). A test, <c>e2e explore</c>, and an MCP session of one config share one instance of each service, and it
-/// stops when the last of them releases it.
+/// upstream's runner owns them). A test, <c>e2e explore</c>, and an MCP session of one config share one instance of each service when they
+/// resolve against the same environment, and it stops when the last of them releases it. Holders with different run environments do not
+/// share a service: each environment gets its own instance, as separate runs do upstream (.NET-only: upstream's MCP pool runs in one process
+/// with one environment, and its runs do not pool services).
 /// <para>
 /// A test holds the services for the run: <see cref="StartAsync"/> acquires them and keeps the hold until <see cref="StopAllAsync"/>
 /// ends the run (the <c>E2E.NUnit</c> and <c>E2E.XUnit.V3</c> run fixtures call it), or the process ends, where
@@ -66,13 +69,15 @@ internal static class RunApps
         Action<string, NoticeLevel>? notice,
         CancellationToken cancellationToken,
         Action<Exception>? stopFailed = null,
-        ServiceValues? services = null
+        ServiceValues? services = null,
+        IReadOnlyDictionary<string, string?>? env = null
     )
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(target);
         var activeServices = services
-            ?? await StartServicesAsync(config, [target], notice, cancellationToken, stopFailed).ConfigureAwait(false);
+            ?? await StartServicesAsync(config, [target], notice, cancellationToken, stopFailed, env: env)
+                .ConfigureAwait(false);
         return TargetApps.ServedTarget(target, activeServices);
     }
 
@@ -86,7 +91,8 @@ internal static class RunApps
         TargetConfig target,
         Action<string, NoticeLevel>? notice,
         CancellationToken cancellationToken,
-        CancellationToken force = default
+        CancellationToken force = default,
+        IReadOnlyDictionary<string, string?>? env = null
     )
     {
         ArgumentNullException.ThrowIfNull(config);
@@ -98,7 +104,8 @@ internal static class RunApps
                 cancellationToken,
                 cancelOnCallerCancel: false,
                 failOnExit: true,
-                force: force
+                force: force,
+                env: env
             )
             .ConfigureAwait(false);
         try
@@ -128,7 +135,8 @@ internal static class RunApps
         Action<string, NoticeLevel>? notice,
         CancellationToken cancellationToken,
         Action<Exception>? stopFailed = null,
-        CancellationToken force = default
+        CancellationToken force = default,
+        IReadOnlyDictionary<string, string?>? env = null
     )
     {
         ArgumentNullException.ThrowIfNull(config);
@@ -141,7 +149,7 @@ internal static class RunApps
         }
 
         var failures = FailuresOf(config);
-        var key = RunServicesKey(config, targets);
+        var key = RunServicesKey(config, targets, env);
         var gate = Gates.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -188,7 +196,8 @@ internal static class RunApps
                     cancellationToken,
                     stopFailed,
                     force,
-                    serviceFailed: failures.ServiceFailed
+                    serviceFailed: failures.ServiceFailed,
+                    env: env
                 )
                 .ConfigureAwait(false);
             ServiceRunHolds[key] = lease;
@@ -218,7 +227,8 @@ internal static class RunApps
         IReadOnlyList<TargetConfig> targets,
         CancellationToken cancellationToken,
         Action<string, E2EException> serviceFailed,
-        CancellationToken force = default
+        CancellationToken force = default,
+        IReadOnlyDictionary<string, string?>? env = null
     )
     {
         ArgumentNullException.ThrowIfNull(config);
@@ -229,7 +239,8 @@ internal static class RunApps
                 null,
                 cancellationToken,
                 force: force,
-                serviceFailed: serviceFailed
+                serviceFailed: serviceFailed,
+                env: env
             )
             .ConfigureAwait(false);
     }
@@ -274,17 +285,20 @@ internal static class RunApps
     private static Dictionary<string, AgentOptions> ConfigAgentsOf(E2EConfig config) =>
         config.Agents.ToDictionary(pair => pair.Key, pair => pair.Value.CreateOptions(), StringComparer.Ordinal);
 
-    /// <summary>The values of the config's services while someone holds them, for a session opened under that hold; empty otherwise.</summary>
-    public static ServiceValues ServicesOf(E2EConfig config)
+    /// <summary>
+    /// The values of the config's services while someone holds them, for a session opened under that hold; empty otherwise. Only the services
+    /// held under the environment the holder resolves against, <paramref name="env"/> (null is the process's), are returned.
+    /// </summary>
+    public static ServiceValues ServicesOf(E2EConfig config, IReadOnlyDictionary<string, string?>? env = null)
     {
         ArgumentNullException.ThrowIfNull(config);
-        var key = ConfigKey(config);
+        var key = ServicesOfKey(config, env);
         lock (ServicesOfGate)
         {
             var values = new Dictionary<string, object>(StringComparer.Ordinal);
             foreach (var (name, _) in config.ServiceEntries)
             {
-                if (ServiceValuesByKey.TryGetValue(ServiceKey(config, name), out var single) && single.Count > 0)
+                if (ServiceValuesByKey.TryGetValue(ServiceKey(config, name, env), out var single) && single.Count > 0)
                 {
                     foreach (var pair in single)
                     {
@@ -320,7 +334,8 @@ internal static class RunApps
         CancellationToken force = default,
         bool cancelOnCallerCancel = true,
         Action<string, E2EException>? serviceFailed = null,
-        bool failOnExit = false
+        bool failOnExit = false,
+        IReadOnlyDictionary<string, string?>? env = null
     )
     {
         // Upstream's servicesToStart: a service with autoStart: false starts only when a target lists it in needs, or when a service that starts
@@ -354,7 +369,7 @@ internal static class RunApps
             bool linkCallerSignal
         )
         {
-            var key = ServiceKey(config, service.Name);
+            var key = ServiceKey(config, service.Name, env);
             var neededServices = resolved.Where(entry => service.Needs.Contains(entry.Name)).ToList();
             return await Services
                 .AcquireAsync(
@@ -531,7 +546,8 @@ internal static class RunApps
                 Ready = hooks.Ready,
                 StopFailed = hooks.StopFailed,
                 ProjectRoot = config.ProjectRoot,
-                Ci = config.Ci,
+                Env = env,
+                Ci = env is null ? config.Ci : E2EConfig.IsCi(name => env.GetValueOrDefault(name)),
                 Exited = _ =>
                 {
                     failures.Expect();
@@ -649,10 +665,7 @@ internal static class RunApps
             }
         }
 
-        lock (ServicesOfGate)
-        {
-            ServicesOfCache.Remove(ConfigKey(config));
-        }
+        ForgetServicesOf(config);
     }
 
     /// <summary>The target failures of the config's current run.</summary>
@@ -673,19 +686,86 @@ internal static class RunApps
 
     private static string ConfigKey(E2EConfig config) => config.ConfigPath ?? config.ProjectRoot;
 
-    // Drops a config's merged services view when one of its services stops, so yielded objects are not kept and the next read rebuilds it.
+    // Drops a config's merged services views when one of its services stops, so yielded objects are not kept and the next read rebuilds them.
     private static void ForgetServicesOf(E2EConfig config)
     {
+        var prefix = ConfigKey(config) + "\0values:";
         lock (ServicesOfGate)
         {
-            ServicesOfCache.Remove(ConfigKey(config));
+            foreach (
+                var key in ServicesOfCache.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal)).ToArray()
+            )
+            {
+                ServicesOfCache.Remove(key);
+            }
         }
     }
 
-    private static string ServiceKey(E2EConfig config, string name) => ConfigKey(config) + "\0service:" + name;
+    // The key of the environment a holder resolves against: the process's (null, or an explicit copy of it) shares one bucket, and any other
+    // environment is keyed by its contents, so two holders with different environments never share a service.
+    private static string EnvironmentKey(IReadOnlyDictionary<string, string?>? env)
+    {
+        if (env is null || SameEnvironment(env, ManagedProcess.ProcessEnvironment()))
+        {
+            return "process";
+        }
 
-    private static string RunServicesKey(E2EConfig config, IReadOnlyList<TargetConfig> targets) =>
-        ConfigKey(config) + "\0run:" + string.Join('\0', targets.Select(target => target.Name));
+        var canonical = new StringBuilder();
+        foreach (var (name, value) in env.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            canonical.Append(name.Length).Append(':').Append(name).Append('=');
+            if (value is null)
+            {
+                canonical.Append("-1");
+            }
+            else
+            {
+                canonical.Append(value.Length).Append(':').Append(value);
+            }
+
+            canonical.Append(';');
+        }
+
+        return Ids.Sha256Hex(canonical.ToString());
+    }
+
+    private static bool SameEnvironment(
+        IReadOnlyDictionary<string, string?> first,
+        IReadOnlyDictionary<string, string?> second
+    )
+    {
+        if (first.Count != second.Count)
+        {
+            return false;
+        }
+
+        foreach (var (name, value) in first)
+        {
+            if (!second.TryGetValue(name, out var other) || !string.Equals(value, other, StringComparison.Ordinal))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static string ServiceKey(E2EConfig config, string name, IReadOnlyDictionary<string, string?>? env) =>
+        ConfigKey(config) + "\0service:" + EnvironmentKey(env) + "\0" + name;
+
+    private static string ServicesOfKey(E2EConfig config, IReadOnlyDictionary<string, string?>? env) =>
+        ConfigKey(config) + "\0values:" + EnvironmentKey(env);
+
+    private static string RunServicesKey(
+        E2EConfig config,
+        IReadOnlyList<TargetConfig> targets,
+        IReadOnlyDictionary<string, string?>? env
+    ) =>
+        ConfigKey(config)
+        + "\0run:"
+        + EnvironmentKey(env)
+        + "\0"
+        + string.Join('\0', targets.Select(target => target.Name));
 
     private static ServiceValues MergeValues(IEnumerable<ServiceValues> parts)
     {

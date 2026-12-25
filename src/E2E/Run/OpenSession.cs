@@ -28,7 +28,7 @@ public sealed record OpenHostOptions
     /// <summary>The target to open. It may be omitted only when the config declares one target. Upstream's <c>target</c>.</summary>
     public string? Target { get; init; }
 
-    /// <summary>The variables the config and the engine's prepare and worker read; null is the process environment. Upstream's <c>env</c>.</summary>
+    /// <summary>The variables the config, its services, and the engine's prepare and worker read; null is the process environment. Upstream's <c>env</c>.</summary>
     public IReadOnlyDictionary<string, string?>? Env { get; init; }
 
     /// <summary>Whether a web target opens a visible window. Upstream's <c>headed</c>.</summary>
@@ -184,7 +184,13 @@ public sealed class E2EHost : IAsyncDisposable
 
             // The target's services start before the host opens, and a served app's URL is the service's.
             var acquisition = await RunApps
-                .AcquireAsync(config, declared, notice is null ? null : (line, _) => notice(line), cancellationToken)
+                .AcquireAsync(
+                    config,
+                    declared,
+                    notice is null ? null : (line, _) => notice(line),
+                    cancellationToken,
+                    env: options.Env
+                )
                 .ConfigureAwait(false);
             var (target, processes) = acquisition;
             apps = processes;

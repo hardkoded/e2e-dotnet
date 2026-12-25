@@ -309,6 +309,10 @@ targets run on one engine object, and its worker shuts down after its tests.
   the services its targets with tests to run see or need; an `e2e mcp` session
   shares each service it needs with the other sessions and lists only the
   services it sees in its opening text.
+- **Service environment:** a service reads the run's environment in
+  `context.Env` (a fixture's `RunEnvironment`, `OpenHostOptions.Env`, or the
+  process's when the run sets none). Runs in one process with different
+  environments do not share a service: each starts its own.
 - **Services that need services:** pass `needs` (a dictionary of the services,
   keyed by their config names, each the same object the config has) to
   `Define.DefineService`. They start first, even with `autoStart: false`, and

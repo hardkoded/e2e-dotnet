@@ -26,7 +26,10 @@ public sealed record ServiceStartContext(CancellationToken Signal, ServiceValues
     /// <summary>The absolute project root directory (upstream's <c>projectRoot</c>). Resolve relative paths against it. Unset, the current directory.</summary>
     public string ProjectRoot { get; init; } = Directory.GetCurrentDirectory();
 
-    /// <summary>The environment variables of the runner (upstream's <c>env</c>): those of this process, unless a caller that starts the service sets others.</summary>
+    /// <summary>
+    /// The environment variables of the runner (upstream's <c>env</c>): the environment the run resolves against, such as
+    /// <c>E2EFixture.RunEnvironment</c> when a fixture overrides it; this process's when the run sets none.
+    /// </summary>
     public IReadOnlyDictionary<string, string?> Env
     {
         get => _env ??= ManagedProcess.ProcessEnvironment();
