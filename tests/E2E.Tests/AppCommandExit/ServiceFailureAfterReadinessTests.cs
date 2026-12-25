@@ -13,26 +13,34 @@ public sealed class ServiceFailureAfterReadinessTests
 {
     // The targets run one after another here, not side by side.
     [Fact]
-    public async Task Partial_Stops_only_the_targets_that_need_a_service_once_it_reports_a_failure()
+    public async Task Partial_Stops_only_the_targets_that_need_a_service_directly_or_through_another_one_once_it_reports_a_failure()
     {
         var project = RunProject.CreateProject();
         try
         {
             Action? crash = null;
             var queue = Define.DefineService(context => Started(context, value => crash = value), autoStart: false);
+            var consumer = Define.DefineService(
+                _ => Consuming(),
+                autoStart: false,
+                needs: new Dictionary<string, Service> { ["queue"] = queue }
+            );
             var outcome = await RunAsync(
                 project,
                 """
                 { "cache": "off", "targets": [
                   { "name": "a", "app": { "url": "https://counter.test" }, "needs": { "queue": {} } },
-                  { "name": "b", "app": { "url": "https://counter.test" } }
+                  { "name": "b", "app": { "url": "https://counter.test" } },
+                  { "name": "c", "app": { "url": "https://counter.test" }, "needs": { "consumer": {} } }
                 ] }
                 """,
-                new Dictionary<string, Service> { ["queue"] = queue },
+                new Dictionary<string, Service> { ["queue"] = queue, ["consumer"] = consumer },
                 new InMemoryTest("running test", async session =>
                 {
                     if (session.Target == "a")
                     {
+                        // Upstream's targets run at once and the failure waits for `c` to use the service. Here they run one after another,
+                        // so `c` is left out where upstream interrupts it.
                         crash!();
                         await Forever();
                     }
@@ -47,11 +55,18 @@ public sealed class ServiceFailureAfterReadinessTests
             );
             Assert.Equal([ResultStatus.Interrupted, ResultStatus.Skipped], StatusesOf(outcome, "a"));
             Assert.Equal([ResultStatus.Passed, ResultStatus.Passed], StatusesOf(outcome, "b"));
+            Assert.Equal([ResultStatus.Skipped, ResultStatus.Skipped], StatusesOf(outcome, "c"));
         }
         finally
         {
             project.Cleanup();
         }
+    }
+
+    private static async IAsyncEnumerable<object> Consuming()
+    {
+        await Task.Yield();
+        yield return new object();
     }
 
     private static async IAsyncEnumerable<object> Started(ServiceStartContext context, Action<Action> expose)

@@ -86,7 +86,8 @@ internal static class RunApps
         TargetConfig target,
         Action<string, NoticeLevel>? notice,
         CancellationToken cancellationToken,
-        CancellationToken force = default
+        CancellationToken force = default,
+        Action<string, TimeSpan>? serviceReady = null
     )
     {
         ArgumentNullException.ThrowIfNull(config);
@@ -98,7 +99,8 @@ internal static class RunApps
                 cancellationToken,
                 cancelOnCallerCancel: false,
                 failOnExit: true,
-                force: force
+                force: force,
+                serviceReady: serviceReady
             )
             .ConfigureAwait(false);
         try
@@ -320,7 +322,8 @@ internal static class RunApps
         CancellationToken force = default,
         bool cancelOnCallerCancel = true,
         Action<string, E2EException>? serviceFailed = null,
-        bool failOnExit = false
+        bool failOnExit = false,
+        Action<string, TimeSpan>? serviceReady = null
     )
     {
         // Upstream's servicesToStart: a service with autoStart: false starts only when a target lists it in needs, or when a service that starts
@@ -332,9 +335,12 @@ internal static class RunApps
         {
             Starting = name => RunEvents.Emit(new SetupEvent(ServiceStep(name), SetupState.Started)),
             Ready = (name, duration) =>
+            {
+                serviceReady?.Invoke(name, duration);
                 RunEvents.Emit(
                     new SetupEvent(ServiceStep(name), SetupState.Finished, (long)duration.TotalMilliseconds)
-                ),
+                );
+            },
             StopFailed = failure =>
             {
                 say("cleanup after a failed start: " + failure.Message, NoticeLevel.Warning);
@@ -397,21 +403,13 @@ internal static class RunApps
                         {
                             // The services it needs are held all at once; each start orders itself after its own needs.
                             var holds = neededServices
-                                .Select(need =>
-                                    HoldAsync(
-                                        need,
-                                        scope,
-                                        false,
-                                        failed,
-                                        cancelled =>
+                                .Select(need => HoldAsync(need, scope, false, failed, cancelled =>
+                                    {
+                                        lock (needed)
                                         {
-                                            lock (needed)
-                                            {
-                                                needed.Add(cancelled);
-                                            }
+                                            needed.Add(cancelled);
                                         }
-                                    )
-                                )
+                                    }))
                                 .ToArray();
                             await ((Task)Task.WhenAll(holds)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                             lock (needed)
@@ -458,7 +456,8 @@ internal static class RunApps
                             // A service that is ready although its start was cancelled goes to the pool, which stops it in its turn.
                             if (startSignal.IsCancellationRequested && !run.Values.ContainsKey(service.Name))
                             {
-                                await run.StopAsync(_ => { }, force).ConfigureAwait(false);
+                                await run.StopAsync(failure => hooks.StopFailed?.Invoke(failure), force)
+                                    .ConfigureAwait(false);
                                 startSignal.ThrowIfCancellationRequested();
                             }
 
@@ -609,14 +608,11 @@ internal static class RunApps
             }
 
             await RunServices
-                .StartByNeedsAsync(
-                    toStart,
-                    cancellationToken,
-                    async (service, starting, startFailed, turns) =>
-                        Keep(
-                            await HoldAsync(service, starting, cancelOnCallerCancel, startFailed, Keep, turns)
-                                .ConfigureAwait(false)
-                        )
+                .StartByNeedsAsync(toStart, cancellationToken, async (service, starting, startFailed, turns) =>
+                    Keep(
+                        await HoldAsync(service, starting, cancelOnCallerCancel, startFailed, Keep, turns)
+                            .ConfigureAwait(false)
+                    )
                 )
                 .ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();

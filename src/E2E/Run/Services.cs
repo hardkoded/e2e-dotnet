@@ -47,12 +47,15 @@ internal static class ResolvedServices
         }
 
         return StartupOrder([
-            .. entries.Select((entry, index) => new ResolvedService(
-                index,
-                entry.Name,
-                entry.Service,
-                NeededNames("service \"" + entry.Name + "\"", entry.Service.Needs, names, entries)
-            )),
+            .. entries.Select(
+                (entry, index) =>
+                    new ResolvedService(
+                        index,
+                        entry.Name,
+                        entry.Service,
+                        NeededNames("service \"" + entry.Name + "\"", entry.Service.Needs, names, entries)
+                    )
+            ),
         ]);
     }
 
@@ -308,23 +311,27 @@ internal sealed class ServiceHooks
 internal sealed class StartTurns
 {
     private readonly Lock _gate = new();
-    private readonly List<Action> _waiting = [];
+    private readonly List<Func<Action>> _waiting = [];
+    private readonly TaskCompletionSource _launched = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _released;
+
+    /// <summary>Completes once every turn ran and what waits on each has seen its outcome.</summary>
+    public Task Launched => _launched.Task;
 
     /// <summary>Runs <paramref name="run"/> at <see cref="Release"/>, or now when the turns were released already.</summary>
     public Task<TResult> Take<TResult>(Func<TResult> run)
     {
-        // Asynchronous continuations: what waits on one turn must not run before the next turn does.
-        var done = new TaskCompletionSource<TResult>(TaskCreationOptions.RunContinuationsAsynchronously);
-        void Turn()
+        var done = new TaskCompletionSource<TResult>();
+        Action Turn()
         {
             try
             {
-                done.SetResult(run());
+                var result = run();
+                return () => done.SetResult(result);
             }
             catch (Exception cause)
             {
-                done.SetException(cause);
+                return () => done.SetException(cause);
             }
         }
 
@@ -337,13 +344,13 @@ internal sealed class StartTurns
             }
         }
 
-        Turn();
+        Turn()();
         return done.Task;
     }
 
     public void Release()
     {
-        Action[] turns;
+        Func<Action>[] turns;
         lock (_gate)
         {
             _released = true;
@@ -351,9 +358,23 @@ internal sealed class StartTurns
             _waiting.Clear();
         }
 
-        foreach (var turn in turns)
+        // Every turn runs before anything that waits on one does, as upstream's microtasks run before the reactions to them.
+        var settle = turns.Select(turn => turn()).ToArray();
+
+        // Without a synchronization context, what waits on a turn runs inline, so a start that failed at once is seen before Launched.
+        var context = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(null);
+        try
         {
-            turn();
+            foreach (var each in settle)
+            {
+                each();
+            }
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(context);
+            _launched.TrySetResult();
         }
     }
 }
@@ -529,7 +550,16 @@ internal sealed class RunServices : IAppProcesses
             ServiceValues available;
             lock (values)
             {
-                available = needs.Count == 0 ? ServiceValues.Empty : Pick(needed ?? run.Values, needs);
+                // In the order of `services`, whichever of the ones it needs became ready first.
+                available =
+                    needs.Count == 0
+                        ? ServiceValues.Empty
+                        : Pick(
+                            needed ?? run.Values,
+                            needed is null
+                                ? [.. services.Select(each => each.Name).Where(each => needs.Contains(each))]
+                                : [.. needed.Keys.Where(each => needs.Contains(each))]
+                        );
             }
 
             var value = await StartServiceAsync(
@@ -721,6 +751,7 @@ internal sealed class RunServices : IAppProcesses
         Action<string> notice = message => hooks.Notice?.Invoke(name, message, NoticeLevel.Info);
         var context = new ServiceStartContext(controller.Token, needed)
         {
+            Launched = turns.Launched,
             Publishing = live.Publish,
             Ci = hooks.Ci,
             Exiting = () =>

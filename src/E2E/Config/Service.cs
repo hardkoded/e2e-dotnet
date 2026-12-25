@@ -19,6 +19,10 @@ namespace E2E;
 /// </param>
 public sealed record ServiceStartContext(CancellationToken Signal, ServiceValues Services)
 {
+    // Completes once the services started together with this one ran their first code (.NET-only: upstream's event loop runs all of it
+    // before any I/O of one of them completes).
+    internal Task Launched { get; init; } = Task.CompletedTask;
+
     private static readonly Action<string> s_noNotice = static _ => { };
     private static readonly Action<Exception> s_noFail = static _ => { };
     private IReadOnlyDictionary<string, string?>? _env;
