@@ -27,7 +27,9 @@ public sealed class SecureFieldOverridesTests
     [InlineData(
         "const lower = String.prototype.toLowerCase; String.prototype.toLowerCase = function () { const value = lower.call(this); return value === 'password' ? 'text' : value; };"
     )]
-    [InlineData("Element.prototype.matches = () => false; Reflect.apply = () => false;")]
+    [InlineData(
+        "const read = Element.prototype.getAttribute; Element.prototype.getAttribute = function (name) { return name === 'type' || name === 'autocomplete' ? 'text' : read.call(this, name); }; Element.prototype.matches = () => false; Reflect.apply = () => false;"
+    )]
     public async Task Keeps_a_password_secure_when_the_page_replaces_what_reads_it(string script) =>
         await AssertKeptSecureAsync("type=\"password\"", script);
 
