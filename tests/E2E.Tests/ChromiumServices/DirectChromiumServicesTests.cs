@@ -23,7 +23,7 @@ public sealed class DirectChromiumServicesTests
     private const string Page = "<!DOCTYPE html><html><body><h1>idb</h1></body></html>";
 
     private static Task<IEngineSession> StartAsync(string url) =>
-        new WebEngine(new WebEngineOptions { Headless = true }).StartAsync(
+        new WebEngineAdapter(new WebEngineOptions { Headless = true }).StartAsync(
             new EngineStartOptions { BaseUrl = url, ActionTimeout = TimeSpan.FromSeconds(30) },
             CancellationToken.None
         );
@@ -93,7 +93,7 @@ public sealed class DirectChromiumServicesTests
         });
         await using var session = await StartAsync(site.Url);
         await session.OpenAsync(site.Url, CancellationToken.None);
-        var surface = WebEngine.SurfaceOf(session)!;
+        var surface = WebEngineAdapter.SurfaceOf(session)!;
         var routed = new List<string>();
         await surface
             .Context()
@@ -156,7 +156,7 @@ public sealed class DirectChromiumServicesTests
                     return;
             }
         });
-        await using var session = await new WebEngine(
+        await using var session = await new WebEngineAdapter(
             new WebEngineOptions
             {
                 Headless = true,
@@ -166,7 +166,7 @@ public sealed class DirectChromiumServicesTests
             }
         ).StartAsync(new EngineStartOptions { BaseUrl = site.Url }, CancellationToken.None);
         await session.OpenAsync(site.Url + "isolated", CancellationToken.None);
-        var tab = WebEngine.SurfaceOf(session)!.Page();
+        var tab = WebEngineAdapter.SurfaceOf(session)!.Page();
         Assert.True(await tab.EvaluateAsync<bool>("() => crossOriginIsolated"));
         Assert.Equal(
             ["de-DE", "Dispatch/23", "de-DE", "Pacific/Chatham"],
@@ -228,7 +228,7 @@ public sealed class DirectChromiumServicesTests
             new E2ESessionOptions
             {
                 EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new WebEngine(new WebEngineOptions { Headless = true })
+                    new WebEngineAdapter(new WebEngineOptions { Headless = true })
                 ),
                 BaseUrl = site.Url,
                 TestTitle = "direct Chromium services",
@@ -368,7 +368,7 @@ public sealed class DirectChromiumServicesTests
         await using var session = await StartAsync(site.Url);
         await session.RestoreStateAsync(Snapshot(origin, value, version: 2), CancellationToken.None);
         await session.OpenAsync(site.Url, CancellationToken.None);
-        var readBack = await WebEngine
+        var readBack = await WebEngineAdapter
             .SurfaceOf(session)!
             .Page()
             .EvaluateAsync<JsonElement>(

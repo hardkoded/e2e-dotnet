@@ -39,7 +39,11 @@ internal static class BrowserInfoHarness
         );
 
     /// <summary>Starts an attempt of <paramref name="engine"/> (upstream's <c>startAttempt</c>).</summary>
-    public static Task<IEngineSession> StartAttemptAsync(WebEngine engine, string baseUrl, string artifactsDir) =>
+    public static Task<IEngineSession> StartAttemptAsync(
+        WebEngineAdapter engine,
+        string baseUrl,
+        string artifactsDir
+    ) =>
         engine.StartAsync(
             new EngineStartOptions
             {
@@ -54,11 +58,11 @@ internal static class BrowserInfoHarness
     public static async Task WithBrowserAsync(
         WebEngineOptions options,
         TinySite app,
-        Func<Browser, WebEngine, Task> body
+        Func<Browser, WebEngineAdapter, Task> body
     )
     {
         var artifactsDir = Directory.CreateTempSubdirectory("e2e-browser-info-").FullName;
-        var engine = new WebEngine(options);
+        var engine = new WebEngineAdapter(options);
         try
         {
             await using var session = await StartAttemptAsync(engine, app.Url, artifactsDir);

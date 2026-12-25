@@ -7,7 +7,7 @@ namespace E2E.Engine;
 /// <summary>
 /// Picks the engine of a config target for <c>e2e explore</c> and <c>e2e mcp</c>. There is no upstream counterpart: upstream's config
 /// holds a live engine handle, and the port's <c>e2e.config.json</c> names a platform instead. The platform decides: <c>web</c> is a
-/// <see cref="WebEngine"/>, <c>ios</c> and <c>android</c> are built by <c>mobile</c>, which <c>E2E.Mobile</c> supplies, and <c>macos</c> by <c>macos</c>, which <c>E2E.Desktop</c> supplies.
+/// <see cref="WebEngineAdapter"/>, <c>ios</c> and <c>android</c> are built by <c>mobile</c>, which <c>E2E.Mobile</c> supplies, and <c>macos</c> by <c>macos</c>, which <c>E2E.Desktop</c> supplies.
 /// </summary>
 internal static class TargetEngines
 {
@@ -31,7 +31,7 @@ internal static class TargetEngines
 
         IEngine engine = target.Platform switch
         {
-            "web" => new WebEngine(new WebEngineOptions { Headless = headless, Browser = browser }),
+            "web" => new WebEngineAdapter(new WebEngineOptions { Headless = headless, Browser = browser }),
             "ios" or "android" => (
                 mobile
                 ?? throw new ConfigurationException(

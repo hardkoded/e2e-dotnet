@@ -48,7 +48,7 @@ public sealed class TargetEngineChoiceTests
         var engine = TargetEngines.Create(web, headless: true, mobile: _ =>
             throw new InvalidOperationException("no device engine for web")
         );
-        Assert.IsType<WebEngine>(engine);
+        Assert.IsType<WebEngineAdapter>(engine);
     }
 
     [Theory]

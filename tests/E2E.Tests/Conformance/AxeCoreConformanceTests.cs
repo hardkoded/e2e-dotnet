@@ -193,7 +193,7 @@ public sealed class AxePage : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        await WebEngine.EnsureChromiumAsync(headed: false, CancellationToken.None);
+        await WebEngineAdapter.EnsureChromiumAsync(headed: false, CancellationToken.None);
         _playwright = await Playwright.CreateAsync();
         try
         {

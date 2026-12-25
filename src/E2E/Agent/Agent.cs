@@ -1448,7 +1448,7 @@ public sealed partial class Agent
 
     // No upstream equivalent: upstream redacts each node field once, when it builds the observation (redactNode).
     // The port keeps the raw nodes, since the engine reads a node's name, role, and test id as the page wrote them
-    // (WebEngine.RequireNoNewTwinAsync), so each place that shows or records a field redacts it.
+    // (WebEngineAdapter.RequireNoNewTwinAsync), so each place that shows or records a field redacts it.
     internal static string? RedactField(string? text, int limit, Redactor redactor)
     {
         return text is null ? null : AgentObservation.RedactText(text, redactor, limit);

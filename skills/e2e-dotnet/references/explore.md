@@ -57,7 +57,7 @@ run: only reported issues fail the verdict.
 
 `Explore.ExploreAsync(new ExploreOptions { Goal = ..., MaxSteps = 4 })` returns
 an `ExploreOutcome`; read `outcome.Explore.Findings`. It finds the nearest
-`e2e.config.json` from `Cwd` (or reads `ConfigPath`), drives a `WebEngine`
+`e2e.config.json` from `Cwd` (or reads `ConfigPath`), drives a `WebEngineAdapter`
 unless `Engine` or `EngineHandle` names another, and runs as the config's `default` agent, or the
 one `Agent` names. An unknown agent or target, a goal over 2000 characters, a
 budget out of range, and an agent with no model throw before anything starts.

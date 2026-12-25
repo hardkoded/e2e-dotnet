@@ -19,7 +19,7 @@ public sealed class RecordingTests : IAsyncLifetime
     private static readonly CancellationToken None = CancellationToken.None;
 
     private readonly List<string> _made = [];
-    private readonly List<WebEngine> _workers = [];
+    private readonly List<WebEngineAdapter> _workers = [];
     private RemoteChrome _remote = null!;
 
     public async Task InitializeAsync() => _remote = await RemoteChrome.LaunchAsync();
@@ -87,7 +87,7 @@ public sealed class RecordingTests : IAsyncLifetime
     {
         var (session, artifactsDir) = await RecordingWorker(new ToyCloud());
         await session.StartVideoAsync(None);
-        await WebEngine.EnsurePageAsync(session);
+        await WebEngineAdapter.EnsurePageAsync(session);
         var segments = await session.StopVideoAsync(None);
         var recorded = Assert.IsType<VideoFile>(Assert.Single(segments));
         Assert.Equal("video/webm", recorded.Data.Type);
@@ -126,7 +126,7 @@ public sealed class RecordingTests : IAsyncLifetime
         var second = sessions[1];
         await Task.WhenAll(first.StartVideoAsync(None), second.StartVideoAsync(None));
         Assert.Single(cloud.Recorded);
-        await Task.WhenAll(WebEngine.EnsurePageAsync(first), WebEngine.EnsurePageAsync(second));
+        await Task.WhenAll(WebEngineAdapter.EnsurePageAsync(first), WebEngineAdapter.EnsurePageAsync(second));
         var segments = await Task.WhenAll(first.StopVideoAsync(None), second.StopVideoAsync(None));
         Assert.Equal(
             ["video/mp4", "video/webm"],
@@ -288,11 +288,11 @@ public sealed class RecordingTests : IAsyncLifetime
     }
 
     /// <summary>A worker holding slot 0's lease on the real browser.</summary>
-    private async Task<WebEngine> PreparedWorker(ToyCloud cloud)
+    private async Task<WebEngineAdapter> PreparedWorker(ToyCloud cloud)
     {
         cloud.OnAcquire = (request, token) =>
             Task.FromResult<BrowserLease>(new ToyLease { Id = "lease-0", CdpEndpoint = _remote.Endpoint });
-        var worker = new WebEngine(new WebEngineOptions { Browser = cloud });
+        var worker = new WebEngineAdapter(new WebEngineOptions { Browser = cloud });
         _workers.Add(worker);
         var prepared = await worker.PrepareAsync(Runner.PrepareInfo(1), None);
         worker.Init(Runner.InitInfo(0, Runner.Widen(prepared.Env)));

@@ -22,7 +22,7 @@ public sealed class DownloadsThroughAProviderTests : IAsyncLifetime
 
     private readonly List<string> _made = [];
     private RemoteChrome? _remote;
-    private WebEngine? _worker;
+    private WebEngineAdapter? _worker;
     private IEngineSession? _session;
 
     public Task InitializeAsync() => Task.CompletedTask;
@@ -100,7 +100,7 @@ public sealed class DownloadsThroughAProviderTests : IAsyncLifetime
                 },
             },
         };
-        _worker = new WebEngine(new WebEngineOptions { Browser = cloud });
+        _worker = new WebEngineAdapter(new WebEngineOptions { Browser = cloud });
         var prepared = await _worker.PrepareAsync(ToyRunner.PrepareInfo(1), None);
         _worker.Init(ToyRunner.InitInfo(0, ToyRunner.Widen(prepared.Env)));
         var reported = new List<(string SuggestedFilename, string Text)>();
@@ -120,7 +120,7 @@ public sealed class DownloadsThroughAProviderTests : IAsyncLifetime
             None
         );
         await _session.OpenAsync(app.Url + "/login", None);
-        var page = WebEngine.SurfaceOf(_session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(_session)!.Page();
         await page.EvaluateAsync(
             """
             (downloadCount) => {
@@ -228,7 +228,7 @@ public sealed class DownloadsThroughAProviderTests : IAsyncLifetime
                 },
             },
         };
-        _worker = new WebEngine(new WebEngineOptions { Browser = cloud });
+        _worker = new WebEngineAdapter(new WebEngineOptions { Browser = cloud });
         var prepared = await _worker.PrepareAsync(ToyRunner.PrepareInfo(1), None);
         _worker.Init(ToyRunner.InitInfo(0, ToyRunner.Widen(prepared.Env)));
         var reported = new List<EngineDownload>();
@@ -247,7 +247,7 @@ public sealed class DownloadsThroughAProviderTests : IAsyncLifetime
             None
         );
         await _session.OpenAsync(app.Url, None);
-        var page = WebEngine.SurfaceOf(_session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(_session)!.Page();
         await page.EvaluateAsync(
             """
             () => {

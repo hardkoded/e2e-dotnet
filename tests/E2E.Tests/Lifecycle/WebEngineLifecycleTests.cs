@@ -19,7 +19,7 @@ public sealed class WebEngineLifecycleTests
     public async Task Serves_consecutive_attempts_from_one_browser_and_survives_an_attempt_close()
     {
         using var site = await FixtureApp.StartAsync();
-        var engine = new WebEngine(new WebEngineOptions { Headless = true });
+        var engine = new WebEngineAdapter(new WebEngineOptions { Headless = true });
 
         await using (var first = await OpenAttemptAsync(engine, site.Url))
         {
@@ -36,7 +36,7 @@ public sealed class WebEngineLifecycleTests
     public async Task Relaunches_after_dispose_and_stays_idempotent()
     {
         using var site = await FixtureApp.StartAsync();
-        var engine = new WebEngine(new WebEngineOptions { Headless = true });
+        var engine = new WebEngineAdapter(new WebEngineOptions { Headless = true });
         var first = await OpenAttemptAsync(engine, site.Url);
         Assert.Equal("Home", await HeadingAsync(first));
         await first.DisposeAsync();
@@ -50,7 +50,7 @@ public sealed class WebEngineLifecycleTests
     public async Task Opens_a_second_startAttempt_beside_the_first_and_keeps_the_first_intact()
     {
         using var site = await FixtureApp.StartAsync();
-        var engine = new WebEngine(new WebEngineOptions { Headless = true });
+        var engine = new WebEngineAdapter(new WebEngineOptions { Headless = true });
         await using var first = await OpenAttemptAsync(engine, site.Url);
 
         // `context.create()` asks for a second handle of the same engine: the worker holds both, each in a browser context of its own.
@@ -70,7 +70,7 @@ public sealed class WebEngineLifecycleTests
     public async Task Reports_a_pages_events_and_a_dialog_no_step_took_to_the_handle_it_happened_on_the_dialog_once_at_flush()
     {
         using var site = await FixtureApp.StartAsync();
-        var engine = new WebEngine(new WebEngineOptions { Headless = true });
+        var engine = new WebEngineAdapter(new WebEngineOptions { Headless = true });
         var firstLogs = new ConcurrentQueue<AppLogEntry>();
         var firstErrors = new ConcurrentQueue<Exception>();
         var secondLogs = new ConcurrentQueue<AppLogEntry>();
@@ -119,7 +119,7 @@ public sealed class WebEngineLifecycleTests
     {
         using var site = await FixtureApp.StartAsync();
         await using var session = await OpenAttemptAsync(
-            new WebEngine(new WebEngineOptions { Headless = true }),
+            new WebEngineAdapter(new WebEngineOptions { Headless = true }),
             site.Url
         );
 
@@ -140,7 +140,7 @@ public sealed class WebEngineLifecycleTests
 
         // A restart keeps the persisted state and shows nothing until the harness reopens the app.
         await session.RestartAsync(CancellationToken.None);
-        Assert.Equal("about:blank", WebEngine.SurfaceOf(session)!.Page().Url);
+        Assert.Equal("about:blank", WebEngineAdapter.SurfaceOf(session)!.Page().Url);
         // The port's Route is the URL without its origin, so about:blank reads "blank" where upstream's location reads the whole URL.
         Assert.Equal("blank", (await session.ObserveAsync(CancellationToken.None)).Route);
         await session.OpenAsync(site.Url + "state", CancellationToken.None);
@@ -170,7 +170,9 @@ public sealed class WebEngineLifecycleTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = EngineHandleAdapter.ToHandle(new WebEngine(new WebEngineOptions { Headless = true })),
+                EngineHandle = EngineHandleAdapter.ToHandle(
+                    new WebEngineAdapter(new WebEngineOptions { Headless = true })
+                ),
                 BaseUrl = site.Url,
                 TestTitle = "web engine lifecycle",
                 TestTimeout = TimeSpan.FromSeconds(60),
@@ -179,7 +181,7 @@ public sealed class WebEngineLifecycleTests
         await WebEngineTests.RunAsync(session, async () =>
         {
             await session.App.OpenAsync();
-            var browser = WebEngine.SurfaceOf(session.Engine)!.Context().Browser!;
+            var browser = WebEngineAdapter.SurfaceOf(session.Engine)!.Context().Browser!;
             var cdp = await browser.NewBrowserCDPSessionAsync();
             var info = await cdp.SendAsync("SystemInfo.getProcessInfo");
             var pid = info!
@@ -199,7 +201,7 @@ public sealed class WebEngineLifecycleTests
 
             await session.App.OpenAsync();
             Assert.Equal(1, await session.Screen.GetByRole("heading").CountAsync());
-            Assert.Single(WebEngine.SurfaceOf(session.Engine)!.Context().Pages);
+            Assert.Single(WebEngineAdapter.SurfaceOf(session.Engine)!.Context().Pages);
         });
     }
 
@@ -208,7 +210,7 @@ public sealed class WebEngineLifecycleTests
     {
         using var site = await FixtureApp.StartAsync();
         await using var session = await OpenAttemptAsync(
-            new WebEngine(new WebEngineOptions { Headless = true }),
+            new WebEngineAdapter(new WebEngineOptions { Headless = true }),
             site.Url
         );
         await session.OpenAsync(site.Url + "state?set=kept", CancellationToken.None);
@@ -249,11 +251,11 @@ public sealed class WebEngineLifecycleTests
     {
         using var site = await FixtureApp.StartAsync();
         await using var session = await OpenAttemptAsync(
-            new WebEngine(new WebEngineOptions { Headless = true }),
+            new WebEngineAdapter(new WebEngineOptions { Headless = true }),
             site.Url
         );
         await session.OpenAsync(site.Url + "state?set=kept", CancellationToken.None);
-        var page = WebEngine.SurfaceOf(session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         await page.EvaluateAsync(
             "() => { document.cookie = 'user=alice'; sessionStorage.setItem('draft', 'unsaved'); }"
         );
@@ -279,7 +281,7 @@ public sealed class WebEngineLifecycleTests
             Assert.Equal("SESSION_INVALID", error.Code);
             Assert.DoesNotContain("private-value", error.Message);
             Assert.Null(error.InnerException);
-            Assert.Same(page, WebEngine.SurfaceOf(session)!.Page());
+            Assert.Same(page, WebEngineAdapter.SurfaceOf(session)!.Page());
             Assert.Equal(
                 ["user=alice", "kept", "unsaved"],
                 await page.EvaluateAsync<string[]>(
@@ -307,17 +309,17 @@ public sealed class WebEngineLifecycleTests
     {
         using var site = await FixtureApp.StartAsync();
         await using var session = await OpenAttemptAsync(
-            new WebEngine(new WebEngineOptions { Headless = true }),
+            new WebEngineAdapter(new WebEngineOptions { Headless = true }),
             site.Url
         );
         await session.OpenAsync(site.Url + "state?set=kept", CancellationToken.None);
-        var page = WebEngine.SurfaceOf(session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         await session.CaptureStateAsync(CancellationToken.None);
         var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
             session.RestoreStateAsync(new EngineStorageData(Encoding.UTF8.GetBytes("not json")), CancellationToken.None)
         );
         Assert.Equal("SESSION_INVALID", error.Code);
-        Assert.Same(page, WebEngine.SurfaceOf(session)!.Page());
+        Assert.Same(page, WebEngineAdapter.SurfaceOf(session)!.Page());
         Assert.Equal("kept", await page.EvaluateAsync<string>("() => localStorage.getItem('token')"));
         await session.ClearStateAsync(CancellationToken.None);
         Assert.True(page.IsClosed);
@@ -336,7 +338,7 @@ public sealed class WebEngineLifecycleTests
                 DeviceScaleFactor = 2,
             }
         );
-        var page = WebEngine.SurfaceOf(session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         Assert.Equal(2, await page.EvaluateAsync<double>("() => devicePixelRatio"));
 
         var screenshot = await session.ScreenshotAsync(CancellationToken.None);
@@ -365,7 +367,8 @@ public sealed class WebEngineLifecycleTests
                 DeviceScaleFactor = 2,
             }
         );
-        Task<double> Ratio() => WebEngine.SurfaceOf(session)!.Page().EvaluateAsync<double>("() => devicePixelRatio");
+        Task<double> Ratio() =>
+            WebEngineAdapter.SurfaceOf(session)!.Page().EvaluateAsync<double>("() => devicePixelRatio");
         var state = await session.CaptureStateAsync(CancellationToken.None);
 
         await session.ClearStateAsync(CancellationToken.None);
@@ -385,7 +388,7 @@ public sealed class WebEngineLifecycleTests
             site.Url + "form",
             new WebEngineOptions { Headless = true, Viewport = null }
         );
-        var page = WebEngine.SurfaceOf(session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         Assert.Null(page.ViewportSize);
         var measured = await page.EvaluateAsync<int[]>("() => [innerWidth, innerHeight]");
         Assert.True(measured[0] > 0);
@@ -423,12 +426,12 @@ public sealed class WebEngineLifecycleTests
     public async Task Swipes_the_scroll_container_under_the_viewport_centre_by_a_share_of_that_container_in_the_document_and_inside_a_shadow_root()
     {
         using var site = await FixtureApp.StartAsync();
-        await using var session = await new WebEngine(new WebEngineOptions { Headless = true }).StartAsync(
+        await using var session = await new WebEngineAdapter(new WebEngineOptions { Headless = true }).StartAsync(
             new EngineStartOptions(),
             CancellationToken.None
         );
         await session.OpenAsync(site.Url, CancellationToken.None);
-        var page = WebEngine.SurfaceOf(session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         var swipe = new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400));
         async Task<(int, int)> OffsetsAsync() =>
             (
@@ -523,12 +526,12 @@ public sealed class WebEngineLifecycleTests
     public async Task Swipes_the_viewport_by_its_own_size_when_the_pane_under_the_centre_is_at_its_end_unless_the_pane_stops_the_scroll_from_chaining_in_either_text_direction_writing_mode_or_flex_order()
     {
         using var site = await FixtureApp.StartAsync();
-        await using var session = await new WebEngine(new WebEngineOptions { Headless = true }).StartAsync(
+        await using var session = await new WebEngineAdapter(new WebEngineOptions { Headless = true }).StartAsync(
             new EngineStartOptions(),
             CancellationToken.None
         );
         await session.OpenAsync(site.Url, CancellationToken.None);
-        var page = WebEngine.SurfaceOf(session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         var swipe = new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400));
         async Task AtEndAsync(string overscroll)
         {
@@ -630,7 +633,7 @@ public sealed class WebEngineLifecycleTests
     public async Task Reports_an_unopened_page_as_INVALID_STATE_never_as_a_missing_node()
     {
         using var site = await FixtureApp.StartAsync();
-        await using var session = await new WebEngine(new WebEngineOptions { Headless = true }).StartAsync(
+        await using var session = await new WebEngineAdapter(new WebEngineOptions { Headless = true }).StartAsync(
             new EngineStartOptions { BaseUrl = site.Url, ActionTimeout = TimeSpan.FromSeconds(10) },
             CancellationToken.None
         );
@@ -642,7 +645,7 @@ public sealed class WebEngineLifecycleTests
     public async Task Cancels_an_in_flight_operation_when_its_signal_aborts_instead_of_waiting_out_Playwright()
     {
         using var site = await FixtureApp.StartAsync();
-        await using var session = await new WebEngine(new WebEngineOptions { Headless = true }).StartAsync(
+        await using var session = await new WebEngineAdapter(new WebEngineOptions { Headless = true }).StartAsync(
             new EngineStartOptions { BaseUrl = site.Url, ActionTimeout = TimeSpan.FromSeconds(10) },
             CancellationToken.None
         );
@@ -668,7 +671,7 @@ public sealed class WebEngineLifecycleTests
             new E2ESessionOptions
             {
                 EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new WebEngine(new WebEngineOptions { Headless = true, TestIdAttribute = "data-qa" })
+                    new WebEngineAdapter(new WebEngineOptions { Headless = true, TestIdAttribute = "data-qa" })
                 ),
                 BaseUrl = site.Url,
                 TestTitle = "web engine lifecycle > test id",
@@ -715,7 +718,7 @@ public sealed class WebEngineLifecycleTests
     public async Task Partial_Declares_the_full_deterministic_tier_plus_the_browser_fixture()
     {
         using var site = await FixtureApp.StartAsync();
-        var engine = new WebEngine(new WebEngineOptions { Headless = true });
+        var engine = new WebEngineAdapter(new WebEngineOptions { Headless = true });
         Assert.Equal("web", ((IEngine)engine).Name);
         // The port's capabilities are flags with no pointer, artifacts, or browser member: the pointer kinds are the session's own list,
         // and the browser fixture (Browser) is always there.
@@ -740,11 +743,11 @@ public sealed class WebEngineLifecycleTests
     {
         using var site = await FixtureApp.StartAsync();
         // The port has no endAttempt: a session is the attempt (a deliberate .NET design, see COMPATIBILITY.md). The cold engine's dispose, and a session that serves the page after it, are ported.
-        var cold = new WebEngine(new WebEngineOptions { Headless = true });
+        var cold = new WebEngineAdapter(new WebEngineOptions { Headless = true });
         await cold.DisposeAsync();
         await cold.DisposeAsync();
 
-        var engine = new WebEngine(new WebEngineOptions { Headless = true });
+        var engine = new WebEngineAdapter(new WebEngineOptions { Headless = true });
         await engine.DisposeAsync();
         await using var session = await OpenAttemptAsync(engine, site.Url);
         Assert.Equal("Home", await HeadingAsync(session));
@@ -758,7 +761,7 @@ public sealed class WebEngineLifecycleTests
         await using var session = await StartWithArtifactsAsync(site.Url, dir.Path);
         await session.OpenAsync(site.Url + "form", CancellationToken.None);
         await session.StartVideoAsync(CancellationToken.None);
-        var page = WebEngine.SurfaceOf(session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         var viewport = page.ViewportSize!;
         // Observations, actions, and captures run as they would without a recording.
         var observed = WebSemanticsTests
@@ -775,24 +778,24 @@ public sealed class WebEngineLifecycleTests
         var textbox = observed.First(node => node.Role == "textbox" && node.Name == "First");
         await session.PerformAsync(textbox, new LocatorAction.Fill("recorded"), CancellationToken.None);
         await session.ScreenshotArtifactAsync("shot", CancellationToken.None);
-        await SettleAsync(WebEngine.SurfaceOf(session)!.Page());
+        await SettleAsync(WebEngineAdapter.SurfaceOf(session)!.Page());
         // A restart closes the page and opens another, blank until the harness reopens the app: the recording continues in a second segment.
         await session.RestartAsync(CancellationToken.None);
-        Assert.NotSame(page, WebEngine.SurfaceOf(session)!.Page());
-        Assert.Equal("about:blank", WebEngine.SurfaceOf(session)!.Page().Url);
+        Assert.NotSame(page, WebEngineAdapter.SurfaceOf(session)!.Page());
+        Assert.Equal("about:blank", WebEngineAdapter.SurfaceOf(session)!.Page().Url);
         await session.OpenAsync(site.Url + "form", CancellationToken.None);
-        await SettleAsync(WebEngine.SurfaceOf(session)!.Page());
+        await SettleAsync(WebEngineAdapter.SurfaceOf(session)!.Page());
         // A state reset recreates the context; the recording continues in a third.
         await session.ClearStateAsync(CancellationToken.None);
-        Assert.Empty(WebEngine.SurfaceOf(session)!.Context().Pages);
+        Assert.Empty(WebEngineAdapter.SurfaceOf(session)!.Context().Pages);
         await session.OpenAsync(site.Url, CancellationToken.None);
-        await SettleAsync(WebEngine.SurfaceOf(session)!.Page());
+        await SettleAsync(WebEngineAdapter.SurfaceOf(session)!.Page());
         var segments = VideoFiles(await session.StopVideoAsync(CancellationToken.None));
         Assert.Equal(
             ["video/video.webm", "video/video-part2.webm", "video/video-part3.webm"],
             segments.Select(segment => segment.Relative())
         );
-        var viewer = WebEngine.SurfaceOf(session)!.Page();
+        var viewer = WebEngineAdapter.SurfaceOf(session)!.Page();
         foreach (var segment in segments)
         {
             await AssertSegmentAtViewportAsync(viewer, dir.Path, segment, viewport.Width, viewport.Height);
@@ -807,7 +810,7 @@ public sealed class WebEngineLifecycleTests
         await using var session = await StartWithArtifactsAsync(site.Url, dir.Path);
         // A host that records on demand, after the page is open.
         await session.OpenAsync(site.Url, CancellationToken.None);
-        var viewer = WebEngine.SurfaceOf(session)!.Page();
+        var viewer = WebEngineAdapter.SurfaceOf(session)!.Page();
         var viewport = viewer.ViewportSize!;
         List<VideoFile> segments = [];
         foreach (var url in new[] { site.Url + "form", site.Url })
@@ -835,7 +838,7 @@ public sealed class WebEngineLifecycleTests
         using var dir = new TempDirectory();
         await using var session = await StartWithArtifactsAsync(site.Url, dir.Path);
         await session.OpenAsync(site.Url, CancellationToken.None);
-        var page = WebEngine.SurfaceOf(session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         // Upstream spies on page.screencast.start to reject it with "screencast unavailable". The port cannot mock Playwright, so the start fails
         // for real: a screencast the test already runs on the page refuses a second one, and the failure reads Playwright's own message.
         await page.Screencast.StartAsync(new ScreencastStartOptions { Path = Path.Combine(dir.Path, "held.webm") });
@@ -849,7 +852,7 @@ public sealed class WebEngineLifecycleTests
         }
 
         await session.OpenAsync(site.Url + "form", CancellationToken.None);
-        Assert.Equal(site.Url + "form", WebEngine.SurfaceOf(session)!.Page().Url);
+        Assert.Equal(site.Url + "form", WebEngineAdapter.SurfaceOf(session)!.Page().Url);
     }
 
     [Fact]
@@ -860,9 +863,9 @@ public sealed class WebEngineLifecycleTests
         await using var session = await StartWithArtifactsAsync(site.Url, dir.Path);
         await session.StartVideoAsync(CancellationToken.None);
         // No tab opens before a navigation: the first page attaches its recorder as it opens.
-        Assert.Empty(WebEngine.SurfaceOf(session)!.Context().Pages);
+        Assert.Empty(WebEngineAdapter.SurfaceOf(session)!.Context().Pages);
         await session.OpenAsync(site.Url, CancellationToken.None);
-        await SettleAsync(WebEngine.SurfaceOf(session)!.Page());
+        await SettleAsync(WebEngineAdapter.SurfaceOf(session)!.Page());
         var segments = VideoFiles(await session.StopVideoAsync(CancellationToken.None));
         var file = new FileInfo(Path.Combine(dir.Path, "engine", "video", "video.webm"));
         var video = Assert.Single(segments);
@@ -875,7 +878,7 @@ public sealed class WebEngineLifecycleTests
     {
         using var site = await FixtureApp.StartAsync();
         using var dir = new TempDirectory();
-        var engine = new WebEngine(new WebEngineOptions { Headless = true });
+        var engine = new WebEngineAdapter(new WebEngineOptions { Headless = true });
         await using (var first = await StartWithArtifactsAsync(engine, site.Url, dir.Path))
         {
             await first.OpenAsync(site.Url + "login", CancellationToken.None);
@@ -1011,9 +1014,13 @@ public sealed class WebEngineLifecycleTests
     }
 
     private static Task<IEngineSession> StartWithArtifactsAsync(string url, string artifactsDir) =>
-        StartWithArtifactsAsync(new WebEngine(new WebEngineOptions { Headless = true }), url, artifactsDir);
+        StartWithArtifactsAsync(new WebEngineAdapter(new WebEngineOptions { Headless = true }), url, artifactsDir);
 
-    private static Task<IEngineSession> StartWithArtifactsAsync(WebEngine engine, string url, string artifactsDir) =>
+    private static Task<IEngineSession> StartWithArtifactsAsync(
+        WebEngineAdapter engine,
+        string url,
+        string artifactsDir
+    ) =>
         engine.StartAsync(
             new EngineStartOptions
             {
@@ -1042,7 +1049,7 @@ public sealed class WebEngineLifecycleTests
     }
 
     /// <summary>Starts an attempt on <paramref name="engine"/> and opens the home page.</summary>
-    private static async Task<IEngineSession> OpenAttemptAsync(WebEngine engine, string url)
+    private static async Task<IEngineSession> OpenAttemptAsync(WebEngineAdapter engine, string url)
     {
         var session = await engine.StartAsync(
             new EngineStartOptions { BaseUrl = url, ActionTimeout = TimeSpan.FromSeconds(10) },
@@ -1054,7 +1061,7 @@ public sealed class WebEngineLifecycleTests
 
     /// <summary>Starts an attempt on <paramref name="engine"/> whose app log and error events the test reads, and opens the home page.</summary>
     private static async Task<IEngineSession> OpenAttemptWithSinksAsync(
-        WebEngine engine,
+        WebEngineAdapter engine,
         string url,
         ConcurrentQueue<AppLogEntry> logs,
         ConcurrentQueue<Exception> errors

@@ -277,7 +277,7 @@ The hooks the harness calls around an attempt. Upstream's per-worker `init`, per
 
 #### Prepare and finish
 
-`IPreparableEngine` adds `PrepareAsync` and `FinishAsync`. `Runner.RunAsync` and the xUnit and NUnit run fixtures prepare each engine once and finish it when the run ends. A host that starts the engine on its own, as `e2e explore` and `e2e mcp` do, calls them around the one attempt, prepare when the session opens and finish when it closes. `WebEngine` does not implement it, because it leases for the attempt it starts.
+`IPreparableEngine` adds `PrepareAsync` and `FinishAsync`. `Runner.RunAsync` and the xUnit and NUnit run fixtures prepare each engine once and finish it when the run ends. A host that starts the engine on its own, as `e2e explore` and `e2e mcp` do, calls them around the one attempt, prepare when the session opens and finish when it closes. `WebEngineAdapter` does not implement it, because it leases for the attempt it starts.
 
 ```csharp
 public async Task<EnginePrepareResult> PrepareAsync(EnginePrepareInfo info, CancellationToken cancellationToken)
@@ -313,7 +313,7 @@ public Task<IReadOnlyList<EngineDoctorCheck>> DoctorAsync(EngineDoctorInfo info,
 
 #### ReplayProfile
 
-Use `IEngine.ReplayProfile()` (`Engine<T>.ReplayProfile`, `EngineSpec.ReplayProfile`) to identify settings that change what the agent sees. Return a `JsonObject` containing only non-secret values after applying the engine defaults, or `null` for the default settings. The replay cache folds the profile into the app identity its entries key on, so a recording made with one profile never serves another. `WebEngine` includes the browser, viewport, locale, timezone, and `Touchscreen` when they differ from the defaults, and `ColorScheme` and `ReducedMotion` when they are set; `ElectronEngine` includes `Touchscreen` when it is on. This hook only affects agent replay. It doesn't restrict storage transfer. The port has no per-launch overrides, so the hook takes none.
+Use `IEngine.ReplayProfile()` (`Engine<T>.ReplayProfile`, `EngineSpec.ReplayProfile`) to identify settings that change what the agent sees. Return a `JsonObject` containing only non-secret values after applying the engine defaults, or `null` for the default settings. The replay cache folds the profile into the app identity its entries key on, so a recording made with one profile never serves another. `WebEngineAdapter` includes the browser, viewport, locale, timezone, and `Touchscreen` when they differ from the defaults, and `ColorScheme` and `ReducedMotion` when they are set; `ElectronEngine` includes `Touchscreen` when it is on. This hook only affects agent replay. It doesn't restrict storage transfer. The port has no per-launch overrides, so the hook takes none.
 
 #### StartAsync
 
@@ -373,7 +373,7 @@ public async Task SettleAttemptAsync(TimeSpan timeout, CancellationToken cancell
 
 Runs after each attempt, within the cleanup timeout, and tears down what `StartAsync` set up. It takes no token and no budget: the harness waits for it up to the cleanup timeout and then abandons it with an `ENVIRONMENT_UNAVAILABLE` cleanup error, so a hook that cannot finish in time should bound itself. A failure marks cleanup failed; the test keeps its status.
 
-`EngineDisposeContext.ReuseSignal` is a `CancellationToken`: while it is live, the engine may leave its run-owned resources for a replacement worker, until the token is canceled or the dispose settles. `IDisposableEngine` is the optional dispose hook. `MobileEngine` and `WebEngine` implement it. `WebEngine` owns one Playwright driver and one `BrowserConnection` for all its attempts, so a session closes only its own context, and the dispose closes the shared browser and stops the driver. A `WebEngine` can start again after a dispose. Attempts on an attempt-scope lease or a persistent `ReconnectEndpoint` keep their own browser and driver. The port has no scheduler that grants a signal, so the run grants none.
+`EngineDisposeContext.ReuseSignal` is a `CancellationToken`: while it is live, the engine may leave its run-owned resources for a replacement worker, until the token is canceled or the dispose settles. `IDisposableEngine` is the optional dispose hook. `MobileEngine` and `WebEngineAdapter` implement it. `WebEngineAdapter` owns one Playwright driver and one `BrowserConnection` for all its attempts, so a session closes only its own context, and the dispose closes the shared browser and stops the driver. A `WebEngineAdapter` can start again after a dispose. Attempts on an attempt-scope lease or a persistent `ReconnectEndpoint` keep their own browser and driver. The port has no scheduler that grants a signal, so the run grants none.
 
 ### Validate
 
@@ -430,7 +430,7 @@ Set `Truncated` when a node limit or an inaccessible subtree leaves content out.
 
 #### Pixel fallback
 
-When a semantic read fails, an engine may return masked pixels in place of the tree, but only when `PixelFallback` is true and it can prove screenshot masking without that read. Return `TreeUnavailable = true`, fresh `Pixels`, and empty `Roots`. The flag tells missing semantic evidence from a valid empty tree; never infer absence from it. Node refs of earlier observations name nothing, and a step that saw such a screen records no replay. Without permission, pixels, or independent masking proof, propagate the failure. `WebEngine` does this when the read ends in `OPERATION_TIMEOUT` and `PixelFallback` is true: it keeps the lesser of 2 seconds and a quarter of the budget back for a fresh screenshot and masks every secure field of every frame.
+When a semantic read fails, an engine may return masked pixels in place of the tree, but only when `PixelFallback` is true and it can prove screenshot masking without that read. Return `TreeUnavailable = true`, fresh `Pixels`, and empty `Roots`. The flag tells missing semantic evidence from a valid empty tree; never infer absence from it. Node refs of earlier observations name nothing, and a step that saw such a screen records no replay. Without permission, pixels, or independent masking proof, propagate the failure. `WebEngineAdapter` does this when the read ends in `OPERATION_TIMEOUT` and `PixelFallback` is true: it keeps the lesser of 2 seconds and a quarter of the budget back for a fresh screenshot and masks every secure field of every frame.
 
 ### Actions
 
@@ -513,7 +513,7 @@ The app under test is declared on the target (`targets[].app`); an engine only d
 
 `EngineAppInfo` (`Site`, `BundleId`, `AppPath`, `LaunchArguments`, `LaunchArgumentValues`, `Permissions`, `AllPermissions`) is what `EngineDoctorInfo.App` carries; `Site` is the registrable domain of the app URL. `AppPermissionState` is `Grant`, `Deny`, or `Reset`: held, refused, or not asked for yet, so the OS asks again.
 
-Upstream's `validate` hook and `EngineAppDeclaration` are not members of `IEngine`. `WebEngine.Validate`, `MobileEngineAdapter.Validate`, and `WinAppEngine.Validate` check their app at configuration time from their target engines; throw `ConfigurationException` `INVALID_CONFIG` (the harness prefixes the target's name).
+Upstream's `validate` hook and `EngineAppDeclaration` are not members of `IEngine`. `WebEngineAdapter.Validate`, `MobileEngineAdapter.Validate`, and `WinAppEngine.Validate` check their app at configuration time from their target engines; throw `ConfigurationException` `INVALID_CONFIG` (the harness prefixes the target's name).
 
 ### Session steering
 
@@ -819,7 +819,7 @@ An engine that has more than one tab or window declares `EngineSpec.Screens` (up
 
 - [Writing an engine](/docs/writing-an-engine/) walks through a complete engine.
 - [Compatibility](/compatibility/) lists every difference from upstream.
-- The first-party engines implement this contract: `WebEngine` and `DocumentEngine` (the handle factory `DocumentEngine.Create`) ([browser guide](/reference/web/)), `MobileEngine` (the handle factory `MobileEngine.Create`, whose handle owns one `MobileSurface` per worker) ([mobile guide](/get-started/mobile/)), and `WinAppEngine` ([Windows guide](/get-started/windows/)).
+- The first-party engines implement this contract: `WebEngineAdapter` and `DocumentEngine` (the handle factory `DocumentEngine.Create`) ([browser guide](/reference/web/)), `MobileEngine` (the handle factory `MobileEngine.Create`, whose handle owns one `MobileSurface` per worker) ([mobile guide](/get-started/mobile/)), and `WinAppEngine` ([Windows guide](/get-started/windows/)).
 
 ## Engine behaviors
 
@@ -836,7 +836,7 @@ An engine that has more than one tab or window declares `EngineSpec.Screens` (up
   and `Agent` themselves hold none. For a test's step on `PerformAsync` and
   `PerformAtAsync`, `OperationContext.Timeout` is the time left of the action's
   deadline (a call's `Timeout` option, else the action timeout), at least 1 ms;
-  `WebEngine` uses it as the action's timeout. It is null for the agent and for
+  `WebEngineAdapter` uses it as the action's timeout. It is null for the agent and for
   a context built by hand: the engine then keeps its own action timeout.
   `SwipeAsync`, `BackAsync`, and `ResizeAsync` carry the agent's remaining step
   budget, and the app's open, back, restart, clear-state, and screenshot calls
@@ -855,7 +855,7 @@ An engine that has more than one tab or window declares `EngineSpec.Screens` (up
   `IEngineSession.CaptureStateAsync` and `RestoreStateAsync` (an `EngineStorageData`:
   opaque bytes and an optional expiry). Without them they fail with
   `UNSUPPORTED_CAPABILITY`. Each call is bounded by the action timeout
-  (`OPERATION_TIMEOUT`). `WebEngine` implements both (cookies, local
+  (`OPERATION_TIMEOUT`). `WebEngineAdapter` implements both (cookies, local
   storage, IndexedDB) and declares `EngineCapabilities.State`. With NUnit, xUnit v3, or TUnit, `[E2ESetup]` and
   `[E2ESession]` call them.
 
@@ -880,7 +880,7 @@ An engine that has more than one tab or window declares `EngineSpec.Screens` (up
   `LaunchArgumentValues` and `GrantsAllPermissions`. A target's `app.url` may be a
   `file:` URL (one file on this machine, no host, never a directory) for any engine:
   `EngineValidateOptions.FileApp` tells `Validate`, and refusing it is the engine's
-  to say. `WebEngine` refuses a file app with `Browser`, `Connect`, or `Headers`.
+  to say. `WebEngineAdapter` refuses a file app with `Browser`, `Connect`, or `Headers`.
   Navigation takes a `file:` URL only for a file in the app file's
   directory or below it (symbolic links resolved), never a directory (`POLICY_DENIED`).
   A page that leaves that directory by a link is refused in place of its screen

@@ -190,7 +190,7 @@ internal sealed class VisionRun
             new E2ESessionOptions
             {
                 EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new WebEngine(new WebEngineOptions { Headless = true })
+                    new WebEngineAdapter(new WebEngineOptions { Headless = true })
                 ),
                 Model = Judge,
                 Judge = Judge,

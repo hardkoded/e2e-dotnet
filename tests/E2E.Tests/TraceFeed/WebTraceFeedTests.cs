@@ -26,7 +26,7 @@ public sealed class WebTraceFeedTests
     {
         using var site = await TinySite.StartAsync(Page);
         var screens = new List<Observation>();
-        await using var session = await new WebEngine(headless: true).StartAsync(
+        await using var session = await new WebEngineAdapter(headless: true).StartAsync(
             new EngineStartOptions { BaseUrl = site.Url, Screen = screens.Add },
             CancellationToken.None
         );
@@ -51,13 +51,13 @@ public sealed class WebTraceFeedTests
     {
         using var site = await TinySite.StartAsync(Page);
         var screens = new List<Observation>();
-        await using var session = await new WebEngine(headless: true).StartAsync(
+        await using var session = await new WebEngineAdapter(headless: true).StartAsync(
             new EngineStartOptions { BaseUrl = site.Url, Screen = screens.Add },
             CancellationToken.None
         );
         await session.OpenAsync(site.Url, CancellationToken.None);
         await session.ObserveAsync(CancellationToken.None);
-        var page = WebEngine.SurfaceOf(session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         await page.EvaluateAsync("window.__map = window[Symbol.for('e2e.observation.elements')]");
 
         screens.Clear();
@@ -73,7 +73,7 @@ public sealed class WebTraceFeedTests
     public async Task Acts_as_before_when_the_attempt_gave_no_sink()
     {
         using var site = await TinySite.StartAsync(Page);
-        await using var session = await new WebEngine(headless: true).StartAsync(
+        await using var session = await new WebEngineAdapter(headless: true).StartAsync(
             new EngineStartOptions { BaseUrl = site.Url },
             CancellationToken.None
         );
@@ -88,7 +88,7 @@ public sealed class WebTraceFeedTests
     {
         using var site = await TinySite.StartAsync(Page);
         var told = new List<IReadOnlyDictionary<string, string>>();
-        await using var session = await new WebEngine(headless: true).StartAsync(
+        await using var session = await new WebEngineAdapter(headless: true).StartAsync(
             new EngineStartOptions { BaseUrl = site.Url, Environment = told.Add },
             CancellationToken.None
         );

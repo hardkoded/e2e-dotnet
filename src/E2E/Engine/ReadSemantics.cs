@@ -17,7 +17,7 @@ internal static class ReadSemantics
     /// <summary>
     /// The name an attribute is read under, for the web engine only (.NET-only): Playwright for .NET tags each object it returns with a
     /// <c>$id</c> reference tag, so a <c>$</c>-leading name gains one more <c>$</c> to stay apart from it, and
-    /// <c>WebEngine.DropReferenceTags</c> takes it back after deserializing. The shared reader (<see cref="Function"/>) keeps the name.
+    /// <c>WebEngineAdapter.DropReferenceTags</c> takes it back after deserializing. The shared reader (<see cref="Function"/>) keeps the name.
     /// </summary>
     public const string EscapedAttributeKey = """
           const attributeKey = (name) => (name.startsWith("$") ? "$" + name : name);

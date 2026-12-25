@@ -990,7 +990,7 @@ public sealed class AcpTests : IDisposable
         await using var session = await StartAsync(
             agent.Executor,
             new TodoPage().World(),
-            engine: new WebEngine(headless: true),
+            engine: new WebEngineAdapter(headless: true),
             baseUrl: site.Url
         );
 

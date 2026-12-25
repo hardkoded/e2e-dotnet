@@ -237,7 +237,7 @@ public sealed class BrowserProviderTests
             Headers = new Dictionary<string, string> { ["Authorization"] = "synthetic-token" },
         };
         var dialed = new List<CdpTarget>();
-        var worker = new WebEngine(
+        var worker = new WebEngineAdapter(
             new WebEngineOptions { Connect = new WebConnectOptions { CdpEndpoint = _ => Task.FromResult(target) } }
         )
         {
@@ -273,7 +273,10 @@ public sealed class BrowserProviderTests
         var session = await worker.StartAsync(Runner.Attempt("a1"), None);
         await session.OpenAsync("http://app.test/", None);
         dialer.Browsers[0].Drop();
-        Assert.Equal("recovered", await WebEngine.Guard(session, "probe", None, () => Task.FromResult("recovered")));
+        Assert.Equal(
+            "recovered",
+            await WebEngineAdapter.Guard(session, "probe", None, () => Task.FromResult("recovered"))
+        );
         var recovered = dialer.Targets[1];
         Assert.Equal(reconnect ? "wss://0.example/reconnect" : "wss://0.example", recovered.Endpoint);
         Assert.Equal(headers, recovered.Headers);

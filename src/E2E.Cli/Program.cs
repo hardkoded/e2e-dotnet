@@ -213,7 +213,7 @@ public static partial class Program
             return await E2eWebCli
                 .MainAsync(
                     args[1..],
-                    new CliIo(stdout, stderr, forwarded => E2E.Engine.WebEngine.RunPlaywrightCli(forwarded))
+                    new CliIo(stdout, stderr, forwarded => E2E.Engine.WebEngineAdapter.RunPlaywrightCli(forwarded))
                 )
                 .ConfigureAwait(false);
         }

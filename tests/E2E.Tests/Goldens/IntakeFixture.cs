@@ -62,7 +62,7 @@ public abstract class IntakeFixture(IIntake intake) : IAsyncLifetime
                 }
             }
 
-            await E2E.Engine.WebEngine.EnsureChromiumAsync(headed: false, CancellationToken.None);
+            await E2E.Engine.WebEngineAdapter.EnsureChromiumAsync(headed: false, CancellationToken.None);
             _server = await FixtureServer.ServeAsync(DomConformanceFixtures.Pages);
             _session = await Intake.OpenAsync(_server.Origin);
             if (!IsReference)

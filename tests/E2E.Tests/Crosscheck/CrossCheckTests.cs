@@ -111,7 +111,7 @@ public sealed class CheckPage : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        await E2E.Engine.WebEngine.EnsureChromiumAsync(headed: false, CancellationToken.None);
+        await E2E.Engine.WebEngineAdapter.EnsureChromiumAsync(headed: false, CancellationToken.None);
         _playwright = await Playwright.CreateAsync();
         try
         {

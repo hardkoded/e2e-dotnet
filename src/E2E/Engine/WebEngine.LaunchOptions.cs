@@ -42,7 +42,7 @@ public sealed record WebLaunchOptions
     internal bool ViewportGiven { get; private init; }
 }
 
-public sealed partial class WebEngine
+public sealed partial class WebEngineAdapter
 {
     private static readonly PropertyInfo[] s_optionProperties =
     [

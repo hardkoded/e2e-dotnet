@@ -43,7 +43,9 @@ public sealed class BrowserEvaluateErrorBoundariesTests
         await AttemptAsync(async session =>
         {
             var error = rejection.StartsWith("Target", StringComparison.Ordinal)
-                ? await EvaluateWhileAsync(session, () => WebEngine.SurfaceOf(session.Engine)!.Page().CloseAsync())
+                ? await EvaluateWhileAsync(session, () =>
+                    WebEngineAdapter.SurfaceOf(session.Engine)!.Page().CloseAsync()
+                )
                 : await Assert.ThrowsAsync<EngineException>(() =>
                     session
                         .Web()
@@ -77,7 +79,7 @@ public sealed class BrowserEvaluateErrorBoundariesTests
     {
         await AttemptAsync(async session =>
         {
-            var surface = WebEngine.SurfaceOf(session.Engine)!;
+            var surface = WebEngineAdapter.SurfaceOf(session.Engine)!;
             var error = await EvaluateWhileAsync(session, () =>
                 target == "page" ? surface.Page().CloseAsync() : surface.Context().CloseAsync()
             );
@@ -408,7 +410,7 @@ public sealed class BrowserEvaluateErrorBoundariesTests
     }
 
     private static Task SetContentAsync(E2ESession session, string html) =>
-        WebEngine.SurfaceOf(session.Engine)!.Page().SetContentAsync(html);
+        WebEngineAdapter.SurfaceOf(session.Engine)!.Page().SetContentAsync(html);
 
     /// <summary>Evaluates <paramref name="source"/> and expects <c>INVALID_ARGUMENT</c>, with <paramref name="message"/> when given.</summary>
     private static async Task AssertInvalidAsync(E2ESession session, string source, string? message)
@@ -425,7 +427,7 @@ public sealed class BrowserEvaluateErrorBoundariesTests
     private static async Task<E2EException> EvaluateWhileAsync(E2ESession session, Func<Task> close)
     {
         var started = new TaskCompletionSource();
-        await WebEngine
+        await WebEngineAdapter
             .SurfaceOf(session.Engine)!
             .Page()
             .ExposeFunctionAsync("__e2eReady", () => started.TrySetResult());
@@ -442,7 +444,7 @@ public sealed class BrowserEvaluateErrorBoundariesTests
             new E2ESessionOptions
             {
                 EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new WebEngine(new WebEngineOptions { Headless = true })
+                    new WebEngineAdapter(new WebEngineOptions { Headless = true })
                 ),
                 BaseUrl = site.Url,
                 TestTitle = "context.evaluate error boundaries",

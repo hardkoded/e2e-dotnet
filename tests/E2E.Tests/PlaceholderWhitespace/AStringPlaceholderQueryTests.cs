@@ -22,7 +22,7 @@ public sealed class AStringPlaceholderQueryTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         _site = await TinySite.StartAsync(FixtureApp.Placeholders);
-        _session = await new WebEngine(headless: true).StartAsync(
+        _session = await new WebEngineAdapter(headless: true).StartAsync(
             new EngineStartOptions { BaseUrl = _site.Url, ActionTimeout = TimeSpan.FromSeconds(30) },
             CancellationToken.None
         );

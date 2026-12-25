@@ -79,7 +79,7 @@ public sealed class EngineErrorTests
             <html><body><button type="button" disabled>Save</button></body></html>
             """
         );
-        var session = await new WebEngine(headless: true).StartAsync(
+        var session = await new WebEngineAdapter(headless: true).StartAsync(
             new EngineStartOptions { ActionTimeout = TimeSpan.FromMilliseconds(500) },
             CancellationToken.None
         );

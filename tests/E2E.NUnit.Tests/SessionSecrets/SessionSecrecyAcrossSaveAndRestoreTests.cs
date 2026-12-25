@@ -24,7 +24,7 @@ public sealed class SessionSecrecyAcrossSaveAndRestoreTests
     [Test]
     public void Partial_Redacts_a_provider_secret_the_restored_state_echoes_back_in_the_failure()
     {
-        SessionFixtureBase.Spy = new StateSpyEngine(new WebEngine(new WebEngineOptions()));
+        SessionFixtureBase.Spy = new StateSpyEngine(new WebEngineAdapter(new WebEngineOptions()));
 
         var failure = NestedSessionRun.Run(
             "stores the created token",
@@ -39,7 +39,7 @@ public sealed class SessionSecrecyAcrossSaveAndRestoreTests
     [Test]
     public void Partial_Redacts_a_static_secret_the_restored_state_echoes_back_in_the_failure()
     {
-        SessionFixtureBase.Spy = new StateSpyEngine(new WebEngine(new WebEngineOptions()));
+        SessionFixtureBase.Spy = new StateSpyEngine(new WebEngineAdapter(new WebEngineOptions()));
 
         var failure = NestedSessionRun.Run(
             "stores the config token",

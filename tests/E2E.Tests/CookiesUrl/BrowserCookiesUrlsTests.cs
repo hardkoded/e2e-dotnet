@@ -10,10 +10,10 @@ namespace E2E.Tests.CookiesUrl;
 /// <c>browser.cookies(urls)</c> against a real browser context: only the cookies a request to the URL would
 /// carry come back, by domain, path, and <c>Secure</c>, and no URL still returns every cookie. Ported from
 /// upstream's <c>describe.each(browsers)('browser.cookies(urls) in $name')</c>, run in Chromium, the one
-/// browser <c>WebEngine</c> launches.
+/// browser <c>WebEngineAdapter</c> launches.
 /// </summary>
 /// <remarks>
-/// Not ported: upstream's Firefox and WebKit runs (<c>WebEngine</c> drives Chromium only) and the
+/// Not ported: upstream's Firefox and WebKit runs (<c>WebEngineAdapter</c> drives Chromium only) and the
 /// <c>INVALID_ARGUMENT</c> case of a value that is not a string or an array of strings, which the C#
 /// signature refuses at compile time (a null entry is still <c>INVALID_ARGUMENT</c>, checked below).
 /// </remarks>
@@ -104,7 +104,7 @@ public sealed class BrowserCookiesUrlsTests
         var artifactsDir = Directory.CreateTempSubdirectory("e2e-cookies-url-").FullName;
         try
         {
-            await using var session = await new WebEngine(headless: true).StartAsync(
+            await using var session = await new WebEngineAdapter(headless: true).StartAsync(
                 new EngineStartOptions { ArtifactsDir = artifactsDir, ActionTimeout = TimeSpan.FromSeconds(10) },
                 CancellationToken.None
             );

@@ -10,7 +10,7 @@ namespace E2E.Tests.CheckActions;
 /// <summary>
 /// A scroll into view of a locator that never stops moving. Ported from upstream <c>check-actions.test.ts</c>: upstream acts through the
 /// locator and its headline names <c>locator.scrollIntoViewIfNeeded</c>; the port resolves a located node to its element handle first
-/// (<c>WebEngine.FindElementAsync</c>), and a Playwright for .NET timeout headline carries the <c>Class.MethodAsync:</c> prefix that 1.66
+/// (<c>WebEngineAdapter.FindElementAsync</c>), and a Playwright for .NET timeout headline carries the <c>Class.MethodAsync:</c> prefix that 1.66
 /// added (the pattern allows it), ahead of <c>Timeout &lt;ms&gt;ms exceeded</c>.
 /// </summary>
 [Collection(BrowserCollection.Name)]

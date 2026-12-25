@@ -79,7 +79,7 @@ public sealed class PlaywrightSurfaceCdpAttachTests
         CancellationToken cancellationToken
     )
     {
-        var engine = new WebEngine(
+        var engine = new WebEngineAdapter(
             new WebEngineOptions { Connect = new WebConnectOptions { CdpEndpoint = cdpEndpoint } }
         )
         {

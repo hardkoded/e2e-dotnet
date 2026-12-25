@@ -12,12 +12,12 @@ public sealed class WebUserAgentTests
     [Fact]
     public void Rejects_an_empty_or_non_string_value_and_a_control_character()
     {
-        var empty = Assert.Throws<EngineException>(() => new WebEngine(new WebEngineOptions { UserAgent = "" }));
+        var empty = Assert.Throws<EngineException>(() => new WebEngineAdapter(new WebEngineOptions { UserAgent = "" }));
         Assert.Equal("INVALID_CONFIG", empty.Code);
         Assert.Contains("non-empty string", empty.Message, StringComparison.Ordinal);
 
         var control = Assert.Throws<EngineException>(() =>
-            new WebEngine(new WebEngineOptions { UserAgent = "a\r\nx-injected: 1" })
+            new WebEngineAdapter(new WebEngineOptions { UserAgent = "a\r\nx-injected: 1" })
         );
         Assert.Equal("INVALID_CONFIG", control.Code);
         Assert.Contains("control character", control.Message, StringComparison.Ordinal);
@@ -27,7 +27,7 @@ public sealed class WebUserAgentTests
     public void Rejects_a_user_agent_header_beside_it_which_would_override_it_on_the_app_site_only()
     {
         var error = Assert.Throws<EngineException>(() =>
-            new WebEngine(
+            new WebEngineAdapter(
                 new WebEngineOptions
                 {
                     UserAgent = "playwright",
@@ -37,7 +37,7 @@ public sealed class WebUserAgentTests
         );
         Assert.Equal("INVALID_CONFIG", error.Code);
         Assert.Contains("conflict", error.Message, StringComparison.Ordinal);
-        _ = new WebEngine(
+        _ = new WebEngineAdapter(
             new WebEngineOptions
             {
                 UserAgent = "playwright",

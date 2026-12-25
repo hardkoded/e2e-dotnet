@@ -1,6 +1,6 @@
 ---
 title: "ElectronMetadata"
-description: "What Metadata names about the app an Electron context runs: the versions the app's last launch reported, else the installed binary's. Upstream's ElectronMeta..."
+description: "What context.Metadata names about the app an Electron context runs: the versions the app's last launch reported, else the installed binary's. Upstream's Elec..."
 editUrl: false
 prev: false
 next: false

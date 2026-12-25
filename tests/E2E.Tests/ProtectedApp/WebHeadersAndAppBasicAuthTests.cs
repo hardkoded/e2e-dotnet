@@ -131,7 +131,7 @@ public sealed class WebHeadersAndAppBasicAuthTests
         {
             await HeadingAtAsync(plain, app.Url);
             // The fixture itself can register one: 127.0.0.1 is a secure context.
-            Assert.Equal(1, await WebEngine.SurfaceOf(plain)!.Page().EvaluateAsync<int>(Registrations));
+            Assert.Equal(1, await WebEngineAdapter.SurfaceOf(plain)!.Page().EvaluateAsync<int>(Registrations));
         }
 
         await using var session = await StartSessionAsync(
@@ -143,7 +143,7 @@ public sealed class WebHeadersAndAppBasicAuthTests
             }
         );
         await HeadingAtAsync(session, app.Url);
-        Assert.Equal(0, await WebEngine.SurfaceOf(session)!.Page().EvaluateAsync<int>(Registrations));
+        Assert.Equal(0, await WebEngineAdapter.SurfaceOf(session)!.Page().EvaluateAsync<int>(Registrations));
     }
 
     [Fact]
@@ -239,7 +239,7 @@ public sealed class WebHeadersAndAppBasicAuthTests
             new EngineBasicAuth(Username, Password)
         );
         await session.OpenAsync(app.Url, CancellationToken.None);
-        var page = WebEngine.SurfaceOf(session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         Task<bool> AnsweredAsync() =>
             page.EvaluateAsync<bool>("() => fetch('/fresh').then((response) => response.ok, () => false)");
         Assert.True(await AnsweredAsync());
@@ -303,7 +303,7 @@ public sealed class WebHeadersAndAppBasicAuthTests
         WebEngineOptions options,
         EngineBasicAuth? basicAuth = null
     ) =>
-        new WebEngine(options).StartAsync(
+        new WebEngineAdapter(options).StartAsync(
             new EngineStartOptions
             {
                 BaseUrl = app.Url,

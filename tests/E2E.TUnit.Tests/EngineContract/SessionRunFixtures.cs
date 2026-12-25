@@ -163,7 +163,7 @@ public abstract class SessionFixtureBase : E2E.TUnit.E2ETest
 /// <summary>The setup and the consumer of upstream's engine-contract tests, on an engine with no state capability.</summary>
 public sealed class NoStateCapabilityFixture : SessionFixtureBase
 {
-    private static readonly StateSpyEngine Engine = new(new WebEngine(new WebEngineOptions()), state: false);
+    private static readonly StateSpyEngine Engine = new(new WebEngineAdapter(new WebEngineOptions()), state: false);
 
     internal override StateSpyEngine Spy => Engine;
 
@@ -182,7 +182,7 @@ public sealed class NoStateCapabilityFixture : SessionFixtureBase
 /// <summary>The setup and the consumer of upstream's round trip: the consumer checks what the engine saw and what the page holds.</summary>
 public sealed class RoundTripFixture : SessionFixtureBase
 {
-    private static readonly StateSpyEngine Engine = new(new WebEngine(new WebEngineOptions()));
+    private static readonly StateSpyEngine Engine = new(new WebEngineAdapter(new WebEngineOptions()));
 
     internal override StateSpyEngine Spy => Engine;
 
@@ -226,7 +226,7 @@ public sealed class FailingRestoreFixture : SessionFixtureBase
 
     private static StateSpyEngine Create()
     {
-        var engine = new StateSpyEngine(new WebEngine(new WebEngineOptions()), failRestore: true);
+        var engine = new StateSpyEngine(new WebEngineAdapter(new WebEngineOptions()), failRestore: true);
         AppDomain.CurrentDomain.ProcessExit += (_, _) =>
         {
             if (Environment.GetEnvironmentVariable(NestedSessionRun.ExitFileVariable) is { Length: > 0 } file)
@@ -244,7 +244,7 @@ public sealed class FailingRestoreFixture : SessionFixtureBase
 /// <summary>A setup that breaks the contract in each way upstream's runner checks.</summary>
 public sealed class SessionContractBreaksFixture : SessionFixtureBase
 {
-    private static readonly StateSpyEngine Engine = new(new WebEngine(new WebEngineOptions()));
+    private static readonly StateSpyEngine Engine = new(new WebEngineAdapter(new WebEngineOptions()));
 
     internal override StateSpyEngine Spy => Engine;
 

@@ -26,7 +26,7 @@ public sealed class DomSemanticsInPageReaderAndMaskGuardsUnderDirectChromiumTest
     public async Task InitializeAsync()
     {
         _engine = await WebSemanticsTests.OpenAsync("about:blank", new WebEngineOptions { Headless = true });
-        _page = WebEngine.SurfaceOf(_engine)!.Page();
+        _page = WebEngineAdapter.SurfaceOf(_engine)!.Page();
         await _page.SetContentAsync("<!doctype html><body></body>");
     }
 
@@ -267,7 +267,7 @@ public sealed class DomSemanticsInPageReaderAndMaskGuardsUnderDirectChromiumTest
             "about:blank",
             new WebEngineOptions { Headless = true }
         );
-        await WebEngine
+        await WebEngineAdapter
             .SurfaceOf(engine)!
             .Page()
             .EvaluateAsync(

@@ -140,7 +140,7 @@ public sealed class ScreenWebMcpTests : IAsyncLifetime
                 TimeSpan.FromSeconds(1)
             );
             return (WebScreenMembers)
-                ((IEngine)new WebEngine(headless: true)).ScreenMembers!(
+                ((IEngine)new WebEngineAdapter(headless: true)).ScreenMembers!(
                     Session,
                     new EngineFixtureContext(fixture, () => At(screen, timeoutMs))
                 );
@@ -154,7 +154,7 @@ public sealed class ScreenWebMcpTests : IAsyncLifetime
 
     private async Task<Booted> BootAsync(WebEngineOptions options, string? artifacts = null) =>
         new(
-            await new WebEngine(options).StartAsync(
+            await new WebEngineAdapter(options).StartAsync(
                 new EngineStartOptions
                 {
                     BaseUrl = _site.Url,
@@ -506,7 +506,7 @@ public sealed class ScreenWebMcpTests : IAsyncLifetime
     public async Task Says_the_page_is_not_a_secure_context_when_it_is_served_over_plain_http(BrowserName name)
     {
         await using var booted = await OpenToolsAsync(name);
-        var live = WebEngine.SurfaceOf(booted.Session)!;
+        var live = WebEngineAdapter.SurfaceOf(booted.Session)!;
         await live.Context()
             .RouteAsync("http://insecure.test/", route =>
                 route.FulfillAsync(new RouteFulfillOptions { Body = WebMcpPages.Tools, ContentType = "text/html" })
@@ -711,7 +711,7 @@ public sealed class ScreenWebMcpTests : IAsyncLifetime
             @"web\(\{ WebMcp \}\) is a launch setting, and with browser provider ""hosted"" the engine does not launch the browser",
             Assert
                 .Throws<EngineException>(() =>
-                    new WebEngine(new WebEngineOptions { WebMcp = true, Browser = provider })
+                    new WebEngineAdapter(new WebEngineOptions { WebMcp = true, Browser = provider })
                 )
                 .Message
         );
@@ -719,7 +719,7 @@ public sealed class ScreenWebMcpTests : IAsyncLifetime
             "with connect the engine does not launch the browser",
             Assert
                 .Throws<EngineException>(() =>
-                    new WebEngine(
+                    new WebEngineAdapter(
                         new WebEngineOptions
                         {
                             WebMcp = true,
@@ -736,12 +736,12 @@ public sealed class ScreenWebMcpTests : IAsyncLifetime
             @"web\(\{ WebMcp \}\) requires the chromium or firefox browser; WebKit does not implement WebMCP",
             Assert
                 .Throws<EngineException>(() =>
-                    new WebEngine(new WebEngineOptions { WebMcp = true, BrowserName = BrowserName.Webkit })
+                    new WebEngineAdapter(new WebEngineOptions { WebMcp = true, BrowserName = BrowserName.Webkit })
                 )
                 .Message
         );
-        _ = new WebEngine(new WebEngineOptions { WebMcp = true, BrowserName = BrowserName.Firefox });
-        _ = new WebEngine(new WebEngineOptions { WebMcp = false, Browser = provider });
+        _ = new WebEngineAdapter(new WebEngineOptions { WebMcp = true, BrowserName = BrowserName.Firefox });
+        _ = new WebEngineAdapter(new WebEngineOptions { WebMcp = false, Browser = provider });
     }
 
     private sealed class HostedProvider : IBrowserProvider

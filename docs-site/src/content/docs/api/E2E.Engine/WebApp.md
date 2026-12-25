@@ -1,6 +1,6 @@
 ---
 title: "WebApp"
-description: "App on a web target. A WebEngine target always declares app.url, so BaseUrl is always set. Upstream's WebApp (web/fixtures.ts)."
+description: "App on a web target. A WebEngineAdapter target always declares app.url, so BaseUrl is always set. Upstream's WebApp (web/fixtures.ts)."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public sealed class WebApp : App
 ```
 
 
-`App` on a web target. A [WebEngine](/api/E2E.Engine/WebEngine/) target always declares `app.url`, so [BaseUrl](#E2E_Engine_WebApp_BaseUrl) is always set. Upstream's `WebApp` (`web/fixtures.ts`).
+`App` on a web target. A [WebEngineAdapter](/api/E2E.Engine/WebEngineAdapter/) target always declares `app.url`, so [BaseUrl](#E2E_Engine_WebApp_BaseUrl) is always set. Upstream's `WebApp` (`web/fixtures.ts`).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [App](/api/E2E/App/)
 

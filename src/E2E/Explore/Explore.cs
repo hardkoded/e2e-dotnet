@@ -70,7 +70,7 @@ public sealed class ExploreOptions
     /// </summary>
     public IReadOnlyDictionary<string, AgentOptions>? Agents { get; init; }
 
-    /// <summary>The engine to drive. Defaults to the engine of the target's platform: a <see cref="WebEngine"/> for <c>web</c>.</summary>
+    /// <summary>The engine to drive. Defaults to the engine of the target's platform: a <see cref="WebEngineAdapter"/> for <c>web</c>.</summary>
     public IEngine? Engine { get; init; }
 
     /// <summary>

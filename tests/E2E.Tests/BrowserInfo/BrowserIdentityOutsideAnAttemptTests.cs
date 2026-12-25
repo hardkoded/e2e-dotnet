@@ -16,7 +16,7 @@ public sealed class BrowserIdentityOutsideAnAttemptTests
     {
         using var app = await FixtureApp.StartAsync();
         var artifactsDir = Directory.CreateTempSubdirectory("e2e-browser-info-").FullName;
-        var engine = new WebEngine(new WebEngineOptions());
+        var engine = new WebEngineAdapter(new WebEngineOptions());
         try
         {
             await using var session = await StartAttemptAsync(engine, app.Url, artifactsDir);
@@ -37,7 +37,7 @@ public sealed class BrowserIdentityOutsideAnAttemptTests
     {
         using var app = await FixtureApp.StartAsync();
         var artifactsDir = Directory.CreateTempSubdirectory("e2e-browser-info-").FullName;
-        var engine = new WebEngine(new WebEngineOptions());
+        var engine = new WebEngineAdapter(new WebEngineOptions());
         try
         {
             var session = await StartAttemptAsync(engine, app.Url, artifactsDir);
@@ -58,7 +58,7 @@ public sealed class BrowserIdentityOutsideAnAttemptTests
     {
         using var app = await FixtureApp.StartAsync();
         var artifactsDir = Directory.CreateTempSubdirectory("e2e-browser-info-").FullName;
-        var engine = new WebEngine(new WebEngineOptions());
+        var engine = new WebEngineAdapter(new WebEngineOptions());
         try
         {
             var first = await StartAttemptAsync(engine, app.Url, artifactsDir);

@@ -59,7 +59,7 @@ public sealed class ASelectorScopedInsideALocatorTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         _engine = await WebSemanticsTests.OpenAsync("about:blank", new WebEngineOptions { Headless = true });
-        _page = WebEngine.SurfaceOf(_engine)!.Page();
+        _page = WebEngineAdapter.SurfaceOf(_engine)!.Page();
         await _page.SetContentAsync(Page);
         await _page.FrameLocator("#frame").Locator("li").WaitForAsync();
         await _page.FrameLocator("#hidden").Locator("li").WaitForAsync(new() { State = WaitForSelectorState.Attached });

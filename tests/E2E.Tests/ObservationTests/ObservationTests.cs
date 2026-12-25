@@ -10,7 +10,7 @@ namespace E2E.Tests.ObservationTests;
 
 /// <summary>
 /// Lifetimes of the compiled reader and the observation metadata it returns: upstream's <c>packages/web/tests/integration/observation.test.ts</c>
-/// (e2e-inc/e2e at <c>819c8e1</c>, #2982). Each test runs a real Chromium behind a <see cref="WebEngine"/> whose <see cref="DocumentReads"/> stand in for
+/// (e2e-inc/e2e at <c>819c8e1</c>, #2982). Each test runs a real Chromium behind a <see cref="WebEngineAdapter"/> whose <see cref="DocumentReads"/> stand in for
 /// upstream's <c>interceptDocumentReads</c> and <c>readerReleases</c>; <c>observe</c> is <see cref="IEngineSession.ObserveAsync(CancellationToken)"/>.
 /// </summary>
 [Collection(BrowserCollection.Name)]
@@ -23,7 +23,7 @@ public sealed class ObservationTests
         var reads = new DocumentReads();
         await using var session = await StartAsync(reads);
         await session.OpenAsync("about:blank", CancellationToken.None);
-        var page = WebEngine.SurfaceOf(session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         await page.SetContentAsync("<button onclick=\"this.textContent = 'Clicked'\">Click me</button>");
         var metadata = await page.EvaluateHandleAsync("() => []");
         reads.Intercept = async (_, read) =>
@@ -59,7 +59,7 @@ public sealed class ObservationTests
         var reads = new DocumentReads();
         await using var session = await StartAsync(reads, "https://app.test/");
         await session.OpenAsync("about:blank", CancellationToken.None);
-        var page = WebEngine.SurfaceOf(session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         await page.RouteAsync("https://app.test/**", route =>
         {
             var path = new Uri(route.Request.Url).AbsolutePath;
@@ -126,7 +126,7 @@ public sealed class ObservationTests
         var reads = new DocumentReads();
         await using var session = await StartAsync(reads, "https://app.test/");
         await session.OpenAsync("about:blank", CancellationToken.None);
-        var page = WebEngine.SurfaceOf(session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         var label = "First document";
         await page.RouteAsync("https://app.test/", route => route.FulfillAsync(
                 new RouteFulfillOptions
@@ -192,7 +192,7 @@ public sealed class ObservationTests
         );
 
     private static Task<IEngineSession> StartAsync(DocumentReads reads, string? baseUrl = null) =>
-        new WebEngine(headless: true) { CompileReader = reads.Compile, ReadFrame = reads.Read }.StartAsync(
+        new WebEngineAdapter(headless: true) { CompileReader = reads.Compile, ReadFrame = reads.Read }.StartAsync(
             new EngineStartOptions { BaseUrl = baseUrl, ActionTimeout = TimeSpan.FromSeconds(15) },
             CancellationToken.None
         );

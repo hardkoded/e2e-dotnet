@@ -13,7 +13,7 @@ public sealed class WebBrowserTests
     public void Rejects_a_name_the_engine_does_not_launch_which_would_run_chromium_under_it_PARTIAL_a_typed_option_has_no_string_name()
     {
         var error = Assert.Throws<EngineException>(() =>
-            new WebEngine(new WebEngineOptions { BrowserName = (BrowserName)99 })
+            new WebEngineAdapter(new WebEngineOptions { BrowserName = (BrowserName)99 })
         );
         Assert.Equal("INVALID_CONFIG", error.Code);
         Assert.Equal(
@@ -27,7 +27,7 @@ public sealed class WebBrowserTests
     {
         foreach (var browser in new[] { BrowserName.Chromium, BrowserName.Firefox, BrowserName.Webkit })
         {
-            _ = new WebEngine(new WebEngineOptions { BrowserName = browser });
+            _ = new WebEngineAdapter(new WebEngineOptions { BrowserName = browser });
         }
     }
 }

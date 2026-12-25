@@ -833,7 +833,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
             new E2ESessionOptions
             {
                 EngineHandle = EngineHandleAdapter.ToHandle(
-                    new WebEngine(new WebEngineOptions { BrowserName = name, Headless = true })
+                    new WebEngineAdapter(new WebEngineOptions { BrowserName = name, Headless = true })
                 ),
                 BaseUrl = site.Origin + "/",
                 TestTitle = "context.trackRequests",

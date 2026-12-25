@@ -165,7 +165,7 @@ public IEngine? Engine { get; init; }
 ```
 
 
-The engine to drive. Defaults to the engine of the target's platform: a [WebEngine](/api/E2E.Engine/WebEngine/) for `web`.
+The engine to drive. Defaults to the engine of the target's platform: a [WebEngineAdapter](/api/E2E.Engine/WebEngineAdapter/) for `web`.
 
 **Value:** [IEngine](/api/E2E.Engine/IEngine/)
 

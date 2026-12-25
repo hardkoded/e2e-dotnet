@@ -210,7 +210,7 @@ public sealed class WebScreensTests : IAsyncLifetime
     {
         var traced = new List<Observation>();
         var went = new List<string>();
-        await using var session = await new WebEngine(headless: true).StartAsync(
+        await using var session = await new WebEngineAdapter(headless: true).StartAsync(
             new EngineStartOptions
             {
                 BaseUrl = _site.Url,
@@ -256,13 +256,13 @@ public sealed class WebScreensTests : IAsyncLifetime
                 TimeSpan.FromSeconds(1)
             );
             return (WebScreenMembers)
-                ((IEngine)new WebEngine(headless: true)).ScreenMembers!(
+                ((IEngine)new WebEngineAdapter(headless: true)).ScreenMembers!(
                     session,
                     new EngineFixtureContext(screen, () => At(id, TimeSpan.FromSeconds(30)))
                 );
         }
 
-        var opened = new Opened(session, browser, MembersOf, WebEngine.PageMembersOf(session)!, traced, went);
+        var opened = new Opened(session, browser, MembersOf, WebEngineAdapter.PageMembersOf(session)!, traced, went);
         await opened.OpenAsync(_url + "/opener", FirstScreen);
         await body(opened);
     }

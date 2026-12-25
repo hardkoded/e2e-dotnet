@@ -233,7 +233,7 @@ public sealed class ConsoleMessagesAndUncaughtErrorsTests
     {
         var site = await StartSiteAsync();
         var entries = new ConcurrentQueue<AppLogEntry>();
-        var engine = new WebEngine(
+        var engine = new WebEngineAdapter(
             new WebEngineOptions
             {
                 Headless = true,
@@ -272,7 +272,7 @@ public sealed class ConsoleMessagesAndUncaughtErrorsTests
             }
 
             var entries = new ConcurrentQueue<AppLogEntry>();
-            var engine = new WebEngine(
+            var engine = new WebEngineAdapter(
                 new WebEngineOptions
                 {
                     Headless = true,
@@ -300,7 +300,7 @@ public sealed class ConsoleMessagesAndUncaughtErrorsTests
 
     private static string[] Paths(Opened opened) =>
         [
-            .. WebEngine
+            .. WebEngineAdapter
                 .SurfaceOf(opened.EngineSession)!
                 .Context()
                 .Pages.Select(page => new Uri(page.Url).AbsolutePath)
@@ -350,7 +350,7 @@ public sealed class ConsoleMessagesAndUncaughtErrorsTests
     [Fact]
     public void Declares_logs_and_errors()
     {
-        var capabilities = ((IEngine)new WebEngine(headless: true)).Capabilities;
+        var capabilities = ((IEngine)new WebEngineAdapter(headless: true)).Capabilities;
         Assert.True(capabilities.HasFlag(EngineCapabilities.Logs));
         Assert.True(capabilities.HasFlag(EngineCapabilities.Errors));
     }
@@ -400,7 +400,7 @@ public sealed class ConsoleMessagesAndUncaughtErrorsTests
         );
         await PollAsync(() => opened.Console.Count(entry => entry.Text == "filler") == 1000);
 
-        var context = WebEngine.SurfaceOf(opened.EngineSession)!.Context();
+        var context = WebEngineAdapter.SurfaceOf(opened.EngineSession)!.Context();
         var page = context.Pages[0];
         var session = await context.NewCDPSessionAsync(page);
         await session.SendAsync("HeapProfiler.collectGarbage");
@@ -732,7 +732,7 @@ public sealed class ConsoleMessagesAndUncaughtErrorsTests
         await opened.Session.EvaluateAsync("(console.log('after'), null)", null, false, CancellationToken.None);
         await PollAsync(() => SortedTexts(opened.Entries).SequenceEqual(["after"]));
 
-        await WebEngine.SurfaceOf(opened.EngineSession)!.Context().Browser!.CloseAsync();
+        await WebEngineAdapter.SurfaceOf(opened.EngineSession)!.Context().Browser!.CloseAsync();
         await opened.Session.EvaluateAsync("(console.log('reconnected'), null)", null, false, CancellationToken.None);
 
         await PollAsync(() => SortedTexts(opened.Entries).SequenceEqual(["after", "reconnected"]));
@@ -791,7 +791,7 @@ public sealed class ConsoleMessagesAndUncaughtErrorsTests
             }
         }
 
-        await PollAsync(() => WebEngine.SurfaceOf(opened.EngineSession)!.Context().Pages.Count == 1);
+        await PollAsync(() => WebEngineAdapter.SurfaceOf(opened.EngineSession)!.Context().Pages.Count == 1);
         await opened.GotoAsync("/");
         await opened.Session.EvaluateAsync("(console.log('after'), null)", null, false, CancellationToken.None);
         await PollAsync(() => SortedTexts(opened.Entries).SequenceEqual(["after"]));
@@ -805,7 +805,7 @@ public sealed class ConsoleMessagesAndUncaughtErrorsTests
     {
         await using var opened = await StartPersistentAsync((_, _) => Task.CompletedTask);
         await opened.GotoAsync("/");
-        await WebEngine.SurfaceOf(opened.EngineSession)!.Context().Browser!.CloseAsync();
+        await WebEngineAdapter.SurfaceOf(opened.EngineSession)!.Context().Browser!.CloseAsync();
         using (var playwright = await Playwright.CreateAsync())
         {
             var host = await playwright.Chromium.ConnectOverCDPAsync(opened.Remote!.Endpoint);
@@ -886,7 +886,7 @@ public sealed class ConsoleMessagesAndUncaughtErrorsTests
         var first = (await opened.ScreensAsync())[0];
         await PollAsync(() => opened.Entries.Count > 0);
 
-        await WebEngine.SurfaceOf(opened.EngineSession)!.Context().Browser!.CloseAsync();
+        await WebEngineAdapter.SurfaceOf(opened.EngineSession)!.Context().Browser!.CloseAsync();
         var reconnected = opened.Entries.Count;
         await opened.Session.EvaluateAsync("() => null", null, false, CancellationToken.None);
 

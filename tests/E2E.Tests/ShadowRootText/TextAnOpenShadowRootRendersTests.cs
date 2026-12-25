@@ -85,7 +85,7 @@ public sealed class TextAnOpenShadowRootRendersTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         _session = await WebSemanticsTests.OpenAsync("about:blank", new WebEngineOptions { Headless = true });
-        _page = WebEngine.SurfaceOf(_session)!.Page();
+        _page = WebEngineAdapter.SurfaceOf(_session)!.Page();
         await _page.SetContentAsync(Page);
     }
 

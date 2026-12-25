@@ -107,7 +107,7 @@ public sealed class EngineHandleAdapterTests
     [Fact]
     public void Carries_the_pointer_actions_a_web_engine_declares()
     {
-        var handle = E2E.Engine.EngineHandleAdapter.ToHandle(new WebEngine(headless: true));
+        var handle = E2E.Engine.EngineHandleAdapter.ToHandle(new WebEngineAdapter(headless: true));
 
         Assert.NotNull(handle.PerformAt);
         Assert.Equal(EngineActionKinds.Pointer, handle.PointerActions);

@@ -18,7 +18,7 @@ public sealed class WebTouchscreenTests
     public void Refuses_touchscreen_true_on_firefox_and_webkit(BrowserName browser)
     {
         var error = Assert.Throws<EngineException>(() =>
-            new WebEngine(new WebEngineOptions { BrowserName = browser, Touchscreen = true })
+            new WebEngineAdapter(new WebEngineOptions { BrowserName = browser, Touchscreen = true })
         );
         Assert.Equal("UNSUPPORTED_CAPABILITY", error.Code);
         Assert.Contains("Use browser: 'chromium'", error.Message, StringComparison.Ordinal);
@@ -27,18 +27,18 @@ public sealed class WebTouchscreenTests
     [Fact]
     public void Accepts_touchscreen_true_on_chromium_and_any_browser_without_it()
     {
-        _ = new WebEngine(new WebEngineOptions { Touchscreen = true });
-        _ = new WebEngine(new WebEngineOptions { BrowserName = BrowserName.Chromium, Touchscreen = true });
-        _ = new WebEngine(new WebEngineOptions { BrowserName = BrowserName.Firefox, Touchscreen = false });
-        _ = new WebEngine(new WebEngineOptions { BrowserName = BrowserName.Webkit });
+        _ = new WebEngineAdapter(new WebEngineOptions { Touchscreen = true });
+        _ = new WebEngineAdapter(new WebEngineOptions { BrowserName = BrowserName.Chromium, Touchscreen = true });
+        _ = new WebEngineAdapter(new WebEngineOptions { BrowserName = BrowserName.Firefox, Touchscreen = false });
+        _ = new WebEngineAdapter(new WebEngineOptions { BrowserName = BrowserName.Webkit });
     }
 
     [Fact]
     public void Includes_touchscreen_in_ReplayProfile_only_when_enabled()
     {
-        Assert.Null(new WebEngine().ReplayProfile());
-        Assert.Null(new WebEngine(new WebEngineOptions { Touchscreen = false }).ReplayProfile());
-        var profile = new WebEngine(new WebEngineOptions { Touchscreen = true }).ReplayProfile();
+        Assert.Null(new WebEngineAdapter().ReplayProfile());
+        Assert.Null(new WebEngineAdapter(new WebEngineOptions { Touchscreen = false }).ReplayProfile());
+        var profile = new WebEngineAdapter(new WebEngineOptions { Touchscreen = true }).ReplayProfile();
         Assert.NotNull(profile);
         Assert.Equal("chromium", (string?)profile["browser"]);
         Assert.True((bool?)profile["touchscreen"]);

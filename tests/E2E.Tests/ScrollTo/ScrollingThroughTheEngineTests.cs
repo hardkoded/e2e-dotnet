@@ -26,7 +26,7 @@ public sealed class ScrollingThroughTheEngineTests
     public async Task Keeps_the_reason_an_endless_feed_ran_out_of_budget_on_the_x_form(string form)
     {
         using var site = await TinySite.StartAsync(Endless);
-        await using var session = await new WebEngine(headless: true).StartAsync(
+        await using var session = await new WebEngineAdapter(headless: true).StartAsync(
             new EngineStartOptions(),
             CancellationToken.None
         );

@@ -29,7 +29,7 @@ internal static class HistoryMoves
 
     public static async Task WithAttemptAsync(TinySite app, Func<TinySite, Browser, IEngineSession, Task> body)
     {
-        await using var session = await new WebEngine(headless: true).StartAsync(
+        await using var session = await new WebEngineAdapter(headless: true).StartAsync(
             new EngineStartOptions { BaseUrl = app.Url, ActionTimeout = TimeSpan.FromSeconds(30) },
             None
         );

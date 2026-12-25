@@ -72,7 +72,7 @@ public sealed class WebAppOpenAndAppCloseTests : IAsyncLifetime
 
     private Task<Context> LaunchWebAsync() =>
         Launch.LaunchAsync(
-            new WebEngine(new WebEngineOptions { Headless = true }),
+            new WebEngineAdapter(new WebEngineOptions { Headless = true }),
             new LaunchOptions { App = new LaunchApp { Url = _url } }
         );
 
@@ -86,7 +86,7 @@ public sealed class WebAppOpenAndAppCloseTests : IAsyncLifetime
             var session = await E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = EngineHandleAdapter.ToHandle(new WebEngine()),
+                    EngineHandle = EngineHandleAdapter.ToHandle(new WebEngineAdapter()),
                     BaseUrl = _url,
                     TestTitle = "closed while recording",
                     Video = new ResolvedRecording(RecordingMode.On, RecordingSource.Test),

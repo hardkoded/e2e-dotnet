@@ -33,12 +33,12 @@ public sealed class EnsureBrowsersInstalledTests
         // The assertion the install runs on: a headless chromium run launches the
         // shell, so `--only-shell` keeps the full build out of its download. A headed
         // run launches the full build, and so does a browser that has no shell.
-        Assert.Equal(["--only-shell", "chromium"], WebEngine.InstallArgs([BrowserName.Chromium], headed: false));
-        Assert.Equal(["chromium"], WebEngine.InstallArgs([BrowserName.Chromium], headed: true));
-        Assert.Equal(["firefox"], WebEngine.InstallArgs([BrowserName.Firefox], headed: false));
+        Assert.Equal(["--only-shell", "chromium"], WebEngineAdapter.InstallArgs([BrowserName.Chromium], headed: false));
+        Assert.Equal(["chromium"], WebEngineAdapter.InstallArgs([BrowserName.Chromium], headed: true));
+        Assert.Equal(["firefox"], WebEngineAdapter.InstallArgs([BrowserName.Firefox], headed: false));
         Assert.Equal(
             ["--only-shell", "chromium", "firefox"],
-            WebEngine.InstallArgs([BrowserName.Chromium, BrowserName.Firefox], headed: false)
+            WebEngineAdapter.InstallArgs([BrowserName.Chromium, BrowserName.Firefox], headed: false)
         );
     }
 
@@ -47,7 +47,7 @@ public sealed class EnsureBrowsersInstalledTests
     {
         // The port hands the installer the mode as its arguments: a headed run asks for the full build.
         string[] seen = [];
-        WebEngine.RunChromiumInstall(headed: true, args =>
+        WebEngineAdapter.RunChromiumInstall(headed: true, args =>
         {
             seen = args;
             return 0;
@@ -63,7 +63,7 @@ public sealed class EnsureBrowsersInstalledTests
         try
         {
             string? seen = null;
-            WebEngine.RunChromiumInstall(headed: false, _ =>
+            WebEngineAdapter.RunChromiumInstall(headed: false, _ =>
             {
                 seen = Environment.GetEnvironmentVariable(SkipBrowserGc);
                 return 0;

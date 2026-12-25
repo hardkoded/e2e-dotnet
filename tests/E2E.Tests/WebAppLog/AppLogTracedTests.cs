@@ -316,7 +316,7 @@ public sealed partial class AppLogTests
         ConcurrentQueue<EngineEvent> events,
         BrowserName browser = BrowserName.Chromium
     ) =>
-        new WebEngine(new WebEngineOptions { Headless = true, BrowserName = browser }).StartAsync(
+        new WebEngineAdapter(new WebEngineOptions { Headless = true, BrowserName = browser }).StartAsync(
             new EngineStartOptions
             {
                 BaseUrl = baseUrl,

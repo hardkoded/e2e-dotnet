@@ -30,7 +30,7 @@ public sealed class ChromiumPage : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        await WebEngine.EnsureChromiumAsync(headed: false, CancellationToken.None);
+        await WebEngineAdapter.EnsureChromiumAsync(headed: false, CancellationToken.None);
         _playwright = await Microsoft.Playwright.Playwright.CreateAsync();
         _browser = await _playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = true });
         Page = await _browser.NewPageAsync(

@@ -41,7 +41,7 @@ public sealed class TestMuLiveTests
         var user = Environment.GetEnvironmentVariable("LT_USERNAME")!;
         var accessKey = Environment.GetEnvironmentVariable("LT_ACCESS_KEY")!;
         var build = "e2e-live-" + Guid.NewGuid().ToString("n")[..12];
-        var engine = new WebEngine(
+        var engine = new WebEngineAdapter(
             new WebEngineOptions { Browser = new TestMuBrowsers(new TestMuBrowsersOptions { Build = build }) }
         );
         var env = new Dictionary<string, string?> { ["LT_USERNAME"] = user, ["LT_ACCESS_KEY"] = accessKey };

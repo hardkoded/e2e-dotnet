@@ -14,7 +14,7 @@ namespace E2E.Engine;
 // Playwright for .NET holds an expiry in a float, which rounds a present-day timestamp by up to 64 seconds, and it replaces the Secure flag of a
 // URL cookie. So Chromium cookies are read and set over CDP (upstream's chromium/cookies.ts), and Firefox and WebKit ones over Playwright's
 // protocol, which holds a double (upstream's cookies and setCookies in browser.ts).
-public sealed partial class WebEngine
+public sealed partial class WebEngineAdapter
 {
     private sealed partial class WebSession
     {

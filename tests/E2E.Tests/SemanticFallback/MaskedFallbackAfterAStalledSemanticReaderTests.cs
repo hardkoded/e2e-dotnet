@@ -12,7 +12,7 @@ namespace E2E.Tests.SemanticFallback;
 /// <summary>
 /// Upstream's <c>describe('masked fallback after a stalled semantic reader')</c> (<c>packages/web/tests/integration/semantic-fallback.test.ts</c>,
 /// e2e-inc/e2e at <c>f185ca8</c>). Upstream stalls the page's <c>evaluateHandle</c> with a spy; the port replaces
-/// <see cref="WebEngine.ReadFrame"/>, the call the reader runs in each frame.
+/// <see cref="WebEngineAdapter.ReadFrame"/>, the call the reader runs in each frame.
 /// </summary>
 [Collection(BrowserCollection.Name)]
 public sealed class MaskedFallbackAfterAStalledSemanticReaderTests
@@ -25,7 +25,9 @@ public sealed class MaskedFallbackAfterAStalledSemanticReaderTests
         var operation = TimeSpan.FromSeconds(2);
         var stalled = false;
         using var site = await TinySite.StartAsync("<!doctype html><title>Fallback</title>");
-        var engine = new WebEngine(new WebEngineOptions { Headless = true, Viewport = new WebViewport(320, 200) })
+        var engine = new WebEngineAdapter(
+            new WebEngineOptions { Headless = true, Viewport = new WebViewport(320, 200) }
+        )
         {
             ReadFrame = (_, reader, arguments) =>
                 stalled
@@ -37,7 +39,7 @@ public sealed class MaskedFallbackAfterAStalledSemanticReaderTests
             CancellationToken.None
         );
         await session.OpenAsync(site.Url, CancellationToken.None);
-        var page = WebEngine.SurfaceOf(session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         await page.SetContentAsync(
             "<style>input{position:absolute;left:20px;top:20px;width:100px;height:30px;border:0;padding:0;background:red}</style><input data-testid=\"password\" type=\"password\" value=\"private-value\">"
         );
@@ -79,7 +81,7 @@ public sealed class MaskedFallbackAfterAStalledSemanticReaderTests
         var delayed = new TaskCompletionSource();
         var spy = false;
         using var site = await TinySite.StartAsync("<!doctype html><title>Ids</title>");
-        var engine = new WebEngine(headless: true)
+        var engine = new WebEngineAdapter(headless: true)
         {
             // The real reader stamped B already; only its protocol reply is delayed.
             ReadFrame = async (_, reader, arguments) =>
@@ -98,7 +100,7 @@ public sealed class MaskedFallbackAfterAStalledSemanticReaderTests
             CancellationToken.None
         );
         await session.OpenAsync(site.Url, CancellationToken.None);
-        var page = WebEngine.SurfaceOf(session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         await page.SetContentAsync(
             "<button data-testid=\"a\" onclick=\"document.body.dataset.clicked='A'\">Button A</button>"
         );

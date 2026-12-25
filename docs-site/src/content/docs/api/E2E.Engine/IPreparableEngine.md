@@ -25,7 +25,7 @@ happens once per run instead of per worker. The run's own path calls them: `Runn
 and `E2E.XUnit.V3` prepare each engine once and finish it when the run ends, and a host that starts the engine on its own, as
 `e2e explore` and `e2e mcp` do, calls them around the one attempt (upstream's `openStandaloneAttempt`), prepare when
 the session opens and finish when it closes, on every path.
-.NET-only name: upstream tests the engine handle for the members. [WebEngine](/api/E2E.Engine/WebEngine/) does not implement it, because it leases
+.NET-only name: upstream tests the engine handle for the members. [WebEngineAdapter](/api/E2E.Engine/WebEngineAdapter/) does not implement it, because it leases
 for the attempt it starts.
 
 **Derived:** [DesktopEngineAdapter](/api/E2E.Desktop/DesktopEngineAdapter/), [MobileEngineAdapter](/api/E2E.Mobile/MobileEngineAdapter/)

@@ -334,7 +334,7 @@ internal static class TouchPage
             new E2ESessionOptions
             {
                 EngineHandle = EngineHandleAdapter.ToHandle(
-                    new WebEngine(new WebEngineOptions { Headless = true, Touchscreen = touchscreen })
+                    new WebEngineAdapter(new WebEngineOptions { Headless = true, Touchscreen = touchscreen })
                 ),
                 Model =
                     named is null && defaultExecutor is null

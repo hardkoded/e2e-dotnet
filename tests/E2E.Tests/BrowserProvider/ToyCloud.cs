@@ -262,18 +262,18 @@ internal static class Runner
         };
 
     /// <summary>Runs <c>PrepareAsync</c> on the runner's engine and returns it with the environment it left for the workers.</summary>
-    public static async Task<(WebEngine Runner, Dictionary<string, string?> Env)> PreparedAsync(
+    public static async Task<(WebEngineAdapter Runner, Dictionary<string, string?> Env)> PreparedAsync(
         IBrowserProvider cloud,
         int slots
     )
     {
-        var runner = new WebEngine(new WebEngineOptions { Browser = cloud });
+        var runner = new WebEngineAdapter(new WebEngineOptions { Browser = cloud });
         var result = await runner.PrepareAsync(PrepareInfo(slots), CancellationToken.None);
         return (runner, Widen(result.Env).ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal));
     }
 
     /// <summary>Starts an attempt and ends it at once: a connection that was made and closed.</summary>
-    public static async Task RunAttemptAsync(WebEngine worker, string attemptId)
+    public static async Task RunAttemptAsync(WebEngineAdapter worker, string attemptId)
     {
         var session = await worker.StartAsync(Attempt(attemptId), CancellationToken.None);
         await session.DisposeAsync();
@@ -377,9 +377,9 @@ internal sealed class Dialer
     public Exception? Failure { get; set; }
 
     /// <summary>The engine of a provider, attaching to the fakes this dialer hands out.</summary>
-    public WebEngine Engine(IBrowserProvider provider, IReadOnlyList<WebInitScript>? initScripts = null)
+    public WebEngineAdapter Engine(IBrowserProvider provider, IReadOnlyList<WebInitScript>? initScripts = null)
     {
-        return new WebEngine(
+        return new WebEngineAdapter(
             new WebEngineOptions
             {
                 Browser = provider,

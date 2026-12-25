@@ -125,7 +125,7 @@ public sealed class StorageBlobFactsTests : IAsyncLifetime
     {
         var app = new LaunchApp { Url = "https://shop.example.test/" };
         var context = await Host(
-            new WebEngine(new WebEngineOptions { Headless = true }),
+            new WebEngineAdapter(new WebEngineOptions { Headless = true }),
             new LaunchOptions { App = app }
         );
         var web = Assert.IsType<WebContext>(context);
@@ -153,7 +153,7 @@ public sealed class StorageBlobFactsTests : IAsyncLifetime
         );
         Assert.Equal("SESSION_INVALID", create.Code);
         var launch = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            LaunchWith(new WebEngine(new WebEngineOptions { Headless = true }), app, Bytes("not json"))
+            LaunchWith(new WebEngineAdapter(new WebEngineOptions { Headless = true }), app, Bytes("not json"))
         );
         Assert.Equal("SESSION_INVALID", launch.Code);
         Assert.Equal("Live tab", await web.Screen.TitleAsync());

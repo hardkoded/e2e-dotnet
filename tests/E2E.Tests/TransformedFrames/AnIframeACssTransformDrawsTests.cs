@@ -136,7 +136,7 @@ public sealed class AnIframeACssTransformDrawsTests
     public async Task Shows_the_agent_the_box_of_an_element_in_a_frame_where_it_shows_a_scale_of_a_hair_included_and_none_in_one_a_transform_mirrors_or_turns()
     {
         using var site = await TransformedFramesPages.ServeRoutesAsync();
-        await using var session = await new WebEngine(headless: true).StartAsync(
+        await using var session = await new WebEngineAdapter(headless: true).StartAsync(
             new EngineStartOptions { BaseUrl = site.Url, ActionTimeout = TimeSpan.FromSeconds(15) },
             CancellationToken.None
         );
@@ -235,7 +235,7 @@ public sealed class AnIframeACssTransformDrawsTests
         }
 
         using var site = await TransformedFramesPages.ServeRoutesAsync();
-        await using var session = await new WebEngine(
+        await using var session = await new WebEngineAdapter(
             new WebEngineOptions { Headless = true, BrowserName = browser }
         ).StartAsync(
             new EngineStartOptions { BaseUrl = site.Url, ActionTimeout = TimeSpan.FromSeconds(15) },
@@ -280,7 +280,7 @@ public sealed class AnIframeACssTransformDrawsTests
         }
 
         using var site = await TransformedFramesPages.ServeRoutesAsync();
-        await using var session = await new WebEngine(
+        await using var session = await new WebEngineAdapter(
             new WebEngineOptions { Headless = true, BrowserName = browser }
         ).StartAsync(
             new EngineStartOptions { BaseUrl = site.Url, ActionTimeout = TimeSpan.FromSeconds(15) },
@@ -320,7 +320,7 @@ public sealed class AnIframeACssTransformDrawsTests
             new E2ESessionOptions
             {
                 EngineHandle = EngineHandleAdapter.ToHandle(
-                    new WebEngine(new WebEngineOptions { Headless = true, BrowserName = browser })
+                    new WebEngineAdapter(new WebEngineOptions { Headless = true, BrowserName = browser })
                 ),
                 Model = new ScriptedModel(_ => ModelResponses.Done("passed", "unused")),
                 BaseUrl = site.Url,

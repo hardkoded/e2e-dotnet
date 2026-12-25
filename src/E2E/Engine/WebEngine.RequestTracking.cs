@@ -4,7 +4,7 @@
 
 namespace E2E.Engine;
 
-public sealed partial class WebEngine
+public sealed partial class WebEngineAdapter
 {
     private sealed partial class WebSession : IRequestTrackingSession
     {

@@ -196,7 +196,7 @@ public IReadOnlyDictionary<string, string?>? Env { get; init; }
 
 
 The run's environment: where a hosted service's provider reads its token from, with what the engine's prepare left in it.
-An engine that leases for the one attempt it starts, as [WebEngine](/api/E2E.Engine/WebEngine/) does, reads it to prepare that run; it defaults
+An engine that leases for the one attempt it starts, as [WebEngineAdapter](/api/E2E.Engine/WebEngineAdapter/) does, reads it to prepare that run; it defaults
 to the process environment.
 
 **Value:** [IReadOnlyDictionary&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)

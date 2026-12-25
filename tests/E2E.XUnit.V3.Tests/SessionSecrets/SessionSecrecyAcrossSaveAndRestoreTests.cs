@@ -44,7 +44,7 @@ public sealed class SessionSecrecyAcrossSaveAndRestoreTests
 /// <summary>Stores a secret filled through a locator in a cookie, and meets it again after the session restores.</summary>
 public abstract class StoredSecretFixture : SessionFixtureBase
 {
-    private static readonly StateSpyEngine Engine = new(new WebEngine(new WebEngineOptions()));
+    private static readonly StateSpyEngine Engine = new(new WebEngineAdapter(new WebEngineOptions()));
 
     internal override StateSpyEngine Spy => Engine;
 

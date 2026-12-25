@@ -10,7 +10,7 @@ namespace E2E.Tests.FramePath;
 /// <summary>
 /// .NET-only: no upstream <c>it</c> reads <c>framePath</c> off an observed web node. Upstream's <c>toSemanticNode</c> stamps the chain of
 /// enclosing iframe selectors on every node a nested document reads (packages/web/src/observation.ts), and the port's web engine does the same
-/// (<c>WebEngine.CollectAsync</c>). This pins the chain, outermost first, and that the main document carries none.
+/// (<c>WebEngineAdapter.CollectAsync</c>). This pins the chain, outermost first, and that the main document carries none.
 /// </summary>
 [Collection(BrowserCollection.Name)]
 public sealed class FramePathTests : IAsyncLifetime
@@ -25,9 +25,12 @@ public sealed class FramePathTests : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        _session = await new WebEngine(headless: true).StartAsync(new EngineStartOptions(), CancellationToken.None);
+        _session = await new WebEngineAdapter(headless: true).StartAsync(
+            new EngineStartOptions(),
+            CancellationToken.None
+        );
         await _session.OpenAsync("about:blank", CancellationToken.None);
-        _page = WebEngine.SurfaceOf(_session)!.Page();
+        _page = WebEngineAdapter.SurfaceOf(_session)!.Page();
         await _page.SetContentAsync(Document);
         await _page
             .FrameLocator("[name=ad-slot]")

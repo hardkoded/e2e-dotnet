@@ -55,7 +55,7 @@ public sealed class ASecretInAnEngineOptionTests
             new E2ESessionOptions
             {
                 EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new WebEngine(new WebEngineOptions { Headless = true })
+                    new WebEngineAdapter(new WebEngineOptions { Headless = true })
                 ),
                 BasicAuth = new EngineBasicAuth("ada", Secret.Create("stagingPassword", Password)),
                 Model = judge,
@@ -218,7 +218,7 @@ public sealed class ASecretInAnEngineOptionTests
             new E2ESessionOptions
             {
                 EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new WebEngine(new WebEngineOptions { Headless = true })
+                    new WebEngineAdapter(new WebEngineOptions { Headless = true })
                 ),
                 BasicAuth = new EngineBasicAuth("ada", Secret.Create("stagingPassword", Password)),
                 BaseUrl = site.Url,
@@ -290,7 +290,7 @@ public sealed class ASecretInAnEngineOptionTests
             new E2ESessionOptions
             {
                 EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new WebEngine(new WebEngineOptions { Headless = true })
+                    new WebEngineAdapter(new WebEngineOptions { Headless = true })
                 ),
                 BasicAuth = new EngineBasicAuth("ada", Secret.Create("stagingPassword", Password)),
                 BaseUrl = site.Url,

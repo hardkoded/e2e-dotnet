@@ -77,7 +77,7 @@ public sealed class AppPermissionsTests
             // Every context of every attempt from here on answers like an older Chrome over CDP that does not know localNetworkAccess.
             var spying = false;
             var calls = new List<bool>();
-            var engine = new WebEngine(new WebEngineOptions { Headless = true })
+            var engine = new WebEngineAdapter(new WebEngineOptions { Headless = true })
             {
                 GrantContextPermissions = (context, names) =>
                 {
@@ -162,7 +162,7 @@ public sealed class AppPermissionsTests
                 new E2ESessionOptions
                 {
                     EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                        new WebEngine(new WebEngineOptions { Headless = true })
+                        new WebEngineAdapter(new WebEngineOptions { Headless = true })
                     ),
                     BaseUrl = site.Url,
                     Permissions = permissions,

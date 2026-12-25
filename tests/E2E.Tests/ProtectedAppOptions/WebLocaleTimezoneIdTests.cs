@@ -15,7 +15,7 @@ public sealed class WebLocaleTimezoneIdTests
     [InlineData(null, "GMT")]
     public void Accepts_a_time_zone_alias(string? locale, string timezoneId)
     {
-        _ = new WebEngine(new WebEngineOptions { Locale = locale, TimezoneId = timezoneId });
+        _ = new WebEngineAdapter(new WebEngineOptions { Locale = locale, TimezoneId = timezoneId });
     }
 
     [Theory]
@@ -33,7 +33,7 @@ public sealed class WebLocaleTimezoneIdTests
     public void Rejects_a_value_that_is_no_language_tag_or_time_zone(string? locale, string? timezoneId, string message)
     {
         var error = Assert.Throws<EngineException>(() =>
-            new WebEngine(new WebEngineOptions { Locale = locale, TimezoneId = timezoneId })
+            new WebEngineAdapter(new WebEngineOptions { Locale = locale, TimezoneId = timezoneId })
         );
         Assert.Equal("INVALID_CONFIG", error.Code);
         Assert.Contains(message, error.Message, StringComparison.Ordinal);
@@ -43,7 +43,7 @@ public sealed class WebLocaleTimezoneIdTests
     public void Rejects_an_accept_language_header_beside_locale_which_would_override_it_on_the_app_site_only()
     {
         var error = Assert.Throws<EngineException>(() =>
-            new WebEngine(
+            new WebEngineAdapter(
                 new WebEngineOptions
                 {
                     Locale = "de-DE",
@@ -52,7 +52,7 @@ public sealed class WebLocaleTimezoneIdTests
             )
         );
         Assert.Contains("conflict", error.Message, StringComparison.Ordinal);
-        _ = new WebEngine(
+        _ = new WebEngineAdapter(
             new WebEngineOptions
             {
                 Locale = "de-DE",

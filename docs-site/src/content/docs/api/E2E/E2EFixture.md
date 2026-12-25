@@ -807,6 +807,22 @@ Browser engine. Override to supply a custom engine, or a [DocumentEngine](/api/E
 
 **Returns:** [IEngine](/api/E2E.Engine/IEngine/)
 
+<a id="E2E_E2EFixture_CreateEngineDefinition_"></a>
+<a id="E2E_E2EFixture_CreateEngineDefinition"></a>
+
+### CreateEngineDefinition()
+
+
+```csharp
+protected virtual IEngineDefinition? CreateEngineDefinition()
+```
+
+
+The v2 engine this fixture runs, served as it is, when the target declares none. Override to supply an `Engine<T>` instead of
+[CreateEngine()](#E2E_E2EFixture_CreateEngine). .NET-only: upstream's target holds its engine, and a test base class has no config to put one in.
+
+**Returns:** [IEngineDefinition](/api/E2E.Engine/IEngineDefinition/)
+
 <a id="E2E_E2EFixture_CreateEngineHandle_"></a>
 <a id="E2E_E2EFixture_CreateEngineHandle"></a>
 

@@ -10,7 +10,7 @@ namespace E2E.Engine;
 /// The engine's <c>screens</c> group: the handle's tabs, each addressable on its own (upstream's <c>web/src/screens.ts</c>). A call that
 /// names a tab reads or acts on it in the background; <c>ActivateScreenAsync</c> alone shows it.
 /// </summary>
-public sealed partial class WebEngine
+public sealed partial class WebEngineAdapter
 {
     /// <summary>How long a tab gets to say its document's title, as a window of <c>@e2e-dev/electron</c> does (upstream's <c>TITLE_MS</c>).</summary>
     private static readonly TimeSpan TitleBudget = TimeSpan.FromSeconds(1);

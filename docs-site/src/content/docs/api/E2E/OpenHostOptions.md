@@ -88,7 +88,7 @@ public Func<TargetConfig, IEngine>? EngineFactory { get; init; }
 
 
 .NET-only: builds the engine of the selected target. Upstream's config holds a live engine handle; `e2e.config.json` names a platform
-instead, so the host would build a [WebEngine](/api/E2E.Engine/WebEngine/) for a `web` target and fail for the others. A device or Windows target, or a
+instead, so the host would build a [WebEngineAdapter](/api/E2E.Engine/WebEngineAdapter/) for a `web` target and fail for the others. A device or Windows target, or a
 test engine, comes from here, and a factory builds a fresh engine for each host.
 
 **Value:** [Func&lt;TargetConfig, IEngine&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)

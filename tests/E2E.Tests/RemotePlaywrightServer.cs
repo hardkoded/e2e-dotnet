@@ -30,7 +30,7 @@ internal sealed partial class RemotePlaywrightServer : IAsyncDisposable
 
     public static async Task<RemotePlaywrightServer> StartAsync()
     {
-        await WebEngine.EnsureChromiumAsync(headed: false, CancellationToken.None);
+        await WebEngineAdapter.EnsureChromiumAsync(headed: false, CancellationToken.None);
         var driver = Path.Combine(AppContext.BaseDirectory, ".playwright");
         var platform = RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "arm64" : "x64";
         var node = OperatingSystem.IsWindows()

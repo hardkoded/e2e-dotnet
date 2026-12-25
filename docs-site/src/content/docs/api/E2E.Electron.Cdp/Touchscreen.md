@@ -119,7 +119,7 @@ Moves the finger to a point. Upstream's `move`.
 | --- | --- | --- |
 | `x` | [double](https://learn.microsoft.com/dotnet/api/system.double) |  |
 | `y` | [double](https://learn.microsoft.com/dotnet/api/system.double) |  |
-| `at` | [double](https://learn.microsoft.com/dotnet/api/system.double)? |  |
+| `at` | [double?](https://learn.microsoft.com/dotnet/api/system.double) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
@@ -142,6 +142,6 @@ Puts the finger down at a point, as the next touch. Upstream's `start`.
 | --- | --- | --- |
 | `x` | [double](https://learn.microsoft.com/dotnet/api/system.double) |  |
 | `y` | [double](https://learn.microsoft.com/dotnet/api/system.double) |  |
-| `at` | [double](https://learn.microsoft.com/dotnet/api/system.double)? |  |
+| `at` | [double?](https://learn.microsoft.com/dotnet/api/system.double) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)

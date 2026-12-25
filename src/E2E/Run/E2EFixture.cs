@@ -78,7 +78,7 @@ public abstract class E2EFixture
     protected Secrets Secrets => Config.Secrets;
 
     /// <summary>Browser engine. Override to supply a custom engine, or a <see cref="DocumentEngine"/> handle through <see cref="CreateEngineHandle"/>.</summary>
-    protected virtual IEngine CreateEngine() => new WebEngine();
+    protected virtual IEngine CreateEngine() => new WebEngineAdapter();
 
     /// <summary>
     /// The engine handle this fixture runs, served as it is, when the target declares none. Override to supply one instead of
@@ -820,7 +820,7 @@ public abstract class E2EFixture
 
             // An engine this fixture built lives for this one attempt, so its browser closes with the attempt instead of waiting for the run to end.
             // Only the target's declared engine handle is shared by every test of the run (upstream's one connection per worker).
-            if (engine is WebEngine perTest)
+            if (engine is WebEngineAdapter perTest)
             {
                 perTest.DisposeOwned = false;
             }

@@ -17,7 +17,7 @@ namespace E2E.Tests.WebEngineState;
 public sealed class WebEngineStateTests
 {
     private static Task<IEngineSession> StartAsync(string url) =>
-        new WebEngine(new WebEngineOptions()).StartAsync(
+        new WebEngineAdapter(new WebEngineOptions()).StartAsync(
             new EngineStartOptions { BaseUrl = url, ActionTimeout = TimeSpan.FromSeconds(30) },
             CancellationToken.None
         );

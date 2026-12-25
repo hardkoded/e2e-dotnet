@@ -40,7 +40,7 @@ public sealed class CdpSessionRecoveryTests
                 },
             }
         );
-        var live = WebEngine.SurfaceOf(session)!;
+        var live = WebEngineAdapter.SurfaceOf(session)!;
         try
         {
             var original = live.Page();
@@ -148,7 +148,7 @@ public sealed class CdpSessionRecoveryTests
         await using var remote = await RemoteChrome.LaunchAsync();
         await using var session = await StartAsync(app, Fixed(remote));
 
-        await WebEngine.SurfaceOf(session)!.Context().Browser!.CloseAsync();
+        await WebEngineAdapter.SurfaceOf(session)!.Context().Browser!.CloseAsync();
         var heading = LocatorExpression.ForRole("heading", "Login", new RoleOptions());
         Assert.Equal("Login", Assert.Single(await session.LocateAsync(heading, TimeSpan.FromSeconds(10), None)).Name);
         // Less than the 5 s an observation gives a document to reach DOMContentLoaded, which the recovered one already has.
@@ -163,7 +163,7 @@ public sealed class CdpSessionRecoveryTests
         await using var remote = await RemoteChrome.LaunchAsync();
         var reported = await BrowserInfo.BrowserIdentityOverCdpTests.RemoteVersionAsync(remote);
         var dials = new List<IBrowser>();
-        var engine = new WebEngine(new WebEngineOptions { Connect = Fixed(remote) })
+        var engine = new WebEngineAdapter(new WebEngineOptions { Connect = Fixed(remote) })
         {
             ConnectCdp = async (playwright, target, timeout, cancellationToken) =>
             {
@@ -182,12 +182,12 @@ public sealed class CdpSessionRecoveryTests
         // One fixture, as a test body keeps it across the reconnect.
         var fixture = BrowserInfo.BrowserInfoHarness.FixtureOf(session, app.Url, None);
         Assert.Equal((BrowserName.Chromium, reported), (fixture.Name, fixture.Version));
-        var dropped = WebEngine.SurfaceOf(session)!.Context().Browser!;
+        var dropped = WebEngineAdapter.SurfaceOf(session)!.Context().Browser!;
         await dropped.CloseAsync();
         Assert.Equal("Login", await EvaluateAsync<string>(session, "() => document.querySelector('h1').textContent"));
 
         // Both connections reach the same Chrome, so the value cannot tell them apart: the replacement has to be the one asked.
-        Assert.NotSame(dropped, WebEngine.SurfaceOf(session)!.Context().Browser);
+        Assert.NotSame(dropped, WebEngineAdapter.SurfaceOf(session)!.Context().Browser);
         IBrowser spy;
         lock (dials)
         {
@@ -241,7 +241,7 @@ public sealed class CdpSessionRecoveryTests
         await using var remote = await RemoteChrome.LaunchAsync();
         await using var session = await StartAsync(
             app,
-            new WebEngine(new WebEngineOptions { Connect = Fixed(remote), ColorScheme = WebColorScheme.Dark })
+            new WebEngineAdapter(new WebEngineOptions { Connect = Fixed(remote), ColorScheme = WebColorScheme.Dark })
         );
         Task<string?> Media() =>
             EvaluateAsync<string>(
@@ -253,7 +253,7 @@ public sealed class CdpSessionRecoveryTests
             None
         );
         Assert.Equal("true true", await Media());
-        var live = WebEngine.SurfaceOf(session)!;
+        var live = WebEngineAdapter.SurfaceOf(session)!;
         var popup = await live.Context()
             .RunAndWaitForPageAsync(() => live.Page().EvaluateAsync("() => { window.open('/'); }"));
         await popup.WaitForLoadStateAsync();
@@ -263,10 +263,10 @@ public sealed class CdpSessionRecoveryTests
         Assert.Equal("true true", await Media());
 
         // The app's own tab outlives the transport, and the new one emulates on it again.
-        var reopened = WebEngine
+        var reopened = WebEngineAdapter
             .SurfaceOf(session)!
             .Context()
-            .Pages.Single(page => page.Url.EndsWith('/') && page != WebEngine.SurfaceOf(session)!.Page());
+            .Pages.Single(page => page.Url.EndsWith('/') && page != WebEngineAdapter.SurfaceOf(session)!.Page());
         Assert.True(await reopened.EvaluateAsync<bool>("() => matchMedia('(prefers-reduced-motion: reduce)').matches"));
     }
 
@@ -285,7 +285,7 @@ public sealed class CdpSessionRecoveryTests
         var browser = BrowserInfo.BrowserInfoHarness.FixtureOf(session, app.Url, None);
         await browser.SetNetworkAsync(WebNetworkState.Offline);
         Assert.False(await Answered());
-        await WebEngine.SurfaceOf(session)!.Context().Browser!.CloseAsync();
+        await WebEngineAdapter.SurfaceOf(session)!.Context().Browser!.CloseAsync();
         Assert.Equal("Login", await EvaluateAsync<string>(session, "() => document.querySelector('h1').textContent"));
         Assert.False(await Answered());
         await browser.SetNetworkAsync(WebNetworkState.Online);
@@ -322,7 +322,7 @@ public sealed class CdpSessionRecoveryTests
         await using var remote = await RemoteChrome.LaunchAsync();
         await using var session = await StartAsync(
             app,
-            new WebEngine(
+            new WebEngineAdapter(
                 new WebEngineOptions
                 {
                     Connect = Fixed(remote),
@@ -344,7 +344,7 @@ public sealed class CdpSessionRecoveryTests
         await session.OpenAsync(app.Url + "login", None);
         Assert.Equal<string[]>(["config", "test"], await Trail());
 
-        await WebEngine.SurfaceOf(session)!.Context().Browser!.CloseAsync();
+        await WebEngineAdapter.SurfaceOf(session)!.Context().Browser!.CloseAsync();
         await session.OpenAsync(app.Url + "login", None);
         Assert.Equal<string[]>(["config", "test"], await Trail());
     }
@@ -357,7 +357,7 @@ public sealed class CdpSessionRecoveryTests
         var reported = new ConcurrentQueue<AppLogEntry>();
         await using var session = await StartAsync(
             app,
-            new WebEngine(
+            new WebEngineAdapter(
                 new WebEngineOptions
                 {
                     Connect = new WebConnectOptions
@@ -369,7 +369,7 @@ public sealed class CdpSessionRecoveryTests
             ),
             appLog: reported.Enqueue
         );
-        var fixture = WebEngine.SurfaceOf(session)!.Page();
+        var fixture = WebEngineAdapter.SurfaceOf(session)!.Page();
         IReadOnlyList<string> Texts() =>
             [
                 .. reported
@@ -396,7 +396,7 @@ public sealed class CdpSessionRecoveryTests
         await fixture.EvaluateAsync("() => { console.log('before'); return null; }");
         await AssertTextsAsync(["before", "rejected", "thrown"]);
 
-        await WebEngine.SurfaceOf(session)!.Context().Browser!.CloseAsync();
+        await WebEngineAdapter.SurfaceOf(session)!.Context().Browser!.CloseAsync();
         await EvaluateAsync<string>(session, "() => { console.log('after'); return 'ok'; }");
 
         // Chrome replays the document's earlier entries to the new CDP client, before the one logged after it.
@@ -430,7 +430,7 @@ public sealed class CdpSessionRecoveryTests
                 },
             }
         );
-        var page = WebEngine.SurfaceOf(session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         await page.EvaluateAsync(
             """
             () => {
@@ -458,7 +458,10 @@ public sealed class CdpSessionRecoveryTests
         await session.ObserveAsync(None);
         Assert.Equal(
             "1",
-            await WebEngine.SurfaceOf(session)!.Page().EvaluateAsync<string>("() => sessionStorage.getItem('clicks')")
+            await WebEngineAdapter
+                .SurfaceOf(session)!
+                .Page()
+                .EvaluateAsync<string>("() => sessionStorage.getItem('clicks')")
         );
         Assert.Equal(1, reconnected);
     }
@@ -482,7 +485,7 @@ public sealed class CdpSessionRecoveryTests
                 ReconnectEndpoint = _ => Task.FromResult<CdpTarget>(replacement.Endpoint),
             }
         );
-        await WebEngine.SurfaceOf(session)!.Context().Browser!.CloseAsync();
+        await WebEngineAdapter.SurfaceOf(session)!.Context().Browser!.CloseAsync();
         Assert.Contains(
             "different browser",
             (await Assert.ThrowsAsync<EngineException>(() => session.ObserveAsync(None))).Message,
@@ -503,7 +506,7 @@ public sealed class CdpSessionRecoveryTests
         using var app = await FixtureApp.StartAsync();
         await using var remote = await RemoteChrome.LaunchAsync();
         await using var session = await StartAsync(app, Fixed(remote));
-        var page = WebEngine.SurfaceOf(session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         var other = await page.Context.NewPageAsync();
         await other.GotoAsync(page.Url);
         await page.CloseAsync();
@@ -557,7 +560,7 @@ public sealed class CdpSessionRecoveryTests
         var onPopup = (await session.LocateAsync(heading, TimeSpan.FromSeconds(10), On(popup.Id), None))[0];
         await session.ObserveAsync(On(popup.Id), None);
 
-        await WebEngine.SurfaceOf(session)!.Context().Browser!.CloseAsync();
+        await WebEngineAdapter.SurfaceOf(session)!.Context().Browser!.CloseAsync();
         Assert.Equal(before, await session.ScreensAsync(OperationContext.Test, None));
         Assert.Equal(
             "NODE_STALE",
@@ -612,7 +615,7 @@ public sealed class CdpSessionRecoveryTests
             },
             TimeSpan.FromSeconds(2)
         );
-        await WebEngine.SurfaceOf(session)!.Context().Browser!.CloseAsync();
+        await WebEngineAdapter.SurfaceOf(session)!.Context().Browser!.CloseAsync();
         Assert.Equal(
             "OPERATION_TIMEOUT",
             (await Assert.ThrowsAsync<EngineException>(() => session.ObserveAsync(None))).Code
@@ -627,7 +630,7 @@ public sealed class CdpSessionRecoveryTests
         var hosts = new List<RemoteChrome>();
         var provisioned = 0;
         var reuse = false;
-        var engine = new WebEngine(
+        var engine = new WebEngineAdapter(
             new WebEngineOptions
             {
                 Connect = new WebConnectOptions
@@ -677,7 +680,7 @@ public sealed class CdpSessionRecoveryTests
     {
         using var app = await FixtureApp.StartAsync();
         var hosts = new List<RemoteChrome>();
-        var engine = new WebEngine(
+        var engine = new WebEngineAdapter(
             new WebEngineOptions
             {
                 Connect = new WebConnectOptions
@@ -739,7 +742,7 @@ public sealed class CdpSessionRecoveryTests
                 },
             }
         );
-        await WebEngine.SurfaceOf(session)!.Context().Browser!.CloseAsync();
+        await WebEngineAdapter.SurfaceOf(session)!.Context().Browser!.CloseAsync();
         var first = EvaluateAsync<string>(session, "() => document.querySelector('h1').textContent");
         await requested.Task;
         using var controller = new CancellationTokenSource();
@@ -748,7 +751,7 @@ public sealed class CdpSessionRecoveryTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
         endpoint.SetResult(remote.Endpoint);
         Assert.Equal("Login", await first);
-        Assert.Equal(app.Url + "login", WebEngine.SurfaceOf(session)!.Page().Url);
+        Assert.Equal(app.Url + "login", WebEngineAdapter.SurfaceOf(session)!.Page().Url);
         Assert.Equal(1, reconnected);
     }
 
@@ -772,10 +775,10 @@ public sealed class CdpSessionRecoveryTests
         await using var session = await StartAsync(
             "about:blank",
             "about:blank",
-            new WebEngine(new WebEngineOptions { Connect = connect }) { Clock = clock },
+            new WebEngineAdapter(new WebEngineOptions { Connect = connect }) { Clock = clock },
             TimeSpan.FromSeconds(1)
         );
-        var live = WebEngine.SurfaceOf(session)!;
+        var live = WebEngineAdapter.SurfaceOf(session)!;
         await live.Context().Browser!.CloseAsync();
         var evaluating = Assert.ThrowsAsync<EngineException>(() =>
             EvaluateAsync<string>(
@@ -797,7 +800,10 @@ public sealed class CdpSessionRecoveryTests
         clock.Advance(TimeSpan.FromMilliseconds(800));
         var error = await evaluating;
         Assert.Equal("OPERATION_TIMEOUT", error.Code);
-        Assert.Equal("true", await WebEngine.SurfaceOf(session)!.Page().GetAttributeAsync("body", "data-started"));
+        Assert.Equal(
+            "true",
+            await WebEngineAdapter.SurfaceOf(session)!.Page().GetAttributeAsync("body", "data-started")
+        );
     }
 
     /// <summary>The page's <c>data-started</c>, or null while the page is the one that was closed and the session has not yet swapped it for the reconnected one.</summary>
@@ -821,7 +827,7 @@ public sealed class CdpSessionRecoveryTests
         var artifactsDir = Directory.CreateTempSubdirectory("e2e-cdp-download-").FullName;
         try
         {
-            var engine = new WebEngine(new WebEngineOptions { Connect = Fixed(remote) });
+            var engine = new WebEngineAdapter(new WebEngineOptions { Connect = Fixed(remote) });
             var session = await engine.StartAsync(
                 new EngineStartOptions
                 {
@@ -834,7 +840,7 @@ public sealed class CdpSessionRecoveryTests
             try
             {
                 await session.OpenAsync(app.Url + "login", None);
-                var live = WebEngine.SurfaceOf(session)!;
+                var live = WebEngineAdapter.SurfaceOf(session)!;
                 await live.Page()
                     .EvaluateAsync(
                         """
@@ -897,7 +903,7 @@ public sealed class CdpSessionRecoveryTests
             }
         );
         var browser = (IBrowserSession)session;
-        var original = WebEngine.SurfaceOf(session)!.Page();
+        var original = WebEngineAdapter.SurfaceOf(session)!.Page();
         await original.EvaluateAsync(
             """
             () => {
@@ -966,7 +972,7 @@ public sealed class CdpSessionRecoveryTests
         await using var remote = await RemoteChrome.LaunchAsync();
         await using var session = await StartAsync(app, Fixed(remote));
         var browser = (IBrowserSession)session;
-        var page = WebEngine.SurfaceOf(session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         await page.EvaluateAsync(
             """
             () => {
@@ -1016,7 +1022,7 @@ public sealed class CdpSessionRecoveryTests
         var pixelsStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var endpoint = new TaskCompletionSource<CdpTarget>(TaskCreationOptions.RunContinuationsAsynchronously);
         var requested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var engine = new WebEngine(
+        var engine = new WebEngineAdapter(
             new WebEngineOptions
             {
                 Connect = new WebConnectOptions
@@ -1046,7 +1052,7 @@ public sealed class CdpSessionRecoveryTests
             },
         };
         await using var session = await StartAsync(app, engine);
-        var page = WebEngine.SurfaceOf(session)!.Page();
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         var heading = LocatorExpression.ForRole("heading", null, new RoleOptions { Exact = true });
         try
         {
@@ -1090,7 +1096,7 @@ public sealed class CdpSessionRecoveryTests
         using var app = await FixtureApp.StartAsync();
         await using var remote = await RemoteChrome.LaunchAsync();
         await using var session = await StartAsync(app, Fixed(remote));
-        await WebEngine.SurfaceOf(session)!.Context().Browser!.CloseAsync();
+        await WebEngineAdapter.SurfaceOf(session)!.Context().Browser!.CloseAsync();
         using (var playwright = await Playwright.CreateAsync())
         {
             var hostControl = await playwright.Chromium.ConnectOverCDPAsync(remote.Endpoint);
@@ -1132,7 +1138,7 @@ public sealed class CdpSessionRecoveryTests
         using var app = await FixtureApp.StartAsync();
         await using var remote = await RemoteChrome.LaunchAsync();
         await using var session = await StartAsync(app, Fixed(remote));
-        await WebEngine
+        await WebEngineAdapter
             .SurfaceOf(session)!
             .Page()
             .EvaluateAsync(
@@ -1160,7 +1166,7 @@ public sealed class CdpSessionRecoveryTests
         {
             if (reconnect)
             {
-                await WebEngine.SurfaceOf(session)!.Context().Browser!.CloseAsync();
+                await WebEngineAdapter.SurfaceOf(session)!.Context().Browser!.CloseAsync();
             }
 
             var snapshot = await session.ScreenshotAsync(None);
@@ -1193,12 +1199,12 @@ public sealed class CdpSessionRecoveryTests
         Action<AppLogEntry>? appLog = null
     )
     {
-        return StartAsync(app, new WebEngine(new WebEngineOptions { Connect = connect }), actionTimeout, appLog);
+        return StartAsync(app, new WebEngineAdapter(new WebEngineOptions { Connect = connect }), actionTimeout, appLog);
     }
 
     private static Task<IEngineSession> StartAsync(
         TinySite app,
-        WebEngine engine,
+        WebEngineAdapter engine,
         TimeSpan? actionTimeout = null,
         Action<AppLogEntry>? appLog = null
     ) => StartAsync(app.Url, app.Url + "login", engine, actionTimeout, appLog);
@@ -1211,7 +1217,7 @@ public sealed class CdpSessionRecoveryTests
     private static async Task<IEngineSession> StartAsync(
         string baseUrl,
         string loginUrl,
-        WebEngine engine,
+        WebEngineAdapter engine,
         TimeSpan? actionTimeout = null,
         Action<AppLogEntry>? appLog = null
     )

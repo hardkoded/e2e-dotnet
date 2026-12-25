@@ -28,7 +28,7 @@ public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         _engine = await WebSemanticsTests.OpenAsync("about:blank", new WebEngineOptions { Headless = true });
-        _page = WebEngine.SurfaceOf(_engine)!.Page();
+        _page = WebEngineAdapter.SurfaceOf(_engine)!.Page();
     }
 
     Task IAsyncLifetime.DisposeAsync() => _engine.DisposeAsync().AsTask();

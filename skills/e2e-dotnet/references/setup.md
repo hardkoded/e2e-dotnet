@@ -21,7 +21,7 @@
 - The .NET 10 or 11 SDK. The packages target `net10.0` and `net11.0`.
 - NUnit or xUnit v3 (or TUnit). xUnit v2 is not supported.
 - Chromium, or the browser `WebEngineOptions.BrowserName` names (Firefox or
-  WebKit). The first `WebEngine` launch in a test run installs the build it
+  WebKit). The first `WebEngineAdapter` launch in a test run installs the build it
   launches, so the first run needs network access.
 - On a CI image that already has the browser, or with no network, set
   `E2E_SKIP_BROWSER_INSTALL=1` and install it yourself: `e2e install
@@ -285,10 +285,10 @@ Full reference: docs/reference/errors.mdx.
 
 ### The web engine
 
-`WebEngine` takes `WebEngineOptions`. Override `CreateEngine()` to set them:
+`WebEngineAdapter` takes `WebEngineOptions`. Override `CreateEngine()` to set them:
 
 ```csharp
-protected override IEngine CreateEngine() => new WebEngine(new WebEngineOptions
+protected override IEngine CreateEngine() => new WebEngineAdapter(new WebEngineOptions
 {
     Locale = "de-DE",
     TimezoneId = "Europe/Berlin",
@@ -302,7 +302,7 @@ Override `CreateEngineHandle()` instead to supply an `EngineHandle`, served as i
 gestures, `(pointer: coarse)`, `(hover: none)`; `UNSUPPORTED_CAPABILITY` on
 Firefox or WebKit, `INVALID_CONFIG` on a persistent context),
 `Headers`, `BasicAuth`, `Connect`, and `Browser` have their own rules, and `DeviceScaleFactor` (default 1, needs a `Viewport` size) renders at device pixels for `Screen.ScreenshotAsync()` only
-(docs/reference/web.mdx, "WebEngine options"). On Electron,
+(docs/reference/web.mdx, "WebEngineAdapter options"). On Electron,
 `ElectronOptions.Touchscreen = true` emulates a touchscreen in every window and
 frame for touch taps and gestures. To test without a browser or
 model, override `CreateEngineHandle()` to return `DocumentEngine.Create(world)` and `CreateModel()`

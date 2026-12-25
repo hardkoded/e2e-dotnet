@@ -15,7 +15,7 @@ public sealed class WebDeviceScaleFactorTests
         foreach (var factor in new[] { 0, double.PositiveInfinity, double.NaN, -1 })
         {
             var error = Assert.Throws<EngineException>(() =>
-                new WebEngine(new WebEngineOptions { DeviceScaleFactor = factor })
+                new WebEngineAdapter(new WebEngineOptions { DeviceScaleFactor = factor })
             );
             Assert.Equal("INVALID_CONFIG", error.Code);
             Assert.Equal("web({ deviceScaleFactor }) must be a number above 0", error.Message);
@@ -26,7 +26,7 @@ public sealed class WebDeviceScaleFactorTests
     public void Needs_a_viewport_size()
     {
         var error = Assert.Throws<EngineException>(() =>
-            new WebEngine(new WebEngineOptions { Viewport = null, DeviceScaleFactor = 2 })
+            new WebEngineAdapter(new WebEngineOptions { Viewport = null, DeviceScaleFactor = 2 })
         );
         Assert.Equal("INVALID_CONFIG", error.Code);
         Assert.Equal(
@@ -38,7 +38,9 @@ public sealed class WebDeviceScaleFactorTests
     [Fact]
     public void Takes_a_whole_or_fractional_factor_with_the_default_viewport_or_a_size()
     {
-        _ = new WebEngine(new WebEngineOptions { DeviceScaleFactor = 2 });
-        _ = new WebEngine(new WebEngineOptions { DeviceScaleFactor = 1.5, Viewport = new WebViewport(390, 844) });
+        _ = new WebEngineAdapter(new WebEngineOptions { DeviceScaleFactor = 2 });
+        _ = new WebEngineAdapter(
+            new WebEngineOptions { DeviceScaleFactor = 1.5, Viewport = new WebViewport(390, 844) }
+        );
     }
 }

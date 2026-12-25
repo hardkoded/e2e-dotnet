@@ -1288,7 +1288,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                 new E2ESessionOptions
                 {
                     EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                        new WebEngine(
+                        new WebEngineAdapter(
                             new WebEngineOptions
                             {
                                 Headless = true,
@@ -1326,7 +1326,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                         session.BrowserCore,
                         session.Screen.Members<WebScreenMembers>(),
                         projectRoot,
-                        WebEngine.SurfaceOf(session.Engine)!.Page(),
+                        WebEngineAdapter.SurfaceOf(session.Engine)!.Page(),
                         session.Engine,
                         attached,
                         async () =>

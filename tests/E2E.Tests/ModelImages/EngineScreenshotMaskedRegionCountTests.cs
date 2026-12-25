@@ -25,7 +25,7 @@ public sealed class EngineScreenshotMaskedRegionCountTests
     private static async Task<EngineScreenshot> ScreenshotAsync(string html)
     {
         using var site = await TinySite.StartAsync(html);
-        await using var session = await new WebEngine(new WebEngineOptions()).StartAsync(
+        await using var session = await new WebEngineAdapter(new WebEngineOptions()).StartAsync(
             new EngineStartOptions { BaseUrl = site.Url, ActionTimeout = TimeSpan.FromSeconds(30) },
             CancellationToken.None
         );
