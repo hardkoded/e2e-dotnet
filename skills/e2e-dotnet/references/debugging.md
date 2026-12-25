@@ -91,7 +91,9 @@ Full reference: docs/features/caching.md.
 
 `trace` is `E2E_TRACE` for one run, or `trace` at the config root, on a target,
 or in a fixture's `Trace` property: `off`, `on`, `retain-on-failure` (the
-default), `on-first-retry`, `on-all-retries`. A kept attempt writes `trace.md`
+default), `on-first-retry`, `on-all-retries`. The retry modes record only a
+retry of your test framework (`[Retry]` in NUnit and TUnit; xUnit v3 has none),
+and the run warns when no retry will happen. A kept attempt writes `trace.md`
 under `.e2e/results/<result>/` when its session is released. Open the file;
 there is no viewer. It holds the title and status, the error code and message,
 `Expected:` / `Observed:`, `Asked for:`, `Waited:`, `Look at:` (the test line),

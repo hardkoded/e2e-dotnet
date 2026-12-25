@@ -52,7 +52,7 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [BeforeActionEvent](/api/E2E/BeforeActionEvent/) | One action of an agent.act step about to run, as OnBeforeAction receives it. |
 | [BrowserClock](/api/E2E/BrowserClock/) | Controls time in the pages of the attempt, as Playwright's page.clock does: Date, performance, timers, requestAnimationFrame, and requestIdleCallback in every tab and frame, the ones the app opens included, from the call on. A navigation keeps the clock; nothing outside the page (the test's own timeouts, the harness's waits) follows it. |
 | [BrowserExpect](/api/E2E/BrowserExpect/) | Polling assertions for the Browser: its URL and its title. Like the locator matchers, a passing one verifies the previous agent.act. A read is bounded by the matcher's own deadline, so a page that stops answering ends the assertion at its timeout. |
-| [BrowserKeyboard](/api/E2E/BrowserKeyboard/) | Keyboard input for whatever holds focus in the active tab. A call the page does not answer within the action timeout fails with ACTION_MAY_HAVE_COMMITTED: the input may have reached the page. |
+| [BrowserKeyboard](/api/E2E/BrowserKeyboard/) | Keyboard input for whatever holds focus in the active tab, by Playwright's key names: Enter, Digit5, ControlOrMeta+KeyA. An unknown key or modifier throws INVALID_ARGUMENT, without the key in the message. A call the page does not answer within the action timeout fails with ACTION_MAY_HAVE_COMMITTED: the input may have reached the page. |
 | [BrowserLocatorOptions](/api/E2E/BrowserLocatorOptions/) | Options of Locator. Upstream's { within } options of browser.locator. |
 | [BrowserMouse](/api/E2E/BrowserMouse/) | Pointer input for the active tab, in CSS pixels. A call the page does not answer within the action timeout fails with ACTION_MAY_HAVE_COMMITTED: the input may have reached the page. |
 | [BuiltInAgentOptions](/api/E2E/BuiltInAgentOptions/) | What the built-in agent is built from: an agents entry's system and its tools (upstream's BuiltInAgentOptions). |
@@ -309,6 +309,7 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [AppPermissionState](/api/E2E/AppPermissionState/) | What a permission is set to before a launch (upstream's AppPermissionState): held, refused, or not asked for yet, so the OS asks again. |
 | [CacheMode](/api/E2E/CacheMode/) | How the replay cache is used. |
 | [DerivedReason](/api/E2E/DerivedReason/) | Upstream's DerivedReason (cache/trace.ts): why a typed value was this run's data rather than the flow's, by the rule that flagged it (agent/derived.ts): read off a screenshot, the whole name or text of a node, a token with a digit shown as a word of its own, or a date or time reckoned from today. An entry stores it as pixels, whole-node, minted-token, or date on a tool action. |
+| [Disposition](/api/E2E/Disposition/) | What a pair does (upstream's disposition): run it, report it skipped, or report it as unselected. |
 | [ExecutorCache](/api/E2E/ExecutorCache/) | Trace-cache participation for an executor's steps. Upstream's cache: 'inherit' \| 'off'. |
 | [ExecutorStepKind](/api/E2E/ExecutorStepKind/) | Upstream's ExecutorStep.kind. |
 | [ExecutorVerb](/api/E2E/ExecutorVerb/) | One verb of IExecutorActions. The port has the verbs its engines can perform. |
@@ -328,6 +329,7 @@ The core. Agent, Screen, Expect, the engines, model clients, config, and the rep
 | [RunStatus](/api/E2E/RunStatus/) | How a run ended. Upstream's RunStatus, with the values a single run in the port can have. |
 | [ScreenshotScale](/api/E2E/ScreenshotScale/) | Pixel density of a ToHaveScreenshotAsync capture: Css for one image pixel per CSS pixel or coordinate unit, Device for native device pixels. |
 | [StepVerdictStatus](/api/E2E/StepVerdictStatus/) | Upstream's StepVerdict.status. |
+| [TestKind](/api/E2E/TestKind/) | Whether a collected test is an ordinary test or a setup test that saves a session (upstream's kind: 'test' \| 'setup', collect/collect.ts). |
 | [TrackedRequestStage](/api/E2E/TrackedRequestStage/) | When WaitForAsync resolves. |
 | [TrackedRequestState](/api/E2E/TrackedRequestState/) | Lifecycle state of a TrackedRequest at the moment the snapshot was read. |
 | [TypeParamResult](/api/E2E/TypeParamResult/) | How TypeParamAsync entered the value. Upstream's 'filled' \| 'keyboard'. |

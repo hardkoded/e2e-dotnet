@@ -27,6 +27,11 @@ public sealed class DiscoveredFixture : E2E.TUnit.E2ETest
 
     [Test, Explicit]
     public void Is_not_judged_when_explicit() { }
+
+    [Test]
+    [Retry(2)]
+    [Skip("only found by reflection")]
+    public void Is_retried_twice() { }
 }
 
 /// <summary>A skip decided when the test runs, by a condition: it is never an outright skip.</summary>
@@ -89,6 +94,18 @@ public sealed class RunSelectionTests
     }
 
     [Test]
+    public async Task Finds_how_often_a_test_is_retried()
+    {
+        var found = E2E
+            .TUnit.RunSelection.Discover(typeof(RunSelectionTests).Assembly)
+            .Where(test => test.TypeName == nameof(DiscoveredFixture))
+            .ToDictionary(test => test.Title, test => test.Retries);
+
+        await Assert.That(found[nameof(DiscoveredFixture.Is_retried_twice)]).IsEqualTo(2);
+        await Assert.That(found[nameof(DiscoveredFixture.Is_found_by_reflection)]).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task Finds_a_theory_once_and_leaves_an_explicit_test_out()
     {
         var methods = E2E
@@ -102,6 +119,7 @@ public sealed class RunSelectionTests
             .IsEquivalentTo([
                 nameof(DiscoveredFixture.Is_found_by_reflection),
                 nameof(DiscoveredFixture.A_theory_is_one_test),
+                nameof(DiscoveredFixture.Is_retried_twice),
             ]);
     }
 

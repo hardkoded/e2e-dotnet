@@ -134,6 +134,7 @@ public abstract class E2ERunFixture
                     .ConfigureAwait(false);
             }
 
+            HostRun.RunNotices(config, discovered, excluded);
             HostRun.Planned(config.Target.Name, discovered, excluded);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

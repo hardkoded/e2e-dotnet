@@ -15,6 +15,11 @@ public sealed class DiscoveredFixture : E2ETest
     [Category("Slow")]
     [Ignore("only found by reflection")]
     public void Is_found_by_reflection() { }
+
+    [Test]
+    [Retry(3)]
+    [Ignore("only found by reflection")]
+    public void Is_retried_twice() { }
 }
 
 /// <summary>The test a nested run starts, which the filters left out.</summary>
@@ -50,6 +55,18 @@ public sealed class RunSelectionTests
         Assert.That(found.TypeName, Is.EqualTo(nameof(DiscoveredFixture)));
         Assert.That(found.Tags, Is.EquivalentTo(new[] { "Checkout", "Slow" }));
         Assert.That(found.SkipReason, Is.EqualTo("only found by reflection"));
+    }
+
+    [Test]
+    public void Finds_how_often_a_test_is_retried()
+    {
+        var found = E2E
+            .NUnit.RunSelection.Discover(typeof(RunSelectionTests).Assembly)
+            .Where(test => test.TypeName == nameof(DiscoveredFixture))
+            .ToDictionary(test => test.Title, test => test.Retries);
+
+        Assert.That(found[nameof(DiscoveredFixture.Is_retried_twice)], Is.EqualTo(2));
+        Assert.That(found[nameof(DiscoveredFixture.Is_found_by_reflection)], Is.Zero);
     }
 
     [Test]
