@@ -17,7 +17,7 @@ public sealed class ClassifyErrorTests
     }
 
     [Fact]
-    public void Partial_Appends_the_cause_chain_to_a_plain_error_the_way_fetch_reports_a_refused_connection()
+    public void Partial_Keeps_refused_connection_details_in_direct_aggregates_and_the_fetch_cause_chain()
     {
         // PARTIAL: an InnerException is always an Exception, so upstream's non-Error cause check ("outer: text") has no counterpart.
         var refused = new Exception("connect ECONNREFUSED 127.0.0.1:3000") { Data = { ["code"] = "ECONNREFUSED" } };
@@ -31,6 +31,19 @@ public sealed class ClassifyErrorTests
             new Exception("") { Data = { ["code"] = "ECONNREFUSED" } },
             new Exception("connect ECONNREFUSED ::1:3000")
         );
+        Assert.Equal("ECONNREFUSED; connect ECONNREFUSED ::1:3000", ErrorSerializer.Classify(aggregate).Message);
+        Assert.Equal(
+            "All promises were rejected: ECONNREFUSED; connect ECONNREFUSED ::1:3000",
+            ErrorSerializer
+                .Classify(
+                    new AggregateException(
+                        "All promises were rejected",
+                        new Exception("") { Data = { ["code"] = "ECONNREFUSED" } },
+                        new Exception("connect ECONNREFUSED ::1:3000")
+                    )
+                )
+                .Message
+        );
         Assert.Equal(
             "fetch failed: ECONNREFUSED; connect ECONNREFUSED ::1:3000",
             ErrorSerializer.Classify(new InvalidOperationException("fetch failed", aggregate)).Message
@@ -38,6 +51,33 @@ public sealed class ClassifyErrorTests
         Assert.Equal("same", ErrorSerializer.MessageWithCauses(new Exception("same", new Exception("same"))));
         var deep = new Exception("a", new Exception("b", new Exception("c", new Exception("d", new Exception("e")))));
         Assert.Equal("a: b: c: d", ErrorSerializer.MessageWithCauses(deep));
+    }
+
+    [Fact]
+    public void Keeps_member_causes_and_distinct_connection_details_in_aggregates()
+    {
+        var refused = new Exception("connect ECONNREFUSED 127.0.0.1:80");
+        var fetch = new InvalidOperationException("fetch failed", refused);
+        Assert.Equal(
+            "All promises were rejected: fetch failed: connect ECONNREFUSED 127.0.0.1:80",
+            ErrorSerializer.Classify(new AggregateException("All promises were rejected", fetch)).Message
+        );
+        Assert.Equal(
+            "connect ECONNREFUSED 127.0.0.1:8000: connect ECONNREFUSED 127.0.0.1:80",
+            ErrorSerializer.Classify(new AggregateException("connect ECONNREFUSED 127.0.0.1:8000", refused)).Message
+        );
+    }
+
+    [Fact]
+    public void Partial_Still_classifies_aggregates_with_cyclic_unprintable_or_long_members()
+    {
+        // PARTIAL: a cyclic AggregateException cannot be built in .NET (its InnerExceptions are fixed at construction), and an
+        // AggregateException member is always an Exception, where upstream's Object.create(null) has no message at all.
+        var long_ = new string('x', 100_000);
+        Assert.Equal(
+            $"outer: {long_}",
+            ErrorSerializer.Classify(new AggregateException("outer", new Exception(long_))).Message
+        );
     }
 
     [Fact]

@@ -1227,7 +1227,9 @@ internal static partial class Runner
                             Status = ResultStatus.Skipped,
                             Skip = new ReportSkip(
                                 "hook-failed",
-                                Redactor.For(config.AllSecrets).Redact(hookSkip.Message)
+                                Redactor
+                                    .For(config.AllSecrets)
+                                    .Redact(RealmManager.HookFailureMessage("beforeAll", hookSkip))
                             ),
                         }
                     );

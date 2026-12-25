@@ -201,7 +201,7 @@ public Task RunAsync(Func<Task> work)
 
 
 Runs `work` within the budget and the call's signal, its failures translated into engine errors. A call that already
-ended never runs it. Upstream's `run`.
+ended never runs it. A call that times out while a wait inside it is in a later read reports what the wait last saw. Upstream's `run`.
 
 **Parameters**
 
@@ -222,7 +222,7 @@ public Task<T> RunAsync<T>(Func<Task<T>> work)
 
 
 Runs `work` within the budget and the call's signal, its failures translated into engine errors. A call that already
-ended never runs it. Upstream's `run`.
+ended never runs it. A call that times out while a wait inside it is in a later read reports what the wait last saw. Upstream's `run`.
 
 **Type parameters**
 

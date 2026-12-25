@@ -524,7 +524,7 @@ internal static class Serial
                     { } enterFailure
                 )
                 {
-                    hookFailure = ReportError.Of(ErrorSerializer.Serialize(enterFailure));
+                    hookFailure = RealmManager.HookFailureError("beforeAll", enterFailure, ErrorRedaction.Redact);
                     skipRemaining = new SkipInfo("hook-failed", hookFailure.Message);
                     FinishMember(SkippedMember(attemptId, memberIndex, member.Test.Id, skipRemaining));
                     continue;
@@ -590,7 +590,7 @@ internal static class Serial
                     .ConfigureAwait(false);
                 if (teardownFailure is not null && skipRemaining is null)
                 {
-                    hookFailure = ReportError.Of(ErrorSerializer.Serialize(teardownFailure));
+                    hookFailure = RealmManager.HookFailureError("afterAll", teardownFailure, ErrorRedaction.Redact);
                     skipRemaining = new SkipInfo("hook-failed", hookFailure.Message);
                 }
             }
