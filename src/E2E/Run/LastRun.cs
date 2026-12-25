@@ -122,6 +122,9 @@ internal static class LastRun
     internal static bool IsSuiteHookFailure(ReportError error) =>
         error.Phase is ErrorPhase.BeforeAll or ErrorPhase.AfterAll;
 
+    /// <summary>Whether a run error is a rejection no test carries (<c>UNHANDLED_REJECTION</c>).</summary>
+    private static bool IsStrayRejection(ReportError error) => error.Code == "UNHANDLED_REJECTION";
+
     /// <summary>Whether a result is one <c>--last-failed</c> runs again: it did not pass, or the run never got to it.</summary>
     private static bool DidNotPass(ReportResult result) =>
         result.Status switch
@@ -381,15 +384,24 @@ internal static class LastRun
     /// <summary>
     /// The result ids of a report's tests that did not pass: failed, timed out, interrupted, or skipped because a setup, a serial predecessor, a hook, the
     /// worker, or the failure limit stopped it, every selected test in the scope of a <c>beforeAll</c> or <c>afterAll</c> that failed, until a run where that hook
-    /// passes, and every test the report carries from an earlier run that it did not run again. An explicit skip and a filtered test passed in the sense that
-    /// matters here: nothing to run again. The ids are <c>ResultId(testId, target, agent)</c>, so a test is named per target and agent whichever of its
-    /// <c>--repeat-each</c> runs did not pass.
+    /// passes, every selected test when the run reported <c>UNHANDLED_REJECTION</c> (no single test can be blamed for certain), except a setup, whose
+    /// consumers the run may have left out, and every test the report carries from an earlier run that it did not run again. An explicit skip and a filtered test
+    /// passed in the sense that matters here: nothing to run again. The ids are <c>ResultId(testId, target, agent)</c>, so a test is named per target and agent
+    /// whichever of its <c>--repeat-each</c> runs did not pass.
     /// </summary>
     public static IReadOnlySet<string> LastFailedIds(Report document)
     {
         var hookFailures = document.Run.Errors.Where(IsSuiteHookFailure).ToList();
+        var stray = document.Run.Errors.Any(IsStrayRejection);
         bool Rerun(ReportResult result) =>
-            DidNotPass(result) || (result.Selected && hookFailures.Exists(error => InHookScope(result, error)));
+            DidNotPass(result)
+            || (
+                result.Selected
+                && (
+                    (stray && result.Kind != ResultKind.Setup)
+                    || hookFailures.Exists(error => InHookScope(result, error))
+                )
+            );
         var ids = new HashSet<string>(document.Run.Results.Where(Rerun).Select(RerunId), StringComparer.Ordinal);
         foreach (var result in document.Run.Carried?.Results ?? [])
         {
@@ -440,14 +452,14 @@ internal static class LastRun
 
     /// <summary>
     /// What a <c>--last-failed</c> rerun carries forward from the report it selected from: every result that report owed a rerun and this run did not run,
-    /// as the run that last ran it reported it; and the suite hook failures whose scope still holds one of them. A result is owed when it did not pass, or when
-    /// it is in the scope of a failed <c>beforeAll</c> or <c>afterAll</c> this run did not see pass: a hook whose scope this run ran again without it failing
-    /// is resolved, and one that failed again is this run's own error, which still makes its left-out tests owed. A test this run did not run is one it
-    /// collected (<paramref name="collected"/>, by test id), on a target the config still has, that it did not select: left out by a filter, on a target or
-    /// agent the run did not ask for, or a setup no selected test needed, which the report lists no row for. A test in a file the run found but could not
-    /// collect is still there and stays carried. A test the run no longer collects cannot run again and is dropped. A test this run selected is no longer
-    /// carried, whatever its outcome: its own result says it now. The result and error objects returned are those of <paramref name="lastRun"/>. Null when
-    /// nothing is carried.
+    /// as the run that last ran it reported it; the suite hook failures whose scope still holds one of them; and the rejections no test carries. A result is
+    /// owed when it did not pass, when it is in the scope of a failed <c>beforeAll</c> or <c>afterAll</c> this run did not see pass, or when a part of the
+    /// report it came from reported <c>UNHANDLED_REJECTION</c> and it is no setup: a hook whose scope this run ran again without it failing is resolved, and
+    /// one that failed again is this run's own error, which still makes its left-out tests owed. A test this run did not run is one it collected
+    /// (<paramref name="collected"/>, by test id), on a target the config still has, that it did not select: left out by a filter, on a target or agent the run
+    /// did not ask for, or a setup no selected test needed, which the report lists no row for. A test in a file the run found but could not collect is still
+    /// there and stays carried. A test the run no longer collects cannot run again and is dropped. A test this run selected is no longer carried, whatever its
+    /// outcome: its own result says it now. The result and error objects returned are those of <paramref name="lastRun"/>. Null when nothing is carried.
     /// </summary>
     public static ReportCarried? CarryForward(Report lastRun, Report current, RerunCollection collected)
     {
@@ -462,7 +474,7 @@ internal static class LastRun
             !selected.Contains(RerunId(result)) && StillThere(result) && targets.Contains(result.TargetId);
 
         var failedAgain = current.Run.Errors.Where(IsSuiteHookFailure).ToList();
-        var hooks = lastRun.Run.Errors.Where(IsSuiteHookFailure).Concat(lastRun.Run.Carried?.Errors ?? []).ToList();
+        var hooks = lastRun.Run.Errors.Concat(lastRun.Run.Carried?.Errors ?? []).Where(IsSuiteHookFailure).ToList();
         bool ReportedAgain(ReportError error) => failedAgain.Exists(again => SameHook(again, error));
         bool PassedAgain(ReportError error) =>
             !ReportedAgain(error)
@@ -471,21 +483,57 @@ internal static class LastRun
             );
         var unresolved = hooks.Where(error => !PassedAgain(error)).ToList();
 
-        // A test the run before left out is known by the row it carried, not by its filtered one.
-        var history = lastRun.Run.Results.Where(result => result.Selected).Concat(lastRun.Run.Carried?.Results ?? []);
-        var results = history
-            .Where(result =>
-                NotRun(result) && (DidNotPass(result) || unresolved.Exists(error => InHookScope(result, error)))
-            )
-            .ToList();
+        // Each part of the earlier report owes its tests on its own: the run, and what it carried from further back.
+        var results = new List<ReportResult>();
+        var strays = new Dictionary<string, ReportError>(StringComparer.Ordinal);
+        var strayOrder = new List<string>();
+        void Owe(IReadOnlyList<ReportResult> partResults, IReadOnlyList<ReportError> partErrors)
+        {
+            var partStrays = partErrors.Where(IsStrayRejection).ToList();
+            var owed = partResults
+                .Where(result =>
+                    result.Selected
+                    && NotRun(result)
+                    && (
+                        (partStrays.Count > 0 && result.Kind != ResultKind.Setup)
+                        || DidNotPass(result)
+                        || unresolved.Exists(error => InHookScope(result, error))
+                    )
+                )
+                .ToList();
+            results.AddRange(owed);
+            if (owed.Count == 0)
+            {
+                return;
+            }
+
+            // The same rejection carried from further back is owed once, by its message.
+            foreach (var stray in partStrays)
+            {
+                if (!strays.ContainsKey(stray.Message))
+                {
+                    strayOrder.Add(stray.Message);
+                }
+
+                strays[stray.Message] = stray;
+            }
+        }
+
+        Owe(lastRun.Run.Results, lastRun.Run.Errors);
+        if (lastRun.Run.Carried is { } carried)
+        {
+            Owe(carried.Results, carried.Errors);
+        }
+
         if (results.Count == 0)
         {
             return null;
         }
 
-        var errors = unresolved
+        var hookErrors = unresolved
             .Where(error => !ReportedAgain(error) && results.Exists(result => InHookScope(result, error)))
             .ToList();
+        var errors = hookErrors.Concat(strayOrder.Select(message => strays[message])).ToList();
         var groupIds = new HashSet<string>(
             results.Select(result => result.SerialGroupId).OfType<string>(),
             StringComparer.Ordinal

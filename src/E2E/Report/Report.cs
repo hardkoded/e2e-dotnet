@@ -84,7 +84,8 @@ public sealed record ReportRun
 
 /// <summary>
 /// What earlier runs left unresolved that a <c>--last-failed</c> rerun did not run again (upstream's <c>run.carried</c>): their results as
-/// they reported them, the serial groups their members' attempts live on, and the suite hook failures whose scope still holds one of them. The next <c>--last-failed</c> selects these tests too.
+/// they reported them, the serial groups their members' attempts live on, the suite hook failures whose scope still holds one of them, and the
+/// rejections no test carries. The next <c>--last-failed</c> selects these tests too.
 /// Not part of the run's status, exit code, or summary.
 /// </summary>
 public sealed record ReportCarried
@@ -95,7 +96,7 @@ public sealed record ReportCarried
     /// <summary>The serial groups the carried results' member attempts live on.</summary>
     public IReadOnlyList<ReportSerialGroup> SerialGroups { get; init; } = [];
 
-    /// <summary>The suite hook failures whose scope still holds a carried result.</summary>
+    /// <summary>The suite hook failures whose scope still holds a carried result, and the rejections no test carries.</summary>
     public IReadOnlyList<ReportError> Errors { get; init; } = [];
 }
 

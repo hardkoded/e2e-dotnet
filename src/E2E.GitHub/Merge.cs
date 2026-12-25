@@ -251,7 +251,7 @@ internal static class Merge
     /// further repeats of a <c>--repeat-each</c> first pass a plain rerun ran once, fold into the rerun's first result of that test, or stay as carried rows
     /// when the rerun left the test out. A run before of another project leaves the rerun as it is. The outcome is the rerun's unless a carried result
     /// failed, as a test another filter kept out of the rerun can have, or the rerun carries a test it owed and never ran, a failure limit's skip among them,
-    /// or a suite hook failure whose scope it did not run again (<c>run.carried</c>). Then the page is red, since the suite is not known to pass. A carried
+    /// or a carried error: a suite hook failure whose scope it did not run again, or an <c>UNHANDLED_REJECTION</c> (<c>run.carried</c>). Then the page is red, since the suite is not known to pass. A carried
     /// test the first pass interrupted reached no verdict: it leaves the outcome alone and the page reads interrupted, not green. The start is the run
     /// before's, so the footer's duration spans both. The rerun takes the run before's filter records and the change they judged, since the rows those
     /// filters left out are the run before's too. A target the rerun made no attempt on, as when it left the target out, keeps the run before's
