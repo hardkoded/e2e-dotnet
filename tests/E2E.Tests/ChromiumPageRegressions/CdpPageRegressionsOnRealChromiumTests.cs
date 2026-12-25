@@ -517,6 +517,120 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData("/busy-on-hover", null)]
+    [InlineData("/busy-on-hover-frame", "#f")]
+    public async Task Still_taps_a_button_that_marks_itself_aria_disabled_as_the_pointer_enters(
+        string route,
+        string? frame
+    )
+    {
+        await using var own = await TabAsync(route);
+        var reserve = ByRole("button", "Reserve");
+        await own.PerformAsync(
+            await own.OnlyAsync(frame is null ? reserve : WebLocators.FrameNode(frame, reserve)),
+            new LocatorAction.Tap()
+        );
+
+        Assert.Equal(1, await own.Page.EvaluateAsync<int>("() => globalThis.taps"));
+    }
+
+    [Theory]
+    [InlineData("visible")]
+    [InlineData("hidden")]
+    public async Task Scrolls_only_the_page_to_a_tap_target_below_the_viewport_that_already_fits_in_its_smooth_scrolling_list(
+        string overflow
+    )
+    {
+        await using var own = await TabAsync("/plain");
+        await own.Page.SetViewportSizeAsync(800, 600);
+        await own.SetBodyAsync(
+            "<style>body{margin:0;height:2400px} section{margin-top:600px;height:220px;overflow:auto;scroll-behavior:smooth} button{margin-top:150px;height:50px}</style><section><div style=\"height:1200px;overflow:"
+                + overflow
+                + "\"><button id=\"target\" onclick=\"this.dataset.at = [this.closest(&quot;section&quot;).scrollTop, scrollY]\">Buy</button></div></section>"
+        );
+        await own.PerformAsync(await own.OnlyAsync("#target"), new LocatorAction.Tap(), 2_000);
+
+        Assert.Equal(
+            "0,475",
+            await own.Page.EvaluateAsync<string>("() => document.querySelector('#target').dataset.at")
+        );
+    }
+
+    [Fact]
+    public async Task Scrolls_a_scaled_outer_pane_by_its_own_pixels_to_a_tap_target_that_already_fits_in_its_smooth_scrolling_list()
+    {
+        await using var own = await TabAsync("/plain");
+        await own.Page.SetViewportSizeAsync(800, 600);
+        await own.SetBodyAsync(
+            """<style>body{margin:0} #pane{height:250px;overflow:auto;transform:scale(2);transform-origin:0 0} section{margin-top:600px;height:220px;overflow:auto;scroll-behavior:smooth} button{margin-top:150px;height:50px}</style><div id="pane"><div style="height:2000px"><section><div style="height:1200px"><button id="target" onclick="this.dataset.at = [this.closest(&quot;section&quot;).scrollTop, this.closest(&quot;#pane&quot;).scrollTop]">Buy</button></div></section></div></div>"""
+        );
+        await own.PerformAsync(await own.OnlyAsync("#target"), new LocatorAction.Tap(), 2_000);
+
+        Assert.Equal(
+            "0,650",
+            await own.Page.EvaluateAsync<string>("() => document.querySelector('#target').dataset.at")
+        );
+    }
+
+    [Theory]
+    [InlineData("html{overflow:hidden;height:100%} body{height:100%;overflow:auto} main{padding-top:600px}", "0,1225")]
+    [InlineData("main{position:fixed;top:0;height:1000px}", "425,0")]
+    public async Task Keeps_a_tap_target_that_fits_in_its_smooth_scrolling_list_in_view_inside(string layout, string at)
+    {
+        await using var own = await TabAsync("/plain");
+        await own.Page.SetViewportSizeAsync(800, 600);
+        await own.SetBodyAsync(
+            "<style>body{margin:0} "
+                + layout
+                + " section{height:1000px;overflow:auto;scroll-behavior:smooth} button{margin-top:900px;height:50px}</style><main><section><div style=\"height:2000px\"><button id=\"target\" onclick=\"this.dataset.at = [this.closest(&quot;section&quot;).scrollTop, document.body.scrollTop]\">Buy</button></div></section></main><div style=\"height:1500px\"></div>"
+        );
+        await own.PerformAsync(await own.OnlyAsync("#target"), new LocatorAction.Tap(), 2_000);
+
+        Assert.Equal(at, await own.Page.EvaluateAsync<string>("() => document.querySelector('#target').dataset.at"));
+    }
+
+    [Fact]
+    public async Task Taps_the_middle_of_the_drawn_shape_of_an_element_under_perspective_inside_an_iframe_not_of_its_box()
+    {
+        await using var own = await TabAsync("/perspective-card-frame");
+        await own.PerformAsync(
+            await own.OnlyAsync(WebLocators.FrameNode("#card-frame", WebLocators.SelectorNode("#card"))),
+            new LocatorAction.Tap()
+        );
+
+        var inner = Assert.Single(own.Page.Frames, frame => frame != own.Page.MainFrame);
+        Assert.Equal("Gate 18", await inner.EvaluateAsync<string>("() => document.querySelector('#card').dataset.hit"));
+    }
+
+    [Theory]
+    [InlineData("transform:rotate(20deg)")]
+    [InlineData("transform:scale(2, 1)")]
+    public async Task Partial_Taps_a_rotated_element_inside_an_iframe_drawn_with(string style)
+    {
+        await using var own = await TabAsync("/turned-button-frame");
+        await own.Page.EvaluateAsync(
+            "(style) => { document.querySelector('#f').style.cssText += ';' + style; }",
+            style
+        );
+        await own.PerformAsync(
+            await own.OnlyAsync(WebLocators.FrameNode("#f", WebLocators.SelectorNode("#b"))),
+            new LocatorAction.Tap()
+        );
+
+        var inner = Assert.Single(own.Page.Frames, frame => frame != own.Page.MainFrame);
+        Assert.Equal("Clicked", await inner.EvaluateAsync<string>("() => document.querySelector('#b').textContent"));
+    }
+
+    [Fact]
+    public async Task Drops_at_the_centre_rounded_to_hundredths_so_a_pointer_list_reads_a_fractional_height_row_as_above_its_middle()
+    {
+        await using var own = await TabAsync("/fractional-row-drop");
+        await own.DragAsync("#card", "#row");
+
+        Assert.Equal("Before", await own.Page.EvaluateAsync<string>("() => document.querySelector('output').value"));
+    }
+
+    [Theory]
     [InlineData("/lane-remounts-on-press")]
     [InlineData("/lane-remounts-on-dragstart")]
     [InlineData("/lane-returns-after-press")]
@@ -1671,7 +1785,7 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
             <!doctype html><style>body { margin: 0 } .shell { position: fixed; inset: 0 } header { height: 64px } main { height: 100vh; overflow: auto } main button { display: block; height: 30px; margin: 0 }</style><div class="shell"><header>Rooms</header><main></main></div><script>for (let i = 0; i < 60; i++) { const b = document.createElement('button'); b.id = 'r' + i; b.textContent = 'Room ' + i; b.onclick = () => { b.textContent = 'Opened'; }; document.querySelector('main').append(b); }</script>
             """,
         ["/rotated-clipped"] = """
-            <!doctype html><body><button style="position:fixed;left:-64px;top:90px;width:160px;height:26px;transform:rotate(45deg);transform-origin:left center" onclick="this.textContent = 'Clicked'">Release</button></body>
+            <!doctype html><body style="margin:0"><button style="position:fixed;left:-64px;top:90px;width:160px;height:26px;transform:rotate(45deg);transform-origin:left center" onclick="this.textContent = 'Clicked'">Release</button></body>
             """,
         ["/motion-path-clipped"] = """
             <!doctype html><body><button style="position:fixed;top:0;left:0;offset-path:path('M0 320 L100 420');offset-distance:10%;width:200px;height:44px" onclick="this.textContent = 'Clicked'">Release</button></body>
@@ -1893,6 +2007,30 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
                 bar.addEventListener('click', () => hits.push('click'));
                 bar.addEventListener('dragover', (event) => event.preventDefault());
                 bar.addEventListener('drop', (event) => { event.preventDefault(); hits.push('drop'); });
+              </script></body>
+            """,
+        ["/busy-on-hover"] = """
+            <!doctype html><body><button onclick="globalThis.taps += 1" onpointerenter="this.setAttribute('aria-disabled', 'true')">Reserve</button><script>globalThis.taps = 0;</script></body>
+            """,
+        ["/busy-on-hover-frame"] = """
+            <!doctype html><body><iframe id="f" srcdoc="<button onclick='parent.taps += 1' onpointerenter=&quot;this.setAttribute('aria-disabled', 'true')&quot;>Reserve</button>"></iframe><script>globalThis.taps = 0;</script></body>
+            """,
+        ["/perspective-card-frame"] = """
+            <!doctype html><body style="margin:0"><iframe id="card-frame" src="/perspective-card" style="display:block;width:760px;height:480px;border:0"></iframe></body>
+            """,
+        ["/turned-button"] = """
+            <!doctype html><body style="margin:0"><button id="b" style="margin:120px;width:160px;height:40px;transform:rotate(25deg)" onclick="this.textContent = 'Clicked'">Go</button></body>
+            """,
+        ["/turned-button-frame"] = """
+            <!doctype html><body style="margin:0"><iframe id="f" src="/turned-button" style="display:block;margin:100px;width:420px;height:300px;border:0"></iframe></body>
+            """,
+        ["/fractional-row-drop"] = """
+            <!doctype html><body><div id="card" style="height:2.4rem">Write notes</div><div id="row" style="height:2.4rem">Send email</div><output></output><script>
+                const row = document.querySelector('#row');
+                row.addEventListener('pointerup', (event) => {
+                  const box = row.getBoundingClientRect();
+                  document.querySelector('output').value = event.clientY < box.top + box.height / 2 ? 'Before' : 'After';
+                });
               </script></body>
             """,
         ["/reviewers"] = """
