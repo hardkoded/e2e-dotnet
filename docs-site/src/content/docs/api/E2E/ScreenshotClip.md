@@ -1,6 +1,6 @@
 ---
 title: "ScreenshotClip"
-description: "A rectangle of a screenshot to keep, in CSS pixels from its top-left corner. Upstream's ScreenshotClip."
+description: "A rectangle of a screenshot, in CSS pixels from its top-left corner: the part Clip keeps, or one of MaskRegions. Upstream's ScreenshotClip."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public sealed record ScreenshotClip : IEquatable<ScreenshotClip>
 ```
 
 
-A rectangle of a screenshot to keep, in CSS pixels from its top-left corner. Upstream's `ScreenshotClip`.
+A rectangle of a screenshot, in CSS pixels from its top-left corner: the part `Clip` keeps, or one of `MaskRegions`. Upstream's `ScreenshotClip`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -40,7 +40,7 @@ public ScreenshotClip(double X, double Y, double Width, double Height)
 ```
 
 
-A rectangle of a screenshot to keep, in CSS pixels from its top-left corner. Upstream's `ScreenshotClip`.
+A rectangle of a screenshot, in CSS pixels from its top-left corner: the part `Clip` keeps, or one of `MaskRegions`. Upstream's `ScreenshotClip`.
 
 **Parameters**
 

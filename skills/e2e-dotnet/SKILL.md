@@ -156,7 +156,8 @@ targets run on one engine object, and its worker shuts down after its tests.
 - **Screenshots and soft checks:** a locator's `ToHaveScreenshotAsync` scrolls
   into view before every capture and compares a match taller than the viewport
   whole (web and Electron); `Mask` there also covers a hidden match that keeps
-  its box, outside frames. `Expect.Soft(locator)` keeps `LOCATOR_AMBIGUOUS` too
+  its box, outside frames. `MaskRegions` paints over rectangles no locator
+  reaches, measured as `Clip` is. `Expect.Soft(locator)` keeps `LOCATOR_AMBIGUOUS` too
   (topic `writing-tests`).
 - **Popups and windows:** `Screen` and `App` stay on the first tab or window. On a desktop engine, `Screen` stays with the first window even if it briefly disappears from `ScreensAsync()`; a call that names the first screen fails with `ACTION_FAILED` (the first screen, the one `screen` stays on, has closed; `context.screens()` lists the open ones) while the first window is missing, and it works again when the same window id returns. Use `WaitForScreenAsync` (title) to work with another window.
   A popup or a second window is a screen from `Context.Context`
