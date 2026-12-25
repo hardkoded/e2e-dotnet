@@ -69,9 +69,10 @@ public abstract class SurfaceTestBase : IAsyncLifetime
             {
                 await surface.DisposeAsync(CancellationToken.None, 2_000);
             }
-            catch (Exception)
+            catch (Exception cause)
             {
                 // As upstream's `.catch(() => undefined)`: a surface that cannot quit is not what the test is about.
+                Logs.Add($"dispose after the test: {cause.Message}");
             }
         }
 

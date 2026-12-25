@@ -87,9 +87,10 @@ public abstract class EngineTestBase : SurfaceTestBase
             {
                 await worker.Dispose(Disposing());
             }
-            catch (Exception)
+            catch (Exception cause)
             {
-                // As upstream's `.catch(() => undefined)`.
+                // As upstream's `.catch(() => undefined)`: the test's own assertion is the failure to report.
+                Logs.Add($"dispose after the test: {cause.Message}");
             }
         }
 
