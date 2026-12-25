@@ -1480,7 +1480,7 @@ The test fixtures (`E2EFixture`) build one engine per test, so they clear `Dispo
 ### Password fields under replaced built-ins (e2e-inc/e2e#3954, issues #4387 and #4499)
 
 - Upstream runs its Chromium engine's scripts in an isolated world, which a page's replaced built-ins do not reach. Playwright for .NET has no public API to evaluate in one, so the port's reader stays in the page's main world. Instead, the .NET-only `DocumentScripts.SecureFieldInitScript` saves the browser's own `matches` before the page's scripts run, and the shared reader marks a field secure when it says so. This covers observations and locator reads on Chromium, Firefox, WebKit and Electron. On the web engine a document loaded before e2e connected has no saved matcher; Electron runs the script in that document too, and saves the `matches` it has by then.
-- Not ported (issue #4499): locators, actions and masks that survive replaced or deleted built-ins, closed shadow root records out of page scripts' reach, and the tests of the commit.
+- Not ported (issue #4499): locators, actions and masks that survive replaced or deleted built-ins, closed shadow root records out of page scripts' reach, and the tests of the commit, except the MooTools case of `chromium-page.test.ts` "locates, fills, taps, and captures on a page whose library overrides globals and prototypes", ported as `Partial_` in `CdpPageRegressions` (the Prototype 1.7.3 case fails: it replaces `window.Element`).
 
 ### DOM/in-page scripts: role-name, label, visibility, shadow and URL-glob fixes (e2e-inc/e2e#3315, #3474, #3468, #3471, #3470, #3467, #3466, #3469, #3441, #3284, #3400, issue #4011)
 
