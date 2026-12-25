@@ -35,6 +35,22 @@ internal static class Keys
     );
 
     /// <summary>
+    /// A name Playwright's US keyboard layout defines, plus the contract's modifiers and <c>ControlOrMeta</c> (which Playwright resolves to
+    /// Control or Meta): the names that reach <c>keyboard.press</c> without pressing a modifier first and failing later. .NET-only.
+    /// </summary>
+    private static readonly Regex PlaywrightNamedKey = new(
+        $"^(?:{string.Join("|", [.. KeyGrammar.KeyNames, .. KeyModifiers.Names])}|"
+            + "Key[A-Z]|Digit[0-9]|Numpad(?:[0-9]|Add|Subtract|Multiply|Divide|Decimal|Enter)|"
+            + "F(?:[1-9]|1[0-2])|Arrow(?:Up|Down|Left|Right)|Page(?:Up|Down)|AudioVolume(?:Mute|Up|Down)|"
+            + "Media(?:PlayPause|Stop|TrackNext|TrackPrevious)|(?:Shift|Control|Alt|Meta)(?:Left|Right)|"
+            + "AltGraph|CapsLock|NumLock|ScrollLock|PrintScreen|Pause|ContextMenu|Insert|Delete|Home|End|"
+            + "Space|Tab|Enter|Escape|Backspace|Backquote|Minus|Equal|BracketLeft|BracketRight|Backslash|Semicolon|"
+            + "Quote|Comma|Period|Slash)\\z",
+        RegexOptions.CultureInvariant,
+        TimeSpan.FromSeconds(1)
+    );
+
+    /// <summary>
     /// A key as a step's label shows it: a named key or a chord of modifiers and one key (<c>Shift+Tab</c>, <c>ControlOrMeta+KeyA</c>,
     /// <c>Control+a</c>) as written; anything else, a single character or text, as its length, since it can be part of a value typed key by
     /// key. Upstream's <c>keyLabel</c>.
@@ -71,6 +87,30 @@ internal static class Keys
     /// </summary>
     public static ConfigurationException KeyboardRefusesSecret(string owner, string method) =>
         new("POLICY_DENIED", $"{owner}.keyboard.{method} cannot take a secret: fill it into a field with locator.fill");
+
+    /// <summary>
+    /// Throws <c>INVALID_ARGUMENT</c> for a key or chord whose part is not one of Playwright's key names or a single character, before any
+    /// part of the chord is pressed. An unknown key in a chord no longer sends its modifiers first (e2e-inc/e2e#3759). .NET-only.
+    /// </summary>
+    public static void RequirePlaywrightChord(string key, string api)
+    {
+        var parts =
+            key == "+" ? ["+"]
+            : key.EndsWith("++", StringComparison.Ordinal) ? [.. key[..^2].Split('+'), "+"]
+            : key.Split('+');
+        if (
+            parts.Length > 0
+            && parts.All(part => PlaywrightNamedKey.IsMatch(part) || KeyGrammar.ParseKey(part)?.Character is not null)
+        )
+        {
+            return;
+        }
+
+        throw new TestException(
+            "INVALID_ARGUMENT",
+            api + ": Unknown key; name a key such as \"Enter\", \"Digit5\", or \"ControlOrMeta+KeyA\""
+        );
+    }
 
     /// <summary>Throws <c>INVALID_ARGUMENT</c> for anything but a key in the grammar <see cref="KeyGrammar.ParseKey"/> accepts. Upstream's <c>requireKey</c>.</summary>
     public static void RequireKey(string? key)

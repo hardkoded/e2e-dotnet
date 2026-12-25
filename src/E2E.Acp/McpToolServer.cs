@@ -68,11 +68,20 @@ internal sealed class McpToolServer : IDisposable
     private readonly string _route;
     private readonly string _name;
     private readonly IReadOnlyList<ServedTool> _tools;
+    private readonly IReadOnlyDictionary<string, object?>? _toolMeta;
     private readonly CancellationTokenSource _stopped = new();
     private readonly CancellationToken _stopToken;
 
-    private McpToolServer(HttpListener listener, string route, string url, IReadOnlyList<ServedTool> tools, string name)
+    private McpToolServer(
+        HttpListener listener,
+        string route,
+        string url,
+        IReadOnlyList<ServedTool> tools,
+        string name,
+        IReadOnlyDictionary<string, object?>? toolMeta
+    )
     {
+        _toolMeta = toolMeta;
         _name = name;
         _listener = listener;
         _route = route;
@@ -147,7 +156,11 @@ internal sealed class McpToolServer : IDisposable
     }
 
     /// <summary>Starts the tool server on an ephemeral 127.0.0.1 port. Upstream's <c>serveTools</c>.</summary>
-    public static McpToolServer Start(IReadOnlyList<ServedTool> tools, string name = "e2e_step")
+    public static McpToolServer Start(
+        IReadOnlyList<ServedTool> tools,
+        string name = "e2e_step",
+        IReadOnlyDictionary<string, object?>? toolMeta = null
+    )
     {
         var path = "/" + Guid.NewGuid().ToString("N");
         // HttpListener cannot bind port 0: take a free one, and try again when another process takes it first.
@@ -167,7 +180,7 @@ internal sealed class McpToolServer : IDisposable
                 continue;
             }
 
-            var server = new McpToolServer(listener, path + "/mcp", prefix + "mcp", tools, name);
+            var server = new McpToolServer(listener, path + "/mcp", prefix + "mcp", tools, name, toolMeta);
             _ = Task.Run(server.AcceptAsync);
             return server;
         }
@@ -354,23 +367,29 @@ internal sealed class McpToolServer : IDisposable
                     ["tools"] = new JsonArray(
                         _tools
                             .Select(tool =>
-                                (JsonNode)
-                                    new JsonObject
+                            {
+                                var listing = new JsonObject
+                                {
+                                    ["name"] = tool.Name,
+                                    ["description"] = tool.Description,
+                                    ["inputSchema"] = JsonNode.Parse(
+                                        tool.InputSchema.GetRawText(),
+                                        null,
+                                        SchemaDocumentOptions
+                                    ),
+                                    ["annotations"] = new JsonObject
                                     {
-                                        ["name"] = tool.Name,
-                                        ["description"] = tool.Description,
-                                        ["inputSchema"] = JsonNode.Parse(
-                                            tool.InputSchema.GetRawText(),
-                                            null,
-                                            SchemaDocumentOptions
-                                        ),
-                                        ["annotations"] = new JsonObject
-                                        {
-                                            ["readOnlyHint"] = tool.ReadOnly,
-                                            ["openWorldHint"] = tool.OpenWorld,
-                                        },
-                                    }
-                            )
+                                        ["readOnlyHint"] = tool.ReadOnly,
+                                        ["openWorldHint"] = tool.OpenWorld,
+                                    },
+                                };
+                                if (_toolMeta is not null)
+                                {
+                                    listing["_meta"] = JsonSerializer.SerializeToNode(_toolMeta);
+                                }
+
+                                return (JsonNode)listing;
+                            })
                             .ToArray()
                     ),
                 };

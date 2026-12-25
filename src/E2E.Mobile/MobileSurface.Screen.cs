@@ -30,6 +30,7 @@ public enum ActionOrigin
 /// <c>OriginUnknown</c> is whether the capture <c>Node.Rect</c> came from could not place its window on the screen.
 /// <c>CaptureViewport</c> is the size that capture reported for the screen, which <c>ViewportIntersectionAsync</c> confirms before it measures.
 /// <c>TakesText</c> is whether <c>fill</c> and <c>clear</c> may type into the node, judged with the children <c>Node</c> leaves out.
+/// <c>LocatedBy</c> is the locator a locate matched the node with, when one did, so a covered action's retry finds it again.
 /// </summary>
 internal sealed record NodeBinding(
     string Id,
@@ -43,7 +44,8 @@ internal sealed record NodeBinding(
     ViewportSize? CaptureViewport,
     int Ordinal,
     int Lookalikes,
-    ScreenRead Read
+    ScreenRead Read,
+    LocatorExpression? LocatedBy
 );
 
 /// <summary>
@@ -147,6 +149,9 @@ internal sealed partial class MobileSurface
     /// <summary>Pause between the reads that confirm the screen stopped moving. Upstream's <c>STEADY_POLL_MS</c>.</summary>
     private static readonly TimeSpan SteadyPoll = TimeSpan.FromMilliseconds(100);
 
+    /// <summary>Pause between the tries of an action whose target a view or the keyboard covers. Upstream's <c>COVER_POLL_MS</c>.</summary>
+    private static readonly TimeSpan CoverPoll = TimeSpan.FromMilliseconds(100);
+
     /// <summary>Pause between the reads that confirm a toggle took the state a check or uncheck tapped it into. Upstream's <c>CHECKED_POLL_MS</c>.</summary>
     private static readonly TimeSpan CheckedPoll = TimeSpan.FromMilliseconds(100);
 
@@ -162,6 +167,26 @@ internal sealed partial class MobileSurface
 
     /// <summary>The screen as the last look projected it. An action records it as the screen before the action.</summary>
     internal ProjectedSnapshot? LatestScreen => _latestScreen;
+
+    /// <summary>The clock the surface reads. Upstream reads <c>Date.now()</c>.</summary>
+    internal DateTimeOffset NowUtc => _runtime.Clock.GetUtcNow();
+
+    /// <summary>
+    /// Pauses up to <see cref="CoverPoll"/> before the next try of an action whose target is covered, ending early when the operation
+    /// aborted, as upstream's <c>sleep</c> does when its signal aborts.
+    /// </summary>
+    internal async Task PauseCoverAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _runtime.Delay(CoverPoll, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // The pause ends at once; the next try reports the abort.
+            return;
+        }
+    }
 
     /// <summary>What agent-device is told about settling after an action: the quiet window, or nothing when <c>Settle</c> is off.</summary>
     internal JsonObject SettleArgs() =>
@@ -274,7 +299,7 @@ internal sealed partial class MobileSurface
         {
             foreach (var entry in matches)
             {
-                _located[entry.Id] = Bind(entry, projected);
+                _located[entry.Id] = Bind(entry, projected, expression);
             }
 
             while (_located.Count > MaxLocatedRefs)
@@ -493,8 +518,20 @@ internal sealed partial class MobileSurface
         return hops;
     }
 
+    /// <summary>A covered retry whose locator no longer finds one node of the role the action aimed at: re-resolve. Upstream's <c>coverMoved</c>.</summary>
+    private static EngineException CoverMoved(NodeBinding entry) =>
+        new(
+            EngineErrorCodes.NodeStale,
+            $"node {entry.Id} changed while the action waited for its cover to go; re-resolve",
+            retryable: true
+        );
+
     /// <summary>Copies the fields actions use and pre-resolves a toggle's inner control.</summary>
-    private static NodeBinding Bind(ProjectedNode entry, ProjectedSnapshot snapshot)
+    private static NodeBinding Bind(
+        ProjectedNode entry,
+        ProjectedSnapshot snapshot,
+        LocatorExpression? locatedBy = null
+    )
     {
         var placed = LookalikesIn(snapshot.Index).Places.TryGetValue(entry, out var place);
         return new(
@@ -509,7 +546,8 @@ internal sealed partial class MobileSurface
             snapshot.Screen,
             placed ? place.Ordinal : -1,
             placed ? place.Group.Count : 0,
-            snapshot.Read
+            snapshot.Read,
+            locatedBy
         );
     }
 
@@ -778,6 +816,79 @@ internal sealed partial class MobileSurface
         return best;
     }
 
+    /// <summary>
+    /// The single node a covered action's locator finds again in a fresh capture, of the role it aimed at, or <c>NODE_STALE</c>.
+    /// A key press also refuses a node that stopped taking keys, since the key would reach whichever field has focus. Upstream's
+    /// <c>onlyMatch</c>.
+    /// </summary>
+    internal ProjectedNode OnlyMatch(
+        LocatorExpression locatedBy,
+        NodeBinding original,
+        IReadOnlyList<ProjectedNode> index,
+        bool keyed
+    )
+    {
+        var matches = DeviceLocator.ResolveExpression(locatedBy, index, Options.Platform);
+        var found = matches.Count == 1 ? matches[0] : null;
+        if (matches.Count != 1 || found is null)
+        {
+            throw CoverMoved(original);
+        }
+
+        if (
+            keyed
+            && !Keyboard.TypesIntoNode(
+                original with
+                {
+                    Node = found.Node,
+                    TakesText = SnapshotProjection.MayTakeText(found.Node),
+                }
+            )
+        )
+        {
+            throw DeviceSupport.NotActionable(
+                $"node {original.Id} stopped taking keys while it waited for its cover to go, so the key would reach whichever field has focus; nothing was sent"
+            );
+        }
+
+        if (found.Node.Role != original.Node.Role)
+        {
+            throw CoverMoved(original);
+        }
+
+        return found;
+    }
+
+    /// <summary>
+    /// The drop target of a drag: its newest binding, or on a covered retry the node its locator finds again in the newest capture.
+    /// Upstream's <c>dropTarget</c>.
+    /// </summary>
+    internal NodeBinding DropTarget(NodeRef node, bool retrying)
+    {
+        var entry = Resolve(node);
+        if (!retrying)
+        {
+            return Current(entry);
+        }
+
+        if (LatestScreen is not { } latest || entry.LocatedBy is null)
+        {
+            throw CoverMoved(entry);
+        }
+
+        return Bind(OnlyMatch(entry.LocatedBy, entry, latest.Index, false), latest);
+    }
+
+    /// <summary>
+    /// Whether a failed try of a test's own action waits for its cover to go and tries again: only when a view or the keyboard refused
+    /// it with nothing sent and the budget still fits a pause and another try as slow as the last. Upstream's <c>retriesCover</c>.
+    /// </summary>
+    internal bool RetriesCover(Exception? cause, OperationContext operation, InputBudget input, TimeSpan nextTry) =>
+        operation.Origin == OperationOrigin.Test
+        && DeviceErrors.IsCoveredRefusal(cause)
+        && !input.Sent
+        && input.Remaining > CoverPoll + nextTry;
+
     private static Point CentreOf(BoundingBox box) => new(box.X + (box.Width / 2), box.Y + (box.Height / 2));
 
     /// <summary>Whether two rects are the same to the pixel. A missing rect never matches, so a target must be measurable to be stable.</summary>
@@ -868,12 +979,13 @@ internal sealed partial class MobileSurface
     /// frames while it slides in. When the input's budget cannot cover the wait, it throws <c>OPERATION_TIMEOUT</c> and sends nothing.
     /// Upstream's <c>settled</c>.
     /// </summary>
-    private async Task<NodeBinding> SettledAsync(
+    internal async Task<NodeBinding> SettledAsync(
         NodeBinding entry,
         InputBudget input,
         CancellationToken cancellationToken,
         bool forInput,
-        bool read
+        bool read,
+        Func<IReadOnlyList<ProjectedNode>, ProjectedNode?>? pick = null
     )
     {
         var current = entry;
@@ -887,7 +999,7 @@ internal sealed partial class MobileSurface
             }
 
             await WaitOutTransitionAsync(input, wait, cancellationToken).ConfigureAwait(false);
-            current = await RelocatedAsync(current, input, cancellationToken, forInput).ConfigureAwait(false);
+            current = await RelocatedAsync(current, input, cancellationToken, forInput, pick).ConfigureAwait(false);
             fresh = true;
         }
     }
@@ -897,12 +1009,13 @@ internal sealed partial class MobileSurface
     /// <paramref name="deadline"/> passes, so an action does not land on a screen still moving. An input action keeps the checks
     /// <see cref="RelocatedAsync"/> makes on every read, and a check the action's budget cannot fit fails. Upstream's <c>steadied</c>.
     /// </summary>
-    private async Task<NodeBinding> SteadiedAsync(
+    internal async Task<NodeBinding> SteadiedAsync(
         NodeBinding entry,
         InputBudget input,
         CancellationToken cancellationToken,
         bool forInput,
-        DateTimeOffset deadline
+        DateTimeOffset deadline,
+        Func<IReadOnlyList<ProjectedNode>, ProjectedNode?>? pick = null
     )
     {
         var current = entry;
@@ -938,7 +1051,7 @@ internal sealed partial class MobileSurface
                 throw DeviceSupport.Cancelled("stability wait cancelled");
             }
 
-            var next = await RelocatedAsync(current, input, cancellationToken, forInput).ConfigureAwait(false);
+            var next = await RelocatedAsync(current, input, cancellationToken, forInput, pick).ConfigureAwait(false);
             var steady =
                 current.Read.Complete
                 && next.Read.Complete
@@ -955,9 +1068,10 @@ internal sealed partial class MobileSurface
     /// <summary>
     /// The binding an action lands on: the control found again where a test or an input needs a fresh read, after the screen it came
     /// with has arrived and, after a launch or a gesture, stopped moving. <paramref name="refuseFill"/> refuses a <c>fill</c> or
-    /// <c>clear</c> whose field no longer takes text. Upstream's <c>aimed</c>.
+    /// <c>clear</c> whose field no longer takes text. The second half of the result, <c>SteadyUntil</c>, is the deadline the screen had
+    /// to hold still until, so a covered retry keeps the same rest. Upstream's <c>aimed</c>.
     /// </summary>
-    internal async Task<NodeBinding> AimedAsync(
+    internal async Task<(NodeBinding Target, DateTimeOffset SteadyUntil)> AimedAsync(
         NodeBinding entry,
         string kind,
         OperationContext context,
@@ -998,7 +1112,7 @@ internal sealed partial class MobileSurface
 
         if (!deterministic)
         {
-            return target;
+            return (target, DateTimeOffset.MinValue);
         }
 
         var now = _runtime.Clock.GetUtcNow();
@@ -1024,7 +1138,7 @@ internal sealed partial class MobileSurface
         }
 
         _skippedStabilizationAt = DateTimeOffset.MinValue;
-        return target;
+        return (target, deadline);
     }
 
     /// <summary>Tapping a focused field a second time can select the last word before typing. Upstream's <c>focusField</c>.</summary>
@@ -1194,25 +1308,28 @@ internal sealed partial class MobileSurface
     /// <summary>
     /// The same control in a fresh snapshot. A snapshot that no longer lists it is a retryable <c>NODE_STALE</c>, so the locator resolves again.
     /// An input mutation (<paramref name="forInput"/>) also refuses an incomplete capture and changed security facts, so the field is observed and authorized again.
+    /// <paramref name="pick"/> finds the node in the capture's index: the binding itself by default, or a covered retry's locator.
     /// </summary>
     internal Task<NodeBinding> RelocatedAsync(
         NodeBinding entry,
         InputBudget input,
         CancellationToken cancellationToken,
-        bool forInput = false
-    ) => TimedAsync("relocate", () => RefreshBindingAsync(entry, input, cancellationToken, forInput));
+        bool forInput = false,
+        Func<IReadOnlyList<ProjectedNode>, ProjectedNode?>? pick = null
+    ) => TimedAsync("relocate", () => RefreshBindingAsync(entry, input, cancellationToken, forInput, pick));
 
     /// <summary>Resolves the binding against a fresh device snapshot, including the checks before mutation. Upstream's <c>refreshBinding</c>.</summary>
     private async Task<NodeBinding> RefreshBindingAsync(
         NodeBinding entry,
         InputBudget input,
         CancellationToken cancellationToken,
-        bool forInput
+        bool forInput,
+        Func<IReadOnlyList<ProjectedNode>, ProjectedNode?>? pick
     )
     {
         var raw = await SnapshotOrEmptyAsync(false, input, cancellationToken).ConfigureAwait(false);
         var projected = Project(raw);
-        var found = Refind(entry, projected.Index);
+        var found = pick is null ? Refind(entry, projected.Index) : pick(projected.Index);
         if (forInput && (raw.Truncated || raw.Sparse || found is null || SecurityFactsChanged(entry.Node, found.Node)))
         {
             throw new EngineException(

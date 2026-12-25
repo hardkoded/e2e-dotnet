@@ -32,7 +32,14 @@ public sealed class ScreenshotOptions
     /// </summary>
     public IReadOnlyList<Locator>? Mask { get; init; }
 
-    /// <summary>Color of the <see cref="Mask"/> boxes, written <c>#rrggbb</c>. Default <c>#ff00ff</c>.</summary>
+    /// <summary>
+    /// Rectangles painted over before comparing, for content no locator reaches, such as a part of a canvas. Measured as <c>Clip</c> is:
+    /// in CSS pixels from the viewport's top-left corner, or the page's with <c>FullPage</c>, never from the clip's or the locator's box.
+    /// Painted beside <see cref="Mask"/>'s boxes, after the engine masks secure fields; the part outside the screenshot is left out.
+    /// </summary>
+    public IReadOnlyList<ScreenshotClip>? MaskRegions { get; init; }
+
+    /// <summary>Color of the <see cref="Mask"/> boxes and <see cref="MaskRegions"/>, written <c>#rrggbb</c>. Default <c>#ff00ff</c>.</summary>
     public string? MaskColor { get; init; }
 
     /// <summary>Assertion budget. Defaults to the assertion timeout. Zero sets no deadline of its own: the test timeout bounds it. A negative value is <c>INVALID_ARGUMENT</c>.</summary>
@@ -42,7 +49,7 @@ public sealed class ScreenshotOptions
     public ScreenshotScale? Scale { get; init; }
 }
 
-/// <summary>A rectangle of a screenshot to keep, in CSS pixels from its top-left corner. Upstream's <c>ScreenshotClip</c>.</summary>
+/// <summary>A rectangle of a screenshot, in CSS pixels from its top-left corner: the part <c>Clip</c> keeps, or one of <c>MaskRegions</c>. Upstream's <c>ScreenshotClip</c>.</summary>
 /// <param name="X">Distance from the left edge.</param>
 /// <param name="Y">Distance from the top edge.</param>
 /// <param name="Width">Width, above 0.</param>
@@ -85,6 +92,9 @@ public sealed class ScreenScreenshotOptions
     /// <inheritdoc cref="ScreenshotOptions.Mask"/>
     public IReadOnlyList<Locator>? Mask { get; init; }
 
+    /// <inheritdoc cref="ScreenshotOptions.MaskRegions"/>
+    public IReadOnlyList<ScreenshotClip>? MaskRegions { get; init; }
+
     /// <inheritdoc cref="ScreenshotOptions.MaskColor"/>
     public string? MaskColor { get; init; }
 
@@ -111,6 +121,7 @@ public sealed class ScreenScreenshotOptions
                 MaxDiffPixels = options.MaxDiffPixels,
                 MaxDiffPixelRatio = options.MaxDiffPixelRatio,
                 Mask = options.Mask,
+                MaskRegions = options.MaskRegions,
                 MaskColor = options.MaskColor,
                 Timeout = options.Timeout,
                 Scale = options.Scale,

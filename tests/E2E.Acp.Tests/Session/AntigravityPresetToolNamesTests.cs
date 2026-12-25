@@ -7,8 +7,10 @@ namespace E2E.Acp.Tests.Session;
 /// <summary>Ports <c>describe('Antigravity preset tool names')</c> of e2e-inc/e2e <c>packages/acp/tests/session.test.ts</c> (3d247e8).</summary>
 public sealed class AntigravityPresetToolNamesTests : SessionTestBase
 {
-    [Fact]
-    public async Task Accepts_only_exact_names_for_this_session_and_rejects_conflicting_routing_fields()
+    [Theory]
+    [InlineData("http")]
+    [InlineData("stdio")]
+    public async Task Advertises_eager_step_tools_and_keeps_permission_checks_over(string transport)
     {
         var turn = await TurnAsync(
             [
@@ -53,8 +55,15 @@ public sealed class AntigravityPresetToolNamesTests : SessionTestBase
                     ("status", "failed")
                 ),
             ],
-            launch: NativePresets.AntigravityLaunch(new NativeAcpOptions())
+            launch: NativePresets.AntigravityLaunch(
+                transport == "stdio"
+                    ? new NativeAcpOptions { Env = new Dictionary<string, string> { ["ACP_STDIO_ONLY"] = "1" } }
+                    : new NativeAcpOptions()
+            )
         );
+
+        var session = Assert.Single(turn.Log, entry => entry.ContainsKey("session"))["session"]!;
+        Assert.Equal("""{"observe":{"antigravity/alwaysLoad":true}}""", session["toolMeta"]!.ToJsonString());
 
         Assert.Contains(("Observe", "yes"), Permissions(turn));
         Assert.Equal(

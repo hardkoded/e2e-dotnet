@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
+using E2E.Engine;
 using E2E.Internal;
 
 namespace E2E;
@@ -28,6 +29,7 @@ internal static partial class ScreenshotAssertion
         ImageTolerance Tolerance,
         ScreenshotScale Scale,
         IReadOnlyList<Locator> Masks,
+        IReadOnlyList<BoundingBox> MaskRegions,
         (byte R, byte G, byte B) MaskColor,
         TimeSpan? Timeout,
         ScreenshotRegion? Region
@@ -95,6 +97,7 @@ internal static partial class ScreenshotAssertion
             screen.OwnLocator(mask, api + " option mask");
         }
 
+        var maskRegions = ScreenshotRegions.ParseMaskRegions(api, options?.MaskRegions);
         var color = options?.MaskColor is { } written
             ? ParseColor(api, written)
             : (R: (byte)255, G: (byte)0, B: (byte)255);
@@ -103,6 +106,7 @@ internal static partial class ScreenshotAssertion
             tolerance,
             scale,
             masks,
+            maskRegions,
             color,
             options?.Timeout,
             subject is null ? ScreenshotRegions.ParseScreenshotRegion(api, options?.FullPage, options?.Clip) : null

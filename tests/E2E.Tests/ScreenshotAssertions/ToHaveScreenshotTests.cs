@@ -12,11 +12,12 @@ namespace E2E.Tests.ScreenshotAssertions;
 /// path: pixels from the engine, scaled to the viewport, cut to a locator's box, masked, compared against the
 /// PNG stored beside the test file, and rewritten under update. Ported from upstream's
 /// <c>screenshot-assertions.test.ts</c>. The port polls every 100 ms like upstream, so the timings of the two capture-timeout tests are
-/// upstream's. Not ported: "reports the mismatch
-/// it saw when a later capture comes back without pixels" (an engine returns a PNG or fails), "refuses a screen
-/// scoped to a frame" (the port has no <c>browser.frameLocator</c>), and the unknown-option and not-a-boolean <c>fullPage</c> cases of the
-/// invalid-argument table (the types forbid them). The locator clip of the refusal test goes through <c>ScreenshotAssertion</c> directly,
-/// since a locator's <c>ScreenshotOptions</c> has no <c>Clip</c> to pass. The first test is renamed because the port has no step to attach images to.
+/// upstream's. Not ported: "reports the mismatch it saw when a later capture comes back without pixels" (an engine returns a PNG or
+/// fails), "refuses a screen scoped to a frame" (the port has no <c>browser.frameLocator</c>), and these cases of the invalid-argument
+/// table, which the types forbid: an unknown option, a <c>fullPage</c> that is not a boolean, <c>maskRegions</c> that are not an array,
+/// a mask region that is a locator, and a mask region with an unknown key. The locator clip of the refusal test goes through
+/// <c>ScreenshotAssertion</c> directly, since a locator's <c>ScreenshotOptions</c> has no <c>Clip</c> to pass. The first test is renamed
+/// because the port has no step to attach images to.
 /// </summary>
 public sealed class ToHaveScreenshotTests
 {
@@ -32,6 +33,20 @@ public sealed class ToHaveScreenshotTests
     {
         var at = ((y * image.Width) + x) * 4;
         return (image.Data[at], image.Data[at + 1], image.Data[at + 2]);
+    }
+
+    private static int CountColor(RgbaImage image, (byte R, byte G, byte B) color)
+    {
+        var count = 0;
+        for (var at = 0; at < image.Data.Length; at += 4)
+        {
+            if ((image.Data[at], image.Data[at + 1], image.Data[at + 2]) == color)
+            {
+                count++;
+            }
+        }
+
+        return count;
     }
 
     private static Task Home(Screen screen) => Expect.That(screen).ToHaveScreenshotAsync("home.png", Quick);
@@ -296,6 +311,28 @@ public sealed class ToHaveScreenshotTests
     }
 
     [Fact]
+    public async Task Keeps_no_screenshot_the_engine_withheld_even_with_a_clip_and_mask_regions_over_the_whole_of_it()
+    {
+        var withheld = new ScreenEngine { WithSecureField = true, WithheldMaskedRegions = 0 };
+        using var project = new ScreenProject(withheld);
+        var error = await project.RunAsync("covered", "covered", screen =>
+            Expect
+                .That(screen)
+                .ToHaveScreenshotAsync(
+                    "home",
+                    new ScreenScreenshotOptions
+                    {
+                        Clip = new ScreenshotClip(0, 0, 200, 100),
+                        MaskRegions = [new ScreenshotClip(0, 0, ScreenEngine.Width, ScreenEngine.Height)],
+                    }
+                )
+        );
+        Assert.Equal("POLICY_DENIED", error?.Code);
+        Assert.IsType<ConfigurationException>(error);
+        Assert.False(Directory.Exists(project.Snapshots("covered")));
+    }
+
+    [Fact]
     public async Task Keeps_waiting_for_a_screenshot_the_engine_did_not_take_on_a_screen_with_a_secure_field()
     {
         var engine = new ScreenEngine { WithSecureField = true, Current = () => null };
@@ -460,6 +497,193 @@ public sealed class ToHaveScreenshotTests
     }
 
     [Fact]
+    public async Task Paints_maskRegions_measured_from_the_viewport_into_a_clip_beside_locator_masks_and_keeps_the_rest_of_the_clip()
+    {
+        var engine = new ScreenEngine { Current = () => ScreenEngine.Shot(ScreenEngine.White, ScreenEngine.Blue, 2) };
+        using var project = new ScreenProject(engine);
+        static Task Regions(Screen screen) =>
+            Expect
+                .That(screen)
+                .ToHaveScreenshotAsync(
+                    "top",
+                    new ScreenScreenshotOptions
+                    {
+                        Clip = new ScreenshotClip(90, 0, 300, 100),
+                        Mask = [screen.GetByTestId("clock")],
+                        MaskRegions =
+                        [
+                            new ScreenshotClip(120, 50, 20, 20),
+                            new ScreenshotClip(80, 80, 20, 10),
+                            new ScreenshotClip(600, 0, 10, 10),
+                        ],
+                        MaskColor = "#00ff00",
+                    }
+                );
+        static Task Whole(Screen screen) =>
+            Expect
+                .That(screen)
+                .ToHaveScreenshotAsync(
+                    "whole",
+                    new ScreenshotOptions { MaskRegions = [new ScreenshotClip(120, 50, 20, 20)], MaskColor = "#00ff00" }
+                );
+        static Task Button(Screen screen) =>
+            Expect
+                .That(screen.GetByRole("button"))
+                .ToHaveScreenshotAsync(
+                    "button",
+                    new ScreenshotOptions
+                    {
+                        MaskRegions = [new ScreenshotClip(130, 60, 100, 100)],
+                        MaskColor = "#00ff00",
+                    }
+                );
+        (string Title, Func<Screen, Task> Body)[] tests =
+        [
+            ("regions", Regions),
+            ("locator regions", Button),
+            ("whole screen regions", Whole),
+        ];
+
+        foreach (var (title, body) in tests)
+        {
+            var first = await project.RunAsync("regions", title, body);
+            Assert.Contains("no stored screenshot", first?.Message, StringComparison.Ordinal);
+        }
+
+        (byte, byte, byte) green = (0, 255, 0);
+        var directory = project.Snapshots("regions");
+        var top = ReadPng(Path.Combine(directory, "top" + Suffix + ".png"));
+        Assert.Equal((300, 100), (top.Width, top.Height));
+        Assert.Equal(ScreenEngine.Blue, PixelAt(top, 100 - 90, 50));
+        Assert.Equal(ScreenEngine.Blue, PixelAt(top, 119 - 90, 69));
+        Assert.Equal(green, PixelAt(top, 120 - 90, 50));
+        Assert.Equal(green, PixelAt(top, 139 - 90, 69));
+        Assert.Equal(ScreenEngine.White, PixelAt(top, 140 - 90, 60));
+        Assert.Equal(ScreenEngine.White, PixelAt(top, 129 - 90, 70));
+        Assert.Equal(green, PixelAt(top, 0, 80));
+        Assert.Equal(green, PixelAt(top, 9, 89));
+        Assert.Equal(ScreenEngine.White, PixelAt(top, 10, 85));
+        Assert.Equal(ScreenEngine.White, PixelAt(top, 0, 79));
+        Assert.Equal(green, PixelAt(top, 310 - 90, 15));
+        Assert.Equal((20 * 20) + (10 * 10) + (50 * 10), CountColor(top, green));
+
+        var whole = ReadPng(Path.Combine(directory, "whole" + Suffix + ".png"));
+        Assert.Equal((ScreenEngine.Width, ScreenEngine.Height), (whole.Width, whole.Height));
+        Assert.Equal(ScreenEngine.Blue, PixelAt(whole, 119, 50));
+        Assert.Equal(green, PixelAt(whole, 120, 50));
+        Assert.Equal(green, PixelAt(whole, 139, 69));
+        Assert.Equal(20 * 20, CountColor(whole, green));
+
+        var button = ReadPng(Path.Combine(directory, "button" + Suffix + ".png"));
+        Assert.Equal(((int)ScreenEngine.Button.Width, (int)ScreenEngine.Button.Height), (button.Width, button.Height));
+        Assert.Equal(ScreenEngine.Blue, PixelAt(button, 29, 19));
+        Assert.Equal(ScreenEngine.Blue, PixelAt(button, 30, 9));
+        Assert.Equal(green, PixelAt(button, 30, 10));
+        Assert.Equal(green, PixelAt(button, 39, 19));
+        Assert.Equal(10 * 10, CountColor(button, green));
+
+        foreach (var (title, body) in tests)
+        {
+            Assert.Null(await project.RunAsync("regions", title, body));
+        }
+    }
+
+    [Fact]
+    public async Task Passes_when_only_pixels_under_maskRegions_change_and_paints_a_fractional_region_ending_on_a_half_pixel_tie_in_a_clip_where_it_falls_on_the_uncut_screen()
+    {
+        var engine = new ScreenEngine { Current = () => ScreenEngine.Shot(ScreenEngine.White, ScreenEngine.Blue, 2) };
+        using var project = new ScreenProject(engine);
+        var button = ScreenEngine.Button;
+        Task Held(Screen screen) =>
+            Expect
+                .That(screen)
+                .ToHaveScreenshotAsync(
+                    "held",
+                    new ScreenScreenshotOptions
+                    {
+                        Clip = new ScreenshotClip(90, 0, 300, 100),
+                        MaskRegions =
+                        [
+                            new ScreenshotClip(button.X, button.Y, button.Width, button.Height),
+                            new ScreenshotClip(92.3, 0, 0.2, 1),
+                        ],
+                        MaskColor = "#00ff00",
+                    }
+                );
+
+        var first = await project.RunAsync("held", "held", Held);
+        Assert.Contains("no stored screenshot", first?.Message, StringComparison.Ordinal);
+        var held = ReadPng(Path.Combine(project.Snapshots("held"), "held" + Suffix + ".png"));
+        Assert.Equal((0, 255, 0), PixelAt(held, 2, 0));
+        Assert.Equal(ScreenEngine.White, PixelAt(held, 1, 0));
+        Assert.Equal(ScreenEngine.White, PixelAt(held, 3, 0));
+        Assert.Equal(ButtonPixels + 1, CountColor(held, (0, 255, 0)));
+
+        engine.Current = () => ScreenEngine.Shot(ScreenEngine.White, ScreenEngine.Red, 2);
+        Assert.Null(await project.RunAsync("held", "held", Held));
+    }
+
+    [Fact]
+    public async Task Paints_maskRegions_on_a_whole_screen_at_one_image_pixel_per_CSS_pixel_with_no_clip_or_locator_mask()
+    {
+        var engine = new ScreenEngine();
+        using var project = new ScreenProject(engine);
+        var button = ScreenEngine.Button;
+        Task Plain(Screen screen) =>
+            Expect
+                .That(screen)
+                .ToHaveScreenshotAsync(
+                    "plain",
+                    new ScreenshotOptions
+                    {
+                        MaskRegions = [new ScreenshotClip(button.X, button.Y, button.Width, button.Height)],
+                        MaskColor = "#00ff00",
+                    }
+                );
+
+        var first = await project.RunAsync("plain", "plain", Plain);
+        Assert.Contains("no stored screenshot", first?.Message, StringComparison.Ordinal);
+        var plain = ReadPng(Path.Combine(project.Snapshots("plain"), "plain" + Suffix + ".png"));
+        Assert.Equal((ScreenEngine.Width, ScreenEngine.Height), (plain.Width, plain.Height));
+        Assert.Equal((0, 255, 0), PixelAt(plain, (int)button.X, (int)button.Y));
+        Assert.Equal(ScreenEngine.White, PixelAt(plain, (int)button.X - 1, (int)button.Y));
+        Assert.Equal(ButtonPixels, CountColor(plain, (0, 255, 0)));
+
+        engine.Current = () => ScreenEngine.Shot(ScreenEngine.White, ScreenEngine.Red);
+        Assert.Null(await project.RunAsync("plain", "plain", Plain));
+    }
+
+    [Fact]
+    public async Task Measures_maskRegions_from_the_page_on_a_full_page_as_a_clip_is_not_moved_by_the_scroll()
+    {
+        var engine = new ScreenEngine
+        {
+            FullPage = true,
+            Current = () => ScreenEngine.Page(ScreenEngine.Height * 3, 600),
+        };
+        using var project = new ScreenProject(engine);
+        var first = await project.RunAsync("page-regions", "page regions", screen => Expect
+                .That(screen)
+                .ToHaveScreenshotAsync(
+                    "page",
+                    new ScreenScreenshotOptions
+                    {
+                        FullPage = true,
+                        Clip = new ScreenshotClip(0, 500, 200, 200),
+                        MaskRegions = [new ScreenshotClip(10, 600, 30, 40)],
+                        MaskColor = "#00ff00",
+                    }
+                ));
+        Assert.Contains("no stored screenshot", first?.Message, StringComparison.Ordinal);
+        var page = ReadPng(Path.Combine(project.Snapshots("page-regions"), "page" + Suffix + ".png"));
+        Assert.Equal((200, 200), (page.Width, page.Height));
+        Assert.Equal((0, 255, 0), PixelAt(page, 10, 100));
+        Assert.Equal((0, 255, 0), PixelAt(page, 39, 139));
+        Assert.Equal(ScreenEngine.White, PixelAt(page, 10, 99));
+        Assert.Equal(30 * 40, CountColor(page, (0, 255, 0)));
+    }
+
+    [Fact]
     public async Task Compares_the_whole_box_of_a_locator_taller_than_the_viewport_on_an_engine_that_captures_the_page_and_its_part_on_screen_elsewhere()
     {
         var tall = new BoundingBox(50, -200, 200, 800);
@@ -480,7 +704,13 @@ public sealed class ToHaveScreenshotTests
             0,
             new Point(0, 300)
         );
-        static Task Capture(Screen screen) => Expect.That(screen.GetByRole("button")).ToHaveScreenshotAsync("tall");
+        static Task Capture(Screen screen) =>
+            Expect
+                .That(screen.GetByRole("button"))
+                .ToHaveScreenshotAsync(
+                    "tall",
+                    new ScreenshotOptions { MaskRegions = [new ScreenshotClip(60, 10, 20, 20)], MaskColor = "#00ff00" }
+                );
 
         var whole = new ScreenEngine
         {
@@ -498,10 +728,14 @@ public sealed class ToHaveScreenshotTests
         Assert.Equal((200, 800), (stored.Width, stored.Height));
         Assert.Equal(ScreenEngine.Blue, PixelAt(stored, 0, 0));
         Assert.Equal(ScreenEngine.Blue, PixelAt(stored, 199, 799));
+        Assert.Equal((0, 255, 0), PixelAt(stored, 10, 210));
+        Assert.Equal(20 * 20, CountColor(stored, (0, 255, 0)));
         Assert.Contains(whole.Asked, options => options.FullPage);
         var part = ReadPng(Path.Combine(onScreen.Snapshots("tall"), "tall" + Suffix + ".png"));
         // The box starts 200 pixels above the viewport and ends 600 below its top.
         Assert.Equal((200, 600), (part.Width, part.Height));
+        Assert.Equal((0, 255, 0), PixelAt(part, 10, 10));
+        Assert.Equal(20 * 20, CountColor(part, (0, 255, 0)));
         Assert.Equal(2, viewportOnly.Asked.Count);
     }
 
@@ -835,6 +1069,45 @@ public sealed class ToHaveScreenshotTests
         );
 
     [Fact]
+    public Task Refuses_a_mask_region_with_no_height_before_it_reads_the_screen() =>
+        RefusesBeforeItReadsTheScreen(
+            "home",
+            new ScreenshotOptions { MaskRegions = [new ScreenshotClip(0, 0, 10, 0)] },
+            "maskRegions[0] must be { x, y, width, height }"
+        );
+
+    [Fact]
+    public Task Refuses_a_mask_region_with_a_coordinate_that_is_not_finite_before_it_reads_the_screen() =>
+        RefusesBeforeItReadsTheScreen(
+            "home",
+            new ScreenshotOptions
+            {
+                MaskRegions =
+                [
+                    new ScreenshotClip(0, 0, 10, 10),
+                    new ScreenshotClip(double.PositiveInfinity, 0, 10, 10),
+                ],
+            },
+            "maskRegions[1] must be { x, y, width, height }"
+        );
+
+    [Fact]
+    public Task Refuses_a_mask_region_that_is_a_hole_in_the_array_before_it_reads_the_screen() =>
+        RefusesBeforeItReadsTheScreen(
+            "home",
+            new ScreenshotOptions { MaskRegions = [null!, new ScreenshotClip(0, 0, 10, 10)] },
+            "maskRegions[0] must be { x, y, width, height }"
+        );
+
+    [Fact]
+    public Task Refuses_maskRegions_that_are_an_empty_sparse_array_before_it_reads_the_screen() =>
+        RefusesBeforeItReadsTheScreen(
+            "home",
+            new ScreenshotOptions { MaskRegions = new ScreenshotClip[1] },
+            "maskRegions[0] must be { x, y, width, height }"
+        );
+
+    [Fact]
     public Task Refuses_a_name_too_long_for_a_file_name_before_it_reads_the_screen() =>
         RefusesBeforeItReadsTheScreen(
             string.Concat(Enumerable.Repeat("あ", 60)),
@@ -941,5 +1214,111 @@ public sealed class ToHaveScreenshotTests
         Assert.Equal("ASSERTION_FAILED", page?.Code);
         Assert.StartsWith("the page changed: expect", page!.Message, StringComparison.Ordinal);
         Assert.Contains("not.toHaveScreenshot failed\nno stored screenshot", page.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Scales_fractional_maskRegions_to_device_pixels_with_scale_device_on_a_screen_a_clip_a_locator_and_a_full_page()
+    {
+        var engine = new ScreenEngine { Current = () => ScreenEngine.Shot(ScreenEngine.White, ScreenEngine.Blue, 2) };
+        using var project = new ScreenProject(engine);
+        var paged = new ScreenEngine
+        {
+            FullPage = true,
+            Current = () => ScreenEngine.Page(ScreenEngine.Height * 3, 600, 2),
+        };
+        using var onPage = new ScreenProject(paged);
+        static ScreenScreenshotOptions Options(ScreenshotScale scale, ScreenshotClip? clip = null) =>
+            new()
+            {
+                Scale = scale,
+                Clip = clip,
+                MaskRegions = [new ScreenshotClip(120.5, 50.5, 10, 10.25)],
+                MaskColor = "#00ff00",
+            };
+
+        Assert.Null(
+            await project.RunAsync(
+                "regions",
+                "regions",
+                async screen =>
+                {
+                    await Expect.That(screen).ToHaveScreenshotAsync("css", Options(ScreenshotScale.Css));
+                    await Expect.That(screen).ToHaveScreenshotAsync("whole", Options(ScreenshotScale.Device));
+                    await Expect
+                        .That(screen)
+                        .ToHaveScreenshotAsync(
+                            "clipped",
+                            Options(ScreenshotScale.Device, new ScreenshotClip(90.25, 10.25, 100, 100))
+                        );
+                    await Expect
+                        .That(screen.GetByRole("button"))
+                        .ToHaveScreenshotAsync(
+                            "button",
+                            new ScreenshotOptions
+                            {
+                                Scale = ScreenshotScale.Device,
+                                MaskRegions = [new ScreenshotClip(120.5, 50.5, 10, 10.25)],
+                                MaskColor = "#00ff00",
+                            }
+                        );
+                },
+                update: true
+            )
+        );
+        Assert.Null(
+            await onPage.RunAsync(
+                "regions",
+                "page",
+                screen =>
+                    Expect
+                        .That(screen)
+                        .ToHaveScreenshotAsync(
+                            "page",
+                            new ScreenScreenshotOptions
+                            {
+                                FullPage = true,
+                                Scale = ScreenshotScale.Device,
+                                Clip = new ScreenshotClip(0, 650, 200, 100),
+                                MaskRegions = [new ScreenshotClip(10.5, 700.5, 10, 10)],
+                                MaskColor = "#00ff00",
+                            }
+                        ),
+                update: true
+            )
+        );
+
+        var button = ScreenEngine.Button;
+        (
+            ScreenProject Project,
+            string Name,
+            (int, int) Size,
+            (int X, int Y) First,
+            (int X, int Y) Last,
+            (byte, byte, byte) Around
+        )[] cases =
+        [
+            (project, "css", (ScreenEngine.Width, ScreenEngine.Height), (121, 51), (130, 60), ScreenEngine.Blue),
+            (
+                project,
+                "whole",
+                (ScreenEngine.Width * 2, ScreenEngine.Height * 2),
+                (241, 101),
+                (260, 121),
+                ScreenEngine.Blue
+            ),
+            (project, "clipped", (200, 200), (60, 80), (79, 100), ScreenEngine.Blue),
+            (project, "button", ((int)button.Width * 2, (int)button.Height * 2), (41, 1), (60, 21), ScreenEngine.Blue),
+            (onPage, "page", (400, 200), (21, 101), (40, 120), ScreenEngine.White),
+        ];
+        foreach (var (owner, name, size, first, last, around) in cases)
+        {
+            var image = ReadPng(Path.Combine(owner.Snapshots("regions"), name + Suffix + ".png"));
+            Assert.Equal(size, (image.Width, image.Height));
+            Assert.Equal((0, 255, 0), PixelAt(image, first.X, first.Y));
+            Assert.Equal((0, 255, 0), PixelAt(image, last.X, last.Y));
+            Assert.Equal(around, PixelAt(image, first.X - 1, first.Y));
+            Assert.Equal(around, PixelAt(image, first.X, first.Y - 1));
+            Assert.Equal((last.X - first.X + 1) * (last.Y - first.Y + 1), CountColor(image, (0, 255, 0)));
+        }
     }
 }
