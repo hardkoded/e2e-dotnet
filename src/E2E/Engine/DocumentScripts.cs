@@ -49,6 +49,29 @@ internal static class DocumentScripts
         """;
 
     /// <summary>
+    /// The window property <see cref="SecureFieldInitScript"/> defines, and the in-page reader calls. The reader repeats the literal,
+    /// as it cannot import this constant.
+    /// </summary>
+    public const string SecureFieldKey = "__e2eIsSecureField";
+
+    /// <summary>
+    /// Init script that keeps the browser's own <c>matches</c> and <c>Reflect.apply</c>, before any page script runs, behind a test of
+    /// <see cref="ReadNode.SecureFieldSelector"/> the page cannot redefine. The reader runs in the page's main world, so a page that
+    /// replaced <c>getAttribute</c> or <c>toLowerCase</c> would otherwise hide a password field from it. .NET-only: upstream's Chromium
+    /// engine reads from an isolated world (e2e-inc/e2e#3954), which Playwright for .NET cannot evaluate in.
+    /// </summary>
+    public const string SecureFieldInitScript = $$"""
+        (() => {
+          const key = "{{SecureFieldKey}}";
+          if (Object.prototype.hasOwnProperty.call(window, key)) return;
+          const apply = Reflect.apply;
+          const matches = Element.prototype.matches;
+          const selector = "{{ReadNode.SecureFieldSelector}}";
+          Object.defineProperty(window, key, { value: (element) => apply(matches, element, [selector]), enumerable: false, configurable: false, writable: false });
+        })();
+        """;
+
+    /// <summary>
     /// Init script that numbers each opening of a dialog that <c>showModal()</c> has shown: a WeakMap from dialog to the count of
     /// openings so far, under a well-known symbol, so the highest number among the open modal dialogs is the one on top. Such a
     /// dialog can open again without <c>showModal()</c> (a <c>show-modal</c> command), so the first <c>showModal()</c> call also
@@ -98,5 +121,6 @@ internal static class DocumentScripts
     [
         ClosedShadowRootsInitScript,
         ModalOrderInitScript,
+        SecureFieldInitScript,
     ];
 }
