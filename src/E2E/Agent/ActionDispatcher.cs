@@ -18,7 +18,7 @@ namespace E2E;
 /// Upstream's action dispatcher (<c>agent/action-dispatcher.ts</c>): the <see cref="IExecutorActions"/> of one act step. Each
 /// verb performs the action on the engine, records it in the step's accounting, and arms the change wait its settle policy
 /// asks for. Upstream's <c>commitTargeted</c> is <see cref="CommitAsync(RecordedAction)"/>, and its private <c>targeted</c> is
-/// <see cref="TargetedAsync(SemanticNode, CancellationToken, Func{SemanticNode, int, Task}, ExecutorTarget?)"/>.
+/// <see cref="TargetedAsync(SemanticNode, CancellationToken, Func{SemanticNode, PreparedObservation, int, Task}, ExecutorTarget?)"/>.
 /// </summary>
 internal sealed partial class ActionDispatcher : IExecutorActions
 {
@@ -162,7 +162,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     {
         var node = Resolve(source);
         SemanticNode? dropped = null;
-        node = await TargetedAsync(node, token, async (found, attempt) =>
+        node = await TargetedAsync(node, token, async (found, _, attempt) =>
             {
                 // The first attempt reads the node the tool loop resolved; one after a relocation reads the fresh look.
                 dropped =
@@ -351,7 +351,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                 {
                     var node = Resolve(target);
                     // The provider, if any, is asked once the policy has passed for the node as it is now (upstream's authorizeSecretFill resolves last).
-                    node = await TargetedAsync(node, token, async (found, _) =>
+                    node = await TargetedAsync(node, token, async (found, _, _) =>
                         {
                             var resolved = await SecretFill
                                 .AuthorizeSecretFillAsync(PolicyHost, _scope, secret, found, token)
@@ -573,12 +573,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
             async token =>
             {
                 var node = Resolve(target);
-                await _scope
-                    .Target.PerformAsync(
-                        node.Ref,
-                        new LocatorAction.ScrollIntoView(),
-                        _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout, token)
-                    )
+                node = await TargetedAsync(node, new LocatorAction.ScrollIntoView(), token, target)
                     .ConfigureAwait(false);
                 await CommitAsync("scrollTo", node).ConfigureAwait(false);
             },
@@ -674,15 +669,29 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                         continue;
                     }
 
-                    node = resolved.Node;
-                    await _scope
-                        .Target.PerformAsync(
-                            node.Ref,
-                            new LocatorAction.Swipe(direction, Swipe.DefaultDistance, Swipe.DefaultDuration),
-                            _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout, token)
+                    TraceViewport? viewport = null;
+                    node = await TargetedAsync(
+                            resolved.Node,
+                            token,
+                            async (found, observation, _) =>
+                            {
+                                await _scope
+                                    .Target.PerformAsync(
+                                        found.Ref,
+                                        new LocatorAction.Swipe(
+                                            direction,
+                                            Swipe.DefaultDistance,
+                                            Swipe.DefaultDuration
+                                        ),
+                                        _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout, token)
+                                    )
+                                    .ConfigureAwait(false);
+                                viewport = observation.Viewport;
+                            },
+                            list
                         )
                         .ConfigureAwait(false);
-                    RecordScroll(direction, node, resolved.Observation.Viewport);
+                    RecordScroll(direction, node, viewport);
                 }
 
                 if (list is not null && node is not null)
@@ -1696,20 +1705,30 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     /// control on screen under a dead ref. A description that matches nothing, or several nodes, fails the action.
     /// Returns the node the action reached, which is what the trace records.
     /// </summary>
-    private Task<SemanticNode> TargetedAsync(SemanticNode node, LocatorAction action, CancellationToken token) =>
-        TargetedAsync(node, token, (found, _) =>
-            _scope.Target.PerformAsync(
-                found.Ref,
-                action,
-                _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout, token)
-            )
+    private Task<SemanticNode> TargetedAsync(
+        SemanticNode node,
+        LocatorAction action,
+        CancellationToken token,
+        ExecutorTarget? target = null
+    ) =>
+        TargetedAsync(
+            node,
+            token,
+            (found, _, _) =>
+                _scope.Target.PerformAsync(
+                    found.Ref,
+                    action,
+                    _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout, token)
+                ),
+            target
         );
 
-    // The loop with the action built per attempt, which gets the node and the attempt's number: a drag reads its destination anew after a relocation.
+    // The loop with the action built per attempt, which gets the node, the screen it was found on and the attempt's number: a drag reads
+    // its destination anew after a relocation and a scroll measures the list on the screen it moved.
     internal async Task<SemanticNode> TargetedAsync(
         SemanticNode node,
         CancellationToken token,
-        Func<SemanticNode, int, Task> perform,
+        Func<SemanticNode, PreparedObservation, int, Task> perform,
         ExecutorTarget? target = null
     )
     {
@@ -1755,7 +1774,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
             var targetTestId = described.TestId;
             try
             {
-                await perform(node, relocations).ConfigureAwait(false);
+                await perform(node, observation, relocations).ConfigureAwait(false);
                 return node;
             }
             catch (EngineException ex) when (ex is { Code: EngineErrorCodes.NodeStale, Retryable: true })
