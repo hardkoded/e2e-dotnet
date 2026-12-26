@@ -1018,9 +1018,10 @@ internal sealed partial class MobileSurface
             ?? throw DeviceSupport.Unsupported(
                 $"context.storage.clear() needs the target's `app.bundleId`, or {UninstalledBuild}"
             );
+        JsonNode? cleared;
         try
         {
-            await CommandAsync(
+            cleared = await CommandAsync(
                     "clear app state",
                     DeviceMethods.SettingsUpdate,
                     Selection.ToArgs(
@@ -1058,6 +1059,22 @@ internal sealed partial class MobileSurface
         {
             // A simulator whose runtime or provider cannot reset permissions keeps them; the data is cleared either way.
         }
+
+        // agent-device leaves the App Groups, where an app may keep its login.
+        var options = new CommandExecOptions { Env = _runtime.StateEnvironment(), Signal = cancellationToken };
+        await DeviceErrors
+            .RunCommandAsync(
+                "clear app state",
+                async _ =>
+                {
+                    await Track(IosState.ClearIosAppGroupsAsync(cleared, options, _runtime.StateRunner))
+                        .ConfigureAwait(false);
+                    return true;
+                },
+                cancellationToken,
+                _where
+            )
+            .ConfigureAwait(false);
     }
 
     public Task BackAsync(CancellationToken cancellationToken) => BackAsync(DefaultContext, cancellationToken);

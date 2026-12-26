@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using E2E.Engine;
 
@@ -102,6 +103,13 @@ internal static partial class IosState
         matchTimeoutMilliseconds: 1000
     )]
     private static partial Regex NotRunning();
+
+    [GeneratedRegex(
+        @"^(.+)/([^/]+)/data/Containers/Data/Application/[^/]+\z",
+        RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: 1000
+    )]
+    private static partial Regex SimulatorAppContainer();
 
     private static void AssertIosSimulator(MobileStateContext context, IStateCommandRunner runner)
     {
@@ -443,7 +451,22 @@ internal static partial class IosState
             }
         );
 
-        foreach (var (groupId, groupDir) in destGroups)
+        await EmptyAppGroupsAsync(context.DeviceId, destGroups, runner, execOpts).ConfigureAwait(false);
+
+        if (File.Exists(IosKeychain.SimulatorKeychainPath(dataDir, context.DeviceId)))
+        {
+            await IosKeychain.ResetIosKeychainAsync(context.DeviceId, runner, execOpts).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task EmptyAppGroupsAsync(
+        string udid,
+        IReadOnlyDictionary<string, string> groups,
+        IStateCommandRunner runner,
+        CommandExecOptions options
+    )
+    {
+        foreach (var (groupId, groupDir) in groups)
         {
             if (!Directory.Exists(groupDir))
             {
@@ -451,7 +474,7 @@ internal static partial class IosState
             }
 
             await IosPrefs
-                .ClearIosContainerPreferencesAsync(context.DeviceId, groupDir, $"{groupId}.plist", runner, execOpts)
+                .ClearIosContainerPreferencesAsync(udid, groupDir, $"{groupId}.plist", runner, options)
                 .ConfigureAwait(false);
             await StateArchive.UnpackDirectory(
                 groupDir,
@@ -459,11 +482,72 @@ internal static partial class IosState
                 new UnpackDirectoryOptions { Preserve = IosGroupPreserve, ClearDirs = IosGroupClearDirs }
             );
         }
+    }
 
-        if (File.Exists(IosKeychain.SimulatorKeychainPath(dataDir, context.DeviceId)))
+    /// <summary>
+    /// Empties the App Groups of the app agent-device just cleared, on a local simulator: <paramref name="cleared"/> is that
+    /// command's answer, whose data container names the simulator set and device. Does nothing for a container this host
+    /// does not hold. Upstream's <c>clearIosAppGroups</c>.
+    /// </summary>
+    public static async Task ClearIosAppGroupsAsync(
+        JsonNode? cleared,
+        CommandExecOptions options,
+        IStateCommandRunner? runner = null
+    )
+    {
+        if (
+            cleared?["bundleId"] is not JsonValue bundleValue
+            || !bundleValue.TryGetValue(out string? bundleId)
+            || cleared["containerPath"] is not JsonValue pathValue
+            || !pathValue.TryGetValue(out string? containerPath)
+        )
         {
-            await IosKeychain.ResetIosKeychainAsync(context.DeviceId, runner, execOpts).ConfigureAwait(false);
+            return;
         }
+
+        var match = SimulatorAppContainer().Match(containerPath);
+        if (!match.Success || !Directory.Exists(containerPath))
+        {
+            return;
+        }
+
+        var udid = match.Groups[2].Value;
+        var inSet = new SimulatorSetRunner(runner ?? DefaultStateCommandRunner.Instance, match.Groups[1].Value);
+        var groups = await ResolveIosAppGroupsAsync(udid, bundleId, inSet, options).ConfigureAwait(false);
+        await EmptyAppGroupsAsync(udid, groups, inSet, options).ConfigureAwait(false);
+    }
+
+    /// <summary>Runs <c>simctl</c> against one simulator set. Upstream's <c>inSet</c> runner of <c>clearIosAppGroups</c>.</summary>
+    private sealed class SimulatorSetRunner(IStateCommandRunner runner, string set) : IStateCommandRunner
+    {
+        public string HostPlatform => runner.HostPlatform;
+
+        public Task<CommandTextResult> ExecTextAsync(
+            string file,
+            IReadOnlyList<string> args,
+            CommandExecOptions options
+        ) =>
+            runner.ExecTextAsync(
+                file,
+                args is ["simctl", ..] ? ["simctl", "--set", set, .. args.Skip(1)] : args,
+                options
+            );
+
+        public Task<CommandBufferResult> ExecBufferAsync(
+            string file,
+            IReadOnlyList<string> args,
+            CommandExecOptions options
+        ) => runner.ExecBufferAsync(file, args, options);
+
+        public Task<CommandTextResult> ExecWithStdinAsync(
+            string file,
+            IReadOnlyList<string> args,
+            byte[] stdin,
+            CommandExecOptions options
+        ) => runner.ExecWithStdinAsync(file, args, stdin, options);
+
+        public Task<byte[]?> BackupSqliteAsync(string dbPath, CommandExecOptions options) =>
+            runner.BackupSqliteAsync(dbPath, options);
     }
 
     private static async Task<string> ResolveIosDataContainerAsync(
