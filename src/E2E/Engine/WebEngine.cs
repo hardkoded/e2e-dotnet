@@ -9196,7 +9196,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     };
                     if (await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } dblPosition)
                     {
-                        dblClick.Position = dblPosition;
+                        dblClick.Position = dblPosition.Position;
+                        dblClick.Force = dblPosition.Force;
                     }
 
                     if (
@@ -9233,7 +9234,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     };
                     if (await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } multiPosition)
                     {
-                        multiClick.Position = multiPosition;
+                        multiClick.Position = multiPosition.Position;
+                        multiClick.Force = multiPosition.Force;
                     }
 
                     if (
@@ -9259,7 +9261,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     };
                     if (await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } secondaryPosition)
                     {
-                        secondaryClick.Position = secondaryPosition;
+                        secondaryClick.Position = secondaryPosition.Position;
+                        secondaryClick.Force = secondaryPosition.Force;
                     }
 
                     if (
@@ -9291,7 +9294,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     };
                     if (await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } longPosition)
                     {
-                        longClick.Position = longPosition;
+                        longClick.Position = longPosition.Position;
+                        longClick.Force = longPosition.Force;
                     }
 
                     if (
@@ -9490,7 +9494,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 };
                 if (label is null && await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } position)
                 {
-                    hover.Position = position;
+                    hover.Position = position.Position;
+                    hover.Force = position.Force;
                 }
 
                 await (label ?? element).HoverAsync(hover).ConfigureAwait(false);
@@ -11298,7 +11303,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 var uploadClick = new ElementHandleClickOptions { Timeout = budget.PlaywrightTimeout };
                 if (await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } uploadPosition)
                 {
-                    uploadClick.Position = uploadPosition;
+                    uploadClick.Position = uploadPosition.Position;
+                    uploadClick.Force = uploadPosition.Force;
                 }
 
                 await element.ClickAsync(uploadClick).ConfigureAwait(false);
@@ -11405,7 +11411,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 }
                 else if (await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } subframePosition)
                 {
-                    options.Position = subframePosition;
+                    options.Position = subframePosition.Position;
+                    options.Force = subframePosition.Force;
                 }
 
                 if (
@@ -11743,15 +11750,22 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         private const string TwoFrames =
             "() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(() => done())); setTimeout(done, 100); })";
 
+        /// <summary>The <see cref="Position"/> Playwright aims at for a child-frame target, and whether it must skip its own hit test (<c>Force</c>).</summary>
+        private sealed record SubframeAim(Position Position, bool Force);
+
         /// <summary>
         /// The padding-box <see cref="Position"/> Playwright's pointer action takes (its own border box plus
         /// <c>getElementBorderWidth</c>), so Playwright aims <see cref="WebTouch.TrySubframeClickPointAsync"/>'s page point while keeping
-        /// its actionability checks and retries. Null for a main-frame target or when the frame could not be read. .NET-only: upstream's
-        /// CDP engine dispatches input at the page point itself.
+        /// its actionability checks and retries. <c>Force</c> is set when the frame is drawn scaled (CSS zoom, scale or rotate on the frame
+        /// element or an ancestor): Playwright's hit-target check subtracts the frame's box from the page point without undoing that scale,
+        /// so it would hit the wrong point in the frame (e2e-inc/e2e#4031, issue #4505). Null for a main-frame target or when the frame
+        /// could not be read. .NET-only: upstream's CDP engine dispatches input at the page point itself.
         /// </summary>
-        private async Task<Position?> SubframePositionAsync(IElementHandle element, OperationBudget budget)
+        private async Task<SubframeAim?> SubframePositionAsync(IElementHandle element, OperationBudget budget)
         {
-            if (await WebTouch.TrySubframeClickPointAsync(Page, element, budget).ConfigureAwait(false) is not { } point)
+            if (
+                await WebTouch.TrySubframeClickPointAsync(Page, element, budget).ConfigureAwait(false) is not { } target
+            )
             {
                 return null;
             }
@@ -11775,7 +11789,14 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     border.ValueKind == JsonValueKind.Object && border.TryGetProperty("top", out var t)
                         ? t.GetDouble()
                         : 0;
-                return new Position { X = (float)(point.X - box.X - left), Y = (float)(point.Y - box.Y - top) };
+                return new SubframeAim(
+                    new Position
+                    {
+                        X = (float)(target.Point.X - box.X - left),
+                        Y = (float)(target.Point.Y - box.Y - top),
+                    },
+                    target.Scaled
+                );
             }
             catch (Exception ex) when (ex is EngineException || WebErrors.IsPlaywright(ex))
             {

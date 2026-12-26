@@ -741,6 +741,7 @@ internal static class PageScript
             return null;
           };
           const tagOf = (el) => (el.localName ?? "").toLowerCase();
+          const isSvgEl = (el) => el.namespaceURI === "http://www.w3.org/2000/svg";
           const idOf = (el) => el.getAttribute?.("id") ?? "";
           const rectOf = (el) => {
             const r = el.getBoundingClientRect();
@@ -1100,14 +1101,22 @@ internal static class PageScript
             const top = Math.max(within.top, box.y);
             const right = Math.min(within.right, box.x + box.width);
             const bottom = Math.min(within.bottom, box.y + box.height);
-            const turned = turnedOf(element) === "turned";
             if (right <= left || bottom <= top) return { ok: false, reason: "it is outside the viewport", outside: true };
             const centre = args.exact === true
               ? { x: left + (right - left) / 2, y: top + (bottom - top) / 2 }
               : { x: pixel(left, right), y: pixel(top, bottom) };
             const hit = hitTestFor(element, centre.x, centre.y);
-            if (!hit.ok) return { ok: false, reason: hit.reason, covered: true, ...(turned ? { turned: true } : {}) };
-            return { ok: true, point: centre, box: boxOf(element), ...(turned ? { turned: true } : {}) };
+            if (!hit.ok) {
+              return {
+                ok: false,
+                reason: hit.reason,
+                covered: true,
+                ...(isSvgEl(element) || turnedOf(element) === "turned"
+                  ? { turned: { width: viewWidth(), height: viewHeight() } }
+                  : {}),
+              };
+            }
+            return { ok: true, point: centre, box: boxOf(element) };
           };
 
           if (op === "enabled") return checkEnabled(args.enabled === true);
@@ -1166,7 +1175,10 @@ internal static class PageScript
           if (stable.moving) return { ok: false, reason: "it is still moving" };
           const settled = checkEnabled(args.enabled !== false);
           if (!settled.ok) return settled;
-          return aim(stable.box);
+          const aimed = aim(stable.box);
+          return aimed.ok && turnedOf(element) === "turned" && drawingLabel(element) === null
+            ? { ...aimed, turned: { width: viewWidth(), height: viewHeight() } }
+            : aimed;
         }
         """;
 
@@ -1421,6 +1433,140 @@ internal static class PageScript
           }
           const { point, box, animated, scaled, mapped } = measured;
           return { x: point.x, y: point.y, hit: hitTest ? checkHit(point) : true, box, animated, scaled, mapped };
+        }
+        """;
+
+    // The quads of the element's border box as drawn in its own document, each a flat list of four x/y corner pairs, upstream's
+    // `contentQuads` of `web/src/chromium/page.ts`. .NET-only: Playwright exposes no content quads, so this computes them from the
+    // computed transforms (translation, rotate, scale, transform and perspective), anchored to the element's bounding rect, as FramePoint.
+    public const string ContentQuads = """
+        (element) => {
+          const width = element.offsetWidth;
+          const height = element.offsetHeight;
+          if (!(width > 0 && height > 0)) {
+            const bounds = element.getBoundingClientRect();
+            if (!(bounds.width > 0 && bounds.height > 0)) return [];
+            return [[bounds.left, bounds.top, bounds.right, bounds.top, bounds.right, bounds.bottom, bounds.left, bounds.bottom]];
+          }
+          const translationOf = (style, el) => {
+            if (!style.translate || style.translate === "none") return undefined;
+            const found = [];
+            let current = "";
+            let depth = 0;
+            for (const char of style.translate) {
+              if (char === "(") depth += 1;
+              else if (char === ")") depth -= 1;
+              if (char === " " && depth === 0) {
+                found.push(current);
+                current = "";
+              } else {
+                current += char;
+              }
+            }
+            const [tx, ty = "0px", tz = "0px"] = [...found, current];
+            const resolve = (value, size) => value.replace(/(-?[0-9.]+)%/g, (_, share) => (parseFloat(share) * size) / 100 + "px");
+            return "translate3d(" + resolve(tx, el.offsetWidth ?? 0) + "," + resolve(ty, el.offsetHeight ?? 0) + "," + tz + ")";
+          };
+          const matrixOf = (style, el) => {
+            if (typeof DOMMatrix !== "function") return undefined;
+            const parts = [];
+            const translation = translationOf(style, el);
+            if (translation !== undefined) parts.push(translation);
+            if (style.rotate && style.rotate !== "none") {
+              const turn = style.rotate.split(" ");
+              parts.push(turn.length === 1 ? "rotate(" + turn[0] + ")" : turn.length === 2 ? "rotate" + turn[0].toUpperCase() + "(" + turn[1] + ")" : "rotate3d(" + turn.join(",") + ")");
+            }
+            if (style.scale && style.scale !== "none") {
+              const [sx, sy = sx, sz = "1"] = style.scale.split(" ");
+              parts.push("scale3d(" + sx + "," + sy + "," + sz + ")");
+            }
+            if (style.transform && style.transform !== "none") parts.push(style.transform);
+            if (parts.length === 0) return undefined;
+            try {
+              return new DOMMatrix(parts.join(" "));
+            } catch (cause) {
+              if (translation === undefined) throw cause;
+              return parts.length === 1 ? undefined : new DOMMatrix(parts.slice(1).join(" "));
+            }
+          };
+          const zoomOf = (computed) => {
+            const value = parseFloat(computed.zoom);
+            return Number.isFinite(value) && value > 0 ? value : 1;
+          };
+          const above = (el) => el.assignedSlot ?? el.parentElement ?? (el.getRootNode().host ?? null);
+          const drawsTransform = (el, computed) =>
+            computed.display !== "contents" && (computed.display !== "inline" || el === element || el instanceof SVGElement);
+          const laidAt = (el) => {
+            let x = 0;
+            let y = 0;
+            for (let at = el; at instanceof HTMLElement; at = at.offsetParent) {
+              x += at.offsetLeft;
+              y += at.offsetTop;
+              const parent = at.offsetParent;
+              if (parent instanceof HTMLElement) {
+                x += parent.clientLeft - parent.scrollLeft;
+                y += parent.clientTop - parent.scrollTop;
+              }
+            }
+            return { x, y };
+          };
+          const levelOf = (el, computed) => {
+            const origin = computed.transformOrigin.split(" ").map((part) => parseFloat(part) || 0);
+            const perspective = parseFloat(computed.perspective);
+            const perspectiveOrigin = computed.perspectiveOrigin.split(" ").map((part) => parseFloat(part) || 0);
+            return { element: el, matrix: matrixOf(computed, el), origin, perspective: perspective > 0 ? perspective : undefined, perspectiveOrigin };
+          };
+          const style = getComputedStyle(element);
+          let zoom = zoomOf(style);
+          const levels = [levelOf(element, style)];
+          for (let at = above(element); at !== null; at = above(at)) {
+            const atStyle = getComputedStyle(at);
+            zoom *= zoomOf(atStyle);
+            if (!drawsTransform(at, atStyle)) continue;
+            const level = levelOf(at, atStyle);
+            if (level.matrix !== undefined || level.perspective !== undefined) levels.push(level);
+          }
+          const offsets = levels.map((level, index) => {
+            const next = levels[index + 1];
+            if (next === undefined) return { x: 0, y: 0 };
+            const inner = laidAt(level.element);
+            const outer = laidAt(next.element);
+            return { x: inner.x - outer.x, y: inner.y - outer.y };
+          });
+          const map = (px, py) => {
+            let mapped = { x: px, y: py };
+            for (let index = 0; index < levels.length; index += 1) {
+              const { element: levelElement, matrix, origin } = levels[index];
+              const next = levels[index + 1];
+              const offset = offsets[index];
+              const deep = next?.perspective !== undefined && next.element === above(levelElement) && typeof DOMMatrix === "function";
+              if (matrix === undefined && !deep) {
+                mapped = { x: mapped.x + offset.x, y: mapped.y + offset.y };
+                continue;
+              }
+              let step = new DOMMatrix();
+              if (deep) {
+                const [ox = 0, oy = 0] = next.perspectiveOrigin;
+                step = step.translate(ox, oy).multiply(new DOMMatrix("perspective(" + next.perspective + "px)")).translate(-ox, -oy);
+              }
+              step = step.translate(offset.x, offset.y);
+              if (matrix !== undefined) {
+                step = step
+                  .translate(origin[0] ?? 0, origin[1] ?? 0, origin[2] ?? 0)
+                  .multiply(matrix)
+                  .translate(-(origin[0] ?? 0), -(origin[1] ?? 0), -(origin[2] ?? 0));
+              }
+              const at = step.transformPoint({ x: mapped.x, y: mapped.y, z: 0, w: 1 });
+              const w = at.w === 0 ? 1 : at.w;
+              mapped = { x: at.x / w, y: at.y / w };
+            }
+            return { x: mapped.x * zoom, y: mapped.y * zoom };
+          };
+          const corners = [map(0, 0), map(width, 0), map(width, height), map(0, height)];
+          const bounds = element.getBoundingClientRect();
+          const left = bounds.left - Math.min(...corners.map((corner) => corner.x));
+          const top = bounds.top - Math.min(...corners.map((corner) => corner.y));
+          return [corners.flatMap((corner) => [left + corner.x, top + corner.y])];
         }
         """;
 
