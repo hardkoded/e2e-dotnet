@@ -147,6 +147,7 @@ public VisionMode? Vision { get; init; }
 
 
 Assert only: the [Vision](/api/E2E/AssertOptions/#E2E_AssertOptions_Vision) the call asked for, set only for an executor whose [Vision](/api/E2E/IStepExecutor/#E2E_IStepExecutor_Vision) is true.
+[Off](/api/E2E/VisionMode/#E2E_VisionMode_Off) turns pixels off for this call.
 [On](/api/E2E/VisionMode/#E2E_VisionMode_On) shows pixels beside the tree, [Only](/api/E2E/VisionMode/#E2E_VisionMode_Only) pixels alone; null when the call passed none.
 
 **Value:** `VisionMode?`

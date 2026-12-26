@@ -144,10 +144,12 @@ Defaults to the agent's `JudgmentTimeout` (30 s).
 
 
 ```csharp
-public VisionMode Vision { get; init; }
+public VisionMode? Vision { get; init; }
 ```
 
 
-What the judge is shown. [Off](/api/E2E/VisionMode/#E2E_VisionMode_Off) by default: the tree. See [VisionMode](/api/E2E/VisionMode/).
+What the judge is shown. Left out, the built-in agent reads the tree ([Off](/api/E2E/VisionMode/#E2E_VisionMode_Off)) and a custom executor keeps
+its own default. A value set here, [Off](/api/E2E/VisionMode/#E2E_VisionMode_Off) too, overrides that default, and needs an executor that declares
+[Vision](/api/E2E/IStepExecutor/#E2E_IStepExecutor_Vision). See [VisionMode](/api/E2E/VisionMode/).
 
-**Value:** [VisionMode](/api/E2E/VisionMode/)
+**Value:** `VisionMode?`

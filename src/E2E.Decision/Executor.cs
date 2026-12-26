@@ -234,7 +234,7 @@ internal sealed class DecisionStep
         _history = Executor.SeedHistory(ctx);
         _language = ctx.Model;
         _canType = _language is not null && ctx.Target.Verbs.Contains(ExecutorVerb.Type);
-        _vision = options.Vision;
+        _vision = ctx.Step.Vision != VisionMode.Off && options.Vision;
         _locates = _language is not null && model.SupportedQuestionTypes.Contains("score");
         _locator = new PointLocator(ctx, AskAsync, gates);
     }

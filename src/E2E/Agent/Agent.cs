@@ -1827,8 +1827,12 @@ public sealed class AssertOptions
     /// <summary>Defaults to the agent's <c>JudgmentTimeout</c> (30 s).</summary>
     public TimeSpan? Timeout { get; init; }
 
-    /// <summary>What the judge is shown. <see cref="VisionMode.Off"/> by default: the tree. See <see cref="VisionMode"/>.</summary>
-    public VisionMode Vision { get; init; }
+    /// <summary>
+    /// What the judge is shown. Left out, the built-in agent reads the tree (<see cref="VisionMode.Off"/>) and a custom executor keeps
+    /// its own default. A value set here, <see cref="VisionMode.Off"/> too, overrides that default, and needs an executor that declares
+    /// <see cref="IStepExecutor.Vision"/>. See <see cref="VisionMode"/>.
+    /// </summary>
+    public VisionMode? Vision { get; init; }
 
     /// <summary>
     /// Keep a redacted screenshot of the judged screen under the attempt's results, and name it in
