@@ -5,6 +5,7 @@
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace E2E.Engine;
@@ -26,6 +27,7 @@ internal static partial class ReadSelector
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
     /// <summary>
@@ -331,9 +333,11 @@ internal static partial class ReadSelector
     }
 
     /// <summary>
-    /// <paramref name="selector"/> with the string <c>name</c> filter of each raw <c>role=form</c> part moved into a
+    /// <paramref name="selector"/> with the <c>name</c> filter of each raw <c>role=form</c> part moved into a
     /// <see cref="FormNameSelector"/> part after it: Playwright computes the form's name through <c>form.ariaLabelledByElements</c>, which
-    /// a control named <c>ariaLabelledByElements</c> shadows (e2e-inc/e2e#3958). .NET-only.
+    /// a control named <c>ariaLabelledByElements</c> shadows (e2e-inc/e2e#3958). A quoted string, an unquoted string and a regular
+    /// expression are all read natively, as upstream's form-name read takes them; a filter inside a quoted nested selector body is
+    /// rewritten the same way, inside the quotes. .NET-only.
     /// </summary>
     public static string WithFormName(string selector)
     {
@@ -341,7 +345,13 @@ internal static partial class ReadSelector
         var changed = false;
         for (var i = 0; i < parts.Count; i++)
         {
-            var part = parts[i];
+            var part = WithFormNameQuoted(parts[i]);
+            if (part != parts[i])
+            {
+                parts[i] = part;
+                changed = true;
+            }
+
             var head = FormRolePart().Match(part);
             if (!head.Success)
             {
@@ -357,24 +367,105 @@ internal static partial class ReadSelector
             }
 
             var name = names[0];
-            if (name.IsRegex || !name.IsQuoted || name.Value is null)
+            if (name.Value is null)
             {
                 continue;
             }
 
             var internalRole = head.Value.Contains("internal:", StringComparison.Ordinal);
             var flags = name.Flags?.ToLowerInvariant() ?? string.Empty;
+            var op = name.Operator;
+            if (name.IsRegex && op != "=")
+            {
+                // Playwright refuses an operator with a regular expression, so leave the selector as written for it to report.
+                continue;
+            }
+
             var remaining = rest.Remove(name.Start, name.Length);
             parts[i] =
                 head.Value
                 + remaining.TrimEnd()
                 + " >> "
-                + FormNameSelector(name.Value, flags != "i", internalRole && flags == "i")
+                + FormNameSelector(
+                    name.Value,
+                    name.IsRegex ? true : flags != "i",
+                    name.IsRegex ? false : internalRole && flags == "i" && op == "=",
+                    name.IsRegex ? name.Flags ?? string.Empty : null,
+                    name.IsRegex || op == "=" ? null : op
+                )
                 + (i < parts.Count - 1 ? " " : "");
             changed = true;
         }
 
         return changed ? string.Join(">>", parts) : selector;
+    }
+
+    // A part with each quoted nested selector body rewritten by <see cref="WithFormName"/>.
+    private static string WithFormNameQuoted(string part)
+    {
+        var quoted = NestedSelectorBodies(part).ToList();
+        if (quoted.Count == 0)
+        {
+            return part;
+        }
+
+        var result = new StringBuilder();
+        var copied = 0;
+        foreach (var value in quoted)
+        {
+            result.Append(part, copied, value.Index - copied);
+            var rewritten = WithFormName(UnescapeNestedBody(value.Content));
+            result.Append(JsonSerializer.Serialize(rewritten, Json));
+            copied = value.Index + value.Length;
+        }
+
+        result.Append(part, copied, part.Length - copied);
+        return result.ToString();
+    }
+
+    // Unescapes the JSON string body of a quoted nested selector (internal:has= and its siblings), as Playwright's parseSelector reads it.
+    private static string UnescapeNestedBody(string content)
+    {
+        if (!content.Contains('\\', StringComparison.Ordinal))
+        {
+            return content;
+        }
+
+        var result = new StringBuilder(content.Length);
+        for (var i = 0; i < content.Length; i++)
+        {
+            if (content[i] != '\\' || i + 1 >= content.Length)
+            {
+                result.Append(content[i]);
+                continue;
+            }
+
+            var next = content[++i];
+            if (next == 'u' && i + 4 < content.Length)
+            {
+                var hex = content.AsSpan(i + 1, 4);
+                if (int.TryParse(hex, System.Globalization.NumberStyles.HexNumber, null, out var code))
+                {
+                    result.Append((char)code);
+                    i += 4;
+                    continue;
+                }
+            }
+
+            result.Append(
+                next switch
+                {
+                    'n' => '\n',
+                    'r' => '\r',
+                    't' => '\t',
+                    'b' => '\b',
+                    'f' => '\f',
+                    _ => next,
+                }
+            );
+        }
+
+        return result.ToString();
     }
 
     /// <summary>Whether <see cref="WithFormName"/> rewrites <paramref name="selector"/>. .NET-only.</summary>
@@ -383,15 +474,26 @@ internal static partial class ReadSelector
     /// <summary>Playwright selector engine name of <see cref="FormNameSelectorEngineSource"/>. .NET-only.</summary>
     public const string FormNameSelectorEngine = "e2e-form-name";
 
-    /// <summary>The selector that keeps the forms whose accessible name matches <paramref name="value"/>, read natively. .NET-only.</summary>
-    private static string FormNameSelector(string value, bool caseSensitive, bool substring) =>
+    /// <summary>
+    /// The selector that keeps the forms whose accessible name matches <paramref name="value"/> (a string, or a regular expression when
+    /// <paramref name="regexFlags"/> is not null), read natively. .NET-only.
+    /// </summary>
+    private static string FormNameSelector(
+        string value,
+        bool caseSensitive,
+        bool substring,
+        string? regexFlags = null,
+        string? op = null
+    ) =>
         FormNameSelectorEngine
         + "="
-        + JsonSerializer.Serialize(new FormNameSelectorBody(value, caseSensitive, substring), Json);
+        + JsonSerializer.Serialize(new FormNameSelectorBody(value, caseSensitive, substring, regexFlags, op), Json);
 
     /// <summary>
     /// The engine behind <c>e2e-form-name=&lt;json&gt;</c>: forms under the query root whose accessible name, read by the reader's native
-    /// getters, matches the body's. .NET-only: Playwright's role selector reads the name through the control-shadowed property.
+    /// getters, matches the body's. A body with <c>regexFlags</c> tests the name with that regular expression, as upstream's role selector
+    /// reads a name regex; a body with <c>op</c> compares the name with that operator. .NET-only: Playwright's role selector reads the name
+    /// through the control-shadowed property.
     /// </summary>
     public const string FormNameSelectorEngineSource = $$"""
         () => {
@@ -405,8 +507,22 @@ internal static partial class ReadSelector
           const queryAll = (root, selector) => {
             const reader = readerOf();
             const body = JSON.parse(selector);
-            const expected = normalize(body.value);
+            const pattern = body.regexFlags === undefined ? null : new RegExp(body.value, body.regexFlags);
+            const expected = pattern === null ? normalize(body.value) : "";
             const fold = body.caseSensitive ? expected : expected.toUpperCase();
+            const matches = (name) => {
+              if (pattern !== null) {
+                pattern.lastIndex = 0;
+                return pattern.test(name);
+              }
+              const hay = body.caseSensitive ? name : name.toUpperCase();
+              if (body.op === "*=") return hay.includes(fold);
+              if (body.op === "^=") return hay.startsWith(fold);
+              if (body.op === "$=") return hay.endsWith(fold);
+              if (body.op === "|=") return hay === fold || hay.startsWith(fold + "-");
+              if (body.op === "~=") return hay.split(" ").includes(fold);
+              return body.substring ? hay.includes(fold) : hay === fold;
+            };
             const candidates = [];
             if (root.nodeType === 1) candidates.push(root);
             else {
@@ -415,9 +531,7 @@ internal static partial class ReadSelector
             }
             return candidates.filter((el) => {
               if (reader.roleOf(el) !== "form") return false;
-              const name = normalize(reader.accessibleName(el, "form", false) ?? "");
-              const hay = body.caseSensitive ? name : name.toUpperCase();
-              return body.substring ? hay.includes(fold) : hay === fold;
+              return matches(normalize(reader.accessibleName(el, "form", false) ?? ""));
             });
           };
           return { queryAll, query: (root, selector) => queryAll(root, selector)[0] ?? null };
@@ -471,16 +585,25 @@ internal static partial class ReadSelector
             if (i < rest.Length && rest[i] == ']')
             {
                 i++;
-                attributes.Add(new RoleAttribute(start, i - start, name, null, null, false, false));
+                attributes.Add(new RoleAttribute(start, i - start, name, null, null, false, null));
                 continue;
             }
 
-            if (i >= rest.Length || rest[i] != '=')
+            var opStart = i;
+            if (i < rest.Length && rest[i] == '=')
+            {
+                i++;
+            }
+            else if (i + 1 < rest.Length && rest[i] is '*' or '^' or '$' or '|' or '~' && rest[i + 1] == '=')
+            {
+                i += 2;
+            }
+            else
             {
                 return null;
             }
 
-            i++;
+            var op = rest[opStart..i];
             while (i < rest.Length && char.IsWhiteSpace(rest[i]))
             {
                 i++;
@@ -494,10 +617,8 @@ internal static partial class ReadSelector
             string? value = null;
             string? flags = null;
             var isRegex = false;
-            var quoted = false;
             if (rest[i] is '"' or '\'')
             {
-                quoted = true;
                 var quote = rest[i++];
                 var text = new StringBuilder();
                 while (i < rest.Length && rest[i] != quote)
@@ -535,14 +656,27 @@ internal static partial class ReadSelector
             {
                 isRegex = true;
                 i++;
-                while (i < rest.Length && rest[i] != '/')
+                var source = new StringBuilder();
+                var inClass = false;
+                while (i < rest.Length && (rest[i] != '/' || inClass))
                 {
                     if (rest[i] == '\\' && i + 1 < rest.Length)
                     {
-                        i++;
+                        source.Append(rest[i++]);
+                        source.Append(rest[i++]);
+                        continue;
                     }
 
-                    i++;
+                    if (rest[i] == '[')
+                    {
+                        inClass = true;
+                    }
+                    else if (rest[i] == ']')
+                    {
+                        inClass = false;
+                    }
+
+                    source.Append(rest[i++]);
                 }
 
                 if (i >= rest.Length)
@@ -551,7 +685,15 @@ internal static partial class ReadSelector
                 }
 
                 i++;
+                var flagsStart = i;
                 while (i < rest.Length && char.IsLetter(rest[i]))
+                {
+                    i++;
+                }
+
+                value = source.ToString();
+                flags = rest[flagsStart..i];
+                while (i < rest.Length && char.IsWhiteSpace(rest[i]))
                 {
                     i++;
                 }
@@ -559,12 +701,21 @@ internal static partial class ReadSelector
             else
             {
                 var valueStart = i;
-                while (i < rest.Length && rest[i] != ']' && !char.IsWhiteSpace(rest[i]))
+                while (i < rest.Length && IsUnquotedRoleValueChar(rest[i]))
                 {
                     i++;
                 }
 
+                if (i == valueStart)
+                {
+                    return null;
+                }
+
                 value = rest[valueStart..i];
+                while (i < rest.Length && char.IsWhiteSpace(rest[i]))
+                {
+                    i++;
+                }
             }
 
             if (i >= rest.Length || rest[i] != ']')
@@ -573,9 +724,13 @@ internal static partial class ReadSelector
             }
 
             i++;
-            attributes.Add(new RoleAttribute(start, i - start, name, value, flags, isRegex, quoted));
+            attributes.Add(new RoleAttribute(start, i - start, name, value, flags, isRegex, op));
         }
     }
+
+    private static bool IsUnquotedRoleValueChar(char c) =>
+        c >= '\x80'
+        || c is (>= '0' and <= '9') or (>= 'A' and <= 'Z') or (>= 'a' and <= 'z') or '_' or '-' or '+' or '.';
 
     [GeneratedRegex(@"^\s*\*?(?:internal:)?role\s*=\s*form\b", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex FormRolePart();
@@ -587,7 +742,7 @@ internal static partial class ReadSelector
         string? Value,
         string? Flags,
         bool IsRegex,
-        bool IsQuoted
+        string? Operator
     );
 
     [GeneratedRegex(
@@ -748,5 +903,11 @@ internal static partial class ReadSelector
     // What the e2e-read selector body carries into the page: the locate's token and the reader's options (upstream's ReadSelectorBody).
     private sealed record ReadSelectorBody(string Token, string TestIdAttribute, string SecureFieldSelector);
 
-    private sealed record FormNameSelectorBody(string Value, bool CaseSensitive, bool Substring);
+    private sealed record FormNameSelectorBody(
+        string Value,
+        bool CaseSensitive,
+        bool Substring,
+        string? RegexFlags = null,
+        string? Op = null
+    );
 }
