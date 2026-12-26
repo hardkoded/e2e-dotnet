@@ -53,17 +53,26 @@ public sealed class ClosedShadowRootsRecordedInAnIsolatedWorldTests(ChromiumPage
               const { isolated, Element, receive, install } = make();
               receive();
               install();
+              const recordBefore = Reflect.get(isolated, Symbol.for("e2e.closedShadowRoots"));
+              const first = new Element();
+              const firstRoot = first.attachShadow({ mode: "closed" });
               const { attachShadow } = Element.prototype;
-              // A second channel installs its receiver and hook beside the first, keeping the same wrapper and record.
+              // A second channel installs its receiver and hook beside the first, keeping the same wrapper, record and root.
               install("other");
               const host = new Element();
               const root = host.attachShadow({ mode: "closed" });
               const record = Reflect.get(isolated, Symbol.for("e2e.closedShadowRoots"));
-              return JSON.stringify({ wrapped: Element.prototype.attachShadow === attachShadow, root: record.get(host) === root, count: record.count });
+              return JSON.stringify({
+                wrapped: Element.prototype.attachShadow === attachShadow,
+                same: record === recordBefore,
+                first: record.get(first) === firstRoot,
+                root: record.get(host) === root,
+                count: record.count,
+              });
             }
             """
         );
-        Assert.Equal("""{"wrapped":true,"root":true,"count":1}""", result);
+        Assert.Equal("""{"wrapped":true,"same":true,"first":true,"root":true,"count":2}""", result);
     }
 
     [Fact]
