@@ -182,7 +182,7 @@ public sealed class InterruptSignalsAgainstTheCliTests
     [Theory]
     [InlineData("an uncaught error", 3, "UNCAUGHT_ERROR")]
     [InlineData("Ctrl-C", 130, "interrupted")]
-    public async Task While_an_engine_is_preparing_stops_the_services_and_waits_for_the_release_of_what_it_prepares_late(
+    public async Task Partial_While_an_engine_is_preparing_stops_the_services_and_waits_for_the_release_of_what_it_prepares_late(
         string cause,
         int expectedExitCode,
         string expectedOutput

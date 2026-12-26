@@ -1941,7 +1941,7 @@ public sealed class ServicesTests
     }
 
     [Fact]
-    public async Task Reports_a_failed_release_of_what_an_interrupted_engine_prepares_after_the_cleanup_budget()
+    public async Task Partial_Reports_a_failed_release_of_what_an_interrupted_engine_prepares_after_the_cleanup_budget()
     {
         AbandonedWork.Reset();
         Assert.False(AbandonedWork.LeftWorkBehind);
