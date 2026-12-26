@@ -2608,9 +2608,22 @@ internal static partial class Runner
                 }
 
                 // Soft failures fail the attempt once the body and hooks settled, before an app error can take the verdict from the failed assertion.
-                if (error is null)
+                // As upstream's `execute.ts`: they outrank a skip, and stand beside any other failure as a secondary error.
+                if (session.CloseSoftFailures() is { } softFailure)
                 {
-                    error = session.CloseSoftFailures();
+                    if (error is null)
+                    {
+                        error = softFailure;
+                    }
+                    else if (error is SkipException || session.IsSkipOfTest(error))
+                    {
+                        error = softFailure;
+                        session.FailurePhase = "body";
+                    }
+                    else
+                    {
+                        session.RecordSecondaryError(softFailure);
+                    }
                 }
 
                 // Read once every hook and teardown settled, so an error the app threw during an `afterEach` counts too. The failure that came first, a
