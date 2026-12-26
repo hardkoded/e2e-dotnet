@@ -185,7 +185,9 @@ public sealed record TodoSummary(IReadOnlyList<string> Titles, int Remaining);
   and `ExtractAsync`.
 - `Vision`: `VisionMode.Off` (default) is the text snapshot, `On` adds a
   masked screenshot, `Only` sends the screenshot alone (docs/reference/agent.mdx,
-  "Vision and agreement").
+  "Vision and agreement"). On a custom executor, `Off` set on an `AssertAsync` call differs
+  from leaving `Vision` out: it turns the executor's pixels off for that call,
+  and needs `IStepExecutor.Vision`.
 - `WaitForAsync` judges when the screen or its location changes, up to
   `Timeout` (default `judgmentTimeout`, 30 s), then `STEP_TIMEOUT`. It needs a
   model (or a custom executor that answers it itself, `IStepExecutor.Answers`), is never cached, and spends judgments

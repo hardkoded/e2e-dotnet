@@ -38,6 +38,29 @@ public sealed class AssertEvidenceUnderACustomExecutorTests
         Assert.Equal(ScreenshotEngine.Png(), await File.ReadAllBytesAsync(Assert.Single(kept)));
     }
 
+    [Fact]
+    public async Task Passes_explicit_vision_false_to_a_vision_capable_executor_but_omits_the_default()
+    {
+        var seen = new List<VisionMode?>();
+        var executor = new TestExecutor("vision", (context, _) =>
+        {
+            seen.Add(context.Step.Vision);
+            return Task.FromResult(Passed("holds"));
+        }) { Vision = true };
+        var engine = new ScreenshotEngine(new DocumentWorld().Map("/", page => page.Paragraph("holds")), _ =>
+            ScreenshotEngine.Png()
+        );
+        await using var session = await StartAsync(engine.Engine, TempRoot(), TimeSpan.FromMilliseconds(300), executor);
+        await session.Screen.NavigateAsync("/");
+
+        await session.Agent.AssertAsync("the screen holds");
+        await session.Agent.AssertAsync("the screen is tree-only", new AssertOptions { Vision = VisionMode.Off });
+        await session.Agent.AssertAsync("the screen is pixels only", new AssertOptions { Vision = VisionMode.Only });
+        session.Complete();
+
+        Assert.Equal([null, VisionMode.Off, VisionMode.Only], seen);
+    }
+
     /// <summary>
     /// Partial: the port reads the time the assertion took from a clock, where upstream advances fake timers: the capture is
     /// abandoned at the action timeout, 300 ms here, long before the 20 s of the assertion's own timeout.
@@ -70,12 +93,17 @@ public sealed class AssertEvidenceUnderACustomExecutorTests
         return root;
     }
 
-    private static Task<E2ESession> StartAsync(Engine<object> engine, string root, TimeSpan actionTimeout) =>
+    private static Task<E2ESession> StartAsync(
+        Engine<object> engine,
+        string root,
+        TimeSpan actionTimeout,
+        IStepExecutor? executor = null
+    ) =>
         E2ESession.StartAsync(
             new E2ESessionOptions
             {
                 Definition = engine,
-                AgentExecutor = Judging,
+                AgentExecutor = executor ?? Judging,
                 BaseUrl = "https://app.test",
                 ProjectRoot = root,
                 TestTitle = "evidence budget",
