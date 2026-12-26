@@ -735,6 +735,20 @@ internal static class WebTouch
         }
     }
 
+    /// <summary>Where a point of <paramref name="element"/>'s frame lands on the page and whether it is hit there, or null when the frame went away (upstream's <c>page.frameOffset</c>).</summary>
+    internal static async Task<(Point Point, bool Hit)?> FrameOffsetAsync(
+        IPage page,
+        IElementHandle element,
+        Point local,
+        OperationBudget budget
+    )
+    {
+        var frame = await ElementFrameAsync(element).ConfigureAwait(false);
+        var placed = await ToPageAsync(page, frame, local, null, budget, DocumentScripts.ClosedShadowRootsKey)
+            .ConfigureAwait(false);
+        return placed is null ? null : (placed.Point, placed.Hit);
+    }
+
     private static async Task<PlacedPoint?> ToPageAsync(
         IPage page,
         IFrame frame,

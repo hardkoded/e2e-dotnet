@@ -4233,6 +4233,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 .ActionableTargetAsync(Page, source, budget, enabled: false, scroll: true, () => _dialogs.HasOpenDialog)
                 .ConfigureAwait(false);
             await Page.Mouse.MoveAsync((float)from.Point.X, (float)from.Point.Y).ConfigureAwait(false);
+            var sourceBox = (await DragTargetPreviewAsync(source, budget).ConfigureAwait(false))?.Box;
             await Page.Mouse.DownAsync().ConfigureAwait(false);
             try
             {
@@ -4258,6 +4259,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
                 if (!htmlDrag)
                 {
+                    // Where the target is before it is scrolled to, which picks the drag's first move below.
+                    var before = await DropTargetBeforeScrollAsync(target, budget).ConfigureAwait(false);
                     var drop = await WebTouch
                         .DropTargetAsync(
                             Page,
@@ -4269,7 +4272,40 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             () => _dialogs.HasOpenDialog
                         )
                         .ConfigureAwait(false);
-                    await Page.Mouse.MoveAsync((float)drop.Point.X, (float)drop.Point.Y).ConfigureAwait(false);
+
+                    // Two moves, as upstream's pointerDrag: a page that reads the drag's direction from its first move (an axis lock) reads
+                    // it first, then drops on the second. A target that was in view is aimed at from inside the source; one that had to be
+                    // scrolled to gets both moves inside itself, never one along the axis it lay on before the scroll.
+                    Point? first;
+                    if (before.InView)
+                    {
+                        first = InsideToward(from, drop.Point, sourceBox);
+                    }
+                    else
+                    {
+                        var dropBox = (await DragTargetPreviewAsync(target, budget).ConfigureAwait(false))?.Box;
+                        var toward =
+                            before.Center is not { } center
+                            || Math.Sqrt(
+                                Math.Pow(drop.Point.X - from.Point.X, 2) + Math.Pow(drop.Point.Y - from.Point.Y, 2)
+                            ) >= 20
+                                ? from.Point
+                                : new Point(
+                                    drop.Point.X + center.X - from.Point.X,
+                                    drop.Point.Y + center.Y - from.Point.Y
+                                );
+                        first = InsideToward(drop, toward, dropBox);
+                    }
+
+                    if (first is { } start)
+                    {
+                        await Page.Mouse.MoveAsync((float)start.X, (float)start.Y).ConfigureAwait(false);
+                    }
+
+                    if (first != drop.Point)
+                    {
+                        await Page.Mouse.MoveAsync((float)drop.Point.X, (float)drop.Point.Y).ConfigureAwait(false);
+                    }
                 }
                 else
                 {
@@ -4330,6 +4366,113 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
 
             await Page.Mouse.UpAsync().ConfigureAwait(false);
+        }
+
+        /// <summary>Set by Playwright, which fills settable properties.</summary>
+        private sealed class DragBox
+        {
+            public double X { get; set; }
+
+            public double Y { get; set; }
+
+            public double Width { get; set; }
+
+            public double Height { get; set; }
+        }
+
+        private sealed class DragPreview
+        {
+            public DragBox? Box { get; set; }
+
+            public double Ratio { get; set; }
+        }
+
+        /// <summary>Upstream's <c>dragTargetPreview</c>, or null when the element cannot be measured: the wait that follows says why.</summary>
+        private static async Task<DragPreview?> DragTargetPreviewAsync(IElementHandle element, OperationBudget budget)
+        {
+            try
+            {
+                return await budget
+                    .WithinAsync(element.EvaluateAsync<DragPreview>(PageScript.DragTargetPreview))
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Whether all of the drop target is in view, and where its centre is, once it shows and before it is scrolled to (upstream waits for
+        /// <c>checkVisible</c>, reads <c>dragTargetPreview</c> and hit-tests through its frames). A target that never shows or cannot be
+        /// measured counts as in view: the wait for it that follows reports what is wrong with it.
+        /// </summary>
+        private async Task<(bool InView, Point? Center)> DropTargetBeforeScrollAsync(
+            IElementHandle target,
+            OperationBudget budget
+        )
+        {
+            try
+            {
+                var window = budget.PollWindowLeft;
+                var started = Stopwatch.GetTimestamp();
+                while (!await budget.WithinAsync(target.IsVisibleAsync()).ConfigureAwait(false))
+                {
+                    if (Stopwatch.GetElapsedTime(started) >= window)
+                    {
+                        return (true, null);
+                    }
+
+                    await budget.WithinAsync(Task.Delay(TimeSpan.FromMilliseconds(16))).ConfigureAwait(false);
+                }
+
+                if (await DragTargetPreviewAsync(target, budget).ConfigureAwait(false) is not { Box: { } box } preview)
+                {
+                    return (true, null);
+                }
+
+                var center = new Point(box.X + (box.Width / 2), box.Y + (box.Height / 2));
+                var placed = await WebTouch.FrameOffsetAsync(Page, target, center, budget).ConfigureAwait(false);
+                return placed is { } at ? (preview.Ratio >= 1 && at.Hit, at.Point) : (true, null);
+            }
+            catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+            {
+                return (true, null);
+            }
+        }
+
+        /// <summary>
+        /// Upstream's <c>insideToward</c>: the whole-pixel point part of the way from <paramref name="start"/>'s point to <paramref name="to"/> that
+        /// stays inside <paramref name="box"/>, at most halfway, or null when there is no room for one. <paramref name="box"/> is in the
+        /// coordinates of the element's frame, which <paramref name="start"/>'s two points place on the page (upstream's <c>inViewport</c>).
+        /// </summary>
+        private static Point? InsideToward(WebTouch.ActionableTarget start, Point to, DragBox? box)
+        {
+            var from = start.Point;
+            var length = Math.Sqrt(Math.Pow(to.X - from.X, 2) + Math.Pow(to.Y - from.Y, 2));
+            if (box is null || length == 0)
+            {
+                return null;
+            }
+
+            var unitX = (to.X - from.X) / length;
+            var unitY = (to.Y - from.Y) / length;
+            double Room(double unit, double at, double low, double high) =>
+                unit > 0 ? (high - 1 - at) / unit
+                : unit < 0 ? (low + 1 - at) / unit
+                : length;
+            var left = box.X + start.Point.X - start.Local.X;
+            var top = box.Y + start.Point.Y - start.Local.Y;
+            var reach = Math.Min(
+                Math.Min(length / 2, Room(unitX, from.X, left, left + box.Width)),
+                Room(unitY, from.Y, top, top + box.Height)
+            );
+            return reach < 1
+                ? null
+                : new Point(
+                    Math.Round(from.X + (unitX * reach), MidpointRounding.AwayFromZero),
+                    Math.Round(from.Y + (unitY * reach), MidpointRounding.AwayFromZero)
+                );
         }
 
         /// <summary>A browser honors the SPI v1 actions plus blur, in-memory uploads, multi-taps, and scrolls to an edge. Upstream's <c>actions: [...LOCATOR_ACTION_KINDS, 'blur', 'setInputFilePayloads', 'multiTap', 'scrollTo']</c>.</summary>
