@@ -198,7 +198,8 @@ internal sealed class NUnitSessionTestRunner : ISessionTestRunner
                 }
             }
 
-            handed = handed with { ExpectedFailure = expected };
+            var secondary = handed.Session?.TellSecondaryErrors() ?? [];
+            handed = handed with { ExpectedFailure = expected, Secondary = secondary };
             if (stray.Count == 0)
             {
                 return handed;
@@ -209,7 +210,7 @@ internal sealed class NUnitSessionTestRunner : ISessionTestRunner
             return handed with
             {
                 Failure = handed.Failure ?? first,
-                Secondary = [.. stray.Where(cause => !ReferenceEquals(cause, first))],
+                Secondary = [.. secondary, .. stray.Where(cause => !ReferenceEquals(cause, first))],
             };
         }
 

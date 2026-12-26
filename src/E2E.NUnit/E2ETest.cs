@@ -140,7 +140,8 @@ public abstract partial class E2ETest : E2EFixture
     // The running test's Expect.Soft failures, beside the NUnit assertion results RecordSoftFailure makes of them: NUnit keeps only their text.
     private readonly System.Collections.Concurrent.ConcurrentQueue<TestException> _softFailures = new();
 
-    // Set by the method's wrapper: NUnit's recorded exception is a derived [TearDown]'s when that threw after the body.
+    // Set by the method's wrapper: whether the body failed for more than its soft failures. NUnit's recorded exception does not say, as a
+    // derived [TearDown] that threw after the body replaces it.
     private bool _bodyThrew;
 
     internal void KeepBodyThrown(Exception thrown)
@@ -153,6 +154,12 @@ public abstract partial class E2ETest : E2EFixture
                 }
             && !IsRuntimeSkip(thrown);
     }
+
+    // An assertion the body recorded that no soft matcher made, such as an Assert.That it caught: NUnit fails the test for it too.
+    internal void NoteBodyAssertions(TestResult result) =>
+        _bodyThrew |=
+            result.AssertionResults.Count(assertion => assertion.Status == AssertionStatus.Failed)
+            > _softFailures.Count;
 
     // The body, or a [SetUp] before it, failed with an error of its own, which stays primary over the soft failures.
     private bool FailedOnItsOwn(global::NUnit.Framework.TestContext.ResultAdapter result) =>

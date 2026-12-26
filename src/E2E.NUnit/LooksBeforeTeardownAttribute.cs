@@ -42,6 +42,7 @@ internal sealed class LooksBeforeTeardownAttribute : Attribute, IWrapTestMethod
                 var thrown = ex is NUnitException { InnerException: { } inner } ? inner : ex;
                 // Assert.Pass passes by throwing: what it left running fails it, as a body that returned.
                 (context.TestObject as E2ETest)?.KeepBodyThrown(thrown);
+                (context.TestObject as E2ETest)?.NoteBodyAssertions(context.CurrentResult);
                 if (thrown is SuccessException && Settle(context) is { } leftRunning)
                 {
                     Look(context, leftRunning);
@@ -57,6 +58,7 @@ internal sealed class LooksBeforeTeardownAttribute : Attribute, IWrapTestMethod
             }
 
             (context.TestObject as E2ETest)?.BodyDone();
+            (context.TestObject as E2ETest)?.NoteBodyAssertions(context.CurrentResult);
 
             // A route or dialog handler that failed after the last step fails the attempt here, as a step would.
             var late = Settle(context);

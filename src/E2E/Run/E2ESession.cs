@@ -61,6 +61,9 @@ public sealed class E2ESession : IAsyncDisposable
     private readonly List<Exception> _cleanupErrors = [];
     private readonly List<Exception> _hookErrors = [];
     private readonly List<Exception> _secondaryErrors = [];
+
+    // How many of them an outcome already told, so the close does not repeat them.
+    private int _secondaryTold;
     private long _bodyMs;
 
     // The members of a serial group that shared this session, each with where its records start in the session's (upstream's per-member records, run/serial.ts).
@@ -2120,6 +2123,17 @@ public sealed class E2ESession : IAsyncDisposable
         _memberStartedAt = now;
     }
 
+    /// <summary>
+    /// The secondary errors so far, for an outcome told before the session closes (upstream's <c>secondaryErrors</c> of a test's outcome). The
+    /// report keeps them, and the close returns only the ones recorded after.
+    /// </summary>
+    internal IReadOnlyList<Exception> TellSecondaryErrors()
+    {
+        var told = SecondaryErrorsSnapshot();
+        _secondaryTold = told.Count;
+        return told;
+    }
+
     private List<Exception> SecondaryErrorsSnapshot()
     {
         lock (_secondaryErrors)
@@ -2365,7 +2379,7 @@ public sealed class E2ESession : IAsyncDisposable
         }
 
         // A poll the timeout cut tells its last failed assertion beside the timeout.
-        errors.AddRange(SecondaryErrorsSnapshot());
+        errors.AddRange(SecondaryErrorsSnapshot().Skip(_secondaryTold));
 
         // A hosted session's cancel (upstream's <c>signal</c>) that cut a step ends the attempt as interrupted: upstream's <c>classifyAttemptStatus(failure, timedOut, interrupted)</c>.
         Exception? interrupted =

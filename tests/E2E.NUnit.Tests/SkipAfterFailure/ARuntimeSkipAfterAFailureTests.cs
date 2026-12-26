@@ -28,8 +28,9 @@ public sealed class ARuntimeSkipAfterAFailureTests
 
     [Test]
     [NonParallelizable]
-    public async Task Fails_with_the_soft_failures_and_the_skip_reason_and_runs_teardown()
+    public async Task Partial_fails_on_a_soft_failure_before_the_skip_keeping_the_skip_reason_beside_it()
     {
+        // Partial: locator matchers in place of value matchers, and no check of the run's status, its output, or the report file.
         var result = NestedRun.Run(nameof(SkippingFixture.Soft_then_skip));
 
         Assert.That(result.ResultState.Status, Is.EqualTo(TestStatus.Failed));
@@ -46,6 +47,7 @@ public sealed class ARuntimeSkipAfterAFailureTests
         Assert.That(outcome.Failure!.Message, Does.StartWith("2 soft assertions failed\n1. "));
         Assert.That(outcome.Failure.Message, Does.Contain("\n2. "));
         Assert.That(outcome.Session!.RuntimeSkip?.Reason, Is.EqualTo("feature disabled"));
+        Assert.That(outcome.Secondary, Is.Empty);
         Assert.That(await outcome.Session.CloseAsync(), Is.Empty);
     }
 
