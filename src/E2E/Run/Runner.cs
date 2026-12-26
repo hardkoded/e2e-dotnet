@@ -1482,8 +1482,11 @@ internal static partial class Runner
                         {
                             File = test.File ?? options.Tests.File,
                             DeclarationIndex = index,
+                            // The session named the test after the file it found on the stack; the registration names it, as the run's events do.
+                            TestId = Ids.TestId(test.File ?? options.Tests.File, registeredTests[index].TitlePath),
                         }
-                    ) ?? []
+                    )
+                        ?? []
                 );
                 if (
                     test.Saves is { } saved
@@ -1513,8 +1516,7 @@ internal static partial class Runner
                     }
 
                     node["declarationIndex"] = index;
-                    // The session named the test after the file it found on the stack; the registration names it, as the run's events do.
-                    node["testId"] = Ids.TestId(test.File ?? options.Tests.File, kept.TitlePath);
+                    node["testId"] = Ids.TestId(test.File ?? options.Tests.File, registeredTests[index].TitlePath);
                     node["status"] = ReportWire.ResultStatusName(kept.Status);
                     node["file"] = ReportWire
                         .Result(kept with { File = test.File ?? options.Tests.File }, "web", resultsRoot)["file"]
