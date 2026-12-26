@@ -831,7 +831,7 @@ public interface IEngineSession : IAsyncDisposable
         Unsupported("scrollTo");
 
     /// <summary>
-    /// Goes back one entry in the session history. With no earlier entry it does nothing.
+    /// Goes back one entry in the session history. With no earlier entry the web and Electron engines fail with <c>NOT_ACTIONABLE</c>.
     /// Engines that declare <see cref="EngineCapabilities.History"/> implement it.
     /// </summary>
     Task BackAsync(CancellationToken cancellationToken) => Unsupported("screen.back");
