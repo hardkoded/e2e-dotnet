@@ -39,6 +39,9 @@ internal sealed record PrepareScope
     /// <summary>Whether the run would show the surface. Upstream's <c>headed</c> of <c>ProvisionScope</c>.</summary>
     public bool Headed { get; init; }
 
+    /// <summary>The run's signal: a shared prepare's hook is cancelled when it fires, as well as at the run's end. Upstream's <c>signal</c> of <c>ProvisionScope</c>.</summary>
+    public CancellationToken Signal { get; init; }
+
     /// <summary>Resource ids the caller already holds on an engine, such as a guest runtime started beside a run. Upstream's <c>reservedResources</c> of <c>ProvisionScope</c>.</summary>
     public IReadOnlyList<string>? ReservedResources { get; init; }
 
@@ -534,6 +537,8 @@ internal sealed class PreparedEngines
 
     // Cancels the shared prepares still running when the run ends. Upstream's prepare is cancelled by an interrupt of the run, which is the one caller there is.
     private readonly CancellationTokenSource _runEnd = new();
+    private readonly HashSet<TargetKey> _abandoned = [];
+    private readonly List<CancellationTokenSource> _sharedStops = [];
 
     /// <summary>True the first time it is asked for <paramref name="targetName"/>: whether to say its engine records no video.</summary>
     public bool FirstVideoSkip(string targetName)
@@ -605,7 +610,7 @@ internal sealed class PreparedEngines
                 ),
             shared,
             cancellationToken,
-            scope.Track
+            scope
         );
     }
 
@@ -659,7 +664,7 @@ internal sealed class PreparedEngines
                 ),
             shared,
             cancellationToken,
-            scope.Track
+            scope
         );
     }
 
@@ -701,7 +706,7 @@ internal sealed class PreparedEngines
                 ),
             shared,
             cancellationToken,
-            scope.Track
+            scope
         );
     }
 
@@ -857,9 +862,10 @@ internal sealed class PreparedEngines
         Func<CancellationToken, Task<EnginePrepareResult<object>?>> run,
         bool shared,
         CancellationToken cancellationToken,
-        Action<Task>? track
+        PrepareScope scope
     )
     {
+        var track = scope.Track;
         Lazy<Task<EnginePrepareResult<object>?>>? joined = null;
         Lazy<Task<EnginePrepareResult<object>?>>? started = null;
         lock (_targets)
@@ -874,7 +880,7 @@ internal sealed class PreparedEngines
 
                 // The hook starts when its value is first read, which is after the lock is released: a hook that does work before its first await does not hold the lock.
                 started = new Lazy<Task<EnginePrepareResult<object>?>>(
-                    () => run(shared ? _runEnd.Token : cancellationToken),
+                    () => shared ? RunSharedAsync(run, scope.Signal) : run(cancellationToken),
                     LazyThreadSafetyMode.ExecutionAndPublication
                 );
                 _prepared[key] = started;
@@ -909,6 +915,60 @@ internal sealed class PreparedEngines
             TaskScheduler.Default
         );
         return AwaitAsync(preparing, platform, key.TargetName, cancellationToken);
+    }
+
+    // A shared prepare's hook is cancelled by the run's end and by the run's signal (upstream's `ProvisionScope.signal`), not by any one caller.
+    private async Task<EnginePrepareResult<object>?> RunSharedAsync(
+        Func<CancellationToken, Task<EnginePrepareResult<object>?>> run,
+        CancellationToken signal
+    )
+    {
+        // Kept until FinishAsync: an engine may hold its prepare's signal for as long as the run.
+        var stop = CancellationTokenSource.CreateLinkedTokenSource(_runEnd.Token, signal);
+        lock (_targets)
+        {
+            _sharedStops.Add(stop);
+        }
+
+        return await run(stop.Token).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Remembers every target whose prepare still runs, for <see cref="ReleaseLateAsync"/>: a run that stopped waiting for a prepare releases
+    /// what it prepares late, as upstream's runner closes its engines again once provisioning settles.
+    /// </summary>
+    public void AbandonPreparing()
+    {
+        lock (_targets)
+        {
+            _abandoned.UnionWith(
+                _prepared
+                    .Where(entry => !entry.Value.IsValueCreated || !entry.Value.Value.IsCompleted)
+                    .Select(entry => entry.Key)
+            );
+        }
+    }
+
+    /// <summary>
+    /// <see cref="FinishAsync"/> again, once the prepares <see cref="AbandonPreparing"/> remembered have settled. A target an earlier finish
+    /// already dropped is finished once more, for what its prepare granted since; its engine's worker shutdown is not repeated.
+    /// </summary>
+    public Task ReleaseLateAsync(FinishScope scope)
+    {
+        lock (_targets)
+        {
+            foreach (var key in _abandoned)
+            {
+                if (Register(key))
+                {
+                    _disposedWorkers.Add(key);
+                }
+            }
+
+            _abandoned.Clear();
+        }
+
+        return FinishAsync(scope);
     }
 
     /// <summary>A memoized prepare that has already faulted or been cancelled: a caller starts the hook again rather than share the failure.</summary>
@@ -1232,13 +1292,19 @@ internal sealed class PreparedEngines
                 _workers.Remove(key, out var worker);
                 targets.Add((key, worker, _disposedWorkers.Remove(key), finisher));
             }
-
             _targets.Clear();
         }
 
         _runEnd.Cancel();
         lock (_targets)
         {
+            // Cancelled by the run's end above, so the hooks that kept their signal have heard it.
+            foreach (var stop in _sharedStops)
+            {
+                stop.Dispose();
+            }
+
+            _sharedStops.Clear();
             // Cancelled by the run's end above, so only their registrations are left to drop.
             foreach (var stop in _workerStops.Values)
             {

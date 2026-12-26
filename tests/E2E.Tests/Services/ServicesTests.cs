@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using E2E.Engine;
+using E2E.Internal;
 using E2E.Reports;
 using E2E.Tests.AgentAct;
 using E2E.Tests.Core;
@@ -1883,6 +1884,300 @@ public sealed class ServicesTests
             },
             needs: services.ToDictionary(entry => entry.Name, entry => entry.Service)
         );
+
+    [Theory]
+    [InlineData("service")]
+    [InlineData("engine")]
+    public async Task Releases_concurrent_startup_resources_when_the_service_or_engine_fails(string failure)
+    {
+        var provisioning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var serving = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var released = false;
+        async IAsyncEnumerable<object> App()
+        {
+            serving.SetResult();
+            await provisioning.Task;
+            if (failure == "service")
+            {
+                throw new InvalidOperationException("server failed");
+            }
+
+            yield return new object();
+            released = true;
+        }
+
+        var outcome = await RunWithEngine(
+            PreparingEngine(async options =>
+            {
+                var aborted = Aborted(options.Signal);
+                provisioning.SetResult();
+                await serving.Task;
+                if (failure == "engine")
+                {
+                    throw new InvalidOperationException("lease failed");
+                }
+
+                await aborted;
+                return new EnginePrepareResult<object>
+                {
+                    Dispose = _ =>
+                    {
+                        released = true;
+                        return Task.CompletedTask;
+                    },
+                };
+            }),
+            new Dictionary<string, Service>
+            {
+                ["app"] = Define.DefineService(_ => App(), startupTimeout: TimeSpan.FromSeconds(2)),
+            }
+        );
+
+        Assert.Equal(
+            [failure == "service" ? "SERVICE_START_FAILED" : "ENGINE_FAILURE"],
+            outcome.Report.Run.Errors.Select(error => error.Code)
+        );
+        Assert.True(released);
+    }
+
+    [Fact]
+    public async Task Reports_a_failed_release_of_what_an_interrupted_engine_prepares_after_the_cleanup_budget()
+    {
+        AbandonedWork.Reset();
+        Assert.False(AbandonedWork.LeftWorkBehind);
+        using var interrupt = new CancellationTokenSource();
+        var stopping = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reported = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var preparing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async IAsyncEnumerable<object> Queue()
+        {
+            // Upstream's one thread starts the prepare before the service is ready; here the service waits for it, so the interrupt
+            // finds the engine preparing.
+            await preparing.Task;
+            yield return new object();
+            stopping.SetResult();
+            await reported.Task;
+        }
+
+        using var subscription = E2E.RunEvents.Subscribe(new RunEventSubscriber("release", runEvent =>
+            {
+                if (runEvent.Fact is SetupEvent { State: SetupState.Finished, Step: ServiceSetupStep })
+                {
+                    // The port stops a service at once when its start is cancelled, and this event is told before the start returned
+                    // (upstream's runner keeps it until its teardown): the interrupt follows once the start is done.
+                    interrupt.CancelAfter(TimeSpan.FromMilliseconds(500));
+                }
+
+                if (
+                    runEvent.Fact is RunErrorEvent error
+                    && error.Error.Message.Contains("the lease is still held", StringComparison.Ordinal)
+                )
+                {
+                    reported.TrySetResult();
+                }
+            }));
+
+        var outcome = await RunWithEngine(
+            PreparingEngine(async _ =>
+            {
+                preparing.SetResult();
+                await stopping.Task;
+                return new EnginePrepareResult<object>
+                {
+                    Dispose = _ => throw new InvalidOperationException("the lease is still held"),
+                };
+            }),
+            new Dictionary<string, Service>
+            {
+                ["queue"] = Define.DefineService(_ => Queue(), shutdownTimeout: TimeSpan.FromSeconds(5)),
+            },
+            """{ "cleanupTimeout": 50 }""",
+            interrupt.Token
+        );
+
+        Assert.Equal(["CLEANUP_TIMEOUT", "ENGINE_FAILURE"], outcome.Report.Run.Errors.Select(error => error.Code));
+        Assert.True(AbandonedWork.LeftWorkBehind);
+    }
+
+    [Fact]
+    public async Task Reports_why_a_service_failed_to_start_before_the_engine_still_preparing_when_the_cleanup_budget_ends_even_while_another_service_still_stops()
+    {
+        var provisioning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var timedOut = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async IAsyncEnumerable<object> Slow()
+        {
+            await Task.Yield();
+            yield return new object();
+            await timedOut.Task;
+        }
+
+        async IAsyncEnumerable<object> Broken()
+        {
+            await provisioning.Task;
+            if (provisioning.Task.IsCompleted)
+            {
+                throw new InvalidOperationException("port 4010 is taken");
+            }
+
+            yield return new object();
+        }
+
+        using var subscription = E2E.RunEvents.Subscribe(new RunEventSubscriber("timeout", runEvent =>
+            {
+                if (runEvent.Fact is RunErrorEvent { Error.Code: "CLEANUP_TIMEOUT" })
+                {
+                    timedOut.TrySetResult();
+                }
+            }));
+        var slow = Define.DefineService(_ => Slow());
+
+        var outcome = await RunWithEngine(
+            PreparingEngine(_ =>
+            {
+                provisioning.SetResult();
+                return new TaskCompletionSource<EnginePrepareResult<object>?>().Task;
+            }),
+            new Dictionary<string, Service>
+            {
+                ["slow"] = slow,
+                ["broken"] = Define.DefineService(
+                    _ => Broken(),
+                    needs: new Dictionary<string, Service> { ["slow"] = slow }
+                ),
+            },
+            """{ "cleanupTimeout": 50 }"""
+        );
+
+        Assert.Equal(
+            ["SERVICE_START_FAILED", "CLEANUP_TIMEOUT"],
+            outcome.Report.Run.Errors.Select(error => error.Code)
+        );
+    }
+
+    [Fact]
+    public async Task Waits_for_what_an_earlier_run_is_still_releasing_before_it_prepares_an_engine()
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var events = new List<string>();
+        async Task Released()
+        {
+            await release.Task;
+            events.Add("released");
+        }
+
+        async IAsyncEnumerable<object> App()
+        {
+            release.SetResult();
+            await Task.Yield();
+            yield return new object();
+        }
+
+        E2E.ManagedProcess.TrackStop(Released());
+
+        await RunWithEngine(
+            engine: null,
+            new Dictionary<string, Service> { ["app"] = Define.DefineService(_ => App()) },
+            handle: new CoreFakeEngine { OnPrepare = _ => events.Add("prepared") }
+        );
+
+        Assert.Equal(["released", "prepared"], events);
+    }
+
+    // Upstream's inbox yields a value with a symbol key, which C# cannot express: null is the port's value no service may yield.
+    [Fact]
+    public async Task Partial_Cancels_the_engines_as_soon_as_a_service_fails_to_start_and_reports_only_its_error()
+    {
+        var provisioning = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var outboxStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var outboxCancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        async IAsyncEnumerable<object> Inbox()
+        {
+            await Task.WhenAll(provisioning.Task, outboxStarted.Task);
+            yield return null!;
+            await cancelled.Task;
+        }
+
+        async IAsyncEnumerable<object> Outbox(ServiceStartContext context)
+        {
+            using var registration = context.Signal.Register(() => outboxCancelled.TrySetResult());
+            outboxStarted.SetResult();
+            await cancelled.Task;
+            yield return new object();
+        }
+
+        var outcome = await RunWithEngine(
+            PreparingEngine(async options =>
+            {
+                var aborted = Aborted(options.Signal);
+                provisioning.SetResult();
+                await Task.WhenAny(aborted, outboxCancelled.Task);
+                cancelled.TrySetResult();
+                throw new InvalidOperationException("lease failed");
+            }),
+            new Dictionary<string, Service>
+            {
+                ["inbox"] = Define.DefineService(_ => Inbox()),
+                ["outbox"] = Define.DefineService(Outbox),
+            }
+        );
+
+        var error = Assert.Single(outcome.Report.Run.Errors);
+        Assert.Equal("INVALID_SERVICE_VALUE", error.Code);
+        Assert.Contains("service \"inbox\" yielded null", error.Message, StringComparison.Ordinal);
+    }
+
+    private static Task Aborted(CancellationToken signal)
+    {
+        var aborted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        signal.Register(() => aborted.TrySetResult());
+        return aborted.Task;
+    }
+
+    // Upstream's `{ ...createFakeEngine().engine, provision }`: an engine definition whose prepare the test writes.
+    private static Engine<object> PreparingEngine(
+        Func<EnginePrepareOptions, Task<EnginePrepareResult<object>?>> prepare
+    ) =>
+        new()
+        {
+            AppIdentity = (_, _) => "test-app",
+            Name = "fake",
+            Version = "1.0.0",
+            Platform = "web",
+            Prepare = prepare!,
+        };
+
+    private static async Task<RunOutcome> RunWithEngine(
+        Engine<object>? engine,
+        IReadOnlyDictionary<string, Service> services,
+        string? config = null,
+        CancellationToken interrupt = default,
+        IEngine? handle = null
+    )
+    {
+        var project = RunProject.CreateProject();
+        try
+        {
+            return await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    Engine = handle,
+                    DeclaredEngines = engine is null
+                        ? null
+                        : new Dictionary<string, Engine<object>> { ["web"] = engine },
+                    Tests = [new InMemoryTest("passes", _ => Task.CompletedTask)],
+                    Services = services,
+                    Config = config,
+                    InterruptSignal = interrupt,
+                }
+            );
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
 
     // Upstream's `runInProcess`: the run the config describes, one passing test, and the report it ends with. The port's run is
     // `Runner.RunDiscoveredAsync`, which starts the services before the tests and stops them after.

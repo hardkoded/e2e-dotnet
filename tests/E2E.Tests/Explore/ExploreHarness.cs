@@ -141,7 +141,8 @@ internal static class ExploreHarness
         bool aiTrace = false,
         TimeSpan? timeout = null,
         bool catchUncaught = false,
-        CancellationToken forceSignal = default
+        CancellationToken forceSignal = default,
+        IEngineDefinition? definition = null
     ) =>
         new()
         {
@@ -151,7 +152,8 @@ internal static class ExploreHarness
             RawConfig = config ?? Config(root, "\"actionTimeout\": 10000"),
             Agents = agents
                 ?? new Dictionary<string, AgentOptions> { ["default"] = agent ?? new AgentOptions { Model = model } },
-            EngineHandle = engine ?? Engine().Handle,
+            EngineHandle = definition is null ? engine ?? Engine().Handle : null,
+            EngineDefinition = definition,
             Goal = goal,
             ChangedSince = changedSince,
             MaxSteps = maxSteps,

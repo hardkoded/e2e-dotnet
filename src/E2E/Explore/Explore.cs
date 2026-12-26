@@ -354,6 +354,10 @@ public static class Explore
             : target.Video;
         using var uncaught = new UncaughtRun(options.CatchUncaught, redactor.Redact, cancellationToken);
         var runToken = uncaught.Token;
+        // Upstream's `interrupt()` in `runner.ts`: the interrupt is said at once, so a bounded teardown is not mistaken for a hang.
+        using var interrupted = cancellationToken.Register(() =>
+            RunEvents.Emit(new RunInterruptedEvent(InterruptMode.Graceful))
+        );
 
         // The exploration is a run of one test on one target: its start is announced before the services' setup, its plan after it.
         await HostRun.StartedAsync(config, [target.Name], agentName).ConfigureAwait(false);
@@ -381,6 +385,7 @@ public static class Explore
             throw;
         }
 
+        var startupCleanup = new List<Exception>();
         var (appTarget, appProcesses) = acquisition;
         target = appTarget;
         RunEvents.Emit(new PlanEvent(1, [(ExploreFile, target.Name, 1)]));
@@ -443,10 +448,30 @@ public static class Explore
                 AiTrace = options.AiTrace || E2EFixture.IsOn("E2E_AI_TRACE"),
             };
 
-            attempt = await Standalone.OpenAttemptAsync(sessionOptions, runToken).ConfigureAwait(false);
+            attempt = await Standalone
+                .OpenAttemptAsync(sessionOptions, runToken, startupCleanup.Add)
+                .ConfigureAwait(false);
         }
         catch (Exception ex)
         {
+            if (startupCleanup.Count > 0 && !runToken.IsCancellationRequested)
+            {
+                await appProcesses.StopAsync(appFailures.Add, options.ForceSignal).ConfigureAwait(false);
+                await uncaught.ReleaseAsync().ConfigureAwait(false);
+                throw StandaloneHost.Combine(ex, startupCleanup);
+            }
+
+            // An engine still preparing when the cleanup budget ends, and what else did not clean up, are run errors of their own.
+            foreach (var failure in startupCleanup)
+            {
+                if (failure is E2EException { Code: "CLEANUP_TIMEOUT" })
+                {
+                    AbandonedWork.LeaveWorkBehind();
+                }
+
+                HostRun.Failed(config, failure);
+            }
+
             // The app this exploration started stops with it, whichever way the open failed.
             await appProcesses.StopAsync(appFailures.Add, options.ForceSignal).ConfigureAwait(false);
             await ThrowUncaughtAsync(uncaught, ex, config, cancellationToken).ConfigureAwait(false);

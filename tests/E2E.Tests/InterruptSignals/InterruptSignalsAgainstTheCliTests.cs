@@ -6,6 +6,8 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using E2E.Cli;
+using E2E.Engine;
+using E2E.Internal;
 using E2E.Tests.Explore;
 using E2E.Tests.ManagedProcess;
 using E2E.Tests.Services;
@@ -29,7 +31,8 @@ public sealed class InterruptSignalsAgainstTheCliTests
         string root,
         E2EConfig config,
         ExploreModel model,
-        SignalLadder? signals = null
+        SignalLadder? signals = null,
+        IEngineDefinition? definition = null
     )
     {
         using var stdout = new StringWriter();
@@ -50,7 +53,8 @@ public sealed class InterruptSignalsAgainstTheCliTests
                         [],
                         config: config,
                         catchUncaught: cli.CatchUncaught,
-                        forceSignal: cli.ForceSignal
+                        forceSignal: cli.ForceSignal,
+                        definition: definition
                     ),
                     cancellationToken
                 ),
@@ -173,6 +177,122 @@ public sealed class InterruptSignalsAgainstTheCliTests
         Assert.Equal("UNCAUGHT_ERROR", error.Code);
         Assert.Contains("the queue lost its connection", error.Message, StringComparison.Ordinal);
         Assert.Equal(["passed"], Statuses(report));
+    }
+
+    [Theory]
+    [InlineData("an uncaught error", 3, "UNCAUGHT_ERROR")]
+    [InlineData("Ctrl-C", 130, "interrupted")]
+    public async Task While_an_engine_is_preparing_stops_the_services_and_waits_for_the_release_of_what_it_prepares_late(
+        string cause,
+        int expectedExitCode,
+        string expectedOutput
+    )
+    {
+        AbandonedWork.Reset();
+        var root = TempRoot();
+        List<(PosixSignal Signal, Action Handler)> listeners = [];
+        using var signals = new SignalLadder(
+            (signal, handler) =>
+            {
+                listeners.Add((signal, handler));
+                return new MemoryStream();
+            }
+        );
+        List<string> events = [];
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var config = ExploreHarness
+            .Config(root, "\"cleanupTimeout\": 1000")
+            .WithService("queue", Define.DefineService(_ => Ready(events, ready, stopped)));
+        var engine = new Engine<object>
+        {
+            AppIdentity = (_, _) => "test-app",
+            Name = "site",
+            Version = "1.0.0",
+            Platform = "web",
+            Prepare = async _ =>
+            {
+                await ready.Task;
+                if (cause == "Ctrl-C")
+                {
+                    listeners.Single(listener => listener.Signal == PosixSignal.SIGINT).Handler();
+                }
+                else
+                {
+                    ThreadPool.QueueUserWorkItem(_ =>
+                        throw new InvalidOperationException("the device callback failed")
+                    );
+                }
+
+                // The signal is ignored.
+                await stopped.Task;
+                return new EnginePrepareResult<object>
+                {
+                    Dispose = async _ =>
+                    {
+                        await Task.Delay(TimeSpan.FromMilliseconds(500));
+                        events.Add("finish");
+                    },
+                };
+            },
+        };
+        var model = new ExploreModel(_ => ExploreModel.Finish("unused"), _ => ExploreModel.Done("passed", "unused"));
+
+        using var stdout = new StringWriter();
+        using var stderr = new StringWriter();
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        var exitCode = await ExploreCommand.RunAsync(
+            [],
+            stdout,
+            stderr,
+            interactive: false,
+            (cli, cancellationToken) =>
+                Explorer.ExploreAsync(
+                    Options(
+                        root,
+                        model.Model,
+                        [],
+                        config: config,
+                        catchUncaught: cli.CatchUncaught,
+                        forceSignal: cli.ForceSignal,
+                        definition: engine
+                    ),
+                    cancellationToken
+                ),
+            CancellationToken.None,
+            root,
+            signals: signals
+        );
+        // The command's exit, which waits for the stops in flight.
+        var exited = false;
+        await RunOutput.ExitIfStopped(exitCode, stdout, stderr, () => exited = true, () => { });
+        var output = stdout.ToString() + stderr;
+
+        Assert.True(exitCode == expectedExitCode, output);
+        Assert.Contains(expectedOutput, output, StringComparison.Ordinal);
+        if (cause != "Ctrl-C")
+        {
+            Assert.Contains("the device callback failed", output, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("CLEANUP_TIMEOUT", output, StringComparison.Ordinal);
+        Assert.True(exited);
+        Assert.Equal(["service.ready", "service.stop", "finish"], events);
+    }
+
+    private static async IAsyncEnumerable<object> Ready(
+        List<string> events,
+        TaskCompletionSource ready,
+        TaskCompletionSource stopped
+    )
+    {
+        await Task.Yield();
+        events.Add("service.ready");
+        ready.SetResult();
+        yield return new object();
+        events.Add("service.stop");
+        stopped.SetResult();
     }
 
     private static async IAsyncEnumerable<object> Once(object value)
