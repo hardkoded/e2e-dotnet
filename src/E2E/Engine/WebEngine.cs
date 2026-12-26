@@ -2337,6 +2337,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         private IPage? _page;
         private readonly object _pageLock = new();
         private readonly SemaphoreSlim _windowBoundsGate = new(1, 1);
+        private readonly ConditionalWeakTable<IPage, ViewportRevision> _viewportRevisions = new();
         private static readonly TimeSpan MaxSizeWindowWait = TimeSpan.FromSeconds(5);
         private Task<IPage>? _pendingPage;
         private ViewportSize? _viewport;
@@ -6839,31 +6840,45 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         private Task ApplyMediaAsync(IPage page) =>
             _media.IsEmpty ? Task.CompletedTask : page.EmulateMediaAsync(_media.ToPageOptions());
 
-        private Task SetViewportAsync(IPage page, int width, int height, OperationBudget? budget = null) =>
-            WindowBoundsAsync(page, budget, () => page.SetViewportSizeAsync(width, height));
-
-        // Upstream's sizeWindow. Playwright takes a browser it did not launch for a headed one, and adds a window frame to the
-        // viewport, so a headless remote's window is sized again here. A browser this engine launched is already right.
-        private Task SizeWindowAsync(IPage page, OperationBudget? budget = null) =>
-            WindowBoundsAsync(page, budget, null);
-
-        // Serializes each viewport change and the window sizing that follows it: Playwright writes framed bounds inside its
-        // call, so overlapping changes must not read bounds written by another one.
-        private async Task WindowBoundsAsync(IPage page, OperationBudget? budget, Func<Task>? setViewport)
+        private async Task SetViewportAsync(IPage page, int width, int height, OperationBudget? budget = null)
         {
-            await _windowBoundsGate
-                .WaitAsync(budget?.CancellationToken ?? CancellationToken.None)
-                .ConfigureAwait(false);
+            var bound = ViewportBound(budget);
+            var token = budget?.CancellationToken ?? CancellationToken.None;
+            if (!await _windowBoundsGate.WaitAsync(bound, token).ConfigureAwait(false))
+            {
+                throw ViewportTimeout();
+            }
+
             Task? sizing = null;
-            CancellationTokenSource? limit = null;
             try
             {
-                // Gate admission is part of the operation's deadline: an expired request must not resize the page after
-                // its caller already received the timeout.
                 budget?.ThrowIfExpired();
-                if (setViewport is not null)
+                var revision = NextViewportRevision(page);
+                var write = page.SetViewportSizeAsync(width, height);
+                using var writeLimit = CancellationTokenSource.CreateLinkedTokenSource(token);
+                writeLimit.CancelAfter(bound);
+                try
                 {
-                    await setViewport().ConfigureAwait(false);
+                    await write.WaitAsync(writeLimit.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                {
+                    // Playwright's viewport write has no timeout. Invalidate it before releasing the gate: a later revision
+                    // wins, and this abandoned write must not size the window or notify the page when it completes late.
+                    InvalidateViewportRevision(page, revision);
+                    _ = write.ContinueWith(
+                        static done => _ = done.Exception,
+                        CancellationToken.None,
+                        TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default
+                    );
+                    throw ViewportTimeout();
+                }
+
+                if (!IsCurrentViewportRevision(page, revision))
+                {
+                    _windowBoundsGate.Release();
+                    return;
                 }
 
                 if ((_options.Connect is null && _options.Browser is null) || page.ViewportSize is null)
@@ -6872,11 +6887,51 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     return;
                 }
 
-                // The whole sizing, including attaching its CDP session, is bounded; a caller returns after the bound,
-                // and the gate stays held until the bounded sizing really ends.
-                limit = new CancellationTokenSource(SizeWindowBound(budget));
-                var token = limit.Token;
-                sizing = SendWindowBoundsAsync(page, token);
+                sizing = SizeWindowLockedAsync(page, SizeWindowBound(budget));
+                await sizing.ConfigureAwait(false);
+            }
+            catch
+            {
+                if (sizing is null)
+                {
+                    _windowBoundsGate.Release();
+                }
+
+                throw;
+            }
+        }
+
+        // Upstream's sizeWindow. Playwright takes a browser it did not launch for a headed one, and adds a window frame to the
+        // viewport, so a headless remote's window is sized again here. A browser this engine launched is already right.
+        private async Task SizeWindowAsync(IPage page, OperationBudget? budget = null)
+        {
+            if ((_options.Connect is null && _options.Browser is null) || page.ViewportSize is null)
+            {
+                return;
+            }
+
+            var bound = SizeWindowBound(budget);
+            if (
+                !await _windowBoundsGate
+                    .WaitAsync(bound, budget?.CancellationToken ?? CancellationToken.None)
+                    .ConfigureAwait(false)
+            )
+            {
+                return;
+            }
+
+            await SizeWindowLockedAsync(page, bound).ConfigureAwait(false);
+        }
+
+        // Runs under the gate and releases it once the bounded sizing, including its CDP session attach, really ends.
+        private async Task SizeWindowLockedAsync(IPage page, TimeSpan bound)
+        {
+            var limit = new CancellationTokenSource(bound);
+            var token = limit.Token;
+            var attached = false;
+            try
+            {
+                var sizing = SendWindowBoundsAsync(page, token);
                 _ = sizing.ContinueWith(
                     static (done, state) =>
                     {
@@ -6890,6 +6945,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     TaskContinuationOptions.ExecuteSynchronously,
                     TaskScheduler.Default
                 );
+                attached = true;
                 if (sizing.IsCompleted)
                 {
                     await sizing.ConfigureAwait(false);
@@ -6899,16 +6955,45 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     await sizing.WaitAsync(token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
                 }
             }
-            catch
+            catch when (!attached)
             {
-                if (sizing is null)
-                {
-                    limit?.Dispose();
-                    _windowBoundsGate.Release();
-                }
-
+                limit.Dispose();
+                _windowBoundsGate.Release();
                 throw;
             }
+        }
+
+        private TimeSpan ViewportBound(OperationBudget? budget)
+        {
+            if (budget is not null)
+            {
+                return budget.Left > TimeSpan.Zero ? budget.Left : TimeSpan.FromMilliseconds(1);
+            }
+
+            return _actionTimeout > TimeSpan.Zero ? _actionTimeout : MaxSizeWindowWait;
+        }
+
+        private static EngineException ViewportTimeout() =>
+            new(EngineErrorCodes.OperationTimeout, "setViewport timed out", retryable: false);
+
+        private long NextViewportRevision(IPage page) =>
+            ++_viewportRevisions.GetValue(page, static _ => new ViewportRevision()).Value;
+
+        private void InvalidateViewportRevision(IPage page, long revision)
+        {
+            var version = _viewportRevisions.GetValue(page, static _ => new ViewportRevision());
+            if (version.Value == revision)
+            {
+                version.Value++;
+            }
+        }
+
+        private bool IsCurrentViewportRevision(IPage page, long revision) =>
+            _viewportRevisions.TryGetValue(page, out var version) && version.Value == revision;
+
+        private sealed class ViewportRevision
+        {
+            public long Value;
         }
 
         private TimeSpan SizeWindowBound(OperationBudget? budget)

@@ -416,6 +416,31 @@ public sealed class AttemptSessionTests
         Assert.Equal((800, 600), active.ViewportCalls[^1]);
     }
 
+    // .NET-only (no upstream `it`): Playwright's setViewportSize has no timeout, so the engine bounds it, invalidates the
+    // abandoned write and releases its gate for a later viewport change.
+    [Fact]
+    public async Task Times_out_a_viewport_write_that_never_answers_without_holding_the_next_one()
+    {
+        var current = Remote("current");
+        _connections.Add(current.Browser);
+        var active = FakeTarget.Create("page");
+        current.Pages.Add(active.Page);
+        await using var owner = await Engine(followWindow: true).StartAsync(Start(), None);
+        var browser = (IBrowserSession)owner;
+        await owner.OpenAsync(Url, None);
+        var never = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        active.PageFake.Members["SetViewportSizeAsync"] = _ => never.Task;
+
+        var first = await Assert
+            .ThrowsAsync<EngineException>(() => browser.SetViewportAsync(800, 600, None))
+            .WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal("OPERATION_TIMEOUT", first.Code);
+        var second = await Assert
+            .ThrowsAsync<EngineException>(() => browser.SetViewportAsync(1024, 768, None))
+            .WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal("OPERATION_TIMEOUT", second.Code);
+    }
+
     [Fact]
     public async Task Reads_a_failed_navigation_as_offline_only_while_a_test_holds_a_connected_browser_with_an_open_page_offline()
     {
