@@ -6877,6 +6877,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         )]
         private async Task SendWindowBoundsAsync(IPage page)
         {
+            IJSHandle? documentWindow = null;
             try
             {
                 // The attach has no cap of its own, so a session that attaches late still reaches the detach below.
@@ -6902,9 +6903,33 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             .WaitAsync(MaxSizeWindowWait)
                             .ConfigureAwait(false)
                     )!.Value;
-                    var changed = false;
-                    var sent = Task.CompletedTask;
+                    var bounds = window.GetProperty("bounds");
+                    if (page.ViewportSize is not { } wanted)
+                    {
+                        return;
+                    }
 
+                    if (
+                        bounds.GetProperty("width").GetInt32() == wanted.Width
+                        && bounds.GetProperty("height").GetInt32() == wanted.Height
+                    )
+                    {
+                        return;
+                    }
+
+                    // Taken before the bounds write, so a navigation that finishes while it is pending detaches the
+                    // handle and the notification never reaches the document loaded after the viewport change.
+                    var handle = page.EvaluateHandleAsync("() => window");
+                    try
+                    {
+                        documentWindow = await handle.WaitAsync(MaxSizeWindowWait).ConfigureAwait(false);
+                    }
+                    catch (Exception)
+                    {
+                        WebSupport.DisposeWhenSettled(handle);
+                    }
+
+                    Task sent;
                     // Read and sent as one step, so of two sizings in flight the newest viewport is sent last.
                     lock (_windowBoundsLock)
                     {
@@ -6913,42 +6938,48 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             return;
                         }
 
-                        var bounds = window.GetProperty("bounds");
-                        changed =
-                            bounds.GetProperty("width").GetInt32() != size.Width
-                            || bounds.GetProperty("height").GetInt32() != size.Height;
-                        if (changed)
+                        if (
+                            bounds.GetProperty("width").GetInt32() == size.Width
+                            && bounds.GetProperty("height").GetInt32() == size.Height
+                        )
                         {
-                            sent = session.SendAsync(
-                                "Browser.setWindowBounds",
-                                new Dictionary<string, object>
-                                {
-                                    ["windowId"] = window.GetProperty("windowId").GetInt32(),
-                                    ["bounds"] = new Dictionary<string, object>
-                                    {
-                                        ["width"] = size.Width,
-                                        ["height"] = size.Height,
-                                    },
-                                }
-                            );
+                            return;
                         }
-                    }
 
-                    if (!changed)
-                    {
-                        return;
+                        sent = session.SendAsync(
+                            "Browser.setWindowBounds",
+                            new Dictionary<string, object>
+                            {
+                                ["windowId"] = window.GetProperty("windowId").GetInt32(),
+                                ["bounds"] = new Dictionary<string, object>
+                                {
+                                    ["width"] = size.Width,
+                                    ["height"] = size.Height,
+                                },
+                            }
+                        );
                     }
 
                     await sent.WaitAsync(MaxSizeWindowWait).ConfigureAwait(false);
-                    // Playwright applies the framed bounds and the page metrics together, so the page's resize event
-                    // fires before the correction. One more once the window matches lets a resize listener read the
-                    // corrected outer size, as upstream's listener does when it sizes the window before the metrics.
-                    await page.EvaluateAsync("() => window.dispatchEvent(new Event('resize'))")
-                        .WaitAsync(MaxSizeWindowWait)
-                        .ConfigureAwait(false);
+                    if (documentWindow is not null)
+                    {
+                        // Playwright applies the framed bounds and the page metrics together, so the page's resize
+                        // event fires before the correction. One more once the window matches lets a resize listener
+                        // read the corrected outer size, as upstream's listener does when it sizes the window before
+                        // the metrics.
+                        await documentWindow
+                            .EvaluateAsync("win => win.dispatchEvent(new Event('resize'))")
+                            .WaitAsync(MaxSizeWindowWait)
+                            .ConfigureAwait(false);
+                    }
                 }
                 finally
                 {
+                    if (documentWindow is not null)
+                    {
+                        WebSupport.DisposeQuietly(documentWindow);
+                    }
+
                     // Not awaited: the detach of a page that holds a paused request does not answer.
                     _ = DetachQuietlyAsync(session);
                 }
