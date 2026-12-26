@@ -3675,7 +3675,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// Measures how much of a located or observed element is inside the viewport with the page's <c>IntersectionObserver</c>, the check
         /// Playwright's <c>toBeInViewport</c> makes, so scrolling, overflow ancestors and frames clip it. An element with no box, or an empty
         /// one, is outside. It runs in the page's own world, so an app that replaces <c>IntersectionObserver</c>
-        /// changes what it reads. Upstream's <c>viewportIntersection</c>.
+        /// changes what it reads; Chromium measures in an isolated world when that world gets no answer (see <see cref="ViewportMeasure"/>).
+        /// Upstream's <c>viewportIntersection</c>.
         /// </summary>
         public Task<ViewportIntersection> ViewportIntersectionAsync(
             SemanticNode node,
@@ -3749,10 +3750,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                 }
 
                                 cancellationToken.ThrowIfCancellationRequested();
-                                var measured = await budget
-                                    .WithinAsync(
-                                        element.EvaluateAsync<JsonElement>(PageScript.MeasureViewportIntersection)
-                                    )
+                                var measured = await ViewportMeasure
+                                    .MeasureViewportIntersectionAsync(Page, element, budget)
                                     .ConfigureAwait(false);
                                 if (measured.ValueKind == JsonValueKind.String)
                                 {
@@ -12361,7 +12360,9 @@ internal static partial class WebErrors
     private static partial Regex NotEditablePattern();
 
     [GeneratedRegex(
-        "execution context was destroyed|because of a navigation|navigating and changing the content|frame was detached|frame got detached|node is detached from document",
+        "execution context was destroyed|because of a navigation|navigating and changing the content|frame was detached|frame got detached|node is detached from document|"
+            + "Cannot find context with specified id|Inspected target navigated or closed|Cannot find default execution context|"
+            + "Frame with the given id was not found|No frame for given id found|uniqueContextId not found",
         RegexOptions.IgnoreCase
     )]
     private static partial Regex NavigationRacePattern();
