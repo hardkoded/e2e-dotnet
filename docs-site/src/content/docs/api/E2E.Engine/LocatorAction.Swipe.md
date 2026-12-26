@@ -22,9 +22,10 @@ public sealed record LocatorAction.Swipe : LocatorAction, IEquatable<LocatorActi
 Scrolls a box `Distance` along `Direction`: the node's own box, or the scroll container under the
 viewport's center for the root. `Distance` is a fraction above 0 and up to 1; touch engines may split a long
 distance into multiple drags. `Duration` is the length of each touch drag, which wheel engines ignore.
-`Continuation` marks a further viewport swipe in the same `Screen.ScrollUntilVisibleAsync` search, after a fresh
-check of the target: an engine can use it to shorten the wait between swipes. The first swipe, standalone swipes, and agent replay leave
-it false (upstream's `continuation?: true`).
+`Continuation` is set after rechecking the target on repeat viewport swipes in `Screen.ScrollUntilVisibleAsync` or a
+replayed `scroll_to` text search: an engine can use it to shorten the wait between swipes. A replay sets it only after a complete
+screen read shows a new page of content. The first swipe, standalone swipes, and swipes on a specific list leave it
+false (upstream's `continuation?: true`).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [LocatorAction](/api/E2E.Engine/LocatorAction/)
 
@@ -48,9 +49,10 @@ public Swipe(ScrollDirection Direction, double Distance, TimeSpan Duration, bool
 Scrolls a box `Distance` along `Direction`: the node's own box, or the scroll container under the
 viewport's center for the root. `Distance` is a fraction above 0 and up to 1; touch engines may split a long
 distance into multiple drags. `Duration` is the length of each touch drag, which wheel engines ignore.
-`Continuation` marks a further viewport swipe in the same `Screen.ScrollUntilVisibleAsync` search, after a fresh
-check of the target: an engine can use it to shorten the wait between swipes. The first swipe, standalone swipes, and agent replay leave
-it false (upstream's `continuation?: true`).
+`Continuation` is set after rechecking the target on repeat viewport swipes in `Screen.ScrollUntilVisibleAsync` or a
+replayed `scroll_to` text search: an engine can use it to shorten the wait between swipes. A replay sets it only after a complete
+screen read shows a new page of content. The first swipe, standalone swipes, and swipes on a specific list leave it
+false (upstream's `continuation?: true`).
 
 **Parameters**
 

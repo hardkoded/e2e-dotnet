@@ -950,6 +950,8 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     )
     {
         PageReading? previous = null;
+        // The list the paging reads and scrolls, dropped once it stops paging; `list` stays what the step asked for (upstream's `within`).
+        var within = list;
         (SemanticNode? Node, double? Spans) paged = (null, null);
         var still = 0;
         var stale = 0;
@@ -961,7 +963,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
         // the two read one node.
         SemanticNode? ReadFound(SessionObservation seen)
         {
-            var scope = list is null ? null : ScrollTargetOrLost(list)?.Node;
+            var scope = within is null ? null : ScrollTargetOrLost(within)?.Node;
             return Reading.NodeReading(seen, text, _scope.Redactor, scope);
         }
 
@@ -1081,16 +1083,25 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                 );
             }
 
-            if (still >= ScrollUntilWrongListPages && list is not null)
+            if (still >= ScrollUntilWrongListPages && within is not null)
             {
-                list = null;
+                within = null;
                 still = 0;
             }
 
+            // A replayed search for a text the screen has not shown yet marks a viewport swipe after a new page of a complete read.
+            var continuation =
+                _accounting.ReplayingTrace
+                && list is null
+                && found is null
+                && previous is not null
+                && reading is not null
+                && !_feed.PreparedOf(observation).Truncated
+                && Reading.PageLanded(previous, reading);
             previous = reading;
-            var turned = await PageAsync(direction, list, token).ConfigureAwait(false);
+            var turned = await PageAsync(direction, within, continuation, token).ConfigureAwait(false);
             paged = turned.Paged;
-            list = turned.Within;
+            within = turned.Within;
             // A page at least a third (two lines at least) of whose lines are new, and no sparser, has landed and is read once.
             // Anything else is read until it holds. A screen that still matches the one before the swipe is not done holding
             // after two polls: a list that appends when it reaches the end does so after that, and those polls would call the
@@ -1139,15 +1150,20 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     private async Task<((SemanticNode? Node, double? Spans) Paged, ExecutorTarget? Within)> PageAsync(
         ScrollDirection direction,
         ExecutorTarget? list,
+        bool continuation,
         CancellationToken token
     )
     {
         var resolved = list is null ? null : ScrollTargetOrLost(list);
+        var swipe = new LocatorAction.Swipe(direction, ScrollStep.Distance, ScrollStep.Duration);
         if (resolved is null)
         {
             await _scope
                 .Target.SwipeAsync(
-                    new LocatorAction.Swipe(direction, ScrollStep.Distance, ScrollStep.Duration),
+                    swipe with
+                    {
+                        Continuation = continuation,
+                    },
                     _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout, token)
                 )
                 .ConfigureAwait(false);
@@ -1157,7 +1173,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
         await _scope
             .Target.PerformAsync(
                 resolved.Node.Ref,
-                new LocatorAction.Swipe(direction, ScrollStep.Distance, ScrollStep.Duration),
+                swipe,
                 _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout, token)
             )
             .ConfigureAwait(false);
@@ -1347,8 +1363,17 @@ internal sealed partial class ActionDispatcher : IExecutorActions
         }
 
         _committed = recorded;
-        _actedFrom = _feed.Latest;
-        _feed.ArmAfter(recorded, node, _accounting.ReplayingTrace);
+        // A scroll to a text that only paged has read the screen it left: nothing is left to change, and no screen was acted from.
+        if (recorded.Kind != "scrollUntil" || _scope.Target.Verbs.Contains("scrollTo"))
+        {
+            _actedFrom = _feed.Latest;
+            _feed.ArmAfter(recorded, node, _accounting.ReplayingTrace);
+        }
+        else if (recorded.Screens > 0)
+        {
+            _actedFrom = null;
+        }
+
         return NotifyAsync(recorded, ActionSource.Model);
     }
 
