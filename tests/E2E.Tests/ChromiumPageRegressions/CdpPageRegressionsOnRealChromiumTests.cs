@@ -998,13 +998,12 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         );
     }
 
-    // Upstream also taps on a player that shows its controls for 40 ms as the pointer enters the frame. Playwright, which the port
-    // drives, presses the controls then (the frame's button gets no click), so that case is left out.
     [Theory]
     [InlineData("tap", "click", "/slow-to-draw-frame", "page")]
     [InlineData("longPress", "mousedown", "/slow-to-draw-frame", "page")]
     [InlineData("hover", "pointerenter", "/slow-to-draw-frame", "page")]
-    public async Task Partial_Sends_a_x_to_a_cross_site_frame_the_browser_is_still_drawing_on_a_y(
+    [InlineData("tap", "click", "/slow-to-draw-player", "player that briefly shows controls")]
+    public async Task Sends_a_x_to_a_cross_site_frame_the_browser_is_still_drawing_on_a_y(
         string kind,
         string @event,
         string route,
@@ -1805,6 +1804,14 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
             """,
         ["/slow-to-draw-frame"] =
             "<!doctype html><body style=\"margin:0\"><iframe id=\"far\" src=\"OTHER_SITE/records-input\" style=\"width:400px;height:300px;border:0\"></iframe>"
+            + SlowBackdrop
+            + "</body>",
+        ["/slow-to-draw-player"] =
+            """
+                <!doctype html><body style="margin:0"><iframe id="far" src="OTHER_SITE/records-input" style="width:400px;height:300px;border:0"></iframe><div id="controls" style="display:none;position:absolute;inset:0">Controls</div><script>
+                    document.querySelector('#far').onpointerenter = () => { controls.style.display = 'block'; setTimeout(() => { controls.style.display = 'none'; }, 40); };
+                  </script>
+                """
             + SlowBackdrop
             + "</body>",
         ["/records-input"] = """
