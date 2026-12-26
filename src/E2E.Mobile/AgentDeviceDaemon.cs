@@ -568,7 +568,21 @@ public static partial class AgentDeviceDaemon
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
-                $"The agent-device daemon in {stateDirectory} is version {version ?? "unknown"}, but this client was written for {AgentDeviceVersion.Pinned}. Stop it with `npx agent-device daemon stop --state-dir {stateDirectory}` and run again."
+                $"The agent-device daemon in {stateDirectory} is version {version ?? "unknown"}, but this client was written for {AgentDeviceVersion.Pinned}. Stop it with `npx agent-device daemon stop --state-dir {stateDirectory}` and run again.",
+                // agent-device's own client refuses such a daemon with this error: DeviceErrors and e2e doctor read it.
+                new AgentDeviceError(
+                    "COMMAND_FAILED",
+                    "The running daemon cannot serve this client.",
+                    new Dictionary<string, object?>(StringComparer.Ordinal)
+                    {
+                        ["reason"] = "daemon-incompatible",
+                        ["daemon"] = new Dictionary<string, object?>(StringComparer.Ordinal) { ["version"] = version },
+                        ["client"] = new Dictionary<string, object?>(StringComparer.Ordinal)
+                        {
+                            ["version"] = AgentDeviceVersion.Pinned,
+                        },
+                    }
+                )
             );
         }
     }

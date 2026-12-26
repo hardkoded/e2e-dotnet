@@ -12,9 +12,13 @@ namespace E2E.Mobile.Tests;
 /// </summary>
 internal sealed class TestEngine
 {
-    public TestEngine(MobileOptions options, DeviceClientFactory createClient)
+    public TestEngine(
+        MobileOptions options,
+        DeviceClientFactory createClient,
+        Func<CancellationToken, Task>? startDaemon = null
+    )
     {
-        Runtime = new MobileRuntime(options, createClient);
+        Runtime = new MobileRuntime(options, createClient, startDaemon);
         Definition = MobileEngine.BuildEngine(Runtime);
     }
 

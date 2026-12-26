@@ -88,7 +88,8 @@ internal sealed class Harness
         bool pinned = true,
         Func<MobileAppDeclaration, MobileAppDeclaration>? app = null,
         string? projectRoot = null,
-        Func<string, FakeDeviceClient?>? clientFor = null
+        Func<string, FakeDeviceClient?>? clientFor = null,
+        Func<CancellationToken, Task>? startDaemon = null
     )
     {
         var fake = new FakeDeviceClient();
@@ -120,19 +121,23 @@ internal sealed class Harness
             App = appInfo,
         };
         options = configure?.Invoke(options) ?? options;
-        var engine = new TestEngine(options, (session, connection) =>
-        {
-            clientSessions.Add(session);
-            if (session != "e2e-inventory")
+        var engine = new TestEngine(
+            options,
+            (session, connection) =>
             {
-                sessions.Add(session);
-            }
+                clientSessions.Add(session);
+                if (session != "e2e-inventory")
+                {
+                    sessions.Add(session);
+                }
 
-            connections.Add(connection);
+                connections.Add(connection);
 
-            // A session a test scripts apart from the rest, as agent-device gives each session its own client.
-            return clientFor?.Invoke(session) ?? fake;
-        })
+                // A session a test scripts apart from the rest, as agent-device gives each session its own client.
+                return clientFor?.Invoke(session) ?? fake;
+            },
+            startDaemon
+        )
         {
             Delay = (span, token) =>
             {
