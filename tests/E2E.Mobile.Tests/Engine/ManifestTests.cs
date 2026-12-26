@@ -257,7 +257,7 @@ public sealed class ManifestTests : StateTestBase
     }
 
     [Fact]
-    public void Requires_a_bundle_id_or_a_build_on_the_target_and_refuses_a_URL_or_a_local_file()
+    public void Requires_a_bundle_id_or_a_build_and_refuses_a_URL_or_a_local_file()
     {
         MobileEngine.Validate(
             new MobileAppDeclaration { BundleId = "com.example.app" },

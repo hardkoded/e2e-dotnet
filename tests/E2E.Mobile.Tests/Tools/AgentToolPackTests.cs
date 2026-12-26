@@ -88,7 +88,7 @@ public sealed class AgentToolPackTests
     }
 
     [Fact]
-    public async Task Dispatches_to_the_engine_whose_attempt_is_running_and_refuses_outside_an_attempt()
+    public async Task Dispatches_to_the_engine_with_a_handle_open_and_refuses_with_none()
     {
         var iosHarness = Harness.Create();
         var androidHarness = Android();
