@@ -3093,6 +3093,11 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     {
                         // The handles of a query the deadline or a cancel abandoned still arrive.
                         WebSupport.DisposeAllWhenSettled(query);
+                        if (group is not null)
+                        {
+                            _ = PageWorld.ForgetGroupWhenSettledAsync(locateFrame, group, query);
+                        }
+
                         throw;
                     }
 
@@ -3102,6 +3107,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         {
                             PageWorld.Track(matched[index], locateFrame, group, index);
                         }
+
+                        await PageWorld.CacheGroupAsync(locateFrame, group, matched).ConfigureAwait(false);
                     }
 
                     return matched;

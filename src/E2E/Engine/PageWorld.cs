@@ -31,15 +31,6 @@ internal sealed class PageWorld
             if (!list) {
               list = [];
               refs.set(group, list);
-              let stored = 0;
-              for (const items of refs.values()) stored += items.length;
-              while (stored > 4096 && refs.size > 1) {
-                const oldest = refs.keys().next().value;
-                if (oldest === group) break;
-                const removed = refs.get(oldest);
-                refs.delete(oldest);
-                stored -= removed.length;
-              }
             }
             list.push(root);
             return [root];
@@ -252,6 +243,67 @@ internal sealed class PageWorld
     public static void Track(IElementHandle handle, IFrame frame, string group, int index)
     {
         s_refs.AddOrUpdate(handle, new ElementRef(For(frame.Page), frame, group, index));
+    }
+
+    /// <summary>Caches every tracked handle's main-world object and releases the utility-world group it came from.</summary>
+    public static async Task CacheGroupAsync(IFrame frame, string group, IReadOnlyList<IElementHandle> handles)
+    {
+        var world = For(frame.Page);
+        try
+        {
+            foreach (var handle in handles)
+            {
+                if (s_refs.TryGetValue(handle, out var elementRef))
+                {
+                    await world.MainObjectIdAsync(elementRef).ConfigureAwait(false);
+                }
+            }
+        }
+        finally
+        {
+            await world.ForgetGroupAsync(frame, group).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Schedules release of a query's utility-world group once the query settles.</summary>
+    [SlopwatchSuppress("SW003", "An abandoned query's fault is observed by DisposeAllWhenSettled")]
+    public static async Task ForgetGroupWhenSettledAsync(IFrame frame, string group, Task query)
+    {
+        try
+        {
+            await query.ConfigureAwait(false);
+        }
+        catch
+        {
+            // The caller handles the abandoned query's fault.
+        }
+
+        await For(frame.Page).ForgetGroupAsync(frame, group).ConfigureAwait(false);
+    }
+
+    /// <summary>Removes a stash group after its handles have their main-world objects cached.</summary>
+    [SlopwatchSuppress("SW003", "A group whose document is gone has already been released with it")]
+    internal async Task ForgetGroupAsync(IFrame frame, string group)
+    {
+        try
+        {
+            var cdp = await CdpAsync().ConfigureAwait(false);
+            var context = await UtilityContextIdAsync(frame).ConfigureAwait(false);
+            await cdp.SendAsync(
+                    "Runtime.evaluate",
+                    new Dictionary<string, object>
+                    {
+                        ["contextId"] = context,
+                        ["expression"] = "globalThis.__e2e_iso_refs?.delete(" + JsonSerializer.Serialize(group) + ")",
+                        ["returnByValue"] = true,
+                    }
+                )
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The document or utility world is already gone.
+        }
     }
 
     /// <summary>The frame of an element handle, read from the bridge when the handle was tracked there (Playwright's own owner-frame read fails on shadowed pages).</summary>
@@ -955,6 +1007,7 @@ internal sealed class PageWorld
                 $"observation node {index} lost its element",
                 retryable: true
             );
+        var stored = false;
         try
         {
             var described = await cdp.SendAsync(
@@ -996,6 +1049,7 @@ internal sealed class PageWorld
                 );
             }
 
+            var mainContext = await MainContextIdAsync(frame).ConfigureAwait(false);
             var group = NewGroup();
             await cdp.SendAsync(
                     "Runtime.callFunctionOn",
@@ -1010,7 +1064,15 @@ internal sealed class PageWorld
                 )
                 .ConfigureAwait(false);
             await ReleaseAsync(cdp, utilityObject).ConfigureAwait(false);
-            return await ResolveHandleAsync(frame, group, 0).ConfigureAwait(false);
+            try
+            {
+                stored = true;
+                return await ResolveHandleAsync(frame, group, 0, elementObject, mainContext).ConfigureAwait(false);
+            }
+            finally
+            {
+                await ForgetGroupAsync(frame, group).ConfigureAwait(false);
+            }
         }
         catch (PlaywrightException ex)
         {
@@ -1023,7 +1085,10 @@ internal sealed class PageWorld
         }
         finally
         {
-            await ReleaseAsync(cdp, elementObject).ConfigureAwait(false);
+            if (!stored)
+            {
+                await ReleaseAsync(cdp, elementObject).ConfigureAwait(false);
+            }
         }
     }
 
@@ -1216,6 +1281,7 @@ internal sealed class PageWorld
         }
 
         var backend = nodeResponse.GetProperty("node").GetProperty("backendNodeId").GetInt32();
+        var resultContext = await MainContextIdAsync(element.Frame).ConfigureAwait(false);
         var utilityContext = await UtilityContextIdAsync(element.Frame).ConfigureAwait(false);
         var resolved = await cdp.SendAsync(
                 "DOM.resolveNode",
@@ -1242,15 +1308,26 @@ internal sealed class PageWorld
                 }
             )
             .ConfigureAwait(false);
-        await ReleaseAsync(cdp, resultObject).ConfigureAwait(false);
         await ReleaseAsync(cdp, utilityObject).ConfigureAwait(false);
-        return await ResolveHandleAsync(element.Frame, group, 0).ConfigureAwait(false);
+        try
+        {
+            return await ResolveHandleAsync(element.Frame, group, 0, resultObject, resultContext).ConfigureAwait(false);
+        }
+        finally
+        {
+            await ForgetGroupAsync(element.Frame, group).ConfigureAwait(false);
+        }
     }
 
     /// <summary>Resolves a stashed element back to a Playwright element handle, throwing <c>NODE_STALE</c> when it left the document.</summary>
-    public static async Task<IElementHandle> ResolveHandleAsync(IFrame frame, string group, int index)
+    public static async Task<IElementHandle> ResolveHandleAsync(
+        IFrame frame,
+        string group,
+        int index,
+        string? mainObjectId = null,
+        int? mainContextId = null
+    )
     {
-        var world = For(frame.Page);
         var handles = await frame.Locator(RefSelector(group, index)).ElementHandlesAsync().ConfigureAwait(false);
         if (handles.Count == 0)
         {
@@ -1262,7 +1339,12 @@ internal sealed class PageWorld
             WebSupport.DisposeQuietly(handles[i]);
         }
 
-        Track(handles[0], frame, group, index);
+        var elementRef = new ElementRef(For(frame.Page), frame, group, index)
+        {
+            MainObjectId = mainObjectId,
+            MainContextId = mainContextId ?? 0,
+        };
+        s_refs.AddOrUpdate(handles[0], elementRef);
         return handles[0];
     }
 

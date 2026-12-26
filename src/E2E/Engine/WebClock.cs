@@ -278,6 +278,7 @@ internal static partial class WebClock
                 continue;
             }
 
+            token.ThrowIfCancellationRequested();
             try
             {
                 await PageWorld

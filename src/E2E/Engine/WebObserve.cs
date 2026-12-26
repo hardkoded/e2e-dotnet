@@ -54,10 +54,18 @@ internal static class WebObserve
     public static bool UsesPageMasks(IPage page) => PageWorld.IsPageShadowed(page);
 
     /// <summary>The mask overlays placed before a shadowed page's capture, and how many secure-field regions they cover.</summary>
-    internal sealed record PageMasks(IReadOnlyList<MaskState> States, int Count)
+    internal sealed record PageMasks(IReadOnlyList<MaskState> States, IReadOnlyList<int> ClosedRootCounts, int Count)
     {
         public IReadOnlyList<IFrame> Frames { get; init; } = [];
     }
+
+    // Monotonic count of closed roots attached in a document; a change across a capture means a closed root appeared during it.
+    private const string ClosedRootCount = """
+        () => globalThis[Symbol.for("e2e.closedShadowRoots")]?.count ?? 0
+        """;
+
+    private static Task<int> ClosedRootCountAsync(IFrame frame) =>
+        PageWorld.FrameEvaluateAsync<int>(frame, ClosedRootCount);
 
     /// <summary>
     /// Places the in-page masks over every secure field (open and closed shadow roots) in every readable frame of a shadowed page.
@@ -67,6 +75,7 @@ internal static class WebObserve
     {
         var frames = await budget.WithinAsync(FrameDocument.ReadableFramesAsync(page.Frames)).ConfigureAwait(false);
         var states = new List<MaskState>();
+        var closedRoots = new List<int>();
         var placed = new List<IFrame>();
         try
         {
@@ -78,6 +87,7 @@ internal static class WebObserve
                     )
                     .ConfigureAwait(false);
                 states.Add(state);
+                closedRoots.Add(await budget.WithinAsync(ClosedRootCountAsync(frame)).ConfigureAwait(false));
                 placed.Add(frame);
             }
         }
@@ -87,7 +97,7 @@ internal static class WebObserve
             throw;
         }
 
-        return new PageMasks(states, states.Sum(state => state.Count)) { Frames = placed };
+        return new PageMasks(states, closedRoots, states.Sum(state => state.Count)) { Frames = placed };
     }
 
     /// <summary>
@@ -100,9 +110,14 @@ internal static class WebObserve
         {
             var readable = await FrameDocument.ReadableFramesAsync(page.Frames).ConfigureAwait(false);
             var before = new Dictionary<IFrame, MaskState>();
+            var rootsBefore = new Dictionary<IFrame, int>();
             for (var i = 0; i < placed.Frames.Count && i < placed.States.Count; i++)
             {
                 before[placed.Frames[i]] = placed.States[i];
+                if (i < placed.ClosedRootCounts.Count)
+                {
+                    rootsBefore[placed.Frames[i]] = placed.ClosedRootCounts[i];
+                }
             }
 
             var proven = true;
@@ -125,6 +140,13 @@ internal static class WebObserve
                         proven = false;
                     }
 
+                    continue;
+                }
+
+                if (!before.ContainsKey(frame))
+                {
+                    // A readable frame appeared after the masks were placed and could have shown unmasked pixels.
+                    proven = false;
                     continue;
                 }
 
