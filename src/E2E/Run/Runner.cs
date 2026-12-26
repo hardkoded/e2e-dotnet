@@ -2488,12 +2488,6 @@ internal static partial class Runner
                         )
                         .ConfigureAwait(false);
                     await session.SettleAttemptAsync(cancellationToken).ConfigureAwait(false);
-                    error = AbandonNotAwaitedSteps(session);
-                    if (error is not null)
-                    {
-                        session.FailurePhase = "body";
-                        await session.CaptureFailureEvidenceAsync(error).ConfigureAwait(false);
-                    }
                 }
                 catch (Exception ex)
                     when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
@@ -2502,19 +2496,7 @@ internal static partial class Runner
                     error = ex;
                     session.FailurePhase = phaseEntered;
                     // Upstream's abandonNotAwaited: what the body left running is noted beside its error, before anything waits and lets it end.
-                    // A test its own timeout ended is charged with nothing more: its body may have been awaiting what still runs.
-                    if (!session.TimeoutSignal.IsCancellationRequested)
-                    {
-                        if (session.Scope.Steps.AbandonRunning() is { } stepsNotAwaited)
-                        {
-                            session.RecordSecondaryError(stepsNotAwaited);
-                        }
-
-                        if (session.BodyPolls?.Close() is { } pollsNotAwaited)
-                        {
-                            session.RecordSecondaryError(pollsNotAwaited);
-                        }
-                    }
+                    await session.NoteNotAwaitedAsync(ex).ConfigureAwait(false);
 
                     await session.CaptureFailureEvidenceAsync(ex).ConfigureAwait(false);
                 }
@@ -2689,13 +2671,6 @@ internal static partial class Runner
             );
         }
     }
-
-    /// <summary>
-    /// The error naming the steps the body left running, which are failed where they stand, or null. A test its own timeout cut has none: the
-    /// timeout cut its steps, which are still ending.
-    /// </summary>
-    private static TestException? AbandonNotAwaitedSteps(E2ESession session) =>
-        session.TimeoutSignal.IsCancellationRequested ? null : session.Scope.Steps.AbandonRunning();
 
     /// <summary>
     /// Runs the body (or a <c>beforeEach</c> hook) against the test's own timeout (upstream's <c>cutBody</c> race, <c>run/execute.ts</c>): work still running when it fires

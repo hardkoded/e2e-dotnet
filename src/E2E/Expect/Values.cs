@@ -4,6 +4,7 @@
 
 using System.Collections;
 using System.Globalization;
+using System.Numerics;
 using System.Text.RegularExpressions;
 using E2E.Internal;
 
@@ -739,7 +740,45 @@ internal sealed class UndefinedValue
 /// <summary>.NET-only: <c>format</c> of upstream's <c>values.ts</c>, which reads a value the way <c>JSON.stringify</c> does.</summary>
 internal static class ValueFormat
 {
-    public static string Of(object? value) => Of(value, []);
+    private const int MaxDepth = 32;
+
+    // The values one print walks into, over all its branches: depth alone lets two such getters print two to the power of the depth.
+    private const int MaxWalked = 10_000;
+
+    private sealed class Walk : List<object>
+    {
+        public int Left { get; set; } = MaxWalked;
+    }
+
+    /// <summary><c>format</c> of upstream's <c>format.ts</c>. It never throws: a value whose members or items do prints as its own text.</summary>
+    public static string Of(object? value)
+    {
+        try
+        {
+            return Of(value, []);
+        }
+#pragma warning disable CA1031 // A diagnostic: what a getter or an enumerator throws must not replace the failure it describes.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return Text(value);
+        }
+    }
+
+    // Upstream's String(value), and its '[object Object]' when that throws too.
+    private static string Text(object? value)
+    {
+        try
+        {
+            return Convert.ToString(value, CultureInfo.InvariantCulture) ?? "[object Object]";
+        }
+#pragma warning disable CA1031 // As above.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return "[object Object]";
+        }
+    }
 
     public static string Number(double value) => value.ToString("R", CultureInfo.InvariantCulture);
 
@@ -749,7 +788,7 @@ internal static class ValueFormat
     /// </summary>
     public static string Strict(object? value) => Of(value, [], strict: true);
 
-    private static string Of(object? value, List<object> seen, bool strict = false)
+    private static string Of(object? value, Walk seen, bool strict = false)
     {
         switch (value)
         {
@@ -789,6 +828,11 @@ internal static class ValueFormat
                 return "[Function " + callback.Method.Name + "]";
             case Type type:
                 return type.Name;
+            // A file or directory links back to its parents through a new instance each time, which the cycle check never meets.
+            case FileSystemInfo entry:
+                return JsonQuote.Of(entry.ToString());
+            case BigInteger or Int128 or UInt128 or Half:
+                return ((IFormattable)value).ToString(null, CultureInfo.InvariantCulture);
             case IFormattable formattable when value.GetType().IsPrimitive || value is decimal:
                 return formattable.ToString(value is double or float ? "R" : null, CultureInfo.InvariantCulture);
         }
@@ -801,6 +845,12 @@ internal static class ValueFormat
         if (seen.Any(item => ReferenceEquals(item, value)))
         {
             return "[Circular]";
+        }
+
+        // Any other type whose getters make a new instance each time ends here, not in a stack overflow.
+        if (seen.Count >= MaxDepth || seen.Left-- <= 0)
+        {
+            return "[...]";
         }
 
         seen.Add(value);
