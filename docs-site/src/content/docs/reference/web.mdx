@@ -113,7 +113,7 @@ Persistent recovery does not support `Headers`, `BasicAuth`, `Touchscreen = true
 
 #### Navigation
 
-`Screen.NavigateAsync()` and the first navigation of `App.OpenAsync()` wait for `DOMContentLoaded` by default, so a stalled image does not hold them. `Screen.BackAsync()`, `WebContext.ForwardAsync()`, and `WebContext.ReloadAsync()` wait for `load`. Upstream's `navigationEvent` makes the same default.
+`Screen.NavigateAsync()` and the first navigation of `App.OpenAsync()` wait for `DOMContentLoaded` by default, so a stalled image does not hold them. `Screen.BackAsync()`, `WebContext.ForwardAsync()`, and `WebContext.ReloadAsync()` wait for `load`. Upstream's `navigationEvent` makes the same default. A navigation that names no `WaitUntil` then waits up to 150 ms for external async scripts the document is starting, and the engine stops treating it as its own at `DOMContentLoaded`, so a `history.replaceState` or `history.pushState` the page makes while those scripts start is reported as a navigation event (`navigated to /ready`).
 
 When the tab has no page in that direction, `Screen.BackAsync()` and `WebContext.ForwardAsync()` fail and stay on the current URL. A new tab keeps `about:blank` in its history, so back from the first loaded page goes there instead of failing. A tab opened to a URL with `target="_blank"` or `window.open(url)` does not.
 

@@ -21,13 +21,14 @@ internal sealed partial class MobileRuntime
     private readonly List<MobileSurface> _sessions = [];
 
     // .NET-only: upstream's surface holds one `client`, `bound`, and `recording` for its worker. The port's attempt is a MobileSurface, so
-    // the runtime keeps the device of each worker slot here, across the attempts that run on it, until the worker is disposed.
+    // the runtime keeps the device of each worker here, across the attempts that run on it, until the worker is disposed. The owner is the
+    // target, the host that prepared the worker, and its slot: two preparations of one target on one runtime keep separate workers.
     private readonly Lock _workersGate = new();
-    private readonly Dictionary<(string Target, int Slot), DeviceWorker> _workers = [];
+    private readonly Dictionary<(string Target, string? HostId, int Slot), DeviceWorker> _workers = [];
 
-    // .NET-only: upstream's worker holds one `attempt`; this runtime serves several slots, so the claims are per slot, under their own lock.
+    // .NET-only: upstream's worker holds one `attempt`; this runtime serves several slots of several hosts, so the claims are per slot, under their own lock.
     private readonly Lock _slotsGate = new();
-    private readonly HashSet<(string Target, int Slot)> _claimedSlots = [];
+    private readonly HashSet<(string Target, string? HostId, int Slot)> _claimedSlots = [];
 
     private readonly Dictionary<(string Target, int Slot, string? Device), InflightCommands> _inflight = [];
 
@@ -160,14 +161,14 @@ internal sealed partial class MobileRuntime
         }
     }
 
-    /// <summary>The worker of a slot the runtime keeps, or a new one for the binding when it has none (upstream's surface, one per worker).</summary>
-    internal DeviceWorker WorkerOf(string targetName, int slot, SlotBinding? binding)
+    /// <summary>The worker of a host's slot the runtime keeps, or a new one for the binding when it has none (upstream's surface, one per worker).</summary>
+    internal DeviceWorker WorkerOf(string targetName, string? hostId, int slot, SlotBinding? binding)
     {
         lock (_workersGate)
         {
-            if (!_workers.TryGetValue((targetName, slot), out var worker))
+            if (!_workers.TryGetValue((targetName, hostId, slot), out var worker))
             {
-                _workers[(targetName, slot)] = worker = new DeviceWorker { Binding = binding };
+                _workers[(targetName, hostId, slot)] = worker = new DeviceWorker { Binding = binding };
             }
 
             return worker;
@@ -241,26 +242,26 @@ internal sealed partial class MobileRuntime
     /// <summary>A worker slot of its own for a context opened beside a worker's, which no prepared slot takes.</summary>
     internal int NextContextSlot() => int.MaxValue / 2 + Interlocked.Increment(ref _contextSlots);
 
-    /// <summary>Whether the runtime keeps a worker for a slot already.</summary>
-    internal bool HasWorker(string targetName, int slot)
+    /// <summary>Whether the runtime keeps a worker for a host's slot already.</summary>
+    internal bool HasWorker(string targetName, string? hostId, int slot)
     {
         lock (_workersGate)
         {
-            return _workers.ContainsKey((targetName, slot));
+            return _workers.ContainsKey((targetName, hostId, slot));
         }
     }
 
-    /// <summary>Takes the worker a slot keeps off the runtime, so it is disposed once.</summary>
-    internal DeviceWorker? TakeWorker(string targetName, int slot)
+    /// <summary>Takes the worker a host's slot keeps off the runtime, so it is disposed once.</summary>
+    internal DeviceWorker? TakeWorker(string targetName, string? hostId, int slot)
     {
         lock (_workersGate)
         {
-            return _workers.Remove((targetName, slot), out var worker) ? worker : null;
+            return _workers.Remove((targetName, hostId, slot), out var worker) ? worker : null;
         }
     }
 
-    /// <summary>Forgets a worker the runtime disposed, if it still holds that one for the slot.</summary>
-    internal void DropWorker((string Target, int Slot) slot, DeviceWorker worker)
+    /// <summary>Forgets a worker the runtime disposed, if it still holds that one for the owner.</summary>
+    internal void DropWorker((string Target, string? HostId, int Slot) slot, DeviceWorker worker)
     {
         lock (_workersGate)
         {
@@ -271,35 +272,50 @@ internal sealed partial class MobileRuntime
         }
     }
 
-    /// <summary>Takes every worker the runtime keeps, so each is disposed once.</summary>
-    private List<(string Target, int Slot, DeviceWorker Worker)> TakeWorkers()
+    /// <summary>Takes every worker the runtime keeps, or only those of one host's preparation, so each is disposed once.</summary>
+    private List<(string Target, string? HostId, int Slot, DeviceWorker Worker)> TakeWorkers(
+        (string Target, string? HostId)? owner = null
+    )
     {
         lock (_workersGate)
         {
-            var taken = _workers.Select(pair => (pair.Key.Target, pair.Key.Slot, pair.Value)).ToList();
-            _workers.Clear();
+            var taken = _workers
+                .Where(pair =>
+                    owner is not { } only
+                    || (
+                        string.Equals(pair.Key.Target, only.Target, StringComparison.Ordinal)
+                        && string.Equals(pair.Key.HostId, only.HostId, StringComparison.Ordinal)
+                    )
+                )
+                .Select(pair => (pair.Key.Target, pair.Key.HostId, pair.Key.Slot, pair.Value))
+                .ToList();
+            foreach (var entry in taken)
+            {
+                _workers.Remove((entry.Target, entry.HostId, entry.Slot));
+            }
+
             return taken;
         }
     }
 
-    /// <summary>Claims one worker slot for an attempt. Upstream's <c>startAttempt</c> refuses one while <c>this.attempt</c> is set.</summary>
-    internal void ClaimSlot(string targetName, int workerSlot)
+    /// <summary>Claims one worker slot of a host for an attempt. Upstream's <c>startAttempt</c> refuses one while <c>this.attempt</c> is set.</summary>
+    internal void ClaimSlot(string targetName, string? hostId, int workerSlot)
     {
         lock (_slotsGate)
         {
-            if (!_claimedSlots.Add((targetName, workerSlot)))
+            if (!_claimedSlots.Add((targetName, hostId, workerSlot)))
             {
                 throw DeviceSupport.InvalidState("an attempt is already running on this agent-device engine");
             }
         }
     }
 
-    /// <summary>Frees the worker slot an attempt held. A slot nobody holds stays free.</summary>
-    internal void ReleaseSlot(string targetName, int workerSlot)
+    /// <summary>Frees the worker slot of a host an attempt held. A slot nobody holds stays free.</summary>
+    internal void ReleaseSlot(string targetName, string? hostId, int workerSlot)
     {
         lock (_slotsGate)
         {
-            _claimedSlots.Remove((targetName, workerSlot));
+            _claimedSlots.Remove((targetName, hostId, workerSlot));
         }
     }
 
@@ -364,28 +380,41 @@ internal sealed partial class MobileRuntime
 
     /// <summary>
     /// Disposes every worker this runtime keeps and ends the attempts still running. Upstream's worker-level <c>dispose</c>: with a <paramref name="reuse"/>
-    /// signal that is not revoked, a leased device keeps its session for a replacement worker, and the lease is left to the run's finish.
+    /// signal that is not revoked, a leased device keeps its session for a replacement worker, and the lease is left to the run's finish. With an
+    /// <paramref name="owner"/>, only the workers and attempts that host's preparation owns are ended.
     /// </summary>
     internal async Task DisposeWorkersAsync(
         TimeSpan timeout,
         CancellationToken? reuse,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        (string Target, string? HostId)? owner = null
     )
     {
         foreach (var session in ActiveSurfaces)
         {
+            if (
+                owner is { } only
+                && (
+                    !string.Equals(session.Slot.Target, only.Target, StringComparison.Ordinal)
+                    || !string.Equals(session.Slot.HostId, only.HostId, StringComparison.Ordinal)
+                )
+            )
+            {
+                continue;
+            }
+
             if (Unregister(session))
             {
-                ReleaseSlot(session.Slot.Target, session.Slot.Slot);
+                ReleaseSlot(session.Slot.Target, session.Slot.HostId, session.Slot.Slot);
             }
         }
 
         await Task.WhenAll(
-                TakeWorkers()
+                TakeWorkers(owner)
                     .Select(entry =>
                         MobileSurface.DisposeWorkerAsync(
                             this,
-                            (entry.Target, entry.Slot),
+                            (entry.Target, entry.HostId, entry.Slot),
                             entry.Worker,
                             timeout,
                             reuse,
@@ -410,7 +439,7 @@ internal sealed partial class MobileRuntime
         try
         {
             await Task.WhenAll(
-                    DisposeWorkersAsync(info.CleanupTimeout, null, cancellationToken),
+                    DisposeWorkersAsync(info.CleanupTimeout, null, cancellationToken, (info.TargetName, info.HostId)),
                     Pool.FinishAsync(info, cancellationToken)
                 )
                 .ConfigureAwait(false);
@@ -904,7 +933,7 @@ internal sealed partial class MobileRuntime
     }
 
     /// <summary>
-    /// The core hook of upstream's <c>dispose</c>: <see cref="DisposeWorkersAsync(TimeSpan, CancellationToken?, CancellationToken)"/> with the reuse permission
+    /// The core hook of upstream's <c>dispose</c>: <see cref="DisposeWorkersAsync"/> with the reuse permission
     /// of <see cref="EngineDisposeContext.ReuseSignal"/>. A live signal keeps each worker's run-owned lease for a replacement, which the run's finish
     /// releases; a null or canceled signal closes the worker's session, as the run's own finish does.
     /// </summary>

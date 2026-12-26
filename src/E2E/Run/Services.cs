@@ -291,6 +291,9 @@ internal sealed class ServiceHooks
     /// <summary>The project root each start context gets; null leaves the current directory.</summary>
     public string? ProjectRoot { get; init; }
 
+    /// <summary>The environment each start context gets (upstream's <c>env</c>); null leaves the process's.</summary>
+    public IReadOnlyDictionary<string, string?>? Env { get; init; }
+
     /// <summary>A service's notice: its name, the line, and its level.</summary>
     public Action<string, string, NoticeLevel>? Notice { get; init; }
 
@@ -774,6 +777,11 @@ internal sealed class RunServices : IAppProcesses
         if (hooks.ProjectRoot is { } projectRoot)
         {
             context = context with { ProjectRoot = projectRoot };
+        }
+
+        if (hooks.Env is { } env)
+        {
+            context = context with { Env = env };
         }
 
         try

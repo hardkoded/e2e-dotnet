@@ -596,7 +596,8 @@ protected virtual IReadOnlyDictionary<string, string?> RunEnvironment { get; }
 ```
 
 
-The environment the workers of this run start with, under what prepare leaves them. Defaults to the process's.
+The environment this run's workers and services resolve against, under what prepare leaves them. Defaults to the process's. A service
+reads it in [Env](/api/E2E/ServiceStartContext/#E2E_ServiceStartContext_Env); runs in one process share a service only when their environments are the same.
 
 **Value:** [IReadOnlyDictionary&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 

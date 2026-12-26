@@ -142,10 +142,12 @@ internal static class ExploreHarness
         TimeSpan? timeout = null,
         bool catchUncaught = false,
         CancellationToken forceSignal = default,
-        IEngineDefinition? definition = null
+        IEngineDefinition? definition = null,
+        Action<E2E.Reports.RunEvent>? onEvent = null
     ) =>
         new()
         {
+            OnEvent = onEvent,
             CatchUncaught = catchUncaught,
             ForceSignal = forceSignal,
             Cwd = root,

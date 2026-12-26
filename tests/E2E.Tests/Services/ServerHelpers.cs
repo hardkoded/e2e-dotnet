@@ -18,8 +18,8 @@ internal static class ServerHelpers
         []
     );
 
-    internal static Task<RunOutcome> RunInProcess(E2EConfig config) =>
-        Runner.RunDiscoveredAsync(config, [Passes], _ => Task.CompletedTask);
+    internal static Task<RunOutcome> RunInProcess(E2EConfig config, IReadOnlyDictionary<string, string?>? env = null) =>
+        Runner.RunDiscoveredAsync(config, [Passes], _ => Task.CompletedTask, env: env);
 
     internal static IReadOnlyList<(string Code, string Message)> RunErrors(RunOutcome outcome) =>
         [.. outcome.Report.Run.Errors.Select(error => (error.Code, error.Message))];

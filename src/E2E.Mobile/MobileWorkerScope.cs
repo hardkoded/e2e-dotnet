@@ -589,16 +589,24 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
 
         // An attempt still running on it ends with the device: its slot is free for the next worker on it.
         running ??= _surface;
+        var hostId = running?.Slot.HostId ?? _init?.HostId;
         if (running is not null && runtime.Unregister(running))
         {
-            runtime.ReleaseSlot(running.Slot.Target, running.Slot.Slot);
+            runtime.ReleaseSlot(running.Slot.Target, running.Slot.HostId, running.Slot.Slot);
         }
 
-        if (runtime.TakeWorker(_target, _slot) is { } worker)
+        if (runtime.TakeWorker(_target, hostId, _slot) is { } worker)
         {
             CancellationToken? reuse = context.ReuseSignal is { IsCancellationRequested: false } live ? live : null;
             await MobileSurface
-                .DisposeWorkerAsync(runtime, (_target, _slot), worker, context.CleanupTimeout, reuse, context.Signal)
+                .DisposeWorkerAsync(
+                    runtime,
+                    (_target, hostId, _slot),
+                    worker,
+                    context.CleanupTimeout,
+                    reuse,
+                    context.Signal
+                )
                 .ConfigureAwait(false);
         }
     }
