@@ -4,6 +4,7 @@
 
 using System.Text.Json;
 using E2E.Engine;
+using Microsoft.Playwright;
 
 namespace E2E.Tests.History;
 
@@ -27,12 +28,34 @@ internal static class HistoryMoves
         await WithAttemptAsync(app, body);
     }
 
-    public static async Task WithAttemptAsync(TinySite app, Func<TinySite, Browser, IEngineSession, Task> body)
+    /// <summary>A fresh attempt in <paramref name="name"/>; a browser that is not installed runs nothing, as the other Firefox tests do.</summary>
+    public static async Task WithAttemptAsync(BrowserName name, Func<TinySite, Browser, IEngineSession, Task> body)
     {
-        await using var session = await new WebEngineAdapter(headless: true).StartAsync(
-            new EngineStartOptions { BaseUrl = app.Url, ActionTimeout = TimeSpan.FromSeconds(30) },
-            None
-        );
+        using var playwright = await Playwright.CreateAsync();
+        var browserType = name switch
+        {
+            BrowserName.Firefox => playwright.Firefox,
+            BrowserName.Webkit => playwright.Webkit,
+            _ => null,
+        };
+        if (browserType is not null && !File.Exists(browserType.ExecutablePath))
+        {
+            return;
+        }
+
+        using var app = await FixtureApp.StartAsync();
+        await WithAttemptAsync(app, body, name);
+    }
+
+    public static async Task WithAttemptAsync(
+        TinySite app,
+        Func<TinySite, Browser, IEngineSession, Task> body,
+        BrowserName name = BrowserName.Chromium
+    )
+    {
+        await using var session = await new WebEngineAdapter(
+            new WebEngineOptions { Headless = true, BrowserName = name }
+        ).StartAsync(new EngineStartOptions { BaseUrl = app.Url, ActionTimeout = TimeSpan.FromSeconds(30) }, None);
         var browser = new Browser(
             E2E.Engine.EngineSession.Unwrap(session) as IBrowserSession,
             "web",

@@ -501,7 +501,7 @@ public static class Explore
 
         E2EException? error = null;
         ReportExplore record;
-        IReadOnlyList<Exception> cleanup;
+        List<E2EException> cleanupErrors = [];
         InfrastructureException? uncaughtError = null;
         try
         {
@@ -576,7 +576,19 @@ public static class Explore
                 await appProcesses.StopAsync(appFailures.Add, options.ForceSignal).ConfigureAwait(false);
             }
 
-            cleanup = [.. closed, .. appFailures];
+            cleanupErrors =
+            [
+                .. closed
+                    .Concat(appFailures)
+                    .Select(failure =>
+                        ErrorSerializer.TranslateProvisioningError(
+                            failure,
+                            " while closing the exploration",
+                            CancellationToken.None
+                        )
+                    )
+                    .Select(failure => (E2EException)ErrorRedaction.Cause(failure, redactor.Redact)!),
+            ];
             uncaughtError = await uncaught.ReleaseAsync().ConfigureAwait(false);
             if (uncaughtError is not null)
             {
@@ -590,30 +602,24 @@ public static class Explore
                     )
                     .ConfigureAwait(false);
             }
-        }
 
-        var cleanupErrors = cleanup
-            .Select(failure =>
-                ErrorSerializer.TranslateProvisioningError(
-                    failure,
-                    " while closing the exploration",
-                    CancellationToken.None
-                )
-            )
-            .Select(failure => (E2EException)ErrorRedaction.Cause(failure, redactor.Redact)!)
-            .ToList();
-        // As upstream's runner records them, so the report ends with the errors the outcome ends with.
-        foreach (var failure in cleanupErrors)
-        {
-            HostRun.Failed(config, failure);
-            await ReportFile
-                .RecordRunErrorAsync(
-                    resultsDirectory,
-                    ReportError.Of(ErrorSerializer.Serialize(failure, config.ProjectRoot, redactor.Redact), "cleanup"),
-                    false,
-                    CancellationToken.None
-                )
-                .ConfigureAwait(false);
+            // As upstream's runner records them, so the report ends with the errors the outcome ends with. This runs in the finally,
+            // so a cancellation that skips the outcome still records its teardown failures before it goes on.
+            foreach (var failure in cleanupErrors)
+            {
+                HostRun.Failed(config, failure);
+                await ReportFile
+                    .RecordRunErrorAsync(
+                        resultsDirectory,
+                        ReportError.Of(
+                            ErrorSerializer.Serialize(failure, config.ProjectRoot, redactor.Redact),
+                            "cleanup"
+                        ),
+                        false,
+                        CancellationToken.None
+                    )
+                    .ConfigureAwait(false);
+            }
         }
 
         // As upstream's runner does at its end: a trace file that could not be written is an error of the run, so it is settled before the
