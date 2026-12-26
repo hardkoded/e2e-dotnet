@@ -76,7 +76,7 @@ public sealed class InsideAnAttemptTests
                 .ToBeAsync("done")
         );
         Assert.Matches(@"stopped at the attempt deadline after \d+ ms", error.Message);
-        Assert.Contains("last: received \"running\", expected \"done\"", error.Message, StringComparison.Ordinal);
+        Assert.Contains("last: expected \"running\" to be \"done\"", error.Message, StringComparison.Ordinal);
         Assert.True(DateTimeOffset.UtcNow - started < TimeSpan.FromSeconds(1));
     }
 

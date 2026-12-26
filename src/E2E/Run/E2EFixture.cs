@@ -1028,6 +1028,12 @@ public abstract class E2EFixture
         catch (Exception ex)
         {
             failed = true;
+            // A setup body that threw leaves its un-awaited calls noted beside its error (upstream's `abandonNotAwaited`).
+            await session
+                .NoteNotAwaitedAsync(
+                    ex is System.Reflection.TargetInvocationException { InnerException: { } thrown } ? thrown : ex
+                )
+                .ConfigureAwait(false);
             error = ex is System.Reflection.TargetInvocationException { InnerException: { } inner } ? inner : ex;
             try
             {

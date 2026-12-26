@@ -565,6 +565,17 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
         // A route or dialog handler that failed after the last step fails the attempt here, as a step would. A body that failed first keeps
         // its own failure as the verdict, and the handler's is only collected so it does not reach the next test.
         fixture.BodyDone();
+        // A body that failed or skipped notes what it left running beside its verdict, before the settle reads it as a passing body's.
+        var ended = Xunit.TestContext.Current.TestState;
+        if (ended is { Result: TestResult.Failed or TestResult.Skipped })
+        {
+            var cause =
+                ended.Result == TestResult.Skipped
+                    ? new SkipException("skipped")
+                    : ErrorForCache(ended, null, fixture._refused)!;
+            fixture.CurrentSession?.NoteNotAwaitedAsync(cause).GetAwaiter().GetResult();
+        }
+
         var late = fixture.SettleLate();
         if (Xunit.TestContext.Current.TestState is { Result: TestResult.Failed } state)
         {
@@ -574,6 +585,8 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
 
         if (late is not null)
         {
+            // xUnit keeps only a failure's type and message, so the failure is kept here for the report to read its code.
+            fixture._refused ??= late as TestException;
             Look(fixture, late);
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(late);
         }
@@ -786,7 +799,7 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
             );
         }
 
-        // The refusal of Fixme keeps its own code, which the host's type and message cannot carry.
+        // The refusal of Fixme, and what the body left running, keep their own code, which the host's type and message cannot carry.
         if (
             refused is not null
             && string.Equals(type, typeof(TestException).FullName, StringComparison.Ordinal)

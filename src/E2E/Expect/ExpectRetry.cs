@@ -354,7 +354,14 @@ internal static class ExpectRetry
         {
             // The phase ended the poll (its timeout fired, which the timer may do just ahead of the clock that reads the deadline): a poll its deadline cut tells its last failed assertion beside the phase's error.
             var now = clock.GetUtcNow();
-            if (!EndsAtOwn() && (Current() <= now || budget?.Reason?.Invoke() is not null) && last is not null)
+            // A poll its body left running was abandoned, not cut by a deadline: its ended scope reads a budget already over, which is not one to tell.
+            var abandoned = PollScopes.LeftRunning() && budget?.Reason?.Invoke() is null;
+            if (
+                !abandoned
+                && !EndsAtOwn()
+                && (Current() <= now || budget?.Reason?.Invoke() is not null)
+                && last is not null
+            )
             {
                 recordSecondaryError?.Invoke(AssertionFailure(false, endedAt ?? now));
             }
