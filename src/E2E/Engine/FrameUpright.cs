@@ -17,6 +17,9 @@ internal static class FrameUpright
 {
     private const string Marker = "data-e2e-upright-probe";
 
+    // How long a cleanup waits for a page that may no longer answer.
+    private static readonly TimeSpan CleanupBound = TimeSpan.FromSeconds(1);
+
     /// <summary>True when the border quad of <paramref name="element"/>, an iframe element, is an axis-aligned rectangle drawn left to right and top to bottom. False when it has no box model.</summary>
     [SlopwatchSuppress("SW003", "A frame element or target that went away mid-read has nothing left to clean up")]
     public static async Task<bool> IsDrawnUprightAsync(IPage page, IElementHandle element, OperationBudget budget)
@@ -27,62 +30,70 @@ internal static class FrameUpright
             return false;
         }
 
-        var token = Guid.NewGuid().ToString("N");
-        var session = await OpenSessionAsync(page, owner).ConfigureAwait(false);
+        var (session, _) = await OpenSessionWithinAsync(page, owner, budget).ConfigureAwait(false);
         try
         {
-            await budget
-                .WithinAsync(
-                    element.EvaluateAsync(
-                        "(el, args) => el.setAttribute(args.marker, args.token)",
-                        new { marker = Marker, token }
-                    )
-                )
-                .ConfigureAwait(false);
-            try
-            {
-                var backendNodeId = await FindAsync(session, token, budget).ConfigureAwait(false);
-                return backendNodeId is { } id && await QuadIsUprightAsync(session, id, budget).ConfigureAwait(false);
-            }
-            finally
-            {
-                try
-                {
-                    await element
-                        .EvaluateAsync("(el, marker) => el.removeAttribute(marker)", Marker)
-                        .ConfigureAwait(false);
-                }
-                catch (PlaywrightException)
-                {
-                    // The frame element went away with its document: no attribute left to remove.
-                }
-            }
+            var node = await FindAsync(session, element, budget).ConfigureAwait(false);
+            return node is { } found
+                && await QuadIsUprightAsync(session, found.GetProperty("backendNodeId").GetInt64(), budget)
+                    .ConfigureAwait(false);
         }
         finally
         {
-            try
-            {
-                await session.DetachAsync().ConfigureAwait(false);
-            }
-            catch (PlaywrightException)
-            {
-                // The target closed under the session.
-            }
+            await DetachQuietlyAsync(session).ConfigureAwait(false);
+        }
+    }
+
+    [SlopwatchSuppress("SW003", "A target that closed under the session has nothing left to detach")]
+    internal static async Task DetachQuietlyAsync(ICDPSession session)
+    {
+        try
+        {
+            await session.DetachAsync().WaitAsync(CleanupBound).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is PlaywrightException or TimeoutException)
+        {
+            // The target closed under the session, or no longer answers.
+        }
+    }
+
+    /// <summary><see cref="OpenSessionAsync"/> within <paramref name="budget"/>; a session that opens after it is detached.</summary>
+    internal static async Task<(ICDPSession Session, IFrame Root)> OpenSessionWithinAsync(
+        IPage page,
+        IFrame owner,
+        OperationBudget budget
+    )
+    {
+        var opening = OpenSessionAsync(page, owner);
+        try
+        {
+            return await budget.WithinAsync(opening).ConfigureAwait(false);
+        }
+        catch
+        {
+            _ = opening.ContinueWith(
+                static settled => DetachQuietlyAsync(settled.Result.Session),
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnRanToCompletion,
+                TaskScheduler.Default
+            );
+            throw;
         }
     }
 
     /// <summary>
     /// A CDP session on the target that holds <paramref name="owner"/>. A frame in the page's own process has no session of its own, so
-    /// the nearest ancestor that has one answers for it, as Playwright's own sessions do.
+    /// the nearest ancestor that has one answers for it, as Playwright's own sessions do. <c>Root</c> is the frame whose target it is.
     /// </summary>
     [SlopwatchSuppress("SW003", "A frame in the page's own process has no session, so the ancestor's is asked for")]
-    private static async Task<ICDPSession> OpenSessionAsync(IPage page, IFrame owner)
+    private static async Task<(ICDPSession Session, IFrame Root)> OpenSessionAsync(IPage page, IFrame owner)
     {
-        for (var frame = owner; frame.ParentFrame is not null; frame = frame.ParentFrame)
+        var frame = owner;
+        for (; frame.ParentFrame is not null; frame = frame.ParentFrame)
         {
             try
             {
-                return await page.Context.NewCDPSessionAsync(frame).ConfigureAwait(false);
+                return (await page.Context.NewCDPSessionAsync(frame).ConfigureAwait(false), frame);
             }
             catch (PlaywrightException ex)
                 when (ex.Message.Contains("does not have a separate CDP session", StringComparison.Ordinal))
@@ -91,10 +102,43 @@ internal static class FrameUpright
             }
         }
 
-        return await page.Context.NewCDPSessionAsync(page).ConfigureAwait(false);
+        return (await page.Context.NewCDPSessionAsync(page).ConfigureAwait(false), frame);
     }
 
-    private static async Task<long?> FindAsync(ICDPSession session, string token, OperationBudget budget)
+    /// <summary>The CDP node of <paramref name="element"/> in <paramref name="session"/>'s target, or null when the document no longer holds it.</summary>
+    [SlopwatchSuppress("SW003", "An element that went away with its document has no attribute left to remove")]
+    internal static async Task<JsonElement?> FindAsync(
+        ICDPSession session,
+        IElementHandle element,
+        OperationBudget budget
+    )
+    {
+        // Its own name per read, so a concurrent read of the same element does not take the marker away.
+        var marker = $"{Marker}-{Guid.NewGuid():N}";
+        try
+        {
+            await budget
+                .WithinAsync(element.EvaluateAsync("(el, marker) => el.setAttribute(marker, '')", marker))
+                .ConfigureAwait(false);
+            return await FindMarkedAsync(session, marker, budget).ConfigureAwait(false);
+        }
+        finally
+        {
+            try
+            {
+                await element
+                    .EvaluateAsync("(el, marker) => el.removeAttribute(marker)", marker)
+                    .WaitAsync(CleanupBound)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is PlaywrightException or TimeoutException)
+            {
+                // The element went away with its document, or the page no longer answers.
+            }
+        }
+    }
+
+    private static async Task<JsonElement?> FindMarkedAsync(ICDPSession session, string marker, OperationBudget budget)
     {
         await budget.WithinAsync(session.SendAsync("DOM.enable")).ConfigureAwait(false);
         var flat = await budget
@@ -112,10 +156,7 @@ internal static class FrameUpright
 
         foreach (var node in nodes.EnumerateArray())
         {
-            if (
-                !node.TryGetProperty("attributes", out var attributes)
-                || !node.TryGetProperty("backendNodeId", out var id)
-            )
+            if (!node.TryGetProperty("attributes", out var attributes))
             {
                 continue;
             }
@@ -123,9 +164,9 @@ internal static class FrameUpright
             var pairs = attributes.EnumerateArray().Select(each => each.GetString()).ToList();
             for (var index = 0; index + 1 < pairs.Count; index += 2)
             {
-                if (pairs[index] == Marker && pairs[index + 1] == token)
+                if (pairs[index] == marker)
                 {
-                    return id.GetInt64();
+                    return node.Clone();
                 }
             }
         }
