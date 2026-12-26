@@ -125,7 +125,7 @@ public sealed class AgentToolPackTests
     }
 
     [Fact]
-    public async Task Hands_a_custom_tool_the_running_attempts_session_and_client()
+    public async Task Hands_a_custom_tool_the_open_handles_session_and_client()
     {
         var iosHarness = Harness.Create();
         var androidHarness = Android();
