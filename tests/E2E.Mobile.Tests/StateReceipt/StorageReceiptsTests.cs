@@ -204,7 +204,10 @@ public sealed class StorageReceiptsTests : StateTestBase
         await original.OpenAppAsync(Call());
         await original.SetStorageAsync(Snapshot, Call());
         Assert.Equal("INVALID_STATE", (await Rejection(original.ObserveAsync(Call()))).Code);
-        await original.Handle.Session!.OpenApp!(new MobileAppOpenOptions { LaunchArguments = ["--restored"] }, Call());
+        await original.Handle.OpenApp!(
+            new MobileAppOpenOptions { LaunchArguments = ["--restored"] },
+            StateHarness.Of(Call())
+        );
         var args = original.Fake.LastArgs("apps.open")!;
         Assert.True(args["relaunch"]!.GetValue<bool>());
         Assert.Equal(["--restored"], args["launchArgs"]!.AsArray().Select(arg => arg!.GetValue<string>()));
@@ -276,7 +279,7 @@ public sealed class StorageReceiptsTests : StateTestBase
         );
         var original = slot.Original;
         await original.OpenAppAsync(Call());
-        var snapshot = await original.Handle.Observe!(Call(), null);
+        var snapshot = await original.Handle.Observe!(null, StateHarness.Of(Call()));
         var about = Walk(snapshot.Root).First(node => node.Name == "About" && node.Ref.Id != "root");
         try
         {
@@ -285,7 +288,7 @@ public sealed class StorageReceiptsTests : StateTestBase
                 "NODE_STALE",
                 (
                     await Rejection(async () =>
-                        await original.Handle.Perform!(about.Ref, new LocatorAction.Tap(), Call())
+                        await original.Handle.Perform!(about.Ref, new LocatorAction.Tap(), StateHarness.Of(Call()))
                     )
                 ).Code
             );

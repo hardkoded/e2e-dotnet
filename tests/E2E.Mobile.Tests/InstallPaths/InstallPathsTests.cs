@@ -70,18 +70,18 @@ public sealed class InstallPathsTests
         var before = h.Fake.Calls.Count;
         Assert.Equal(
             "INVALID_ARGUMENT",
-            (await Assert.ThrowsAsync<TestException>(() => session.Surface.InstallAppAsync(""))).Code
+            (await Assert.ThrowsAsync<TestException>(() => session.InstallAppAsync(""))).Code
         );
         Assert.Equal(
             "INVALID_ARGUMENT",
-            (await Assert.ThrowsAsync<TestException>(() => session.Surface.InstallAppAsync("daemon.apk", options))).Code
+            (await Assert.ThrowsAsync<TestException>(() => session.InstallAppAsync("daemon.apk", options))).Code
         );
         Assert.Equal([], h.Fake.Calls.Skip(before).ToList());
 
         var installed = new InstalledApp(app, app);
-        Assert.Equal(installed, await session.Surface.InstallAppAsync());
-        Assert.Equal(installed, await session.Surface.InstallAppAsync("runner.apk", options));
-        Assert.Equal(installed, await session.Surface.InstallAppAsync(daemonBuild, options));
+        Assert.Equal(installed, await session.InstallAppAsync());
+        Assert.Equal(installed, await session.InstallAppAsync("runner.apk", options));
+        Assert.Equal(installed, await session.InstallAppAsync(daemonBuild, options));
         var method = reinstall ? DeviceMethods.AppsReinstall : DeviceMethods.AppsInstall;
         Assert.Equal(
             [DeviceMethods.AppsInstall, method, method],
@@ -215,14 +215,14 @@ public sealed class InstallPathsTests
     }
 
     /// <summary>The engine over the real client factory and the scripted daemon, started on its one slot with the app opened.</summary>
-    private static async Task<(MobileEngineAdapter Engine, DeviceSession Session)> LaunchAsync(
+    private static async Task<(TestEngine Engine, MobileSurface Session)> LaunchAsync(
         ScriptedDaemon daemon,
         MobilePlatform platform,
         MobileCoordinates? coordinates = null
     )
     {
         var app = new MobileAppDeclaration { BundleId = "com.example.app" };
-        var engine = new MobileEngineAdapter(
+        var engine = new TestEngine(
             new MobileOptions
             {
                 Platform = platform,
@@ -266,7 +266,7 @@ public sealed class InstallPathsTests
     {
         await using var daemon = new ScriptedDaemon([]);
         var app = new MobileAppDeclaration { BundleId = "com.example.app" };
-        var engine = new MobileEngineAdapter(
+        var engine = new TestEngine(
             new MobileOptions
             {
                 Platform = MobilePlatform.Android,
@@ -318,7 +318,7 @@ public sealed class InstallPathsTests
         await using var daemon = new ScriptedDaemon(capable ? ["android-dp-coordinates"] : []);
         var (engine, session) = await LaunchAsync(daemon, MobilePlatform.Android, coordinates);
 
-        foreach (var raw in new[] { session.Device.UnstableRaw, MobileTools.UnstableDeviceSession(engine) })
+        foreach (var raw in new[] { session.Device.UnstableRaw, MobileTools.UnstableDeviceSession(engine.Definition) })
         {
             await raw.Client.CallAsync("apps.list", raw.Selection.ToArgs(), CancellationToken.None);
         }

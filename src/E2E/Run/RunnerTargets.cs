@@ -37,6 +37,23 @@ internal static partial class Runner
         var betweenTargets = new System.Collections.Concurrent.ConcurrentQueue<E2EException>();
         var next = 0;
         DateTimeOffset? plannedAt = null;
+        // The cleanup failures of the engines' preparation (upstream's `recordFailure(cause, 'cleanup')`).
+        var prepareCleanup = new System.Collections.Concurrent.ConcurrentQueue<(ReportError Error, int ExitCode)>();
+        void RecordPrepareCleanup(Exception failure)
+        {
+            var configured = Redactor.For(config.AllSecrets);
+            var error = ReportError.Of(
+                ErrorSerializer.Serialize(failure, config.ProjectRoot, text =>
+                    Secrecy.RedactError(configured.Redact(text))
+                ),
+                "cleanup"
+            );
+            RunEvents.Emit(new RunErrorEvent(EventWire.Error(error)));
+            prepareCleanup.Enqueue(
+                (error, ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category))
+            );
+        }
+
         using var failureObservation = targetFailures.Observe(failure =>
         {
             if (
@@ -54,10 +71,30 @@ internal static partial class Runner
             // Before any service or prepare, as upstream's runner says them once the run is planned.
             EmitRunNotices(options, config, config.Targets);
 
-            await ProvisionEnginesAsync(options, config, prepared, reservations, cancellationToken)
-                .ConfigureAwait(false);
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(
+                cancellationToken,
+                options.InterruptSignal
+            );
+            var provisioning = ProvisionedAsync(
+                options,
+                config,
+                prepared,
+                reservations,
+                stop.Token,
+                RecordPrepareCleanup
+            );
+            await ((Task)provisioning).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            // A run interrupted while an engine prepared goes on: each target's run ends as interrupted (upstream's `runner.ts`).
+            if (!options.InterruptSignal.IsCancellationRequested || cancellationToken.IsCancellationRequested)
+            {
+                await provisioning.ConfigureAwait(false);
+            }
+
             plannedAt = DateTimeOffset.UtcNow;
-            EmitPlan(options, config.Targets);
+            if (!options.InterruptSignal.IsCancellationRequested)
+            {
+                EmitPlan(options, config.Targets);
+            }
 
             for (var index = 0; index < config.Targets.Count; index++)
             {
@@ -163,6 +200,12 @@ internal static partial class Runner
             }
         }
 
+        foreach (var (error, code) in prepareCleanup)
+        {
+            runErrors.Add(error);
+            finishCodes.Add(code);
+        }
+
         if (
             await ReportFile.WriteAiTraceAsync(resultsRoot, CancellationToken.None).ConfigureAwait(false) is
             { } traceFailure
@@ -249,6 +292,72 @@ internal static partial class Runner
     }
 
     /// <summary>
+    /// <see cref="ProvisionEnginesAsync"/> under <paramref name="signal"/>, after the stops an earlier run left in flight (upstream's
+    /// <c>provisioning</c> and <c>provisioned</c> in <c>runner.ts</c>). A prepare still running when the signal fires gets
+    /// <see cref="E2EConfig.CleanupTimeout"/> to settle: one that does not is a <c>CLEANUP_TIMEOUT</c> for <paramref name="recordFailure"/>,
+    /// and what it prepares late is released once it does.
+    /// </summary>
+    private static async Task ProvisionedAsync(
+        RunOptions options,
+        E2EConfig config,
+        PreparedEngines prepared,
+        HostReservations reservations,
+        CancellationToken signal,
+        Action<Exception> recordFailure
+    )
+    {
+        await Time.WithinCleanupBudget(ManagedProcess.StopsSettled(), signal, config.CleanupTimeout)
+            .ConfigureAwait(false);
+        var provisioning = ProvisionEnginesAsync(options, config, prepared, reservations, signal);
+        await provisioning.WaitAsync(signal).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        // Once the signal fired, how the prepare ends is not the run's failure (upstream's `failed`).
+        if (!signal.IsCancellationRequested)
+        {
+            await provisioning.ConfigureAwait(false);
+            return;
+        }
+
+        var settled = provisioning.ContinueWith(
+            static task => _ = task.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.None,
+            TaskScheduler.Default
+        );
+        try
+        {
+            await settled.WaitAsync(config.CleanupTimeout, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            AbandonedWork.LeaveWorkBehind();
+            prepared.AbandonPreparing();
+            recordFailure(
+                new InfrastructureException(
+                    "CLEANUP_TIMEOUT",
+                    "an engine was still preparing when the cleanup budget ended"
+                )
+            );
+            var finish = new FinishScope
+            {
+                RunId = AttemptReport.RunId,
+                Env = options.Env ?? PreparedEngines.ProcessEnvironment(),
+                CleanupTimeout = config.CleanupTimeout,
+                Notice = (target, line) =>
+                    Console.Error.WriteLine($"e2e: {target}: {Redactor.For(config.AllSecrets).Redact(line)}"),
+                OnFailure = recordFailure,
+            };
+            _ = settled.ContinueWith(
+                _ => ManagedProcess.TrackStop(prepared.ReleaseLateAsync(finish)),
+                CancellationToken.None,
+                TaskContinuationOptions.None,
+                TaskScheduler.Default
+            );
+        }
+
+        signal.ThrowIfCancellationRequested();
+    }
+
+    /// <summary>
     /// Prepares the engine of every target before the first target runs, one after another, as upstream's <c>provisionEngines</c> does: what a
     /// target's prepare reserves is what a later target's guest host is told. An in-tree engine, an engine handle, and a declared engine
     /// definition are all prepared here, the hooks told the target's configured app. Partial: the guest metadata and overrides are not ported.
@@ -259,14 +368,12 @@ internal static partial class Runner
         E2EConfig config,
         PreparedEngines prepared,
         HostReservations reservations,
-        CancellationToken cancellationToken
+        CancellationToken signal
     )
     {
-        // The run's interrupt stops the admission of a later target's prepare, as it stops a target run from starting.
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, options.InterruptSignal);
         foreach (var target in config.Targets)
         {
-            stop.Token.ThrowIfCancellationRequested();
+            signal.ThrowIfCancellationRequested();
             // The environment the target's worker is started with, so its prepare sees the same one.
             var targetEnv = options.Env is null
                 ? PreparedEngines.ProcessEnvironment()
@@ -281,6 +388,7 @@ internal static partial class Runner
                 FinishNotice = (name, line) =>
                     Console.Error.WriteLine($"e2e: {name}: {Redactor.For(config.AllSecrets).Redact(line)}"),
                 ReserveHost = reservations.Reserve,
+                Signal = signal,
             };
             // A target no test runs on is not provisioned.
             if (!TargetIsPlanned(options, target))
@@ -309,14 +417,14 @@ internal static partial class Runner
             _ =
                 definition is not null
                     ? await prepared
-                        .PrepareAsync(definition, target.Name, 1, scope, app, stop.Token, shared: true)
+                        .PrepareAsync(definition, target.Name, 1, scope, app, CancellationToken.None, shared: true)
                         .ConfigureAwait(false)
                 : handle is not null
                     ? await prepared
-                        .PrepareAsync(handle, target.Name, 1, scope, app, stop.Token, shared: true)
+                        .PrepareAsync(handle, target.Name, 1, scope, app, CancellationToken.None, shared: true)
                         .ConfigureAwait(false)
                 : await prepared
-                    .PrepareAsync(engine!, target.Name, 1, scope, stop.Token, shared: true)
+                    .PrepareAsync(engine!, target.Name, 1, scope, CancellationToken.None, shared: true)
                     .ConfigureAwait(false);
             Resources.RefuseNoCapacity(
                 definition?.Name ?? handle?.Name ?? engine!.Name,

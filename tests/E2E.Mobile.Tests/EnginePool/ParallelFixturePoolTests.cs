@@ -68,8 +68,8 @@ public sealed class ParallelFixturePoolTests
 
         var firstSession = await first.Boot("ios", 0, Harness.WorkerEnv(firstPrepared));
         var secondSession = await second.Boot("ios", 0, Harness.WorkerEnv(secondPrepared));
-        Assert.Equal("U-17", firstSession.Surface.BoundDevice.DeviceId);
-        Assert.Equal("U-17P", secondSession.Surface.BoundDevice.DeviceId);
+        Assert.Equal("U-17", firstSession.BoundDevice.DeviceId);
+        Assert.Equal("U-17P", secondSession.BoundDevice.DeviceId);
         Assert.Empty(first.Sessions.Intersect(second.Sessions));
         Assert.All(first.Sessions.Concat(second.Sessions), session =>
             Assert.Matches(@"-run_1\.[0-9]+-t[0-9a-f]{8}-0$", session)
@@ -213,18 +213,11 @@ public sealed class ParallelFixturePoolTests
         var failing = Pooled(pool, coordinator);
         var prepared = await failing.Engine.PrepareAsync(failing.PrepareInfo(1), CancellationToken.None);
 
-        var refused = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            failing.Engine.StartAsync(
-                new EngineStartOptions
-                {
-                    BaseUrl = "https://example.com",
-                    ProjectRoot = Harness.ProjectRoot,
-                    Env = Harness.WorkerEnv(prepared),
-                },
-                CancellationToken.None
-            )
+        failing.Fake.Respond(DeviceMethods.DevicesBoot, _ => throw new InvalidOperationException("no simulator"));
+        var refused = await Assert.ThrowsAnyAsync<Exception>(() =>
+            failing.Boot("ios", env: Harness.WorkerEnv(prepared))
         );
-        Assert.Contains("app.url", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("no simulator", refused.Message, StringComparison.Ordinal);
         Assert.Contains(DeviceMethods.SessionsClose, failing.Fake.Methods());
 
         var next = Pooled(pool, coordinator);
@@ -282,15 +275,16 @@ public sealed class ParallelFixturePoolTests
 
         var first = Pooled(pool, coordinator);
         var firstPrepared = await engines.PrepareAsync(
-            first.Engine,
+            first.Engine.Definition.AsDefinition(),
             "ios",
             1,
             Scope(),
+            null,
             CancellationToken.None,
             shared: true
         );
         Assert.NotNull(firstPrepared);
-        var firstEnv = EngineHandleBridge.EnvOf(firstPrepared);
+        var firstEnv = ((MobileResource)firstPrepared.Workers![0]).Env;
         var firstSession = await first.Boot(
             "ios",
             0,
@@ -302,10 +296,18 @@ public sealed class ParallelFixturePoolTests
 
         var second = Pooled(pool, coordinator);
         var secondPrepared = await engines
-            .PrepareAsync(second.Engine, "ios", 1, Scope(), CancellationToken.None, shared: true)
+            .PrepareAsync(
+                second.Engine.Definition.AsDefinition(),
+                "ios",
+                1,
+                Scope(),
+                null,
+                CancellationToken.None,
+                shared: true
+            )
             .WaitAsync(TimeSpan.FromSeconds(10));
         Assert.NotNull(secondPrepared);
-        var secondEnv = EngineHandleBridge.EnvOf(secondPrepared);
+        var secondEnv = ((MobileResource)secondPrepared.Workers![0]).Env;
         Assert.Equal("""[{"deviceId":"U-17"}]""", secondEnv[Harness.PoolVariableIn(secondEnv, "IOS")]);
         await second.Engine.FinishAsync(Harness.FinishInfo(targetName: "ios"), CancellationToken.None);
     }

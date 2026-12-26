@@ -147,7 +147,7 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
     private sealed class Pool
     {
         private readonly List<(string Session, FakeDeviceClient Fake)> _clients = [];
-        private readonly MobileEngineAdapter _engine;
+        private readonly TestEngine _engine;
         private readonly MobileAppDeclaration _app = new() { BundleId = "Settings" };
 
         public Pool(Action<FakeDeviceClient, string> script, Func<MobileOptions, MobileOptions>? configure = null)
@@ -159,7 +159,7 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
                 App = _app,
             };
             options = configure?.Invoke(options) ?? options;
-            _engine = new MobileEngineAdapter(options, (session, _) =>
+            _engine = new TestEngine(options, (session, _) =>
             {
                 var fake = new FakeDeviceClient();
                 script(fake, session);
@@ -212,38 +212,20 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
         }
 
         /// <summary>Starts the worker of slot 0 on what prepare left, then a second context beside it, as upstream's <c>h.open()</c> twice does.</summary>
-        public async Task<(EngineHandle Root, EngineHandle Second)> StartWithSecondContextAsync()
+        public async Task<(
+            TestWorker Worker,
+            EngineSessionHandle Root,
+            EngineSessionHandle Second
+        )> StartWithSecondContextAsync()
         {
-            async Task<EngineHandle> Started(EngineHandle? parent, string id)
-            {
-                var handle = parent is null ? MobileEngine.BuildHandle(_engine.Runtime) : parent.Sibling!();
-                await handle.Init!(
-                    new EngineInitInfo
-                    {
-                        RunId = "run-1",
-                        TargetName = "ios",
-                        WorkerSlot = 0,
-                        Env = _env,
-                        ProjectRoot = Harness.ProjectRoot,
-                        Log = Lines.Add,
-                    }
-                );
-                await handle.StartAttempt!(
-                    new EngineAttemptContext
-                    {
-                        AttemptId = id,
-                        ArtifactsDir = Path.Combine(Harness.ProjectRoot, "artifacts"),
-                        ResolveSecret = (_, _) => throw new InvalidOperationException("no secrets"),
-                        AppLog = _ => { },
-                        Navigation = _ => { },
-                        Environment = _ => { },
-                    }
-                );
-                return handle;
-            }
-
-            var root = await Started(null, "a1");
-            return (root, await Started(root, "a2"));
+            var worker = await TestWorker.StartAsync(
+                _engine.Definition,
+                Harness.ProjectRoot,
+                env: _env,
+                log: Lines.Add
+            );
+            var root = await worker.OpenAsync("a1");
+            return (worker, root, await worker.OpenAsync("a2"));
         }
 
         public string? LastBootedUdid()
@@ -379,12 +361,13 @@ public sealed class ADeviceAnotherAgentDeviceSessionHoldsTests
             options => options with { Devices = ["A", "B", "C"] }
         );
         Assert.Equal(Ids("A"), await pool.PrepareAsync());
-        var (root, second) = await pool.StartWithSecondContextAsync();
+        var (worker, root, second) = await pool.StartWithSecondContextAsync();
         Assert.Contains("B is held by agent-device session \"e2e-other\"; trying the next free device", pool.Lines);
         Assert.Equal("C", pool.LastBootedUdid());
         Assert.Matches($"^{Regex.Escape(Harness.SessionFor("ios", 0))}-ctx-[0-9a-f]{{8}}\\z", pool.LastSession());
-        await second.EndAttempt!(new EngineCleanupContext(CancellationToken.None, TimeSpan.FromSeconds(5)));
-        await root.EndAttempt!(new EngineCleanupContext(CancellationToken.None, TimeSpan.FromSeconds(5)));
+        await second.Dispose!(new EngineDisposeOptions { Timeout = TimeSpan.FromSeconds(5) });
+        await root.Dispose!(new EngineDisposeOptions { Timeout = TimeSpan.FromSeconds(5) });
+        await worker.DisposeAsync();
     }
 
     private static bool Reserved(List<string> reserved, string device)

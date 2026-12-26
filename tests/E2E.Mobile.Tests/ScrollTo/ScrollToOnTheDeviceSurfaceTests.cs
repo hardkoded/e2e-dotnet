@@ -34,7 +34,7 @@ public sealed class ScrollToOnTheDeviceSurfaceTests
         h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => list[Math.Min(taken++, list.Length - 1)].DeepClone());
     }
 
-    private static async Task<(Harness H, DeviceSession Session)> OpenedAsync()
+    private static async Task<(Harness H, MobileSurface Session)> OpenedAsync()
     {
         var h = Harness.Create();
         return (h, await OpenAttempt(h));

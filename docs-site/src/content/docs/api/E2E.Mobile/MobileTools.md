@@ -30,13 +30,13 @@ Each tool is scoped to the platforms of the engines it was built from, so a mixe
 ## Methods
 
 <a id="E2E_Mobile_MobileTools_Create_"></a>
-<a id="E2E_Mobile_MobileTools_Create_E2E_Engine_IEngine___"></a>
+<a id="E2E_Mobile_MobileTools_Create_E2E_Engine_IEngineDefinition___"></a>
 
-### Create(params IEngine[])
+### Create(params IEngineDefinition[])
 
 
 ```csharp
-public static IReadOnlyDictionary<string, AgentTool> Create(params IEngine[] handles)
+public static IReadOnlyDictionary<string, AgentTool> Create(params IEngineDefinition[] handles)
 ```
 
 
@@ -51,18 +51,18 @@ in the same app.
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `handles` | `IEngine[]` |  |
+| `handles` | `IEngineDefinition[]` |  |
 
 **Returns:** [IReadOnlyDictionary&lt;string, AgentTool&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 
 <a id="E2E_Mobile_MobileTools_TvTools_"></a>
-<a id="E2E_Mobile_MobileTools_TvTools_E2E_Engine_IEngine___"></a>
+<a id="E2E_Mobile_MobileTools_TvTools_E2E_Engine_IEngineDefinition___"></a>
 
-### TvTools(params IEngine[])
+### TvTools(params IEngineDefinition[])
 
 
 ```csharp
-public static IReadOnlyDictionary<string, AgentTool> TvTools(params IEngine[] handles)
+public static IReadOnlyDictionary<string, AgentTool> TvTools(params IEngineDefinition[] handles)
 ```
 
 
@@ -75,18 +75,18 @@ Upstream's `tvTools`.
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `handles` | `IEngine[]` |  |
+| `handles` | `IEngineDefinition[]` |  |
 
 **Returns:** [IReadOnlyDictionary&lt;string, AgentTool&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 
 <a id="E2E_Mobile_MobileTools_UnstableDeviceSession_"></a>
-<a id="E2E_Mobile_MobileTools_UnstableDeviceSession_E2E_Engine_IEngine___"></a>
+<a id="E2E_Mobile_MobileTools_UnstableDeviceSession_E2E_Engine_IEngineDefinition___"></a>
 
-### UnstableDeviceSession(params IEngine[])
+### UnstableDeviceSession(params IEngineDefinition[])
 
 
 ```csharp
-public static RawDeviceSession UnstableDeviceSession(params IEngine[] handles)
+public static RawDeviceSession UnstableDeviceSession(params IEngineDefinition[] handles)
 ```
 
 
@@ -99,6 +99,6 @@ Pass every device engine the config declares. Outside an attempt it throws `INVA
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `handles` | `IEngine[]` |  |
+| `handles` | `IEngineDefinition[]` |  |
 
 **Returns:** [RawDeviceSession](/api/E2E.Mobile/RawDeviceSession/)

@@ -68,7 +68,7 @@ public sealed class RunCommandTimeoutSignalTests
         using var signal = new CancellationTokenSource();
         try
         {
-            var surface = session.Surface;
+            var surface = session;
             var dismissing = surface.DismissKeyboardAsync(
                 signal.Token,
                 surface.InputBudget("keyboard dismiss", signal.Token, timeout.Token)

@@ -571,6 +571,10 @@ public sealed class E2ESession : IAsyncDisposable
                     LaunchTimeout = options.LaunchTimeout,
                     CleanupTimeout = options.CleanupTimeout,
                     Overrides = options.Overrides,
+                    // What a v2 engine's worker is started with: its relative build paths resolve from the project root.
+                    ProjectRoot = projectRoot,
+                    App = options.HookApp,
+                    Headed = options.Headed,
                     OnNotice = notice,
                     Start = attemptStart,
                     Debug = new DebugTrace(options.Debug),

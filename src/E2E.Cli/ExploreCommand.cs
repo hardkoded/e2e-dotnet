@@ -259,6 +259,18 @@ internal static partial class ExploreCommand
             Notice = message => stderr.WriteLine(Notice(message)),
         };
 
+        // An interrupted exploration that had started still ends with its run errors and summary (upstream's `run-finished`).
+        int Interrupted()
+        {
+            if (started)
+            {
+                RunEvents.Emit(new RunFinishedEvent { Status = ReportRunStatus.Interrupted, ExitCode = 130 });
+                reporter.Rows([]);
+            }
+
+            return 130;
+        }
+
         ExploreOutcome outcome;
         try
         {
@@ -268,7 +280,7 @@ internal static partial class ExploreCommand
             when (ex.Code == EngineErrorCodes.Cancelled && cancellationToken.IsCancellationRequested)
         {
             // Opening the host reports an interrupt as CANCELLED, not as OperationCanceledException.
-            return 130;
+            return Interrupted();
         }
         catch (E2EException ex)
         {
@@ -292,7 +304,7 @@ internal static partial class ExploreCommand
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            return 130;
+            return Interrupted();
         }
 
         // The run's end reaches the reporter as `run-finished`, then the rows that close the output.

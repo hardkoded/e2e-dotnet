@@ -7,32 +7,6 @@ using E2E.Engine;
 namespace E2E.Mobile;
 
 /// <summary>
-/// What a context on a <see cref="MobileEngineAdapter"/> holds beside <c>App</c>: its <see cref="Context"/> (the app on the device, with the device's
-/// members flat on it), its <see cref="Screen"/>, and the app's builds as <see cref="App"/>. Read it from <c>context.Members&lt;MobileFixtures&gt;()</c>
-/// after a typed <see cref="Launch.LaunchAsync{TFixtures}(E2E.Engine.IEngine{TFixtures}, LaunchOptions, CancellationToken)"/>. Upstream's
-/// <c>MobileFixtures</c> (<c>mobile/fixtures.ts</c>); a handle's extension adds the same <see cref="Device"/> members as <c>context.Members&lt;Device&gt;()</c>
-/// and as the deprecated <c>device</c> alias.
-/// </summary>
-public sealed class MobileFixtures
-{
-    internal MobileFixtures(MobileContext context, Screen screen, MobileApp app)
-    {
-        Context = context;
-        Screen = screen;
-        App = app;
-    }
-
-    /// <summary>The app of the device: its <c>InstallAsync</c>, <c>UninstallAsync</c>, and <c>IsInstalledAsync</c>, read through <c>app.Members&lt;MobileApp&gt;()</c>.</summary>
-    public MobileApp App { get; }
-
-    /// <summary>The app on the device, with the device management flat on it: <c>Context.SetLocaleAsync(...)</c>.</summary>
-    public MobileContext Context { get; }
-
-    /// <summary>The app's one screen: the same object as the context's <c>Screen</c>.</summary>
-    public Screen Screen { get; }
-}
-
-/// <summary>
 /// The app of a mobile target: what the engine adds to core's <c>App</c>, read as <c>app.Members&lt;MobileApp&gt;()</c>. Upstream's <c>MobileApp</c>
 /// (<c>mobile/fixtures.ts</c>), which extends core's <c>App</c> with builds; a C# object takes no members at run time.
 /// </summary>

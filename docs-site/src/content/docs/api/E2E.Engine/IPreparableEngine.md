@@ -28,8 +28,6 @@ the session opens and finish when it closes, on every path.
 .NET-only name: upstream tests the engine handle for the members. [WebEngineAdapter](/api/E2E.Engine/WebEngineAdapter/) does not implement it, because it leases
 for the attempt it starts.
 
-**Derived:** [MobileEngineAdapter](/api/E2E.Mobile/MobileEngineAdapter/)
-
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/IPreparableEngine.cs)
 
 ## Methods
