@@ -98,20 +98,30 @@ internal sealed partial class MobileRuntime
 
     /// <summary>Creates the runtime over the local agent-device daemon, or the daemon a lease names. Needs Node 22.12 or newer at run time. A provider that implements <see cref="IDeviceClientSource"/> makes the clients itself instead.</summary>
     internal MobileRuntime(MobileOptions options)
-        : this(options, ClientsOf(options)) { }
+        : this(options, ClientsOf(options), EnsureLocalDaemonAsync) { }
 
-    /// <summary>Creates the runtime over a client of the caller's making: the seam unit tests script.</summary>
-    internal MobileRuntime(MobileOptions options, DeviceClientFactory createClient)
+    /// <summary>
+    /// Creates the runtime over a client of the caller's making: the seam unit tests script. <paramref name="startDaemon"/> starts the
+    /// local daemon; without one nothing is started (upstream's <c>mobileRuntime</c>).
+    /// </summary>
+    internal MobileRuntime(
+        MobileOptions options,
+        DeviceClientFactory createClient,
+        Func<CancellationToken, Task>? startDaemon = null
+    )
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(createClient);
         Validate(options);
         Options = options;
         CreateClient = createClient;
+        _startDaemon = startDaemon ?? (static _ => Task.CompletedTask);
         Pool = new DevicePool(options, createClient);
     }
 
     public MobileOptions Options { get; }
+
+    private readonly Func<CancellationToken, Task> _startDaemon;
 
     /// <summary>
     /// .NET-only: splits a configured device pool among the parallel test fixtures of this process. <c>MobileAppHost</c> attaches
@@ -124,6 +134,28 @@ internal sealed partial class MobileRuntime
 
     /// <summary>How a surface's client is made, for its session and connection.</summary>
     internal DeviceClientFactory CreateClient { get; }
+
+    /// <summary>Starts the local daemon, or finds the one that runs; a cancel ends the wait. Upstream's <c>ensureDaemon</c>.</summary>
+    internal async Task EnsureDaemonAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _startDaemon(cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw DeviceSupport.Cancelled("starting the agent-device daemon cancelled");
+        }
+    }
+
+    /// <summary>Upstream's <c>ensureLocalDaemon</c>: a remote daemon at <c>AGENT_DEVICE_DAEMON_BASE_URL</c> is not ours to start.</summary>
+    private static async Task EnsureLocalDaemonAsync(CancellationToken cancellationToken)
+    {
+        if (AgentDeviceDaemon.NonBlank(Environment.GetEnvironmentVariable("AGENT_DEVICE_DAEMON_BASE_URL")) is null)
+        {
+            await AgentDeviceDaemon.LocalAsync(null, cancellationToken).ConfigureAwait(false);
+        }
+    }
 
     /// <summary>The code that performs node actions, keys, scrolls, and screenshots.</summary>
     internal IDeviceActions Actions { get; set; } = new DeviceActions();

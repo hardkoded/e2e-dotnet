@@ -49,6 +49,22 @@ public sealed class WithAnAttachedSessionTests : IDisposable
     }
 
     [Fact]
+    public async Task Names_both_versions_and_keeps_the_daemon_that_holds_AGENT_DEVICE_SESSION_running_when_it_cannot_serve_this_client()
+    {
+        var h = DoctorHarness();
+        h.Environment["AGENT_DEVICE_SESSION"] = "mine";
+        h.Fake.Respond(DeviceMethods.SessionsList, _ => throw DoctorTests.VersionConflict());
+        var checks = await h.Engine.DoctorAsync(Info(h), CancellationToken.None);
+        var check = Assert.Single(checks);
+        Assert.Equal(("attach-session", EngineDoctorStatus.Fail), (check.Id, check.Status));
+        Assert.Contains("AGENT_DEVICE_STATE_DIR", check.Message, StringComparison.Ordinal);
+        Assert.Contains($"daemon ({DaemonVersion})", check.Message, StringComparison.Ordinal);
+        Assert.Contains($"client used by e2e ({ClientVersion})", check.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(StopCommand, check.Message, StringComparison.Ordinal);
+        Assert.Equal(0, DaemonStarts(h));
+    }
+
+    [Fact]
     public async Task Checks_the_session_named_by_AGENT_DEVICE_SESSION_runs_agent_devices_doctor_on_its_device_and_never_starts_a_daemon()
     {
         var h = AttachedDoctor(null, SessionOn("mine", SimulatorUdid, "iPhone 17", kind: "simulator"));
