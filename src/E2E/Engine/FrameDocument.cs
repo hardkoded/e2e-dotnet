@@ -20,6 +20,10 @@ internal static class FrameDocument
     /// itself fails, the frame counts as readable, so the caller's own read of it decides. <paramref name="owner"/> is the frame's element
     /// when the caller already holds it.
     /// </remarks>
+    [SlopwatchSuppress(
+        "SW003",
+        "A handle the page navigated away from is gone; the read's failure is the one to report"
+    )]
     public static async Task<bool> HasReadableDocumentAsync(IFrame frame, IElementHandle? owner = null)
     {
         if (frame.Url != "" || frame.ParentFrame is null)

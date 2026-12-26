@@ -8987,6 +8987,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         }
 
         /// <summary>Whether the document <paramref name="expression"/> searches recorded a closed shadow root. .NET-only.</summary>
+        [SlopwatchSuppress(
+            "SW003",
+            "A frame that goes away under the read is waited on; a closed page's failure is reported"
+        )]
         private async Task<bool> HasClosedShadowRootsAsync(
             LocatorExpression expression,
             OperationBudget budget,
@@ -9022,8 +9026,16 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                 )
                                 .ConfigureAwait(false);
                         }
-                        catch (Exception ex) when (ex is PlaywrightException or EngineException)
+                        catch (Exception ex)
+                            when (ex is PlaywrightException or EngineException
+                                && ex is not EngineException { Code: EngineErrorCodes.OperationTimeout }
+                            )
                         {
+                            if (Page.IsClosed)
+                            {
+                                throw;
+                            }
+
                             // The frame went away under the read; wait for the frame that replaces it.
                         }
                     }

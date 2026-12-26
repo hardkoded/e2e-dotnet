@@ -146,6 +146,7 @@ internal sealed class PageWorld
 
         ~EngineObjectLease() => Release();
 
+        [SlopwatchSuppress("SW003", "The object's session or execution context is already gone when the release runs")]
         private static void Enqueue(ICDPSession? session, string? objectId)
         {
             if (session is null || objectId is null)
@@ -230,12 +231,20 @@ internal sealed class PageWorld
         var world = For(frame.Page);
         try
         {
-            foreach (var handle in handles)
+            // A broad query (every input of a churning page) resolves many objects: batches keep the CDP round trips few while a
+            // failure still stops the rest.
+            foreach (var chunk in handles.Chunk(32))
             {
-                if (s_refs.TryGetValue(handle, out var elementRef))
-                {
-                    await world.EngineObjectIdAsync(elementRef).ConfigureAwait(false);
-                }
+                await Task.WhenAll(
+                        chunk.Select(async handle =>
+                        {
+                            if (s_refs.TryGetValue(handle, out var elementRef))
+                            {
+                                await world.EngineObjectIdAsync(elementRef).ConfigureAwait(false);
+                            }
+                        })
+                    )
+                    .ConfigureAwait(false);
             }
         }
         finally
@@ -1837,6 +1846,7 @@ internal sealed class PageWorld
         ReleaseEventObject(target, exception);
     }
 
+    [SlopwatchSuppress("SW003", "The target or its logged object is already gone when the release runs")]
     private static void ReleaseEventObject(Target target, JsonElement remote)
     {
         if (
@@ -1929,6 +1939,7 @@ internal sealed class PageWorld
         }
     }
 
+    [SlopwatchSuppress("SW003", "A frame without its own CDP session belongs to its parent's session")]
     private async Task<Target> TargetForAsync(IFrame frame)
     {
         if (ReferenceEquals(frame, _page.MainFrame))
