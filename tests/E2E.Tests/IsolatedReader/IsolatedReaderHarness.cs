@@ -46,14 +46,26 @@ internal static class IsolatedReaderHarness
             const main = { ...shared, Event, Reflect, Object };
             const isolated = { ...shared };
             const run = (target, source) => void new Function("globalThis", `with (globalThis) { ${source} }`)(target);
-            const receive = () => run(isolated, scripts.receiver);
-            const hook = () => run(main, scripts.hook);
-            const replay = () => run(isolated, scripts.replay);
-            return { isolated, main, performance, Element, HTMLElement, FocusEvent, channel: scripts.channel, receive, hook, install: () => { receive(); hook(); }, replay };
+            const receive = (which = "main") => run(isolated, scripts[which].receiver);
+            const hook = (which = "main") => run(main, scripts[which].hook);
+            const replay = (which = "main") => run(isolated, scripts[which].replay);
+            return { isolated, main, performance, Element, HTMLElement, FocusEvent, channel: scripts.main.channel, receive, hook, install: (which = "main") => { receive(which); hook(which); }, replay };
           };
           return (0, eval)(`(${body})`)({ make });
         }
         """;
+
+    private static object Scripts(string channel)
+    {
+        var (receiver, hook, replay) = DocumentScripts.IsolatedReaderForChannel(channel);
+        return new
+        {
+            receiver,
+            hook,
+            replay,
+            channel,
+        };
+    }
 
     public static Task<T> RunAsync<T>(ChromiumPage chromium, string body) =>
         chromium.Page.EvaluateAsync<T>(
@@ -61,13 +73,7 @@ internal static class IsolatedReaderHarness
             new object[]
             {
                 body,
-                new
-                {
-                    receiver = DocumentScripts.IsolatedReaderReceiver,
-                    hook = DocumentScripts.IsolatedReaderHook,
-                    replay = DocumentScripts.IsolatedReaderReplay,
-                    channel = DocumentScripts.IsolatedReaderChannel,
-                },
+                new { main = Scripts(DocumentScripts.IsolatedReaderChannel), other = Scripts("e2e:other-channel") },
             }
         );
 }

@@ -90,8 +90,8 @@ internal static class WebObserve
                     )
                     .ConfigureAwait(false);
                 states.Add(state);
-                closedRoots.Add(await budget.WithinAsync(ClosedRootCountAsync(frame)).ConfigureAwait(false));
                 placed.Add(frame);
+                closedRoots.Add(await budget.WithinAsync(ClosedRootCountAsync(frame)).ConfigureAwait(false));
             }
         }
         catch
@@ -323,7 +323,7 @@ internal static class WebObserve
     )
     {
         var placed = await PlacePageMasksAsync(page, budget).ConfigureAwait(false);
-        Point? scroll = fullPage ? await budget.WithinAsync(PageScrollAsync(page)).ConfigureAwait(false) : null;
+        Point? scroll = null;
         var options = new PageScreenshotOptions
         {
             Type = ScreenshotType.Png,
@@ -342,6 +342,7 @@ internal static class WebObserve
         {
             try
             {
+                scroll = fullPage ? await budget.WithinAsync(PageScrollAsync(page)).ConfigureAwait(false) : null;
                 png = await budget
                     .WithinAsync(capture is null ? page.ScreenshotAsync(options) : capture(page, options))
                     .ConfigureAwait(false);

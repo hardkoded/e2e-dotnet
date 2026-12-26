@@ -3775,15 +3775,29 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                 {
                                     // A strict locator that matches anything but one element no longer names the node it located.
                                     var located = (LocatorTarget)target;
-                                    element = await budget
+                                    var handles = await budget
                                         .WithinAsync(
-                                            PageWorld.LocatorElementHandleAsync(
+                                            PageWorld.QueryHandlesAsync(
                                                 located.Locator,
-                                                located.Frame ?? Page.MainFrame,
-                                                budget.PlaywrightTimeout
+                                                located.Frame ?? Page.MainFrame
                                             )
                                         )
                                         .ConfigureAwait(false);
+                                    if (handles.Count != 1)
+                                    {
+                                        foreach (var handle in handles)
+                                        {
+                                            WebSupport.DisposeQuietly(handle);
+                                        }
+
+                                        throw new EngineException(
+                                            EngineErrorCodes.NodeStale,
+                                            $"node reference {node.Ref.Id} no longer matches one element",
+                                            retryable: true
+                                        );
+                                    }
+
+                                    element = handles[0];
                                     owned = true;
                                 }
 

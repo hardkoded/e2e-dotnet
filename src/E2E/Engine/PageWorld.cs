@@ -127,6 +127,47 @@ internal sealed class PageWorld
         public string? EngineObjectId { get; set; }
 
         public int EngineContextId { get; set; }
+
+        public EngineObjectLease? EngineLease { get; set; }
+    }
+
+    /// <summary>
+    /// One engine-world object the CDP session resolved for an element (<c>DOM.resolveNode</c> or a call's result), released with
+    /// <c>Runtime.releaseObject</c> once the element or its handle is gone, instead of holding it until the execution context dies.
+    /// </summary>
+    internal sealed class EngineObjectLease(ICDPSession session, string objectId)
+    {
+        private ICDPSession? _session = session;
+        private string? _objectId = objectId;
+
+        /// <summary>Releases the object once the element is no longer used.</summary>
+        public void Release() =>
+            Enqueue(Interlocked.Exchange(ref _session, null), Interlocked.Exchange(ref _objectId, null));
+
+        ~EngineObjectLease() => Release();
+
+        private static void Enqueue(ICDPSession? session, string? objectId)
+        {
+            if (session is null || objectId is null)
+            {
+                return;
+            }
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await session
+                        .SendAsync("Runtime.releaseObject", new Dictionary<string, object> { ["objectId"] = objectId })
+                        .WaitAsync(TimeSpan.FromSeconds(2))
+                        .ConfigureAwait(false);
+                }
+                catch
+                {
+                    // The session or its execution context is already gone, and the object with it.
+                }
+            });
+        }
     }
 
     /// <summary>Whether <paramref name="page"/> is Chromium, the only browser whose engine scripts run in an isolated world.</summary>
@@ -690,9 +731,11 @@ internal sealed class PageWorld
                 """
                 (el, resetSelection) => {
                   if (typeof el.focus !== "function") return null;
+                  const root = el.getRootNode?.();
+                  const wasFocused = (root?.activeElement ?? null) === el;
                   el.focus();
                   if (el.focus === globalThis.HTMLElement?.prototype?.focus) el.focus();
-                  if (resetSelection && typeof el.setSelectionRange === "function") {
+                  if (resetSelection && !wasFocused && el.localName === "input" && typeof el.setSelectionRange === "function") {
                     try { el.setSelectionRange(0, 0); } catch {}
                   }
                   return null;
@@ -1388,7 +1431,11 @@ internal sealed class PageWorld
     private async Task<string> EngineObjectIdAsync(ElementRef element)
     {
         var contextId = await EngineContextIdAsync(element.Frame).ConfigureAwait(false);
-        if (element.EngineObjectId is { } known && element.EngineContextId == contextId)
+        if (
+            element.EngineObjectId is { } known
+            && element.EngineLease is not null
+            && element.EngineContextId == contextId
+        )
         {
             return known;
         }
@@ -1428,8 +1475,10 @@ internal sealed class PageWorld
             && resolvedObject.TryGetProperty("objectId", out var id)
                 ? id.GetString() ?? throw StaleElement()
                 : throw StaleElement();
+        element.EngineLease?.Release();
         element.EngineObjectId = objectId;
         element.EngineContextId = engineContext;
+        element.EngineLease = new EngineObjectLease(target.Session, objectId);
         return objectId;
     }
 
@@ -1536,7 +1585,8 @@ internal sealed class PageWorld
         await ReleaseAsync(target.Session, utilityObject).ConfigureAwait(false);
         try
         {
-            return await ResolveHandleAsync(frame, group, 0, engineObjectId, engineContextId).ConfigureAwait(false);
+            return await ResolveHandleAsync(frame, group, 0, engineObjectId, engineContextId, target.Session)
+                .ConfigureAwait(false);
         }
         finally
         {
@@ -1619,7 +1669,8 @@ internal sealed class PageWorld
         string group,
         int index,
         string? engineObjectId = null,
-        int? engineContextId = null
+        int? engineContextId = null,
+        ICDPSession? session = null
     )
     {
         var handles = await frame.Locator(RefSelector(group, index)).ElementHandlesAsync().ConfigureAwait(false);
@@ -1637,6 +1688,10 @@ internal sealed class PageWorld
         {
             EngineObjectId = engineObjectId,
             EngineContextId = engineContextId ?? 0,
+            EngineLease =
+                engineObjectId is not null && session is not null
+                    ? new EngineObjectLease(session, engineObjectId)
+                    : null,
         };
         s_refs.AddOrUpdate(handles[0], elementRef);
         return handles[0];

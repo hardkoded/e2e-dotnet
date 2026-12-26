@@ -77,17 +77,20 @@ public sealed class RunningClockTests(ChromiumPage chromium) : IClassFixture<Chr
                   const oneFrame = scheduled;
                   pending?.();
                   const afterFirst = framed;
+                  // A request left pending and then cancelled must let the next request schedule a frame again.
+                  scheduled = 0;
+                  const cancelled = request();
                   helper.dispatch(new helper.nativeEvent(channel + ":cancel"));
                   scheduled = 0;
-                  const third = request();
+                  request();
                   const afterCancel = scheduled;
                   pending?.();
-                  return JSON.stringify({ first, second, third, oneFrame, afterFirst, afterCancel, framed });
+                  return JSON.stringify({ first, second, oneFrame, afterFirst, cancelled, afterCancel, framed });
                 })()
                 """
             );
             Assert.Equal(
-                """{"first":false,"second":false,"third":false,"oneFrame":1,"afterFirst":1,"afterCancel":1,"framed":2}""",
+                """{"first":false,"second":false,"oneFrame":1,"afterFirst":1,"cancelled":false,"afterCancel":1,"framed":2}""",
                 result
             );
         }
@@ -138,7 +141,7 @@ public sealed class RunningClockTests(ChromiumPage chromium) : IClassFixture<Chr
     [Theory]
     [InlineData("replaced performance with a plain object", "globalThis.performance = { now: () => 0 };")]
     [InlineData("deleted EventTarget", "delete globalThis.EventTarget;")]
-    public async Task Installs_at_the_asked_time_after_the_page(string when, string pageScript)
+    public async Task Partial_Installs_at_the_asked_time_after_the_page(string when, string pageScript)
     {
         Assert.NotEmpty(when);
         using var site = await TinySite.StartAsync("<!doctype html><body><p>Page</p></body>");

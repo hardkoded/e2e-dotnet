@@ -133,9 +133,22 @@ internal static class ObservedFrame
                 return [];
             }
 
-            return await budget
+            var matches = await budget
                 .WithinAsync(PageWorld.QueryHandlesAsync(frame.Locator(selector), frame))
                 .ConfigureAwait(false);
+            // The document can be replaced between the freshness check and the query: matches of the replacement document are not
+            // the probe's to read.
+            if (!await budget.WithinAsync(PageWorld.IsFreshAsync(target)).ConfigureAwait(false))
+            {
+                foreach (var match in matches)
+                {
+                    WebSupport.DisposeQuietly(match);
+                }
+
+                return [];
+            }
+
+            return matches;
         }
 
         var documentHandle = await budget

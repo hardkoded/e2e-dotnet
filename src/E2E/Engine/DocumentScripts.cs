@@ -169,88 +169,95 @@ internal static class DocumentScripts
     /// since a handler the page assigns to <c>onclick</c> reads as <c>null</c> from another world and a custom <c>focus()</c> the page
     /// defines is hidden from it.
     /// </summary>
-    public static readonly string IsolatedReaderReceiver = $$"""
-        ((channel) => {
-          const publish = (key, value) => Object.defineProperty(globalThis, Symbol.for(key), { value, enumerable: false, configurable: false, writable: false });
-          const on = (kind, receive) => performance.addEventListener(channel + kind, (event) => {
-            event.preventDefault();
-            receive?.(event.relatedTarget);
-          });
-          const channels = globalThis[Symbol.for({{JsonSerializer.Serialize(IsolatedReaderKey)}})];
-          if (channels !== undefined) {
-            if (!channels.has(channel)) on(':hooked');
-            channels.add(channel);
-            return;
-          }
-          publish({{JsonSerializer.Serialize(IsolatedReaderKey)}}, new Set([channel]));
-          const roots = new WeakMap();
-          Object.defineProperty(roots, 'count', { value: 0, enumerable: false, configurable: false, writable: true });
-          on(':closed-root', (root) => {
-            if (!(root instanceof ShadowRoot)) return;
-            roots.set(root.host, root);
-            roots.count += 1;
-          });
-          const order = new WeakMap();
-          const watched = new WeakSet();
-          const pending = [];
-          const calls = [];
-          let opened = 0;
-          const number = (dialog) => {
-            opened += 1;
-            order.set(dialog, opened);
-          };
-          const flushPending = () => {
-            for (let i = 0; i < pending.length; ) {
-              const dialog = pending[i];
-              if (dialog.open) {
-                pending.splice(i, 1);
-                number(dialog);
-              } else {
-                i += 1;
+    public static readonly string IsolatedReaderReceiver = IsolatedReaderForChannel(IsolatedReaderChannel).Receiver;
+
+    /// <summary>Upstream's <c>isolatedReaderScripts(channel)</c>: the receiver, hook and replay of one channel.</summary>
+    internal static (string Receiver, string Hook, string Replay) IsolatedReaderForChannel(string channel) =>
+        (ReceiverFor(channel), HookFor(channel), ReplayFor(channel));
+
+    private static string ReceiverFor(string channel) =>
+        $$"""
+            ((channel) => {
+              const publish = (key, value) => Object.defineProperty(globalThis, Symbol.for(key), { value, enumerable: false, configurable: false, writable: false });
+              const on = (kind, receive) => performance.addEventListener(channel + kind, (event) => {
+                event.preventDefault();
+                receive?.(event.relatedTarget);
+              });
+              const channels = globalThis[Symbol.for({{JsonSerializer.Serialize(IsolatedReaderKey)}})];
+              if (channels !== undefined) {
+                if (!channels.has(channel)) on(':hooked');
+                channels.add(channel);
+                return;
               }
-            }
-          };
-          const watch = (dialog) => {
-            if (watched.has(dialog)) return;
-            watched.add(dialog);
-            dialog.addEventListener('beforetoggle', (event) => {
-              if (event.newState === 'open') {
+              publish({{JsonSerializer.Serialize(IsolatedReaderKey)}}, new Set([channel]));
+              const roots = new WeakMap();
+              Object.defineProperty(roots, 'count', { value: 0, enumerable: false, configurable: false, writable: true });
+              on(':closed-root', (root) => {
+                if (!(root instanceof ShadowRoot)) return;
+                roots.set(root.host, root);
+                roots.count += 1;
+              });
+              const order = new WeakMap();
+              const watched = new WeakSet();
+              const pending = [];
+              const calls = [];
+              let opened = 0;
+              const number = (dialog) => {
+                opened += 1;
+                order.set(dialog, opened);
+              };
+              const flushPending = () => {
+                for (let i = 0; i < pending.length; ) {
+                  const dialog = pending[i];
+                  if (dialog.open) {
+                    pending.splice(i, 1);
+                    number(dialog);
+                  } else {
+                    i += 1;
+                  }
+                }
+              };
+              const watch = (dialog) => {
+                if (watched.has(dialog)) return;
+                watched.add(dialog);
+                dialog.addEventListener('beforetoggle', (event) => {
+                  if (event.newState === 'open') {
+                    flushPending();
+                    if (!pending.includes(dialog)) number(dialog);
+                  }
+                });
+              };
+              on(':show-modal', (dialog) => {
+                if (!(dialog instanceof HTMLDialogElement)) return;
+                watch(dialog);
+                const opens = !dialog.open;
                 flushPending();
-                if (!pending.includes(dialog)) number(dialog);
-              }
-            });
-          };
-          on(':show-modal', (dialog) => {
-            if (!(dialog instanceof HTMLDialogElement)) return;
-            watch(dialog);
-            const opens = !dialog.open;
-            flushPending();
-            const tracked = opens && !pending.includes(dialog);
-            if (tracked) pending.push(dialog);
-            calls.push(tracked);
-          });
-          on(':modal-shown', (dialog) => {
-            if (!(dialog instanceof HTMLDialogElement)) return;
-            flushPending();
-            if (calls.pop() === true && pending.includes(dialog)) pending.splice(pending.indexOf(dialog), 1);
-          });
-          on(':modal-opened', (dialog) => {
-            if (!(dialog instanceof HTMLDialogElement)) return;
-            watch(dialog);
-            number(dialog);
-          });
-          const hasOnclick = (el) => !performance.dispatchEvent(new FocusEvent(channel + ':onclick', { cancelable: true, relatedTarget: el }));
-          const hasCustomFocus = (el) => !performance.dispatchEvent(new FocusEvent(channel + ':custom-focus', { cancelable: true, relatedTarget: el }));
-          on(':ready', () => {
-            publish({{JsonSerializer.Serialize(ClosedShadowRootsKey)}}, roots);
-            publish({{JsonSerializer.Serialize(HasOnclickKey)}}, hasOnclick);
-            publish({{JsonSerializer.Serialize(HasCustomFocusKey)}}, hasCustomFocus);
-            if (typeof HTMLDialogElement === 'function' && typeof HTMLDialogElement.prototype.showModal === 'function') {
-              publish({{JsonSerializer.Serialize(ModalOrderKey)}}, order);
-            }
-          });
-        })({{JsonSerializer.Serialize(IsolatedReaderChannel)}});
-        """;
+                const tracked = opens && !pending.includes(dialog);
+                if (tracked) pending.push(dialog);
+                calls.push(tracked);
+              });
+              on(':modal-shown', (dialog) => {
+                if (!(dialog instanceof HTMLDialogElement)) return;
+                flushPending();
+                if (calls.pop() === true && pending.includes(dialog)) pending.splice(pending.indexOf(dialog), 1);
+              });
+              on(':modal-opened', (dialog) => {
+                if (!(dialog instanceof HTMLDialogElement)) return;
+                watch(dialog);
+                number(dialog);
+              });
+              const hasOnclick = (el) => !performance.dispatchEvent(new FocusEvent(channel + ':onclick', { cancelable: true, relatedTarget: el }));
+              const hasCustomFocus = (el) => !performance.dispatchEvent(new FocusEvent(channel + ':custom-focus', { cancelable: true, relatedTarget: el }));
+              on(':ready', () => {
+                publish({{JsonSerializer.Serialize(ClosedShadowRootsKey)}}, roots);
+                publish({{JsonSerializer.Serialize(HasOnclickKey)}}, hasOnclick);
+                publish({{JsonSerializer.Serialize(HasCustomFocusKey)}}, hasCustomFocus);
+                if (typeof HTMLDialogElement === 'function' && typeof HTMLDialogElement.prototype.showModal === 'function') {
+                  publish({{JsonSerializer.Serialize(ModalOrderKey)}}, order);
+                }
+              });
+            })({{JsonSerializer.Serialize(channel)}});
+            """;
 
     /// <summary>
     /// Upstream's <c>isolatedReaderScripts(channel).hook</c>: runs in the page's main world before its own scripts, and tells
@@ -259,113 +266,118 @@ internal static class DocumentScripts
     /// It also answers the receiver's <c>onclick</c> and custom <c>focus</c> questions through the browser's own getters, so an
     /// accessor the page put in their place never runs and is never handed an element of a closed root.
     /// </summary>
-    public static readonly string IsolatedReaderHook = $$"""
-        ((channel) => {
-          const { performance, FocusEvent, Element, ShadowRoot, HTMLElement, HTMLDialogElement, EventTarget, Event, Reflect, Object } = globalThis;
-          const { apply, getPrototypeOf } = Reflect;
-          const { getOwnPropertyDescriptor } = Object;
-          const { addEventListener, dispatchEvent } = EventTarget.prototype;
-          const { preventDefault } = Event.prototype;
-          const relatedTargetOf = getOwnPropertyDescriptor(FocusEvent.prototype, 'relatedTarget').get;
-          const htmlProto = HTMLElement.prototype;
-          const onclickOf = getOwnPropertyDescriptor(htmlProto, 'onclick').get;
-          const heard = (kind, relatedTarget) =>
-            !apply(dispatchEvent, performance, [new FocusEvent(channel + kind, { __proto__: null, cancelable: true, relatedTarget })]);
-          if (heard(':hooked', null)) return;
-          let first;
-          let last;
-          const drain = () => {
-            while (first !== undefined && heard(first.kind, first.node)) first = first.next;
-            if (first === undefined) last = undefined;
-          };
-          const heardInOrder = (kind, node) => {
-            drain();
-            return first === undefined && heard(kind, node);
-          };
-          const announce = (kind, node = null) => {
-            if (heardInOrder(kind, node)) return;
-            const missed = { __proto__: null, kind, node, next: undefined };
-            if (first === undefined) first = missed;
-            else last.next = missed;
-            last = missed;
-          };
-          apply(addEventListener, performance, [channel + ':hooked', (event) => {
-            apply(preventDefault, event, []);
-            drain();
-          }]);
-          apply(addEventListener, performance, [channel + ':onclick', (event) => {
-            const target = apply(relatedTargetOf, event, []);
-            try {
-              if (apply(onclickOf, target, []) !== null) apply(preventDefault, event, []);
-            } catch {}
-          }]);
-          apply(addEventListener, performance, [channel + ':custom-focus', (event) => {
-            const target = apply(relatedTargetOf, event, []);
-            if (target === null) return;
-            try {
-              for (let obj = target; obj !== null && obj !== htmlProto; obj = getPrototypeOf(obj)) {
-                if (getOwnPropertyDescriptor(obj, 'focus') !== undefined) {
-                  apply(preventDefault, event, []);
-                  return;
-                }
-              }
-            } catch {}
-          }]);
-          const { attachShadow } = Element.prototype;
-          const modeOf = getOwnPropertyDescriptor(ShadowRoot.prototype, 'mode').get;
-          Element.prototype.attachShadow = function (init) {
-            const root = apply(attachShadow, this, arguments);
-            if (apply(modeOf, root, []) === 'closed') announce(':closed-root', root);
-            return root;
-          };
-          if (typeof HTMLDialogElement === 'function' && typeof HTMLDialogElement.prototype.showModal === 'function') {
-            const { showModal } = HTMLDialogElement.prototype;
-            const openOf = getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'open').get;
-            const isOpen = (dialog) => apply(openOf, dialog, []);
-            let opening;
-            const announceOpened = (call) => {
-              if (call === undefined) return;
-              announceOpened(call.outer);
-              if (call.announced || !isOpen(call.dialog)) return;
-              call.announced = true;
-              announce(':modal-opened', call.dialog);
-            };
-            HTMLDialogElement.prototype.showModal = function () {
-              let wasOpen;
-              try {
-                wasOpen = isOpen(this);
-              } catch {
-                return apply(showModal, this, arguments);
-              }
-              if (heardInOrder(':show-modal', this)) {
+    public static readonly string IsolatedReaderHook = IsolatedReaderForChannel(IsolatedReaderChannel).Hook;
+
+    private static string HookFor(string channel) =>
+        $$"""
+            ((channel) => {
+              const { performance, FocusEvent, Element, ShadowRoot, HTMLElement, HTMLDialogElement, EventTarget, Event, Reflect, Object } = globalThis;
+              const { apply, getPrototypeOf } = Reflect;
+              const { getOwnPropertyDescriptor } = Object;
+              const { addEventListener, dispatchEvent } = EventTarget.prototype;
+              const { preventDefault } = Event.prototype;
+              const relatedTargetOf = getOwnPropertyDescriptor(FocusEvent.prototype, 'relatedTarget').get;
+              const htmlProto = HTMLElement.prototype;
+              const onclickOf = getOwnPropertyDescriptor(htmlProto, 'onclick').get;
+              const heard = (kind, relatedTarget) =>
+                !apply(dispatchEvent, performance, [new FocusEvent(channel + kind, { __proto__: null, cancelable: true, relatedTarget })]);
+              if (heard(':hooked', null)) return;
+              let first;
+              let last;
+              const drain = () => {
+                while (first !== undefined && heard(first.kind, first.node)) first = first.next;
+                if (first === undefined) last = undefined;
+              };
+              const heardInOrder = (kind, node) => {
+                drain();
+                return first === undefined && heard(kind, node);
+              };
+              const announce = (kind, node = null) => {
+                if (heardInOrder(kind, node)) return;
+                const missed = { __proto__: null, kind, node, next: undefined };
+                if (first === undefined) first = missed;
+                else last.next = missed;
+                last = missed;
+              };
+              apply(addEventListener, performance, [channel + ':hooked', (event) => {
+                apply(preventDefault, event, []);
+                drain();
+              }]);
+              apply(addEventListener, performance, [channel + ':onclick', (event) => {
+                const target = apply(relatedTargetOf, event, []);
                 try {
-                  return apply(showModal, this, arguments);
-                } finally {
-                  announce(':modal-shown', this);
-                }
+                  if (apply(onclickOf, target, []) !== null) apply(preventDefault, event, []);
+                } catch {}
+              }]);
+              apply(addEventListener, performance, [channel + ':custom-focus', (event) => {
+                const target = apply(relatedTargetOf, event, []);
+                if (target === null) return;
+                try {
+                  for (let obj = target; obj !== null && obj !== htmlProto; obj = getPrototypeOf(obj)) {
+                    if (getOwnPropertyDescriptor(obj, 'focus') !== undefined) {
+                      apply(preventDefault, event, []);
+                      return;
+                    }
+                  }
+                } catch {}
+              }]);
+              const { attachShadow } = Element.prototype;
+              const modeOf = getOwnPropertyDescriptor(ShadowRoot.prototype, 'mode').get;
+              Element.prototype.attachShadow = function (init) {
+                const root = apply(attachShadow, this, arguments);
+                if (apply(modeOf, root, []) === 'closed') announce(':closed-root', root);
+                return root;
+              };
+              if (typeof HTMLDialogElement === 'function' && typeof HTMLDialogElement.prototype.showModal === 'function') {
+                const { showModal } = HTMLDialogElement.prototype;
+                const openOf = getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'open').get;
+                const isOpen = (dialog) => apply(openOf, dialog, []);
+                let opening;
+                const announceOpened = (call) => {
+                  if (call === undefined) return;
+                  announceOpened(call.outer);
+                  if (call.announced || !isOpen(call.dialog)) return;
+                  call.announced = true;
+                  announce(':modal-opened', call.dialog);
+                };
+                HTMLDialogElement.prototype.showModal = function () {
+                  let wasOpen;
+                  try {
+                    wasOpen = isOpen(this);
+                  } catch {
+                    return apply(showModal, this, arguments);
+                  }
+                  if (heardInOrder(':show-modal', this)) {
+                    try {
+                      return apply(showModal, this, arguments);
+                    } finally {
+                      announce(':modal-shown', this);
+                    }
+                  }
+                  announceOpened(opening);
+                  const outer = opening;
+                  opening = { __proto__: null, dialog: this, outer, announced: wasOpen };
+                  try {
+                    return apply(showModal, this, arguments);
+                  } finally {
+                    announceOpened(opening);
+                    opening = outer;
+                  }
+                };
               }
-              announceOpened(opening);
-              const outer = opening;
-              opening = { __proto__: null, dialog: this, outer, announced: wasOpen };
-              try {
-                return apply(showModal, this, arguments);
-              } finally {
-                announceOpened(opening);
-                opening = outer;
-              }
-            };
-          }
-          announce(':ready');
-        })({{JsonSerializer.Serialize(IsolatedReaderChannel)}});
-        """;
+              announce(':ready');
+            })({{JsonSerializer.Serialize(channel)}});
+            """;
 
     /// <summary>
     /// Upstream's <c>isolatedReaderScripts(channel).replay</c>: runs in the isolated world so the hook sends again what the receiver
     /// could not hear, such as a page that was paused at its start.
     /// </summary>
-    public static readonly string IsolatedReaderReplay =
+    public static readonly string IsolatedReaderReplay = IsolatedReaderForChannel(IsolatedReaderChannel).Replay;
+
+    private static string ReplayFor(string channel) =>
         "performance.dispatchEvent(new Event("
-        + JsonSerializer.Serialize(IsolatedReaderChannel + ":hooked")
+        + JsonSerializer.Serialize(channel + ":hooked")
         + ", { cancelable: true }));";
 
     /// <summary>

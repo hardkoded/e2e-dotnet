@@ -54,8 +54,8 @@ public sealed class ClosedShadowRootsRecordedInAnIsolatedWorldTests(ChromiumPage
               receive();
               install();
               const { attachShadow } = Element.prototype;
-              // The receiver script holds the process channel; installing it again keeps the same wrapper.
-              install();
+              // A second channel installs its receiver and hook beside the first, keeping the same wrapper and record.
+              install("other");
               const host = new Element();
               const root = host.attachShadow({ mode: "closed" });
               const record = Reflect.get(isolated, Symbol.for("e2e.closedShadowRoots"));
