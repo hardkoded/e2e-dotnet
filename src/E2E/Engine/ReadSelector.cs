@@ -828,6 +828,10 @@ internal static partial class ReadSelector
     public const string HasClosedShadowRootsFunction =
         """(elements) => elements.length > 0 && (globalThis[Symbol.for("e2e.closedShadowRoots")]?.count ?? 0) > 0""";
 
+    /// <summary>The same check for a frame's main world, with no element argument (the CDP fallback of e2e-inc/e2e#3818). .NET-only.</summary>
+    public const string HasClosedShadowRootsFrameFunction =
+        """() => (globalThis[Symbol.for("e2e.closedShadowRoots")]?.count ?? 0) > 0""";
+
     /// <summary>
     /// <see cref="ReadElementsFunction"/> for the matches of a utility-world query: null, which sends the locate to the main-world path,
     /// when the document recorded a closed shadow root the query could not search, or the page removed a match between the query and

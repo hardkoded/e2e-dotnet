@@ -2646,7 +2646,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            var settle = page.EvaluateAsync(PageScript.SettleScripts);
+            var settle = PageWorld.FrameEvaluateAsync<JsonElement?>(page.MainFrame, PageScript.SettleScripts);
             _ = settle.ContinueWith(
                 static abandoned => _ = abandoned.Exception,
                 CancellationToken.None,
@@ -3048,11 +3048,13 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 // matches are read through their handles.
                 var nativeState = ReadSelector.FiltersNativeState(expression);
                 // .NET-only: other expressions are matched there too while the document has no closed shadow root, and read the same way.
+                var locateFrame = frame.Frame ?? Page.MainFrame;
                 var offPage =
                     !nativeState
                     && observed is null
                     && (inUtilityWorld ?? ReadSelector.ReadsOffPage(expression))
-                    && !await HasClosedShadowRootsAsync(expression, budget).ConfigureAwait(false);
+                    && !await HasClosedShadowRootsAsync(expression, budget, locateFrame).ConfigureAwait(false);
+                var shadowed = PageWorld.IsPageShadowed(Page);
                 var projected = WebLocators.ProjectExpression(
                     Page,
                     expression,
@@ -3078,17 +3080,38 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             .ConfigureAwait(false);
                     }
 
-                    var query = reading.ElementHandlesAsync();
+                    var group = shadowed && offPage ? PageWorld.NewGroup() : null;
+                    var query = (
+                        group is null ? reading : reading.Locator(PageWorld.StashSelector(group))
+                    ).ElementHandlesAsync();
+                    IReadOnlyList<IElementHandle> matched;
                     try
                     {
-                        return await budget.WithinAsync(query).ConfigureAwait(false);
+                        matched = await budget.WithinAsync(query).ConfigureAwait(false);
                     }
                     catch
                     {
                         // The handles of a query the deadline or a cancel abandoned still arrive.
                         WebSupport.DisposeAllWhenSettled(query);
+                        if (group is not null)
+                        {
+                            _ = PageWorld.ForgetGroupWhenSettledAsync(locateFrame, group, query);
+                        }
+
                         throw;
                     }
+
+                    if (group is not null)
+                    {
+                        for (var index = 0; index < matched.Count; index++)
+                        {
+                            PageWorld.Track(matched[index], locateFrame, group, index);
+                        }
+
+                        await PageWorld.CacheGroupAsync(locateFrame, group, matched).ConfigureAwait(false);
+                    }
+
+                    return matched;
                 }
 
                 WebNode?[] taken;
@@ -3120,27 +3143,28 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         : offPage
                             ? await budget
                                 .WithinAsync(
-                                    handles[0]
-                                        .EvaluateAsync<System.Text.Json.JsonElement>(
-                                            ReadSelector.ReadOffPageFunction,
-                                            new { testIdAttribute = _testIdAttribute, elements = handles }
-                                        )
+                                    PageWorld.ElementsFunctionAsync<System.Text.Json.JsonElement>(
+                                        handles,
+                                        ReadSelector.ReadOffPageFunction,
+                                        () => new { testIdAttribute = _testIdAttribute, elements = handles },
+                                        new { testIdAttribute = _testIdAttribute }
+                                    )
                                 )
                                 .ConfigureAwait(false)
                         : await budget
                             .WithinAsync(
-                                handles[0]
-                                    .EvaluateAsync<System.Text.Json.JsonElement>(
-                                        nativeState
-                                            ? ReadSelector.ReadElementsFunction
-                                            : ReadSelector.TakeReadsFunction,
+                                PageWorld.ElementsFunctionAsync<System.Text.Json.JsonElement>(
+                                    handles,
+                                    nativeState ? ReadSelector.ReadElementsFunction : ReadSelector.TakeReadsFunction,
+                                    () =>
                                         new
                                         {
                                             token = read.Token,
                                             testIdAttribute = _testIdAttribute,
                                             elements = handles,
-                                        }
-                                    )
+                                        },
+                                    new { token = read.Token, testIdAttribute = _testIdAttribute }
+                                )
                             )
                             .ConfigureAwait(false);
                     // .NET-only: no reads from a utility-world match means the document attached a closed shadow root since the check above,
@@ -3167,15 +3191,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     try
                     {
                         if (
-                            again.Count == handles.Count
+                            handles is { }
+                            && again.Count == handles.Count
                             && await budget
-                                .WithinAsync(
-                                    handles[0]
-                                        .EvaluateAsync<bool>(
-                                            "(_, { read, again }) => read.every((element, at) => element === again[at])",
-                                            new { read = handles, again }
-                                        )
-                                )
+                                .WithinAsync(PageWorld.SameElementsAsync(handles, again))
                                 .ConfigureAwait(false)
                         )
                         {
@@ -3215,7 +3234,12 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
                 var reads = taken.Select(raw => raw!).ToList();
                 // Outside a probe and a predicate, its matches are still acted on through the locator, as every other selector's are.
-                if ((nativeState || offPage) && observed is null && projected is { DisplayValue: null, Name: null })
+                if (
+                    (nativeState || offPage)
+                    && observed is null
+                    && projected is { DisplayValue: null, Name: null }
+                    && !shadowed
+                )
                 {
                     foreach (var handle in handles ?? [])
                     {
@@ -3344,7 +3368,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     var id = Refs.StoreLocated(target);
                     reads[index].Ref = id;
                     var stored = ToNode(reads[index], _testIdAttribute, located: true);
-                    if (handles is null && reads.Count == 1)
+                    if ((handles is null || shadowed) && reads.Count == 1)
                     {
                         _strict.Set(stored.Ref.Id, expression, offPage);
                     }
@@ -3524,7 +3548,13 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
             if (element is null)
             {
-                return new FrameScope(Hidden: false, InFrame: false, Content: null, Bounds: null);
+                return new FrameScope(
+                    Hidden: false,
+                    InFrame: false,
+                    Content: null,
+                    Bounds: null,
+                    Frame: Page.MainFrame
+                );
             }
 
             // Read every frame element in the chain, as upstream's frameOf does: a frame with no box shows nothing of the frames inside it.
@@ -3563,7 +3593,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         private async Task<FrameRead> ReadFrameElementAsync(IElementHandle element, OperationBudget budget)
         {
             var read = await budget
-                .WithinAsync(element.EvaluateAsync<FrameRead>(FrameTransform.ReadFrame))
+                .WithinAsync(PageWorld.ElementEvaluateAsync<FrameRead>(element, FrameTransform.ReadFrame))
                 .ConfigureAwait(false);
             if (
                 read.Scale is not null
@@ -3595,6 +3625,18 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             OperationBudget budget
         )
         {
+            IFrame? inner = Page.MainFrame;
+            if (frames.Count > 0)
+            {
+                try
+                {
+                    inner = await frames[^1].ContentFrameAsync().ConfigureAwait(false);
+                }
+                catch (PlaywrightException)
+                {
+                    inner = null;
+                }
+            }
             var scale = new FrameScale();
             var origin = new FrameRect();
             WebRect? bounds = null;
@@ -3606,7 +3648,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 var read = await ReadFrameElementAsync(handle, budget).ConfigureAwait(false);
                 if (read.Box is null || read.Scale is null)
                 {
-                    return new FrameScope(hidden, InFrame: true, Content: null, Bounds: null);
+                    return new FrameScope(hidden, InFrame: true, Content: null, Bounds: null, Frame: inner);
                 }
 
                 var border = new FrameRect
@@ -3636,8 +3678,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
 
             return content is null
-                ? new FrameScope(hidden, InFrame: true, Content: null, Bounds: null)
-                : new FrameScope(hidden, InFrame: true, content, bounds, scale);
+                ? new FrameScope(hidden, InFrame: true, Content: null, Bounds: null, Frame: inner)
+                : new FrameScope(hidden, InFrame: true, content, bounds, scale, inner);
         }
 
         /// <summary>What <see cref="FrameOfAsync"/> found: whether a frame on the way is hidden, and the content box of the innermost one (null for a frame with no box), with <see cref="Bounds"/> the part of every frame's content box showing, where a located node's box is clipped.</summary>
@@ -3646,7 +3688,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             bool InFrame,
             WebRect? Content,
             WebRect? Bounds,
-            FrameScale? Scale = null
+            FrameScale? Scale = null,
+            IFrame? Frame = null
         );
 
         /// <summary>Intersects two rects, keeping the part inside both; null when they share no area.</summary>
@@ -4045,7 +4088,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             bool sameMatch = true
         )
         {
-            var frame = await budget.WithinAsync(element.OwnerFrameAsync()).ConfigureAwait(false);
+            var frame = await budget.WithinAsync(PageWorld.OwnerFrameAsync(element)).ConfigureAwait(false);
             if (frame?.ParentFrame is null)
             {
                 return null;
@@ -4159,7 +4202,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             async Task RequireSameMatchAsync(IElementHandle found)
             {
                 var same =
-                    await found.OwnerFrameAsync().ConfigureAwait(false) == frame
+                    await PageWorld.OwnerFrameAsync(found).ConfigureAwait(false) == frame
                     && await found
                         .EvaluateAsync<bool>("(node, other) => node === other", element)
                         .ConfigureAwait(false);
@@ -4177,7 +4220,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// <summary>Whether every frame element around <paramref name="element"/> is visible (upstream's <c>frameShown</c>).</summary>
         private static async Task<bool> FrameShownAsync(IElementHandle element)
         {
-            var frame = await element.OwnerFrameAsync().ConfigureAwait(false);
+            var frame = await PageWorld.OwnerFrameAsync(element).ConfigureAwait(false);
             while (frame?.ParentFrame is not null)
             {
                 var owner = await frame.FrameElementAsync().ConfigureAwait(false);
@@ -7952,7 +7995,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             cancellationToken.ThrowIfCancellationRequested();
             await Page.Mouse.MoveAsync((float)point.X, (float)point.Y).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            var measured = await Page.EvaluateAsync<WebTouch.ScrollExtentDto>(
+            var measured = await PageWorld
+                .PageEvaluateAsync<WebTouch.ScrollExtentDto>(
+                    Page,
                     PageScript.ScrollExtent,
                     new
                     {
@@ -7991,7 +8036,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             OperationBudget budget
         )
         {
-            var aimed = await element.EvaluateAsync<WheelAimDto>(PageScript.WheelAim).ConfigureAwait(false);
+            var aimed = await PageWorld
+                .ElementEvaluateAsync<WheelAimDto>(element, PageScript.WheelAim)
+                .ConfigureAwait(false);
             if (aimed.Aim == "blocked")
             {
                 await element
@@ -8038,7 +8085,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         private async Task WheelRenderedAsync(double deltaX, double deltaY)
         {
             await Page.Mouse.WheelAsync((float)deltaX, (float)deltaY).ConfigureAwait(false);
-            await Page.EvaluateAsync(PageScript.NextRenderedFrame).ConfigureAwait(false);
+            await PageWorld.PageRunAsync(Page, PageScript.NextRenderedFrame).ConfigureAwait(false);
         }
 
         public Task<EngineScreenshot> ScreenshotAsync(CancellationToken cancellationToken) =>
@@ -8061,6 +8108,12 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 try
                 {
                     var page = Page;
+                    if (WebObserve.UsesPageMasks(page))
+                    {
+                        return await ScreenshotWithPageMasksAsync(page, budget, cancellationToken)
+                            .ConfigureAwait(false);
+                    }
+
                     var masks = await budget.WithinAsync(WebObserve.SecureFieldMasksAsync(page)).ConfigureAwait(false);
                     var masked = await CountMasksAsync(masks, budget).ConfigureAwait(false);
 
@@ -8093,6 +8146,103 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     throw WebErrors.NavigationStaleOr(ex, "screenshot");
                 }
             });
+
+        /// <summary>
+        /// A screenshot of a page declaring classes that shadow built-ins: the in-page mask overlays cover the secure fields in light
+        /// DOM, open shadow roots and recorded closed roots, and the masks are removed and verified after the capture.
+        /// </summary>
+        private async Task<EngineScreenshot> ScreenshotWithPageMasksAsync(
+            IPage page,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            var placed = await WebObserve.PlacePageMasksAsync(page, budget).ConfigureAwait(false);
+            byte[] png;
+            bool proven;
+            try
+            {
+                png = await budget
+                    .WithinAsync(
+                        CaptureScreenshotWithFallbackAsync(
+                            page,
+                            new PageScreenshotOptions
+                            {
+                                Type = ScreenshotType.Png,
+                                Animations = ScreenshotAnimations.Allow,
+                                Caret = Microsoft.Playwright.ScreenshotCaret.Initial,
+                                Timeout = budget.PlaywrightTimeout,
+                            },
+                            budget,
+                            cancellationToken,
+                            static (candidate, options) => candidate.ScreenshotAsync(options)
+                        )
+                    )
+                    .ConfigureAwait(false);
+            }
+            finally
+            {
+                proven = await WebObserve.RemovePageMasksAsync(page, placed).ConfigureAwait(false);
+            }
+
+            if (!proven)
+            {
+                throw new EngineException(
+                    EngineErrorCodes.EngineFailure,
+                    "the screenshot was withheld: a secure field or frame appeared or moved after its masks were placed",
+                    retryable: false
+                );
+            }
+
+            var scale = await ScreenshotDevicePixelRatioAsync(page, budget, cancellationToken).ConfigureAwait(false);
+            return new EngineScreenshot(png, scale > 0 ? scale : 1, placed.Count);
+        }
+
+        /// <summary>The artifact screenshot of a shadowed page with the in-page masks placed, removed and verified around the capture.</summary>
+        private async Task<byte[]> ScreenshotWithPageMasksRegionAsync(
+            IPage page,
+            EngineScreenshotOptions? screenshotOptions,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            var placed = await budget.WithinAsync(WebObserve.PlacePageMasksAsync(page, budget)).ConfigureAwait(false);
+            byte[] png;
+            bool proven;
+            try
+            {
+                var options = WebScreenshotRegion.Apply(
+                    new PageScreenshotOptions
+                    {
+                        Type = ScreenshotType.Png,
+                        Animations = ScreenshotAnimations.Allow,
+                        Caret = Microsoft.Playwright.ScreenshotCaret.Initial,
+                        Timeout = budget.PlaywrightTimeout,
+                    },
+                    screenshotOptions
+                );
+                png = await budget
+                    .WithinAsync(
+                        CaptureScreenshotWithFallbackAsync(page, options, budget, cancellationToken, _seams.CapturePage)
+                    )
+                    .ConfigureAwait(false);
+            }
+            finally
+            {
+                proven = await WebObserve.RemovePageMasksAsync(page, placed).ConfigureAwait(false);
+            }
+
+            if (!proven)
+            {
+                throw new EngineException(
+                    EngineErrorCodes.EngineFailure,
+                    "the screenshot was withheld: a secure field or frame appeared or moved after its masks were placed",
+                    retryable: false
+                );
+            }
+
+            return png;
+        }
 
         /// <summary>
         /// The screenshot capture the attempt uses: the engine's own seam, or, under touchscreen emulation, one that restores touch
@@ -8303,7 +8453,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             try
             {
                 return await budget
-                    .WithinAsync(page.EvaluateAsync<double>("() => window.devicePixelRatio"))
+                    .WithinAsync(PageWorld.PageEvaluateAsync<double>(page, "() => window.devicePixelRatio"))
                     .ConfigureAwait(false);
             }
             catch (PlaywrightException ex)
@@ -8451,6 +8601,17 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             var page = Page;
                             try
                             {
+                                if (WebObserve.UsesPageMasks(page))
+                                {
+                                    return await ScreenshotWithPageMasksRegionAsync(
+                                            page,
+                                            screenshotOptions,
+                                            read,
+                                            cancellationToken
+                                        )
+                                        .ConfigureAwait(false);
+                                }
+
                                 // As upstream's artifact capture, the locators go straight to the screenshot call: no count to spend the budget on.
                                 var masks = await read.WithinAsync(WebObserve.SecureFieldMasksAsync(page))
                                     .ConfigureAwait(false);
@@ -8835,12 +8996,60 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         }
 
         /// <summary>Whether the document <paramref name="expression"/> searches recorded a closed shadow root. .NET-only.</summary>
-        private Task<bool> HasClosedShadowRootsAsync(LocatorExpression expression, OperationBudget budget) =>
-            budget.WithinAsync(
-                WebLocators
-                    .DocumentElement(Page, WebLocators.FrameSelectors(expression))
-                    .EvaluateAllAsync<bool>(ReadSelector.HasClosedShadowRootsFunction)
-            );
+        private async Task<bool> HasClosedShadowRootsAsync(
+            LocatorExpression expression,
+            OperationBudget budget,
+            IFrame? frame = null
+        )
+        {
+            var frames = WebLocators.FrameSelectors(expression);
+            if (PageWorld.IsPageShadowed(Page) && (frame is not null || frames.Count == 0))
+            {
+                return await budget
+                    .WithinAsync(
+                        PageWorld.FrameEvaluateAsync<bool>(
+                            frame ?? Page.MainFrame,
+                            ReadSelector.HasClosedShadowRootsFrameFunction
+                        )
+                    )
+                    .ConfigureAwait(false);
+            }
+
+            try
+            {
+                return await budget
+                    .WithinAsync(
+                        WebLocators
+                            .DocumentElement(Page, frames)
+                            .EvaluateAllAsync<bool>(ReadSelector.HasClosedShadowRootsFunction)
+                    )
+                    .ConfigureAwait(false);
+            }
+            catch (PlaywrightException ex)
+                when ((frame is not null || frames.Count == 0)
+                    && PageWorld.IsChromium(Page)
+                    && (
+                        WebErrors.IsPageUtilityFailure(ex)
+                        || WebErrors.Message(ex).Contains("Class constructor Symbol", StringComparison.Ordinal)
+                    )
+                )
+            {
+                if (!await PageWorld.IsShadowingBuiltinsAsync(Page).ConfigureAwait(false))
+                {
+                    throw;
+                }
+
+                PageWorld.MarkShadowed(Page);
+                return await budget
+                    .WithinAsync(
+                        PageWorld.FrameEvaluateAsync<bool>(
+                            frame ?? Page.MainFrame,
+                            ReadSelector.HasClosedShadowRootsFrameFunction
+                        )
+                    )
+                    .ConfigureAwait(false);
+            }
+        }
 
         /// <summary>
         /// A node located as the only match of its locator keeps that locator strict, as upstream's does. When a second element now matches
@@ -9128,7 +9337,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     await element.FocusAsync().ConfigureAwait(false);
                     break;
                 case LocatorAction.Blur:
-                    if (!await element.EvaluateAsync<bool>(PageScript.Blur).ConfigureAwait(false))
+                    if (!await PageWorld.ElementEvaluateAsync<bool>(element, PageScript.Blur).ConfigureAwait(false))
                     {
                         throw new EngineException(EngineErrorCodes.NodeStale, "element is detached", retryable: true);
                     }
@@ -9215,7 +9424,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         {
             try
             {
-                await element.EvaluateAsync<object>(PageScript.StartFocusWatch, token).ConfigureAwait(false);
+                await PageWorld
+                    .ElementEvaluateAsync<object>(element, PageScript.StartFocusWatch, token)
+                    .ConfigureAwait(false);
             }
             catch (Exception ex) when (WebErrors.IsPlaywright(ex))
             {
@@ -9227,7 +9438,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         {
             try
             {
-                return await element.EvaluateAsync<bool>(PageScript.StopFocusWatch, token).ConfigureAwait(false);
+                return await PageWorld
+                    .ElementEvaluateAsync<bool>(element, PageScript.StopFocusWatch, token)
+                    .ConfigureAwait(false);
             }
             catch (Exception ex) when (WebErrors.IsPlaywright(ex))
             {
@@ -9269,8 +9482,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         {
             try
             {
-                var picked = await element
-                    .EvaluateHandleAsync(PageScript.PickStandIn, Unrendered)
+                var picked = await PageWorld
+                    .ElementEvaluateHandleAsync(element, PageScript.PickStandIn, Unrendered)
                     .ConfigureAwait(false);
                 if (picked is IElementHandle label)
                 {
@@ -9281,7 +9494,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
                     WebSupport.DisposeQuietly(label);
                 }
-                else
+                else if (picked is not null)
                 {
                     WebSupport.DisposeQuietly(picked);
                 }
@@ -9291,8 +9504,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 return null;
             }
 
-            var fallback = await element
-                .EvaluateHandleAsync(
+            var fallback = await PageWorld
+                .ElementEvaluateHandleAsync(
+                    element,
                     """
                     (node) => {
                       const type = node instanceof HTMLInputElement ? Reflect.get(HTMLInputElement.prototype, "type", node) : undefined;
@@ -9314,7 +9528,11 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 return fallbackLabel;
             }
 
-            WebSupport.DisposeQuietly(fallback);
+            if (fallback is not null)
+            {
+                WebSupport.DisposeQuietly(fallback);
+            }
+
             return null;
         }
 
@@ -9322,8 +9540,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         {
             try
             {
-                return await label
-                    .EvaluateAsync<bool>(
+                return await PageWorld
+                    .ElementEvaluateAsync<bool>(
+                        label,
                         """
                         (label) => {
                           const rect = label.getBoundingClientRect();
@@ -9372,7 +9591,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         {
             try
             {
-                return await element.EvaluateAsync<bool>("el => el.isConnected").ConfigureAwait(false);
+                return await PageWorld
+                    .ElementEvaluateAsync<bool>(element, "el => el.isConnected")
+                    .ConfigureAwait(false);
             }
             catch (Exception ex) when (WebErrors.IsPlaywright(ex))
             {
@@ -9386,7 +9607,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             {
                 var element = await frame.FrameElementAsync().ConfigureAwait(false);
                 await using var dispose = element.ConfigureAwait(false);
-                var owner = await element.EvaluateAsync<string?>(PageScript.RefOf).ConfigureAwait(false);
+                var owner = await PageWorld
+                    .ElementEvaluateAsync<string?>(element, PageScript.RefOf)
+                    .ConfigureAwait(false);
                 return (owner, await ReadFrameElementAsync(element, budget).ConfigureAwait(false));
             }
             catch (PlaywrightException)
@@ -9576,22 +9799,37 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         )
         {
             // The compilation and the read are each bounded by the budget inside, and a handle either abandons is released when it arrives.
-            var result = await DocumentReader
-                .ReadDocumentAsync(
-                    frame,
-                    new
-                    {
-                        seed,
-                        max = walk.Remaining,
-                        testIdAttribute = _testIdAttribute,
-                        publish = walk.Publish,
-                    },
-                    budget,
-                    _seams.CompileReader,
-                    _seams.ReadFrame,
-                    () => _scope.Value?.Check()
-                )
-                .ConfigureAwait(false);
+            var readOptions = new
+            {
+                seed,
+                max = walk.Remaining,
+                testIdAttribute = _testIdAttribute,
+                publish = walk.Publish,
+            };
+            if (PageWorld.IsPageShadowed(Page))
+            {
+                return await ReadDocumentFallbackAsync(frame, walk, readOptions, budget).ConfigureAwait(false);
+            }
+
+            IJSHandle result;
+            try
+            {
+                result = await DocumentReader
+                    .ReadDocumentAsync(frame, readOptions, budget, _seams.CompileReader, _seams.ReadFrame, () =>
+                        _scope.Value?.Check()
+                    )
+                    .ConfigureAwait(false);
+            }
+            catch (PlaywrightException ex) when (PageWorld.IsChromium(Page) && WebErrors.IsPageUtilityFailure(ex))
+            {
+                if (!await PageWorld.IsShadowingBuiltinsAsync(Page).ConfigureAwait(false))
+                {
+                    throw;
+                }
+
+                PageWorld.MarkShadowed(Page);
+                return await ReadDocumentFallbackAsync(frame, walk, readOptions, budget).ConfigureAwait(false);
+            }
 
             IJSHandle? elements = null;
             try
@@ -9638,6 +9876,57 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
                 WebSupport.DisposeQuietly(result);
             }
+        }
+
+        private async Task<(WebObservation? Observation, ElementList? List)> ReadDocumentFallbackAsync(
+            IFrame frame,
+            FrameWalk walk,
+            object readOptions,
+            OperationBudget budget
+        )
+        {
+            var collecting = PageWorld.CollectDocumentAsync(
+                frame,
+                readOptions,
+                walk.Publish,
+                Transfer.PrefersBase64Transfer(_options.BrowserName)
+            );
+            (System.Text.Json.JsonElement Sent, ElementList? List) collected;
+            try
+            {
+                collected = await budget.WithinAsync(collecting).ConfigureAwait(false);
+            }
+            catch
+            {
+                _ = collecting.ContinueWith(
+                    static done =>
+                    {
+                        if (done.IsCompletedSuccessfully)
+                        {
+                            done.Result.List?.Dispose();
+                        }
+                        else
+                        {
+                            _ = done.Exception;
+                        }
+                    },
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
+                );
+                throw;
+            }
+
+            var (sent, list) = collected;
+            var dto = Transfer.DecodeJsonTransfer<WebObservation>(sent, JsonDefaults.Options);
+            DropReferenceTags(dto?.Roots, sent.ValueKind != JsonValueKind.String);
+            if (dto is null || !walk.Publish)
+            {
+                list?.Dispose();
+                return (dto, null);
+            }
+
+            return (dto, list);
         }
 
         /// <summary>
@@ -10763,7 +11052,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         {
             foreach (var frame in page.Frames)
             {
-                var tracked = await frame.EvaluateAsync<bool>(PageScript.TracksClosedShadowRoots).ConfigureAwait(false);
+                var tracked = await PageWorld
+                    .FrameEvaluateAsync<bool>(frame, PageScript.TracksClosedShadowRoots)
+                    .ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 if (!tracked)
                 {
@@ -10950,7 +11241,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             Func<IFileChooser, FileChooserSetFilesOptions, Task> setOnChooser
         )
         {
-            if (await element.EvaluateAsync<bool>(PageScript.IsFileInput).ConfigureAwait(false))
+            if (await PageWorld.ElementEvaluateAsync<bool>(element, PageScript.IsFileInput).ConfigureAwait(false))
             {
                 budget.ThrowIfExpired();
                 await setOnInput(new ElementHandleSetInputFilesOptions { Timeout = budget.PlaywrightTimeout })
@@ -11035,11 +11326,11 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 budget.ThrowIfExpired();
                 try
                 {
-                    var picked = await element
-                        .EvaluateHandleAsync(PageScript.PickStandIn, Unrendered)
+                    var picked = await PageWorld
+                        .ElementEvaluateHandleAsync(element, PageScript.PickStandIn, Unrendered)
                         .ConfigureAwait(false);
                     label = picked as IElementHandle;
-                    if (label is null)
+                    if (label is null && picked is not null)
                     {
                         WebSupport.DisposeQuietly(picked);
                     }
@@ -11068,8 +11359,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             {
                 // The operation abandons this call when cancelled; a read still in flight then must not lead to a click (upstream's signal.throwIfAborted()).
                 budget.ThrowIfExpired();
-                var contentPoint = await element
-                    .EvaluateAsync<System.Text.Json.JsonElement?>(PageScript.FirstContentPoint)
+                var contentPoint = await PageWorld
+                    .ElementEvaluateAsync<System.Text.Json.JsonElement?>(element, PageScript.FirstContentPoint)
                     .ConfigureAwait(false);
                 budget.ThrowIfExpired();
                 var options = new ElementHandleClickOptions
@@ -11097,8 +11388,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
             try
             {
-                var point = await label
-                    .EvaluateAsync<System.Text.Json.JsonElement?>(PageScript.ControlPoint)
+                var point = await PageWorld
+                    .ElementEvaluateAsync<System.Text.Json.JsonElement?>(label, PageScript.ControlPoint)
                     .ConfigureAwait(false);
                 budget.ThrowIfExpired();
                 var options = new ElementHandleClickOptions
@@ -11146,7 +11437,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 }
 
                 var border = await budget
-                    .WithinAsync(element.EvaluateAsync<JsonElement>(PageScript.BorderWidth))
+                    .WithinAsync(PageWorld.ElementEvaluateAsync<JsonElement>(element, PageScript.BorderWidth))
                     .ConfigureAwait(false);
                 var left =
                     border.ValueKind == JsonValueKind.Object && border.TryGetProperty("left", out var l)
@@ -11252,7 +11543,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     RefuseNativeRadioUncheck();
                 }
 
-                var frame = await element.OwnerFrameAsync().ConfigureAwait(false)
+                var frame = await PageWorld.OwnerFrameAsync(element).ConfigureAwait(false)
                     ?? throw new EngineException(
                         EngineErrorCodes.InvalidState,
                         "element is detached from every frame",
