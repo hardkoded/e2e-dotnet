@@ -6857,6 +6857,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             Task? sizing = null;
             try
             {
+                // Gate admission is part of the operation's deadline: an expired request must not resize the page after
+                // its caller already received the timeout.
+                budget?.ThrowIfExpired();
                 if (setViewport is not null)
                 {
                     await setViewport().ConfigureAwait(false);
