@@ -71,7 +71,7 @@ public sealed class ContextDeviceMembersDismissingAKeyboardAgentDeviceRefusesTes
         h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => snapshots[Math.Min(taken++, snapshots.Length - 1)]());
     }
 
-    private static async Task<(Harness H, DeviceSession Session)> Ready()
+    private static async Task<(Harness H, MobileSurface Session)> Ready()
     {
         var h = Harness.Create();
         var session = await OpenAttempt(h);

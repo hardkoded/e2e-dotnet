@@ -138,7 +138,8 @@ internal static class RunApps
         CancellationToken cancellationToken,
         Action<Exception>? stopFailed = null,
         CancellationToken force = default,
-        IReadOnlyDictionary<string, string?>? env = null
+        IReadOnlyDictionary<string, string?>? env = null,
+        Action<Exception>? startFailed = null
     )
     {
         ArgumentNullException.ThrowIfNull(config);
@@ -199,7 +200,8 @@ internal static class RunApps
                     stopFailed,
                     force,
                     serviceFailed: failures.ServiceFailed,
-                    env: env
+                    env: env,
+                    startFailed: startFailed
                 )
                 .ConfigureAwait(false);
             ServiceRunHolds[key] = lease;
@@ -338,7 +340,8 @@ internal static class RunApps
         Action<string, E2EException>? serviceFailed = null,
         bool failOnExit = false,
         IReadOnlyDictionary<string, string?>? env = null,
-        Action<string, TimeSpan>? serviceReady = null
+        Action<string, TimeSpan>? serviceReady = null,
+        Action<Exception>? startFailed = null
     )
     {
         // Upstream's servicesToStart: a service with autoStart: false starts only when a target lists it in needs, or when a service that starts
@@ -638,11 +641,15 @@ internal static class RunApps
             }
 
             await RunServices
-                .StartByNeedsAsync(toStart, cancellationToken, async (service, starting, startFailed, turns) =>
-                    Keep(
-                        await HoldAsync(service, starting, cancelOnCallerCancel, startFailed, Keep, turns)
-                            .ConfigureAwait(false)
-                    )
+                .StartByNeedsAsync(
+                    toStart,
+                    cancellationToken,
+                    async (service, starting, serviceStartFailed, turns) =>
+                        Keep(
+                            await HoldAsync(service, starting, cancelOnCallerCancel, serviceStartFailed, Keep, turns)
+                                .ConfigureAwait(false)
+                        ),
+                    startFailed
                 )
                 .ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();

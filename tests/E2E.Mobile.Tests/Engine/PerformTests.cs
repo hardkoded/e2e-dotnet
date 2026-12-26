@@ -51,7 +51,7 @@ public sealed class PerformTests
             new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
             CancellationToken.None
         );
-        await session.Surface.SwipeAsync(
+        await session.SwipeAsync(
             root,
             new LocatorAction.Swipe(ScrollDirection.Up, 0.65, TimeSpan.FromMilliseconds(150))
         );
@@ -179,7 +179,7 @@ public sealed class PerformTests
         Assert.Equal([method], h.Fake.Calls.Skip(before).Select(call => call.Method));
     }
 
-    private static async Task<(Harness H, DeviceSession Session)> Opened(params RawNode[] nodes)
+    private static async Task<(Harness H, MobileSurface Session)> Opened(params RawNode[] nodes)
     {
         var h = Harness.Create();
         h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ => FakeDeviceClient.SnapshotOf(nodes));

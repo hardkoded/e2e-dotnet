@@ -45,9 +45,9 @@ internal sealed class TestEngineSteps(Screen? screen = null, Func<EngineCall>? c
 /// <summary>.NET-only test seam: the mobile extension and its device members over a running attempt.</summary>
 internal static class TestExtension
 {
-    public static EngineExtension Create(DeviceSession session, Screen screen, Func<EngineCall>? call = null) =>
-        MobileExtension.Create(new TestEngineSteps(screen, call), screen, session.Surface, session.Surface.Held);
+    public static EngineExtension Create(MobileSurface session, Screen screen, Func<EngineCall>? call = null) =>
+        MobileExtension.Create(new TestEngineSteps(screen, call), screen, session, session.Held);
 
-    public static Device Device(DeviceSession session, Screen screen, Func<EngineCall>? call = null) =>
+    public static Device Device(MobileSurface session, Screen screen, Func<EngineCall>? call = null) =>
         (Device)Create(session, screen, call).Context!;
 }

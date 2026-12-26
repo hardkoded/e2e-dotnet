@@ -16,7 +16,7 @@ public sealed class AWorkerOnAnAttachedSessionTests : IDisposable
     public void Dispose() => Directory.Delete(_artifactsDir, recursive: true);
 
     /// <summary>A worker started on the resource <c>provision</c> gave, with an attempt open on it.</summary>
-    private async Task<(Harness H, DeviceSession Session, MobilePrepareResult Prepared)> Worker(
+    private async Task<(Harness H, MobileSurface Session, MobilePrepareResult Prepared)> Worker(
         Func<MobileOptions, MobileOptions>? configure = null,
         Action<Harness>? script = null
     )
@@ -51,7 +51,7 @@ public sealed class AWorkerOnAnAttachedSessionTests : IDisposable
     public async Task Starts_on_the_sessions_device_without_a_boot_or_a_daemon_start_and_launches_the_app_in_the_session()
     {
         var (h, session, _) = await Worker();
-        Assert.Equal(new BoundDevice("mine", Udid, "iPhone 17"), session.Surface.BoundDevice);
+        Assert.Equal(new BoundDevice("mine", Udid, "iPhone 17"), session.BoundDevice);
         Assert.Contains("mine", h.ClientSessions);
 
         // A relaunch works as on any session.
@@ -72,7 +72,7 @@ public sealed class AWorkerOnAnAttachedSessionTests : IDisposable
             _artifactsDir,
             overrides: new MobileLaunchOptions { Device = "iphone 17" }
         );
-        Assert.Equal("mine", handle.Surface.BoundDevice.Session);
+        Assert.Equal("mine", handle.BoundDevice.Session);
         Assert.Equal(0, Count(cased, "devices.boot"));
         await handle.DisposeAsync();
         await DisposeWorkersAsync(cased);
@@ -335,7 +335,7 @@ public sealed class AWorkerOnAnAttachedSessionTests : IDisposable
         var (_, session, _) = await Worker();
         await session.RestartAsync(CancellationToken.None);
         var failure = await Assert.ThrowsAsync<TestException>(() =>
-            session.Surface.OpenRequestedAppAsync(
+            session.OpenRequestedAppAsync(
                 new MobileAppOpenOptions { LaunchArguments = ["--fresh"] },
                 OperationContext.Test,
                 CancellationToken.None
@@ -349,16 +349,14 @@ public sealed class AWorkerOnAnAttachedSessionTests : IDisposable
     {
         var h = Attached(Listed(Open("mine")));
         var lines = new List<string>();
-        var handle = await StartUnpreparedAsync(h, lines.Add);
+        var (worker, handle) = await StartUnpreparedAsync(h, lines.Add);
         Assert.Equal(
             ["running inside agent-device session \"mine\" on iPhone 17, which stays open when this worker ends"],
             lines
         );
         Assert.Equal(new BoundDevice("mine", Udid, "iPhone 17"), Assert.Single(h.Engine.ActiveSurfaces).BoundDevice);
-        await handle.EndAttempt!(Cleanup());
-        await handle.Dispose!(
-            new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(5), Signal = CancellationToken.None }
-        );
+        await handle.Dispose!(Cleanup());
+        await worker.DisposeAsync();
         Untouched(h);
 
         // A device another target of the run reserved, or E2E_DEVICE naming another, refuses the start.
@@ -401,21 +399,9 @@ public sealed class AWorkerOnAnAttachedSessionTests : IDisposable
         });
         var prepared = await PrepareAsync(h);
         var env = Harness.WorkerEnv(prepared);
-        var root = MobileEngine.BuildHandle(h.Engine.Runtime);
-        var info = new EngineInitInfo
-        {
-            RunId = "run-1",
-            TargetName = "ios",
-            WorkerSlot = 0,
-            Env = env,
-            ProjectRoot = h.Root,
-            Log = _ => { },
-        };
-        await root.Init!(info);
-        await root.StartAttempt!(Attempt(h, "a1"));
-        var second = root.Sibling!();
-        await second.Init!(info);
-        await second.StartAttempt!(Attempt(h, "a2"));
+        var root = await TestWorker.StartAsync(h, env: env);
+        var first = await root.OpenAsync("a1");
+        var second = await root.OpenAsync("a2");
         var session = h
             .Engine.ActiveSurfaces.Single(surface => surface.BoundDevice.Session != "mine")
             .BoundDevice.Session;
@@ -427,12 +413,10 @@ public sealed class AWorkerOnAnAttachedSessionTests : IDisposable
             """{"platform":"ios","udid":"U-16E"}""",
             h.Fake.LastArgs(DeviceMethods.DevicesBoot)!.ToJsonString()
         );
-        await second.EndAttempt!(Cleanup());
-        Assert.Equal(0, Count(h, "sessions.close"));
-        await root.EndAttempt!(Cleanup());
-        await root.Dispose!(
-            new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(5), Signal = CancellationToken.None }
-        );
+        await second.Dispose!(Cleanup());
+        Assert.Equal(1, Count(h, "sessions.close"));
+        await first.Dispose!(Cleanup());
+        await root.DisposeAsync();
         Assert.Equal(1, Count(h, "sessions.close"));
     }
 

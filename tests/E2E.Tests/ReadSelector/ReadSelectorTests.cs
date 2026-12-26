@@ -85,4 +85,69 @@ public sealed class ReadSelectorTests
     {
         Assert.Equal(expected, ReadSelector.WithNativeState(selector));
     }
+
+    [Theory]
+    [InlineData("role=form[name=\"Billing details\"]", true)]
+    [InlineData("role=form[name=Billing]", true)]
+    [InlineData("role=form[name=/^Billing/]", true)]
+    [InlineData("internal:role=form[name=\"Billing\" i]", true)]
+    [InlineData("internal:role=form[name=/Billing/iu]", true)]
+    [InlineData("internal:has=\"role=form[name=/Billing/]\"", true)]
+    [InlineData("role=form", false)]
+    [InlineData("role=button[name=Open]", false)]
+    [InlineData("role=form[name]", false)]
+    [InlineData("role=form[name=\"a\"][name=\"b\"]", false)]
+    public void Detects_a_raw_role_form_name_filter(string selector, bool expected)
+    {
+        Assert.Equal(expected, ReadSelector.HasFormName(selector));
+    }
+
+    [Theory]
+    [InlineData(
+        "role=form[name=\"Billing details\"]",
+        "role=form >> e2e-form-name={\"value\":\"Billing details\",\"caseSensitive\":true,\"substring\":false}"
+    )]
+    [InlineData(
+        "role=form[name=\"Billing\" i]",
+        "role=form >> e2e-form-name={\"value\":\"Billing\",\"caseSensitive\":false,\"substring\":false}"
+    )]
+    [InlineData(
+        "internal:role=form[name=\"Billing\" i]",
+        "internal:role=form >> e2e-form-name={\"value\":\"Billing\",\"caseSensitive\":false,\"substring\":true}"
+    )]
+    [InlineData(
+        "role=form[name=Billing]",
+        "role=form >> e2e-form-name={\"value\":\"Billing\",\"caseSensitive\":true,\"substring\":false}"
+    )]
+    [InlineData(
+        "role=form[name=/^Billing/]",
+        "role=form >> e2e-form-name={\"value\":\"^Billing\",\"caseSensitive\":true,\"substring\":false,\"regexFlags\":\"\"}"
+    )]
+    [InlineData(
+        "role=form[name=/^[A-Z]\\d+/iu]",
+        "role=form >> e2e-form-name={\"value\":\"^[A-Z]\\\\d+\",\"caseSensitive\":true,\"substring\":false,\"regexFlags\":\"iu\"}"
+    )]
+    [InlineData(
+        "internal:has=\"role=form[name=Billing]\"",
+        "internal:has=\"role=form >> e2e-form-name={\\\"value\\\":\\\"Billing\\\",\\\"caseSensitive\\\":true,\\\"substring\\\":false}\""
+    )]
+    [InlineData(
+        "internal:has=\"role=form[name=\\\"Billing details\\\"]\"",
+        "internal:has=\"role=form >> e2e-form-name={\\\"value\\\":\\\"Billing details\\\",\\\"caseSensitive\\\":true,\\\"substring\\\":false}\""
+    )]
+    [InlineData(
+        "role=form[name^=\"Billing\"]",
+        "role=form >> e2e-form-name={\"value\":\"Billing\",\"caseSensitive\":true,\"substring\":false,\"op\":\"^=\"}"
+    )]
+    [InlineData(
+        "role=form[name~=Billing]",
+        "role=form >> e2e-form-name={\"value\":\"Billing\",\"caseSensitive\":true,\"substring\":false,\"op\":\"~=\"}"
+    )]
+    [InlineData("role=form[name^=/Billing/]", "role=form[name^=/Billing/]")]
+    [InlineData("role=form[name]", "role=form[name]")]
+    [InlineData("role=button[name=/Open/]", "role=button[name=/Open/]")]
+    public void Moves_a_raw_role_form_name_filter_to_the_native_form_name_engine(string selector, string expected)
+    {
+        Assert.Equal(expected, ReadSelector.WithFormName(selector));
+    }
 }

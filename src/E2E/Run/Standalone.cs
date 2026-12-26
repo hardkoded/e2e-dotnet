@@ -150,7 +150,8 @@ internal static class Standalone
     /// </summary>
     public static async Task<StandaloneAttempt> OpenAttemptAsync(
         E2ESessionOptions options,
-        CancellationToken cancellationToken = default
+        CancellationToken cancellationToken = default,
+        Action<Exception>? onStartupCleanup = null
     )
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -173,6 +174,7 @@ internal static class Standalone
                     Overrides = options.Overrides,
                     Notice = options.OnNotice is { } onNotice ? (_, line) => onNotice(line) : null,
                     CancellationToken = cancellationToken,
+                    OnStartupCleanup = onStartupCleanup,
                 }
             )
             .ConfigureAwait(false);
@@ -815,7 +817,10 @@ internal sealed class StandaloneHost
     private async Task TearDownOnceSettledAsync(Task unsettled)
     {
         await unsettled.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-        await _tearingDown.Value.ConfigureAwait(false);
+        // The command's exit waits for this release of what was prepared late (upstream's `trackStop` in `runner.ts`).
+        var release = _tearingDown.Value;
+        ManagedProcess.TrackStop(release);
+        await release.ConfigureAwait(false);
     }
 
     /// <summary>Releases what prepare acquired, once, whichever of the host's close and the end of the process gets there first.</summary>
