@@ -45,10 +45,35 @@ internal static class WebObserve
     /// masked set a superset of the observed secure set, the direction that is safe. A frame with no readable document shows nothing to
     /// mask, and probing it would wait for its navigation to commit.
     /// </summary>
-    public static async Task<List<ILocator>> SecureFieldMasksAsync(IPage page) =>
-        (await FrameDocument.ReadableFramesAsync(page.Frames).ConfigureAwait(false))
-            .SelectMany(frame => new[] { frame.Locator(SecureFieldSelector), frame.Locator(ClosedSecureFieldSelector) })
+    public static async Task<List<ILocator>> SecureFieldMasksAsync(IPage page)
+    {
+        var frames = await FrameDocument.ReadableFramesAsync(page.Frames).ConfigureAwait(false);
+        var shadowed = PageWorld.IsPageShadowed(page);
+        var closedRoots = !shadowed;
+        if (shadowed)
+        {
+            foreach (var frame in frames)
+            {
+                if (
+                    await PageWorld
+                        .FrameEvaluateAsync<bool>(frame, ReadSelector.HasClosedShadowRootsFrameFunction)
+                        .ConfigureAwait(false)
+                )
+                {
+                    closedRoots = true;
+                    break;
+                }
+            }
+        }
+
+        return frames
+            .SelectMany(frame =>
+                closedRoots
+                    ? new[] { frame.Locator(SecureFieldSelector), frame.Locator(ClosedSecureFieldSelector) }
+                    : [frame.Locator(SecureFieldSelector)]
+            )
             .ToList();
+    }
 
     /// <summary>
     /// Captures masked viewport pixels. Secure fields are covered before the image leaves the engine and the covered regions are counted, so
@@ -132,11 +157,14 @@ internal static class WebObserve
 
     /// <summary>How far the page is scrolled, in CSS pixels. Upstream's <c>pageScroll</c>.</summary>
     private static async Task<Point> PageScrollAsync(IPage page) =>
-        await page.EvaluateAsync<Point>("() => ({ x: window.scrollX, y: window.scrollY })").ConfigureAwait(false);
+        await PageWorld
+            .PageEvaluateAsync<Point>(page, "() => ({ x: window.scrollX, y: window.scrollY })")
+            .ConfigureAwait(false);
 
     /// <summary>The page's device pixel ratio, for a whole page captured at device scale (upstream's <c>pageGeometry</c> dpr).</summary>
     private static async Task<double> DevicePixelRatioAsync(IPage page) =>
-        await page.EvaluateAsync<double>(
+        await PageWorld.PageEvaluateAsync<double>(
+            page,
             "() => (Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1)"
         );
 

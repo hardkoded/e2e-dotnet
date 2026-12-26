@@ -21,7 +21,7 @@ internal static class FrameUpright
     [SlopwatchSuppress("SW003", "A frame element or target that went away mid-read has nothing left to clean up")]
     public static async Task<bool> IsDrawnUprightAsync(IPage page, IElementHandle element, OperationBudget budget)
     {
-        var owner = await budget.WithinAsync(element.OwnerFrameAsync()).ConfigureAwait(false);
+        var owner = await budget.WithinAsync(PageWorld.OwnerFrameAsync(element)).ConfigureAwait(false);
         if (owner is null)
         {
             return false;
