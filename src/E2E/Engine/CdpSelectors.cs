@@ -54,7 +54,7 @@ internal static class CdpSelectors
             );
         }
 
-        foreach (var (name, source) in SelectorEngines.All)
+        foreach (var (name, source, contentScript) in SelectorEngines.All)
         {
             try
             {
@@ -62,7 +62,7 @@ internal static class CdpSelectors
                     .RegisterSelectorEngineAsync(
                         name,
                         "(" + source + ")(undefined)",
-                        contentScript: false,
+                        contentScript,
                         timeout,
                         cancellationToken
                     )

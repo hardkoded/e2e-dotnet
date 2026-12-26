@@ -729,7 +729,7 @@ internal static class ReadSemantics
           // fromContent is set while reading the content of an element accname
           // names from content, where a descendant adds its own content only
           // when its role allows it (addsContentToName).
-          const nameWalk = (visited, accessible, fromContent = false) => ({ inReference: false, hiddenAllowed: false, visited: new Set(visited), accessible, fromContent });
+          const nameWalk = (visited, accessible, fromContent = false, hiddenAllowed = false) => ({ inReference: false, hiddenAllowed, visited: new Set(visited), accessible, fromContent });
           // Icon-font glyphs (private-use code points) read as nothing a person could type; each becomes a space.
           const iconGlyphs = /\p{Co}/gu;
           const withoutGlyphs = (name) => {
@@ -1283,7 +1283,7 @@ internal static class ReadSemantics
             for (const target of targets) {
               contributions.push(contentNameOf(target, styleOf(target), {
                 inReference: true,
-                hiddenAllowed: isReferenceHidden(target),
+                hiddenAllowed: walk.hiddenAllowed || isReferenceHidden(target),
                 visited: walk.visited,
                 accessible: walk.accessible,
                 fromContent: false,
@@ -1512,10 +1512,10 @@ internal static class ReadSemantics
           // through its <label>), which never contributes to its own name.
           // fromContent when accname names el from its content, so each
           // descendant's role decides whether its content counts.
-          const nameTextOf = (el, accessible, named = el, fromContent = false) => {
-            if (isNameHidden(el, styleOf(el))) return "";
+          const nameTextOf = (el, accessible, named = el, fromContent = false, hiddenAllowed = false) => {
+            if (!hiddenAllowed && isNameHidden(el, styleOf(el))) return "";
             if (nameOpaqueTags.has(tagOf(el))) return "";
-            return childrenNameOf(el, nameWalk([el, named], accessible, fromContent)).replace(/\s+/g, " ").trim();
+            return childrenNameOf(el, nameWalk([el, named], accessible, fromContent, hiddenAllowed)).replace(/\s+/g, " ").trim();
           };
           const nameOpaqueTags = new Set(["TEXTAREA", "SELECT", "INPUT", "SCRIPT", "STYLE"]);
           // Roles accname names from their content (2F), the list Playwright's role selector uses.
@@ -1593,10 +1593,10 @@ internal static class ReadSemantics
           const prohibitsName = (role) => role === "definition" || role === "mark" || role === "term" || role === "time" || NAME_PROHIBITED_ROLES.indexOf(role) !== -1;
           // The element's accessible name when it reads as role. With accnameOnly, only W3C accname name-from-content roles derive a name
           // from text content, as a role query reads it.
-          const nameAs = (el, role, accnameOnly = false, contentNames = true) => {
+          const nameAs = (el, role, accnameOnly = false, contentNames = true, hiddenAllowed = false) => {
             if (accnameOnly && role !== null && prohibitsName(role)) return null;
             // accname reads a labelledby reference (2B) before the element's own aria-label (2C).
-            const referenced = referencedNamesOf(el, nameWalk([], true));
+            const referenced = referencedNamesOf(el, nameWalk([], true, false, hiddenAllowed));
             if (referenced !== null) return referenced.join(" ");
             const ariaLabel = getAttr(el, "aria-label");
             if (ariaLabel !== null && ariaLabel.trim() !== "") return ariaLabel.trim();
@@ -1613,7 +1613,7 @@ internal static class ReadSemantics
             const accnameOf = (target) =>
               contentNameOf(target, styleOf(target), {
                 inReference: false,
-                hiddenAllowed: isReferenceHidden(target),
+                hiddenAllowed: hiddenAllowed || isReferenceHidden(target),
                 visited: new Set([el]),
                 accessible: true,
                 fromContent: false,
@@ -1627,7 +1627,7 @@ internal static class ReadSemantics
                 ? labels.filter((label) => !labels.some((outer) => outer !== label && outer.contains(label))).map(accnameOf).filter((text) => text !== "").join(" ").trim()
                 : labels
                   .filter((label) => !labels.some((outer) => outer !== label && outer.contains(label)))
-                  .map((label) => (readsAccname(label) ? accnameOf(label) : nameTextOf(label, true, el)))
+                  .map((label) => (readsAccname(label) ? accnameOf(label) : nameTextOf(label, true, el, false, hiddenAllowed)))
                   .filter((text) => text !== "")
                   .join(" ")
                   .trim();
@@ -1637,7 +1637,7 @@ internal static class ReadSemantics
             const alternative = altOf(el) ?? (isPresentational(el) ? null : svgTitleOf(el)) ?? optionLabelOf(el);
             if (alternative !== null) return alternative;
             const caption = localOf(el) === "table" || labelledByTargetsOf(el) === null ? namingChildOf(el) : undefined;
-            const captionText = caption === undefined ? "" : readsAccname(caption) ? accnameOf(caption) : nameTextOf(caption, true);
+            const captionText = caption === undefined ? "" : readsAccname(caption) ? accnameOf(caption) : nameTextOf(caption, true, el, false, hiddenAllowed);
             if (captionText !== "") return captionText;
             if (caption === undefined && tagOf(el).toLowerCase() === "table") {
               const summary = getAttr(el, "summary");
@@ -1652,7 +1652,7 @@ internal static class ReadSemantics
             const contentRoles = accnameOnly || !contentNames ? ACCNAME_CONTENT_ROLES : nameFromContentRoles;
             const fromContent = role === null ? localOf(el) === "summary" && isHtml(el) : ACCNAME_CONTENT_ROLES.has(role);
             if (fromContent || (role !== null && contentRoles.has(role))) {
-              const text = nameTextOf(el, true, el, fromContent);
+              const text = nameTextOf(el, true, el, fromContent, hiddenAllowed);
               if (text !== "") return text;
             }
             const title = getAttr(el, "title");
@@ -1671,15 +1671,16 @@ internal static class ReadSemantics
             return null;
           };
           const isNativeTextControl = (el) => el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
-          const accessibleName = (el, role, contentNames = true) => nameAs(el, role, false, contentNames);
+          const accessibleName = (el, role, contentNames = true, hiddenAllowed = false) => nameAs(el, role, false, contentNames, hiddenAllowed);
           // No name is null, as upstream reports it, so the snapshot shows the node's text instead.
           // A locator read takes upstream's node projection (contentNames and hiddenNames off): a role accname does not name from content
-          // has no name from its text, and an element out of the accessibility tree has an empty one.
-          const nameOf = (el, role, forLocator = false) => {
+          // has no name from its text, and an element out of the accessibility tree has an empty one. hiddenAllowed reads a name past
+          // aria-hidden and hidden content, as a raw role selector's include-hidden mode does.
+          const nameOf = (el, role, forLocator = false, hiddenAllowed = false) => {
             // A locator read gives a role that prohibits naming no name, a title included (upstream's projection.prohibitedNames).
             const ariaRole = forLocator ? ariaRoleOf(el) : null;
-            const accname = ariaRole !== null && prohibitsName(ariaRole) ? null : accessibleName(el, role, !forLocator);
-            const name = reportedName(el, forLocator && accname !== null && isHiddenForAria(el) ? "" : accname);
+            const accname = ariaRole !== null && prohibitsName(ariaRole) ? null : accessibleName(el, role, !forLocator, hiddenAllowed);
+            const name = reportedName(el, !hiddenAllowed && forLocator && accname !== null && isHiddenForAria(el) ? "" : accname);
             return name === null ? null : cut(name, 256);
           };
           // The roles aria-disabled applies to (WAI-ARIA 1.2), as Playwright's
@@ -1915,6 +1916,30 @@ internal static class ReadSemantics
               if (assigned.length > 0) return assigned;
             }
             return [...childNodesOf(el)];
+          };
+          // An element's text content as upstream's read-semantics domTextOf reads it: its DOM text, input button values,
+          // and an open shadow root's text, with whitespace collapsed (upstream's flatTextOf).
+          const flatTextOf = (el) => {
+            let out = "";
+            const read = (node) => {
+              if (node.nodeType === 1) {
+                if (skip.has(tagOf(node))) return;
+                if (node instanceof HTMLInputElement && (node.type === "button" || node.type === "submit" || node.type === "reset")) {
+                  out += valueOf(node);
+                  return;
+                }
+              }
+              for (const child of childNodesOf(node)) {
+                if (child.nodeType === 3) out += child.nodeValue ?? "";
+                else if (child.nodeType === 1) read(child);
+              }
+              if (node.nodeType === 1) {
+                const open = openShadowOf(node);
+                if (open !== null) read(open);
+              }
+            };
+            read(el);
+            return out.replace(/\s+/g, " ").trim();
           };
           // What a label query finds an element by, as Playwright's getByLabel does: its aria-label, the elements its
           // aria-labelledby names, and the labels it is associated with. Its content, title, and placeholder are no label.

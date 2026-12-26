@@ -10,17 +10,23 @@ namespace E2E.Engine;
 /// </summary>
 internal static class SelectorEngines
 {
-    /// <summary>The engines, each with the name selectors use and the source Playwright runs (upstream <c>SELECTOR_ENGINES</c>).</summary>
-    public static readonly IReadOnlyList<(string Name, string Source)> All =
+    /// <summary>
+    /// The engines, each with the name selectors use, the source Playwright runs, and whether Playwright runs it in its utility world
+    /// (a content script) instead of the page's main world. A content-script engine leaves the query it is in on Playwright's isolated
+    /// side, whose DOM reads no getter the page defines; the port's main-world engines (<c>e2e-closed</c>, <c>e2e-read</c> and
+    /// <c>e2e-state</c>) keep the query in the main world. Upstream <c>SELECTOR_ENGINES</c>, with the content-script choice .NET-only
+    /// because Playwright picks the world from the engines a selector uses.
+    /// </summary>
+    public static readonly IReadOnlyList<(string Name, string Source, bool ContentScript)> All =
     [
-        (PageScript.ClosedShadowSelectorEngine, PageScript.ClosedShadowSelectorEngineSource),
-        (PageScript.SearchRootsSelectorEngine, PageScript.SearchRootsSelectorEngineSource),
-        (LabelSelector.ExactLabelSelectorEngine, LabelSelector.ExactLabelSelectorEngineSource),
-        (ReadSelector.ReadSelectorEngine, ReadSelector.ReadSelectorEngineSource),
-        (ShownSelector.ShownSelectorEngine, ShownSelector.ShownSelectorEngineSource),
+        (PageScript.ClosedShadowSelectorEngine, PageScript.ClosedShadowSelectorEngineSource, false),
+        (PageScript.SearchRootsSelectorEngine, PageScript.SearchRootsSelectorEngineSource, true),
+        (LabelSelector.ExactLabelSelectorEngine, LabelSelector.ExactLabelSelectorEngineSource, true),
+        (ReadSelector.ReadSelectorEngine, ReadSelector.ReadSelectorEngineSource, false),
+        (ShownSelector.ShownSelectorEngine, ShownSelector.ShownSelectorEngineSource, true),
         // .NET-only: native checked and selected states for a role query (ReadSelector).
-        (ReadSelector.NativeStateSelectorEngine, ReadSelector.NativeStateSelectorEngineSource),
-        // .NET-only: a form's accessible name, past a control named ariaLabelledByElements (ReadSelector).
-        (ReadSelector.FormNameSelectorEngine, ReadSelector.FormNameSelectorEngineSource),
+        (ReadSelector.NativeStateSelectorEngine, ReadSelector.NativeStateSelectorEngineSource, false),
+        // .NET-only: a role's accessible name, past a display: contents shadow host and a shadowed ariaLabelledByElements (ReadSelector).
+        (ReadSelector.RoleNameSelectorEngine, ReadSelector.RoleNameSelectorEngineSource, true),
     ];
 }

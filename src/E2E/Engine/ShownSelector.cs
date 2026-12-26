@@ -25,6 +25,7 @@ internal static class ShownSelector
     /// </summary>
     public static readonly string ShownSelectorEngineSource = $$"""
         () => {
+        {{PageScript.IsolatedClosedShadowHelpersSource}}
           // A reader of its own for each query, as upstream calls the reader once per read: its memo caches hold computed styles and
           // the flat tree, which would go stale between two queries of an engine that lives as long as the document.
           const readerOf = () => {

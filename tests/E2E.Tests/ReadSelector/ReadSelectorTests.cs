@@ -85,4 +85,39 @@ public sealed class ReadSelectorTests
     {
         Assert.Equal(expected, ReadSelector.WithNativeState(selector));
     }
+
+    [Theory]
+    [InlineData(
+        """role=button[name="Save"]""",
+        """role=button >> e2e-role-name={"role":"button","value":"Save","op":"=","caseSensitive":true,"includeHidden":false}"""
+    )]
+    [InlineData(
+        """role=button[name="Save"i]""",
+        """role=button >> e2e-role-name={"role":"button","value":"Save","op":"=","caseSensitive":false,"includeHidden":false}"""
+    )]
+    [InlineData(
+        """internal:role=button[name="Save"i]""",
+        """internal:role=button >> e2e-role-name={"role":"button","value":"Save","op":"*=","caseSensitive":false,"includeHidden":false}"""
+    )]
+    [InlineData(
+        """role=button[include-hidden=true][name="Help"]""",
+        """role=button[include-hidden=true] >> e2e-role-name={"role":"button","value":"Help","op":"=","caseSensitive":true,"includeHidden":true}"""
+    )]
+    [InlineData(
+        """role=button[name=/^Save$/i]""",
+        """role=button >> e2e-role-name={"role":"button","patternSource":"^Save$","patternFlags":"i","op":"=","caseSensitive":true,"includeHidden":false}"""
+    )]
+    [InlineData(
+        """css=li >> internal:has="role=button[name=\"Save\"]" """,
+        """css=li >> internal:has="role=button >> e2e-role-name={\"role\":\"button\",\"value\":\"Save\",\"op\":\"=\",\"caseSensitive\":true,\"includeHidden\":false}" """
+    )]
+    [InlineData(
+        """role=button[name="role=checkbox[checked=true]"]""",
+        """role=button >> e2e-role-name={"role":"button","value":"role=checkbox[checked=true]","op":"=","caseSensitive":true,"includeHidden":false}"""
+    )]
+    [InlineData("""css=input[checked]""", """css=input[checked]""")]
+    public void Moves_a_raw_role_name_filter_to_the_role_name_engine(string selector, string expected)
+    {
+        Assert.Equal(expected, ReadSelector.WithRoleName(selector));
+    }
 }

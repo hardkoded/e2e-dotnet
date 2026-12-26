@@ -31,7 +31,7 @@ public sealed class CdpSelectorsTests
     public async Task Tolerates_only_the_exact_owned_name_duplicates_from_a_version_that_already_seeded_the_context()
     {
         var channel = new FakeChannel();
-        foreach (var (name, _) in SelectorEngines.All)
+        foreach (var (name, _, _) in SelectorEngines.All)
         {
             channel.Rejections.Enqueue($"\"{name}\" selector engine has been already registered");
         }

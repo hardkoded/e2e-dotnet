@@ -435,13 +435,16 @@ Full reference: docs/api/E2E/E2EFixture.md, docs/api/E2E/App.md.
   together. `FrameScreen.Locator` takes no options.
   A `role=` selector with `[checked]` or `[selected]` reads the control's native
   state, not a getter the page defines on it. So do `GetByRole` with `Checked`
-  or `Selected`, and a raw selector under a role locator or a `visible` query.
-  There, a page that replaces or deletes the browser's own prototype getters can
-  still decide the match.
-  Text, role, placeholder, test-id, substring-label, and raw-selector queries
-  also match past a getter the page defines on an element (a button input's
-  `value`). A `Visible` query, and any query in a document with a closed shadow
-  root, still sees such getters.
+  or `Selected`.
+  Text, role, label, placeholder, test-id, display-value, `Visible`, and
+  raw-selector queries match in Playwright's utility world, past a getter the
+  page defines on an element (a button input's `value`), in a document with a
+  closed shadow root too, where they search the content attached with
+  `attachShadow` (a raw selector still searches the light DOM and open roots
+  only). A page that replaces or deletes the browser's own prototype getters
+  before the in-page engine runs can still change the match; a query whose
+  matches change between its query and read falls back to the page's main
+  world, where such getters decide it.
 - `Visible = true` (on `TextMatchOptions` or `RoleOptions`) drops nodes the
   page hides (a closed drawer) before the exactly-one rule, as
   `ToBeVisibleAsync` reads visibility: `display: none`, `visibility` other than

@@ -49,6 +49,74 @@ internal static class DocumentScripts
         """;
 
     /// <summary>
+    /// The private event channel <see cref="ClosedShadowRootsBridgeInitScript"/> uses to tell Playwright's utility world, which
+    /// holds the selector engines, about closed shadow roots. .NET-only: upstream's isolated world has its own copy of the record
+    /// (e2e-inc/e2e#3954), and Playwright's utility world cannot read the main world's.
+    /// </summary>
+    public static readonly string ClosedShadowRootsBridgeChannel = Guid.NewGuid().ToString();
+
+    /// <summary>
+    /// The symbol <see cref="ClosedShadowRootsBridgeInitScript"/> defines in the page's main world: whether the closed-root bridge
+    /// is installed. Its value is only <c>true</c>; the event channel stays in the hook's closure. .NET-only.
+    /// </summary>
+    public const string ClosedShadowRootsBridgeKey = "e2e.closedRootsBridge";
+
+    /// <summary>
+    /// Init script that passes each closed shadow root the page attaches to Playwright's utility world (where the selector engines
+    /// run), through an event on <c>performance</c> whose <c>relatedTarget</c> is the root. The channel is unguessable so no page
+    /// listens in. Roots attached before the utility world listens stay queued until it dispatches <c>:hooked</c>, which also runs
+    /// after the page resumes from a pause. Upstream's isolated-world hook (<c>ISOLATED_READER_SCRIPTS</c>) passes its closed
+    /// roots the same way. .NET-only.
+    /// </summary>
+    public static readonly string ClosedShadowRootsBridgeInitScript = $$"""
+        ((channel) => {
+          const bridgeKey = Symbol.for("{{ClosedShadowRootsBridgeKey}}");
+          if (bridgeKey in globalThis) return;
+          Object.defineProperty(globalThis, bridgeKey, { value: true, enumerable: false, configurable: false, writable: false });
+          const { performance, FocusEvent, EventTarget, Event, ShadowRoot, Reflect } = globalThis;
+          const { apply } = Reflect;
+          const { getOwnPropertyDescriptor } = Object;
+          const { dispatchEvent, addEventListener } = EventTarget.prototype;
+          const { preventDefault } = Event.prototype;
+          const relatedTargetOf = getOwnPropertyDescriptor(FocusEvent.prototype, "relatedTarget").get;
+          const modeOf = getOwnPropertyDescriptor(ShadowRoot.prototype, "mode").get;
+          let first;
+          let last;
+          const heard = (kind, node) => {
+            const event = new FocusEvent(channel + kind, { __proto__: null, cancelable: true, relatedTarget: node });
+            try { return !apply(dispatchEvent, performance, [event]); } catch { return false; }
+          };
+          const drain = () => {
+            while (first !== undefined && heard(first.kind, first.node)) first = first.next;
+            if (first === undefined) last = undefined;
+          };
+          const heardInOrder = (kind, node) => {
+            drain();
+            return first === undefined && heard(kind, node);
+          };
+          const announce = (kind, node = null) => {
+            if (heardInOrder(kind, node)) return;
+            const missed = { __proto__: null, kind, node, next: undefined };
+            if (first === undefined) first = missed;
+            else last.next = missed;
+            last = missed;
+          };
+          apply(addEventListener, performance, [channel + ":hooked", (event) => {
+            apply(preventDefault, event, []);
+            drain();
+          }]);
+          const attachShadow = Element.prototype.attachShadow;
+          Element.prototype.attachShadow = function (init) {
+            const root = apply(attachShadow, this, arguments);
+            let mode;
+            try { mode = apply(modeOf, root, []); } catch { mode = root.mode; }
+            if (mode === "closed") announce(":closed-root", root);
+            return root;
+          };
+        })({{System.Text.Json.JsonSerializer.Serialize(ClosedShadowRootsBridgeChannel)}});
+        """;
+
+    /// <summary>
     /// The window property <see cref="SecureFieldInitScript"/> defines, and the in-page reader calls. The reader repeats the literal,
     /// as it cannot import this constant.
     /// </summary>

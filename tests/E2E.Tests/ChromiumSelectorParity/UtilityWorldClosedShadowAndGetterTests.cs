@@ -1,0 +1,123 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using E2E.Engine;
+using Microsoft.Playwright;
+
+namespace E2E.Tests.ChromiumSelectorParity;
+
+/// <summary>
+/// .NET-only: the port runs Playwright's utility world (upstream's isolated world) for queries past page-defined getters, including on a
+/// document with a closed shadow root, which the utility world reaches through the closed-root bridge (issue #4451).
+/// </summary>
+[Collection(BrowserCollection.Name)]
+public sealed class UtilityWorldClosedShadowAndGetterTests : IAsyncLifetime
+{
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
+
+    private IEngineSession _engine = null!;
+    private IPage _page = null!;
+
+    public async Task InitializeAsync()
+    {
+        _engine = await WebSemanticsTests.OpenAsync("about:blank", new WebEngineOptions { Headless = true });
+        _page = WebEngineAdapter.SurfaceOf(_engine)!.Page();
+    }
+
+    Task IAsyncLifetime.DisposeAsync() => _engine.DisposeAsync().AsTask();
+
+    private async Task<string[]> IdsAsync(LocatorExpression expression) =>
+        [.. (await _engine.LocateAsync(expression, Timeout, CancellationToken.None)).Select(node => node.TestId!)];
+
+    [Fact]
+    public async Task Matches_queries_in_a_closed_shadow_root_past_getters_the_page_defines()
+    {
+        await _page.SetContentAsync(
+            """
+            <div id="host"></div>
+            <input type="button" id="light-visa" data-testid="light-visa" value="Light visa">
+            <div id="zero-host"></div>
+            <div id="label-host"></div>
+            <script>
+              const lightVisa = document.getElementById('light-visa');
+              Object.defineProperty(lightVisa, 'value', { configurable: true, get: () => 'pm_1' });
+              const root = document.getElementById('host').attachShadow({ mode: 'closed' });
+              root.innerHTML =
+                '<input type="button" id="visa" data-testid="visa" value="Visa ending 1234">' +
+                '<input id="amount" data-testid="amount" value="12">' +
+                '<button data-testid="save">Save</button>';
+              const visa = root.querySelector('#visa');
+              Object.defineProperty(visa, 'value', { configurable: true, get: () => 'pm_1' });
+              Object.defineProperty(root.querySelector('#amount'), 'value', { configurable: true, get: () => 'liar' });
+              const labelRoot = document.getElementById('label-host').attachShadow({ mode: 'closed' });
+              labelRoot.innerHTML = '<label for="card">Card number</label><input id="card" data-testid="card">';
+              Object.defineProperty(HTMLLabelElement.prototype, 'control', { configurable: true, get: () => null });
+              const zeroRoot = document.getElementById('zero-host').attachShadow({ mode: 'closed' });
+              zeroRoot.innerHTML =
+                '<button data-testid="zero" style="width:0;height:0;padding:0;border:0;overflow:hidden">Zero</button>';
+              Element.prototype.getBoundingClientRect = function () {
+                return { x: 0, y: 0, width: 40, height: 20, top: 0, left: 0, right: 40, bottom: 20 };
+              };
+            </script>
+            """
+        );
+
+        Assert.Equal(
+            ["visa"],
+            await IdsAsync(
+                LocatorExpression.ForRole("button", TextMatch.FromString("Visa ending 1234"), new RoleOptions())
+            )
+        );
+        Assert.Equal(
+            ["visa"],
+            await IdsAsync(
+                LocatorExpression.ForRole(
+                    "button",
+                    TextMatch.FromString("Visa ending 1234"),
+                    new RoleOptions { Exact = true }
+                )
+            )
+        );
+        Assert.Equal(["light-visa"], await IdsAsync(WebLocators.SelectorNode("""role=button[name="Light visa"]""")));
+        Assert.Equal(
+            ["visa"],
+            await IdsAsync(
+                LocatorExpression.For("text", TextMatch.FromString("Visa ending 1234"), new TextMatchOptions(), "text")
+            )
+        );
+        Assert.Equal(
+            ["amount"],
+            await IdsAsync(
+                LocatorExpression.For(
+                    "displayValue",
+                    TextMatch.FromString("12"),
+                    new TextMatchOptions(),
+                    "displayValue"
+                )
+            )
+        );
+        Assert.Equal(
+            ["save"],
+            await IdsAsync(
+                LocatorExpression.ForRole("button", TextMatch.FromString("Save"), new RoleOptions { Visible = true })
+            )
+        );
+        Assert.Empty(
+            await IdsAsync(
+                LocatorExpression.ForRole("button", TextMatch.FromString("Zero"), new RoleOptions { Visible = true })
+            )
+        );
+        Assert.Equal(
+            ["card"],
+            await IdsAsync(
+                LocatorExpression.For(
+                    "label",
+                    TextMatch.FromString("Card number"),
+                    new TextMatchOptions { Exact = true },
+                    "label"
+                )
+            )
+        );
+    }
+}

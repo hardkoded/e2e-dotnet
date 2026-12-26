@@ -1306,7 +1306,7 @@ public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Partial_Leaves_the_title_of_an_empty_display_contents_element_slotted_into_a_button_out_of_its_name_but_keeps_the_shadow_text_of_a_display_contents_host()
+    public async Task Leaves_the_title_of_an_empty_display_contents_element_slotted_into_a_button_out_of_its_name_but_keeps_the_shadow_text_of_a_display_contents_host()
     {
         await SetContentAsync(
             """
@@ -1323,13 +1323,11 @@ public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
         Assert.Equal(1, await _page.GetByRole(AriaRole.Button, new() { Name = "Book", Exact = true }).CountAsync());
         await ExpectSameAsPlaywrightAsync("""role=button[name="Book"]""", ["book"]);
         await ExpectSameAsPlaywrightAsync("""role=button[name="Pay"]""", ["pay"]);
-        // Partial: upstream's own raw engine also finds the button by the shadow text of its display: contents child ("Save"), which
-        // Playwright's role selector, the port's raw and role query engine, does not. The reader's name of it is checked instead.
+        Assert.Equal(["save"], await RawIdsAsync("""role=button[name="Save"]"""));
         async Task<(string, string)[]> NamedAsync(string name) =>
             [.. (await LocateNodesAsync(ByRole("button", name))).Select(node => (node.TestId!, node.Name!))];
         Assert.Equal([("book", "Book")], await NamedAsync("Book"));
-        var save = await LocateNodesAsync(new LocatorExpression { Kind = "testid", Value = "save" });
-        Assert.Equal(["Save"], save.Select(node => node.Name!));
+        Assert.Equal([("save", "Save")], await NamedAsync("Save"));
     }
 
     [Fact]
