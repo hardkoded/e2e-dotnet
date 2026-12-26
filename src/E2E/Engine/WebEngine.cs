@@ -2336,7 +2336,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         public string? Site { get; init; }
         private IPage? _page;
         private readonly object _pageLock = new();
-        private readonly object _windowBoundsLock = new();
+        private readonly SemaphoreSlim _windowBoundsGate = new(1, 1);
         private static readonly TimeSpan MaxSizeWindowWait = TimeSpan.FromSeconds(5);
         private Task<IPage>? _pendingPage;
         private ViewportSize? _viewport;
@@ -6839,21 +6839,64 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         private Task ApplyMediaAsync(IPage page) =>
             _media.IsEmpty ? Task.CompletedTask : page.EmulateMediaAsync(_media.ToPageOptions());
 
-        private async Task SetViewportAsync(IPage page, int width, int height, OperationBudget? budget = null)
-        {
-            await page.SetViewportSizeAsync(width, height).ConfigureAwait(false);
-            await SizeWindowAsync(page, budget).ConfigureAwait(false);
-        }
+        private Task SetViewportAsync(IPage page, int width, int height, OperationBudget? budget = null) =>
+            WindowBoundsAsync(page, budget, () => page.SetViewportSizeAsync(width, height));
 
         // Upstream's sizeWindow. Playwright takes a browser it did not launch for a headed one, and adds a window frame to the
         // viewport, so a headless remote's window is sized again here. A browser this engine launched is already right.
-        private async Task SizeWindowAsync(IPage page, OperationBudget? budget = null)
-        {
-            if ((_options.Connect is null && _options.Browser is null) || page.ViewportSize is null)
-            {
-                return;
-            }
+        private Task SizeWindowAsync(IPage page, OperationBudget? budget = null) =>
+            WindowBoundsAsync(page, budget, null);
 
+        // Serializes each viewport change and the window sizing that follows it: Playwright writes framed bounds inside its
+        // call, so overlapping changes must not read bounds written by another one.
+        private async Task WindowBoundsAsync(IPage page, OperationBudget? budget, Func<Task>? setViewport)
+        {
+            await _windowBoundsGate
+                .WaitAsync(budget?.CancellationToken ?? CancellationToken.None)
+                .ConfigureAwait(false);
+            Task? sizing = null;
+            try
+            {
+                if (setViewport is not null)
+                {
+                    await setViewport().ConfigureAwait(false);
+                }
+
+                if ((_options.Connect is null && _options.Browser is null) || page.ViewportSize is null)
+                {
+                    _windowBoundsGate.Release();
+                    return;
+                }
+
+                // Waited for as a whole: a sizing left behind still ends, and detaches its session. It never faults, so only
+                // the bound running out is suppressed. The gate stays held until it really ends.
+                sizing = SendWindowBoundsAsync(page);
+                _ = sizing.ContinueWith(
+                    static (done, gate) =>
+                    {
+                        _ = done.Exception;
+                        ((SemaphoreSlim)gate!).Release();
+                    },
+                    _windowBoundsGate,
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
+                );
+                await sizing.WaitAsync(SizeWindowBound(budget)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            }
+            catch
+            {
+                if (sizing is null)
+                {
+                    _windowBoundsGate.Release();
+                }
+
+                throw;
+            }
+        }
+
+        private TimeSpan SizeWindowBound(OperationBudget? budget)
+        {
             // The window's size is cosmetic, so a slow browser gets less than the call that sets the viewport has.
             var bound =
                 _actionTimeout > TimeSpan.Zero && _actionTimeout / 2 < MaxSizeWindowWait
@@ -6866,9 +6909,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 bound = budget.Left / 2;
             }
 
-            // Waited for as a whole: a sizing left behind still ends, and detaches its session. It never faults, so only the bound
-            // running out is suppressed.
-            await SendWindowBoundsAsync(page).WaitAsync(bound).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            return bound;
         }
 
         [SlopwatchSuppress(
@@ -6929,36 +6970,18 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         WebSupport.DisposeWhenSettled(handle);
                     }
 
-                    Task sent;
-                    // Read and sent as one step, so of two sizings in flight the newest viewport is sent last.
-                    lock (_windowBoundsLock)
-                    {
-                        if (page.ViewportSize is not { } size)
+                    var sent = session.SendAsync(
+                        "Browser.setWindowBounds",
+                        new Dictionary<string, object>
                         {
-                            return;
-                        }
-
-                        if (
-                            bounds.GetProperty("width").GetInt32() == size.Width
-                            && bounds.GetProperty("height").GetInt32() == size.Height
-                        )
-                        {
-                            return;
-                        }
-
-                        sent = session.SendAsync(
-                            "Browser.setWindowBounds",
-                            new Dictionary<string, object>
+                            ["windowId"] = window.GetProperty("windowId").GetInt32(),
+                            ["bounds"] = new Dictionary<string, object>
                             {
-                                ["windowId"] = window.GetProperty("windowId").GetInt32(),
-                                ["bounds"] = new Dictionary<string, object>
-                                {
-                                    ["width"] = size.Width,
-                                    ["height"] = size.Height,
-                                },
-                            }
-                        );
-                    }
+                                ["width"] = wanted.Width,
+                                ["height"] = wanted.Height,
+                            },
+                        }
+                    );
 
                     await sent.WaitAsync(MaxSizeWindowWait).ConfigureAwait(false);
                     if (documentWindow is not null)
