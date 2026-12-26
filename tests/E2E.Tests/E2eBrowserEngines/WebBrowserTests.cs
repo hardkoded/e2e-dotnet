@@ -108,6 +108,8 @@ public sealed class WebBrowserTests
         Assert.True(await options.Last().IsHiddenAsync());
     }
 
+    // Playwright lists a folder's files in the order the file system returns them, which differs between machines, so the files are
+    // compared sorted. Upstream's e2e-browser lists them in one order.
     [Theory]
     [InlineData(BrowserName.Firefox)]
     [InlineData(BrowserName.Webkit)]
@@ -152,7 +154,7 @@ public sealed class WebBrowserTests
                       input.addEventListener('input', () => { document.title = 'input'; });
                       input.addEventListener('change', () => {
                         Array.from = from;
-                        document.title += ' ' + Array.from(input.files, (file) => file.webkitRelativePath).join(' ');
+                        document.title += ' ' + Array.from(input.files, (file) => file.webkitRelativePath).sort().join(' ');
                       });
                       return null;
                     }
@@ -167,7 +169,7 @@ public sealed class WebBrowserTests
                     await web.EvaluateAsync<string>(
                         """
                         async () => JSON.stringify((await Promise.all(Array.from(document.querySelector('#folder').files, async (file) =>
-                          [file.webkitRelativePath, [...new Uint8Array(await file.arrayBuffer())]]))))
+                          [file.webkitRelativePath, [...new Uint8Array(await file.arrayBuffer())]]))).sort())
                         """
                     )
                 );
