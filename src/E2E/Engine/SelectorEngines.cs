@@ -23,4 +23,14 @@ internal static class SelectorEngines
         // .NET-only: a form's accessible name, past a control named ariaLabelledByElements (ReadSelector).
         (ReadSelector.FormNameSelectorEngine, ReadSelector.FormNameSelectorEngineSource),
     ];
+
+    /// <summary>
+    /// The .NET-only engines that run in Playwright's utility world (content scripts) instead of the page's main world: the
+    /// element bridge <see cref="PageWorld"/> uses when a page declares classes that shadow built-ins.
+    /// </summary>
+    public static readonly IReadOnlyList<(string Name, string Source)> ContentScripts =
+    [
+        (PageWorld.StashSelectorEngine, PageWorld.StashSelectorEngineSource),
+        (PageWorld.RefSelectorEngine, PageWorld.RefSelectorEngineSource),
+    ];
 }

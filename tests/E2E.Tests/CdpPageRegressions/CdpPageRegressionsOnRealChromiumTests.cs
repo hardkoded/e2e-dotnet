@@ -63,6 +63,89 @@ public sealed class CdpPageRegressionsOnRealChromiumTests(ChromiumPage chromium)
         });
         """;
 
+    private const string PageClasses = """
+        <script>
+        const builtins = Object.getOwnPropertyNames(globalThis).filter((name) => /^[A-Z]\w*$/.test(name) && Object.getOwnPropertyDescriptor(globalThis, name).configurable);
+        const script = document.createElement('script');
+        script.textContent = builtins.map((name) => 'class ' + name + ' {}').join('\n');
+        document.head.append(script);
+        </script>
+        <button onclick="this.textContent = 'Saved'">Save</button><input type="password" value="hunter2"><div style="height:2000px">Tall</div>
+        """;
+
+    // Upstream's 'locates, taps, swipes, captures, and sets the clock on a page that declares a top-level class named after every built-in'
+    // (e2e-inc/e2e#3818), with the port's Playwright web engine using its CDP fallback for shadowed built-ins.
+    [Fact]
+    public async Task Locates_taps_swipes_captures_and_sets_the_clock_on_a_page_that_declares_a_top_level_class_named_after_every_built_in() =>
+        await RunWithScreenAsync(PageClasses, async session =>
+        {
+            Assert.False(
+                await session.Web().EvaluateAsync<bool>("Map === globalThis.Map || Element === globalThis.Element")
+            );
+            await session.Screen.GetByRole("button", "Save").TapAsync();
+            Assert.Equal(
+                "Saved",
+                await session.Web().EvaluateAsync<string>("document.querySelector(\"button\").textContent")
+            );
+            await session.Screen.SwipeAsync(
+                new SwipeOptions
+                {
+                    Direction = ScrollDirection.Down,
+                    Distance = 0.5,
+                    Duration = TimeSpan.FromMilliseconds(200),
+                }
+            );
+            Assert.True(await session.Web().EvaluateAsync<double>("window.scrollY") > 0);
+            Assert.True(new FileInfo(await session.Screen.ScreenshotAsync()).Length > 0);
+            await session.BrowserCore.Clock.SetFixedTimeAsync(86_400_000L);
+            Assert.Equal(86_400_000, await session.Web().EvaluateAsync<double>("globalThis.Date.now()"));
+        });
+
+    // .NET-only: the issue covers observation too, and the upstream test only locates, taps, swipes, captures and sets the clock.
+    [Fact]
+    public async Task Observes_a_page_that_declares_a_top_level_class_named_after_every_built_in() =>
+        await RunWithScreenAsync(PageClasses, async session =>
+        {
+            var observation = await session.Screen.ObserveAsync(CancellationToken.None);
+            Assert.Contains(Flatten(observation.Roots), node => node.Role == "button" && node.Name == "Save");
+            await session.Screen.GetByRole("button", "Save").TapAsync();
+            Assert.Equal(
+                "Saved",
+                await session.Web().EvaluateAsync<string>("document.querySelector(\"button\").textContent")
+            );
+        });
+
+    // .NET-only: observed refs, masked observation pixels and the element bridge are covered directly through the engine session.
+    [Fact]
+    public async Task Captures_masked_pixels_and_taps_an_observed_ref_on_a_page_that_declares_built_in_class_names()
+    {
+        using var site = await TinySite.StartAsync(
+            "<!DOCTYPE html><html><head></head><body>" + PageClasses + "</body></html>"
+        );
+        await using var session = await new WebEngineAdapter(new WebEngineOptions { Headless = true }).StartAsync(
+            new EngineStartOptions { BaseUrl = site.Url },
+            CancellationToken.None
+        );
+        await session.OpenAsync(site.Url, CancellationToken.None);
+        var observation = await session.ObserveAsync(
+            new ObserveOptions { Pixels = true },
+            TimeSpan.FromSeconds(10),
+            CancellationToken.None
+        );
+        Assert.NotNull(observation.Pixels);
+        Assert.True(observation.Pixels.Png.Length > 0);
+        Assert.True(observation.Pixels.MaskedRegionCount >= 1);
+        var save = Flatten(observation.Roots).Single(node => node.Role == "button" && node.Name == "Save");
+        await session.PerformAsync(save, new LocatorAction.Tap(), CancellationToken.None);
+        var result = await ((IBrowserSession)session).EvaluateAsync(
+            "document.querySelector(\"button\").textContent",
+            null,
+            hasArg: false,
+            CancellationToken.None
+        );
+        Assert.Equal("\"Saved\"", result?.GetRawText());
+    }
+
     // Upstream also runs it on a Prototype 1.7.3 page, which replaces window.Element: the port's main-world reader fails there (#4499).
     [Fact]
     public async Task Partial_Locates_fills_taps_and_captures_on_a_page_whose_library_overrides_globals_and_prototypes() =>

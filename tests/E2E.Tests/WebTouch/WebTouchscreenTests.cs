@@ -1304,21 +1304,21 @@ public sealed class WebTouchscreenTests : IAsyncLifetime
             await session.Screen.NavigateAsync("/list");
             var list = session.Screen.GetByRole("list");
             using var busy = new CancellationTokenSource();
-            // Upstream blocks its event loop 50 ms at a time. Here the thread pool, which runs the gesture's pacing, is kept busy the same way.
-            void Spin(object? state)
+            // Upstream blocks its event loop 50 ms at a time. Here the thread pool, which runs the gesture's pacing, is blocked the
+            // same way: one work item per core, so each continuation waits about 50 ms for a thread. The items sleep instead of
+            // spinning, so they take no CPU from the browser or from the tests that run in parallel.
+            void Block(object? state)
             {
-                var until = Stopwatch.GetTimestamp() + (Stopwatch.Frequency / 20);
-                while (Stopwatch.GetTimestamp() < until) { }
-
+                Thread.Sleep(50);
                 if (!busy.IsCancellationRequested)
                 {
-                    ThreadPool.UnsafeQueueUserWorkItem(Spin, null);
+                    ThreadPool.UnsafeQueueUserWorkItem(Block, null);
                 }
             }
 
-            for (var index = 0; index < Environment.ProcessorCount * 2; index++)
+            for (var index = 0; index < Environment.ProcessorCount; index++)
             {
-                ThreadPool.UnsafeQueueUserWorkItem(Spin, null);
+                ThreadPool.UnsafeQueueUserWorkItem(Block, null);
             }
 
             try

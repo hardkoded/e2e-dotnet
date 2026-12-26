@@ -532,8 +532,8 @@ internal static class WebTouch
 
         var waits = frames
             .Select(candidate =>
-                candidate
-                    .EvaluateAsync(PageScript.NextRenderedFrame)
+                PageWorld
+                    .FrameRunAsync(candidate, PageScript.NextRenderedFrame)
                     .ContinueWith(
                         static done =>
                         {
@@ -562,8 +562,8 @@ internal static class WebTouch
     {
         var waits = frames
             .Select(candidate =>
-                candidate
-                    .EvaluateAsync(PageScript.NextRenderedFrame)
+                PageWorld
+                    .FrameRunAsync(candidate, PageScript.NextRenderedFrame)
                     .ContinueWith(static done => _ = done.Exception, TaskContinuationOptions.ExecuteSynchronously)
             )
             .ToArray();
@@ -732,7 +732,7 @@ internal static class WebTouch
     {
         try
         {
-            return await element.OwnerFrameAsync().ConfigureAwait(false)
+            return await PageWorld.OwnerFrameAsync(element).ConfigureAwait(false)
                 ?? throw new EngineException(EngineErrorCodes.NodeStale, "the element left the page", retryable: true);
         }
         catch (PlaywrightException ex) when (WebErrors.IsDetached(ex) || WebErrors.IsNavigationRace(ex))
@@ -791,7 +791,8 @@ internal static class WebTouch
 
                 var placed = await budget
                     .WithinAsync(
-                        owner.EvaluateAsync<FramePointDto>(
+                        PageWorld.ElementEvaluateAsync<FramePointDto>(
+                            owner,
                             PageScript.FramePoint,
                             new Dictionary<string, object?>
                             {
@@ -874,7 +875,7 @@ internal static class WebTouch
         try
         {
             return await budget
-                .WithinAsync(element.EvaluateAsync<TouchProbeDto>(PageScript.TouchProbe, args))
+                .WithinAsync(PageWorld.ElementEvaluateAsync<TouchProbeDto>(element, PageScript.TouchProbe, args))
                 .ConfigureAwait(false);
         }
         catch (PlaywrightException ex) when (WebErrors.IsDetached(ex) || WebErrors.IsNavigationRace(ex))
@@ -1040,7 +1041,9 @@ internal static class WebTouch
             // A frame sandboxed without scripts never runs the in-page timer a probe waits on; Playwright's own click still works there (#4127).
             if (
                 await attempt
-                    .WithinAsync(element.EvaluateAsync<bool>("() => matchMedia('(scripting: none)').matches"))
+                    .WithinAsync(
+                        PageWorld.ElementEvaluateAsync<bool>(element, "() => matchMedia('(scripting: none)').matches")
+                    )
                     .ConfigureAwait(false)
             )
             {
@@ -1719,6 +1722,77 @@ internal static class WebTouch
         );
     }
 
+    /// <summary>The target's box in its own frame's viewport, as the page serializes it: what <see cref="ConfirmAsync"/> compares.</summary>
+    internal static async Task<string?> BoxAsync(IElementHandle target, OperationBudget budget)
+    {
+        var box = await OpAsync<JsonElement?>(target, "box", [], budget).ConfigureAwait(false);
+        return box?.GetRawText();
+    }
+
+    /// <summary>
+    /// Upstream's <c>confirm</c> in <c>dragTo</c>: the point to release at when the drop target still holds where it was found before the
+    /// drag's first move, else null so the caller finds it again. A cover that the drag's start puts over a target that did not move is
+    /// left to take the drop.
+    /// </summary>
+    internal static async Task<Point?> ConfirmAsync(
+        IPage page,
+        IElementHandle target,
+        ActionableTarget found,
+        string? box,
+        OperationBudget budget
+    )
+    {
+        try
+        {
+            var still = await OpAsync<TouchProbeDto>(
+                    target,
+                    "hitTest",
+                    new Dictionary<string, object?> { ["x"] = found.Local.X, ["y"] = found.Local.Y },
+                    budget
+                )
+                .ConfigureAwait(false);
+            if (still is null || still.Detached == true)
+            {
+                return null;
+            }
+
+            if (!still.Ok && (box is null || await BoxAsync(target, budget).ConfigureAwait(false) != box))
+            {
+                return null;
+            }
+
+            var frame = await ElementFrameAsync(target).ConfigureAwait(false);
+            var placed = await ToPageAsync(page, frame, found.Local, null, budget, DocumentScripts.ClosedShadowRootsKey)
+                .ConfigureAwait(false);
+            if (placed is not { Hit: true })
+            {
+                return null;
+            }
+
+            var now = Whole(placed.Point);
+            var was = Whole(found.Point);
+            return now.X == was.X && now.Y == was.Y ? Hundredths(placed.Point) : null;
+        }
+        catch (Exception ex)
+            when (!page.IsClosed && (ex is PlaywrightException or EngineException { Code: EngineErrorCodes.NodeStale }))
+        {
+            // Upstream's confirm finds the target again when a check of the earlier find fails.
+            return null;
+        }
+    }
+
+    private static Task<T> OpAsync<T>(
+        IElementHandle element,
+        string op,
+        Dictionary<string, object?> args,
+        OperationBudget budget
+    )
+    {
+        args["op"] = op;
+        args["closedRootsKey"] = DocumentScripts.ClosedShadowRootsKey;
+        return budget.WithinAsync(element.EvaluateAsync<T>(PageScript.TouchProbe, args));
+    }
+
     internal static async Task<ActionableTarget> DropTargetAsync(
         IPage page,
         IElementHandle target,
@@ -2094,7 +2168,7 @@ internal static class WebTouch
         }
 
         var extent = await budget
-            .WithinAsync(page.EvaluateAsync<ScrollExtentDto>(PageScript.ScrollExtent, measure))
+            .WithinAsync(PageWorld.PageEvaluateAsync<ScrollExtentDto>(page, PageScript.ScrollExtent, measure))
             .ConfigureAwait(false)
             ?? new ScrollExtentDto();
         budget.ThrowIfExpired();
@@ -2136,7 +2210,9 @@ internal static class WebTouch
             ScrollExtentDto? now;
             try
             {
-                now = await page.EvaluateAsync<ScrollExtentDto>(PageScript.ScrollExtent, again).ConfigureAwait(false);
+                now = await PageWorld
+                    .PageEvaluateAsync<ScrollExtentDto>(page, PageScript.ScrollExtent, again)
+                    .ConfigureAwait(false);
             }
             catch (PlaywrightException ex) when (WebErrors.IsNavigationRace(ex) || WebErrors.IsDetached(ex))
             {
@@ -2207,7 +2283,7 @@ internal static class WebTouch
             args["op"] = op;
             args["closedRootsKey"] = closedRootsKey;
             return await budget
-                .WithinAsync(element.EvaluateAsync<T>(PageScript.TouchProbe, args))
+                .WithinAsync(PageWorld.ElementEvaluateAsync<T>(element, PageScript.TouchProbe, args))
                 .ConfigureAwait(false);
         }
 
@@ -2281,7 +2357,8 @@ internal static class WebTouch
                     {
                         await budget
                             .WithinAsync(
-                                element.EvaluateAsync<JsonElement?>(
+                                PageWorld.ElementEvaluateAsync<JsonElement?>(
+                                    element,
                                     "(el) => el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })"
                                 )
                             )
@@ -2576,7 +2653,9 @@ internal static class WebTouch
         try
         {
             await budget
-                .WithinAsync(frame.EvaluateAsync("(token) => { window.__e2eTouchSwipeToken = token; }", token))
+                .WithinAsync(
+                    PageWorld.FrameRunAsync(frame, "(token) => { window.__e2eTouchSwipeToken = token; }", token)
+                )
                 .ConfigureAwait(false);
         }
         catch (Exception ex) when (WebErrors.IsPlaywright(ex) || ex is System.TimeoutException)
@@ -2593,8 +2672,8 @@ internal static class WebTouch
         {
             try
             {
-                var current = await frame
-                    .EvaluateAsync<string?>("() => window.__e2eTouchSwipeToken ?? null")
+                var current = await PageWorld
+                    .FrameEvaluateAsync<string?>(frame, "() => window.__e2eTouchSwipeToken ?? null")
                     .ConfigureAwait(false);
                 return current == token;
             }

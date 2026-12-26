@@ -156,7 +156,7 @@ internal static class ObservedFrame
     {
         try
         {
-            return await budget.WithinAsync(target.OwnerFrameAsync()).ConfigureAwait(false);
+            return await budget.WithinAsync(PageWorld.OwnerFrameAsync(target)).ConfigureAwait(false);
         }
         catch (Exception ex) when (WebErrors.IsPlaywright(ex))
         {

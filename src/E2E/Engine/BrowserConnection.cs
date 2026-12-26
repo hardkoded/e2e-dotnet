@@ -208,6 +208,16 @@ internal sealed class BrowserConnection(
                 .Selectors.RegisterAsync(name, new SelectorsRegisterOptions { Script = "(" + source + ")()" })
                 .ConfigureAwait(false);
         }
+
+        foreach (var (name, source) in SelectorEngines.ContentScripts)
+        {
+            await playwright
+                .Selectors.RegisterAsync(
+                    name,
+                    new SelectorsRegisterOptions { Script = "(" + source + ")()", ContentScript = true }
+                )
+                .ConfigureAwait(false);
+        }
     }
 
     /// <summary>Maps a browser name to its Playwright <see cref="IBrowserType"/> (upstream <c>browserType</c>).</summary>
