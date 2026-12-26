@@ -167,7 +167,7 @@ Task BackAsync(CancellationToken cancellationToken)
 ```
 
 
-Goes back one entry in the session history. With no earlier entry it does nothing.
+Goes back one entry in the session history. With no earlier entry the web and Electron engines fail with `NOT_ACTIONABLE`.
 Engines that declare [History](/api/E2E.Engine/EngineCapabilities/#E2E_Engine_EngineCapabilities_History) implement it.
 
 **Parameters**

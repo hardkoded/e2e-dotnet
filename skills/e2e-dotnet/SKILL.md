@@ -257,8 +257,9 @@ targets run on one engine object, and its worker shuts down after its tests.
   When the tab has no page in that direction, `Screen.BackAsync()` and
   `WebContext.ForwardAsync()` fail and stay on the current URL. A new tab
   keeps `about:blank` in its history, so back from the first loaded page goes
-  there instead of failing; a tab opened to a URL with `target="_blank"` or
-  `window.open(url)` does not.
+  there instead of failing, except on Firefox, which drops that `about:blank`;
+  a tab opened to a URL with `target="_blank"` or `window.open(url)` has no
+  entry behind it.
 - **Window size over CDP:** on a headless Chromium attached over CDP,
   `outerWidth` and `outerHeight` match the viewport; a `resize` listener can
   still read the larger `outerHeight` from before the window is sized.

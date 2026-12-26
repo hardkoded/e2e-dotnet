@@ -2338,6 +2338,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         private readonly object _pageLock = new();
         private readonly object _windowBoundsLock = new();
         private static readonly TimeSpan MaxSizeWindowWait = TimeSpan.FromSeconds(5);
+        private static readonly TimeSpan HistoryCommitWait = TimeSpan.FromMilliseconds(250);
         private Task<IPage>? _pendingPage;
         private ViewportSize? _viewport;
         private readonly double? _captureDeviceScaleFactor;
@@ -4966,7 +4967,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
         /// <summary>
         /// The URL the tab's history moves to by <paramref name="delta"/>, or null on a browser without CDP history. Chromium has no
-        /// entry to go to when the tab has none: an action failure, not a no-op (upstream's <c>traverse</c>).
+        /// entry to go to when the tab has none: an action failure, not a no-op (upstream's <c>traverse</c>). Firefox and WebKit are
+        /// checked after the move instead (<see cref="TraverseAsync"/>).
         /// </summary>
         private async Task<string?> HistoryTargetAsync(
             int delta,
@@ -4989,15 +4991,14 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             var index = current + delta;
             if (index < 0 || index >= entries.GetArrayLength())
             {
-                throw new EngineException(
-                    EngineErrorCodes.NotActionable,
-                    $"the tab has no page to go {direction} to",
-                    retryable: false
-                );
+                throw NoHistoryEntry(direction);
             }
 
             return entries[index].GetProperty("url").GetString() ?? "";
         }
+
+        private static EngineException NoHistoryEntry(string direction) =>
+            new(EngineErrorCodes.NotActionable, $"the tab has no page to go {direction} to", retryable: false);
 
         /// <summary>The page's CDP session for history reads; a session that failed to open is not kept, so the next call opens another.</summary>
         private async Task<ICDPSession> HistorySessionAsync(IPage page, OperationBudget budget)
@@ -5023,6 +5024,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// Moves the tab's history by <paramref name="delta"/> through Playwright. A pending navigation the traversal supersedes makes
         /// Playwright report <c>net::ERR_ABORTED</c> before the target loads: the traversal landed when the target reaches its URL,
         /// and fails when the target is the request that failed.
+        /// Without a <paramref name="target"/> (Firefox and WebKit) a move the tab has no entry for fails after Playwright's call, which
+        /// does not say so: it returns no response for that and for a move within the document alike.
         /// </summary>
         private async Task TraverseAsync(
             int delta,
@@ -5055,8 +5058,24 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 Page.FrameNavigated += onNavigated;
                 Page.RequestFailed += onRequestFailed;
             }
+            var page = Page;
+            var navigated = false;
+            var requested = false;
+            IJSHandle? popped = null;
+            EventHandler<IFrame>? onMoved = null;
+            EventHandler<IRequest>? onRequested = null;
             try
             {
+                if (target is null)
+                {
+                    popped = await PopStateProbeAsync(page, budget).ConfigureAwait(false);
+                    onMoved = (_, frame) => navigated |= ReferenceEquals(frame, page.MainFrame);
+                    page.FrameNavigated += onMoved;
+                    onRequested = (_, request) =>
+                        requested |= request.IsNavigationRequest && ReferenceEquals(request.Frame, page.MainFrame);
+                    page.Request += onRequested;
+                }
+
                 Task<IResponse?> navigation =
                     delta < 0
                         ? Page.GoBackAsync(
@@ -5073,7 +5092,33 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                 Timeout = budget.FullPlaywrightTimeout,
                             }
                         );
-                await budget.WithinAsync(navigation).ConfigureAwait(false);
+                var response = await budget.WithinAsync(navigation).ConfigureAwait(false);
+                if (response is null && popped is not null)
+                {
+                    var moved = await MovedWithinOrAwayAsync(
+                            popped,
+                            () => navigated,
+                            () => requested,
+                            budget,
+                            cancellationToken
+                        )
+                        .ConfigureAwait(false);
+                    if (!moved)
+                    {
+                        throw NoHistoryEntry(delta < 0 ? "back" : "forward");
+                    }
+                    if (requested)
+                    {
+                        await budget
+                            .WithinAsync(
+                                page.WaitForLoadStateAsync(
+                                    LoadState.Load,
+                                    new PageWaitForLoadStateOptions { Timeout = budget.FullPlaywrightTimeout }
+                                )
+                            )
+                            .ConfigureAwait(false);
+                    }
+                }
             }
             catch (Exception ex) when (target is not null && WebErrors.IsAborted(ex))
             {
@@ -5093,6 +5138,88 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 {
                     Page.RequestFailed -= onRequestFailed;
                 }
+                if (onMoved is not null)
+                {
+                    page.FrameNavigated -= onMoved;
+                }
+                if (onRequested is not null)
+                {
+                    page.Request -= onRequested;
+                }
+                if (popped is not null)
+                {
+                    // Not awaited: the release of a handle whose document is gone, or behind a dialog, must not hold the move.
+                    _ = popped
+                        .DisposeAsync()
+                        .AsTask()
+                        .ContinueWith(static task => task.Exception, TaskScheduler.Default);
+                }
+            }
+        }
+
+        /// <summary>
+        /// A flag in the shown document that a <c>popstate</c> sets, which a history move within the document fires and
+        /// <c>pushState</c> and <c>replaceState</c> do not. Null when the document cannot be asked, so the move goes unchecked.
+        /// </summary>
+        private static async Task<IJSHandle?> PopStateProbeAsync(IPage page, OperationBudget budget)
+        {
+            try
+            {
+                return await budget
+                    .WithinAsync(
+                        page.EvaluateHandleAsync(
+                            "() => { const state = { popped: false }; "
+                                + "addEventListener('popstate', () => { state.popped = true; }, { capture: true, once: true }); "
+                                + "return state; }"
+                        )
+                    )
+                    .ConfigureAwait(false);
+            }
+            catch (PlaywrightException)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Whether a move Playwright returned no response for happened: the probed document got a <c>popstate</c>, or is gone. A
+        /// <paramref name="navigated"/> main frame with neither may be the page's own <c>replaceState</c> answering Playwright before the
+        /// move committed, so the flag is read again for a short while, and for as long as a document <paramref name="requested"/> for the
+        /// move is still loading. A page's own fragment change also fires <c>popstate</c>, so one made during the call hides a missing entry.
+        /// </summary>
+        private static async Task<bool> MovedWithinOrAwayAsync(
+            IJSHandle popped,
+            Func<bool> navigated,
+            Func<bool> requested,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            var started = Stopwatch.GetTimestamp();
+            while (true)
+            {
+                try
+                {
+                    if (
+                        await budget
+                            .WithinAsync(popped.EvaluateAsync<bool>("state => state.popped"))
+                            .ConfigureAwait(false)
+                    )
+                    {
+                        return true;
+                    }
+                }
+                catch (PlaywrightException)
+                {
+                    return true;
+                }
+
+                if (!requested() && (!navigated() || Stopwatch.GetElapsedTime(started) > HistoryCommitWait))
+                {
+                    return false;
+                }
+
+                await Task.Delay(20, cancellationToken).ConfigureAwait(false);
             }
         }
 
