@@ -17,16 +17,13 @@ namespace E2E.Desktop;
 public sealed record OpenWindow(string Id, string Title, bool Active, bool Readable);
 
 /// <summary>What a desktop worker is given when it initializes. Upstream's <c>EngineInitInfo</c>, which the port's engine builds from its start options.</summary>
-internal sealed record DesktopInitInfo
+internal sealed record DesktopStartOptions
 {
     public required string ProjectRoot { get; init; }
 
     public required EngineAppInfo App { get; init; }
 
     public bool Headed { get; init; }
-
-    /// <summary>The target's name, for the errors init raises about the config. Upstream's <c>targetName</c>.</summary>
-    public string? TargetName { get; init; }
 
     public IReadOnlyDictionary<string, string?> Env { get; init; } = new Dictionary<string, string?>();
 
@@ -35,14 +32,11 @@ internal sealed record DesktopInitInfo
     public Action<string> Log { get; init; } = static _ => { };
 }
 
-/// <summary>What one attempt is given when it starts. Upstream's <c>EngineAttemptContext</c>.</summary>
-internal sealed record DesktopAttemptContext
+/// <summary>What one open handle is given. Upstream's <c>Pick&lt;EngineLaunchOptions, 'traced' | 'onEvent'&gt;</c>.</summary>
+internal sealed record DesktopOpenOptions
 {
-    public required string ArtifactsDir { get; init; }
-
+    /// <summary>Receives the screen a locate read, for a handle that keeps a trace; null for one that does not.</summary>
     public Action<Observation>? Screen { get; init; }
-
-    public Action<IReadOnlyDictionary<string, string>>? Environment { get; init; }
 }
 
 /// <summary>
@@ -79,7 +73,10 @@ internal sealed partial class DesktopSurface
     /// <summary>Whether the app is launched in the foreground: with <c>desktop({ physicalInput })</c>, or a run that asked for a visible surface (<c>--headed</c>). Physical input stays with <c>desktop({ physicalInput })</c> alone, since the engine declares it when it is created.</summary>
     private bool _foreground;
 
-    private Attempt? _attempt;
+    private volatile Handle? _handle;
+
+    /// <summary>Whether <c>app.open()</c> launched or attached the app, so a later one without <c>restart</c> leaves it running. Upstream's <c>opened</c>.</summary>
+    private bool _opened;
 
     /// <summary>How many closes still restore the clipboard or quit the app: an attempt started before they settle could launch the app they then quit. Upstream's <c>closing</c>.</summary>
     private int _closing;
@@ -143,13 +140,15 @@ internal sealed partial class DesktopSurface
     /// <summary>The version of the package the native driver came from; <c>unknown</c> before the driver is loaded. Upstream's <c>driverVersion</c>.</summary>
     internal string DriverVersion => _driverVersion;
 
-    /// <summary>One attempt's bookkeeping.</summary>
-    private sealed class Attempt(string artifactsDir, Action<Observation>? screen)
+    /// <summary>The open handle's bookkeeping.</summary>
+    private sealed class Handle(Action<Observation>? screen)
     {
-        public string ArtifactsDir { get; } = artifactsDir;
-
         public Action<Observation>? Screen { get; } = screen;
     }
+
+    /// <summary>Upstream's <c>FULL_PAGE_REFUSAL</c>.</summary>
+    internal const string FullPageRefusal =
+        "a desktop window has no page beyond what it shows, so a full-page screenshot is not supported; take the window";
 
     // --- lifecycle ---
 
@@ -161,7 +160,7 @@ internal sealed partial class DesktopSurface
     }
 
     /// <summary>Upstream's <c>init</c>.</summary>
-    public async Task InitAsync(DesktopInitInfo info)
+    public async Task StartAsync(DesktopStartOptions info)
     {
         ArgumentNullException.ThrowIfNull(info);
         // The Windows driver cannot yet tell a copy the user started from one another run launched, so it never attaches.
@@ -169,7 +168,7 @@ internal sealed partial class DesktopSurface
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
-                $"desktop({{ attach: true }}) on target \"{info.TargetName}\" attaches on macOS only; on Windows the session launches its own copy. Remove attach from the config"
+                "desktop({ attach: true }) attaches on macOS only; on Windows the session launches its own copy. Remove attach from the config"
             );
         }
 
@@ -227,13 +226,15 @@ internal sealed partial class DesktopSurface
         return new LaunchTarget(real, null, checkedBundle.BundleId!);
     }
 
-    /// <summary>Upstream's <c>startAttempt</c>.</summary>
-    public void StartAttempt(DesktopAttemptContext context)
+    /// <summary>Takes the screen for one handle. Upstream's <c>open</c>.</summary>
+    public void Open(DesktopOpenOptions options)
     {
-        ArgumentNullException.ThrowIfNull(context);
-        if (_attempt is not null)
+        ArgumentNullException.ThrowIfNull(options);
+        if (_handle is not null)
         {
-            throw InvalidState("an attempt is already running on this desktop engine");
+            throw Unsupported(
+                "the desktop runtime supports one context at a time on this screen. Close the open one first"
+            );
         }
 
         if (Volatile.Read(ref _closing) > 0)
@@ -243,28 +244,30 @@ internal sealed partial class DesktopSurface
             );
         }
 
-        _attempt = new Attempt(context.ArtifactsDir, context.Screen);
+        _handle = new Handle(options.Screen);
         _copied = null;
         Forget();
-        context.Environment?.Invoke(
-            new Dictionary<string, string> { ["platform"] = Platform, ["desktop-driver"] = _driverVersion }
-        );
     }
 
+    /// <summary>Upstream's <c>info</c>.</summary>
+    public IReadOnlyDictionary<string, string> Info() =>
+        new Dictionary<string, string> { ["platform"] = Platform, ["desktop-driver"] = _driverVersion };
+
     /// <summary>
-    /// Quits the app the attempt launched, so the next test starts from a closed app as the first one did. A quit that fails is reported, and the
-    /// engine keeps the process as its own, so <see cref="DisposeAsync"/> tries again. The attempt stops reaching the app at once, and the
-    /// surface stays taken until the close settles, so a <see cref="StartAttempt"/> before then is refused (<c>UNSUPPORTED_CAPABILITY</c>), whether
-    /// the close succeeds or fails. Upstream's <c>endAttempt</c> (the surface's <c>close</c>, e2e-inc/e2e#3172).
+    /// Quits the app the handle's test launched, so the next test starts from a closed app as the first one did. A quit that fails is reported, and
+    /// the engine keeps the process as its own, so <see cref="DisposeAsync"/> tries again. The handle stops reaching the app at once, and the
+    /// surface stays taken until the close settles, so an <see cref="Open"/> before then is refused (<c>UNSUPPORTED_CAPABILITY</c>), whether
+    /// the close succeeds or fails. Upstream's <c>close</c>.
     /// </summary>
-    public async Task EndAttemptAsync(CancellationToken signal, int timeoutMs)
+    public async Task CloseAsync(CancellationToken signal, int timeoutMs)
     {
-        _attempt = null;
-        _copied = null;
-        Forget();
+        // Counted before the handle is let go, so an open on another thread never sees neither.
         Interlocked.Increment(ref _closing);
         try
         {
+            _handle = null;
+            _copied = null;
+            Forget();
             await ReleaseClipboardAsync(signal, timeoutMs).ConfigureAwait(false);
             await _appProcess.QuitAsync(signal, timeoutMs).ConfigureAwait(false);
         }
@@ -288,7 +291,7 @@ internal sealed partial class DesktopSurface
         {
             await _appProcess.CloseAsync(quit).ConfigureAwait(false);
             _driver = null;
-            _attempt = null;
+            _handle = null;
             _copied = null;
             Forget();
         }
@@ -411,26 +414,48 @@ internal sealed partial class DesktopSurface
     // --- the app ---
 
     /// <summary>
-    /// <c>app.open()</c>: the copy of the app the engine launched is quit, and the app launched fresh, in the background unless <c>physicalInput</c> or the
-    /// run's <c>--headed</c>, with the target's launch arguments. A copy the engine did not launch (the developer's own) is left alone, and never
-    /// read or driven. A launch that failed after the app started still leaves the engine owning the new process, so the end of the attempt quits
-    /// it. Upstream's <c>restart</c>.
+    /// <c>app.open()</c>: a running app that was opened is left alone unless <paramref name="restart"/> is set. Otherwise the copy of the app the
+    /// engine launched is quit, and the app launched fresh, in the background unless <c>physicalInput</c> or the run's <c>--headed</c>, with the
+    /// target's launch arguments. A copy the engine did not launch (the developer's own) is left alone, and never read or driven. A launch that
+    /// failed after the app started still leaves the engine owning the new process, so the end of the test quits it. Upstream's <c>openApp</c>.
     /// </summary>
-    public async Task RestartAsync(DesktopOperation context)
+    public async Task OpenAppAsync(DesktopOperation context, bool restart = false)
     {
         // The budget counts from the call, so time spent waiting for another launch or quit is part of it.
         // A launch is the whole app's: it waits for whichever window the app shows, not the one the call names.
         var operation = context.WithoutScreen().WithDeadline();
+        if (operation.Signal.IsCancellationRequested)
+        {
+            throw Timing.CallAborted(operation.Signal, operation.TimeoutSignal, "open the app");
+        }
+
         await _appProcess
             .Serially(async () =>
             {
+                // Cancelled or timed out while it waited for another launch or quit: not a success, even with the app running.
+                if (operation.Signal.IsCancellationRequested)
+                {
+                    throw Timing.CallAborted(operation.Signal, operation.TimeoutSignal, "open the app");
+                }
+
+                if (
+                    !restart
+                    && _opened
+                    && _appProcess.Pid is { } pid
+                    && await _appProcess.RunningAsync(pid).ConfigureAwait(false)
+                )
+                {
+                    return 0;
+                }
+
                 await LaunchFreshAsync(operation).ConfigureAwait(false);
+                _opened = true;
                 return 0;
             })
             .ConfigureAwait(false);
     }
 
-    /// <summary><see cref="RestartAsync"/> once no other launch or quit of this surface is running.</summary>
+    /// <summary><see cref="OpenAppAsync"/>'s launch, once no other launch or quit of this surface is running.</summary>
     private async Task LaunchFreshAsync(DesktopOperation operation)
     {
         var target = _launchTarget
@@ -799,6 +824,7 @@ internal sealed partial class DesktopSurface
     /// <summary>Every binding of the screen before: after a launch or a quit, none names a control that still exists.</summary>
     private void Forget()
     {
+        _opened = false;
         _points.Clear();
         _chosenWindow = null;
         _openWindows.Reset();

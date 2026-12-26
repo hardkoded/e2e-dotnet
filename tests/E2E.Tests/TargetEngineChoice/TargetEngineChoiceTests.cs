@@ -50,27 +50,11 @@ public sealed class TargetEngineChoiceTests
     }
 
     [Fact]
-    public void Builds_the_macos_engine_of_the_host_for_a_macos_target()
+    public void Refuses_a_macos_target_since_the_host_builds_its_v2_engine()
     {
-        var target = Target("macos");
-        TargetConfig? seen = null;
-        var engine = TargetEngines.Create(target, headless: null, macos: given =>
-        {
-            seen = given;
-            return new DeviceEngine("macos");
-        });
-        Assert.Same(target, seen);
-        Assert.Equal("macos", engine.Platform);
-    }
-
-    [Fact]
-    public void Refuses_a_macos_target_when_the_host_has_no_macos_engine()
-    {
-        var error = Assert.Throws<ConfigurationException>(() =>
-            TargetEngines.Create(Target("macos"), headless: null, macos: null)
-        );
+        var error = Assert.Throws<ConfigurationException>(() => TargetEngines.Create(Target("macos"), headless: null));
         Assert.Equal("INVALID_CONFIG", error.Code);
-        Assert.Contains("has no macOS desktop engine", error.Message, StringComparison.Ordinal);
+        Assert.Contains("runs on a v2 engine", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]

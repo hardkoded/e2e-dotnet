@@ -97,7 +97,7 @@ public sealed class DesktopSurfaceOnWindowsTests : SurfaceTestBase
                 App = new EngineAppInfo { AppPath = appPath, BundleId = bundleId },
             };
         var (surface, fake) = await Initialized(launch: OnWindowsApp("SignIn.exe", "signin"));
-        await surface.RestartAsync(Operation());
+        await surface.OpenAppAsync(Operation(), restart: true);
         Assert.Equal(LaunchOwnership.RealPath(exe), Last<LaunchRequest>(fake, "launch")?.Path);
 
         var other = await Assert.ThrowsAsync<EngineException>(() =>

@@ -27,7 +27,7 @@ public sealed class DesktopSurfaceAttachingToARunningCopyTests : SurfaceTestBase
         Assert.Equal(copy, Last<SnapshotRequest>(fake, "snapshot")!.Pid);
         // No launch record names it, so a later run's sweep never kills it.
         Assert.False(File.Exists(Path.Combine(surface.Home!, "app.json")));
-        await surface.EndAttemptAsync(CancellationToken.None, 2_000);
+        await surface.CloseAsync(CancellationToken.None, 2_000);
         await surface.DisposeAsync(CancellationToken.None, 2_000);
         Assert.True(LaunchOwnership.Alive(copy));
     }
@@ -37,14 +37,14 @@ public sealed class DesktopSurfaceAttachingToARunningCopyTests : SurfaceTestBase
     {
         var (surface, fake) = await Initialized(new Scenario { ["runningCopies"] = [RunningCopy()] }, Attach);
         var thrown = await Rejects(
-            surface.RestartAsync(Operation(timeoutMs: 0)),
+            surface.OpenAppAsync(Operation(timeoutMs: 0), restart: true),
             "OPERATION_TIMEOUT",
             retryable: false
         );
         Assert.NotNull(thrown);
         Assert.Empty(fake.Of("runningCopies"));
         Assert.Empty(fake.Of("launch"));
-        Assert.Empty((await surface.ObserveAsync(Operation(), null)).Roots[0].Children ?? []);
+        await Rejects(surface.ObserveAsync(Operation(), null), "INVALID_STATE");
     }
 
     [Fact]
@@ -55,7 +55,7 @@ public sealed class DesktopSurfaceAttachingToARunningCopyTests : SurfaceTestBase
         Assert.DoesNotContain(Logs, line => line.StartsWith("attached", StringComparison.Ordinal));
         Assert.Single(fake.Of("launch"));
         var own = fake.Pid;
-        await surface.EndAttemptAsync(CancellationToken.None, 2_000);
+        await surface.CloseAsync(CancellationToken.None, 2_000);
         Assert.True(await Gone(own));
     }
 
@@ -69,7 +69,7 @@ public sealed class DesktopSurfaceAttachingToARunningCopyTests : SurfaceTestBase
             Attach
         );
         await Rejects(
-            unsure.RestartAsync(Operation()),
+            unsure.OpenAppAsync(Operation(), restart: true),
             "INVALID_STATE",
             @"^2 copies of dev\.e2e\.spike\.form are running .*none is in front"
         );
@@ -90,13 +90,13 @@ public sealed class DesktopSurfaceAttachingToARunningCopyTests : SurfaceTestBase
             }
         );
         await Rejects(
-            surface.RestartAsync(Operation()),
+            surface.OpenAppAsync(Operation(), restart: true),
             "INVALID_STATE",
             "cannot give a running copy the target's launchArguments"
         );
         Assert.Empty(fake.Of("launch"));
         // The copy it found is not the session's: the screen is empty, and nothing of the copy was read.
-        Assert.Empty((await surface.ObserveAsync(Operation(), null)).Roots[0].Children ?? []);
+        await Rejects(surface.ObserveAsync(Operation(), null), "INVALID_STATE");
         Assert.Empty(fake.Of("snapshot"));
         Assert.True(LaunchOwnership.Alive(fake.Pid));
     }
@@ -107,7 +107,7 @@ public sealed class DesktopSurfaceAttachingToARunningCopyTests : SurfaceTestBase
         var (surface, fake, _) = await Launched(new Scenario { ["runningCopies"] = [RunningCopy()] }, Attach);
         var copy = fake.Pid;
         await Rejects(surface.CloseAppAsync(Operation(timeoutMs: 2_000)), "UNSUPPORTED_CAPABILITY", "never quits it");
-        await surface.RestartAsync(Operation());
+        await surface.OpenAppAsync(Operation(), restart: true);
         Assert.Equal(2, fake.Of("runningCopies").Count);
         Assert.True(LaunchOwnership.Alive(copy));
     }
@@ -119,7 +119,7 @@ public sealed class DesktopSurfaceAttachingToARunningCopyTests : SurfaceTestBase
             new Scenario { ["runningCopies"] = [Slowly(RunningCopy(), 200)] },
             Attach
         );
-        var opening = surface.RestartAsync(Operation());
+        var opening = surface.OpenAppAsync(Operation(), restart: true);
         var closing = surface.CloseAppAsync(Operation(timeoutMs: 2_000));
         await opening;
         await Rejects(closing, "UNSUPPORTED_CAPABILITY");
@@ -136,7 +136,7 @@ public sealed class DesktopSurfaceAttachingToARunningCopyTests : SurfaceTestBase
         );
         fake.Locked = true;
         var started = DateTime.UtcNow;
-        await Rejects(surface.RestartAsync(Operation()), "ENGINE_FAILURE", LockedMessage, false);
+        await Rejects(surface.OpenAppAsync(Operation(), restart: true), "ENGINE_FAILURE", LockedMessage, false);
         // The open fails anyway, so the user's app is not sent the reopen event first.
         Assert.Empty(fake.Of("reopen"));
         Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(5));
@@ -168,7 +168,7 @@ public sealed class DesktopSurfaceAttachingToARunningCopyTests : SurfaceTestBase
             Attach
         );
         await Rejects(
-            surface.RestartAsync(Operation(timeoutMs: 15_000)),
+            surface.OpenAppAsync(Operation(timeoutMs: 15_000), restart: true),
             "ENGINE_FAILURE",
             @"^SpikeForm runs, but its window cannot be read through accessibility: the last read listed 1 window, 1 unreadable\. The window may be off screen$"
         );
@@ -187,7 +187,7 @@ public sealed class DesktopSurfaceAttachingToARunningCopyTests : SurfaceTestBase
             Attach
         );
         var started = DateTime.UtcNow;
-        await surface.RestartAsync(Operation());
+        await surface.OpenAppAsync(Operation(), restart: true);
         Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(5));
         var call = fake.Of("reopen")[^1].Args;
         Assert.Equal(fake.Pid, call[0]);
@@ -208,7 +208,7 @@ public sealed class DesktopSurfaceAttachingToARunningCopyTests : SurfaceTestBase
             new Scenario { ["runningCopies"] = [RunningCopy()], ["reopen"] = [Ok(new { sent = true, window = true })] },
             Attach
         );
-        await surface.RestartAsync(Operation());
+        await surface.OpenAppAsync(Operation(), restart: true);
         Assert.Single(fake.Of("reopen"));
         Assert.Equal(
             "SpikeForm showed no window, so the session sent it the reopen event a click on its Dock icon sends, and it opened one in the background",
@@ -231,7 +231,7 @@ public sealed class DesktopSurfaceAttachingToARunningCopyTests : SurfaceTestBase
             },
             Attach
         );
-        await surface.RestartAsync(Operation());
+        await surface.OpenAppAsync(Operation(), restart: true);
         Assert.Equal(
             $"SpikeForm shows no window, and the session could not send it the reopen event that opens one ({Reason}); it opens with no window",
             Logs[^1]
@@ -254,7 +254,7 @@ public sealed class DesktopSurfaceAttachingToARunningCopyTests : SurfaceTestBase
             },
             Attach
         );
-        await surface.RestartAsync(Operation());
+        await surface.OpenAppAsync(Operation(), restart: true);
         Assert.Equal(
             "SpikeForm shows no window, and the reopen event the session sent may or may not have reached it (reopening dev.e2e.spike.form did not finish in time); it opens on the screen it shows now",
             Logs[^1]
@@ -274,7 +274,7 @@ public sealed class DesktopSurfaceAttachingToARunningCopyTests : SurfaceTestBase
         );
         using var controller = new CancellationTokenSource();
         controller.CancelAfter(100);
-        await Rejects(surface.RestartAsync(Operation(signal: controller.Token)), "CANCELLED");
+        await Rejects(surface.OpenAppAsync(Operation(signal: controller.Token), restart: true), "CANCELLED");
         var inputId = fake.Of("reopen")[^1].Args[2];
         Assert.Equal([inputId], fake.Of("cancelInput").Select(call => call.Args[0]).ToArray());
     }
@@ -304,7 +304,7 @@ public sealed class DesktopSurfaceAttachingToARunningCopyTests : SurfaceTestBase
             Attach
         );
         await Rejects(
-            surface.RestartAsync(Operation()),
+            surface.OpenAppAsync(Operation(), restart: true),
             "ENGINE_FAILURE",
             @"check the target's app\.bundleId or app\.appPath$"
         );

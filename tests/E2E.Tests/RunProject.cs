@@ -29,8 +29,11 @@ internal sealed record RunProjectOptions
     /// <summary>The engine every test runs on.</summary>
     public IEngine? Engine { get; init; }
 
-    /// <summary>The engine handle every test runs on, served as it is. Set this or <see cref="Engine"/>.</summary>
+    /// <summary>The engine handle every test runs on, served as it is. Set this, <see cref="Engine"/> or <see cref="EngineDefinition"/>.</summary>
     public EngineHandle? EngineHandle { get; init; }
+
+    /// <summary>The v2 engine every test runs on, started and opened as it is. Set this, <see cref="Engine"/> or <see cref="EngineHandle"/>.</summary>
+    public IEngineDefinition? EngineDefinition { get; init; }
 
     /// <summary>The engine each configured target runs on, by target name, for a config that declares several targets.</summary>
     public IReadOnlyDictionary<string, InMemoryTargetEngine>? TargetEngines { get; init; }
@@ -116,6 +119,7 @@ internal static class RunProject
                 AssertionTimeout = options.AssertionTimeout,
                 Engine = options.Engine,
                 EngineHandle = options.EngineHandle,
+                EngineDefinition = options.EngineDefinition,
                 EngineFixtures = options.EngineFixtures,
                 TargetEngines = options.TargetEngines,
                 Agents = options.Agents,

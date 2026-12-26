@@ -263,6 +263,7 @@ internal static partial class Doctor
                         // An engine that failed to build is named after the platform that chose it; its failure is the engine check's.
                         item.Handle?.Name
                             ?? item.Engine?.Name
+                            ?? item.Definition?.Name
                             ?? item.Target.Platform
                     )),
                 ],
@@ -437,8 +438,7 @@ internal static partial class Doctor
         var declared = config
             .Targets.Select(target => new ResolvedTarget(target.Name, target.Platform, target.App))
             .ToList();
-        var create = options.CreateEngine
-            ?? ((target, headed) => TargetEngines.Create(target, headed ? false : null, MacosTargets.Create));
+        var create = options.CreateEngine ?? ((target, headed) => TargetEngines.Create(target, headed ? false : null));
         var items = new List<TargetItem>();
         foreach (var selected in Selector.SelectTargets(declared, options.Targets))
         {
@@ -456,16 +456,20 @@ internal static partial class Doctor
                     options.CreateEngine is null && definition is null
                         ? target.EngineHandle ?? options.CreateEngineHandle?.Invoke(target, options.Headed)
                         : null;
-                // A windows, ios, or android target no handle factory serves runs on the v2 engine of E2E.WinApp or E2E.Mobile.
+                // A windows, ios, android, or macos target no handle factory serves runs on the v2 engine of E2E.WinApp, E2E.Mobile, or E2E.Desktop.
                 if (
                     options.CreateEngine is null
                     && definition is null
                     && held is null
-                    && target is { EngineHandle: null, Platform: "windows" or "ios" or "android" }
+                    && target is { EngineHandle: null, Platform: "windows" or "ios" or "android" or "macos" }
                 )
                 {
-                    definition =
-                        target.Platform == "windows" ? WindowsTargets.Create(target) : DeviceTargets.Create(target);
+                    definition = target.Platform switch
+                    {
+                        "windows" => WindowsTargets.Create(target),
+                        "macos" => MacosTargets.Create(target),
+                        _ => DeviceTargets.Create(target),
+                    };
                 }
 
                 // A v2 engine is checked as it is, with its own doctor, and so is a handle: not through an IEngine built for it.

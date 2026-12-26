@@ -18,38 +18,49 @@ internal sealed class SlowCaptureEngine
     {
         _captureTime = captureTime;
         var inner = E2E.Engine.DocumentEngine.Create(world);
-        Handle = EngineHandleWrap.Wrap(inner, spec => spec with { Observe = async (context, options) =>
+        Engine = EngineDefinitionWrap.Wrap(inner, handle =>
+        {
+            var observe = handle.Observe!;
+            var locate = handle.Locate!;
+            var perform = handle.Perform!;
+            return handle with
+            {
+                Observe = async (options, call) =>
                 {
-                    await DelayAsync(context).ConfigureAwait(false);
-                    var snapshot = await inner.Observe!(context, options).ConfigureAwait(false);
+                    await DelayAsync(call.Signal).ConfigureAwait(false);
+                    var snapshot = await observe(options, call).ConfigureAwait(false);
                     _rootId = snapshot.Root.Ref.Id;
                     return snapshot;
-                }, Locate = async (expression, context) =>
+                },
+                Locate = async (expression, call) =>
                 {
-                    await DelayAsync(context).ConfigureAwait(false);
-                    return await inner.Locate!(expression, context).ConfigureAwait(false);
-                }, Perform = (nodeRef, action, context) =>
+                    await DelayAsync(call.Signal).ConfigureAwait(false);
+                    return await locate(expression, call).ConfigureAwait(false);
+                },
+                Perform = (nodeRef, action, call) =>
                 {
                     if (action is LocatorAction.Swipe && nodeRef.Id == _rootId)
                     {
                         _scrolled = true;
                     }
 
-                    return inner.Perform!(nodeRef, action, context);
-                } });
+                    return perform(nodeRef, action, call);
+                },
+            };
+        });
 
-        async Task DelayAsync(OperationContext context)
+        async Task DelayAsync(CancellationToken signal)
         {
             if (_scrolled)
             {
                 Interlocked.Increment(ref _captures);
-                await Task.Delay(_captureTime, context.Signal).ConfigureAwait(false);
+                await Task.Delay(_captureTime, signal).ConfigureAwait(false);
             }
         }
     }
 
-    /// <summary>The handle of this engine, over the document engine's.</summary>
-    public EngineHandle Handle { get; }
+    /// <summary>The engine, over the document engine's.</summary>
+    public Engine<object> Engine { get; }
 
     /// <summary>The captures taken after the swipe.</summary>
     public int Captures => Volatile.Read(ref _captures);

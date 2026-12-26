@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
+using E2E.Internal;
 
 namespace E2E;
 
@@ -68,7 +69,8 @@ public class WindowScreen : Screen
 
     private async Task<EngineScreen?> FindAsync(CancellationToken cancellationToken)
     {
-        var listed = await Windows.ListAsync(Operation(cancellationToken)).ConfigureAwait(false);
+        // Upstream's status() drops the screen: an app that is not running has no screen, not a failed listing.
+        var listed = await Windows.ListAsync(Operation(cancellationToken) with { Screen = null }).ConfigureAwait(false);
         return listed.FirstOrDefault(each => _id == OperationContext.FirstScreen ? each.First : each.Id == _id);
     }
 
@@ -84,7 +86,9 @@ public class WindowScreen : Screen
 
     private async Task<string> ReadTitleAsync(CancellationToken cancellationToken)
     {
-        var listed = await Windows.ListAsync(Operation(cancellationToken)).ConfigureAwait(false);
+        var listed = await AppNotOpen
+            .GuardAsync(() => Windows.ListAsync(Operation(cancellationToken)))
+            .ConfigureAwait(false);
         var found = listed.FirstOrDefault(each => _id == OperationContext.FirstScreen ? each.First : each.Id == _id);
         return found?.Title
             ?? throw (

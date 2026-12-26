@@ -1016,7 +1016,7 @@ public sealed class E2eExploreTests
                 [],
                 goal: "Sign in and look around",
                 maxSteps: 1,
-                engine: ExploreHarness.Engine(WorldWithAPassword(value => typed = value)).Handle,
+                engine: ExploreHarness.Engine(WorldWithAPassword(value => typed = value)).Engine,
                 config: ExploreHarness.Config(
                     root,
                     "\"actionTimeout\": 10000, \"credentials\": { \"ada\": { \"username\": \"ada@example.test\", \"password\": \"bookworm\" } }"
@@ -1051,7 +1051,7 @@ public sealed class E2eExploreTests
                 TempRoot(),
                 model.Model,
                 [],
-                engine: new RecordingEngine(ExploreHarness.Engine().Handle).Handle,
+                engine: new RecordingEngine(ExploreHarness.Engine().Engine).Engine,
                 video: RecordingMode.OnFirstRetry
             )
         );
@@ -1120,7 +1120,7 @@ public sealed class E2eExploreTests
             _ => null
         );
         await Explorer.ExploreAsync(
-            Options(root, model.Model, [], goal: "Look around", maxSteps: 1, config: config, engine: device.Handle)
+            Options(root, model.Model, [], goal: "Look around", maxSteps: 1, config: config, engine: device.Engine)
         );
 
         using var report = JsonDocument.Parse(
@@ -1141,10 +1141,10 @@ public sealed class E2eExploreTests
     /// <summary>An engine that declares it can record video and runs the attempt as <c>inner</c> does: the attempt is the first, and a retry mode records no first attempt.</summary>
     private sealed class RecordingEngine
     {
-        public RecordingEngine(EngineHandle innerHandle) =>
-            Handle = EngineHandleWrap.Wrap(innerHandle, spec => spec with { Artifacts = new EngineArtifactsSpec
+        public RecordingEngine(Engine<object> inner) =>
+            Engine = EngineDefinitionWrap.Wrap(inner, handle => handle with { Artifacts = new EngineArtifacts
                     {
-                        Screenshot = innerHandle.Artifacts?.Screenshot,
+                        Screenshot = handle.Artifacts?.Screenshot,
                         StartVideo = _ =>
                             Task.FromException(
                                 new EngineException(
@@ -1161,7 +1161,7 @@ public sealed class E2eExploreTests
                             ),
                     } });
 
-        /// <summary>The handle of this engine, over the inner engine's.</summary>
-        public EngineHandle Handle { get; }
+        /// <summary>The engine, over the inner engine's.</summary>
+        public Engine<object> Engine { get; }
     }
 }

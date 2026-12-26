@@ -16,7 +16,7 @@ public sealed class EngineFixtureHostTests
     [Fact]
     public async Task Hands_a_session_that_hosts_a_fixture_a_context_that_mints_locators_on_the_attempts_screen()
     {
-        var engine = new HostingEngine(new DocumentEngineAdapter(BillingWorld.Create()));
+        var engine = new HostingEngine();
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
@@ -34,30 +34,54 @@ public sealed class EngineFixtureHostTests
         Assert.Throws<ArgumentNullException>(() => context.Locator(null!));
     }
 
-    /// <summary>A document engine whose session hosts a fixture, and keeps the context it was given.</summary>
-    private sealed class HostingEngine(IEngine inner) : IEngine
+    /// <summary>A simple engine whose session hosts a fixture and keeps the context it was given.</summary>
+    private sealed class HostingEngine : IEngine
     {
-        public string AppIdentity(EngineAppDeclaration app, string projectRoot) => inner.AppIdentity(app, projectRoot);
+        public string AppIdentity(EngineAppDeclaration app, string projectRoot) => "test-app";
 
         public EngineFixtureContext? Context { get; private set; }
 
-        public string Platform => inner.Platform;
+        public string Platform => "document";
 
         public string? FixtureName => "hosted";
 
-        public string Version => inner.Version;
+        public string Version => "1.0.0";
 
-        public EngineCapabilities Capabilities => inner.Capabilities;
+        public EngineCapabilities Capabilities =>
+            EngineCapabilities.Observation
+            | EngineCapabilities.Actions
+            | EngineCapabilities.Location
+            | EngineCapabilities.Keyboard
+            | EngineCapabilities.Scroll
+            | EngineCapabilities.History;
 
-        public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-            new Session(this, await inner.StartAsync(options, cancellationToken).ConfigureAwait(false));
+        public Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
+            Task.FromResult<IEngineSession>(new Session(this));
 
-        private sealed class Session(HostingEngine engine, IEngineSession session) : IEngineSession, IEngineFixtureHost
+        private sealed class Session(HostingEngine engine) : IEngineSession, IEngineFixtureHost
         {
-            public string Route => session.Route;
+            private string _route = "/";
 
-            public Task OpenAsync(string url, CancellationToken cancellationToken) =>
-                session.OpenAsync(url, cancellationToken);
+            public string Route => _route;
+
+            public Task OpenAsync(string url, CancellationToken cancellationToken)
+            {
+                _route = url.StartsWith('/') ? url : new Uri(url).AbsolutePath;
+                return Task.CompletedTask;
+            }
+
+            public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
+                Task.FromResult(
+                    new Observation
+                    {
+                        Route = _route,
+                        Location = _route,
+                        Roots =
+                            _route == "/settings/billing"
+                                ? [new SemanticNode(new NodeRef("e1", ""), "heading", "Billing")]
+                                : [],
+                    }
+                );
 
             public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
                 LocatorExpression expression,
@@ -65,25 +89,21 @@ public sealed class EngineFixtureHostTests
                 CancellationToken cancellationToken
             ) =>
                 [
-                    .. E2E.LocatorResolver.Resolve(
-                        await ObserveAsync(cancellationToken),
+                    .. LocatorResolver.Resolve(
+                        await ObserveAsync(cancellationToken).ConfigureAwait(false),
                         expression,
                         expression.IncludeHidden
                     ),
                 ];
 
-            public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
-                session.ObserveAsync(cancellationToken);
-
             public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
-                session.PerformAsync(node, action, cancellationToken);
+                Task.CompletedTask;
 
-            public Task PressAsync(string key, CancellationToken cancellationToken) =>
-                session.PressAsync(key, cancellationToken);
+            public Task PressAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;
 
             public void CreateFixtures(EngineFixtureContext context) => engine.Context = context;
 
-            public ValueTask DisposeAsync() => session.DisposeAsync();
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
         }
     }
 }

@@ -69,7 +69,7 @@ public sealed class SkipAfterFailureTests : IDisposable
             var session = await E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = E2E.Engine.DocumentEngine.Create(new E2E.Engine.DocumentWorld()),
+                    Definition = E2E.Engine.DocumentEngine.Create(new E2E.Engine.DocumentWorld()),
                     TestTitle = "runtime skip",
                     ResultsDirectory = _results,
                     ProjectRoot = _results,

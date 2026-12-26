@@ -15,21 +15,27 @@ internal sealed class LocationEngine
 {
     private volatile bool _moved;
 
-    public LocationEngine(EngineHandle inner, string? before, string? after = null)
+    public LocationEngine(Engine<object> inner, string? before, string? after = null)
     {
         Before = before;
         After = after;
-        var innerHandle = inner;
-        Handle = EngineHandleWrap.Wrap(innerHandle, spec => spec with { Observe = async (context, options) =>
+        Engine = EngineDefinitionWrap.Wrap(inner, handle =>
+        {
+            var observe = handle.Observe!;
+            return handle with
+            {
+                Observe = async (options, call) =>
                 {
-                    var seen = await innerHandle.Observe!(context, options).ConfigureAwait(false);
+                    var seen = await observe(options, call).ConfigureAwait(false);
                     // No location of its own: the inner screen's route reads as its location, as the adapter reported it.
                     return Location is null ? seen : seen with { Location = Location };
-                } });
+                },
+            };
+        });
     }
 
-    /// <summary>The handle of this engine, over the inner engine's.</summary>
-    public EngineHandle Handle { get; }
+    /// <summary>The engine, over the inner engine's.</summary>
+    public Engine<object> Engine { get; }
 
     private string? Before { get; }
 

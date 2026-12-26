@@ -424,15 +424,25 @@ internal sealed partial class DesktopSurface
     private async Task<RawWindow?> OwnWindowAsync(DesktopOperation operation) =>
         ActiveWindow(await OwnWindowsAsync(operation).ConfigureAwait(false));
 
+    /// <summary>
+    /// An app the engine has not launched, or closed, has nothing to read, ever: say so rather than let a locator wait out its timeout, or a negative
+    /// assertion pass on an empty screen. An app that runs with no window still reads empty. Upstream's <c>requireApp</c>.
+    /// </summary>
+    private void RequireApp()
+    {
+        if (_appProcess.Pid is null)
+        {
+            throw InvalidState("the app is not running; open it with app.open()");
+        }
+    }
+
     /// <summary>Upstream's <c>observe</c>.</summary>
     public async Task<Observation> ObserveAsync(DesktopOperation context, ObserveOptions? options)
     {
+        RequireApp();
         if (options is { Pixels: true, FullPage: true })
         {
-            throw new EngineException(
-                "UNSUPPORTED_CAPABILITY",
-                "a desktop observation captures the window; there is no page beyond it to capture"
-            );
+            throw new EngineException("UNSUPPORTED_CAPABILITY", FullPageRefusal);
         }
 
         var operation = context.WithDeadline();
@@ -524,13 +534,7 @@ internal sealed partial class DesktopSurface
             );
         }
 
-        // An app the engine has not launched, or closed, has nothing to find, ever: say so rather than let a locator wait
-        // out its timeout, or a negative assertion pass on an empty screen. An app that runs with no window still reads empty.
-        if (_appProcess.Pid is null)
-        {
-            throw InvalidState("the app is not running; open it with app.open()");
-        }
-
+        RequireApp();
         var operation = context.WithDeadline();
         // A locator reads the whole window whatever `snapshot` says, as on the mobile engine: the interactive read leaves out static text.
         var read = await ReadWindowsAsync(operation, null, forMask: false, whole: true).ConfigureAwait(false);
@@ -540,7 +544,7 @@ internal sealed partial class DesktopSurface
             return [];
         }
 
-        if (_attempt?.Screen is { } sink)
+        if (_handle?.Screen is { } sink)
         {
             try
             {

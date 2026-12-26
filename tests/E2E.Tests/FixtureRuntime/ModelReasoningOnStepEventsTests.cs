@@ -16,7 +16,7 @@ public sealed class ModelReasoningOnStepEventsTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.DocumentEngine.Create(CounterPage.World()),
+                Definition = E2E.Engine.DocumentEngine.Create(CounterPage.World()),
                 Model = model,
                 BaseUrl = "https://counter.test",
                 TestTitle = "reasoning",

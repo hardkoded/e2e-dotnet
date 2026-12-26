@@ -1,6 +1,6 @@
 ---
 title: "DesktopEngine"
-description: "The desktop engine for e2e: a desktop app's body built with the public DefineEngine(EngineSpec), validated by the same rules and graded by the same capabilit..."
+description: "The desktop engine for e2e: a desktop app's engine, an Engine<T> whose handle declares what it can do and is graded by the members it declares, as any other..."
 editUrl: false
 prev: false
 next: false
@@ -19,10 +19,10 @@ public static class DesktopEngine
 ```
 
 
-The desktop engine for e2e: a desktop app's body built with the public [DefineEngine(EngineSpec)](/api/E2E.Engine/EngineManifest/#E2E_Engine_EngineManifest_DefineEngine_E2E_Engine_EngineSpec_), validated by the same rules
-and graded by the same capabilities as any other engine. It drives the target's macOS or Windows app on this machine, one worker at a time. A test
-launches the app with `app.open()`; every test ends with the app quit. A run that includes this target stops before any test starts on
-any OS but macOS and Windows. Port of upstream's `desktop()` in `@e2e-dev/desktop` (`engine.ts`). .NET-only holder name: C# has no free
+The desktop engine for e2e: a desktop app's engine, an `Engine<T>` whose handle declares what it can do and is graded by
+the members it declares, as any other engine. It drives the target's macOS or Windows app on this machine, one context at a time. A test launches
+the app with `app.open()`; every test ends with the app quit. A run that includes this target stops before any test starts on any OS but
+macOS and Windows. Port of upstream's `desktop()` in `@e2e-dev/desktop` (`engine.ts`). .NET-only holder name: C# has no free
 functions, and a method cannot take the name of its namespace.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
@@ -55,7 +55,7 @@ public const string FixtureName = "desktop"
 ```
 
 
-The name of the fixture the engine contributes, `Desktop`. Upstream's `fixtures: { desktop }`.
+The name of the deprecated fixture the engine contributes. Upstream's `fixtures: { desktop }`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
@@ -82,12 +82,13 @@ The engine's name. Upstream's `name`.
 
 
 ```csharp
-public static EngineHandle Create(DesktopOptions? options = null)
+public static Engine<DesktopWorkerData> Create(DesktopOptions? options = null)
 ```
 
 
 Creates one desktop engine. Its platform label is the OS it runs on (`macos` or `windows`). A test launches the app with
-`app.open()`; every test ends with the app quit. Upstream's `desktop()`.
+`app.open()`; every test ends with the app quit. A config can load on any OS, but preparation rejects an unsupported host before the
+first test. Upstream's `desktop()`.
 
 **Parameters**
 
@@ -95,7 +96,7 @@ Creates one desktop engine. Its platform label is the OS it runs on (`macos` or 
 | --- | --- | --- |
 | `options` | [DesktopOptions](/api/E2E.Desktop/DesktopOptions/) | The engine's options. |
 
-**Returns:** [EngineHandle](/api/E2E.Engine/EngineHandle/)
+**Returns:** `Engine<DesktopWorkerData>`
 
 <a id="E2E_Desktop_DesktopEngine_Validate_"></a>
 <a id="E2E_Desktop_DesktopEngine_Validate_E2E_Engine_EngineAppDeclaration_E2E_Engine_EngineValidateOptions_System_String_"></a>

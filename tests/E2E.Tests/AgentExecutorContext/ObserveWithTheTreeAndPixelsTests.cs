@@ -30,7 +30,7 @@ public sealed class ObserveWithTheTreeAndPixelsTests : IAsyncLifetime
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = new ScreenshotEngine(CounterPage.World(), _ => ScreenshotEngine.Png()).Handle,
+                Definition = new ScreenshotEngine(CounterPage.World(), _ => ScreenshotEngine.Png()).Engine,
                 AgentExecutor = looking,
                 BaseUrl = "https://counter.test",
                 TestTitle = "one act step",

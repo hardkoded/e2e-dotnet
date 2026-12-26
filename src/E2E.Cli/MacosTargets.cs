@@ -4,6 +4,7 @@
 
 using System.Runtime.InteropServices;
 using E2E.Desktop;
+using E2E.Engine;
 
 namespace E2E.Cli;
 
@@ -15,13 +16,13 @@ namespace E2E.Cli;
 internal static class MacosTargets
 {
     /// <summary>Builds the engine of <paramref name="target"/>. The app is launched when the session opens, not here.</summary>
-    public static DesktopEngineAdapter Create(TargetConfig target) => Create(target, OperatingSystem.IsMacOS());
+    public static Engine<DesktopWorkerData> Create(TargetConfig target) => Create(target, OperatingSystem.IsMacOS());
 
     /// <summary>Builds the engine of <paramref name="target"/> with <paramref name="options"/>, such as <c>desktop({ attach: true })</c> of an <c>e2e mcp</c> session.</summary>
-    public static DesktopEngineAdapter Create(TargetConfig target, DesktopOptions options) =>
+    public static Engine<DesktopWorkerData> Create(TargetConfig target, DesktopOptions options) =>
         Create(target, OperatingSystem.IsMacOS(), options);
 
-    internal static DesktopEngineAdapter Create(TargetConfig target, bool isMacOS, DesktopOptions? options = null)
+    internal static Engine<DesktopWorkerData> Create(TargetConfig target, bool isMacOS, DesktopOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(target);
         if (!isMacOS)

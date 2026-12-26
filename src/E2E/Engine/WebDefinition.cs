@@ -1,0 +1,121 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+namespace E2E.Engine;
+
+/// <summary>
+/// Assembles the v2 web engine, as upstream's <c>definition.ts</c> and the <c>prepareWeb</c> of its <c>worker.ts</c>. .NET-only holder name:
+/// C# has no free functions. <see cref="WebEngineAdapter"/> holds the implementation of each member. .NET-only, temporary: <see cref="WebEngine.Create"/>
+/// still returns the in-tree handle, because this engine's handle does not yet add the web screen members, context members and <c>browser</c>
+/// fixture through <see cref="EngineSessionHandle.Extend"/>.
+/// </summary>
+internal static class WebDefinition
+{
+    /// <summary>
+    /// The web engine of <paramref name="options"/> on contract v2. Upstream's <c>defineWebEngine</c>.
+    /// <paramref name="adapter"/> builds the object that holds one prepare's leases or one worker's browser.
+    /// </summary>
+    internal static Engine<WebResource> DefineWebEngine(
+        WebEngineOptions options,
+        Func<WebEngineOptions, WebEngineAdapter>? adapter = null
+    )
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        var create = adapter ?? (settings => new WebEngineAdapter(settings));
+        // Answers what the options alone decide; it starts nothing, so it has nothing to dispose.
+        var facts = create(options);
+        IEngine engine = facts;
+        return new Engine<WebResource>
+        {
+            Name = engine.Name,
+            Version = engine.Version,
+            Platform = engine.Platform,
+            Secrets = engine.Secrets.Count == 0 ? null : engine.Secrets,
+            AppIdentity = engine.AppIdentity,
+            Validate = engine.Validate,
+            ReplayProfile = facts.ReplayProfile,
+            Doctor = info => facts.DoctorAsync(info, info.Signal),
+            Prepare = prepare => PrepareWebAsync(create(options), prepare),
+            Start = start => WebWorker.StartAsync(create(options), start),
+        };
+    }
+
+    /// <summary>
+    /// Checks the run's settings, reads the init scripts, and installs the browser the engine launches or leases one per worker slot from the
+    /// provider. Upstream's <c>prepareWeb</c>. A provider's workers each get a <see cref="WebResource"/>, and the result's <c>Dispose</c> releases what was leased.
+    /// </summary>
+    private static async Task<EnginePrepareResult<WebResource>> PrepareWebAsync(
+        WebEngineAdapter adapter,
+        EnginePrepareOptions options
+    )
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        _ = adapter.ContextSettings(options.Overrides);
+        await adapter.ProvisionAsync(options.ProjectRoot, options.Headed, options.Signal).ConfigureAwait(false);
+        // Two hosts of one target must never read each other's leases.
+        var hostId = Guid.NewGuid().ToString("n");
+        var environment = WebEngineAdapter.ProcessEnvironment();
+        var prepared = await adapter
+            .PrepareAsync(
+                new EnginePrepareInfo
+                {
+                    RunId = options.RunId,
+                    TargetName = options.TargetName,
+                    HostId = hostId,
+                    ProjectRoot = options.ProjectRoot,
+                    Slots = options.MaxWorkers,
+                    Env = environment,
+                    App = options.App,
+                    Headed = options.Headed,
+                    Log = options.OnNotice,
+                    Signal = options.Signal,
+                    ReservedResources = options.ReservedResources,
+                    Overrides = options.Overrides,
+                },
+                options.Signal
+            )
+            .ConfigureAwait(false);
+        if (!adapter.LeasesBrowsers)
+        {
+            return new EnginePrepareResult<WebResource>();
+        }
+
+        var merged = new Dictionary<string, string?>(environment, StringComparer.Ordinal);
+        foreach (var (name, value) in prepared.Env ?? new Dictionary<string, string>())
+        {
+            merged[name] = value;
+        }
+
+        var slots = prepared.Limit is { } limit ? Math.Min(limit, options.MaxWorkers) : options.MaxWorkers;
+        return new EnginePrepareResult<WebResource>
+        {
+            Workers =
+            [
+                .. Enumerable
+                    .Range(0, slots)
+                    .Select(slot => new WebResource(options.RunId, options.TargetName, slot, options.MaxWorkers)
+                    {
+                        HostId = hostId,
+                        Env = merged,
+                    }),
+            ],
+            ReservedResources = prepared.ReservedResources,
+            Limit = prepared.Limit,
+            Dispose = dispose =>
+                adapter.FinishAsync(
+                    new EngineFinishInfo
+                    {
+                        RunId = options.RunId,
+                        TargetName = options.TargetName,
+                        HostId = hostId,
+                        Env = environment,
+                        CleanupTimeout = dispose.Timeout ?? E2EDefaults.CleanupTimeout,
+                        Log = options.OnNotice,
+                        Signal = dispose.Signal,
+                    },
+                    dispose.Signal
+                ),
+        };
+    }
+}

@@ -15,22 +15,28 @@ internal sealed class OriginRecordingEngine
 {
     private readonly List<OperationOrigin> _origins = [];
 
-    public OriginRecordingEngine(EngineHandle inner)
+    public OriginRecordingEngine(Engine<object> inner)
     {
-        var innerHandle = inner;
-        Handle = EngineHandleWrap.Wrap(innerHandle, spec => spec with { Perform = (nodeRef, action, context) =>
+        Engine = EngineDefinitionWrap.Wrap(inner, handle =>
+        {
+            var perform = handle.Perform!;
+            return handle with
+            {
+                Perform = (nodeRef, action, call) =>
                 {
                     lock (_origins)
                     {
-                        _origins.Add(context.Origin);
+                        _origins.Add(call.Origin);
                     }
 
-                    return innerHandle.Perform!(nodeRef, action, context);
-                } });
+                    return perform(nodeRef, action, call);
+                },
+            };
+        });
     }
 
-    /// <summary>The handle of this engine, over the inner engine's.</summary>
-    public EngineHandle Handle { get; }
+    /// <summary>The engine, over the inner engine's.</summary>
+    public Engine<object> Engine { get; }
 
     public IReadOnlyList<OperationOrigin> Origins
     {

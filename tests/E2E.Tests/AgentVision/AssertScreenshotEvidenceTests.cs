@@ -119,7 +119,7 @@ public sealed class AssertScreenshotEvidenceTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = engine?.Handle ?? new ScreenshotEngine(World(), _ => ScreenshotEngine.Png()).Handle,
+                Definition = engine?.Engine ?? new ScreenshotEngine(World(), _ => ScreenshotEngine.Png()).Engine,
                 Model = judge,
                 Judge = judge,
                 BaseUrl = "https://app.test",

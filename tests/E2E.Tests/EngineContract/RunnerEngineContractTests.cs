@@ -82,9 +82,7 @@ public sealed class RunnerEngineContractTests : IDisposable
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    new SettlingEngine(new DocumentEngineAdapter(BillingWorld.Create()))
-                ),
+                Definition = new SettlingEngine(DocumentEngine.Create(BillingWorld.Create())).Engine,
                 BaseUrl = "https://billing.test",
                 TestTitle = "taps a node",
             }
@@ -99,7 +97,7 @@ public sealed class RunnerEngineContractTests : IDisposable
     public async Task Threads_a_consistent_live_OperationContext_through_every_engine_call()
     {
         var fake = Fake();
-        await using var session = await StartAsync(fake, "taps a node");
+        await using var session = await StartAsync(fake.Engine, "taps a node");
         await session.Screen.NavigateAsync("/settings/billing");
         await session.Screen.GetByRole("button", "Submit").TapAsync();
 
@@ -108,31 +106,16 @@ public sealed class RunnerEngineContractTests : IDisposable
         foreach (var call in calls)
         {
             Assert.False(call.Cancelled, call.Method);
-            Assert.True(call.Timeout is null || call.Timeout >= TimeSpan.FromMilliseconds(1), call.Method);
-            Assert.True(call.Context is null || call.Context.Origin == OperationOrigin.Test, call.Method);
-            if (call.Context is { } context)
-            {
-                Assert.Equal(session.RunId, context.RunId);
-                Assert.NotEqual("", context.AttemptId);
-                Assert.Equal(session.AttemptId, context.AttemptId);
-            }
+            Assert.True(call.Call.Timeout >= TimeSpan.FromMilliseconds(1), call.Method);
+            Assert.Equal(OperationOrigin.Test, call.Call.Origin);
         }
 
-        // Every call the harness makes carries the context, the ids of the attempt included (DisposeAsync is the one member that takes none, and it runs after this).
-        var withContext = calls.Where(call => call.Method != nameof(IAsyncDisposable.DisposeAsync)).ToList();
-        Assert.All(withContext, call => Assert.NotNull(call.Context));
-        Assert.Single(withContext.Select(call => call.Context!.AttemptId).Distinct());
-
-        var performs = calls.Where(call => call.Method == nameof(IEngineSession.PerformAsync)).ToList();
+        var performs = calls.Where(call => call.Method == "perform").ToList();
         Assert.NotEmpty(performs);
-        Assert.All(performs, call => Assert.Equal(OperationOrigin.Test, call.Context?.Origin));
-        Assert.All(performs, call => Assert.Equal(session.AttemptId, call.Context?.AttemptId));
-        Assert.All(performs, call => Assert.Equal(session.RunId, call.Context?.RunId));
-        Assert.NotEmpty(session.RunId);
+        Assert.All(performs, call => Assert.Equal(OperationOrigin.Test, call.Call.Origin));
         Assert.NotEmpty(session.AttemptId);
         Assert.Single(fake.AttemptIds);
         Assert.Equal(session.AttemptId, fake.AttemptIds[0]);
-        Assert.Equal(session.RunId, Assert.Single(fake.RunIds));
     }
 
     /// <summary>.NET-only (no upstream <c>it</c>): the app's back carries the call's budget as its context's timeout, and so does the session's open.</summary>
@@ -140,17 +123,15 @@ public sealed class RunnerEngineContractTests : IDisposable
     public async Task Gives_the_app_back_and_open_calls_a_budget_on_their_context()
     {
         var fake = Fake();
-        await using var session = await StartAsync(fake, "goes back");
+        await using var session = await StartAsync(fake.Engine, "goes back");
         await session.Screen.NavigateAsync("/settings/billing");
         await session.Screen.BackAsync();
         session.Complete();
 
-        foreach (var method in new[] { nameof(IEngineSession.OpenAsync), nameof(IEngineSession.BackAsync) })
+        foreach (var method in new[] { "navigate", "back" })
         {
             var call = fake.Calls.Last(candidate => candidate.Method == method);
-            Assert.NotNull(call.Context);
-            Assert.NotNull(call.Context!.Timeout);
-            Assert.True(call.Context.Timeout >= TimeSpan.FromMilliseconds(1), method);
+            Assert.True(call.Call.Timeout >= TimeSpan.FromMilliseconds(1), method);
         }
     }
 
@@ -189,7 +170,7 @@ public sealed class RunnerEngineContractTests : IDisposable
     public async Task A_cancellation_an_engine_throws_stays_a_cancellation_and_is_not_normalized_to_ENGINE_FAILURE()
     {
         var fake = Fake(onNavigate: _ => throw new OperationCanceledException("cancelled"));
-        await using var session = await StartAsync(fake, "taps a node");
+        await using var session = await StartAsync(fake.Engine, "taps a node");
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
             session.Screen.NavigateAsync("/settings/billing")
         );
@@ -218,7 +199,7 @@ public sealed class RunnerEngineContractTests : IDisposable
     public async Task A_failing_dispose_is_a_cleanup_run_error_and_fails_the_run_PARTIAL_the_engine_session_is_released_with_each_attempt_and_a_session_stands_for_the_run()
     {
         var fake = Fake(onDispose: () => throw new InvalidOperationException("device lease release exploded"));
-        await using var session = await StartAsync(fake, "taps a node");
+        await using var session = await StartAsync(fake.Engine, "taps a node");
         await session.Screen.NavigateAsync("/settings/billing");
         await session.Screen.GetByRole("button", "Submit").TapAsync();
         session.Complete();
@@ -267,7 +248,7 @@ public sealed class RunnerEngineContractTests : IDisposable
     public async Task Registers_an_engine_screenshot_as_an_attempt_artifact()
     {
         var fake = Fake();
-        await using var session = await StartAsync(fake, "takes evidence");
+        await using var session = await StartAsync(fake.Engine, "takes evidence");
         await session.Screen.NavigateAsync("/settings/billing");
         await session.Screen.ScreenshotAsync("after-open");
         session.Complete();
@@ -276,7 +257,7 @@ public sealed class RunnerEngineContractTests : IDisposable
         var result = Assert.Single(session.Report()!.Run.Results);
         Assert.Equal(Reports.ResultStatus.Passed, result.Status);
         Assert.Contains(result.Attempts[0].Artifacts, artifact => artifact.Kind == Reports.ArtifactKind.Screenshot);
-        Assert.Contains(fake.Calls, call => call.Method == "ScreenshotBlobAsync");
+        Assert.Contains(fake.Calls, call => call.Method == "screenshot");
     }
 
     [Fact]
@@ -285,7 +266,7 @@ public sealed class RunnerEngineContractTests : IDisposable
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.DocumentEngine.Create(BillingWorld.Create()),
+                Definition = E2E.Engine.DocumentEngine.Create(BillingWorld.Create()),
                 BaseUrl = "https://billing.test",
                 TestTitle = "needs browser",
             }
@@ -303,15 +284,12 @@ public sealed class RunnerEngineContractTests : IDisposable
         // finish. The engine failure that follows describes a truncated budget, not a broken app. Only the second
         // observation stalls, so the first one reads at once.
         var timeout = TimeSpan.FromMilliseconds(300);
-        var engine = new StallingEngine(
-            new DocumentEngineAdapter(BillingWorld.Create()),
-            TimeSpan.FromMilliseconds(50)
-        );
+        var engine = new StallingEngine(DocumentEngine.Create(BillingWorld.Create()), TimeSpan.FromMilliseconds(50));
         var model = new ScriptedModel(_ => ModelResponses.Done("failed", "the Submit button is disabled"));
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                Definition = engine.Engine,
                 Model = model,
                 BaseUrl = "https://billing.test",
                 TestTitle = "observe deadline",
@@ -354,23 +332,19 @@ public sealed class RunnerEngineContractTests : IDisposable
         // The engine declares screenshots and returns no pixels: the first judgment asked for them, got the tree, and
         // recorded the degradation. Asking again could only degrade again, so the hint would send the user down a path
         // this attempt has already seen fail.
-        var error = await InconclusiveAsync(new ScreenshotEngine(BillingWorld.Create()).Handle, vision: true);
+        var error = await InconclusiveAsync(new ScreenshotEngine(BillingWorld.Create()).Engine, vision: true);
         Assert.Equal("ASSERTION_INCONCLUSIVE", error.Code);
         Assert.Equal("the tree lists no state for the Submit button", error.Message);
     }
 
     private static FakeEngine Fake(Action<string>? onNavigate = null, Action? onDispose = null) =>
-        new(new DocumentEngineAdapter(BillingWorld.Create("Submit")))
-        {
-            OnNavigate = onNavigate,
-            OnDispose = onDispose,
-        };
+        new(DocumentEngine.Create(BillingWorld.Create("Submit"))) { OnNavigate = onNavigate, OnDispose = onDispose };
 
-    private Task<E2ESession> StartAsync(IEngine engine, string title) =>
+    private Task<E2ESession> StartAsync(Engine<object> engine, string title) =>
         E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                Definition = engine,
                 BaseUrl = "https://billing.test",
                 TestTitle = title,
                 ResultsDirectory = _results,
@@ -384,7 +358,7 @@ public sealed class RunnerEngineContractTests : IDisposable
         string title
     )
     {
-        await using var session = await StartAsync(engine, title);
+        await using var session = await StartAsync(engine.Engine, title);
         var error = await Assert.ThrowsAnyAsync<Exception>(() => session.Screen.NavigateAsync("/settings/billing"));
         session.Complete(error);
         await session.DisposeAsync();
@@ -392,7 +366,7 @@ public sealed class RunnerEngineContractTests : IDisposable
         return (Assert.Single(run.Results), run);
     }
 
-    private static async Task<AgentException> InconclusiveAsync(EngineHandle engine, bool vision = false)
+    private static async Task<AgentException> InconclusiveAsync(Engine<object> engine, bool vision = false)
     {
         var model = new ScriptedModel(request =>
             request
@@ -408,7 +382,7 @@ public sealed class RunnerEngineContractTests : IDisposable
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = engine,
+                Definition = engine,
                 Model = model,
                 Judge = model,
                 BaseUrl = "https://billing.test",
@@ -475,122 +449,49 @@ public sealed class RunnerEngineContractTests : IDisposable
         }
     }
 
-    /// <summary>Wraps an engine whose session throws from <c>SettleAttemptAsync</c> (the fake engine's <c>onSettleAttempt</c>).</summary>
-    private sealed class SettlingEngine(IEngine inner) : IEngine
+    /// <summary>Wraps an engine whose session throws from <c>Flush</c> (the fake engine's <c>onSettleAttempt</c>).</summary>
+    private sealed class SettlingEngine(Engine<object> inner)
     {
-        public string AppIdentity(EngineAppDeclaration app, string projectRoot) => inner.AppIdentity(app, projectRoot);
-
-        public string Platform => inner.Platform;
-
-        public string Version => inner.Version;
-
-        public string? FixtureName => ((IEngine)inner).FixtureName;
-
-        public EngineCapabilities Capabilities => inner.Capabilities;
-
-        public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-            new Session(await inner.StartAsync(options, cancellationToken).ConfigureAwait(false));
-
-        private sealed class Session(IEngineSession inner) : IEngineSession
-        {
-            public string Route => inner.Route;
-
-            public Task OpenAsync(string url, CancellationToken cancellationToken) =>
-                inner.OpenAsync(url, cancellationToken);
-
-            public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
-                LocatorExpression expression,
-                TimeSpan timeout,
-                CancellationToken cancellationToken
-            ) =>
-                [
-                    .. E2E.LocatorResolver.Resolve(
-                        await ObserveAsync(cancellationToken),
-                        expression,
-                        expression.IncludeHidden
-                    ),
-                ];
-
-            public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
-                inner.ObserveAsync(cancellationToken);
-
-            public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
-                inner.PerformAsync(node, action, cancellationToken);
-
-            public Task PressAsync(string key, CancellationToken cancellationToken) =>
-                inner.PressAsync(key, cancellationToken);
-
-            public Task SettleAttemptAsync(TimeSpan timeout, CancellationToken cancellationToken) =>
-                throw new TestException("ASSERTION_FAILED", "a callback the body left running failed");
-
-            public ValueTask DisposeAsync() => inner.DisposeAsync();
-        }
+        public Engine<object> Engine { get; } =
+            EngineDefinitionWrap.Wrap(inner, handle =>
+                handle with
+                {
+                    Flush = _ =>
+                        Task.FromException(
+                            new TestException("ASSERTION_FAILED", "a callback the body left running failed")
+                        ),
+                }
+            );
     }
 
     /// <summary>Wraps an engine so that the second observation fails 50 ms after its token is cancelled.</summary>
-    private sealed class StallingEngine(IEngine inner, TimeSpan stall) : IEngine
+    private sealed class StallingEngine(Engine<object> inner, TimeSpan stall)
     {
-        public string AppIdentity(EngineAppDeclaration app, string projectRoot) => inner.AppIdentity(app, projectRoot);
-
-        public string Platform => inner.Platform;
-
-        public string Version => inner.Version;
-
-        public string? FixtureName => ((IEngine)inner).FixtureName;
-
-        public EngineCapabilities Capabilities => inner.Capabilities;
-
-        public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-            new Session(await inner.StartAsync(options, cancellationToken).ConfigureAwait(false), stall);
-
-        private sealed class Session(IEngineSession inner, TimeSpan stall) : IEngineSession
-        {
-            private int _observations;
-
-            public string Route => inner.Route;
-
-            public Task OpenAsync(string url, CancellationToken cancellationToken) =>
-                inner.OpenAsync(url, cancellationToken);
-
-            public async Task<IReadOnlyList<SemanticNode>> LocateAsync(
-                LocatorExpression expression,
-                TimeSpan timeout,
-                CancellationToken cancellationToken
-            ) =>
-                [
-                    .. E2E.LocatorResolver.Resolve(
-                        await ObserveAsync(cancellationToken),
-                        expression,
-                        expression.IncludeHidden
-                    ),
-                ];
-
-            public async Task<Observation> ObserveAsync(CancellationToken cancellationToken)
+        public Engine<object> Engine { get; } = EngineDefinitionWrap.Wrap(inner, handle =>
             {
-                if (Interlocked.Increment(ref _observations) != 2)
+                var observe = handle.Observe!;
+                var observations = 0;
+                return handle with
                 {
-                    return await inner.ObserveAsync(cancellationToken).ConfigureAwait(false);
-                }
+                    Observe = async (options, call) =>
+                    {
+                        if (Interlocked.Increment(ref observations) != 2)
+                        {
+                            return await observe(options, call).ConfigureAwait(false);
+                        }
 
-                try
-                {
-                    await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                    await Task.Delay(stall, CancellationToken.None).ConfigureAwait(false);
-                }
+                        try
+                        {
+                            await Task.Delay(Timeout.Infinite, call.Signal).ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            await Task.Delay(stall, CancellationToken.None).ConfigureAwait(false);
+                        }
 
-                throw new EngineException("ENGINE_FAILURE", "observation ran out of budget");
-            }
-
-            public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
-                inner.PerformAsync(node, action, cancellationToken);
-
-            public Task PressAsync(string key, CancellationToken cancellationToken) =>
-                inner.PressAsync(key, cancellationToken);
-
-            public ValueTask DisposeAsync() => inner.DisposeAsync();
-        }
+                        throw new EngineException("ENGINE_FAILURE", "observation ran out of budget");
+                    },
+                };
+            });
     }
 }

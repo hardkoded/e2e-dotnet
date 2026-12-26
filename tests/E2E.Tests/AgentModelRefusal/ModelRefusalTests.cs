@@ -21,7 +21,7 @@ public sealed class ModelRefusalTests
         await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.DocumentEngine.Create(
+                Definition = E2E.Engine.DocumentEngine.Create(
                     new DocumentWorld().Map("/", page => page.Paragraph("page content"))
                 ),
                 Model = model,

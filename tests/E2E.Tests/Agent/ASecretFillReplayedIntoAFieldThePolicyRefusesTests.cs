@@ -57,7 +57,7 @@ public sealed class ASecretFillReplayedIntoAFieldThePolicyRefusesTests
                 await using var session = await E2ESession.StartAsync(
                     new E2ESessionOptions
                     {
-                        EngineHandle = E2E.Engine.DocumentEngine.Create(World(disabled)),
+                        Definition = E2E.Engine.DocumentEngine.Create(World(disabled)),
                         AgentExecutor = executor,
                         BaseUrl = "https://counter.test",
                         AppIdentity = "fixture-app",

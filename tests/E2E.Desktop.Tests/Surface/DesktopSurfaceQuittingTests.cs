@@ -16,7 +16,7 @@ public sealed class DesktopSurfaceQuittingTests : SurfaceTestBase
     {
         var theirs = StandIn();
         var (surface, fake, _) = await Launched();
-        await surface.EndAttemptAsync(CancellationToken.None, 5_000);
+        await surface.CloseAsync(CancellationToken.None, 5_000);
         Assert.True(await Gone(fake.Pid));
         Assert.False(await Gone(theirs, 300));
         Assert.Equal([(object)fake.Pid], fake.Of("forgetProcess").Select(call => call.Args[0]!).ToArray());
@@ -31,7 +31,7 @@ public sealed class DesktopSurfaceQuittingTests : SurfaceTestBase
         fake.Carriers[helper] = token;
         var other = StandIn();
         fake.Carriers[other] = "another-token";
-        await surface.EndAttemptAsync(CancellationToken.None, 5_000);
+        await surface.CloseAsync(CancellationToken.None, 5_000);
         Assert.True(await Gone(fake.Pid));
         Assert.True(await Gone(helper));
         Assert.False(await Gone(other, 300));
@@ -59,7 +59,7 @@ public sealed class DesktopSurfaceQuittingTests : SurfaceTestBase
         var first = fake.Pid;
         await surface.CloseAppAsync(Operation(timeoutMs: 5_000));
         Assert.True(await Gone(first));
-        await surface.RestartAsync(Operation());
+        await surface.OpenAppAsync(Operation(), restart: true);
         Assert.NotEqual(first, fake.Pid);
     }
 
@@ -90,7 +90,7 @@ public sealed class DesktopSurfaceQuittingTests : SurfaceTestBase
         // A locked screen lists no window of the app either: that is no proof it has none, and the call reads again.
         fake.Locked = true;
         await Rejects(surface.PressKeyAsync("ControlOrMeta+n", Operation()), "ENGINE_FAILURE", LockedMessage, false);
-        StartAttempt(surface);
+        Open(surface);
         await Rejects(surface.ScreenshotAsync(Operation()), "ENGINE_FAILURE", LockedMessage, false);
     }
 
@@ -119,7 +119,7 @@ public sealed class DesktopSurfaceQuittingTests : SurfaceTestBase
         var (surface, fake, _) = await Launched([], new LaunchOptions { Observe = false });
         Process.GetProcessById(fake.Pid).Kill();
         Assert.True(await Gone(fake.Pid));
-        await surface.EndAttemptAsync(CancellationToken.None, 5_000);
+        await surface.CloseAsync(CancellationToken.None, 5_000);
     }
 
     [Fact]
@@ -131,7 +131,7 @@ public sealed class DesktopSurfaceQuittingTests : SurfaceTestBase
         Assert.Equal(JsonValueKind.String, record.GetProperty("token").ValueKind);
         Assert.Equal(JsonValueKind.Number, record.GetProperty("pid").ValueKind);
         Assert.Equal(JsonValueKind.Number, record.GetProperty("started").ValueKind);
-        await surface.EndAttemptAsync(CancellationToken.None, 5_000);
+        await surface.CloseAsync(CancellationToken.None, 5_000);
         Assert.False(File.Exists(Path.Combine(home, "app.json")));
         await surface.DisposeAsync(CancellationToken.None, 5_000);
         Assert.False(Directory.Exists(home));

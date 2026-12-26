@@ -30,7 +30,7 @@ public sealed class PixelsAfterASecretFillTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = new ScreenshotEngine(WorldWithAPassword(_ => { }), _ => ScreenshotEngine.Png()).Handle,
+                Definition = new ScreenshotEngine(WorldWithAPassword(_ => { }), _ => ScreenshotEngine.Png()).Engine,
                 AgentExecutor = executor,
                 BaseUrl = "https://counter.test",
                 TestTitle = "filled",
@@ -65,7 +65,7 @@ public sealed class PixelsAfterASecretFillTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.DocumentEngine.Create(CounterPage.World()),
+                Definition = E2E.Engine.DocumentEngine.Create(CounterPage.World()),
                 AgentExecutor = executor,
                 BaseUrl = "https://counter.test",
                 TestTitle = "no pixels",

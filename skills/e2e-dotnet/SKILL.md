@@ -243,7 +243,9 @@ targets run on one engine object, and its worker shuts down after its tests.
   what the browser does flat on it (`GotoAsync`, `CookiesAsync`, `SetCookiesAsync` — a `url` cookie gets the RFC 6265 default path without its final slash; a malformed cookie, or on Chromium `SameSite = "None"` without an effective `Secure`, is `INVALID_ARGUMENT` and sets nothing —, `WaitForDownloadAsync`, `Expect.That(context)`), `Platform` (`"web"`), and
   `Metadata` (`WebMetadata`: browser and version). `E2ETest` has it as `WebContext`
   (`ElectronTest`, `DesktopTest` and `MobileAppTest` have `ElectronContext`,
-  `DesktopContext` and `MobileContext`). The port has no `Browser`, `Device`,
+  `DesktopContext` and `MobileContext`; on `DesktopTest` and `ElectronTest` the
+  context itself is `WindowContext`, and `DesktopContext` is the
+  `DesktopContextMembers` the engine adds: `Keyboard` and `CloseAppAsync`). The port has no `Browser`, `Device`,
   `Electron` or `Desktop` fixture, and no tabs or window calls beside
   `ScreensAsync` and `WaitForScreenAsync`. Steps are recorded as `context.goto`,
   `context.cookies`, and so on. `WebContext.SetNetworkAsync(WebNetworkState.Offline)`

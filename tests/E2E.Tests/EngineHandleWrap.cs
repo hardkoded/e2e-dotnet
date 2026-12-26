@@ -7,83 +7,11 @@ using E2E.Engine;
 namespace E2E.Tests;
 
 /// <summary>
-/// .NET-only test helper (#3088): a wrapping fake declares its changed hooks over the spec of the handle it wraps, as upstream's
-/// <c>defineEngine({ ...inner, observe })</c> does, instead of restating every hook the inner engine declared.
+/// .NET-only test helper (#3088): maps an <see cref="Observation"/> to the snapshot a handle's <c>observe</c> answers with,
+/// keeping each node's own ref id.
 /// </summary>
 internal static class EngineHandleWrap
 {
-    /// <summary>The spec <paramref name="inner"/> was built from, hook for hook.</summary>
-    public static EngineSpec SpecOf(EngineHandle inner) =>
-        new()
-        {
-            AppIdentity = (_, _) => "test-app",
-            Name = inner.Name,
-            Version = inner.Version,
-            Platform = inner.Platform,
-            Workers = inner.Workers,
-            Observe = inner.Observe,
-            ViewportIntersection = inner.ViewportIntersection,
-            Locate = inner.Locate,
-            Perform = inner.Perform,
-            Actions = inner.Actions,
-            TapModifiers = inner.TapModifiers,
-            SelectsDevice = inner.SelectsDevice,
-            GrantsAllPermissions = inner.GrantsAllPermissions,
-            Isolation = inner.Isolation,
-            PerformAt = inner.PerformAt,
-            PointerActions = inner.PointerActions,
-            Keyboard = inner.Keyboard,
-            Screens = inner.Screens,
-            Members = inner.Members,
-            Extend = inner.Extend,
-            Sibling = inner.Sibling,
-            Session = inner.Session,
-            State = inner.State,
-            Artifacts = inner.Artifacts,
-            Secrets = inner.Secrets,
-            Validate = inner.Validate,
-            Prepare = inner.Prepare,
-            Finish = inner.Finish,
-            Doctor = inner.Doctor,
-            Init = inner.Init,
-            StartAttempt = inner.StartAttempt is null
-                ? null
-                : context =>
-                {
-                    BindStart(inner, context);
-                    return inner.StartAttempt(context);
-                },
-            SettleAttempt = inner.SettleAttempt,
-            EndAttempt = inner.EndAttempt,
-            Dispose = inner.Dispose,
-            Fixtures = inner.Fixtures,
-        };
-
-    /// <summary>
-    /// Binds an adapter handle over an in-tree engine to its attempt's start, as the harness binds the handle it built itself, so the
-    /// inner engine starts with the attempt's sinks and its refs keep the ids it minted. A handle that is not an adapter's is untouched.
-    /// </summary>
-    public static void BindStart(EngineHandle inner, EngineAttemptContext context)
-    {
-        EngineHandleAdapter.TryBindStart(
-            inner,
-            new EngineStartOptions
-            {
-                AttemptId = context.AttemptId,
-                ArtifactsDir = context.ArtifactsDir,
-                ResolveSecret = context.ResolveSecret,
-                AppLog = context.AppLog,
-                Navigation = context.Navigation,
-                Environment = context.Environment,
-            },
-            screen: context.Screen is null ? null : observation => context.Screen(SnapshotOf(observation))
-        );
-    }
-
-    /// <summary>The handle over <paramref name="inner"/> with <paramref name="modify"/> applied to its spec.</summary>
-    public static EngineHandle Wrap(EngineHandle inner, Func<EngineSpec, EngineSpec> modify) =>
-        EngineManifest.DefineEngine(modify(SpecOf(inner)));
-
     /// <summary>The snapshot of an observation whose nodes keep the ids they were minted with, as a handle's <c>observe</c> answers.</summary>
     public static EngineSnapshot SnapshotOf(Observation observation) =>
         EngineHandleAdapter.ToSnapshot(observation, node => node.Ref.Id);

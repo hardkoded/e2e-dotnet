@@ -25,7 +25,7 @@ public sealed class DisposeWithAStalledCacheFlushTests : IDisposable
         using var release = new ManualResetEventSlim();
         var flushing = 0;
         var context = await Launch.LaunchAsync(
-            new HangingNavigation(new DocumentEngineAdapter(ContextAgentTests.Shop())),
+            new HangingNavigation(DocumentEngine.Create(ContextAgentTests.Shop())).Engine,
             new LaunchOptions
             {
                 Cwd = _dir,
@@ -101,48 +101,18 @@ public sealed class DisposeWithAStalledCacheFlushTests : IDisposable
     }
 
     /// <summary>The document engine whose navigation to <c>/slow</c> never answers. Upstream's <c>onNavigate</c> of the test.</summary>
-    private sealed class HangingNavigation(IEngine inner) : IEngine
+    private sealed class HangingNavigation(Engine<object> inner)
     {
-        public string AppIdentity(EngineAppDeclaration app, string projectRoot) => inner.AppIdentity(app, projectRoot);
-
-        public string Platform => inner.Platform;
-
-        public string Version => inner.Version;
-
-        public IReadOnlyCollection<string> ActionKinds => inner.ActionKinds;
-
-        public EngineCapabilities Capabilities => inner.Capabilities;
-
-        public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken) =>
-            new HangingSession(await inner.StartAsync(options, cancellationToken));
-
-        private sealed class HangingSession(IEngineSession inner) : IEngineSession
-        {
-            public string Route => inner.Route;
-
-            public IReadOnlyCollection<string> ActionKinds => inner.ActionKinds;
-
-            public Task OpenAsync(string url, CancellationToken cancellationToken) =>
-                url.EndsWith("/slow", StringComparison.Ordinal)
-                    ? new TaskCompletionSource().Task
-                    : inner.OpenAsync(url, cancellationToken);
-
-            public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
-                inner.ObserveAsync(cancellationToken);
-
-            public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
-                inner.PerformAsync(node, action, cancellationToken);
-
-            public Task PressAsync(string key, CancellationToken cancellationToken) =>
-                inner.PressAsync(key, cancellationToken);
-
-            public Task<IReadOnlyList<SemanticNode>> LocateAsync(
-                LocatorExpression expression,
-                TimeSpan timeout,
-                CancellationToken cancellationToken
-            ) => inner.LocateAsync(expression, timeout, cancellationToken);
-
-            public ValueTask DisposeAsync() => inner.DisposeAsync();
-        }
+        public Engine<object> Engine { get; } = EngineDefinitionWrap.Wrap(inner, handle =>
+            {
+                var navigate = handle.Navigate!;
+                return handle with
+                {
+                    Navigate = (options, call) =>
+                        options.Url.EndsWith("/slow", StringComparison.Ordinal)
+                            ? new TaskCompletionSource().Task
+                            : navigate(options, call),
+                };
+            });
     }
 }
