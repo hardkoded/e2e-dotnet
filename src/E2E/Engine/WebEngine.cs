@@ -6882,7 +6882,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     return;
                 }
 
-                sizing = SizeWindowLockedAsync(page, SizeWindowBound(budget));
+                sizing = SizeWindowLockedAsync(page, SizeWindowBound(budget), notify: true);
                 await sizing.ConfigureAwait(false);
             }
             catch
@@ -6915,18 +6915,18 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 return;
             }
 
-            await SizeWindowLockedAsync(page, bound).ConfigureAwait(false);
+            await SizeWindowLockedAsync(page, bound, notify: true).ConfigureAwait(false);
         }
 
         // Runs under the gate and releases it once the bounded sizing, including its CDP session attach, really ends.
-        private async Task SizeWindowLockedAsync(IPage page, TimeSpan bound)
+        private async Task SizeWindowLockedAsync(IPage page, TimeSpan bound, bool notify)
         {
             var limit = new CancellationTokenSource(bound);
             var token = limit.Token;
             var attached = false;
             try
             {
-                var sizing = SendWindowBoundsAsync(page, token);
+                var sizing = SendWindowBoundsAsync(page, token, notify);
                 _ = sizing.ContinueWith(
                     static (done, state) =>
                     {
@@ -7013,7 +7013,13 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     return;
                 }
 
-                sizing = SizeWindowLockedAsync(page, SizeWindowBound(null));
+                if ((_options.Connect is null && _options.Browser is null) || page.ViewportSize is null)
+                {
+                    _windowBoundsGate.Release();
+                    return;
+                }
+
+                sizing = SizeWindowLockedAsync(page, SizeWindowBound(null), notify: false);
                 await sizing.ConfigureAwait(false);
             }
             catch (Exception)
@@ -7079,7 +7085,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             "SW003",
             "Sizing the window is best effort, as upstream has it: the viewport is already set"
         )]
-        private async Task SendWindowBoundsAsync(IPage page, CancellationToken limit)
+        private async Task SendWindowBoundsAsync(IPage page, CancellationToken limit, bool notify)
         {
             IJSHandle? documentWindow = null;
             try
@@ -7144,17 +7150,20 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         return;
                     }
 
-                    // Taken before the bounds write, so a navigation that finishes while it is pending detaches the
-                    // handle and the notification never reaches the document loaded after the viewport change.
-                    var handle = page.EvaluateHandleAsync("() => window");
-                    try
+                    if (notify)
                     {
-                        documentWindow = await handle.WaitAsync(limit).ConfigureAwait(false);
-                    }
-                    catch (Exception)
-                    {
-                        WebSupport.DisposeWhenSettled(handle);
-                        limit.ThrowIfCancellationRequested();
+                        // Taken before the bounds write, so a navigation that finishes while it is pending detaches the
+                        // handle and the notification never reaches the document loaded after the viewport change.
+                        var handle = page.EvaluateHandleAsync("() => window");
+                        try
+                        {
+                            documentWindow = await handle.WaitAsync(limit).ConfigureAwait(false);
+                        }
+                        catch (Exception)
+                        {
+                            WebSupport.DisposeWhenSettled(handle);
+                            limit.ThrowIfCancellationRequested();
+                        }
                     }
 
                     limit.ThrowIfCancellationRequested();
