@@ -373,7 +373,7 @@ public class App
                 )
             );
 
-    /// <summary>Goes back one entry in the history. With no earlier entry it does nothing.</summary>
+    /// <summary>Goes back one entry in the history. With no earlier entry the web and Electron engines fail with <c>NOT_ACTIONABLE</c>.</summary>
     /// <param name="options">The options of the call: <see cref="ActionOptions.Timeout"/> bounds the call; upstream's options have no key beyond <c>timeout</c>.</param>
     /// <param name="cancellationToken">Cancels the call.</param>
     internal Task BackAsync(ActionOptions? options = null, CancellationToken cancellationToken = default)

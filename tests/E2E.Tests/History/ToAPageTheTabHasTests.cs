@@ -8,7 +8,7 @@ using static E2E.Tests.History.HistoryMoves;
 
 namespace E2E.Tests.History;
 
-/// <summary><c>describe('to a page the tab has')</c>, inside <c>describe('history moves')</c> of upstream's <c>history.test.ts</c>, on Chromium.</summary>
+/// <summary><c>describe('to a page the tab has')</c>, inside <c>describe('history moves')</c> of upstream's <c>history.test.ts</c>, on Chromium; the slow-document test on each browser the port drives.</summary>
 [Collection(BrowserCollection.Name)]
 public sealed class ToAPageTheTabHasTests
 {
@@ -245,27 +245,29 @@ public sealed class ToAPageTheTabHasTests
             }
         );
 
-    [Fact]
-    public Task Back_to_another_document_that_answers_slowly_passes_while_the_page_keeps_calling_replaceState() =>
-        WithAttemptAsync(
-            async (app, browser, _) =>
+    [Theory]
+    [InlineData(BrowserName.Chromium)]
+    [InlineData(BrowserName.Firefox)]
+    [InlineData(BrowserName.Webkit)]
+    public Task Back_to_another_document_that_answers_slowly_passes_while_the_page_keeps_calling_replaceState(
+        BrowserName name
+    ) => WithAttemptAsync(name, async (app, browser, _) =>
+        {
+            var url = app.Url.TrimEnd('/');
+            await browser.RouteAsync("**/form", async route =>
             {
-                var url = app.Url.TrimEnd('/');
-                await browser.RouteAsync("**/form", async route =>
-                {
-                    await Task.Delay(80);
-                    await route.FulfillAsync(
-                        new RouteFulfillResponse { ContentType = "text/html", Body = "<title>Slow form</title>" }
-                    );
-                });
-                await browser.GotoAsync("/form");
-                await browser.GotoAsync("/");
-                await KeepReplacingStateAsync(browser);
-                await browser.BackAsync();
-                Assert.Equal("Slow form", await PollAsync(() => browser.TitleAsync(), "Slow form"));
-                Assert.Equal(url + "/form", await browser.UrlAsync());
-            }
-        );
+                await Task.Delay(80);
+                await route.FulfillAsync(
+                    new RouteFulfillResponse { ContentType = "text/html", Body = "<title>Slow form</title>" }
+                );
+            });
+            await browser.GotoAsync("/form");
+            await browser.GotoAsync("/");
+            await KeepReplacingStateAsync(browser);
+            await browser.BackAsync();
+            Assert.Equal("Slow form", await PollAsync(() => browser.TitleAsync(), "Slow form"));
+            Assert.Equal(url + "/form", await browser.UrlAsync());
+        });
 
     [Fact]
     public Task Forward_supersedes_a_pending_slow_navigation() =>
