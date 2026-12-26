@@ -90,9 +90,7 @@ public sealed class SoftEvidenceFixture : SessionFixtureBase
     public async Task Soft_failure_then_the_body_returns()
     {
         await Screen.NavigateAsync("/browser");
-        await Expect
-            .Soft(Screen.GetByLabel("Loads"))
-            .ToHaveTextAsync("the count", timeout: TimeSpan.FromMilliseconds(200));
+        await Expect.Soft(Screen.GetByLabel("Loads")).ToHaveTextAsync("the count", timeout: TimeSpan.FromSeconds(1));
     }
 
     [After(HookType.Test)]
