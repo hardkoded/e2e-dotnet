@@ -7928,6 +7928,12 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 try
                 {
                     var page = Page;
+                    if (WebObserve.UsesPageMasks(page))
+                    {
+                        return await ScreenshotWithPageMasksAsync(page, budget, cancellationToken)
+                            .ConfigureAwait(false);
+                    }
+
                     var masks = await budget.WithinAsync(WebObserve.SecureFieldMasksAsync(page)).ConfigureAwait(false);
                     var masked = await CountMasksAsync(masks, budget).ConfigureAwait(false);
 
@@ -7960,6 +7966,103 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     throw WebErrors.NavigationStaleOr(ex, "screenshot");
                 }
             });
+
+        /// <summary>
+        /// A screenshot of a page declaring classes that shadow built-ins: the in-page mask overlays cover the secure fields in light
+        /// DOM, open shadow roots and recorded closed roots, and the masks are removed and verified after the capture.
+        /// </summary>
+        private async Task<EngineScreenshot> ScreenshotWithPageMasksAsync(
+            IPage page,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            var placed = await WebObserve.PlacePageMasksAsync(page, budget).ConfigureAwait(false);
+            byte[] png;
+            bool proven;
+            try
+            {
+                png = await budget
+                    .WithinAsync(
+                        CaptureScreenshotWithFallbackAsync(
+                            page,
+                            new PageScreenshotOptions
+                            {
+                                Type = ScreenshotType.Png,
+                                Animations = ScreenshotAnimations.Allow,
+                                Caret = Microsoft.Playwright.ScreenshotCaret.Initial,
+                                Timeout = budget.PlaywrightTimeout,
+                            },
+                            budget,
+                            cancellationToken,
+                            static (candidate, options) => candidate.ScreenshotAsync(options)
+                        )
+                    )
+                    .ConfigureAwait(false);
+            }
+            finally
+            {
+                proven = await WebObserve.RemovePageMasksAsync(page, placed).ConfigureAwait(false);
+            }
+
+            if (!proven)
+            {
+                throw new EngineException(
+                    EngineErrorCodes.EngineFailure,
+                    "the screenshot was withheld: a secure field or frame appeared or moved after its masks were placed",
+                    retryable: false
+                );
+            }
+
+            var scale = await ScreenshotDevicePixelRatioAsync(page, budget, cancellationToken).ConfigureAwait(false);
+            return new EngineScreenshot(png, scale > 0 ? scale : 1, placed.Count);
+        }
+
+        /// <summary>The artifact screenshot of a shadowed page with the in-page masks placed, removed and verified around the capture.</summary>
+        private async Task<byte[]> ScreenshotWithPageMasksRegionAsync(
+            IPage page,
+            EngineScreenshotOptions? screenshotOptions,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            var placed = await budget.WithinAsync(WebObserve.PlacePageMasksAsync(page, budget)).ConfigureAwait(false);
+            byte[] png;
+            bool proven;
+            try
+            {
+                var options = WebScreenshotRegion.Apply(
+                    new PageScreenshotOptions
+                    {
+                        Type = ScreenshotType.Png,
+                        Animations = ScreenshotAnimations.Allow,
+                        Caret = Microsoft.Playwright.ScreenshotCaret.Initial,
+                        Timeout = budget.PlaywrightTimeout,
+                    },
+                    screenshotOptions
+                );
+                png = await budget
+                    .WithinAsync(
+                        CaptureScreenshotWithFallbackAsync(page, options, budget, cancellationToken, _seams.CapturePage)
+                    )
+                    .ConfigureAwait(false);
+            }
+            finally
+            {
+                proven = await WebObserve.RemovePageMasksAsync(page, placed).ConfigureAwait(false);
+            }
+
+            if (!proven)
+            {
+                throw new EngineException(
+                    EngineErrorCodes.EngineFailure,
+                    "the screenshot was withheld: a secure field or frame appeared or moved after its masks were placed",
+                    retryable: false
+                );
+            }
+
+            return png;
+        }
 
         /// <summary>
         /// The screenshot capture the attempt uses: the engine's own seam, or, under touchscreen emulation, one that restores touch
@@ -8318,6 +8421,17 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             var page = Page;
                             try
                             {
+                                if (WebObserve.UsesPageMasks(page))
+                                {
+                                    return await ScreenshotWithPageMasksRegionAsync(
+                                            page,
+                                            screenshotOptions,
+                                            read,
+                                            cancellationToken
+                                        )
+                                        .ConfigureAwait(false);
+                                }
+
                                 // As upstream's artifact capture, the locators go straight to the screenshot call: no count to spend the budget on.
                                 var masks = await read.WithinAsync(WebObserve.SecureFieldMasksAsync(page))
                                     .ConfigureAwait(false);
@@ -9591,16 +9705,39 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             OperationBudget budget
         )
         {
-            var (sent, list) = await budget
-                .WithinAsync(
-                    PageWorld.CollectDocumentAsync(
-                        frame,
-                        readOptions,
-                        walk.Publish,
-                        Transfer.PrefersBase64Transfer(_options.BrowserName)
-                    )
-                )
-                .ConfigureAwait(false);
+            var collecting = PageWorld.CollectDocumentAsync(
+                frame,
+                readOptions,
+                walk.Publish,
+                Transfer.PrefersBase64Transfer(_options.BrowserName)
+            );
+            (System.Text.Json.JsonElement Sent, ElementList? List) collected;
+            try
+            {
+                collected = await budget.WithinAsync(collecting).ConfigureAwait(false);
+            }
+            catch
+            {
+                _ = collecting.ContinueWith(
+                    static done =>
+                    {
+                        if (done.IsCompletedSuccessfully)
+                        {
+                            done.Result.List?.Dispose();
+                        }
+                        else
+                        {
+                            _ = done.Exception;
+                        }
+                    },
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
+                );
+                throw;
+            }
+
+            var (sent, list) = collected;
             var dto = Transfer.DecodeJsonTransfer<WebObservation>(sent, JsonDefaults.Options);
             DropReferenceTags(dto?.Roots, sent.ValueKind != JsonValueKind.String);
             if (dto is null || !walk.Publish)

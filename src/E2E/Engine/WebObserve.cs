@@ -45,34 +45,151 @@ internal static class WebObserve
     /// masked set a superset of the observed secure set, the direction that is safe. A frame with no readable document shows nothing to
     /// mask, and probing it would wait for its navigation to commit.
     /// </summary>
-    public static async Task<List<ILocator>> SecureFieldMasksAsync(IPage page)
+    public static async Task<List<ILocator>> SecureFieldMasksAsync(IPage page) =>
+        (await FrameDocument.ReadableFramesAsync(page.Frames).ConfigureAwait(false))
+            .SelectMany(frame => new[] { frame.Locator(SecureFieldSelector), frame.Locator(ClosedSecureFieldSelector) })
+            .ToList();
+
+    /// <summary>Whether this page masks secure fields with the in-page overlay (its built-ins are shadowed, so Playwright's own mask locators cannot run).</summary>
+    public static bool UsesPageMasks(IPage page) => PageWorld.IsPageShadowed(page);
+
+    /// <summary>The mask overlays placed before a shadowed page's capture, and how many secure-field regions they cover.</summary>
+    internal sealed record PageMasks(IReadOnlyList<MaskState> States, int Count)
     {
-        var frames = await FrameDocument.ReadableFramesAsync(page.Frames).ConfigureAwait(false);
-        var shadowed = PageWorld.IsPageShadowed(page);
-        var closedRoots = !shadowed;
-        if (shadowed)
+        public IReadOnlyList<IFrame> Frames { get; init; } = [];
+    }
+
+    /// <summary>
+    /// Places the in-page masks over every secure field (open and closed shadow roots) in every readable frame of a shadowed page.
+    /// The overlay reaches the closed-root record in the main world, where the page's class bindings cannot hide it.
+    /// </summary>
+    public static async Task<PageMasks> PlacePageMasksAsync(IPage page, OperationBudget budget)
+    {
+        var frames = await budget.WithinAsync(FrameDocument.ReadableFramesAsync(page.Frames)).ConfigureAwait(false);
+        var states = new List<MaskState>();
+        var placed = new List<IFrame>();
+        try
         {
             foreach (var frame in frames)
             {
-                if (
-                    await PageWorld
-                        .FrameEvaluateAsync<bool>(frame, ReadSelector.HasClosedShadowRootsFrameFunction)
-                        .ConfigureAwait(false)
-                )
-                {
-                    closedRoots = true;
-                    break;
-                }
+                var state = await budget
+                    .WithinAsync(
+                        PageWorld.FrameEvaluateAsync<MaskState>(frame, Masks.PlaceMasks, ReadNode.SecureFieldSelector)
+                    )
+                    .ConfigureAwait(false);
+                states.Add(state);
+                placed.Add(frame);
             }
         }
+        catch
+        {
+            await RemoveRawAsync(placed).ConfigureAwait(false);
+            throw;
+        }
 
-        return frames
-            .SelectMany(frame =>
-                closedRoots
-                    ? new[] { frame.Locator(SecureFieldSelector), frame.Locator(ClosedSecureFieldSelector) }
-                    : [frame.Locator(SecureFieldSelector)]
-            )
-            .ToList();
+        return new PageMasks(states, states.Sum(state => state.Count)) { Frames = placed };
+    }
+
+    /// <summary>
+    /// Removes the masks and proves the capture was safe: every placed mask stayed whole over the same boxes, no frame lost its
+    /// document under the capture, and no secure field or readable frame appeared after the masks were placed.
+    /// </summary>
+    public static async Task<bool> RemovePageMasksAsync(IPage page, PageMasks placed)
+    {
+        try
+        {
+            var readable = await FrameDocument.ReadableFramesAsync(page.Frames).ConfigureAwait(false);
+            var before = new Dictionary<IFrame, MaskState>();
+            for (var i = 0; i < placed.Frames.Count && i < placed.States.Count; i++)
+            {
+                before[placed.Frames[i]] = placed.States[i];
+            }
+
+            var proven = true;
+            foreach (var frame in page.Frames)
+            {
+                if (frame.IsDetached)
+                {
+                    if (before.ContainsKey(frame))
+                    {
+                        proven = false;
+                    }
+
+                    continue;
+                }
+
+                if (!readable.Contains(frame))
+                {
+                    if (before.ContainsKey(frame))
+                    {
+                        proven = false;
+                    }
+
+                    continue;
+                }
+
+                MaskState? after;
+                try
+                {
+                    after = await PageWorld
+                        .FrameEvaluateAsync<MaskState?>(frame, Masks.RemoveMasks, ReadNode.SecureFieldSelector)
+                        .ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    proven = false;
+                    continue;
+                }
+
+                if (before.TryGetValue(frame, out var was))
+                {
+                    if (after is null || !after.Placed || after.Count != was.Count || after.Boxes != was.Boxes)
+                    {
+                        proven = false;
+                    }
+                }
+                else if (after is not null && after.Count > 0)
+                {
+                    // A secure field or a readable frame appeared after the masks were placed.
+                    proven = false;
+                }
+            }
+
+            foreach (var frame in placed.Frames)
+            {
+                if (!page.Frames.Contains(frame))
+                {
+                    proven = false;
+                }
+            }
+
+            return proven;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
+    [SlopwatchSuppress("SW003", "Best effort while the caller's mask placement failure is the error to report")]
+    private static async Task RemoveRawAsync(IEnumerable<IFrame> frames)
+    {
+        foreach (var frame in frames)
+        {
+            try
+            {
+                if (!frame.IsDetached)
+                {
+                    await PageWorld
+                        .FrameEvaluateAsync<MaskState?>(frame, Masks.RemoveMasks, ReadNode.SecureFieldSelector)
+                        .ConfigureAwait(false);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Best effort while the caller's placement failure is the error to report.
+            }
+        }
     }
 
     /// <summary>
@@ -90,6 +207,20 @@ internal static class WebObserve
         double? deviceScaleFactor = null
     )
     {
+        if (UsesPageMasks(page))
+        {
+            return await CapturePixelsWithPageMasksAsync(
+                    page,
+                    budget,
+                    viewport,
+                    fullPage,
+                    scale,
+                    capture,
+                    deviceScaleFactor
+                )
+                .ConfigureAwait(false);
+        }
+
         var masks = await budget.WithinAsync(SecureFieldMasksAsync(page)).ConfigureAwait(false);
 
         // A frame that detaches mid-sweep contributes nothing to the count, which can only push the observation toward withholding the image.
@@ -153,6 +284,77 @@ internal static class WebObserve
             new EngineScreenshot(png, ratio, counts.Sum(count => count ?? 0), scroll),
             masks.Count > 0 && counts.All(count => count is not null)
         );
+    }
+
+    /// <summary>Captures masked pixels of a page whose built-ins are shadowed, using the in-page masks that reach closed shadow roots.</summary>
+    private static async Task<PixelCapture> CapturePixelsWithPageMasksAsync(
+        IPage page,
+        OperationBudget budget,
+        ViewportSize viewport,
+        bool fullPage,
+        ScreenshotScale? scale,
+        Func<IPage, PageScreenshotOptions, Task<byte[]>>? capture,
+        double? deviceScaleFactor
+    )
+    {
+        var placed = await PlacePageMasksAsync(page, budget).ConfigureAwait(false);
+        Point? scroll = fullPage ? await budget.WithinAsync(PageScrollAsync(page)).ConfigureAwait(false) : null;
+        var options = new PageScreenshotOptions
+        {
+            Type = ScreenshotType.Png,
+            Scale =
+                scale == ScreenshotScale.Device
+                    ? Microsoft.Playwright.ScreenshotScale.Device
+                    : Microsoft.Playwright.ScreenshotScale.Css,
+            Animations = ScreenshotAnimations.Allow,
+            Caret = Microsoft.Playwright.ScreenshotCaret.Initial,
+            FullPage = fullPage,
+            Timeout = Math.Max(1, Math.Min(budget.PlaywrightTimeout, PixelCaptureTimeoutMs)),
+        };
+        byte[] png;
+        bool proven;
+        try
+        {
+            try
+            {
+                png = await budget
+                    .WithinAsync(capture is null ? page.ScreenshotAsync(options) : capture(page, options))
+                    .ConfigureAwait(false);
+            }
+            catch (PlaywrightException ex) when (fullPage && TooLarge.Match(ex.Message) is { Success: true } limit)
+            {
+                throw new EngineException(
+                    EngineErrorCodes.UnsupportedCapability,
+                    "the page is past the "
+                        + limit.Groups[1].Value
+                        + " pixels on a side the browser paints in one full-page screenshot",
+                    retryable: false,
+                    ex
+                );
+            }
+        }
+        finally
+        {
+            proven = await RemovePageMasksAsync(page, placed).ConfigureAwait(false);
+        }
+
+        if (!proven)
+        {
+            throw new EngineException(
+                EngineErrorCodes.EngineFailure,
+                "the screenshot was withheld: a secure field or frame appeared or moved after its masks were placed",
+                retryable: false
+            );
+        }
+
+        var width = E2E.Pixels.ReadPngSize(png)?.Width ?? viewport.Width;
+        var ratio = scroll is not null || viewport.Width <= 0 ? 1 : (double)width / viewport.Width;
+        if (scroll is not null && scale == ScreenshotScale.Device)
+        {
+            ratio = deviceScaleFactor ?? await DevicePixelRatioAsync(page).ConfigureAwait(false);
+        }
+
+        return new PixelCapture(new EngineScreenshot(png, ratio, placed.Count, scroll), true);
     }
 
     /// <summary>How far the page is scrolled, in CSS pixels. Upstream's <c>pageScroll</c>.</summary>

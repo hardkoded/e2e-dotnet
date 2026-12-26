@@ -141,9 +141,6 @@ internal static partial class WebClock
     /// <summary>The contexts <see cref="PageScript.ClockControl"/> is registered on.</summary>
     private static readonly ConditionalWeakTable<IBrowserContext, IBrowserContext> s_controlled = new();
 
-    /// <summary>The contexts the in-page fallback clock (<see cref="ClockScript.Control"/>) was installed on.</summary>
-    private static readonly ConditionalWeakTable<IBrowserContext, object> s_fallbackClocks = new();
-
     private static readonly TimeSpan s_frameWait = TimeSpan.FromSeconds(1);
 
     /// <summary>The calls that run the page's timers while they move the clock.</summary>
@@ -222,7 +219,7 @@ internal static partial class WebClock
         {
             if (context.Pages.Any(PageWorld.IsPageShadowed))
             {
-                await ApplyFallbackClockAsync(context, call).ConfigureAwait(false);
+                await ApplyFallbackClockAsync(context, call, token).ConfigureAwait(false);
             }
             else
             {
@@ -247,7 +244,7 @@ internal static partial class WebClock
                         throw;
                     }
 
-                    await ApplyFallbackClockAsync(context, call).ConfigureAwait(false);
+                    await ApplyFallbackClockAsync(context, call, token).ConfigureAwait(false);
                 }
             }
         }
@@ -261,20 +258,26 @@ internal static partial class WebClock
         await ControlPerformanceAsync(context).ConfigureAwait(false);
     }
 
-    private static async Task ApplyFallbackClockAsync(IBrowserContext context, ClockCall call)
+    private static async Task ApplyFallbackClockAsync(IBrowserContext context, ClockCall call, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         var callValue = new Dictionary<string, object> { ["method"] = call.Name, ["ms"] = call.Ms };
         var callJson = JsonSerializer.Serialize(callValue, E2E.Internal.JsonDefaults.Options);
-        if (!s_fallbackClocks.TryGetValue(context, out _))
-        {
-            await context.AddInitScriptAsync("(" + ClockScript.Control + ")(undefined)").ConfigureAwait(false);
-            s_fallbackClocks.TryAdd(context, new object());
-        }
-
-        await context.AddInitScriptAsync("(" + ClockScript.Control + ")(" + callJson + ")").ConfigureAwait(false);
+        var at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        await context
+            .AddInitScriptAsync(
+                "(" + OwnBuiltins.WithOwnBuiltins(ClockScript.Replay) + ")(" + callJson + ", " + at + ");"
+            )
+            .ConfigureAwait(false);
         Exception? failure = null;
         foreach (var frame in context.Pages.SelectMany(page => page.Frames).ToArray())
         {
+            token.ThrowIfCancellationRequested();
+            if (!await FrameDocument.HasReadableDocumentAsync(frame).ConfigureAwait(false))
+            {
+                continue;
+            }
+
             try
             {
                 await PageWorld

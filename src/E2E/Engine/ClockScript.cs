@@ -325,4 +325,44 @@ internal static class ClockScript
           if (call !== undefined) return call.method === "resume" ? controller.resume() : controller[call.method](call.ms);
         }
         """;
+
+    /// <summary>
+    /// Upstream's <c>CLOCK_REPLAY</c> (<c>packages/web/src/chromium/page.ts</c>): replays one logged clock call in a new document while
+    /// keeping the time before the call, so a document loaded after <c>setFixedTime</c> plus <c>pauseAt</c> starts at the paused time
+    /// rather than keeping the earlier fixed time.
+    /// </summary>
+    public static readonly string Replay = $$"""
+        function (call, at) {
+          const key = Symbol.for("e2e.clockReplay");
+          let replay = globalThis[key];
+          if (replay === undefined) {
+            const NativeDate = Date;
+            replay = { realNow: "__pwClock" in globalThis ? undefined : () => NativeDate.now(), at: undefined, ahead: 0, paused: false };
+            Object.defineProperty(globalThis, key, { value: replay });
+          }
+          if (!("__pwClock" in globalThis)) ({{Control}})(undefined);
+          const controller = globalThis.__pwClock.controller;
+          try {
+            if (!replay.paused && replay.at !== undefined) controller.shift(Math.max(0, at - replay.at) - replay.ahead);
+            replay.ahead = 0;
+            replay.at = at;
+            if (call.method === "resume") {
+              controller.resume();
+              replay.paused = false;
+            } else {
+              if (call.method === "pauseAt") controller.setFixedTime(call.ms);
+              controller[call.method](call.ms)?.catch(() => {});
+              if (call.method === "pauseAt") {
+                controller.setSystemTime(call.ms);
+                replay.paused = true;
+              }
+              if (call.method === "install") replay.paused = false;
+            }
+            if (!replay.paused && replay.realNow !== undefined) {
+              replay.ahead = Math.max(0, replay.realNow() - at);
+              controller.shift(replay.ahead);
+            }
+          } catch {}
+        }
+        """;
 }

@@ -31,6 +31,15 @@ internal sealed class PageWorld
             if (!list) {
               list = [];
               refs.set(group, list);
+              let stored = 0;
+              for (const items of refs.values()) stored += items.length;
+              while (stored > 4096 && refs.size > 1) {
+                const oldest = refs.keys().next().value;
+                if (oldest === group) break;
+                const removed = refs.get(oldest);
+                refs.delete(oldest);
+                stored -= removed.length;
+              }
             }
             list.push(root);
             return [root];
@@ -527,12 +536,20 @@ internal sealed class PageWorld
             }
 
             var cdp = await _page.Context.NewCDPSessionAsync(_page).ConfigureAwait(false);
-            cdp.Event("Runtime.executionContextCreated").OnEvent += OnContextCreated;
-            cdp.Event("Runtime.executionContextDestroyed").OnEvent += OnContextDestroyed;
-            cdp.Event("Runtime.executionContextsCleared").OnEvent += OnContextsCleared;
-            _page.Close += (_, _) => _ = DetachQuietlyAsync(cdp);
-            await cdp.SendAsync("Runtime.enable").ConfigureAwait(false);
-            _cdp = cdp;
+            try
+            {
+                cdp.Event("Runtime.executionContextCreated").OnEvent += OnContextCreated;
+                cdp.Event("Runtime.executionContextDestroyed").OnEvent += OnContextDestroyed;
+                cdp.Event("Runtime.executionContextsCleared").OnEvent += OnContextsCleared;
+                await cdp.SendAsync("Runtime.enable").ConfigureAwait(false);
+                _page.Close += (_, _) => _ = DetachQuietlyAsync(cdp);
+                _cdp = cdp;
+            }
+            catch
+            {
+                await DetachQuietlyAsync(cdp).ConfigureAwait(false);
+                throw;
+            }
         }
         finally
         {
@@ -683,7 +700,9 @@ internal sealed class PageWorld
                 }
                 else if (candidates.Count > 1)
                 {
-                    var siblings = wanted.ParentFrame?.ChildFrames?.ToList() ?? [];
+                    var siblings = (wanted.ParentFrame?.ChildFrames ?? [])
+                        .Where(child => child.Url == wanted.Url)
+                        .ToList();
                     var index = siblings.IndexOf(wanted);
                     if (index >= 0 && index < candidates.Count)
                     {
