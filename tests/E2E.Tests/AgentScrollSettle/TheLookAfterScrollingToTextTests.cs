@@ -14,7 +14,9 @@ namespace E2E.Tests.AgentScrollSettle;
 /// shows the scroll at once, so the testbed page keeps changing until the late change lands. The browser test therefore
 /// checks only part of upstream's "still waits for the final scrollIntoView operation to change the screen": a single late
 /// change after a scroll cannot be shown, because the settle shape includes the scroll position, so it carries a name of
-/// its own.
+/// its own. The port of "keeps the stability check without another change wait after %i pages" is partial: the port's
+/// <see cref="StepVerdict"/> has no <c>verify</c> list (issue #4578), so the replay confirms the recorded end state instead
+/// of the check upstream's executor declares.
 /// </summary>
 [Collection(BrowserCollection.Name)]
 public sealed class TheLookAfterScrollingToTextTests
@@ -54,7 +56,7 @@ public sealed class TheLookAfterScrollingToTextTests
     [Theory]
     [InlineData(0)]
     [InlineData(3)]
-    public async Task Keeps_the_stability_check_without_another_change_wait_after_N_pages(int pages)
+    public async Task Partial_Keeps_the_stability_check_without_another_change_wait_after_N_pages(int pages)
     {
         var observations = 0;
         var afterScroll = 0;
