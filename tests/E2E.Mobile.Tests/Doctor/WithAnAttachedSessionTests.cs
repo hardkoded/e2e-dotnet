@@ -51,7 +51,12 @@ public sealed class WithAnAttachedSessionTests : IDisposable
     [Fact]
     public async Task Names_both_versions_and_keeps_the_daemon_that_holds_AGENT_DEVICE_SESSION_running_when_it_cannot_serve_this_client()
     {
-        var h = DoctorHarness();
+        var starts = 0;
+        var h = DoctorHarness(startDaemon: _ =>
+        {
+            starts++;
+            return Task.CompletedTask;
+        });
         h.Environment["AGENT_DEVICE_SESSION"] = "mine";
         h.Fake.Respond(DeviceMethods.SessionsList, _ => throw DoctorTests.VersionConflict());
         var checks = await h.Engine.DoctorAsync(Info(h), CancellationToken.None);
@@ -61,6 +66,7 @@ public sealed class WithAnAttachedSessionTests : IDisposable
         Assert.Contains($"daemon ({DaemonVersion})", check.Message, StringComparison.Ordinal);
         Assert.Contains($"client used by e2e ({ClientVersion})", check.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(StopCommand, check.Message, StringComparison.Ordinal);
+        Assert.Equal(0, starts);
         Assert.Equal(0, DaemonStarts(h));
     }
 
