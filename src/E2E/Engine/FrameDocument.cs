@@ -35,7 +35,7 @@ internal static class FrameDocument
         IElementHandle fetched;
         try
         {
-            fetched = await frame.FrameElementAsync().ConfigureAwait(false);
+            fetched = await PageWorld.FrameElementAsync(frame).ConfigureAwait(false);
         }
         catch (PlaywrightException)
         {
@@ -69,8 +69,11 @@ internal static class FrameDocument
     {
         try
         {
-            return await owner
-                .EvaluateAsync<bool>("element => 'contentDocument' in element && element.contentDocument !== null")
+            return await PageWorld
+                .ElementEvaluateAsync<bool>(
+                    owner,
+                    "element => 'contentDocument' in element && element.contentDocument !== null"
+                )
                 .ConfigureAwait(false);
         }
         catch (PlaywrightException)

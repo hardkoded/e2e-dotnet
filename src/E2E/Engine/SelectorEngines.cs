@@ -10,7 +10,9 @@ namespace E2E.Engine;
 /// </summary>
 internal static class SelectorEngines
 {
-    /// <summary>The engines, each with the name selectors use and the source Playwright runs (upstream <c>SELECTOR_ENGINES</c>).</summary>
+    /// <summary>
+    /// The engines, each with the name selectors use and the source Playwright runs (upstream <c>SELECTOR_ENGINES</c>).
+    /// </summary>
     public static readonly IReadOnlyList<(string Name, string Source)> All =
     [
         (PageScript.ClosedShadowSelectorEngine, PageScript.ClosedShadowSelectorEngineSource),
@@ -25,8 +27,8 @@ internal static class SelectorEngines
     ];
 
     /// <summary>
-    /// The .NET-only engines that run in Playwright's utility world (content scripts) instead of the page's main world: the
-    /// element bridge <see cref="PageWorld"/> uses when a page declares classes that shadow built-ins.
+    /// The .NET-only engines that always run in Playwright's utility world (content scripts): the element bridge
+    /// <see cref="PageWorld"/> uses to exchange elements with the engine's isolated world.
     /// </summary>
     public static readonly IReadOnlyList<(string Name, string Source)> ContentScripts =
     [

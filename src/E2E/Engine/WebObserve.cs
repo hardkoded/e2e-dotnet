@@ -50,8 +50,11 @@ internal static class WebObserve
             .SelectMany(frame => new[] { frame.Locator(SecureFieldSelector), frame.Locator(ClosedSecureFieldSelector) })
             .ToList();
 
-    /// <summary>Whether this page masks secure fields with the in-page overlay (its built-ins are shadowed, so Playwright's own mask locators cannot run).</summary>
-    public static bool UsesPageMasks(IPage page) => PageWorld.IsPageShadowed(page);
+    /// <summary>
+    /// Whether this page masks secure fields with the in-page overlay: on Chromium the masks run in the engine's isolated world, as
+    /// upstream's do, so a page's replaced built-ins and replaced <c>querySelectorAll</c> cannot break them or hide a closed-root field.
+    /// </summary>
+    public static bool UsesPageMasks(IPage page) => PageWorld.UsesEngineWorld(page);
 
     /// <summary>The mask overlays placed before a shadowed page's capture, and how many secure-field regions they cover.</summary>
     internal sealed record PageMasks(IReadOnlyList<MaskState> States, IReadOnlyList<int> ClosedRootCounts, int Count)
@@ -87,8 +90,8 @@ internal static class WebObserve
                     )
                     .ConfigureAwait(false);
                 states.Add(state);
-                closedRoots.Add(await budget.WithinAsync(ClosedRootCountAsync(frame)).ConfigureAwait(false));
                 placed.Add(frame);
+                closedRoots.Add(await budget.WithinAsync(ClosedRootCountAsync(frame)).ConfigureAwait(false));
             }
         }
         catch
@@ -320,7 +323,7 @@ internal static class WebObserve
     )
     {
         var placed = await PlacePageMasksAsync(page, budget).ConfigureAwait(false);
-        Point? scroll = fullPage ? await budget.WithinAsync(PageScrollAsync(page)).ConfigureAwait(false) : null;
+        Point? scroll = null;
         var options = new PageScreenshotOptions
         {
             Type = ScreenshotType.Png,
@@ -339,6 +342,7 @@ internal static class WebObserve
         {
             try
             {
+                scroll = fullPage ? await budget.WithinAsync(PageScrollAsync(page)).ConfigureAwait(false) : null;
                 png = await budget
                     .WithinAsync(capture is null ? page.ScreenshotAsync(options) : capture(page, options))
                     .ConfigureAwait(false);

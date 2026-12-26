@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json;
+
 namespace E2E.Engine;
 
 /// <summary>
@@ -91,6 +93,7 @@ internal static class DocumentScripts
           if (typeof HTMLDialogElement === "undefined" || typeof HTMLDialogElement.prototype.showModal !== "function") return;
           const order = new WeakMap();
           const watched = new WeakSet();
+          const pending = [];
           let opened = 0;
           Object.defineProperty(globalThis, key, { value: order, enumerable: false, configurable: false, writable: false });
           const listen = EventTarget.prototype.addEventListener;
@@ -98,22 +101,397 @@ internal static class DocumentScripts
             opened += 1;
             order.set(dialog, opened);
           };
+          const flushPending = () => {
+            for (let i = 0; i < pending.length; ) {
+              const dialog = pending[i];
+              if (dialog.open) {
+                pending.splice(i, 1);
+                number(dialog);
+              } else {
+                i += 1;
+              }
+            }
+          };
           const showModal = HTMLDialogElement.prototype.showModal;
           HTMLDialogElement.prototype.showModal = function () {
             const dialog = this;
             if (!watched.has(dialog)) {
               watched.add(dialog);
               listen.call(dialog, 'beforetoggle', (event) => {
-                if (event.newState === 'open') number(dialog);
+                if (event.newState === 'open') {
+                  flushPending();
+                  if (!pending.includes(dialog)) number(dialog);
+                }
               });
             }
             const opens = !dialog.open;
-            const before = order.get(dialog);
-            const result = showModal.call(dialog);
-            if (opens && order.get(dialog) === before) number(dialog);
-            return result;
+            flushPending();
+            const tracked = opens && !pending.includes(dialog);
+            if (tracked) pending.push(dialog);
+            try {
+              return showModal.call(dialog);
+            } finally {
+              flushPending();
+              if (tracked) {
+                const idx = pending.indexOf(dialog);
+                if (idx !== -1) pending.splice(idx, 1);
+              }
+            }
           };
         })();
+        """;
+
+    /// <summary>Where <see cref="ModalOrderInitScript"/> and <see cref="IsolatedReaderReceiver"/> number the modal dialogs they saw shown. Upstream's <c>MODAL_ORDER_KEY</c>.</summary>
+    public const string ModalOrderKey = "e2e.modalDialogOrder";
+
+    /// <summary>The isolated-world function <see cref="IsolatedReaderReceiver"/> publishes that answers whether an element has an <c>onclick</c> handler its property holds. Upstream's <c>HAS_ONCLICK_KEY</c>.</summary>
+    public const string HasOnclickKey = "e2e.hasOnclick";
+
+    /// <summary>The isolated-world function <see cref="IsolatedReaderReceiver"/> publishes that answers whether an element or its class defines its own <c>focus()</c>. Upstream's <c>HAS_CUSTOM_FOCUS_KEY</c>.</summary>
+    public const string HasCustomFocusKey = "e2e.hasCustomFocus";
+
+    /// <summary>The isolated-world Set that records the channels an installed receiver answers. Upstream's <c>ISOLATED_READER_KEY</c>.</summary>
+    public const string IsolatedReaderKey = "e2e.isolatedReader";
+
+    /// <summary>
+    /// The unguessable event channel <see cref="IsolatedReaderHook"/> and <see cref="IsolatedReaderReceiver"/> talk over, so no page
+    /// listens in (upstream's <c>READER_CHANNEL</c>, <c>e2e:</c> plus a random UUID). .NET-only static: one per process, as upstream's
+    /// module constant is.
+    /// </summary>
+    public static readonly string IsolatedReaderChannel = "e2e:" + Guid.NewGuid();
+
+    /// <summary>
+    /// Upstream's <c>isolatedReaderScripts(channel).receiver</c>: runs in the engine's isolated world (on Chromium, Playwright's utility
+    /// world) and keeps the closed shadow root and modal show-order records there, where page scripts cannot reach them. The page calls
+    /// <c>attachShadow</c> and <c>showModal</c> in its own world, so <see cref="IsolatedReaderHook"/> wraps them there and announces each
+    /// closed root and each <c>showModal()</c> call, and the receiver keeps the records under the same well-known symbols. It also
+    /// publishes <see cref="HasOnclickKey"/> and <see cref="HasCustomFocusKey"/> functions that ask the hook whether an element has one,
+    /// since a handler the page assigns to <c>onclick</c> reads as <c>null</c> from another world and a custom <c>focus()</c> the page
+    /// defines is hidden from it.
+    /// </summary>
+    public static readonly string IsolatedReaderReceiver = IsolatedReaderForChannel(IsolatedReaderChannel).Receiver;
+
+    /// <summary>Upstream's <c>isolatedReaderScripts(channel)</c>: the receiver, hook and replay of one channel.</summary>
+    internal static (string Receiver, string Hook, string Replay) IsolatedReaderForChannel(string channel) =>
+        (ReceiverFor(channel), HookFor(channel), ReplayFor(channel));
+
+    private static string ReceiverFor(string channel) =>
+        $$"""
+            ((channel) => {
+              const publish = (key, value) => Object.defineProperty(globalThis, Symbol.for(key), { value, enumerable: false, configurable: false, writable: false });
+              const on = (kind, receive) => performance.addEventListener(channel + kind, (event) => {
+                event.preventDefault();
+                receive?.(event.relatedTarget);
+              });
+              const channels = globalThis[Symbol.for({{JsonSerializer.Serialize(IsolatedReaderKey)}})];
+              if (channels !== undefined) {
+                if (!channels.has(channel)) on(':hooked');
+                channels.add(channel);
+                return;
+              }
+              publish({{JsonSerializer.Serialize(IsolatedReaderKey)}}, new Set([channel]));
+              const roots = new WeakMap();
+              Object.defineProperty(roots, 'count', { value: 0, enumerable: false, configurable: false, writable: true });
+              on(':closed-root', (root) => {
+                if (!(root instanceof ShadowRoot)) return;
+                roots.set(root.host, root);
+                roots.count += 1;
+              });
+              const order = new WeakMap();
+              const watched = new WeakSet();
+              const pending = [];
+              const calls = [];
+              let opened = 0;
+              const number = (dialog) => {
+                opened += 1;
+                order.set(dialog, opened);
+              };
+              const flushPending = () => {
+                for (let i = 0; i < pending.length; ) {
+                  const dialog = pending[i];
+                  if (dialog.open) {
+                    pending.splice(i, 1);
+                    number(dialog);
+                  } else {
+                    i += 1;
+                  }
+                }
+              };
+              const watch = (dialog) => {
+                if (watched.has(dialog)) return;
+                watched.add(dialog);
+                dialog.addEventListener('beforetoggle', (event) => {
+                  if (event.newState === 'open') {
+                    flushPending();
+                    if (!pending.includes(dialog)) number(dialog);
+                  }
+                });
+              };
+              on(':show-modal', (dialog) => {
+                if (!(dialog instanceof HTMLDialogElement)) return;
+                watch(dialog);
+                const opens = !dialog.open;
+                flushPending();
+                const tracked = opens && !pending.includes(dialog);
+                if (tracked) pending.push(dialog);
+                calls.push(tracked);
+              });
+              on(':modal-shown', (dialog) => {
+                if (!(dialog instanceof HTMLDialogElement)) return;
+                flushPending();
+                if (calls.pop() === true && pending.includes(dialog)) pending.splice(pending.indexOf(dialog), 1);
+              });
+              on(':modal-opened', (dialog) => {
+                if (!(dialog instanceof HTMLDialogElement)) return;
+                watch(dialog);
+                number(dialog);
+              });
+              const hasOnclick = (el) => !performance.dispatchEvent(new FocusEvent(channel + ':onclick', { cancelable: true, relatedTarget: el }));
+              const hasCustomFocus = (el) => !performance.dispatchEvent(new FocusEvent(channel + ':custom-focus', { cancelable: true, relatedTarget: el }));
+              on(':ready', () => {
+                publish({{JsonSerializer.Serialize(ClosedShadowRootsKey)}}, roots);
+                publish({{JsonSerializer.Serialize(HasOnclickKey)}}, hasOnclick);
+                publish({{JsonSerializer.Serialize(HasCustomFocusKey)}}, hasCustomFocus);
+                if (typeof HTMLDialogElement === 'function' && typeof HTMLDialogElement.prototype.showModal === 'function') {
+                  publish({{JsonSerializer.Serialize(ModalOrderKey)}}, order);
+                }
+              });
+            })({{JsonSerializer.Serialize(channel)}});
+            """;
+
+    /// <summary>
+    /// Upstream's <c>isolatedReaderScripts(channel).hook</c>: runs in the page's main world before its own scripts, and tells
+    /// <see cref="IsolatedReaderReceiver"/> what the page does there. A page paused at its start runs scripts but no event listeners,
+    /// so the hook keeps each announcement the receiver did not acknowledge and <see cref="IsolatedReaderReplay"/> has them sent again.
+    /// It also answers the receiver's <c>onclick</c> and custom <c>focus</c> questions through the browser's own getters, so an
+    /// accessor the page put in their place never runs and is never handed an element of a closed root.
+    /// </summary>
+    public static readonly string IsolatedReaderHook = IsolatedReaderForChannel(IsolatedReaderChannel).Hook;
+
+    private static string HookFor(string channel) =>
+        $$"""
+            ((channel) => {
+              const { performance, FocusEvent, Element, ShadowRoot, HTMLElement, HTMLDialogElement, EventTarget, Event, Reflect, Object } = globalThis;
+              const { apply, getPrototypeOf } = Reflect;
+              const { getOwnPropertyDescriptor } = Object;
+              const { addEventListener, dispatchEvent } = EventTarget.prototype;
+              const { preventDefault } = Event.prototype;
+              const relatedTargetOf = getOwnPropertyDescriptor(FocusEvent.prototype, 'relatedTarget').get;
+              const htmlProto = HTMLElement.prototype;
+              const onclickOf = getOwnPropertyDescriptor(htmlProto, 'onclick').get;
+              const heard = (kind, relatedTarget) =>
+                !apply(dispatchEvent, performance, [new FocusEvent(channel + kind, { __proto__: null, cancelable: true, relatedTarget })]);
+              if (heard(':hooked', null)) return;
+              let first;
+              let last;
+              const drain = () => {
+                while (first !== undefined && heard(first.kind, first.node)) first = first.next;
+                if (first === undefined) last = undefined;
+              };
+              const heardInOrder = (kind, node) => {
+                drain();
+                return first === undefined && heard(kind, node);
+              };
+              const announce = (kind, node = null) => {
+                if (heardInOrder(kind, node)) return;
+                const missed = { __proto__: null, kind, node, next: undefined };
+                if (first === undefined) first = missed;
+                else last.next = missed;
+                last = missed;
+              };
+              apply(addEventListener, performance, [channel + ':hooked', (event) => {
+                apply(preventDefault, event, []);
+                drain();
+              }]);
+              apply(addEventListener, performance, [channel + ':onclick', (event) => {
+                const target = apply(relatedTargetOf, event, []);
+                try {
+                  if (apply(onclickOf, target, []) !== null) apply(preventDefault, event, []);
+                } catch {}
+              }]);
+              apply(addEventListener, performance, [channel + ':custom-focus', (event) => {
+                const target = apply(relatedTargetOf, event, []);
+                if (target === null) return;
+                try {
+                  for (let obj = target; obj !== null && obj !== htmlProto; obj = getPrototypeOf(obj)) {
+                    if (getOwnPropertyDescriptor(obj, 'focus') !== undefined) {
+                      apply(preventDefault, event, []);
+                      return;
+                    }
+                  }
+                } catch {}
+              }]);
+              const { attachShadow } = Element.prototype;
+              const modeOf = getOwnPropertyDescriptor(ShadowRoot.prototype, 'mode').get;
+              Element.prototype.attachShadow = function (init) {
+                const root = apply(attachShadow, this, arguments);
+                if (apply(modeOf, root, []) === 'closed') announce(':closed-root', root);
+                return root;
+              };
+              if (typeof HTMLDialogElement === 'function' && typeof HTMLDialogElement.prototype.showModal === 'function') {
+                const { showModal } = HTMLDialogElement.prototype;
+                const openOf = getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'open').get;
+                const isOpen = (dialog) => apply(openOf, dialog, []);
+                let opening;
+                const announceOpened = (call) => {
+                  if (call === undefined) return;
+                  announceOpened(call.outer);
+                  if (call.announced || !isOpen(call.dialog)) return;
+                  call.announced = true;
+                  announce(':modal-opened', call.dialog);
+                };
+                HTMLDialogElement.prototype.showModal = function () {
+                  let wasOpen;
+                  try {
+                    wasOpen = isOpen(this);
+                  } catch {
+                    return apply(showModal, this, arguments);
+                  }
+                  if (heardInOrder(':show-modal', this)) {
+                    try {
+                      return apply(showModal, this, arguments);
+                    } finally {
+                      announce(':modal-shown', this);
+                    }
+                  }
+                  announceOpened(opening);
+                  const outer = opening;
+                  opening = { __proto__: null, dialog: this, outer, announced: wasOpen };
+                  try {
+                    return apply(showModal, this, arguments);
+                  } finally {
+                    announceOpened(opening);
+                    opening = outer;
+                  }
+                };
+              }
+              announce(':ready');
+            })({{JsonSerializer.Serialize(channel)}});
+            """;
+
+    /// <summary>
+    /// Upstream's <c>isolatedReaderScripts(channel).replay</c>: runs in the isolated world so the hook sends again what the receiver
+    /// could not hear, such as a page that was paused at its start.
+    /// </summary>
+    public static readonly string IsolatedReaderReplay = IsolatedReaderForChannel(IsolatedReaderChannel).Replay;
+
+    private static string ReplayFor(string channel) =>
+        "performance.dispatchEvent(new Event("
+        + JsonSerializer.Serialize(channel + ":hooked")
+        + ", { cancelable: true }));";
+
+    /// <summary>
+    /// The unguessable event channel the engine's frame waits talk to the page's clock over (upstream's <c>FRAME_CHANNEL</c>,
+    /// <c>e2e:</c> plus a random UUID): while the clock runs, the engine's <c>nextFrame</c> waits for a clock frame, not a real one
+    /// (e2e-inc/e2e#3954).
+    /// </summary>
+    public static readonly string FrameChannel = "e2e:" + Guid.NewGuid();
+
+    /// <summary>
+    /// Upstream's clock-side listener of the frame channel (<c>clockControl</c>'s <c>frameChannel</c>): runs in the page's main world,
+    /// before its own scripts, and answers each <c>frame</c> request with one frame of the page clock while the clock runs (Playwright's
+    /// clock or the engine's own). The page may have replaced <c>Event</c> or its <c>preventDefault</c>, so it keeps the native ones.
+    /// </summary>
+    public static readonly string FrameChannelListener = $$"""
+        ((channel) => {
+          const { performance, EventTarget, Event, Reflect, Object } = globalThis;
+          const { apply, getPrototypeOf } = Reflect;
+          const { addEventListener, dispatchEvent } = EventTarget.prototype;
+          const pagePrototype = Event?.prototype;
+          const nativePreventDefault = pagePrototype?.preventDefault;
+          const NativeEvent = Event;
+          let pending = false;
+          const listen = (kind, listener) => {
+            try { apply(addEventListener, performance, [channel + ":" + kind, listener]); } catch {}
+          };
+          listen("frame", (event) => {
+            const clock = globalThis.__pwClock;
+            if (clock === undefined) return;
+            const controller = clock.controller;
+            const running = typeof controller.running === "function" ? controller.running() : controller._realTime !== undefined;
+            if (!running) return;
+            try {
+              const nativePrototype = getPrototypeOf(event);
+              if (nativePrototype === pagePrototype && typeof nativePreventDefault === "function") apply(nativePreventDefault, event, []);
+              else if (typeof nativePrototype?.preventDefault === "function") apply(nativePrototype.preventDefault, event, []);
+            } catch {}
+            if (pending) return;
+            pending = true;
+            const raf = globalThis.requestAnimationFrame;
+            if (typeof raf !== "function") { pending = false; return; }
+            try {
+              raf.call(globalThis, () => {
+                pending = false;
+                apply(dispatchEvent, performance, [new NativeEvent(channel + ":framed", { cancelable: true })]);
+              });
+            } catch { pending = false; }
+          });
+          listen("cancel", () => { pending = false; });
+        })({{JsonSerializer.Serialize(FrameChannel)}});
+        """;
+
+    /// <summary>
+    /// The engine world's side of the frame channel: runs in the isolated utility world before Playwright builds its in-page script
+    /// there, so the engine's and Playwright's frame waits ask the page clock's listener for a clock frame while it runs, and fall back
+    /// to the world's own <c>requestAnimationFrame</c> when no clock does (upstream's <c>nextFrame</c> frame channel).
+    /// </summary>
+    public static readonly string FrameChannelPatch = $$"""
+        ((channel) => {
+          if (globalThis.__e2eFramePatch === true) return;
+          Object.defineProperty(globalThis, "__e2eFramePatch", { value: true, enumerable: false, configurable: false, writable: false });
+          const nativeRaf = globalThis.requestAnimationFrame;
+          const nativeCancel = globalThis.cancelAnimationFrame;
+          let nextId = 1;
+          const pending = new Map();
+          const cleanup = (state) => {
+            if (state.listener !== null) {
+              try { performance.removeEventListener(channel + ":framed", state.listener); } catch {}
+              state.listener = null;
+            }
+            if (state.timer !== 0) {
+              clearTimeout(state.timer);
+              state.timer = 0;
+            }
+          };
+          globalThis.requestAnimationFrame = (callback) => {
+            const id = nextId++;
+            const state = { cancelled: false, nativeId: 0, timer: 0, listener: null };
+            pending.set(id, state);
+            let finished = false;
+            const finish = (time) => {
+              if (finished) return;
+              finished = true;
+              pending.delete(id);
+              cleanup(state);
+              if (!state.cancelled && typeof callback === "function") callback(time);
+            };
+            state.listener = () => finish(performance.now());
+            let heard = false;
+            try {
+              heard = !performance.dispatchEvent(new Event(channel + ":frame", { cancelable: true }));
+              if (heard) performance.addEventListener(channel + ":framed", state.listener);
+            } catch {
+              heard = false;
+            }
+            if (heard) {
+              state.timer = setTimeout(() => finish(performance.now()), 100);
+            } else {
+              state.nativeId = nativeRaf.call(globalThis, (time) => finish(time));
+            }
+            return id;
+          };
+          globalThis.cancelAnimationFrame = (id) => {
+            const state = pending.get(id);
+            if (state !== undefined) {
+              state.cancelled = true;
+              pending.delete(id);
+              cleanup(state);
+              if (state.nativeId !== 0) nativeCancel.call(globalThis, state.nativeId);
+              return;
+            }
+            nativeCancel.call(globalThis, id);
+          };
+        })({{JsonSerializer.Serialize(FrameChannel)}});
         """;
 
     /// <summary>Every script the reader depends on, in the order a document runs them. Upstream's <c>READER_INIT_SCRIPTS</c>.</summary>

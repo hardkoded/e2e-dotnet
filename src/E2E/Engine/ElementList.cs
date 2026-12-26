@@ -18,32 +18,21 @@ namespace E2E.Engine;
 /// </remarks>
 internal sealed class ElementList : IDisposable
 {
-    private readonly IJSHandle? _handle;
-    private readonly PageWorld? _world;
-    private readonly IFrame? _frame;
-    private readonly string? _arrayObjectId;
+    private readonly IJSHandle _handle;
     private readonly Lock _gate = new();
     private readonly Dictionary<int, Task<IElementHandle>> _resolved = [];
     private bool _disposed;
     private int _pins;
     private bool _releasePending;
 
-    /// <summary>An element list backed by Playwright's in-page array handle.</summary>
+    /// <summary>An element list backed by the in-page array handle the reader answered (<see cref="PageWorld.EngineHandle"/> on Chromium).</summary>
     public ElementList(IJSHandle handle)
     {
         _handle = handle;
     }
 
-    /// <summary>An element list backed by a main-world array object the CDP fallback keeps (<see cref="PageWorld"/>). .NET-only.</summary>
-    internal ElementList(PageWorld world, IFrame frame, string arrayObjectId)
-    {
-        _world = world;
-        _frame = frame;
-        _arrayObjectId = arrayObjectId;
-    }
-
-    /// <summary>The in-page array of the elements the walk read, when Playwright owns it.</summary>
-    public IJSHandle? Handle => _handle;
+    /// <summary>The in-page array of the elements the walk read.</summary>
+    public IJSHandle Handle => _handle;
 
     /// <summary>
     /// A new handle to one element of the walk. The caller owns it and disposes it; a missing element, or a document replaced since
@@ -51,15 +40,10 @@ internal sealed class ElementList : IDisposable
     /// </summary>
     public async Task<IElementHandle> FetchAsync(int index)
     {
-        if (_world is not null)
-        {
-            return await _world.FetchArrayElementAsync(_frame!, _arrayObjectId!, index).ConfigureAwait(false);
-        }
-
         IJSHandle made;
         try
         {
-            made = await _handle!.EvaluateHandleAsync("(elements, at) => elements[at]", index).ConfigureAwait(false);
+            made = await _handle.EvaluateHandleAsync("(elements, at) => elements[at]", index).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -173,27 +157,7 @@ internal sealed class ElementList : IDisposable
             _ = ReleaseAsync(element);
         }
 
-        if (_handle is not null)
-        {
-            WebSupport.DisposeQuietly(_handle);
-        }
-        else if (_world is not null && _arrayObjectId is not null)
-        {
-            _ = ReleaseArrayAsync();
-        }
-    }
-
-    [SlopwatchSuppress("SW003", "The array is already gone with its document")]
-    private async Task ReleaseArrayAsync()
-    {
-        try
-        {
-            await _world!.ReleaseObjectAsync(_arrayObjectId!).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            // The array is already gone with its document.
-        }
+        WebSupport.DisposeQuietly(_handle);
     }
 
     private async Task ResolveAsync(int index, TaskCompletionSource<IElementHandle> source)
