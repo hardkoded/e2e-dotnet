@@ -63,6 +63,8 @@ A target with an `appPath` and no `bundleId` has no app to launch (unless a devi
 
 Derive from `MobileAppTest`. It builds a `MobileEngine` from the config, installs the build once per device, launches the app fresh before each test, and gives the agent the `open_app` and `alert` tools. `open_app` without an app returns to the target's app (`App.BundleId`), so the agent can recover after a system sheet or another app takes the foreground.
 
+A `MobileAppTest` runs the engine its `CreateEngineDefinition()` returns, and its `CreateEngine()` is sealed. To replace the engine, override `CreateEngineDefinition()` with a `MobileEngine.Create(...)` result; a base class that shares one engine across tests also overrides `AgentTools` with `MobileTools.Create` over that engine.
+
 ```csharp
 using E2E.Mobile.NUnit;
 
