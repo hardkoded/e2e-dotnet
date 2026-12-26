@@ -518,7 +518,10 @@ params. A setup's run-unique value in a goal's `Params` goes in as
   each screen. `EvaluateAsync<T>` returns plain JSON
   only: a class instance (a `DOMRect`, an element) is `INVALID_ARGUMENT`, so
   return `rect.toJSON()` or the fields you need. It fails with `EVALUATE_FAILED`
-  when the code threw. An object the result reaches more than once arrives as
+  when the code threw. A string argument that holds a lone surrogate reaches
+  the page as it is; the other values of that argument then arrive as
+  `System.Text.Json` writes them (a `DateTime` as a string, a `byte[]` as
+  base64). An object the result reaches more than once arrives as
   equal, separate copies: unlike upstream, `s.selected` and `s.items[0]` are not
   one object. A result of more than 268,435,456 values, counting a shared object
   at each place, is `INVALID_ARGUMENT`. So is one that holds a shared object and,

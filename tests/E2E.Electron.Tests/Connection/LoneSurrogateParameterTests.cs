@@ -21,6 +21,17 @@ public sealed class LoneSurrogateParameterTests
         Assert.Contains("""{"value":["a\ud800"]}""", transport.Sent, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task Sends_a_string_argument_that_holds_a_lone_surrogate()
+    {
+        var transport = new RawTransport();
+        var connection = new Cdp.Connection(transport);
+
+        await connection.Root.SendAsync("Runtime.callFunctionOn", new { value = new[] { "a\ud800" } });
+
+        Assert.Contains("""{"value":["a\ud800"]}""", transport.Sent, StringComparison.Ordinal);
+    }
+
     // Keeps the text as sent: a JsonNode cannot write it back.
     private sealed class RawTransport : ITransport
     {
