@@ -1034,6 +1034,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         {
                             Name = _options.BrowserName,
                             Headed = !(_headless && !options.Headed),
+                            Timeout = E2EDefaults.LaunchTimeout,
                             ChromiumSandbox = _options.ChromiumSandbox ?? BrowserConnection.DefaultChromiumSandbox(),
                             DeviceScaleFactor = sized.Viewport is null ? null : sized.DeviceScaleFactor ?? 1,
                             Launch = _options.WebMcp ? WebMcp.Launch(_options.BrowserName) : null,
