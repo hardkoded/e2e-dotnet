@@ -121,7 +121,7 @@ public sealed partial class SnapshotGenerationsTests
         var back = Assert.Single(
             await session.LocateAsync(TestId("BackButton"), TimeSpan.FromSeconds(5), CancellationToken.None)
         );
-        await session.Surface.DragToAsync(about, back);
+        await session.DragToAsync(about, back);
         JsonAssert.Args("""{"source":"@e4~s8","destination":"@e3~s8"}""", h.Fake.LastArgs("interactions.drag"));
     }
 
@@ -148,7 +148,7 @@ public sealed partial class SnapshotGenerationsTests
         var back = Assert.Single(
             await session.LocateAsync(TestId("BackButton"), TimeSpan.FromSeconds(5), CancellationToken.None)
         );
-        await session.Surface.DragToAsync(about, back);
+        await session.DragToAsync(about, back);
 
         // The launch leaves the source in transition, so it is found again in a third capture.
         JsonAssert.Args("""{"source":"@e4~s9","destination":"@e3~s9"}""", h.Fake.LastArgs("interactions.drag"));
@@ -167,7 +167,7 @@ public sealed partial class SnapshotGenerationsTests
         var back = Assert.Single(
             await session.LocateAsync(TestId("BackButton"), TimeSpan.FromSeconds(5), CancellationToken.None)
         );
-        var stale = await Assert.ThrowsAsync<EngineException>(() => session.Surface.DragToAsync(about, back));
+        var stale = await Assert.ThrowsAsync<EngineException>(() => session.DragToAsync(about, back));
         Assert.Equal("NODE_STALE", stale.Code);
         Assert.True(stale.Retryable);
         Assert.DoesNotContain("interactions.drag", h.Fake.Methods());

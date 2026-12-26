@@ -102,7 +102,7 @@ public sealed class ExploreOptions
     /// Builds the engine of an <c>ios</c> or <c>android</c> target when <see cref="Engine"/> is not set. .NET-only: <c>E2E</c> cannot reference
     /// <c>E2E.Mobile</c>, so the host (<c>e2e explore</c>) supplies it.
     /// </summary>
-    internal Func<TargetConfig, IEngine>? CreateMobileEngine { get; init; }
+    internal Func<TargetConfig, IEngineDefinition>? CreateMobileEngine { get; init; }
 
     /// <summary>
     /// Builds the v2 engine of a <c>windows</c> target when no engine is set. .NET-only: <c>E2E</c> cannot reference
@@ -344,6 +344,8 @@ public static class Explore
                                     target
                                 ),
                                 { EngineHandle: null, Platform: "macos" } => options.CreateMacosEngine?.Invoke(target),
+                                { EngineHandle: null, Platform: "ios" or "android" } =>
+                                    options.CreateMobileEngine?.Invoke(target),
                                 _ => null,
                             }
                         )
@@ -365,8 +367,7 @@ public static class Explore
         var engine =
             handle is not null || definition is not null
                 ? null
-                : options.Engine
-                    ?? TargetEngines.Create(target, options.Headed ? false : null, options.CreateMobileEngine);
+                : options.Engine ?? TargetEngines.Create(target, options.Headed ? false : null);
         var trace = options.Trace is { } traceFlag
             ? new ResolvedRecording(traceFlag, RecordingSource.Run)
             : target.Trace;
@@ -375,6 +376,10 @@ public static class Explore
             : target.Video;
         using var uncaught = new UncaughtRun(options.CatchUncaught, redactor.Redact, cancellationToken);
         var runToken = uncaught.Token;
+        // Upstream's `interrupt()` in `runner.ts`: the interrupt is said at once, so a bounded teardown is not mistaken for a hang.
+        using var interrupted = cancellationToken.Register(() =>
+            RunEvents.Emit(new RunInterruptedEvent(InterruptMode.Graceful))
+        );
 
         // The exploration is a run of one test on one target: its start is announced before the services' setup, its plan after it.
         await HostRun.StartedAsync(config, [target.Name], agentName).ConfigureAwait(false);
@@ -402,6 +407,7 @@ public static class Explore
             throw;
         }
 
+        var startupCleanup = new List<Exception>();
         var (appTarget, appProcesses) = acquisition;
         target = appTarget;
         RunEvents.Emit(new PlanEvent(1, [(ExploreFile, target.Name, 1)]));
@@ -464,10 +470,30 @@ public static class Explore
                 AiTrace = options.AiTrace || E2EFixture.IsOn("E2E_AI_TRACE"),
             };
 
-            attempt = await Standalone.OpenAttemptAsync(sessionOptions, runToken).ConfigureAwait(false);
+            attempt = await Standalone
+                .OpenAttemptAsync(sessionOptions, runToken, startupCleanup.Add)
+                .ConfigureAwait(false);
         }
         catch (Exception ex)
         {
+            if (startupCleanup.Count > 0 && !runToken.IsCancellationRequested)
+            {
+                await appProcesses.StopAsync(appFailures.Add, options.ForceSignal).ConfigureAwait(false);
+                await uncaught.ReleaseAsync().ConfigureAwait(false);
+                throw StandaloneHost.Combine(ex, startupCleanup);
+            }
+
+            // An engine still preparing when the cleanup budget ends, and what else did not clean up, are run errors of their own.
+            foreach (var failure in startupCleanup)
+            {
+                if (failure is E2EException { Code: "CLEANUP_TIMEOUT" })
+                {
+                    AbandonedWork.LeaveWorkBehind();
+                }
+
+                HostRun.Failed(config, failure);
+            }
+
             // The app this exploration started stops with it, whichever way the open failed.
             await appProcesses.StopAsync(appFailures.Add, options.ForceSignal).ConfigureAwait(false);
             await ThrowUncaughtAsync(uncaught, ex, config, cancellationToken).ConfigureAwait(false);

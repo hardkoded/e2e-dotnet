@@ -10,7 +10,7 @@ Details moved out of the agent skill. [Setup](/get-started/) has the first steps
 Services are dependencies of the app (an email API, an OAuth provider, a database), defined in code:
 `config.WithService(name, Define.DefineService(ctx => Start(ctx)))`, where `Start` is an async iterator that starts the
 dependency, `yield return`s one object, and stops it after the yield (`finally`). Independent services start in parallel before the
-tests, each waiting only for the ones in its `needs`, and stop in reverse of the order they started; the same holds in `e2e explore`, `e2e mcp` and `E2EHost.OpenAsync`. A test
+tests, each waiting only for the ones in its `needs`, and stop in reverse of the order they started; the same holds in `e2e explore`, `e2e mcp` and `E2EHost.OpenAsync`. In a run of one target, the engine is also prepared while the services start, and a failure of either cancels the other. A test
 reads the values with `Context.Services.Get<T>(name)`.
 `SERVICE_START_FAILED`, `SERVICE_STOP_FAILED` and
 `INVALID_SERVICE_VALUE` are the failures. A service can list other services in `needs` (`Define.DefineService(Start, needs: ...)`, keyed by their config names, each the same object the config has): they start first, even with `autoStart: false`, stop after it, and `Start` reads their values with `context.Services.Get<T>(name)`; a wrong key, a copy, or a cycle is `INVALID_CONFIG`. Details: docs page `services`.

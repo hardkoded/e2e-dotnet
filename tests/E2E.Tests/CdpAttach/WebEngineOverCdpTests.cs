@@ -95,6 +95,47 @@ public sealed class WebEngineOverCdpTests
             );
     }
 
+    // .NET-only (no upstream `it`): upstream checks innerWidth and outerWidth, which match even with the framed bounds
+    // Playwright sets, while the port's second resize event is what corrects outerHeight in a listener.
+    [Fact]
+    public async Task Resize_listener_reads_the_corrected_sizes_over_cdp()
+    {
+        using var app = await LifecycleApp.StartAsync();
+        await using var remote = await RemoteChrome.LaunchAsync();
+        var engine = new WebEngineAdapter(
+            new WebEngineOptions
+            {
+                Connect = new WebConnectOptions { CdpEndpoint = _ => Task.FromResult<CdpTarget>(remote.Endpoint) },
+            }
+        );
+        await using var session = await StartAsync(engine, app.Url);
+        var browser = new Browser(
+            E2E.Engine.EngineSession.Unwrap(session) as IBrowserSession,
+            "web",
+            app.Url,
+            Directory.GetCurrentDirectory(),
+            TimeSpan.FromSeconds(30),
+            TimeSpan.FromSeconds(1),
+            () => CancellationToken.None,
+            () => { },
+            new SoftFailures()
+        );
+        await session.OpenAsync(app.Url, CancellationToken.None);
+        const string Sizes = "JSON.stringify([innerWidth, innerHeight, outerWidth, outerHeight])";
+        await browser.EvaluateAsync<object>(
+            $"() => {{ addEventListener('resize', () => {{ window.seenOnResize = {Sizes}; }}); }}"
+        );
+        await browser.SetViewportAsync(1000, 700);
+        await WebEngineAdapter
+            .SurfaceOf(session)!
+            .Page()
+            .WaitForFunctionAsync(
+                "() => window.seenOnResize === '[1000,700,1000,700]'",
+                null,
+                new Microsoft.Playwright.PageWaitForFunctionOptions { Timeout = 5_000 }
+            );
+    }
+
     [Fact]
     public async Task Reacquires_a_dropped_remote_at_the_next_attempt_by_resolving_the_endpoint_again()
     {

@@ -15,7 +15,7 @@ internal static partial class Screens
     private static partial Regex PinnedSuffix();
 
     /// <summary>Boots a worker and launches the pinned app the way a test's <c>app.open()</c> does.</summary>
-    public static async Task<DeviceSession> OpenAttempt(
+    public static async Task<MobileSurface> OpenAttempt(
         Harness h,
         string? artifactsDir = null,
         TimeSpan? actionTimeout = null,
@@ -32,11 +32,11 @@ internal static partial class Screens
     }
 
     /// <summary>A fresh observation of the screen, as the screen root.</summary>
-    public static async Task<SemanticNode> RootOf(DeviceSession session) =>
+    public static async Task<SemanticNode> RootOf(MobileSurface session) =>
         (await session.ObserveAsync(CancellationToken.None)).Roots[0];
 
     /// <summary>The observed node with this name, from a fresh observation.</summary>
-    public static async Task<SemanticNode> Observed(DeviceSession session, string name) =>
+    public static async Task<SemanticNode> Observed(MobileSurface session, string name) =>
         Named(await RootOf(session), name);
 
     public static SemanticNode Named(SemanticNode root, string name) =>

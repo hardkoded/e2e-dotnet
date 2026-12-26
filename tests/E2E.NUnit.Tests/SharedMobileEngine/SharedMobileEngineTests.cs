@@ -41,7 +41,7 @@ public sealed class SharedMobileEngineTests
                 )
                 .WaitAsync(TimeSpan.FromSeconds(10));
 
-            Assert.That(MobileAppHost.Engine, Is.Not.Null);
+            Assert.That(MobileAppHost.SharedEngine, Is.Not.Null);
             Assert.That(MobileAppHost.AttachesToRunningApp, Is.True);
             await Task.Delay(300);
             Assert.That(agent.Pending(), Is.False, "the host reached the DevFlow agent");

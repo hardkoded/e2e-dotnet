@@ -6,117 +6,66 @@ using E2E.Engine;
 
 namespace E2E.Mobile.Tests.Engine;
 
-/// <summary>.NET-only: upstream's <c>mobile()</c> is the handle itself, and its tests read it off the manifest. <see cref="MobileEngine.BuildHandle"/> assembles it over a runtime, as upstream's <c>buildEngine</c> does, and the handle owns its surface per worker.</summary>
+/// <summary>.NET-only: upstream's <c>mobile()</c> tests read the engine and the handle a worker opens. These read the port's.</summary>
 public sealed class HandleTests
 {
     [Fact]
-    public void Declares_the_device_fixture_the_session_hooks_and_the_lifecycle_of_one_worker_per_device()
-    {
-        var handle = MobileEngine.BuildHandle(
-            Harness.Create(options => options with { Devices = ["a", "b", "c"] }).Engine.Runtime
-        );
-        Assert.Equal("mobile", handle.Name);
-        Assert.Equal("ios", handle.Platform);
-        Assert.Equal(3, handle.Workers);
-        Assert.True(handle.SelectsDevice);
-        Assert.True(handle.GrantsAllPermissions);
-        Assert.Equal(EngineIsolation.Worker, handle.Isolation);
-        Assert.NotNull(handle.Extend);
-        Assert.Contains("tap", handle.Actions!);
-        Assert.NotNull(handle.PointerActions);
-        Assert.NotNull(handle.Session?.Back);
-        Assert.NotNull(handle.Session?.Restart);
-        Assert.NotNull(handle.Session?.OpenLink);
-        Assert.Null(handle.Session?.Open);
-        Assert.NotNull(handle.Artifacts?.Screenshot);
-        Assert.NotNull(handle.Artifacts?.StartVideo);
-        Assert.NotNull(handle.Keyboard?.Dismiss);
-        Assert.NotNull(handle.ViewportIntersection);
-        Assert.NotNull(handle.Prepare);
-        Assert.NotNull(handle.Finish);
-        Assert.NotNull(handle.Doctor);
-        Assert.NotNull(handle.Init);
-        Assert.NotNull(handle.StartAttempt);
-        Assert.NotNull(handle.EndAttempt);
-        Assert.NotNull(handle.Dispose);
-    }
-
-    [Fact]
-    public void Leaves_the_worker_count_open_when_the_devices_are_discovered_and_selects_none_from_a_provider()
-    {
-        Assert.Null(MobileEngine.BuildHandle(Harness.Create().Engine.Runtime).Workers);
-    }
-
-    [Fact]
-    public async Task Starts_the_worker_slot_init_names_and_ends_its_attempt()
+    public async Task Declares_the_hooks_of_the_engine_and_what_an_opened_handle_drives()
     {
         var harness = Harness.Create();
-        var handle = MobileEngine.BuildHandle(harness.Engine.Runtime);
-        await handle.Init!(
-            new EngineInitInfo
-            {
-                RunId = "run",
-                TargetName = "ios",
-                WorkerSlot = 2,
-                Env = new Dictionary<string, string?>(),
-                ProjectRoot = harness.Root,
-                Log = _ => { },
-            }
-        );
-        await handle.StartAttempt!(
-            new EngineAttemptContext
-            {
-                AttemptId = "a1",
-                ArtifactsDir = Path.Combine(harness.Root, "artifacts"),
-                ResolveSecret = (_, _) => throw new InvalidOperationException("no secrets"),
-                AppLog = _ => { },
-                Navigation = _ => { },
-                Environment = _ => { },
-            }
-        );
-        var session = Assert.Single(harness.Engine.ActiveSessions);
-        Assert.Equal(("ios", null, 2), session.Surface.Slot);
-        await handle.EndAttempt!(new EngineCleanupContext(CancellationToken.None, TimeSpan.FromSeconds(5)));
-        Assert.Empty(harness.Engine.ActiveSessions);
-        await handle.Dispose!(
-            new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(5), Signal = CancellationToken.None }
-        );
+        var engine = harness.Engine.Definition;
+        Assert.Equal("mobile", engine.Name);
+        Assert.Equal("ios", engine.Platform);
+        Assert.NotNull(engine.Prepare);
+        Assert.NotNull(engine.Start);
+        Assert.NotNull(engine.Doctor);
+
+        var (worker, handle) = await Started(harness);
+        try
+        {
+            Assert.NotNull(handle.Extend);
+            Assert.Contains("tap", handle.Actions!.Kinds);
+            Assert.NotNull(handle.PointerActions);
+            Assert.NotNull(handle.Back);
+            Assert.NotNull(handle.Restart);
+            Assert.NotNull(handle.OpenApp);
+            Assert.True(handle.LaunchesPinnedApp);
+            Assert.True(handle.OpensLinks);
+            Assert.NotNull(handle.Artifacts?.Screenshot);
+            Assert.NotNull(handle.Artifacts?.StartVideo);
+            Assert.NotNull(handle.Keyboard?.Dismiss);
+            Assert.NotNull(handle.MeasureViewportIntersection);
+            Assert.NotNull(handle.Dispose);
+        }
+        finally
+        {
+            await Ended(worker, handle);
+        }
     }
 
-    private static async Task<EngineHandle> Started(Harness harness)
+    [Fact]
+    public async Task Starts_the_worker_slot_its_data_names_and_ends_its_attempt()
     {
-        var handle = MobileEngine.BuildHandle(harness.Engine.Runtime);
-        await handle.Init!(
-            new EngineInitInfo
-            {
-                RunId = "run",
-                TargetName = "ios",
-                WorkerSlot = 0,
-                Env = new Dictionary<string, string?>(),
-                ProjectRoot = harness.Root,
-                Log = _ => { },
-            }
-        );
-        await handle.StartAttempt!(
-            new EngineAttemptContext
-            {
-                AttemptId = "a1",
-                ArtifactsDir = Path.Combine(harness.Root, "artifacts"),
-                ResolveSecret = (_, _) => throw new InvalidOperationException("no secrets"),
-                AppLog = _ => { },
-                Navigation = _ => { },
-                Environment = _ => { },
-            }
-        );
-        return handle;
+        var harness = Harness.Create();
+        var worker = await TestWorker.StartAsync(harness, workerSlot: 2);
+        var handle = await worker.OpenAsync();
+        var session = Assert.Single(harness.Engine.ActiveSurfaces);
+        Assert.Equal(("ios", (string?)null, 2), session.Slot);
+        await handle.Dispose!(new EngineDisposeOptions { Timeout = TimeSpan.FromSeconds(5) });
+        Assert.Empty(harness.Engine.ActiveSurfaces);
+        await worker.DisposeAsync();
     }
 
-    private static async Task Ended(EngineHandle handle)
+    private static async Task<(TestWorker Worker, EngineSessionHandle Handle)> Started(Harness harness)
     {
-        await handle.EndAttempt!(new EngineCleanupContext(CancellationToken.None, TimeSpan.FromSeconds(5)));
-        await handle.Dispose!(
-            new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(5), Signal = CancellationToken.None }
-        );
+        var worker = await TestWorker.StartAsync(harness);
+        return (worker, await worker.OpenAsync());
+    }
+
+    private static async Task Ended(TestWorker worker, EngineSessionHandle handle)
+    {
+        await handle.Dispose!(new EngineDisposeOptions { Timeout = TimeSpan.FromSeconds(5) });
+        await worker.DisposeAsync();
     }
 
     private static IEnumerable<SemanticNode> Walk(SemanticNode root)
@@ -135,19 +84,19 @@ public sealed class HandleTests
     public async Task Observes_and_taps_a_node_of_its_own_observation_on_the_surface_it_started()
     {
         var harness = Harness.Create();
-        var handle = await Started(harness);
+        var (worker, handle) = await Started(harness);
         try
         {
-            await handle.Session!.Restart!(OperationContext.Test);
-            var snapshot = await handle.Observe!(OperationContext.Test, null);
+            await handle.Restart!(TestWorker.Call);
+            var snapshot = await handle.Observe!(null, TestWorker.Call);
             var about = Walk(snapshot.Root).First(node => node.Name == "About" && node.Ref.Id != "root");
-            await handle.Perform!(about.Ref, new LocatorAction.Tap(), OperationContext.Test);
+            await handle.Perform!(about.Ref, new LocatorAction.Tap(), TestWorker.Call);
             Assert.NotNull(harness.Fake.LastArgs("interactions.press"));
             Assert.Contains("\"@e4\"", harness.Fake.LastArgs("interactions.press")!.ToJsonString());
         }
         finally
         {
-            await Ended(handle);
+            await Ended(worker, handle);
         }
     }
 
@@ -155,80 +104,39 @@ public sealed class HandleTests
     public async Task Swipes_the_whole_screen_from_the_root_ref()
     {
         var harness = Harness.Create();
-        var handle = await Started(harness);
+        var (worker, handle) = await Started(harness);
         try
         {
-            await handle.Session!.Restart!(OperationContext.Test);
-            var snapshot = await handle.Observe!(OperationContext.Test, null);
+            await handle.Restart!(TestWorker.Call);
+            var snapshot = await handle.Observe!(null, TestWorker.Call);
             await handle.Perform!(
                 snapshot.Root.Ref,
                 new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
-                OperationContext.Test
+                TestWorker.Call
             );
             Assert.NotNull(harness.Fake.LastArgs("interactions.pan"));
         }
         finally
         {
-            await Ended(handle);
+            await Ended(worker, handle);
         }
-    }
-
-    [Fact]
-    public async Task Refuses_a_second_start_while_its_attempt_is_running()
-    {
-        var harness = Harness.Create();
-        var handle = await Started(harness);
-        try
-        {
-            var refused = await Assert.ThrowsAsync<EngineException>(() =>
-                handle.StartAttempt!(
-                    new EngineAttemptContext
-                    {
-                        AttemptId = "a2",
-                        ArtifactsDir = Path.Combine(harness.Root, "artifacts"),
-                        ResolveSecret = (_, _) => throw new InvalidOperationException("no secrets"),
-                        AppLog = _ => { },
-                        Navigation = _ => { },
-                        Environment = _ => { },
-                    }
-                )
-            );
-            Assert.Equal("ENGINE_FAILURE", refused.Code);
-            Assert.Equal(
-                "the previous attempt of this engine has not ended; it cannot start another.",
-                refused.Message
-            );
-        }
-        finally
-        {
-            await Ended(handle);
-        }
-    }
-
-    [Fact]
-    public async Task Fails_to_observe_before_an_attempt_starts()
-    {
-        var handle = MobileEngine.BuildHandle(Harness.Create().Engine.Runtime);
-        var refused = await Assert.ThrowsAsync<EngineException>(() => handle.Observe!(OperationContext.Test, null));
-        Assert.Equal("ENGINE_FAILURE", refused.Code);
-        Assert.Equal("the engine has no attempt started.", refused.Message);
     }
 
     [Fact]
     public async Task Reports_a_ref_the_surface_never_minted_as_stale()
     {
         var harness = Harness.Create();
-        var handle = await Started(harness);
+        var (worker, handle) = await Started(harness);
         try
         {
             var stale = await Assert.ThrowsAsync<EngineException>(() =>
-                handle.Perform!(new NodeRef("n999", ""), new LocatorAction.Tap(), OperationContext.Test)
+                handle.Perform!(new NodeRef("n999", ""), new LocatorAction.Tap(), TestWorker.Call)
             );
             Assert.Equal("NODE_STALE", stale.Code);
         }
         finally
         {
-            await Ended(handle);
+            await Ended(worker, handle);
         }
     }
 
@@ -236,10 +144,10 @@ public sealed class HandleTests
     public async Task Serves_the_device_members_and_their_deprecated_alias_of_the_attempt_it_started()
     {
         var harness = Harness.Create();
-        var handle = await Started(harness);
+        var (worker, handle) = await Started(harness);
         try
         {
-            var session = Assert.Single(harness.Engine.ActiveSessions);
+            var session = Assert.Single(harness.Engine.ActiveSurfaces);
             var screen = new Screen(
                 session.ObserveAsync,
                 session.PerformAsync,
@@ -258,7 +166,7 @@ public sealed class HandleTests
         }
         finally
         {
-            await Ended(handle);
+            await Ended(worker, handle);
         }
     }
 }

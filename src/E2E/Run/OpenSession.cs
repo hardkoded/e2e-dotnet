@@ -162,7 +162,7 @@ public sealed class E2EHost : IAsyncDisposable
             var engine =
                 handle is null && definition is null
                     ? options.EngineFactory?.Invoke(declared)
-                        ?? TargetEngines.Create(declared, options.Headed ? false : null, null)
+                        ?? TargetEngines.Create(declared, options.Headed ? false : null)
                     : null;
             var where = $"target \"{declared.Name}\" app";
             if (definition is not null)

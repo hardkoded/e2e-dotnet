@@ -32,8 +32,8 @@ public sealed class HostedWorkerTests
             },
         ];
 
-    private static async Task<(EnginePrepareResult<MobileWorkerData> Prepared, MobileWorkerData Worker)> PrepareHost(
-        Engine<MobileWorkerData> engine,
+    private static async Task<(EnginePrepareResult<MobileResource> Prepared, MobileResource Worker)> PrepareHost(
+        Engine<MobileResource> engine,
         Harness harness,
         string runId,
         string device
@@ -55,12 +55,12 @@ public sealed class HostedWorkerTests
     }
 
     private static Task<EngineWorker> StartWorker(
-        Engine<MobileWorkerData> engine,
+        Engine<MobileResource> engine,
         Harness harness,
-        MobileWorkerData worker
+        MobileResource worker
     ) =>
         engine.Start!(
-            new EngineStartOptions<MobileWorkerData>
+            new EngineStartOptions<MobileResource>
             {
                 ProjectRoot = harness.Root,
                 Worker = worker,
@@ -94,7 +94,7 @@ public sealed class HostedWorkerTests
         }
     }
 
-    private static (Harness Harness, Engine<MobileWorkerData> Engine) TwoHosts()
+    private static (Harness Harness, Engine<MobileResource> Engine) TwoHosts()
     {
         var h = Harness.Create();
         h.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory());

@@ -7,6 +7,63 @@ using E2E.Engine;
 
 namespace E2E.Mobile;
 
+/// <summary>What the engine hands the code that turns a node and an action into device commands.</summary>
+/// <remarks>
+/// Upstream's <c>AgentDeviceSurface</c> owns these members next to observe and the session hooks. <see cref="DeviceActions"/> is
+/// the implementation the engine uses unless a test sets another through <see cref="MobileRuntime.Actions"/>.
+/// </remarks>
+internal interface IDeviceActions
+{
+    Task PerformAsync(
+        MobileSurface session,
+        SemanticNode node,
+        LocatorAction action,
+        CancellationToken cancellationToken
+    );
+
+    /// <summary>
+    /// <see cref="PerformAsync(MobileSurface, SemanticNode, LocatorAction, CancellationToken)"/> with <paramref name="context"/>, who acts
+    /// (upstream's <c>operation.origin</c>). The default drops the context (.NET-only), so an implementation that defines only the member
+    /// without one keeps compiling.
+    /// </summary>
+    Task PerformAsync(
+        MobileSurface session,
+        SemanticNode node,
+        LocatorAction action,
+        OperationContext context,
+        CancellationToken cancellationToken
+    ) => PerformAsync(session, node, action, cancellationToken);
+
+    Task PressAsync(MobileSurface session, string key, CancellationToken cancellationToken);
+
+    /// <summary><see cref="PressAsync(MobileSurface, string, CancellationToken)"/> with its input budget named <paramref name="budgetLabel"/>. The default drops the name (.NET-only).</summary>
+    Task PressAsync(MobileSurface session, string key, string budgetLabel, CancellationToken cancellationToken) =>
+        PressAsync(session, key, cancellationToken);
+
+    Task SwipeAsync(MobileSurface session, LocatorAction.Swipe swipe, CancellationToken cancellationToken);
+
+    /// <summary><see cref="SwipeAsync(MobileSurface, LocatorAction.Swipe, CancellationToken)"/> with <paramref name="context"/>. The default drops it, as <see cref="PerformAsync(MobileSurface, SemanticNode, LocatorAction, OperationContext, CancellationToken)"/> does.</summary>
+    Task SwipeAsync(
+        MobileSurface session,
+        LocatorAction.Swipe swipe,
+        OperationContext context,
+        CancellationToken cancellationToken
+    ) => SwipeAsync(session, swipe, cancellationToken);
+
+    Task<EngineScreenshot> ScreenshotAsync(MobileSurface session, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// <see cref="ScreenshotAsync(MobileSurface, CancellationToken)"/> within <paramref name="timeout"/>, the operation budget its snapshot
+    /// and capture share (upstream's <c>operation.timeoutMs</c>). The default drops the budget (.NET-only), so an implementation that
+    /// defines only the member without a timeout keeps compiling.
+    /// </summary>
+    Task<EngineScreenshot> ScreenshotAsync(
+        MobileSurface session,
+        TimeSpan timeout,
+        CancellationToken cancellationToken
+    ) => ScreenshotAsync(session, cancellationToken);
+}
+
 /// <summary>
 /// What a <see cref="MobileSurface"/> does for each action of the contract: the translation of a node and an action
 /// into agent-device commands, the transition wait a test's step makes, and the pointer dispatch that agrees with the

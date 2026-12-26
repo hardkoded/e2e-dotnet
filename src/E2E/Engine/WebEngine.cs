@@ -2342,7 +2342,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         public string? Site { get; init; }
         private IPage? _page;
         private readonly object _pageLock = new();
-        private readonly object _windowBoundsLock = new();
+        private readonly SemaphoreSlim _windowBoundsGate = new(1, 1);
+        private readonly ConditionalWeakTable<IPage, ViewportRevision> _viewportRevisions = new();
         private static readonly TimeSpan MaxSizeWindowWait = TimeSpan.FromSeconds(5);
         private static readonly TimeSpan HistoryCommitWait = TimeSpan.FromMilliseconds(250);
         private Task<IPage>? _pendingPage;
@@ -3675,7 +3676,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// Measures how much of a located or observed element is inside the viewport with the page's <c>IntersectionObserver</c>, the check
         /// Playwright's <c>toBeInViewport</c> makes, so scrolling, overflow ancestors and frames clip it. An element with no box, or an empty
         /// one, is outside. It runs in the page's own world, so an app that replaces <c>IntersectionObserver</c>
-        /// changes what it reads. Upstream's <c>viewportIntersection</c>.
+        /// changes what it reads; Chromium measures in an isolated world when that world gets no answer (see <see cref="ViewportMeasure"/>).
+        /// Upstream's <c>viewportIntersection</c>.
         /// </summary>
         public Task<ViewportIntersection> ViewportIntersectionAsync(
             SemanticNode node,
@@ -3749,10 +3751,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                 }
 
                                 cancellationToken.ThrowIfCancellationRequested();
-                                var measured = await budget
-                                    .WithinAsync(
-                                        element.EvaluateAsync<JsonElement>(PageScript.MeasureViewportIntersection)
-                                    )
+                                var measured = await ViewportMeasure
+                                    .MeasureViewportIntersectionAsync(Page, element, budget)
                                     .ConfigureAwait(false);
                                 if (measured.ValueKind == JsonValueKind.String)
                                 {
@@ -7290,8 +7290,58 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
         private async Task SetViewportAsync(IPage page, int width, int height, OperationBudget? budget = null)
         {
-            await page.SetViewportSizeAsync(width, height).ConfigureAwait(false);
-            await SizeWindowAsync(page, budget).ConfigureAwait(false);
+            var bound = ViewportBound(budget);
+            var token = budget?.CancellationToken ?? CancellationToken.None;
+            if (!await _windowBoundsGate.WaitAsync(bound, token).ConfigureAwait(false))
+            {
+                throw ViewportTimeout();
+            }
+
+            Task? sizing = null;
+            try
+            {
+                budget?.ThrowIfExpired();
+                var revision = NextViewportRevision(page);
+                var write = page.SetViewportSizeAsync(width, height);
+                using var writeLimit = CancellationTokenSource.CreateLinkedTokenSource(token);
+                writeLimit.CancelAfter(bound);
+                try
+                {
+                    await write.WaitAsync(writeLimit.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                {
+                    // Playwright's viewport write has no timeout. Invalidate it before releasing the gate: a later revision
+                    // wins, and this abandoned write must not size the window or notify the page when it completes late.
+                    InvalidateViewportRevision(page, revision);
+                    _ = RecoverWhenSettledAsync(page, write);
+                    throw ViewportTimeout();
+                }
+
+                if (!IsCurrentViewportRevision(page, revision))
+                {
+                    _windowBoundsGate.Release();
+                    return;
+                }
+
+                if ((_options.Connect is null && _options.Browser is null) || page.ViewportSize is null)
+                {
+                    _windowBoundsGate.Release();
+                    return;
+                }
+
+                sizing = SizeWindowLockedAsync(page, SizeWindowBound(budget), notify: true);
+                await sizing.ConfigureAwait(false);
+            }
+            catch
+            {
+                if (sizing is null)
+                {
+                    _windowBoundsGate.Release();
+                }
+
+                throw;
+            }
         }
 
         // Upstream's sizeWindow. Playwright takes a browser it did not launch for a headed one, and adds a window frame to the
@@ -7303,6 +7353,167 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 return;
             }
 
+            var bound = SizeWindowBound(budget);
+            if (
+                !await _windowBoundsGate
+                    .WaitAsync(bound, budget?.CancellationToken ?? CancellationToken.None)
+                    .ConfigureAwait(false)
+            )
+            {
+                return;
+            }
+
+            await SizeWindowLockedAsync(page, bound, notify: true).ConfigureAwait(false);
+        }
+
+        // Runs under the gate and releases it once the bounded sizing, including its CDP session attach, really ends.
+        private async Task SizeWindowLockedAsync(IPage page, TimeSpan bound, bool notify)
+        {
+            var limit = new CancellationTokenSource(bound);
+            var token = limit.Token;
+            var attached = false;
+            try
+            {
+                var sizing = SendWindowBoundsAsync(page, token, notify);
+                _ = sizing.ContinueWith(
+                    static (done, state) =>
+                    {
+                        var (gate, timeout) = ((SemaphoreSlim, CancellationTokenSource))state!;
+                        _ = done.Exception;
+                        timeout.Dispose();
+                        gate.Release();
+                    },
+                    (_windowBoundsGate, limit),
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
+                );
+                attached = true;
+                if (sizing.IsCompleted)
+                {
+                    await sizing.ConfigureAwait(false);
+                }
+                else
+                {
+                    await sizing.WaitAsync(token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                }
+            }
+            catch when (!attached)
+            {
+                limit.Dispose();
+                _windowBoundsGate.Release();
+                throw;
+            }
+        }
+
+        // An abandoned Playwright viewport write can still finish later and leave its metrics cache stale. Once it
+        // settles, reapply the current viewport and correct the window again, bounded, so a late completion has no effect.
+        private async Task RecoverWhenSettledAsync(IPage page, Task write)
+        {
+            try
+            {
+                await write.ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                return;
+            }
+
+            await RecoverViewportAsync(page).ConfigureAwait(false);
+        }
+
+        [SlopwatchSuppress("SW003", "Recovering an abandoned viewport write is best effort, background work")]
+        private async Task RecoverViewportAsync(IPage page)
+        {
+            var bound = ViewportBound(null) + MaxSizeWindowWait;
+            Task? sizing = null;
+            try
+            {
+                if (!await _windowBoundsGate.WaitAsync(bound, CancellationToken.None).ConfigureAwait(false))
+                {
+                    return;
+                }
+
+                if (page.IsClosed || page.ViewportSize is not { } current)
+                {
+                    _windowBoundsGate.Release();
+                    return;
+                }
+
+                var write = page.SetViewportSizeAsync(current.Width, current.Height);
+                using var limit = new CancellationTokenSource(bound);
+                try
+                {
+                    await write.WaitAsync(limit.Token).ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                    _windowBoundsGate.Release();
+                    if (write.IsCompleted)
+                    {
+                        _ = write.Exception;
+                    }
+                    else
+                    {
+                        _ = RecoverWhenSettledAsync(page, write);
+                    }
+
+                    return;
+                }
+
+                if ((_options.Connect is null && _options.Browser is null) || page.ViewportSize is null)
+                {
+                    _windowBoundsGate.Release();
+                    return;
+                }
+
+                sizing = SizeWindowLockedAsync(page, SizeWindowBound(null), notify: false);
+                await sizing.ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                if (sizing is null)
+                {
+                    _windowBoundsGate.Release();
+                }
+            }
+        }
+
+        private TimeSpan ViewportBound(OperationBudget? budget)
+        {
+            if (budget is not null)
+            {
+                return budget.Left > TimeSpan.Zero ? budget.Left : TimeSpan.FromMilliseconds(1);
+            }
+
+            return _actionTimeout > TimeSpan.Zero ? _actionTimeout : MaxSizeWindowWait;
+        }
+
+        private static EngineException ViewportTimeout() =>
+            new(EngineErrorCodes.OperationTimeout, "setViewport timed out", retryable: false);
+
+        private long NextViewportRevision(IPage page) =>
+            ++_viewportRevisions.GetValue(page, static _ => new ViewportRevision()).Value;
+
+        private void InvalidateViewportRevision(IPage page, long revision)
+        {
+            var version = _viewportRevisions.GetValue(page, static _ => new ViewportRevision());
+            if (version.Value == revision)
+            {
+                version.Value++;
+            }
+        }
+
+        private bool IsCurrentViewportRevision(IPage page, long revision) =>
+            _viewportRevisions.TryGetValue(page, out var version) && version.Value == revision;
+
+        private sealed class ViewportRevision
+        {
+            public long Value;
+        }
+
+        private TimeSpan SizeWindowBound(OperationBudget? budget)
+        {
             // The window's size is cosmetic, so a slow browser gets less than the call that sets the viewport has.
             var bound =
                 _actionTimeout > TimeSpan.Zero && _actionTimeout / 2 < MaxSizeWindowWait
@@ -7315,25 +7526,50 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 bound = budget.Left / 2;
             }
 
-            // Waited for as a whole: a sizing left behind still ends, and detaches its session. It never faults, so only the bound
-            // running out is suppressed.
-            await SendWindowBoundsAsync(page).WaitAsync(bound).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            return bound;
         }
 
         [SlopwatchSuppress(
             "SW003",
             "Sizing the window is best effort, as upstream has it: the viewport is already set"
         )]
-        private async Task SendWindowBoundsAsync(IPage page)
+        private async Task SendWindowBoundsAsync(IPage page, CancellationToken limit, bool notify)
         {
+            IJSHandle? documentWindow = null;
             try
             {
-                // The attach has no cap of its own, so a session that attaches late still reaches the detach below.
-                var session = await page.Context.NewCDPSessionAsync(page).ConfigureAwait(false);
+                var sessionTask = page.Context.NewCDPSessionAsync(page);
+                ICDPSession session;
+                try
+                {
+                    session = await sessionTask.WaitAsync(limit).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (limit.IsCancellationRequested)
+                {
+                    // A session that attaches after abandonment still needs detaching, and no bounds are written.
+                    _ = sessionTask.ContinueWith(
+                        static done =>
+                        {
+                            if (done.IsCompletedSuccessfully)
+                            {
+                                _ = DetachQuietlyAsync(done.Result);
+                            }
+                            else
+                            {
+                                _ = done.Exception;
+                            }
+                        },
+                        CancellationToken.None,
+                        TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default
+                    );
+                    return;
+                }
+
                 try
                 {
                     var version = (
-                        await session.SendAsync("Browser.getVersion").WaitAsync(MaxSizeWindowWait).ConfigureAwait(false)
+                        await session.SendAsync("Browser.getVersion").WaitAsync(limit).ConfigureAwait(false)
                     )!.Value;
                     if (
                         !version
@@ -7346,39 +7582,74 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     }
 
                     var window = (
-                        await session
-                            .SendAsync("Browser.getWindowForTarget")
-                            .WaitAsync(MaxSizeWindowWait)
-                            .ConfigureAwait(false)
+                        await session.SendAsync("Browser.getWindowForTarget").WaitAsync(limit).ConfigureAwait(false)
                     )!.Value;
-                    Task sent;
-
-                    // Read and sent as one step, so of two sizings in flight the newest viewport is sent last.
-                    lock (_windowBoundsLock)
+                    var bounds = window.GetProperty("bounds");
+                    if (page.ViewportSize is not { } wanted)
                     {
-                        if (page.ViewportSize is not { } size)
-                        {
-                            return;
-                        }
-
-                        sent = session.SendAsync(
-                            "Browser.setWindowBounds",
-                            new Dictionary<string, object>
-                            {
-                                ["windowId"] = window.GetProperty("windowId").GetInt32(),
-                                ["bounds"] = new Dictionary<string, object>
-                                {
-                                    ["width"] = size.Width,
-                                    ["height"] = size.Height,
-                                },
-                            }
-                        );
+                        return;
                     }
 
+                    if (
+                        bounds.GetProperty("width").GetInt32() == wanted.Width
+                        && bounds.GetProperty("height").GetInt32() == wanted.Height
+                    )
+                    {
+                        return;
+                    }
+
+                    if (notify)
+                    {
+                        // Taken before the bounds write, so a navigation that finishes while it is pending detaches the
+                        // handle and the notification never reaches the document loaded after the viewport change.
+                        var handle = page.EvaluateHandleAsync("() => window");
+                        try
+                        {
+                            documentWindow = await handle.WaitAsync(limit).ConfigureAwait(false);
+                        }
+                        catch (Exception)
+                        {
+                            WebSupport.DisposeWhenSettled(handle);
+                            limit.ThrowIfCancellationRequested();
+                        }
+                    }
+
+                    limit.ThrowIfCancellationRequested();
+                    var sent = session.SendAsync(
+                        "Browser.setWindowBounds",
+                        new Dictionary<string, object>
+                        {
+                            ["windowId"] = window.GetProperty("windowId").GetInt32(),
+                            ["bounds"] = new Dictionary<string, object>
+                            {
+                                ["width"] = wanted.Width,
+                                ["height"] = wanted.Height,
+                            },
+                        }
+                    );
+
+                    // Waited out so the gate cannot pass to another sizing while this write is still in flight.
                     await sent.WaitAsync(MaxSizeWindowWait).ConfigureAwait(false);
+                    limit.ThrowIfCancellationRequested();
+                    if (documentWindow is not null)
+                    {
+                        // Playwright applies the framed bounds and the page metrics together, so the page's resize
+                        // event fires before the correction. One more once the window matches lets a resize listener
+                        // read the corrected outer size, as upstream's listener does when it sizes the window before
+                        // the metrics.
+                        await documentWindow
+                            .EvaluateAsync("win => win.dispatchEvent(new Event('resize'))")
+                            .WaitAsync(limit)
+                            .ConfigureAwait(false);
+                    }
                 }
                 finally
                 {
+                    if (documentWindow is not null)
+                    {
+                        WebSupport.DisposeQuietly(documentWindow);
+                    }
+
                     // Not awaited: the detach of a page that holds a paused request does not answer.
                     _ = DetachQuietlyAsync(session);
                 }
@@ -8726,15 +8997,17 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         .ConfigureAwait(false);
                     break;
                 case LocatorAction.DoubleTap doubleTap:
-                    await element
-                        .DblClickAsync(
-                            new ElementHandleDblClickOptions
-                            {
-                                Timeout = budget.PlaywrightTimeout,
-                                Modifiers = Held(doubleTap.Modifiers),
-                            }
-                        )
-                        .ConfigureAwait(false);
+                    var dblClick = new ElementHandleDblClickOptions
+                    {
+                        Timeout = budget.PlaywrightTimeout,
+                        Modifiers = Held(doubleTap.Modifiers),
+                    };
+                    if (await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } dblPosition)
+                    {
+                        dblClick.Position = dblPosition;
+                    }
+
+                    await element.DblClickAsync(dblClick).ConfigureAwait(false);
                     break;
                 case LocatorAction.MultiTap multi
                     when _options.Touchscreen == true && multi.Pointer != TapPointer.Mouse:
@@ -8753,28 +9026,32 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     }
 
                     // One click sequence with a rising `detail`, as a person's triple click is.
-                    await element
-                        .ClickAsync(
-                            new ElementHandleClickOptions
-                            {
-                                Timeout = budget.PlaywrightTimeout,
-                                ClickCount = (int)multi.Count,
-                                Modifiers = Held(multi.Modifiers),
-                            }
-                        )
-                        .ConfigureAwait(false);
+                    var multiClick = new ElementHandleClickOptions
+                    {
+                        Timeout = budget.PlaywrightTimeout,
+                        ClickCount = (int)multi.Count,
+                        Modifiers = Held(multi.Modifiers),
+                    };
+                    if (await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } multiPosition)
+                    {
+                        multiClick.Position = multiPosition;
+                    }
+
+                    await element.ClickAsync(multiClick).ConfigureAwait(false);
                     break;
                 case LocatorAction.SecondaryTap secondary:
-                    await element
-                        .ClickAsync(
-                            new ElementHandleClickOptions
-                            {
-                                Timeout = budget.PlaywrightTimeout,
-                                Button = MouseButton.Right,
-                                Modifiers = Held(secondary.Modifiers),
-                            }
-                        )
-                        .ConfigureAwait(false);
+                    var secondaryClick = new ElementHandleClickOptions
+                    {
+                        Timeout = budget.PlaywrightTimeout,
+                        Button = MouseButton.Right,
+                        Modifiers = Held(secondary.Modifiers),
+                    };
+                    if (await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } secondaryPosition)
+                    {
+                        secondaryClick.Position = secondaryPosition;
+                    }
+
+                    await element.ClickAsync(secondaryClick).ConfigureAwait(false);
                     break;
                 case LocatorAction.LongPress press when _options.Touchscreen == true:
                     await WebTouch
@@ -8784,15 +9061,17 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         .ConfigureAwait(false);
                     break;
                 case LocatorAction.LongPress press:
-                    await element
-                        .ClickAsync(
-                            new ElementHandleClickOptions
-                            {
-                                Timeout = budget.PlaywrightTimeout,
-                                Delay = (float)(press.Duration ?? DefaultLongPress).TotalMilliseconds,
-                            }
-                        )
-                        .ConfigureAwait(false);
+                    var longClick = new ElementHandleClickOptions
+                    {
+                        Timeout = budget.PlaywrightTimeout,
+                        Delay = (float)(press.Duration ?? DefaultLongPress).TotalMilliseconds,
+                    };
+                    if (await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } longPosition)
+                    {
+                        longClick.Position = longPosition;
+                    }
+
+                    await element.ClickAsync(longClick).ConfigureAwait(false);
                     break;
                 case LocatorAction.Hover:
                     await HoverElementAsync(element, budget).ConfigureAwait(false);
@@ -8960,16 +9239,22 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// Hovers <paramref name="element"/>, through its label when the label is the only part a pointer can reach (e2e-inc/e2e#4020).
         /// .NET-only: Playwright refuses a checkbox or radio its own label draws or covers.
         /// </summary>
-        private static async Task HoverElementAsync(IElementHandle element, OperationBudget budget)
+        private async Task HoverElementAsync(IElementHandle element, OperationBudget budget)
         {
             var label = await HoverLabelAsync(element).ConfigureAwait(false);
             try
             {
-                await (label ?? element)
-                    .HoverAsync(
-                        new ElementHandleHoverOptions { Timeout = budget.PlaywrightTimeout, Force = label is not null }
-                    )
-                    .ConfigureAwait(false);
+                var hover = new ElementHandleHoverOptions
+                {
+                    Timeout = budget.PlaywrightTimeout,
+                    Force = label is not null,
+                };
+                if (label is null && await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } position)
+                {
+                    hover.Position = position;
+                }
+
+                await (label ?? element).HoverAsync(hover).ConfigureAwait(false);
             }
             finally
             {
@@ -10693,9 +10978,13 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
             else
             {
-                await element
-                    .ClickAsync(new ElementHandleClickOptions { Timeout = budget.PlaywrightTimeout })
-                    .ConfigureAwait(false);
+                var uploadClick = new ElementHandleClickOptions { Timeout = budget.PlaywrightTimeout };
+                if (await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } uploadPosition)
+                {
+                    uploadClick.Position = uploadPosition;
+                }
+
+                await element.ClickAsync(uploadClick).ConfigureAwait(false);
             }
             IFileChooser chooser;
             try
@@ -10731,7 +11020,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// still fails <c>NOT_ACTIONABLE</c>. The choice is read again until the control or a label renders, within the deadline. With
         /// <paramref name="trial"/>, it waits for the checks alone and clicks nothing.
         /// </summary>
-        private static async Task ClickControlAsync(
+        private async Task ClickControlAsync(
             IElementHandle element,
             string verb,
             OperationBudget budget,
@@ -10797,6 +11086,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         Y = (float)position.GetProperty("y").GetDouble(),
                     };
                 }
+                else if (await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } subframePosition)
+                {
+                    options.Position = subframePosition;
+                }
 
                 await element.ClickAsync(options).ConfigureAwait(false);
                 return;
@@ -10828,6 +11121,47 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             finally
             {
                 WebSupport.DisposeQuietly(label);
+            }
+        }
+
+        /// <summary>
+        /// The padding-box <see cref="Position"/> Playwright's pointer action takes (its own border box plus
+        /// <c>getElementBorderWidth</c>), so Playwright aims <see cref="WebTouch.TrySubframeClickPointAsync"/>'s page point while keeping
+        /// its actionability checks and retries. Null for a main-frame target or when the frame could not be read. .NET-only: upstream's
+        /// CDP engine dispatches input at the page point itself.
+        /// </summary>
+        private async Task<Position?> SubframePositionAsync(IElementHandle element, OperationBudget budget)
+        {
+            if (await WebTouch.TrySubframeClickPointAsync(Page, element, budget).ConfigureAwait(false) is not { } point)
+            {
+                return null;
+            }
+
+            try
+            {
+                var box = await budget.WithinAsync(element.BoundingBoxAsync()).ConfigureAwait(false);
+                if (box is null)
+                {
+                    return null;
+                }
+
+                var border = await budget
+                    .WithinAsync(element.EvaluateAsync<JsonElement>(PageScript.BorderWidth))
+                    .ConfigureAwait(false);
+                var left =
+                    border.ValueKind == JsonValueKind.Object && border.TryGetProperty("left", out var l)
+                        ? l.GetDouble()
+                        : 0;
+                var top =
+                    border.ValueKind == JsonValueKind.Object && border.TryGetProperty("top", out var t)
+                        ? t.GetDouble()
+                        : 0;
+                return new Position { X = (float)(point.X - box.X - left), Y = (float)(point.Y - box.Y - top) };
+            }
+            catch (Exception ex) when (ex is EngineException || WebErrors.IsPlaywright(ex))
+            {
+                // Playwright's own click handles a detached or gone element with its own wording; a failed read leaves the point it computes.
+                return null;
             }
         }
 
@@ -12471,7 +12805,9 @@ internal static partial class WebErrors
     private static partial Regex NotEditablePattern();
 
     [GeneratedRegex(
-        "execution context was destroyed|because of a navigation|navigating and changing the content|frame was detached|frame got detached|node is detached from document",
+        "execution context was destroyed|because of a navigation|navigating and changing the content|frame was detached|frame got detached|node is detached from document|"
+            + "Cannot find context with specified id|Inspected target navigated or closed|Cannot find default execution context|"
+            + "Frame with the given id was not found|No frame for given id found|uniqueContextId not found",
         RegexOptions.IgnoreCase
     )]
     private static partial Regex NavigationRacePattern();

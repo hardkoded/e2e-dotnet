@@ -66,9 +66,7 @@ public sealed class V2EngineTargetTests
             Engine = engine,
         };
 
-        var error = Assert.Throws<ConfigurationException>(() =>
-            TargetEngines.Create(target, headless: null, mobile: null)
-        );
+        var error = Assert.Throws<ConfigurationException>(() => TargetEngines.Create(target, headless: null));
 
         Assert.Equal("INVALID_CONFIG", error.Code);
     }

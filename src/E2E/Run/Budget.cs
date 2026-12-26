@@ -171,6 +171,23 @@ internal sealed class AttemptBudget : IDisposable
     /// </summary>
     public Task AbortAsync() => CancelAsync(byOwner: false);
 
+    /// <summary>
+    /// Cancels the body's operations once the body ended, and only them: the test's own signal stays as it is, so nothing reads what this ends as a
+    /// timeout (upstream's <c>attemptAbort.abort()</c>, whose reason is not a <c>TestTimeoutError</c>).
+    /// </summary>
+    public async Task AbortBodyAsync()
+    {
+        try
+        {
+            await _body.CancelAsync().ConfigureAwait(false);
+        }
+        catch (ObjectDisposedException released)
+        {
+            // The session was released already: its operations are cancelled with it.
+            System.Diagnostics.Debug.WriteLine(released.Message);
+        }
+    }
+
     /// <summary>Cancels the running phase's operations, as upstream's close does for the operations the test left running.</summary>
     public Task CancelCurrentAsync() => CancelAsync(byOwner: true);
 

@@ -19,7 +19,7 @@ public sealed class SessionHooksViewportSwipeLocationArtifactsTests : IDisposabl
         GC.SuppressFinalize(this);
     }
 
-    private static async Task<string> Location(DeviceSession session) =>
+    private static async Task<string> Location(MobileSurface session) =>
         (await session.ObserveAsync(CancellationToken.None)).Route;
 
     private static JsonObject PinOnly() =>
@@ -35,7 +35,7 @@ public sealed class SessionHooksViewportSwipeLocationArtifactsTests : IDisposabl
             return new JsonObject { ["path"] = file };
         });
 
-    private static async Task<Blob> ShotAsync(DeviceSession session) =>
+    private static async Task<Blob> ShotAsync(MobileSurface session) =>
         await session.ScreenshotBlobAsync(null, OperationContext.Test, CancellationToken.None)
         ?? throw new InvalidOperationException("no screenshot");
 
@@ -67,7 +67,7 @@ public sealed class SessionHooksViewportSwipeLocationArtifactsTests : IDisposabl
         // Nothing pinned, nothing opened, no title: no location, and never an invented URL.
         var cold = Harness.Create(pinned: false);
         var coldSession = await OpenAttempt(cold);
-        await coldSession.Surface.OpenAppAsync("Settings", cancellationToken: CancellationToken.None);
+        await coldSession.OpenAppAsync("Settings", cancellationToken: CancellationToken.None);
         cold.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
             FakeDeviceClient.NodesOnly([N("@e1", type: "button", rect: new Rect(0, 0, 10, 10))])
         );
@@ -82,8 +82,8 @@ public sealed class SessionHooksViewportSwipeLocationArtifactsTests : IDisposabl
         // A third of the 390x844 viewport: the mask scales the Password field's bounds (y=270, 44 tall) to the image.
         var files = new List<string>();
         Writes(h, PngCodec.Encode(PngCodec.Solid(130, 282, 3, 200)), files);
-        DeviceSession? session = null;
-        DeviceSession? next = null;
+        MobileSurface? session = null;
+        MobileSurface? next = null;
         try
         {
             session = await OpenAttempt(h, _artifactsDir);
