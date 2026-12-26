@@ -160,6 +160,7 @@ export default defineConfig({
                             label: "Email",
                             items: [
                                 { label: "AgentMail", slug: "integrations/agentmail" },
+                                { label: "Humanless", slug: "integrations/humanless" },
                                 { label: "Resend", slug: "integrations/resend" },
                                 { label: "MailDev", slug: "integrations/maildev" },
                             ],
