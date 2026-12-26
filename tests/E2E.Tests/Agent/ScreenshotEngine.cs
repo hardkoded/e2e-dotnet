@@ -14,19 +14,22 @@ namespace E2E.Tests.Agent;
 /// </summary>
 internal sealed class ScreenshotEngine
 {
-    private readonly EngineHandle _inner;
     private readonly Func<int, byte[]>? _shot;
     private int _screenshots;
     private int _secure;
-    private string? _artifactsDir;
 
     public ScreenshotEngine(DocumentWorld world, Func<int, byte[]>? shot = null)
     {
         _shot = shot;
-        _inner = E2E.Engine.DocumentEngine.Create(world);
-        Handle = EngineHandleWrap.Wrap(_inner, spec => spec with { Observe = async (context, options) =>
+        var inner = E2E.Engine.DocumentEngine.Create(world);
+        Engine = EngineDefinitionWrap.Wrap(inner, handle =>
+        {
+            var observe = handle.Observe!;
+            return handle with
+            {
+                Observe = async (options, call) =>
                 {
-                    var snapshot = await _inner.Observe!(context, options).ConfigureAwait(false);
+                    var snapshot = await observe(options, call).ConfigureAwait(false);
                     _secure = LocatorResolver.Walk([snapshot.Root]).Count(node => node.States?.Secure == true);
                     if (options?.Pixels == true && _shot is not null)
                     {
@@ -40,11 +43,12 @@ internal sealed class ScreenshotEngine
                     }
 
                     return snapshot;
-                }, Artifacts = new EngineArtifactsSpec
+                },
+                Artifacts = new EngineArtifacts
                 {
                     Screenshot = (_, _) =>
                     {
-                        if (_shot is null || _artifactsDir is null)
+                        if (_shot is null)
                         {
                             throw new EngineException(
                                 "UNSUPPORTED_CAPABILITY",
@@ -54,16 +58,13 @@ internal sealed class ScreenshotEngine
 
                         return Task.FromResult(Blob.FromBytes(Capture(), "image/png"));
                     },
-                }, StartAttempt = context =>
-                {
-                    _artifactsDir = context.ArtifactsDir;
-                    EngineHandleWrap.BindStart(_inner, context);
-                    return _inner.StartAttempt!(context);
-                } });
+                },
+            };
+        });
     }
 
-    /// <summary>The handle of this engine, over the document engine's.</summary>
-    public EngineHandle Handle { get; }
+    /// <summary>The engine, over the document engine's.</summary>
+    public Engine<object> Engine { get; }
 
     public int Screenshots => Volatile.Read(ref _screenshots);
 

@@ -295,7 +295,7 @@ protected override IEngine CreateEngine() => new WebEngineAdapter(new WebEngineO
 });
 ```
 
-Override `CreateEngineHandle()` instead to supply an `EngineHandle`, served as it is.
+Override `CreateEngineHandle()` instead to supply an `EngineHandle`, served as it is, or `CreateEngineDefinition()` to supply an `Engine<TWorkerData>`, such as `DocumentEngine.Create(world)`.
 
 `BrowserName` picks the browser, `Headless` follows `E2E_HEADLESS`, and
 `Touchscreen = true` emulates a touchscreen on Chromium (touch taps and
@@ -305,7 +305,7 @@ Firefox or WebKit, `INVALID_CONFIG` on a persistent context),
 (docs/reference/web.mdx, "WebEngineAdapter options"). On Electron,
 `ElectronOptions.Touchscreen = true` emulates a touchscreen in every window and
 frame for touch taps and gestures. To test without a browser or
-model, override `CreateEngineHandle()` to return `DocumentEngine.Create(world)` and `CreateModel()`
+model, override `CreateEngineDefinition()` to return `DocumentEngine.Create(world)` and `CreateModel()`
 to return a scripted `IAgentModel`.
 
 Hosted browsers the port ships: Kernel (`E2E.Kernel`, `new KernelProvider()`,

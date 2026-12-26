@@ -63,7 +63,7 @@ public sealed class TheActionChangeDeadlineTests
         E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = engine.Handle,
+                Definition = engine.Engine,
                 Model = model,
                 AgentExecutor = executor,
                 BaseUrl = "https://app.test",

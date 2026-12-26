@@ -77,7 +77,7 @@ public abstract class E2EFixture
     /// <summary>Secrets declared in the config, with <c>E2E_SECRET_{NAME}</c> overrides.</summary>
     protected Secrets Secrets => Config.Secrets;
 
-    /// <summary>Browser engine. Override to supply a custom engine, or a <see cref="DocumentEngine"/> handle through <see cref="CreateEngineHandle"/>.</summary>
+    /// <summary>Browser engine. Override to supply a custom engine, a <see cref="DocumentEngine"/> through <see cref="CreateEngineDefinition"/>, or an <see cref="EngineHandle"/> through <see cref="CreateEngineHandle"/>.</summary>
     protected virtual IEngine CreateEngine() => new WebEngineAdapter();
 
     /// <summary>

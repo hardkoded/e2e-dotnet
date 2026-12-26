@@ -38,7 +38,7 @@ public sealed class VisionOnWaitForAndExtractTests
                     }
                 );
             },
-            engine.Handle,
+            engine.Engine,
             judge
         );
 
@@ -65,7 +65,7 @@ public sealed class VisionOnWaitForAndExtractTests
                     ).Heading
                 );
             },
-            new ScreenshotEngine(World(), _ => ScreenshotEngine.Png()).Handle,
+            new ScreenshotEngine(World(), _ => ScreenshotEngine.Png()).Engine,
             judge
         );
 
@@ -90,7 +90,7 @@ public sealed class VisionOnWaitForAndExtractTests
                 await ctx.Screen.NavigateAsync("/about");
                 await ctx.Agent.ExtractAsync<Reading>("the heading", new ExtractOptions { Vision = VisionMode.Only });
             },
-            new ScreenshotEngine(World(), _ => ScreenshotEngine.Png()).Handle,
+            new ScreenshotEngine(World(), _ => ScreenshotEngine.Png()).Engine,
             judge
         );
 
@@ -111,7 +111,7 @@ public sealed class VisionOnWaitForAndExtractTests
                 await ctx.Screen.NavigateAsync("/about");
                 await ctx.Agent.WaitForAsync("the heading is About", new WaitForOptions { Vision = VisionMode.Only });
             },
-            new ScreenshotEngine(World()).Handle,
+            new ScreenshotEngine(World()).Engine,
             judge
         );
 
@@ -138,7 +138,7 @@ public sealed class VisionOnWaitForAndExtractTests
                 Assert.Equal("POLICY_DENIED", denied.Code);
                 Assert.Contains("MASKING_UNPROVEN", denied.Message, StringComparison.Ordinal);
             },
-            engine.Handle,
+            engine.Engine,
             judge
         );
 
@@ -156,7 +156,7 @@ public sealed class VisionOnWaitForAndExtractTests
                 await ctx.Screen.NavigateAsync("/about");
                 await ctx.Agent.AssertAsync("the heading is About", new AssertOptions { Vision = (VisionMode)7 });
             },
-            new ScreenshotEngine(World(), _ => ScreenshotEngine.Png()).Handle,
+            new ScreenshotEngine(World(), _ => ScreenshotEngine.Png()).Engine,
             new ScriptedModel(_ => ModelResponses.Done("passed", "it does"))
         );
 
@@ -167,14 +167,14 @@ public sealed class VisionOnWaitForAndExtractTests
 
     private static async Task<CoreTests.Attempt> RunAsync(
         Func<TestContext, Task> body,
-        EngineHandle engine,
+        Engine<object> engine,
         ScriptedModel judge
     )
     {
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = engine,
+                Definition = engine,
                 Model = judge,
                 Judge = judge,
                 BaseUrl = "https://app.test",
@@ -214,9 +214,14 @@ public sealed class VisionOnWaitForAndExtractTests
         public MaskingNothingEngine(DocumentWorld world)
         {
             var inner = E2E.Engine.DocumentEngine.Create(world);
-            Handle = EngineHandleWrap.Wrap(inner, spec => spec with { Observe = async (context, options) =>
+            Engine = EngineDefinitionWrap.Wrap(inner, handle =>
+            {
+                var observe = handle.Observe!;
+                return handle with
+                {
+                    Observe = async (options, call) =>
                     {
-                        var snapshot = await inner.Observe!(context, options).ConfigureAwait(false);
+                        var snapshot = await observe(options, call).ConfigureAwait(false);
                         return options?.Pixels == true
                             ? snapshot with
                             {
@@ -224,19 +229,22 @@ public sealed class VisionOnWaitForAndExtractTests
                                 MaskedRegionCount = 0,
                             }
                             : snapshot;
-                    }, Artifacts = new EngineArtifactsSpec
+                    },
+                    Artifacts = new EngineArtifacts
                     {
-                        Screenshot = (_, context) =>
+                        Screenshot = (_, _) =>
                             Task.FromException<Blob>(
                                 new EngineException(
                                     "UNSUPPORTED_CAPABILITY",
                                     "screenshots is not supported by this engine."
                                 )
                             ),
-                    } });
+                    },
+                };
+            });
         }
 
-        /// <summary>The handle of this engine, over the document engine's.</summary>
-        public EngineHandle Handle { get; }
+        /// <summary>The engine, over the document engine's.</summary>
+        public Engine<object> Engine { get; }
     }
 }

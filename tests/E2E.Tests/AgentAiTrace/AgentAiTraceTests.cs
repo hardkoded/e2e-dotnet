@@ -76,7 +76,7 @@ public sealed class AgentAiTraceTests : IDisposable
             new RunProjectOptions
             {
                 Tests = tests,
-                EngineHandle = E2E.Engine.DocumentEngine.Create(CounterPage.World()),
+                EngineDefinition = E2E.Engine.DocumentEngine.Create(CounterPage.World()),
                 Agents = model is null
                     ? null
                     : new Dictionary<string, AgentOptions> { ["default"] = new() { Model = model } },

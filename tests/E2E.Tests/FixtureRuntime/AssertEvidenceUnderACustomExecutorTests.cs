@@ -27,7 +27,7 @@ public sealed class AssertEvidenceUnderACustomExecutorTests
         var engine = new ScreenshotEngine(new DocumentWorld().Map("/", page => page.Paragraph("holds")), _ =>
             ScreenshotEngine.Png()
         );
-        await using var session = await StartAsync(engine.Handle, root, TimeSpan.FromMilliseconds(300));
+        await using var session = await StartAsync(engine.Engine, root, TimeSpan.FromMilliseconds(300));
         await session.Screen.NavigateAsync("/");
 
         await session.Agent.AssertAsync("the screen holds");
@@ -47,7 +47,7 @@ public sealed class AssertEvidenceUnderACustomExecutorTests
     {
         var root = TempRoot();
         var engine = new HungScreenshotEngine(new DocumentWorld().Map("/", page => page.Paragraph("holds")));
-        await using var session = await StartAsync(engine.Handle, root, TimeSpan.FromMilliseconds(300));
+        await using var session = await StartAsync(engine.Engine, root, TimeSpan.FromMilliseconds(300));
         await session.Screen.NavigateAsync("/");
         var watch = System.Diagnostics.Stopwatch.StartNew();
 
@@ -70,11 +70,11 @@ public sealed class AssertEvidenceUnderACustomExecutorTests
         return root;
     }
 
-    private static Task<E2ESession> StartAsync(EngineHandle engine, string root, TimeSpan actionTimeout) =>
+    private static Task<E2ESession> StartAsync(Engine<object> engine, string root, TimeSpan actionTimeout) =>
         E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = engine,
+                Definition = engine,
                 AgentExecutor = Judging,
                 BaseUrl = "https://app.test",
                 ProjectRoot = root,
@@ -91,10 +91,10 @@ public sealed class AssertEvidenceUnderACustomExecutorTests
         public HungScreenshotEngine(DocumentWorld world)
         {
             var inner = E2E.Engine.DocumentEngine.Create(world);
-            Handle = EngineHandleWrap.Wrap(inner, spec => spec with { Artifacts = new EngineArtifactsSpec
+            Engine = EngineDefinitionWrap.Wrap(inner, handle => handle with { Artifacts = new EngineArtifacts
                     {
                         // Upstream's `artifacts.screenshot`, which the engine never answers.
-                        Screenshot = (_, context) =>
+                        Screenshot = (_, _) =>
                         {
                             Interlocked.Increment(ref _screenshots);
                             return new TaskCompletionSource<Blob>().Task;
@@ -102,8 +102,8 @@ public sealed class AssertEvidenceUnderACustomExecutorTests
                     } });
         }
 
-        /// <summary>The handle of this engine, over the document engine's.</summary>
-        public EngineHandle Handle { get; }
+        /// <summary>The engine, over the document engine's.</summary>
+        public Engine<object> Engine { get; }
 
         public int Screenshots => Volatile.Read(ref _screenshots);
     }

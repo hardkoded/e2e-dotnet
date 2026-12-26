@@ -420,7 +420,7 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
         var thrown = Assert.Throws<ConfigurationException>(() => WebEngineAdapter.SurfaceOf(engine));
         Assert.Equal("INVALID_CONFIG", thrown.Code);
         Assert.Contains("SurfaceOf(context)", thrown.Message, StringComparison.Ordinal);
-        Assert.Null(WebEngineAdapter.SurfaceOf(new DocumentEngineAdapter(new DocumentWorld())));
+        Assert.Null(WebEngineAdapter.SurfaceOf(DocumentEngine.Create(new DocumentWorld())));
         Assert.Null(WebEngineAdapter.SurfaceOf(prepared));
         Assert.Null(WebEngineAdapter.SurfaceOf(alice));
         Assert.Null(WebEngineAdapter.SurfaceOf(bob));
