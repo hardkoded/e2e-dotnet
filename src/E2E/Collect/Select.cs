@@ -567,6 +567,19 @@ internal static class Selector
         return widened;
     }
 
+    /// <summary>The skip of a test its <c>platforms</c> or <c>targets</c> keep off a target (the first two rules of upstream's <c>standing</c>); null when it runs there.</summary>
+    internal static SkipInfo? OffTarget(
+        IReadOnlyList<string>? platforms,
+        IReadOnlyList<string>? targets,
+        string platform,
+        string targetName
+    ) =>
+        platforms is not null && !platforms.Contains(platform)
+            ? new SkipInfo("platform-unavailable", OffTargetReason("platforms", platforms))
+        : targets is not null && !targets.Contains(targetName)
+            ? new SkipInfo("target-unavailable", OffTargetReason("targets", targets))
+        : null;
+
     /// <summary>Why a <c>platforms</c> or <c>targets</c> list keeps a test off a target, inside the report's limit on a skip reason (upstream's <c>offTargetReason</c>).</summary>
     internal static string OffTargetReason(string option, IReadOnlyList<string> names) =>
         TextRules.TruncateUtf8($"test declares {option} [{string.Join(", ", names)}]", TextRules.MaxSkipReasonBytes);
@@ -641,22 +654,9 @@ internal static class Selector
             }
         }
 
-        if (options.Platforms is not null && !options.Platforms.Contains(target.Platform))
+        if (OffTarget(options.Platforms, options.Targets, target.Platform, target.Name) is { } offTarget)
         {
-            return pair with
-            {
-                Disposition = Disposition.Filtered,
-                Skip = new SkipInfo("platform-unavailable", OffTargetReason("platforms", options.Platforms)),
-            };
-        }
-
-        if (options.Targets is not null && !options.Targets.Contains(target.Name))
-        {
-            return pair with
-            {
-                Disposition = Disposition.Filtered,
-                Skip = new SkipInfo("target-unavailable", OffTargetReason("targets", options.Targets)),
-            };
+            return pair with { Disposition = Disposition.Filtered, Skip = offTarget };
         }
 
         // Targets are graded from the engine's declared capability set and the kind of app the target declares.

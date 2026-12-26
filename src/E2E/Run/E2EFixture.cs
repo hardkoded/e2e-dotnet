@@ -383,8 +383,67 @@ public abstract class E2EFixture
     }
 
     /// <summary>The target this fixture runs on: <see cref="TargetName"/>, which needs overriding when the config declares several.</summary>
-    private TargetConfig DeclaredTarget =>
+    internal TargetConfig DeclaredTarget =>
         SelectTarget.Select(Config.Targets, TargetName, "override E2EFixture.TargetName");
+
+    /// <summary>Whether <paramref name="layer"/> is a serial group of this adapter.</summary>
+    internal virtual bool IsSerialLayer(Type layer) => false;
+
+    /// <summary>
+    /// <see cref="OffTargetOf"/> for a test that skips without a session (<c>[Fixme]</c>), whose engine is built only to read its platform.
+    /// </summary>
+    internal OffTargetException? OffTargetWithoutSession(System.Reflection.MethodBase testMethod) =>
+        OffTargetOf(testMethod, () =>
+        {
+            var declared = DeclaredTarget;
+            return declared.Engine is not null || declared.EngineHandle is not null
+                ? declared.Platform
+                : CreateEngineDefinition()?.Platform ?? CreateEngineHandle()?.Platform ?? CreateEngine().Platform;
+        });
+
+    /// <summary>
+    /// The <c>[Platforms]</c> and <c>[Targets]</c> of the test. Refuses a bad option, or one a member of a serial group sets, with
+    /// <c>COLLECTION_ERROR</c>, as collection does.
+    /// </summary>
+    internal TestTargetOptions TargetOptionsOf(System.Reflection.MethodBase? testMethod)
+    {
+        var scope = TestTargetOptions.Of(GetType(), testMethod, IsSerialLayer);
+        return scope.Error is null ? scope : throw new ConfigurationException("COLLECTION_ERROR", scope.Error);
+    }
+
+    /// <summary>
+    /// Why the <c>[Platforms]</c> or <c>[Targets]</c> of the test keep it off this fixture's target; null when it runs on it. A target name
+    /// the config does not declare is a <c>COLLECTION_ERROR</c>. <paramref name="platform"/> is asked only when the test names platforms.
+    /// </summary>
+    private OffTargetException? OffTargetOf(System.Reflection.MethodBase? testMethod, Func<string> platform)
+    {
+        if (testMethod is null)
+        {
+            return null;
+        }
+
+        var scope = TargetOptionsOf(testMethod);
+        if (scope.Platforms is null && scope.Targets is null)
+        {
+            return null;
+        }
+
+        if (scope.Targets is { } targets)
+        {
+            HostTestFilters.RequireConfiguredTargets(
+                testMethod.Name,
+                TestFile ?? GetType().Name,
+                targets,
+                [.. Config.Targets.Select(target => target.Name)]
+            );
+        }
+
+        var declared = DeclaredTarget;
+        var runsOn = scope.Platforms is null ? declared.Platform : platform();
+        return Selector.OffTarget(scope.Platforms, scope.Targets, runsOn, declared.Name) is { } skip
+            ? new OffTargetException(skip, declared.Name, runsOn)
+            : null;
+    }
 
     /// <summary>The <c>app.url</c> of the target.</summary>
     protected virtual string? BaseUrl => SessionHandover.HostTarget?.App.Url ?? DeclaredTarget.App.Url;
@@ -575,6 +634,20 @@ public abstract class E2EFixture
             : null;
         var handle = definition is null ? declared.EngineHandle ?? CreateEngineHandle() : null;
 
+        // An off-target test is judged before anything starts for it. The platform is the one the engine reports, which a fixture that
+        // builds its own engine knows and the config may not.
+        IEngine? built = null;
+        if (
+            OffTargetOf(testMethod, () =>
+                definition?.Platform ?? handle?.Platform ?? (built = CreateEngine()).Platform
+            ) is
+            { } offTarget
+        )
+        {
+            await ReleaseUnstartedAttemptAsync().ConfigureAwait(false);
+            throw offTarget;
+        }
+
         // Services start before the tests, and each test reads their values.
         // A test a host runs (open_session {test}) takes the services the host acquired for that open, as upstream's test runs with the
         // host's; it starts none of its own. A host that carried no view falls back to the running values of its target.
@@ -645,7 +718,7 @@ public abstract class E2EFixture
 
         // The replay cache keys on the declared app: its identity keeps a free port at :0, so entries survive the port changing every run.
         // A fixture that points BaseUrl somewhere else is keyed by that URL, in the declared app's identity and environment.
-        var engine = handle is null && definition is null ? CreateEngine() : null;
+        var engine = handle is null && definition is null ? built ?? CreateEngine() : null;
         if (definition is null && handle is null)
         {
             TargetApps.CheckAllPermissions(

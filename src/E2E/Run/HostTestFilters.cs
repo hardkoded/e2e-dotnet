@@ -307,6 +307,40 @@ internal static class HostTestFilters
         await WriteReportAsync(config, selection, cancellationToken, resultsRoot).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Reports a test its <c>platforms</c> or <c>targets</c> keep off the target as skipped, not selected, with no attempt (upstream's
+    /// <c>nonRunResult</c> of an off-target pair).
+    /// </summary>
+    public static async Task ReportOffTargetAsync(
+        E2EConfig config,
+        DiscoveredTest test,
+        OffTargetException offTarget,
+        TargetConfig runsOn,
+        string? resultsRoot,
+        CancellationToken cancellationToken
+    )
+    {
+        ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(test);
+        ArgumentNullException.ThrowIfNull(offTarget);
+        var collection = Collect(
+            [test],
+            SourceFiles(config.ProjectRoot),
+            config.AllSecrets.Select(secret => (secret.Name, secret.Value)).ToList(),
+            out _
+        );
+        var result = LeftOutResult(
+            collection.Tests[0],
+            Resolve(config, [], target: runsOn).Targets[0],
+            offTarget.Skip
+        ) with
+        {
+            Platform = offTarget.Platform,
+        };
+        var selection = new HostSelection(new Dictionary<string, string>(StringComparer.Ordinal), [result], [], null);
+        await WriteReportAsync(config, selection, cancellationToken, resultsRoot, runsOn).ConfigureAwait(false);
+    }
+
     // One filter's call as the `filter` setup step: started as it begins, finished with how long it took and, for a call that did not answer, how it ended.
     private static async Task<FilterCall> FilterStepAsync(string name, Func<Task<FilterCall>> work)
     {
@@ -359,7 +393,8 @@ internal static class HostTestFilters
         E2EConfig config,
         HostSelection selection,
         CancellationToken cancellationToken,
-        string? resultsRoot = null
+        string? resultsRoot = null,
+        TargetConfig? runsOn = null
     )
     {
         ArgumentNullException.ThrowIfNull(config);
@@ -371,14 +406,13 @@ internal static class HostTestFilters
 
         try
         {
+            var declared = runsOn ?? config.Target;
             var target = new ReportTarget(
-                config.Target.Name,
+                declared.Name,
                 0,
-                config.Target.Platform,
+                declared.Platform,
                 BuildReport.DescribeTarget(null),
-                Redactor
-                    .For(config.AllSecrets)
-                    .Redact(TargetApps.DeclaredAppIdentity(config.Target, config.ProjectRoot))
+                Redactor.For(config.AllSecrets).Redact(TargetApps.DeclaredAppIdentity(declared, config.ProjectRoot))
             );
             await ReportFile
                 .WriteLeftOutAsync(
@@ -386,7 +420,7 @@ internal static class HostTestFilters
                     target,
                     config.ProjectRoot,
                     resultsRoot ?? OutputLayout.Of(config.Output).Results,
-                    Resolve(config, []),
+                    Resolve(config, [], target: runsOn),
                     cancellationToken
                 )
                 .ConfigureAwait(false);
@@ -505,17 +539,7 @@ internal static class HostTestFilters
             // Checked against every target the config declares, not the ones the run kept: a test scoped to a target this run left out is valid, and unselected.
             if (targetNames is not null)
             {
-                foreach (var name in test.Scope?.Targets ?? [])
-                {
-                    if (!targetNames.Contains(name))
-                    {
-                        throw new ConfigurationException(
-                            "COLLECTION_ERROR",
-                            $"test \"{test.Title}\" in {file} names target \"{name}\", which targets does not define; configured: {string.Join(", ", targetNames)}"
-                                + Suggestions.DidYouMean(name, targetNames)
-                        );
-                    }
-                }
+                RequireConfiguredTargets(test.Title, file, test.Scope?.Targets ?? [], targetNames);
             }
 
             // The id a session reports for the test: its class and method (.NET-only: the report names a test by what the framework runs).
@@ -571,6 +595,27 @@ internal static class HostTestFilters
             ],
             Tests = tests,
         };
+    }
+
+    /// <summary>Refuses a <c>targets</c> name the config does not declare (upstream's <c>configuredNames</c>).</summary>
+    internal static void RequireConfiguredTargets(
+        string title,
+        string file,
+        IReadOnlyList<string> targets,
+        IReadOnlyList<string> targetNames
+    )
+    {
+        foreach (var name in targets)
+        {
+            if (!targetNames.Contains(name))
+            {
+                throw new ConfigurationException(
+                    "COLLECTION_ERROR",
+                    $"test \"{title}\" in {file} names target \"{name}\", which targets does not define; configured: {string.Join(", ", targetNames)}"
+                        + Suggestions.DidYouMean(name, targetNames)
+                );
+            }
+        }
     }
 
     /// <summary>

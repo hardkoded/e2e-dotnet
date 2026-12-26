@@ -728,6 +728,10 @@ browsers or two builds of one app, instead of reading the viewport in a setup.
 With both, the test runs on the targets that match both. It does not change
 the fixture types.
 
+Every run applies them, with or without a test filter. A skipped test starts no
+session, and `report.json` lists it as skipped and not selected. The platform is
+the one the test's engine reports.
+
 ```csharp
 [Targets("chromium")]
 public async Task TwoUsers() { /* ... */ }

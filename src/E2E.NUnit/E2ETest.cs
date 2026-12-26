@@ -253,6 +253,8 @@ public abstract partial class E2ETest : E2EFixture
             if (HasSession)
             {
                 HandOverAttempt();
+                // A member that sets [Platforms] or [Targets] is refused, though it starts no session of its own.
+                _ = TargetOptionsOf(method);
                 CurrentSession?.StartSerialMember(
                     CacheTitle(current.Test),
                     current.Test.MethodName,
@@ -297,6 +299,10 @@ public abstract partial class E2ETest : E2EFixture
             await started.ConfigureAwait(false);
             await RequireAppErrorsForSessionAsync().ConfigureAwait(false);
         }
+        catch (OffTargetException offTarget) when (method is not null)
+        {
+            await SkipOffTargetAsync(method, offTarget, cancellationToken).ConfigureAwait(false);
+        }
         catch (SetupFailedException failure)
         {
             var discovered = method is null
@@ -327,10 +333,43 @@ public abstract partial class E2ETest : E2EFixture
     private static void RecordSetupFailure(ConfigurationException refused) =>
         TestExecutionContext.CurrentContext.CurrentTest.Properties.Set(SetupFailureProperty, refused);
 
+    // A test its [Platforms] or [Targets] keep off this target is reported, and skips before its session starts.
+    private async Task SkipOffTargetAsync(
+        MethodInfo method,
+        OffTargetException offTarget,
+        CancellationToken cancellationToken
+    )
+    {
+        var discovered = RunSelection
+            .Discover([GetType()], GetType().Assembly, includeExplicit: true)
+            .FirstOrDefault(test => test.Title == method.Name);
+        if (discovered is not null)
+        {
+            await HostTestFilters
+                .ReportOffTargetAsync(
+                    Config,
+                    discovered,
+                    offTarget,
+                    DeclaredTarget,
+                    ResultsDirectory,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
+
+        Assert.Ignore(offTarget.Skip.Reason);
+    }
+
     // A test registered with [Fixme] that the run fixture did not collect (an [Explicit] fixture runs alone) is reported here, and skips before its session starts.
     private async Task SkipFixmeWithoutSessionAsync(MethodInfo method, FixmeAttribute fixme)
     {
         var token = global::NUnit.Framework.TestContext.CurrentContext.CancellationToken;
+        // Upstream's standing: platforms and targets are judged before a skip.
+        if (OffTargetWithoutSession(method) is { } offTarget)
+        {
+            await SkipOffTargetAsync(method, offTarget, token).ConfigureAwait(false);
+        }
+
         var discovered = RunSelection
             .Discover([GetType()], GetType().Assembly, includeExplicit: true)
             .FirstOrDefault(test => test.Fixme && test.Title == method.Name);
@@ -589,6 +628,8 @@ public abstract partial class E2ETest : E2EFixture
     }
 
     private Exception? _serialFailure;
+
+    internal override bool IsSerialLayer(Type layer) => layer.IsDefined(typeof(SerialAttribute), true);
 
     internal override bool InSerialGroup => IsSerial;
 
