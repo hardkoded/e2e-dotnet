@@ -317,9 +317,10 @@ public abstract partial class E2ETest : E2EFixture
         {
             await session.SettleAttemptAsync(current.CancellationToken).ConfigureAwait(false);
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException cancelled)
         {
             // The run was cancelled: the test's own result stands.
+            System.Diagnostics.Debug.WriteLine(cancelled.Message);
         }
 #pragma warning disable CA1031 // Reported below, after the session is released.
         catch (Exception ex)
