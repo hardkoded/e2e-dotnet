@@ -65,16 +65,16 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
         string? within = null,
         TracePosition? position = null,
         bool twinsWithoutTestId = false,
-        bool countedOnEarlierLook = false
+        bool countedOnEarlierLook = false,
+        IdScope? idScope = null
     )
     {
-        Regroup(within);
-        var action = ActionOf(
-            kind,
-            DescribeTarget(node, redactor(), within, position, twinsWithoutTestId, countedOnEarlierLook)
-        );
+        Poison(within, idScope);
+        var described = DescribeTarget(node, redactor(), within, position, twinsWithoutTestId, countedOnEarlierLook);
+        var action = ActionOf(kind, Bounded(AgentActions.RecordingTarget(described, idScope, redactor())));
         action.Value = value;
         action.Key = key;
+        action.Described = described;
         return Record(action);
     }
 
@@ -86,7 +86,7 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
     {
         ArgumentNullException.ThrowIfNull(point);
         ArgumentNullException.ThrowIfNull(viewport);
-        Regroup(point.Within);
+        Poison(point.Within, point.IdScope);
         return Record(
             new RecordedAction
             {
@@ -105,8 +105,8 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
         ArgumentNullException.ThrowIfNull(from);
         ArgumentNullException.ThrowIfNull(to);
         ArgumentNullException.ThrowIfNull(viewport);
-        Regroup(from.Within);
-        Regroup(to.Within);
+        Poison(from.Within, from.IdScope);
+        Poison(to.Within, to.IdScope);
         // A swipe keeps its path from wherever its start lands, so only the start is placed inside a node.
         return Record(
             new RecordedAction
@@ -122,18 +122,42 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
     }
 
     /// <summary>
-    /// Poisons the trace when the redactor as it is now changes the container key <paramref name="within"/> once cut (upstream's <c>regrouped</c>
-    /// in <c>record</c>): its twins were counted on the key as the look read it. Nothing is recorded after a gap, so nothing is poisoned there.
+    /// Poisons the trace when a target acted on in this placement cannot be recorded for a replay (upstream's <c>unsafeTarget</c> in
+    /// <c>record</c>, <see cref="AgentActions.UnsafeTarget"/>). Nothing is recorded after a gap, so nothing is poisoned there.
     /// </summary>
-    internal void Regroup(string? within)
+    internal void Poison(string? within, IdScope? idScope)
     {
         lock (_gate)
         {
-            if (!EndsAtGap && AgentActions.Regrouped(within, redactor()))
+            if (!EndsAtGap && AgentActions.UnsafeTarget(within, idScope, redactor()))
             {
                 _truncated = true;
             }
         }
+    }
+
+    /// <summary>
+    /// Upstream's <c>bounded</c> of <c>toRecorded</c>, with its length check of <c>describeAction</c>: a container key past the descriptor budget
+    /// is cut, and the trace never replays.
+    /// </summary>
+    internal RecordedTarget Bounded(RecordedTarget target)
+    {
+        if (target.Within is not { Length: > Trace.MaxTraceDescriptorChars } within)
+        {
+            return target;
+        }
+
+        lock (_gate)
+        {
+            if (!EndsAtGap)
+            {
+                _truncated = true;
+            }
+        }
+
+        var cut = target.Copy();
+        cut.Within = Trace.BoundDescriptor(within);
+        return cut;
     }
 
     /// <summary>Upstream's <c>describePlaced</c> for a point: the listed node that held it, described whether or not a replay could re-find it, for the summary alone.</summary>
@@ -162,15 +186,21 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
             return null;
         }
 
-        var target = DescribeTarget(
-            under,
-            redactor(),
-            placed.Within,
-            placed.Position,
-            placed.TwinsWithoutTestId,
-            placed.CountedOnEarlierLook
+        var target = Bounded(
+            AgentActions.RecordingTarget(
+                DescribeTarget(
+                    under,
+                    redactor(),
+                    placed.Within,
+                    placed.Position,
+                    placed.TwinsWithoutTestId,
+                    placed.CountedOnEarlierLook
+                ),
+                placed.IdScope,
+                redactor()
+            )
         );
-        if (target.Name is null && target.TestId is null)
+        if (target.Name is null && target.TestId is null && target.WithinTestId is null)
         {
             return null;
         }
@@ -199,6 +229,10 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
             Name = target.Name,
             TestId = target.TestId,
             Within = target.Within,
+            WithinTestId = target.WithinTestId,
+            ActionLabel = target.ActionLabel,
+            ActionLabelPattern = target.ActionLabelPattern,
+            AlertText = target.AlertText,
             Text = target.Text,
             Placeholder = target.Placeholder,
             Selector = target.Selector,
@@ -327,6 +361,10 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
             Name = action.Name,
             TestId = action.TestId,
             Within = action.Within,
+            WithinTestId = action.WithinTestId,
+            ActionLabel = action.ActionLabel,
+            ActionLabelPattern = action.ActionLabelPattern,
+            AlertText = action.AlertText,
             Text = action.Text,
             Placeholder = action.Placeholder,
             Selector = action.Selector,
@@ -432,6 +470,10 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
         && string.Equals(a.Name, b.Name, StringComparison.Ordinal)
         && string.Equals(a.TestId, b.TestId, StringComparison.Ordinal)
         && string.Equals(a.Within, b.Within, StringComparison.Ordinal)
+        && string.Equals(a.WithinTestId, b.WithinTestId, StringComparison.Ordinal)
+        && string.Equals(a.ActionLabel, b.ActionLabel, StringComparison.Ordinal)
+        && string.Equals(a.ActionLabelPattern, b.ActionLabelPattern, StringComparison.Ordinal)
+        && string.Equals(a.AlertText, b.AlertText, StringComparison.Ordinal)
         && string.Equals(a.Text, b.Text, StringComparison.Ordinal)
         && string.Equals(a.Placeholder, b.Placeholder, StringComparison.Ordinal)
         && string.Equals(a.Selector, b.Selector, StringComparison.Ordinal)
@@ -677,7 +719,7 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
             ),
             Selector = NonEmpty(Trace.BoundDescriptor(Redact(node.Selector, redactor))),
             InputPurpose = node.InputPurpose is null or "none" or "" ? null : node.InputPurpose,
-            Within = within is null ? null : AgentActions.WithinKey(redactor.Redact(within)),
+            Within = within is null ? null : redactor.Redact(within),
             Position = position,
             TwinsWithoutTestId = twinsWithoutTestId ? true : null,
             CountedOnEarlierLook = countedOnEarlierLook ? true : null,

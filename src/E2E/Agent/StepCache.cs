@@ -764,7 +764,8 @@ internal sealed class StepTraceSession
             .Select(action => new RecordedTarget
             {
                 Role = action.Role,
-                Name = action.Name,
+                // A target found by its test id keeps its label as ActionLabel.
+                Name = action.Name ?? action.ActionLabel,
                 TestId = action.TestId,
             });
         if (!Anchors.Evidenced(entry, baselineNodes, inputTargets, _options.Inputs.Templates, _host.Redact))

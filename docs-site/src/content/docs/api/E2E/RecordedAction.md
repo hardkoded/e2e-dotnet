@@ -25,6 +25,53 @@ public sealed class RecordedAction
 
 ## Properties
 
+<a id="E2E_RecordedAction_ActionLabel_"></a>
+<a id="E2E_RecordedAction_ActionLabel"></a>
+
+### ActionLabel
+
+
+```csharp
+public string? ActionLabel { get; set; }
+```
+
+
+Upstream's `actionLabel` of the target descriptor: the label of a control found by its test id. A replay that finds the id under
+another label stops. It never finds a control by itself.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_RecordedAction_ActionLabelPattern_"></a>
+<a id="E2E_RecordedAction_ActionLabelPattern"></a>
+
+### ActionLabelPattern
+
+
+```csharp
+public string? ActionLabelPattern { get; set; }
+```
+
+
+Upstream's `actionLabelPattern` of the target descriptor: a hand-written [ActionLabel](#E2E_RecordedAction_ActionLabel) that lets the trailing counter
+change, such as `Checkout ({integer})`.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_RecordedAction_AlertText_"></a>
+<a id="E2E_RecordedAction_AlertText"></a>
+
+### AlertText
+
+
+```csharp
+public string? AlertText { get; set; }
+```
+
+
+Upstream's `alertText` of the target descriptor: the message the dialog that holds the target must show.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 <a id="E2E_RecordedAction_CountedOnEarlierLook_"></a>
 <a id="E2E_RecordedAction_CountedOnEarlierLook"></a>
 
@@ -554,5 +601,20 @@ public string? Within { get; set; }
 
 Upstream's `within`: the key of the container the target sat in (a row's first cell), with secrets redacted. Relocation
 requires the same key, so one row's "Delete" is never taken for another's. Null when the target sat in no named container.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_RecordedAction_WithinTestId_"></a>
+<a id="E2E_RecordedAction_WithinTestId"></a>
+
+### WithinTestId
+
+
+```csharp
+public string? WithinTestId { get; set; }
+```
+
+
+Upstream's `withinTestId` of the target descriptor: a unique ancestor test id that scopes a repeated control.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)

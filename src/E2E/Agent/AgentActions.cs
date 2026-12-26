@@ -20,7 +20,8 @@ internal sealed record PlacedPoint(
     string? Within = null,
     TracePosition? Position = null,
     bool TwinsWithoutTestId = false,
-    bool CountedOnEarlierLook = false
+    bool CountedOnEarlierLook = false,
+    IdScope? IdScope = null
 );
 
 /// <summary>
@@ -29,13 +30,27 @@ internal sealed record PlacedPoint(
 /// (<see cref="RecordedTarget.TwinsWithoutTestId"/>). <paramref name="CountedOnEarlierLook"/>: the count was taken on a look an earlier action of the
 /// step ran from (<see cref="RecordedTarget.CountedOnEarlierLook"/>).
 /// </summary>
-/// <remarks><paramref name="Within"/> is the container's key whole (<see cref="AgentActions.ContainerText"/>); describing the action redacts it and only then cuts it (<see cref="AgentActions.WithinKey"/>).</remarks>
+/// <remarks>
+/// <paramref name="Within"/> is the container's key (<see cref="AgentActions.ContainerKey"/>). <paramref name="IdScope"/> says how the target's
+/// test id is scoped (<see cref="Relocate.RecordingIdScope"/>), null when the target is not told by its test id.
+/// </remarks>
 internal readonly record struct Placement(
     string? Within,
     TracePosition? Position,
     bool TwinsWithoutTestId = false,
-    bool CountedOnEarlierLook = false
+    bool CountedOnEarlierLook = false,
+    IdScope? IdScope = null
 );
+
+/// <summary>
+/// Upstream's <c>idScope</c> of a <c>Placement</c>: the container key and ancestor test id that tell a target's test id apart, or
+/// <see cref="Ambiguous"/> when nothing does. Upstream types it inline, a union with the string <c>ambiguous</c>; C# has no such type.
+/// </summary>
+internal sealed record IdScope(string? Within = null, string? WithinTestId = null, bool IsAmbiguous = false)
+{
+    /// <summary>Upstream's <c>'ambiguous'</c>.</summary>
+    public static IdScope Ambiguous { get; } = new(IsAmbiguous: true);
+}
 
 /// <summary>
 /// Upstream's <c>agent/actions.ts</c>, the part that names the container a node sits in: the key a trace records with an action
@@ -125,48 +140,20 @@ internal static class AgentActions
 
     /// <summary>Roles whose first text names the thing a control belongs to: a row's key, a list item's title.</summary>
     private static readonly HashSet<string> ContainerRoles = new(
-        ["row", "listitem", "article", "group", "region", "dialog", "tabpanel"],
+        ["row", "listitem", "article", "group", "region", "dialog", "alert", "alertdialog", "tabpanel"],
         StringComparer.Ordinal
     );
 
-    /// <summary>Longest container key kept (upstream's <c>MAX_WITHIN_CHARS</c>).</summary>
-    public const int MaxWithinChars = 80;
-
     /// <summary>
-    /// Upstream's <c>containerKey</c>: the key of the nearest named container a node sits in, the first text of its row or list item
-    /// or else the container's own label, when that key says more than the node's own name. Ten rows each with a "Delete" button are
-    /// ten identical descriptors; "Delete in the row that starts with Budget draft" is one. Only the nearest container counts: the
-    /// list around a row with no text names every row alike, so its key would tell no twin apart. A container whose first text
-    /// belongs to a twin of the row the node came up through is such a list, and keys nothing by that text: a windowed list renders
-    /// whichever rows are near the viewport, so its first row is a scroll position, not a place. Its own label still keys it. The
-    /// text is read redacted, as the model reads it and the trace records it.
+    /// Upstream's <c>containerKey</c>: the key of the nearest named container a node sits in, when that key says more than the node's own
+    /// name. Ten rows each with a "Delete" button are ten identical descriptors; "Delete in the row that starts with Budget draft" is one.
+    /// A row, list item or article is keyed by its title, the other buttons it holds and the groups between it and the node; a region or group
+    /// by its heading; a dialog by its first text; an alert by its own label. Only the nearest container counts. A container whose first text
+    /// belongs to a twin of the row the node came up through is a list, and keys nothing by that text: a windowed list renders whichever rows
+    /// are near the viewport, so its first row is a scroll position, not a place. The text is read redacted, as the model reads it and the
+    /// trace records it.
     /// </summary>
     public static string? ContainerKey(
-        SemanticNode node,
-        IReadOnlyDictionary<SemanticNode, SemanticNode> parents,
-        Redactor redactor
-    )
-    {
-        var text = ContainerText(node, parents, redactor);
-        return text is null ? null : WithinKey(text);
-    }
-
-    /// <summary>Upstream's <c>withinKey</c>: a container key as the trace keeps it and replay compares it, <see cref="ContainerText"/> cut to its length.</summary>
-    public static string WithinKey(string text) => TextRules.Bound(text, MaxWithinChars);
-
-    /// <summary>
-    /// Upstream's <c>regrouped</c> check of <c>describeAction</c>: whether <paramref name="redactor"/>, as it is now, changes the container key
-    /// <paramref name="within"/> (<see cref="ContainerText"/>) once cut. A secret learned after the look was in it, so the twins counted on the
-    /// key as the look read it are told apart differently now, and replay could take one row's control for another's.
-    /// </summary>
-    public static bool Regrouped(string? within, Redactor redactor)
-    {
-        ArgumentNullException.ThrowIfNull(redactor);
-        return within is not null && WithinKey(redactor.Redact(within)) != WithinKey(within);
-    }
-
-    /// <summary>Upstream's <c>containerText</c>: <see cref="ContainerKey"/> before it is cut to length, for the trace to redact whole.</summary>
-    public static string? ContainerText(
         SemanticNode node,
         IReadOnlyDictionary<SemanticNode, SemanticNode> parents,
         Redactor redactor
@@ -176,15 +163,58 @@ internal static class AgentActions
         ArgumentNullException.ThrowIfNull(parents);
         ArgumentNullException.ThrowIfNull(redactor);
         var own = Squash(Read(node.Name ?? node.Text, redactor));
+        var record = ContainerLabel.EnclosingRow(node, parents);
+        var groups = new List<string>();
         var came = node;
         while (parents.TryGetValue(came, out var container))
         {
-            if (ContainerRoles.Contains(container.Role ?? ""))
+            if (
+                record is not null
+                && container.Role == "group"
+                && ContainerLabel.OwnLabel(container, redactor) is { } group
+            )
             {
-                var key = (NamedAfterTwinOf(container, came, redactor) ? null : FirstLeafText(container, redactor))
-                    ?? OwnLabel(container, redactor);
+                groups.Add(group);
+            }
+
+            if ((record is null || ReferenceEquals(container, record)) && ContainerRoles.Contains(container.Role ?? ""))
+            {
+                var row = ContainerLabel.IsRecord(container.Role);
+                var title = row
+                    ? ContainerLabel.RowTitle(container, redactor)
+                    : ContainerLabel.FirstLeafText(container, redactor, skipButtons: container.Role == "dialog");
+                var leaf = NamedAfterTwinOf(container, came, redactor) ? null : title;
+                var label = ContainerLabel.OwnLabel(container, redactor);
+                if (row)
+                {
+                    return groups.Count == 0 && !string.IsNullOrEmpty(leaf) && Squash(leaf) == own
+                        ? null
+                        : ContainerLabel.RowLabel(container, node, leaf, redactor, groups);
+                }
+
+                var alert = container.Role is "alert" or "alertdialog";
+                var section = container.Role is "region" or "group";
+                if (section)
+                {
+                    var heading = ContainerLabel.SectionHeading(container, redactor)
+                        ?? (
+                            label is null
+                                ? null
+                                : ContainerLabel.FirstLeafText(container, redactor, skipButtons: true, except: node)
+                        );
+                    if (!string.IsNullOrEmpty(heading))
+                    {
+                        return TextRules.Collapse(
+                            label is not null && label != heading
+                                ? "[" + UploadPaths.Quote(label) + "," + UploadPaths.Quote(heading) + "]"
+                                : heading
+                        );
+                    }
+                }
+
+                var key = alert || (section && label is not null) ? label : leaf ?? label;
                 var clean = key is null ? "" : TextRules.Collapse(key);
-                return clean.Length == 0 || Squash(WithinKey(clean)) == own ? null : clean;
+                return clean.Length == 0 || Squash(clean) == own ? null : clean;
             }
 
             came = container;
@@ -222,7 +252,7 @@ internal static class AgentActions
             var own = child.Children is null or { Count: 0 }
                 ? (Read(child.Text ?? child.Name, redactor) ?? "").Trim()
                 : "";
-            if (own.Length == 0 && FirstLeafText(child, redactor) is null)
+            if (own.Length == 0 && ContainerLabel.FirstLeafText(child, redactor) is null)
             {
                 continue;
             }
@@ -231,35 +261,6 @@ internal static class AgentActions
         }
 
         return false;
-    }
-
-    // The first leaf's own text under a container, depth-first.
-    private static string? FirstLeafText(SemanticNode node, Redactor redactor)
-    {
-        foreach (var child in node.Children ?? [])
-        {
-            var own = child.Children is null or { Count: 0 }
-                ? (Read(child.Text ?? child.Name, redactor) ?? "").Trim()
-                : "";
-            if (own.Length > 0)
-            {
-                return own;
-            }
-
-            if (FirstLeafText(child, redactor) is { } deeper)
-            {
-                return deeper;
-            }
-        }
-
-        return null;
-    }
-
-    // A container's own name or text, when it has one.
-    private static string? OwnLabel(SemanticNode node, Redactor redactor)
-    {
-        var label = (Read(node.Name ?? node.Text, redactor) ?? "").Trim();
-        return label.Length == 0 ? null : label;
     }
 
     // Upstream redacts each node field once, when it builds the observation; the port keeps raw nodes, so the text is redacted here.
@@ -311,8 +312,8 @@ internal static class AgentActions
                     descriptor.Text = null;
                 }
 
-                target ??= descriptor;
-                destination ??= action.Destination;
+                target ??= action.Described ?? descriptor;
+                destination ??= action.DescribedDestination ?? action.Destination;
                 break;
         }
 
@@ -378,6 +379,48 @@ internal static class AgentActions
             _ => action.Kind,
         };
         return TextRules.Bound(prose, Trace.MaxTraceSummaryChars);
+    }
+
+    /// <summary>
+    /// Upstream's <c>recordingTarget</c>: a target whose test id the recording can tell apart, stored as that id, its scope, and its label as a
+    /// veto (<see cref="RecordedTarget.ActionLabel"/>) rather than as a second way to find it. Any other target is stored as described.
+    /// </summary>
+    [return: System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(target))]
+    public static RecordedTarget? RecordingTarget(RecordedTarget? target, IdScope? scope, Redactor redactor)
+    {
+        ArgumentNullException.ThrowIfNull(redactor);
+        if (
+            scope is null
+            || scope.IsAmbiguous
+            || target is null
+            || target.TestId?.Contains("<secret:", StringComparison.Ordinal) == true
+        )
+        {
+            return target;
+        }
+
+        return new RecordedTarget
+        {
+            ActionLabel = target.Name ?? target.Text,
+            Role = target.Role,
+            TestId = target.TestId,
+            Placeholder = target.Placeholder,
+            InputPurpose = target.InputPurpose,
+            Within = scope.Within is null || target.Within is null ? null : target.Within,
+            WithinTestId = scope.WithinTestId is null ? null : redactor.Redact(scope.WithinTestId),
+        };
+    }
+
+    /// <summary>
+    /// Upstream's <c>unsafeTarget</c> of <c>describeAction</c>, before the length check: whether a target acted on in this placement cannot be
+    /// recorded for a replay: nothing tells its test id apart, or <paramref name="redactor"/>, as it is now, changes what scopes it.
+    /// </summary>
+    public static bool UnsafeTarget(string? within, IdScope? scope, Redactor redactor)
+    {
+        ArgumentNullException.ThrowIfNull(redactor);
+        return scope?.IsAmbiguous == true
+            || (scope?.WithinTestId is { } parent && redactor.Redact(parent) != parent)
+            || (within is not null && redactor.Redact(within) != within);
     }
 
     // A descriptor that names nothing is no target (upstream's describeTarget returns undefined for it).

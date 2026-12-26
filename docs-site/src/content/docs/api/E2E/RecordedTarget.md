@@ -25,6 +25,51 @@ public sealed class RecordedTarget
 
 ## Properties
 
+<a id="E2E_RecordedTarget_ActionLabel_"></a>
+<a id="E2E_RecordedTarget_ActionLabel"></a>
+
+### ActionLabel
+
+
+```csharp
+public string? ActionLabel { get; set; }
+```
+
+
+Upstream's `actionLabel`. See [ActionLabel](/api/E2E/RecordedAction/#E2E_RecordedAction_ActionLabel).
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_RecordedTarget_ActionLabelPattern_"></a>
+<a id="E2E_RecordedTarget_ActionLabelPattern"></a>
+
+### ActionLabelPattern
+
+
+```csharp
+public string? ActionLabelPattern { get; set; }
+```
+
+
+Upstream's `actionLabelPattern`. See [ActionLabelPattern](/api/E2E/RecordedAction/#E2E_RecordedAction_ActionLabelPattern).
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_RecordedTarget_AlertText_"></a>
+<a id="E2E_RecordedTarget_AlertText"></a>
+
+### AlertText
+
+
+```csharp
+public string? AlertText { get; set; }
+```
+
+
+Upstream's `alertText`. See [AlertText](/api/E2E/RecordedAction/#E2E_RecordedAction_AlertText).
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 <a id="E2E_RecordedTarget_CountedOnEarlierLook_"></a>
 <a id="E2E_RecordedTarget_CountedOnEarlierLook"></a>
 
@@ -214,5 +259,20 @@ public string? Within { get; set; }
 
 
 Upstream's `within`: the key of the container the target sat in. See [Within](/api/E2E/RecordedAction/#E2E_RecordedAction_Within).
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_RecordedTarget_WithinTestId_"></a>
+<a id="E2E_RecordedTarget_WithinTestId"></a>
+
+### WithinTestId
+
+
+```csharp
+public string? WithinTestId { get; set; }
+```
+
+
+Upstream's `withinTestId`. See [WithinTestId](/api/E2E/RecordedAction/#E2E_RecordedAction_WithinTestId).
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)

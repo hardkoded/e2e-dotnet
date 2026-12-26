@@ -44,6 +44,23 @@ public sealed class RelocationByPlaceholderTests
     }
 
     [Fact]
+    public void Requires_the_same_placeholder_on_a_stable_ID_without_falling_back_to_a_different_field()
+    {
+        SemanticNode Field(string id, string placeholder) => Textbox(id, placeholder, "Search") with { TestId = id };
+        var products = Field("query", "Search products");
+        var target = Recorder.TargetOf(
+            new Recorder(() => Redactor.None).Record("tap", products, idScope: new IdScope())
+        );
+
+        Assert.Equal(
+            new RelocationResult.Found("query"),
+            Relocate.RelocateDescriptor(target, Screen(products), Redactor.None)
+        );
+        var changed = Screen(Field("query", "Search people"), Field("other", "Search products"));
+        Assert.IsType<RelocationResult.Failed>(Relocate.RelocateDescriptor(target, changed, Redactor.None));
+    }
+
+    [Fact]
     public void Relocates_an_unnamed_field_by_its_placeholder_alone()
     {
         var descriptor = Describe(Textbox("n1", "Search products"));
