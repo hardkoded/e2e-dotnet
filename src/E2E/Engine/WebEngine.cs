@@ -8410,15 +8410,17 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         .ConfigureAwait(false);
                     break;
                 case LocatorAction.DoubleTap doubleTap:
-                    await element
-                        .DblClickAsync(
-                            new ElementHandleDblClickOptions
-                            {
-                                Timeout = budget.PlaywrightTimeout,
-                                Modifiers = Held(doubleTap.Modifiers),
-                            }
-                        )
-                        .ConfigureAwait(false);
+                    var dblClick = new ElementHandleDblClickOptions
+                    {
+                        Timeout = budget.PlaywrightTimeout,
+                        Modifiers = Held(doubleTap.Modifiers),
+                    };
+                    if (await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } dblPosition)
+                    {
+                        dblClick.Position = dblPosition;
+                    }
+
+                    await element.DblClickAsync(dblClick).ConfigureAwait(false);
                     break;
                 case LocatorAction.MultiTap multi
                     when _options.Touchscreen == true && multi.Pointer != TapPointer.Mouse:
@@ -8437,28 +8439,32 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     }
 
                     // One click sequence with a rising `detail`, as a person's triple click is.
-                    await element
-                        .ClickAsync(
-                            new ElementHandleClickOptions
-                            {
-                                Timeout = budget.PlaywrightTimeout,
-                                ClickCount = (int)multi.Count,
-                                Modifiers = Held(multi.Modifiers),
-                            }
-                        )
-                        .ConfigureAwait(false);
+                    var multiClick = new ElementHandleClickOptions
+                    {
+                        Timeout = budget.PlaywrightTimeout,
+                        ClickCount = (int)multi.Count,
+                        Modifiers = Held(multi.Modifiers),
+                    };
+                    if (await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } multiPosition)
+                    {
+                        multiClick.Position = multiPosition;
+                    }
+
+                    await element.ClickAsync(multiClick).ConfigureAwait(false);
                     break;
                 case LocatorAction.SecondaryTap secondary:
-                    await element
-                        .ClickAsync(
-                            new ElementHandleClickOptions
-                            {
-                                Timeout = budget.PlaywrightTimeout,
-                                Button = MouseButton.Right,
-                                Modifiers = Held(secondary.Modifiers),
-                            }
-                        )
-                        .ConfigureAwait(false);
+                    var secondaryClick = new ElementHandleClickOptions
+                    {
+                        Timeout = budget.PlaywrightTimeout,
+                        Button = MouseButton.Right,
+                        Modifiers = Held(secondary.Modifiers),
+                    };
+                    if (await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } secondaryPosition)
+                    {
+                        secondaryClick.Position = secondaryPosition;
+                    }
+
+                    await element.ClickAsync(secondaryClick).ConfigureAwait(false);
                     break;
                 case LocatorAction.LongPress press when _options.Touchscreen == true:
                     await WebTouch
@@ -8468,15 +8474,17 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         .ConfigureAwait(false);
                     break;
                 case LocatorAction.LongPress press:
-                    await element
-                        .ClickAsync(
-                            new ElementHandleClickOptions
-                            {
-                                Timeout = budget.PlaywrightTimeout,
-                                Delay = (float)(press.Duration ?? DefaultLongPress).TotalMilliseconds,
-                            }
-                        )
-                        .ConfigureAwait(false);
+                    var longClick = new ElementHandleClickOptions
+                    {
+                        Timeout = budget.PlaywrightTimeout,
+                        Delay = (float)(press.Duration ?? DefaultLongPress).TotalMilliseconds,
+                    };
+                    if (await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } longPosition)
+                    {
+                        longClick.Position = longPosition;
+                    }
+
+                    await element.ClickAsync(longClick).ConfigureAwait(false);
                     break;
                 case LocatorAction.Hover:
                     await HoverElementAsync(element, budget).ConfigureAwait(false);
@@ -8644,16 +8652,22 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// Hovers <paramref name="element"/>, through its label when the label is the only part a pointer can reach (e2e-inc/e2e#4020).
         /// .NET-only: Playwright refuses a checkbox or radio its own label draws or covers.
         /// </summary>
-        private static async Task HoverElementAsync(IElementHandle element, OperationBudget budget)
+        private async Task HoverElementAsync(IElementHandle element, OperationBudget budget)
         {
             var label = await HoverLabelAsync(element).ConfigureAwait(false);
             try
             {
-                await (label ?? element)
-                    .HoverAsync(
-                        new ElementHandleHoverOptions { Timeout = budget.PlaywrightTimeout, Force = label is not null }
-                    )
-                    .ConfigureAwait(false);
+                var hover = new ElementHandleHoverOptions
+                {
+                    Timeout = budget.PlaywrightTimeout,
+                    Force = label is not null,
+                };
+                if (label is null && await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } position)
+                {
+                    hover.Position = position;
+                }
+
+                await (label ?? element).HoverAsync(hover).ConfigureAwait(false);
             }
             finally
             {
@@ -10377,9 +10391,13 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
             else
             {
-                await element
-                    .ClickAsync(new ElementHandleClickOptions { Timeout = budget.PlaywrightTimeout })
-                    .ConfigureAwait(false);
+                var uploadClick = new ElementHandleClickOptions { Timeout = budget.PlaywrightTimeout };
+                if (await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } uploadPosition)
+                {
+                    uploadClick.Position = uploadPosition;
+                }
+
+                await element.ClickAsync(uploadClick).ConfigureAwait(false);
             }
             IFileChooser chooser;
             try
@@ -10415,7 +10433,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// still fails <c>NOT_ACTIONABLE</c>. The choice is read again until the control or a label renders, within the deadline. With
         /// <paramref name="trial"/>, it waits for the checks alone and clicks nothing.
         /// </summary>
-        private static async Task ClickControlAsync(
+        private async Task ClickControlAsync(
             IElementHandle element,
             string verb,
             OperationBudget budget,
@@ -10481,6 +10499,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         Y = (float)position.GetProperty("y").GetDouble(),
                     };
                 }
+                else if (await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } subframePosition)
+                {
+                    options.Position = subframePosition;
+                }
 
                 await element.ClickAsync(options).ConfigureAwait(false);
                 return;
@@ -10512,6 +10534,47 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             finally
             {
                 WebSupport.DisposeQuietly(label);
+            }
+        }
+
+        /// <summary>
+        /// The padding-box <see cref="Position"/> Playwright's pointer action takes (its own border box plus
+        /// <c>getElementBorderWidth</c>), so Playwright aims <see cref="WebTouch.TrySubframeClickPointAsync"/>'s page point while keeping
+        /// its actionability checks and retries. Null for a main-frame target or when the frame could not be read. .NET-only: upstream's
+        /// CDP engine dispatches input at the page point itself.
+        /// </summary>
+        private async Task<Position?> SubframePositionAsync(IElementHandle element, OperationBudget budget)
+        {
+            if (await WebTouch.TrySubframeClickPointAsync(Page, element, budget).ConfigureAwait(false) is not { } point)
+            {
+                return null;
+            }
+
+            try
+            {
+                var box = await budget.WithinAsync(element.BoundingBoxAsync()).ConfigureAwait(false);
+                if (box is null)
+                {
+                    return null;
+                }
+
+                var border = await budget
+                    .WithinAsync(element.EvaluateAsync<JsonElement>(PageScript.BorderWidth))
+                    .ConfigureAwait(false);
+                var left =
+                    border.ValueKind == JsonValueKind.Object && border.TryGetProperty("left", out var l)
+                        ? l.GetDouble()
+                        : 0;
+                var top =
+                    border.ValueKind == JsonValueKind.Object && border.TryGetProperty("top", out var t)
+                        ? t.GetDouble()
+                        : 0;
+                return new Position { X = (float)(point.X - box.X - left), Y = (float)(point.Y - box.Y - top) };
+            }
+            catch (Exception ex) when (ex is EngineException || WebErrors.IsPlaywright(ex))
+            {
+                // Playwright's own click handles a detached or gone element with its own wording; a failed read leaves the point it computes.
+                return null;
             }
         }
 

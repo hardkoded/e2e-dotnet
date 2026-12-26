@@ -681,6 +681,8 @@ internal static class WebTouch
         public string? Reason { get; set; }
         public bool? Final { get; set; }
         public bool? Covered { get; set; }
+        public bool? Outside { get; set; }
+        public bool? Turned { get; set; }
         public bool? Detached { get; set; }
         public TouchPointDto? Point { get; set; }
     }
@@ -710,6 +712,8 @@ internal static class WebTouch
         public bool Hit { get; set; }
         public FrameBoxDto? Box { get; set; }
         public bool Animated { get; set; }
+        public bool Scaled { get; set; }
+        public bool Mapped { get; set; } = true;
     }
 
     private sealed record PlacedPoint(
@@ -717,7 +721,9 @@ internal static class WebTouch
         bool Hit,
         IReadOnlyList<FrameBoxDto> Boxes,
         bool Animated,
-        IReadOnlyList<IFrame> Ancestors
+        IReadOnlyList<IFrame> Ancestors,
+        bool Scaled = false,
+        bool Mapped = true
     );
 
     internal sealed record ActionableTarget(Point Point, Point Local);
@@ -746,12 +752,14 @@ internal static class WebTouch
     {
         if (frame.ParentFrame is null)
         {
-            return new PlacedPoint(local, true, [], false, []);
+            return new PlacedPoint(local, true, [], false, [], false, true);
         }
 
         var at = local;
         var hit = true;
         var animated = false;
+        var scaled = false;
+        var mapped = true;
         var boxes = new List<FrameBoxDto>();
         var ancestors = new List<IFrame>();
         var current = frame;
@@ -789,6 +797,8 @@ internal static class WebTouch
 
                 hit &= placed.Hit;
                 animated |= placed.Animated;
+                scaled |= placed.Scaled;
+                mapped &= placed.Mapped;
                 if (placed.Box is not null)
                 {
                     boxes.Add(placed.Box);
@@ -811,7 +821,9 @@ internal static class WebTouch
             current = parent;
         }
 
-        return current.ParentFrame is null ? new PlacedPoint(at, hit, boxes, animated, ancestors) : null;
+        return current.ParentFrame is null
+            ? new PlacedPoint(at, hit, boxes, animated, ancestors, scaled, mapped)
+            : null;
     }
 
     private static bool FrameMoved(PlacedPoint before, PlacedPoint after)
@@ -837,6 +849,274 @@ internal static class WebTouch
         }
 
         return false;
+    }
+
+    private static async Task<TouchProbeDto?> EvaluateProbeAsync(
+        OperationBudget budget,
+        IElementHandle element,
+        Dictionary<string, object?> args
+    )
+    {
+        try
+        {
+            return await budget
+                .WithinAsync(element.EvaluateAsync<TouchProbeDto>(PageScript.TouchProbe, args))
+                .ConfigureAwait(false);
+        }
+        catch (PlaywrightException ex) when (WebErrors.IsDetached(ex) || WebErrors.IsNavigationRace(ex))
+        {
+            throw new EngineException(EngineErrorCodes.NodeStale, "the element left the page", retryable: true, ex);
+        }
+    }
+
+    private static Task<TouchProbeDto?> AimWithinAsync(
+        OperationBudget budget,
+        IElementHandle element,
+        string closedRootsKey,
+        double left,
+        double top,
+        double right,
+        double bottom,
+        bool pageOnly,
+        bool hundredths
+    ) =>
+        EvaluateProbeAsync(
+            budget,
+            element,
+            new Dictionary<string, object?>
+            {
+                ["op"] = "aimWithin",
+                ["left"] = left,
+                ["top"] = top,
+                ["right"] = right,
+                ["bottom"] = bottom,
+                ["pageOnly"] = pageOnly,
+                ["exact"] = hundredths,
+                ["closedRootsKey"] = closedRootsKey,
+            }
+        );
+
+    /// <summary>
+    /// Upstream's <c>aimFrameInPage</c> (<c>chromium/actionability.ts</c>, e2e-inc/e2e#4099): the centre of the element's part the page
+    /// viewport shows, when the frame is not scaled, the frame's own viewport hits the element there, and the point hits through every
+    /// frame on the way. Null when the in-frame point should be kept instead.
+    /// </summary>
+    private static async Task<TouchProbeDto?> AimFrameInPageAsync(
+        IPage page,
+        IElementHandle element,
+        IFrame frame,
+        TouchProbeDto probed,
+        OperationBudget budget,
+        string closedRootsKey,
+        bool hundredths
+    )
+    {
+        if (frame.ParentFrame is null || probed.Turned == true || (!probed.Ok && probed.Covered != true))
+        {
+            return null;
+        }
+
+        var offset = await ToPageAsync(page, frame, new Point(0, 0), null, budget, closedRootsKey)
+            .ConfigureAwait(false);
+        if (offset is null || offset.Scaled || !offset.Mapped)
+        {
+            return null;
+        }
+
+        var viewport = await WebSupport.CurrentViewportAsync(page, budget).ConfigureAwait(false);
+        var aimed = await AimWithinAsync(
+                budget,
+                element,
+                closedRootsKey,
+                -offset.Point.X,
+                -offset.Point.Y,
+                viewport.Width - offset.Point.X,
+                viewport.Height - offset.Point.Y,
+                pageOnly: true,
+                hundredths
+            )
+            .ConfigureAwait(false);
+        if (aimed is null || !aimed.Ok)
+        {
+            return null;
+        }
+
+        var point = new Point(aimed.Point?.X ?? 0, aimed.Point?.Y ?? 0);
+        var shown = await ToPageAsync(page, frame, point, null, budget, closedRootsKey).ConfigureAwait(false);
+        return shown is not null && shown.Hit && shown.Mapped ? aimed : null;
+    }
+
+    /// <summary>
+    /// Upstream's <c>aimInPageView</c> (<c>chromium/actionability.ts</c>, e2e-inc/e2e#3924): when the in-frame point is covered in the page,
+    /// aims at the part of the element the page viewport and the frame's own viewport both show. Null when it stays the same point or still
+    /// misses through a frame.
+    /// </summary>
+    private static async Task<(Point Local, PlacedPoint Placed)?> AimInPageViewAsync(
+        IPage page,
+        IElementHandle element,
+        IFrame frame,
+        Point local,
+        PlacedPoint first,
+        OperationBudget budget,
+        string closedRootsKey,
+        bool hundredths
+    )
+    {
+        var viewport = await WebSupport.CurrentViewportAsync(page, budget).ConfigureAwait(false);
+        var offsetX = first.Point.X - local.X;
+        var offsetY = first.Point.Y - local.Y;
+        var aimed = await AimWithinAsync(
+                budget,
+                element,
+                closedRootsKey,
+                -offsetX,
+                -offsetY,
+                viewport.Width - offsetX,
+                viewport.Height - offsetY,
+                pageOnly: false,
+                hundredths
+            )
+            .ConfigureAwait(false);
+        if (aimed is null || !aimed.Ok)
+        {
+            return null;
+        }
+
+        var point = new Point(aimed.Point?.X ?? 0, aimed.Point?.Y ?? 0);
+        if (point.X == local.X && point.Y == local.Y)
+        {
+            return null;
+        }
+
+        var shown = await ToPageAsync(page, frame, point, null, budget, closedRootsKey).ConfigureAwait(false);
+        return shown is not null && shown.Hit && shown.Mapped ? (point, shown) : null;
+    }
+
+    /// <summary>
+    /// The page point the port's Playwright click should aim at for an element inside a child frame, following upstream's <c>actionableTarget</c>
+    /// aim (e2e-inc/e2e#4099): the centre of the element's part the page viewport shows when that is a clean hit through every frame and the
+    /// frame is not scaled, else the in-frame point, aiming at the part the page viewport and the frame show when the frame clips it. Null when
+    /// the element is not actionable now, the frame cannot be read, or the element needs no in-frame aim, so the caller keeps Playwright's own
+    /// click and its retries. .NET-only: on the Playwright path this supplies the click <c>Position</c> Playwright itself computes wrongly.
+    /// </summary>
+    internal static async Task<Point?> TrySubframeClickPointAsync(
+        IPage page,
+        IElementHandle element,
+        OperationBudget budget
+    )
+    {
+        const string closedRootsKey = DocumentScripts.ClosedShadowRootsKey;
+        var left = budget.PollWindowLeft;
+        if (left <= TimeSpan.Zero)
+        {
+            return null;
+        }
+
+        var attempt = budget.WithTimeout(
+            TimeSpan.FromMilliseconds(Math.Min(250, Math.Max(25, left.TotalMilliseconds / 3)))
+        );
+        try
+        {
+            var frame = await ElementFrameAsync(element).ConfigureAwait(false);
+            if (frame.ParentFrame is null)
+            {
+                return null;
+            }
+
+            // A frame sandboxed without scripts never runs the in-page timer a probe waits on; Playwright's own click still works there (#4127).
+            if (
+                await attempt
+                    .WithinAsync(element.EvaluateAsync<bool>("() => matchMedia('(scripting: none)').matches"))
+                    .ConfigureAwait(false)
+            )
+            {
+                return null;
+            }
+
+            await attempt
+                .WithinAsync(
+                    element.ScrollIntoViewIfNeededAsync(
+                        new ElementHandleScrollIntoViewIfNeededOptions { Timeout = attempt.PlaywrightTimeout }
+                    )
+                )
+                .ConfigureAwait(false);
+            var probed = await EvaluateProbeAsync(
+                    attempt,
+                    element,
+                    new Dictionary<string, object?>
+                    {
+                        ["op"] = "probe",
+                        ["enabled"] = true,
+                        ["scroll"] = false,
+                        ["align"] = null,
+                        ["exact"] = true,
+                        ["closedRootsKey"] = closedRootsKey,
+                    }
+                )
+                .ConfigureAwait(false);
+            if (
+                probed is null
+                || probed.Detached == true
+                || probed.Turned == true
+                || (!probed.Ok && probed.Covered != true)
+            )
+            {
+                return null;
+            }
+
+            var aimed = await AimFrameInPageAsync(
+                    page,
+                    element,
+                    frame,
+                    probed,
+                    attempt,
+                    closedRootsKey,
+                    hundredths: true
+                )
+                .ConfigureAwait(false);
+            var chosen = aimed ?? (probed.Ok ? probed : null);
+            if (chosen is null)
+            {
+                return null;
+            }
+
+            var local = new Point(chosen.Point?.X ?? 0, chosen.Point?.Y ?? 0);
+            var first = await ToPageAsync(page, frame, local, null, attempt, closedRootsKey).ConfigureAwait(false);
+            if (first is null || !first.Mapped)
+            {
+                return null;
+            }
+
+            if (!first.Hit)
+            {
+                var shown = await AimInPageViewAsync(
+                        page,
+                        element,
+                        frame,
+                        local,
+                        first,
+                        attempt,
+                        closedRootsKey,
+                        hundredths: true
+                    )
+                    .ConfigureAwait(false);
+                if (shown is not null)
+                {
+                    local = shown.Value.Local;
+                    first = shown.Value.Placed;
+                }
+            }
+
+            return first.Hit ? first.Point : null;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is EngineException || WebErrors.IsPlaywright(ex))
+        {
+            return null;
+        }
     }
 
     internal static async Task<ActionableTarget> ActionableTargetAsync(
@@ -866,44 +1146,43 @@ internal static class WebTouch
             budget.ThrowIfCancellationRequested();
             var align = covered && scroll ? RetryAligns[retries++ % RetryAligns.Length] : null;
             covered = false;
-            TouchProbeDto? checkedDto;
-            try
-            {
-                checkedDto = await budget
-                    .WithinAsync(
-                        element.EvaluateAsync<TouchProbeDto>(
-                            PageScript.TouchProbe,
-                            new Dictionary<string, object?>
-                            {
-                                ["op"] = "probe",
-                                ["enabled"] = enabled,
-                                ["scroll"] = scroll,
-                                ["align"] = align,
-                                ["exact"] = hundredths,
-                                ["closedRootsKey"] = closedRootsKey,
-                            }
-                        )
-                    )
-                    .ConfigureAwait(false);
-            }
-            catch (PlaywrightException ex) when (WebErrors.IsDetached(ex) || WebErrors.IsNavigationRace(ex))
-            {
-                throw new EngineException(EngineErrorCodes.NodeStale, "the element left the page", retryable: true, ex);
-            }
-
-            if (checkedDto is null || checkedDto.Detached == true)
+            var probed = await EvaluateProbeAsync(
+                    budget,
+                    element,
+                    new Dictionary<string, object?>
+                    {
+                        ["op"] = "probe",
+                        ["enabled"] = enabled,
+                        ["scroll"] = scroll,
+                        ["align"] = align,
+                        ["exact"] = hundredths,
+                        ["closedRootsKey"] = closedRootsKey,
+                    }
+                )
+                .ConfigureAwait(false);
+            if (probed is null || probed.Detached == true)
             {
                 throw new EngineException(EngineErrorCodes.NodeStale, "the element left the page", retryable: true);
             }
 
-            if (!checkedDto.Ok)
+            if (!probed.Ok && probed.Final == true)
             {
-                covered = checkedDto.Covered == true;
-                reason = checkedDto.Reason ?? reason;
+                throw NotActionable($"the element cannot take the action: {probed.Reason}");
+            }
+
+            var aimed = frame.ParentFrame is null
+                ? null
+                : await AimFrameInPageAsync(page, element, frame, probed, budget, closedRootsKey, hundredths)
+                    .ConfigureAwait(false);
+            var chosen = aimed ?? (probed.Ok ? probed : null);
+            if (chosen is null)
+            {
+                covered = probed.Covered == true || probed.Outside == true;
+                reason = probed.Reason ?? reason;
             }
             else
             {
-                var local = new Point(checkedDto.Point?.X ?? 0, checkedDto.Point?.Y ?? 0);
+                var local = new Point(chosen.Point?.X ?? 0, chosen.Point?.Y ?? 0);
                 if (frame.ParentFrame is null)
                 {
                     found = new ActionableTarget(Rounded(local), local);
@@ -917,6 +1196,26 @@ internal static class WebTouch
                             "the frame the element is in went away",
                             retryable: true
                         );
+                    if (!first.Hit && (frameRetries > 0 || !scroll))
+                    {
+                        var shown = await AimInPageViewAsync(
+                                page,
+                                element,
+                                frame,
+                                local,
+                                first,
+                                budget,
+                                closedRootsKey,
+                                hundredths
+                            )
+                            .ConfigureAwait(false);
+                        if (shown is not null)
+                        {
+                            local = shown.Value.Local;
+                            first = shown.Value.Placed;
+                        }
+                    }
+
                     if (!first.Hit)
                     {
                         if (!scroll)

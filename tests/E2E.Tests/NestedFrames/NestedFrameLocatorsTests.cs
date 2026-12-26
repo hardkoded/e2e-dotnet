@@ -852,24 +852,53 @@ public sealed class NestedFrameLocatorsTests
         }
     }
 
-    // Upstream's first case taps a 1px clipped checkbox its label draws ("l@0;c@0;"). The port picks the label as upstream's Playwright
-    // clickControl does, which finds nothing of the control under its centre and fails "the control and its labels are not visible".
-    // Its second case, a frame scaled by 0.5, expects line 13; Playwright presses the centre of the part the page viewport shows (line 16).
-    // Its last two (a frame partly above the viewport, an outer frame that clips) time out in Playwright: "<body> intercepts pointer events".
     [Fact]
-    public async Task Partial_Keeps_the_in_frame_point_when_the_page_viewport_aim_is_not_a_clean_hit_a_centre_past_the_frame()
+    public async Task Keeps_the_in_frame_point_when_the_page_viewport_aim_is_not_a_clean_hit_a_checkbox_its_label_draws_a_scaled_frame_a_centre_past_the_frame_or_an_outer_frame_that_clips_it()
     {
         const string Report =
             "<script>document.addEventListener(\"click\", (e) => { top.document.querySelector(\"output\").textContent += e.target.id + \"@\" + parent.scrollY + \";\" })</script>";
+        const string Checkbox =
+            "<p style=\"margin:40px 0 0\"><input type=\"checkbox\" id=\"c\" style=\"position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip:rect(0 0 0 0)\">"
+            + $"<span style=\"display:inline-block;width:200px;height:30px\">Terms</span></p><label id=\"l\" for=\"c\">Send me updates</label>{Report}";
         static string Fixed(string size) =>
             Attribute(
                 $"<body style=\"margin:0\"><div id=\"target\" style=\"position:fixed;left:0;top:0;{size}\"></div>{Report}</body>"
             );
+        var lines = Attribute(
+            $"<body style=\"margin:0;font:16px/48px sans-serif\">{string.Concat(Enumerable.Range(1, 50).Select(i => $"<div id=\"line{i}\">Line {i}</div>"))}{Report}</body>"
+        );
+        var clipping = Attribute(
+            $"<body style=\"margin:0\"><iframe style=\"display:block;width:400px;height:500px;border:0\" srcdoc=\"{Fixed("width:400px;height:2000px")}\"></iframe><div style=\"height:400px\"></div></body>"
+        );
         (string Frame, string[] Frames, string Selector, string Clicked)[] cases =
         [
             (
+                $"<iframe style=\"border:0;width:400px;height:200px\" srcdoc=\"{Attribute(Checkbox)}\"></iframe>",
+                ["iframe"],
+                "#c",
+                "l@0;c@0;"
+            ),
+            (
+                $"<iframe style=\"border:0;width:800px;height:1200px;transform:scale(0.5);transform-origin:0 0\" srcdoc=\"{lines}\"></iframe>",
+                ["iframe"],
+                "body",
+                "line13@0;"
+            ),
+            (
                 $"<iframe style=\"position:fixed;left:-400px;top:20px;width:400px;height:200px;transform:scale(2);transform-origin:0 0;border:0\" srcdoc=\"{Fixed("width:300px;height:80px")}\"></iframe>",
                 ["iframe"],
+                "#target",
+                "target@0;"
+            ),
+            (
+                $"<iframe style=\"position:fixed;left:0;top:-200px;width:400px;height:300px;border:0\" srcdoc=\"{Fixed("width:400px;height:2000px")}\"></iframe>",
+                ["iframe"],
+                "#target",
+                "target@0;"
+            ),
+            (
+                $"<iframe style=\"border:0;width:400px;height:300px\" srcdoc=\"{clipping}\"></iframe>",
+                ["iframe", "iframe"],
                 "#target",
                 "target@0;"
             ),
