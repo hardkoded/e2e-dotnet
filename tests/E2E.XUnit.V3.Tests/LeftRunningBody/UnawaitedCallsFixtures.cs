@@ -41,7 +41,7 @@ public sealed class UnawaitedCallsFixture : E2ETest
     // The poll starts first: the step is still the one told first.
     private void Leave()
     {
-        _ = Expect.Poll(() => false).ToBeAsync(true);
+        _ = Expect.Poll(() => false, new PollOptions { Timeout = TimeSpan.Zero }).ToBeAsync(true);
         _ = Screen.NavigateAsync("/browser");
     }
 }

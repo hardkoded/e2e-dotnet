@@ -1865,7 +1865,17 @@ public sealed class E2ESession : IAsyncDisposable
 
         if (stepsNotAwaited is not null)
         {
-            await _budget.AbortAsync().ConfigureAwait(false);
+            try
+            {
+                await _budget.AbortBodyAsync().ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // A cancellation callback that throws must not replace the body's outcome; upstream reports it apart too.
+            catch (Exception callback)
+#pragma warning restore CA1031
+            {
+                RecordSecondaryError(callback);
+            }
+
             var settled = _scope.Steps.SettleAbandonedAsync();
             _ = settled.ContinueWith(
                 static task => _ = task.Exception,

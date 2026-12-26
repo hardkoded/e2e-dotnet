@@ -25,8 +25,15 @@ public sealed class UnawaitedCallsTests
         Assert.That(result.ResultState.Status, Is.EqualTo(TestStatus.Failed));
         Assert.That(result.Message, Does.Contain("returned before screen.navigate"));
         Assert.That(UnawaitedCallsFixture.TeardownDroveApp, Is.True);
+        Assert.That(UnawaitedCallsFixture.TeardownSawTimeout, Is.False);
         var attempt = UnawaitedResults.Attempt(nameof(UnawaitedCallsFixture.Returns_without_awaiting));
         Assert.That((string?)attempt["error"]!["code"], Is.EqualTo("STEP_NOT_AWAITED"));
+        Assert.That((string?)attempt["status"], Is.EqualTo("failed"));
+        Assert.That(
+            attempt["secondaryErrors"]!.AsArray(),
+            Has.Count.EqualTo(1),
+            attempt["secondaryErrors"]!.ToJsonString()
+        );
         Assert.That(
             attempt["secondaryErrors"]!.AsArray().Select(error => (string?)error!["message"]),
             Has.Some.Contains("returned before expect.poll")

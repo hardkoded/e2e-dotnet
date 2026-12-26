@@ -57,17 +57,21 @@ public sealed class UnawaitedCallsFixture : E2ETest
 
     public static bool TeardownDroveApp;
 
+    /// <summary>Whether the teardown read the test's own timeout as fired: cancelling what the body left running is not a timeout.</summary>
+    public static bool TeardownSawTimeout;
+
     [TearDown]
     public async Task DriveTheAppAsync()
     {
         await Screen.NavigateAsync("/");
         TeardownDroveApp = true;
+        TeardownSawTimeout = CurrentSession!.TimeoutSignal.IsCancellationRequested;
     }
 
     // The poll starts first: the step is still the one told first.
     private void Leave()
     {
-        _ = Expect.Poll(() => false).ToBeAsync(true);
+        _ = Expect.Poll(() => false, new PollOptions { Timeout = TimeSpan.Zero }).ToBeAsync(true);
         _ = Screen.NavigateAsync("/browser");
     }
 }

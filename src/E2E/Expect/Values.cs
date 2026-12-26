@@ -742,6 +742,14 @@ internal static class ValueFormat
 {
     private const int MaxDepth = 32;
 
+    // The values one print walks into, over all its branches: depth alone lets two such getters print two to the power of the depth.
+    private const int MaxWalked = 10_000;
+
+    private sealed class Walk : List<object>
+    {
+        public int Left { get; set; } = MaxWalked;
+    }
+
     public static string Of(object? value) => Of(value, []);
 
     public static string Number(double value) => value.ToString("R", CultureInfo.InvariantCulture);
@@ -752,7 +760,7 @@ internal static class ValueFormat
     /// </summary>
     public static string Strict(object? value) => Of(value, [], strict: true);
 
-    private static string Of(object? value, List<object> seen, bool strict = false)
+    private static string Of(object? value, Walk seen, bool strict = false)
     {
         switch (value)
         {
@@ -812,7 +820,7 @@ internal static class ValueFormat
         }
 
         // Any other type whose getters make a new instance each time ends here, not in a stack overflow.
-        if (seen.Count >= MaxDepth)
+        if (seen.Count >= MaxDepth || seen.Left-- <= 0)
         {
             return "[...]";
         }
