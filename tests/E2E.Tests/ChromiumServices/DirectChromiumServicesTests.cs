@@ -114,14 +114,17 @@ public sealed class DirectChromiumServicesTests
         Assert.Equal([site.Url + "orders"], routed);
     }
 
-    // Partial: no worker session or Network ID to order through Playwright, and the headers a test or the app's configuration adds
-    // to the body headers are stripped by the browser on the GET, where upstream's mocked protocol keeps them.
+    // Partial: a page form, not a worker, since Playwright keeps the body headers on a worker's redirect (issue #4591), and the browser
+    // strips the body headers a test or the app's configuration adds on the GET, where upstream's mocked protocol keeps them.
     [Fact]
     public async Task Partial_recognizes_a_worker_redirect_when_only_the_Network_ID_survives_across_origins()
     {
-        var received = new TaskCompletionSource<(string Method, string? Gate, string? ContentType)>(
-            TaskCreationOptions.RunContinuationsAsynchronously
-        );
+        var received = new TaskCompletionSource<(
+            string Method,
+            string? Gate,
+            string? ContentType,
+            string? ContentLanguage
+        )>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var other = await TinySite.StartAsync(context =>
         {
             if (context.Request.Url!.AbsolutePath == "/echo")
@@ -130,7 +133,8 @@ public sealed class DirectChromiumServicesTests
                     (
                         context.Request.HttpMethod,
                         context.Request.Headers["x-gate"],
-                        context.Request.Headers["content-type"]
+                        context.Request.Headers["content-type"],
+                        context.Request.Headers["content-language"]
                     )
                 );
             }
@@ -176,7 +180,7 @@ public sealed class DirectChromiumServicesTests
         await web.EvaluateAsync<object>("() => document.forms[0].submit()");
 
         var hop = await received.Task.WaitAsync(TimeSpan.FromSeconds(30));
-        Assert.Equal(("GET", "open", (string?)null), hop);
+        Assert.Equal(("GET", "open", (string?)null, (string?)null), hop);
         Assert.Equal([(site.Url + "cross", (string?)"application/x-www-form-urlencoded")], routed);
     }
 
