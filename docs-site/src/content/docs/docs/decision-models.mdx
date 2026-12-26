@@ -179,5 +179,5 @@ The download refuses a non-http(s) URL, `localhost` and internal names, and lite
 - Every decision call and text call counts toward `MaxModelCalls`.
 - Three consecutive actions that fail or change nothing block the step with `AUTOMATION_UNSUPPORTED`.
 - Each question is capped at 255 options (TypeSafe's limit); on huge pages, visible elements come first so the model can scroll to reach the rest.
-- The tree the executor reads lists the page's top-level nodes. It has no root node of its own, so unlike upstream a top-level labeled node is a target for pointer operations too.
+- The tree the executor reads lists top-level nodes under a root of its own. Unlike upstream, a labeled top-level node is a target for pointer operations too, except a `document`, `screen`, or `window` node.
 - The port ships `OpenAIDecisionModel`, `DecisionTypeSafeAiModel`, and `GatewayDecisionProvider`, which serves the Gateway's decision model through the `Vercel.AI` package. `DecisionTypeSafeAiModel.WorkflowSerialize` and `WorkflowDeserialize` carry a TypeSafe model across a workflow boundary (upstream's `WORKFLOW_SERIALIZE` and `WORKFLOW_DESERIALIZE`). The `HttpClient` is not serialized, so a restored model uses its own default client unless you pass one. The headers are resolved when serialized; without them, the restored model reads `TYPESAFE_AI_API_KEY` at each call.

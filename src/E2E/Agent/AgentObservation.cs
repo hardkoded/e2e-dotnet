@@ -86,6 +86,12 @@ internal sealed class PrepareObservationOptions
 /// </summary>
 internal sealed record PreparedObservation
 {
+    /// <summary>
+    /// The id of upstream's <c>tree</c> root: the engine's own root, else, under a root <see cref="Engine.EngineHandleAdapter"/> added, the one
+    /// top-level node that stands for the whole screen. Null without one. .NET-only: <see cref="Tree"/> is a list here.
+    /// </summary>
+    public string? RootId { get; init; }
+
     public required PreparedKind Kind { get; init; }
 
     /// <summary>Where the surface was when captured, redacted (upstream's <c>location</c>); null when the platform has none.</summary>
@@ -422,11 +428,22 @@ internal static partial class AgentObservation
             Nodes = nodes,
             Parents = parents,
             Tree = tree,
+            RootId = RootIdOf(observation),
             Truncated = cut || observation.Truncated,
             KeyboardVisible = observation.KeyboardVisible,
             Pixels = pixels.Pixels,
             PixelsWithheld = pixels.Withheld,
         };
+    }
+
+    private static string? RootIdOf(SessionObservation observation)
+    {
+        if (observation.Tree is { } root && !EngineHandleAdapter.IsAddedRoot(root))
+        {
+            return root.Ref.Id;
+        }
+
+        return observation.Roots() is [var only] && EmptyRoots.Contains(only.Role ?? "") ? only.Ref.Id : null;
     }
 
     /// <summary>The open tabs a look reports, the active one numbered from 1 (upstream's <c>tabs</c> in <c>prepareObservation</c>); null with one tab.</summary>
