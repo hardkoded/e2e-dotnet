@@ -183,6 +183,7 @@ internal sealed class ElementList : IDisposable
         }
     }
 
+    [SlopwatchSuppress("SW003", "The array is already gone with its document")]
     private async Task ReleaseArrayAsync()
     {
         try
@@ -242,6 +243,7 @@ internal sealed class ElementList : IDisposable
         }
     }
 
+    [SlopwatchSuppress("SW003", "The element never arrived or its page is gone, so nothing is left to release")]
     private static async Task ReleaseAsync(Task<IElementHandle> element)
     {
         try

@@ -155,6 +155,7 @@ internal sealed class PageWorld
     /// Whether <paramref name="page"/> declares top-level classes that shadow the built-ins Playwright's in-page scripts need,
     /// checked in the main world over CDP. A page that already triggered the fallback is known without another check.
     /// </summary>
+    [SlopwatchSuppress("SW003", "A page or frame that went away while asked has no answer to give")]
     public static async Task<bool> IsShadowingBuiltinsAsync(IPage page)
     {
         var world = TryGet(page);
@@ -539,6 +540,7 @@ internal sealed class PageWorld
         }
     }
 
+    [SlopwatchSuppress("SW003", "The target is already gone when its CDP session detaches")]
     private static async Task DetachQuietlyAsync(ICDPSession cdp)
     {
         try
@@ -719,6 +721,7 @@ internal sealed class PageWorld
         return id;
     }
 
+    [SlopwatchSuppress("SW003", "A frame that cannot be queried still gets a utility world when Playwright needs it")]
     private async Task<int> ContextIdAsync(IFrame frame, bool utility)
     {
         await EnsureAttachedAsync().ConfigureAwait(false);
@@ -1333,6 +1336,7 @@ internal sealed class PageWorld
         return new EngineException(EngineErrorCodes.NodeStale, "the element left the document", retryable: true);
     }
 
+    [SlopwatchSuppress("SW003", "The context may already be gone when releasing a CDP object")]
     private static async Task ReleaseAsync(ICDPSession cdp, string objectId)
     {
         try
