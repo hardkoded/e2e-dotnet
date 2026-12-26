@@ -539,13 +539,16 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("visible")]
-    [InlineData("hidden")]
+    [InlineData("visible", false)]
+    [InlineData("hidden", false)]
+    [InlineData("visible", true)]
+    [InlineData("hidden", true)]
     public async Task Scrolls_only_the_page_to_a_tap_target_below_the_viewport_that_already_fits_in_its_smooth_scrolling_list(
-        string overflow
+        string overflow,
+        bool touchscreen
     )
     {
-        await using var own = await TabAsync("/plain");
+        await using var own = await TabAsync("/plain", touchscreen);
         await own.Page.SetViewportSizeAsync(800, 600);
         await own.SetBodyAsync(
             "<style>body{margin:0;height:2400px} section{margin-top:600px;height:220px;overflow:auto;scroll-behavior:smooth} button{margin-top:150px;height:50px}</style><section><div style=\"height:1200px;overflow:"
@@ -560,10 +563,14 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         );
     }
 
-    [Fact]
-    public async Task Scrolls_a_scaled_outer_pane_by_its_own_pixels_to_a_tap_target_that_already_fits_in_its_smooth_scrolling_list()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Scrolls_a_scaled_outer_pane_by_its_own_pixels_to_a_tap_target_that_already_fits_in_its_smooth_scrolling_list(
+        bool touchscreen
+    )
     {
-        await using var own = await TabAsync("/plain");
+        await using var own = await TabAsync("/plain", touchscreen);
         await own.Page.SetViewportSizeAsync(800, 600);
         await own.SetBodyAsync(
             """<style>body{margin:0} #pane{height:250px;overflow:auto;transform:scale(2);transform-origin:0 0} section{margin-top:600px;height:220px;overflow:auto;scroll-behavior:smooth} button{margin-top:150px;height:50px}</style><div id="pane"><div style="height:2000px"><section><div style="height:1200px"><button id="target" onclick="this.dataset.at = [this.closest(&quot;section&quot;).scrollTop, this.closest(&quot;#pane&quot;).scrollTop]">Buy</button></div></section></div></div>"""
@@ -577,11 +584,25 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("html{overflow:hidden;height:100%} body{height:100%;overflow:auto} main{padding-top:600px}", "0,1225")]
-    [InlineData("main{position:fixed;top:0;height:1000px}", "425,0")]
-    public async Task Keeps_a_tap_target_that_fits_in_its_smooth_scrolling_list_in_view_inside(string layout, string at)
+    [InlineData(
+        "html{overflow:hidden;height:100%} body{height:100%;overflow:auto} main{padding-top:600px}",
+        "0,1225",
+        false
+    )]
+    [InlineData("main{position:fixed;top:0;height:1000px}", "425,0", false)]
+    [InlineData(
+        "html{overflow:hidden;height:100%} body{height:100%;overflow:auto} main{padding-top:600px}",
+        "0,1225",
+        true
+    )]
+    [InlineData("main{position:fixed;top:0;height:1000px}", "425,0", true)]
+    public async Task Keeps_a_tap_target_that_fits_in_its_smooth_scrolling_list_in_view_inside(
+        string layout,
+        string at,
+        bool touchscreen
+    )
     {
-        await using var own = await TabAsync("/plain");
+        await using var own = await TabAsync("/plain", touchscreen);
         await own.Page.SetViewportSizeAsync(800, 600);
         await own.SetBodyAsync(
             "<style>body{margin:0} "
@@ -591,6 +612,107 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         await own.PerformAsync(await own.OnlyAsync("#target"), new LocatorAction.Tap(), 2_000);
 
         Assert.Equal(at, await own.Page.EvaluateAsync<string>("() => document.querySelector('#target').dataset.at"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Taps_an_item_in_an_overflow_hidden_group_hidden_in_a_scrolling_menu_on_a_smooth_scrolling_page_without_scrolling_the_page(
+        bool touchscreen
+    )
+    {
+        await using var own = await TabAsync("/plain", touchscreen);
+        await own.SetBodyAsync(
+            """<style>html{scroll-behavior:smooth} body{margin:0;height:2000px} #menu{position:absolute;top:380px;left:20px;width:260px;height:160px;overflow:auto} .group{overflow:hidden;margin:8px} .group button{display:block;height:40px}</style><output>none</output><div id="menu"><div class="group"><button>Alice</button><button>Bob</button><button>Carol</button></div><div class="group"><button>Dave</button><button>Erin</button><button id="frank">Frank</button></div></div>"""
+        );
+        await own.Page.EvaluateAsync(
+            "() => { const menu = document.querySelector('#menu'); addEventListener('scroll', () => { menu.hidden = true; }); menu.onclick = (event) => { document.querySelector('output').textContent = event.target.textContent; }; }"
+        );
+        await own.PerformAsync(await own.OnlyAsync("#frank"), new LocatorAction.Tap(), 2_000);
+
+        Assert.Equal(
+            "Frank,0,104",
+            await own.Page.EvaluateAsync<string>(
+                "() => String([document.querySelector('output').textContent, scrollY, document.querySelector('#menu').scrollTop])"
+            )
+        );
+    }
+
+    [Theory]
+    [InlineData(
+        """<div id="pop" style="position:fixed;top:300px;left:20px"><button>Archive</button></div>""",
+        false,
+        false
+    )]
+    [InlineData("""<dialog id="pop"><button>Archive</button></dialog>""", true, false)]
+    [InlineData(
+        """<div id="pop" style="position:fixed;top:300px;left:20px"><button>Archive</button></div>""",
+        false,
+        true
+    )]
+    [InlineData("""<dialog id="pop"><button>Archive</button></dialog>""", true, true)]
+    public async Task Taps_x_inside_a_scrolling_list_on_a_smooth_scrolling_page_without_scrolling_the_list(
+        string pop,
+        bool modal,
+        bool touchscreen
+    )
+    {
+        await using var own = await TabAsync("/plain", touchscreen);
+        await own.SetBodyAsync(
+            "<style>html{scroll-behavior:smooth} body{margin:0;height:2000px} #list{height:120px;overflow:auto}</style><output>none</output><div id=\"list\"><div style=\"height:600px\">Row "
+                + pop
+                + "</div></div>"
+        );
+        await own.Page.EvaluateAsync(
+            "(modal) => { const pop = document.querySelector('#pop'); if (modal) pop.showModal(); document.querySelector('#list').onscroll = () => { pop.hidden = true; }; pop.onclick = (event) => { document.querySelector('output').textContent = event.target.textContent; }; }",
+            modal
+        );
+        await own.PerformAsync(await own.OnlyAsync("#pop button"), new LocatorAction.Tap(), 2_000);
+
+        Assert.Equal(
+            "Archive,0,0",
+            await own.Page.EvaluateAsync<string>(
+                "() => String([document.querySelector('output').textContent, scrollY, document.querySelector('#list').scrollTop])"
+            )
+        );
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Centres_a_target_hidden_under_the_scroll_padding_of_a_smooth_scrolling_pane_before_a_tap_as_DOM_scrollIntoViewIfNeeded_does(
+        bool touchscreen
+    )
+    {
+        await using var own = await TabAsync("/plain", touchscreen);
+        await own.SetBodyAsync(
+            """<style>body{margin:0}</style><section style="height:240px;overflow:auto;scroll-behavior:smooth;scroll-padding-bottom:120px"><div style="height:160px">Orders</div><button id="details" style="display:block;height:48px" onclick="this.dataset.top = String(this.getBoundingClientRect().top)">Details</button><div style="height:500px">History</div></section>"""
+        );
+        await own.PerformAsync(await own.OnlyAsync("#details"), new LocatorAction.Tap(), 2_000);
+
+        Assert.Equal(
+            "36",
+            await own.Page.EvaluateAsync<string>("() => document.querySelector('#details').dataset.top")
+        );
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Centers_a_fixed_button_in_the_smooth_scrolling_transformed_pane_that_clips_it_before_a_tap(
+        bool touchscreen
+    )
+    {
+        await using var own = await TabAsync("/plain", touchscreen);
+        await own.SetBodyAsync(
+            """<style>body{margin:0}</style><section style="height:240px;overflow:auto;transform:translateZ(0);scroll-behavior:smooth"><button id="details" style="position:fixed;top:510px;height:48px" onclick="this.dataset.top = String(this.getBoundingClientRect().top)">Details</button><div style="height:1200px">Orders</div></section>"""
+        );
+        await own.PerformAsync(await own.OnlyAsync("#details"), new LocatorAction.Tap(), 2_000);
+
+        Assert.Equal(
+            "96",
+            await own.Page.EvaluateAsync<string>("() => document.querySelector('#details').dataset.top")
+        );
     }
 
     [Fact]
@@ -1687,7 +1809,7 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
     private static LocatorExpression ByRole(string role, string name) =>
         LocatorExpression.ForRole(role, TextMatch.FromString(name), new RoleOptions());
 
-    private static async Task<Tab> TabAsync(string path)
+    private static async Task<Tab> TabAsync(string path, bool touchscreen = false)
     {
         var site = await TinySite.StartAsync(
             context =>
@@ -1711,7 +1833,10 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         try
         {
             // The navigation that can fail runs once the session is owned here.
-            session = await WebSemanticsTests.OpenAsync("about:blank", new WebEngineOptions { Headless = true });
+            session = await WebSemanticsTests.OpenAsync(
+                "about:blank",
+                new WebEngineOptions { Headless = true, Touchscreen = touchscreen }
+            );
             await session.OpenAsync(site.Url + path.TrimStart('/'), CancellationToken.None);
             return new Tab(site, session, WebEngineAdapter.SurfaceOf(session)!.Page());
         }
