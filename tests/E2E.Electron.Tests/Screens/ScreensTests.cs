@@ -3,440 +3,209 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
+using E2E.Electron.Tests.Support;
+using E2E.Electron.Tests.Touch;
 using E2E.Engine;
+using Core = E2E;
 using WindowReading = E2E.Electron.Tests.IntegrationLaunch.Reading;
-using WindowRegistry = E2E.Electron.Windows;
 
 namespace E2E.Electron.Tests.Screens;
 
 /// <summary>
-/// Ported from <c>describe('screens')</c> in upstream's <c>packages/electron/tests/integration/screens.test.ts</c>: the app's windows as screens, a real app
-/// with three windows, driven through the engine's surface as the harness drives it, with operations that name a window (<see cref="OperationContext.Screen"/>)
-/// and ones that name none.
+/// Ported from <c>describe('screens')</c> in upstream's <c>packages/electron/tests/integration/screens.test.ts</c>: the app's windows as screens, a
+/// real app with three windows, each a screen of its own, driven the way a test drives them through the public API.
 /// </summary>
 [Trait("TestCategory", "RealModel")]
 [Trait("TestCategory", "Electron")]
-public sealed class ScreensTests : IAsyncDisposable
+public sealed class ScreensTests
 {
     private static readonly string[] s_titles = ["First", "Second", "Third"];
 
-    private readonly LaunchApp _launch = new();
-
-    public ValueTask DisposeAsync() => _launch.DisposeAsync();
-
-    /// <summary>A page per window: a heading that names it, a button that counts its taps, a field, and room to scroll.</summary>
+    /// <summary>A window's page: a heading that names it, a button that counts its taps, a field, and room to scroll.</summary>
     private static string PageOf(string title) =>
-        $"<title>{title}</title><h1>{title}</h1><button onclick=\"globalThis.taps = (globalThis.taps ?? 0) + 1\">Tap</button><input aria-label=\"Note\" class=\"note\" /><div style=\"height: 3000px\"></div>";
+        $"<title>{title}</title><h1>{title}</h1><button onclick=\"this.nextElementSibling.value = Number(this.nextElementSibling.value) + 1\">Tap</button><output>0</output><input aria-label=\"Note\" class=\"note\" /><div style=\"height: 3000px\"></div>";
 
-    /// <summary>The app's main script, after the line that requires Electron's exports: three hidden windows, one page each.</summary>
-    private static string MainScript() =>
+    /// <summary>Upstream's <c>THREE_WINDOWS</c>: three hidden windows, one page each.</summary>
+    private static string ThreeWindows() =>
         $$"""
             app.on('window-all-closed', () => undefined);
             app.whenReady().then(async () => {
-              for (const html of {{JsonSerializer.Serialize(
-                s_titles.Select(PageOf)
-            )}}) await new BrowserWindow({ show: false, width: 500, height: 400 }).loadURL('data:text/html,' + encodeURIComponent(html));
+              for (const url of {{JsonSerializer.Serialize(
+                s_titles.Select(title => PublicApp.DataUrl(PageOf(title)))
+            )}}) await new BrowserWindow({ show: false, width: 500, height: 400 }).loadURL(url);
             });
             """;
 
-    private static OperationContext Call(string? screen = null) =>
-        WindowReading.Operation(TimeSpan.FromSeconds(10)) with
-        {
-            Screen = screen,
-        };
+    private static Task<string> UrlAsync(WindowScreen screen) => screen.Members<ElectronScreenMembers>().UrlAsync();
 
-    private static LocatorExpression Role(string value) => LocatorExpression.ForRole(value, null, new RoleOptions());
+    private static Task<object?> EvaluateAsync(WindowScreen screen, string function, object? arg = null) =>
+        screen.Members<ElectronScreenMembers>().EvaluateAsync(function, arg);
 
-    private sealed class Running(ElectronSurface surface, LaunchApp.Launched launched, List<EngineSnapshot> traced)
+    private static async Task<T> EvaluateAsync<T>(WindowScreen screen, string function, object? arg = null) =>
+        WindowReading.Json<T>(await EvaluateAsync(screen, function, arg).ConfigureAwait(false))!;
+
+    private static Locator Locator(WindowScreen screen, string selector) =>
+        screen.Members<ElectronScreenMembers>().Locator(selector);
+
+    /// <summary>Upstream's <c>.rejects.toThrow(...)</c>: the failure of a call, and <paramref name="message"/> in it.</summary>
+    private static async Task FailsAsync(Func<Task> call, string message)
     {
-        public ElectronSurface Surface => surface;
-
-        public WindowRegistry Windows => launched.Windows;
-
-        public AppProcess Process => launched.App;
-
-        /// <summary>The screens the trace was handed.</summary>
-        public List<EngineSnapshot> Traced => traced;
-
-        /// <summary>The open windows once there are <paramref name="count"/> of them.</summary>
-        public async Task<IReadOnlyList<EngineScreen>> ScreensAsync(int count)
-        {
-            await WindowReading.PollAsync(
-                async () => (await surface.ScreensAsync(Call())).Count,
-                count,
-                TimeSpan.FromSeconds(10)
-            );
-            return await surface.ScreensAsync(Call());
-        }
-
-        /// <summary>What the engine adds to the screen <paramref name="screen"/> names.</summary>
-        public ElectronScreenMembers Members(string screen) => ElectronScreenMembers.Over(surface, () => Call(screen));
-
-        public async Task<SemanticNode> FindAsync(string role, string? screen = null)
-        {
-            var nodes = await surface.LocateAsync(Role(role), Call(screen));
-            return nodes.Count > 0 ? nodes[0] : throw new InvalidOperationException($"no {role} in the window");
-        }
-
-        public async Task<int> TapsAsync(string screen) =>
-            WindowReading.Json<int>(await Members(screen).EvaluateAsync("() => globalThis.taps ?? 0"));
-
-        public Task StopAsync() => launched.App.QuitAsync(TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
-    }
-
-    private async Task<Running> LaunchAppAsync(Action<DevTools>? devtools = null)
-    {
-        var launched = _launch.AppWith(MainScript());
-        var traced = new List<EngineSnapshot>();
-        var tools = new DevTools();
-        devtools?.Invoke(tools);
-        var surface = new ElectronSurface(
-            ElectronOptionsResolver.Resolve(null),
-            launched.App,
-            launched.Windows,
-            launched.Dialogs,
-            tools
-        )
-        {
-            AttemptForTest = new EngineAttemptContext
-            {
-                AttemptId = "attempt",
-                ArtifactsDir = Path.Combine(launched.Directory, "artifacts"),
-                ResolveSecret = (_, _) => throw new InvalidOperationException("no secrets in these tests"),
-                AppLog = _ => { },
-                Navigation = _ => { },
-                Environment = _ => { },
-                Screen = snapshot => traced.Add(snapshot),
-            },
-        };
-        await launched.LaunchAsync(TimeSpan.FromSeconds(20));
-        return new Running(surface, launched, traced);
+        var error = await Assert.ThrowsAnyAsync<E2EException>(call);
+        Assert.Contains(message, error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task Lists_the_open_windows_in_the_order_they_opened_with_the_first_and_the_active_one()
+    public async Task Opens_the_app_again_right_after_it_quits_on_its_own_and_fails_screen_reads_once_the_app_is_closed()
     {
-        var app = await LaunchAppAsync();
-        var listed = await app.ScreensAsync(3);
-        Assert.Equal(
-            [("First", true, true), ("Second", false, false), ("Third", false, false)],
-            listed.Select(screen => (screen.Title, screen.Active, screen.First))
-        );
-        Assert.Equal(3, listed.Select(screen => screen.Id).Distinct().Count());
-        Assert.All(listed, screen => Assert.True(screen.Id != OperationContext.FirstScreen && screen.Id != ""));
-        Assert.StartsWith("data:text/html,", listed[1].Location, StringComparison.Ordinal);
+        await using var app = await PublicApp.LaunchAsync(ThreeWindows());
+        await app.App.OpenAsync();
+        var pid = await app.EvaluateAsync<int>("() => process.pid");
+        await app.Context.WaitForScreenAsync(new ScreenMatcher { Title = "Third" });
 
-        await app.Surface.ActivateWindowAsync(app.Surface.ScreenWindow(listed[2].Id), Call());
-        Assert.Equal(
-            [(false, true), (false, false), (true, false)],
-            (await app.ScreensAsync(3)).Select(screen => (screen.Active, screen.First))
+        await app.Electron.EvaluateAsync(
+            """
+            ({ app }) => new Promise((resolve) => {
+              app.once('before-quit', () => resolve());
+              setImmediate(() => app.quit());
+            })
+            """
         );
-        // FIRST_SCREEN is an id too.
-        await app.Surface.ActivateWindowAsync(app.Surface.ScreenWindow(OperationContext.FirstScreen), Call());
-        Assert.Equal([true, false, false], (await app.ScreensAsync(3)).Select(screen => screen.Active));
+        await app.App.OpenAsync();
 
-        await app.Surface.CloseWindowAsync(app.Surface.ScreenWindow(listed[1].Id), Call());
-        var left = await app.ScreensAsync(2);
-        Assert.Equal(
-            [(listed[0].Id, "First"), (listed[2].Id, "Third")],
-            left.Select(screen => (screen.Id, screen.Title))
-        );
-        foreach (var id in new[] { listed[1].Id, "no-such-window" })
-        {
-            Assert.Equal("ACTION_FAILED", Assert.ThrowsAny<E2EException>(() => app.Surface.ScreenWindow(id)).Code);
-        }
-    }
-
-    [Fact]
-    public async Task Keeps_FIRST_SCREEN_on_the_first_window_after_another_is_shown_and_a_call_that_names_none_on_the_shown_one()
-    {
-        var app = await LaunchAppAsync();
-        var listed = await app.ScreensAsync(3);
-        var (first, second) = (listed[0], listed[1]);
-        await app.Surface.ActivateWindowAsync(app.Surface.ScreenWindow(second.Id), Call());
-        Assert.Equal("Second", (await app.FindAsync("heading")).Name);
-        Assert.Equal("First", (await app.FindAsync("heading", OperationContext.FirstScreen)).Name);
-        Assert.Equal("First", (await app.FindAsync("heading", first.Id)).Name);
-        var shown = await app.Surface.ObserveAsync(Call(), null);
-        Assert.Equal(new EngineTabs(3, 1), shown.Tabs);
-        var pinned = await app.Surface.ObserveAsync(Call(OperationContext.FirstScreen), null);
-        Assert.Equal(new EngineTabs(3, 0), pinned.Tabs);
-        Assert.Equal(first.Location, pinned.Location);
-        // A ref the first window gave is the first window's, whatever is shown: acted on there with the screen named.
-        await app.Surface.PerformAsync(
-            (await app.FindAsync("button", OperationContext.FirstScreen)).Ref,
-            new LocatorAction.Tap(),
-            Call(OperationContext.FirstScreen)
-        );
-        var stale = await Assert.ThrowsAnyAsync<EngineException>(async () =>
-            await app.Surface.PerformAsync(
-                (await app.FindAsync("button", OperationContext.FirstScreen)).Ref,
-                new LocatorAction.Tap(),
-                Call()
-            )
-        );
-        Assert.Equal(EngineErrorCodes.NodeStale, stale.Code);
-        Assert.Matches("not shown now", stale.Message);
-    }
-
-    [Fact]
-    public async Task Reads_and_drives_a_named_background_window_without_showing_it()
-    {
-        var app = await LaunchAppAsync();
-        var listed = await app.ScreensAsync(3);
-        var (first, second, third) = (listed[0], listed[1], listed[2]);
-        var inSecond = app.Members(second.Id);
-        var inFirst = app.Members(first.Id);
-
-        var button = await app.FindAsync("button", second.Id);
-        await app.Surface.PerformAsync(button.Ref, new LocatorAction.Tap(), Call(second.Id));
-        Assert.Equal(1, await app.TapsAsync(second.Id));
-        Assert.Equal(0, await app.TapsAsync(first.Id));
-        // The trace gets the screen the action left: the named window's.
-        Assert.Equal(second.Location, app.Traced[^1].Location);
-        Assert.Equal(new EngineTabs(3, 1), app.Traced[^1].Tabs);
-
-        var field = await app.FindAsync("textbox", second.Id);
-        await app.Surface.PerformAsync(field.Ref, new LocatorAction.Tap(), Call(second.Id));
-        await app.Surface.TypeTextAsync("hello", false, Call(second.Id));
-        await app.Surface.PressKeyAsync("!", Call(second.Id));
-        Assert.Equal(
-            "hello!",
-            WindowReading.Json<string>(await inSecond.EvaluateAsync("() => document.querySelector('input').value"))
-        );
-        Assert.Equal(
-            "",
-            WindowReading.Json<string>(await inFirst.EvaluateAsync("() => document.querySelector('input').value"))
-        );
-
-        Assert.True((await app.Surface.ViewportIntersectionAsync(field.Ref, Call(second.Id))).Ratio > 0);
-        var box = button.Rect!;
-        await app.Surface.PerformAtAsync(
-            new Point(box.X + box.Width / 2, box.Y + box.Height / 2),
-            new PointerAction.Tap(),
-            Call(second.Id)
-        );
-        Assert.Equal(2, await app.TapsAsync(second.Id));
-
-        // The root is every window's: its swipe scrolls the one the operation names.
-        await app.Surface.PerformAsync(
-            new NodeRef("window", ""),
-            new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
-            Call(third.Id)
-        );
+        Assert.NotEqual(pid, await app.EvaluateAsync<int>("() => process.pid"));
         await WindowReading.PollAsync(
-            async () => WindowReading.Json<double>(await app.Members(third.Id).EvaluateAsync("() => scrollY")) > 0,
-            true
+            async () => (await app.Context.ScreensAsync()).Count,
+            3,
+            TimeSpan.FromSeconds(10)
         );
-        Assert.Equal(0, WindowReading.Json<double>(await inFirst.EvaluateAsync("() => scrollY")));
-        Assert.Equal(0, WindowReading.Json<double>(await inSecond.EvaluateAsync("() => scrollY")));
 
-        Assert.Equal([true, false, false], (await app.ScreensAsync(3)).Select(screen => screen.Active));
+        await app.App.CloseAsync();
+
+        await FailsAsync(() => app.Screen.TitleAsync(), "the app is not running: open it with app.open()");
     }
 
     [Fact]
-    public async Task Refuses_a_ref_of_one_window_in_a_call_that_names_another()
+    public async Task Reads_and_acts_on_a_background_window_without_making_it_active_while_screen_stays_on_the_first_window()
     {
-        var app = await LaunchAppAsync();
-        var listed = await app.ScreensAsync(3);
-        var (first, second) = (listed[0], listed[1]);
-        var button = await app.FindAsync("button", second.Id);
-        var other = await Assert.ThrowsAnyAsync<EngineException>(() =>
-            app.Surface.PerformAsync(button.Ref, new LocatorAction.Tap(), Call(first.Id))
-        );
-        Assert.Equal(EngineErrorCodes.NodeStale, other.Code);
-        Assert.Matches("another window than the one the call names", other.Message);
-        Assert.Equal(
-            EngineErrorCodes.NodeStale,
-            (
-                await Assert.ThrowsAnyAsync<EngineException>(() =>
-                    app.Surface.PerformAsync(button.Ref, new LocatorAction.Tap(), Call(OperationContext.FirstScreen))
-                )
-            ).Code
-        );
-        Assert.Equal(
-            EngineErrorCodes.NodeStale,
-            (
-                await Assert.ThrowsAnyAsync<EngineException>(() =>
-                    app.Surface.ViewportIntersectionAsync(button.Ref, Call(first.Id))
-                )
-            ).Code
-        );
-        // A drag from one window never drops in another.
-        var source = await app.FindAsync("button", first.Id);
-        var dragged = await Assert.ThrowsAnyAsync<Exception>(() =>
-            app.Surface.PerformAsync(source.Ref, new LocatorAction.DragTo(button.Ref), Call(first.Id))
-        );
-        Assert.Matches("another window than the one the call names", dragged.Message);
-        Assert.Equal(0, await app.TapsAsync(second.Id));
+        await using var app = await PublicApp.LaunchAsync(ThreeWindows());
+        await app.App.OpenAsync();
+        var second = await app.Context.WaitForScreenAsync(new ScreenMatcher { Title = "Second" });
+        var third = await app.Context.WaitForScreenAsync(new ScreenMatcher { Title = "Third" });
+        await third.ActivateAsync();
+
+        await Expect.That(app.Screen.GetByRole("heading")).ToHaveTextAsync("First");
+        await app.Screen.GetByRole("button").TapAsync();
+        await Expect.That(app.Screen.GetByRole("status")).ToHaveTextAsync("1");
+
+        await second.GetByRole("button").TapAsync();
+        await Expect.That(second.GetByRole("status")).ToHaveTextAsync("1");
+
+        await second.GetByRole("textbox").TapAsync();
+        await second.Keyboard.TypeAsync("hello");
+        await second.Keyboard.PressAsync("!");
+        await Expect.That(second.GetByRole("textbox")).ToHaveValueAsync("hello!");
+        await Expect.That(second.GetByRole("textbox")).ToBeInViewportAsync();
+        await Expect.That(app.Screen.GetByRole("textbox")).ToHaveValueAsync("");
+
+        var box = await second.GetByRole("button").BoundingBoxAsync()
+            ?? throw new InvalidOperationException("the button has no box");
+        await second.TapAtAsync(new Point(box.X + box.Width / 2, box.Y + box.Height / 2));
+        await Expect.That(second.GetByRole("status")).ToHaveTextAsync("2");
+
+        await second.SwipeAsync(new SwipeOptions { Direction = ScrollDirection.Down });
+        await TouchIntegration.PollAsync(() => EvaluateAsync<double>(second, "() => scrollY"), scrollY => scrollY > 0);
+        Assert.Equal(0, await EvaluateAsync<double>(app.Screen, "() => scrollY"));
+        Assert.Equal(0, await EvaluateAsync<double>(third, "() => scrollY"));
+
+        await Expect.That(app.Screen.GetByRole("status")).ToHaveTextAsync("1");
+        Assert.True(await third.IsActiveAsync());
+        Assert.False(await second.IsActiveAsync());
     }
 
     [Fact]
-    public async Task Fails_a_call_that_names_a_window_that_has_closed_and_never_reads_another_in_its_place()
+    public async Task Tells_the_agent_which_of_the_open_windows_it_sees_and_how_many_are_open()
     {
-        var app = await LaunchAppAsync();
-        var listed = await app.ScreensAsync(3);
-        var (first, second) = (listed[0], listed[1]);
-        var button = await app.FindAsync("button", second.Id);
-        await app.Surface.CloseWindowAsync(app.Surface.ScreenWindow(second.Id), Call());
-        await app.ScreensAsync(2);
-        var closed = Call(second.Id);
-
-        async Task Fails(Func<Task> call, string? message = null)
+        var prompts = new List<string>();
+        var model = new ScriptedModel(request =>
         {
-            var error = await Assert.ThrowsAnyAsync<E2EException>(call);
-            Assert.Equal("ACTION_FAILED", error.Code);
-            if (message is not null)
+            var content = request.Messages.LastOrDefault(message => message.Role == "user")?.Content ?? "";
+            prompts.Add(content);
+            return ModelResponses.Done("passed", "Read the window.");
+        });
+        await using var app = await PublicApp.LaunchAsync(
+            ThreeWindows(),
+            new Core.LaunchOptions
             {
-                Assert.Matches(message, error.Message);
+                Agents = new Dictionary<string, AgentOptions> { ["default"] = new() { Model = model } },
             }
-        }
-
-        await Fails(() => app.Surface.LocateAsync(Role("heading"), closed), "has closed");
-        await Fails(() => app.Surface.ObserveAsync(closed, null));
-        await Fails(() => app.Surface.PerformAsync(button.Ref, new LocatorAction.Tap(), closed));
-        await Fails(() => app.Surface.PerformAsync(button.Ref, new LocatorAction.Press("Enter"), closed));
-        await Fails(() =>
-            app.Surface.PerformAsync(
-                new NodeRef("window", ""),
-                new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),
-                closed
-            )
         );
-        await Fails(() => app.Surface.PerformAtAsync(new Point(10, 10), new PointerAction.Tap(), closed));
-        await Fails(() => app.Surface.PressKeyAsync("a", closed));
-        await Fails(() => app.Surface.BackAsync(closed));
-        await Fails(() => app.Surface.ScreenshotAsync(closed));
+        await app.App.OpenAsync();
+        var third = await app.Context.WaitForScreenAsync(new ScreenMatcher { Title = "Third" });
 
-        // The first window closes while the third stays open: the name stays closed, and the shown window moves on.
-        await app.Surface.CloseWindowAsync(app.Surface.ScreenWindow(first.Id), Call());
-        var left = Assert.Single(await app.ScreensAsync(1));
-        Assert.Equal(("Third", true, false), (left.Title, left.Active, left.First));
-        var firstClosed = await Assert.ThrowsAnyAsync<E2EException>(() =>
-            app.Surface.LocateAsync(Role("heading"), Call(OperationContext.FirstScreen))
-        );
-        Assert.Equal("ACTION_FAILED", firstClosed.Code);
-        Assert.Equal(
-            "the first screen, the one `screen` stays on, has closed; context.screens() lists the open ones",
-            firstClosed.Message
-        );
-        Assert.Equal("Third", (await app.FindAsync("heading")).Name);
+        await app.Context.Agent.ActAsync("Read the window");
+        await third.ActivateAsync();
+        await app.Context.Agent.ActAsync("Read the window");
 
-        // With no window left none has closed under the name: it reads as an app with no window does, and the next window to open is first.
-        await app.Surface.CloseWindowAsync(app.Surface.ScreenWindow(left.Id), Call());
-        await app.ScreensAsync(0);
-        Assert.Empty(await app.Surface.LocateAsync(Role("heading"), Call(OperationContext.FirstScreen)));
+        Assert.Equal(2, prompts.Count);
+        Assert.Contains("tab 1 of 3", prompts[0], StringComparison.Ordinal);
+        Assert.Contains("heading \"First\"", prompts[0], StringComparison.Ordinal);
+        Assert.Contains("tab 3 of 3", prompts[1], StringComparison.Ordinal);
+        Assert.Contains("heading \"Third\"", prompts[1], StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task Fails_the_read_of_a_named_window_that_closes_while_it_is_read_where_a_read_that_names_none_moves_on()
+    public async Task Fails_calls_on_a_closed_window_and_on_screen_once_the_first_window_closes_without_reading_another_window()
     {
-        // A window that closes under its read: closed as the read asks for its DOM, so the read fails as a closed window's does.
-        PageTarget? closing = null;
-        AppProcess? process = null;
-        var app = await LaunchAppAsync(devtools =>
-            devtools.BeforeReadForTest = async page =>
-            {
-                if (page == closing)
-                {
-                    closing = null;
-                    await process!.CloseWindowAsync(page).ConfigureAwait(false);
-                }
-            }
-        );
-        process = app.Process;
-        await WindowReading.PollAsync(() => Task.FromResult(app.Windows.Open().Count), 3, TimeSpan.FromSeconds(10));
-        var open = app.Windows.Open();
-        var (first, second, third) = (open[0], open[1], open[2]);
+        await using var app = await PublicApp.LaunchAsync(ThreeWindows());
+        await app.App.OpenAsync();
+        var second = await app.Context.WaitForScreenAsync(new ScreenMatcher { Title = "Second" });
+        var third = await app.Context.WaitForScreenAsync(new ScreenMatcher { Title = "Third" });
 
-        closing = second.Page;
-        var named = await Assert.ThrowsAnyAsync<E2EException>(() =>
-            app.Surface.LocateAsync(Role("heading"), Call(WindowRegistry.ScreenId(second)))
-        );
-        Assert.Equal("ACTION_FAILED", named.Code);
-        Assert.Matches("has closed", named.Message);
-        // The read ends as its window goes, which can be before the close event arrives.
-        await WindowReading.PollAsync(() => Task.FromResult(second.Page.IsClosed()), true);
+        await second.CloseAsync();
 
-        // The shown window that closes under a read with no window named: the one shown in its place is read, as before.
-        app.Windows.Activate(third);
-        closing = third.Page;
-        var heading = (await app.Surface.LocateAsync(Role("heading"), Call()))[0];
-        await WindowReading.PollAsync(() => Task.FromResult(third.Page.IsClosed()), true);
-        Assert.Equal("First", heading.Name);
-        Assert.Equal(first, app.Windows.Current());
+        await FailsAsync(() => second.GetByRole("heading").CountAsync(), "has closed");
+        await FailsAsync(() => second.GetByRole("button").TapAsync(), "has closed");
+        await FailsAsync(() => second.GetByRole("button").PressAsync("Enter"), "has closed");
+        await FailsAsync(() => second.Keyboard.PressAsync("a"), "has closed");
+        await FailsAsync(() => second.SwipeAsync(new SwipeOptions { Direction = ScrollDirection.Down }), "has closed");
+        await FailsAsync(() => second.TapAtAsync(new Point(10, 10)), "has closed");
+        await FailsAsync(() => second.BackAsync(), "has closed");
+        await FailsAsync(() => second.ScreenshotAsync(), "has closed");
 
-        // The first window, named, with nothing left to read in its place.
-        closing = first.Page;
-        Assert.Equal(
-            "ACTION_FAILED",
-            (
-                await Assert.ThrowsAnyAsync<E2EException>(() =>
-                    app.Surface.ObserveAsync(Call(WindowRegistry.ScreenId(first)), null)
-                )
-            ).Code
+        await app.Screen.CloseAsync();
+
+        await FailsAsync(
+            () => app.Screen.GetByRole("heading").CountAsync(),
+            "the first screen, the one `screen` stays on, has closed; context.screens() lists the open ones"
         );
+        await Expect.That(third.GetByRole("heading")).ToHaveTextAsync("Third");
     }
 
     [Fact]
-    public async Task Adds_the_windows_URL_a_CSS_locator_and_code_in_its_page_to_each_screen_for_a_background_window_too()
+    public async Task Reads_a_background_windows_URL_runs_code_in_its_page_and_fills_a_field_there_by_CSS_selector()
     {
-        var app = await LaunchAppAsync();
-        var listed = await app.ScreensAsync(3);
-        var (first, second) = (listed[0], listed[1]);
-        var inSecond = app.Members(second.Id);
-        Assert.Equal(second.Location, await inSecond.UrlAsync());
-        Assert.Equal(first.Location, await app.Members(OperationContext.FirstScreen).UrlAsync());
-        Assert.Equal(
-            "Second!",
-            WindowReading.Json<string>(await inSecond.EvaluateAsync("(suffix) => document.title + suffix", "!"))
-        );
-        // A window's page, not the main process.
-        Assert.Equal("object", WindowReading.Json<string>(await inSecond.EvaluateAsync("() => typeof document")));
-        // What `screen.locator('.note')` hands the engine.
-        var note = (
-            await app.Surface.LocateAsync(global::E2E.Electron.Locate.SelectorExpression(".note"), Call(second.Id))
-        )[0];
-        await app.Surface.PerformAsync(note.Ref, new LocatorAction.Fill("kept"), Call(second.Id));
-        Assert.Equal(
-            "kept",
-            WindowReading.Json<string>(await inSecond.EvaluateAsync("() => document.querySelector('input').value"))
-        );
+        await using var app = await PublicApp.LaunchAsync(ThreeWindows());
+        await app.App.OpenAsync();
+        var second = await app.Context.WaitForScreenAsync(new ScreenMatcher { Title = "Second" });
+
+        Assert.Equal(PublicApp.DataUrl(PageOf("Second")), await UrlAsync(second));
+        Assert.Equal(PublicApp.DataUrl(PageOf("First")), await UrlAsync(app.Screen));
+
+        Assert.Equal("Second!", await EvaluateAsync<string>(second, "(suffix) => document.title + suffix", "!"));
+        await FailsAsync(() => EvaluateAsync(second, "() => { throw new Error('boom'); }"), "boom");
+
+        await Locator(second, ".note").FillAsync("kept");
+        await Expect.That(Locator(second, ".note")).ToHaveValueAsync("kept");
+        await Expect.That(Locator(app.Screen, ".note")).ToHaveValueAsync("");
         Assert.Matches(
-            "screen\\.locator\\(\\) takes a CSS selector string",
-            Assert.ThrowsAny<E2EException>(() => inSecond.Locator(" ")).Message
+            "takes a CSS selector string",
+            Assert.ThrowsAny<E2EException>(() => Locator(second, " ")).Message
         );
-        var refused = await Assert.ThrowsAnyAsync<E2EException>(() =>
-            inSecond.EvaluateAsync("() => { throw new Error('boom'); }")
-        );
-        Assert.Equal("EVALUATE_FAILED", refused.Code);
-        Assert.StartsWith("screen.evaluate: ", refused.Message, StringComparison.Ordinal);
 
-        await app.Surface.CloseWindowAsync(app.Surface.ScreenWindow(second.Id), Call());
-        await app.ScreensAsync(2);
-        Assert.Equal("ACTION_FAILED", (await Assert.ThrowsAnyAsync<E2EException>(() => inSecond.UrlAsync())).Code);
-        Assert.Equal(
-            "ACTION_FAILED",
-            (await Assert.ThrowsAnyAsync<E2EException>(() => inSecond.EvaluateAsync("() => 1"))).Code
-        );
-        Assert.Equal([true, false], (await app.ScreensAsync(2)).Select(screen => screen.Active));
-    }
+        await second.CloseAsync();
 
-    /// <summary>
-    /// Partial: upstream's <c>it</c> also records a video and reads it back as a blob, then disposes the handle and expects the video file gone. The
-    /// port has no revocable handle (#3372); recording is read in <c>VideoTests</c>. Only the screenshot half is here.
-    /// </summary>
-    [Fact]
-    public async Task Partial_Hands_over_a_screenshot_and_a_video_as_blobs_and_removes_the_video_file_with_the_handle()
-    {
-        var app = await LaunchAppAsync();
-        await app.ScreensAsync(3);
-        var shot = await app.Surface.ScreenshotAsync(Call());
-        Assert.Equal("image/png", shot.Type);
-        // Match the window's content width (Windows subtracts frame chrome from BrowserWindow width).
-        var contentWidth = WindowReading.Json<int>(
-            await app.Members(OperationContext.FirstScreen).EvaluateAsync("() => window.innerWidth")
-        );
-        Assert.Equal(contentWidth, E2E.Internal.ImageOps.DecodePng(await shot.ToArrayAsync()).Width);
+        await FailsAsync(() => UrlAsync(second), "has closed");
+        await FailsAsync(() => EvaluateAsync(second, "() => 1"), "has closed");
+        Assert.True(await app.Screen.IsActiveAsync());
     }
 }

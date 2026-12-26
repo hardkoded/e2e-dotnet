@@ -776,7 +776,7 @@ public sealed class DesktopSurfaceActingTests : SurfaceTestBase
             new Scenario { ["snapshot"] = [scrollable] },
             new LaunchOptions { Observe = false }
         );
-        await surface.RestartAsync(Operation());
+        await surface.OpenAppAsync(Operation(), restart: true);
         await surface.PerformAsync(
             "root",
             new LocatorAction.Swipe(ScrollDirection.Down, 0.5, TimeSpan.FromMilliseconds(400)),

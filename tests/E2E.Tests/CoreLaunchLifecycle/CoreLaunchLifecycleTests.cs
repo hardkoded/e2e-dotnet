@@ -56,7 +56,7 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
         return opened;
     }
 
-    private async Task<Context> Host(IEngine engine, LaunchOptions? options = null)
+    private async Task<Context> Host(Engine<object> engine, LaunchOptions? options = null)
     {
         var opened = await Launch.LaunchAsync(engine, Options(options));
         _launched.Add(opened);
@@ -542,7 +542,7 @@ public sealed class CoreLaunchLifecycleTests : IAsyncLifetime
     {
         var (brain, _) = ContextAgentTests.Scripted();
         var cacheless = await Host(
-            new DocumentEngineAdapter(ContextAgentTests.Shop()),
+            DocumentEngine.Create(ContextAgentTests.Shop()),
             new LaunchOptions
             {
                 Agents = new Dictionary<string, AgentOptions>

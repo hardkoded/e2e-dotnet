@@ -166,7 +166,7 @@ NUnit shares one fixture instance among its tests. A class with `ParallelScope.C
 
 ### Soft checks and polls
 
-`Expect.Soft` records each failure on the NUnit result, as inside `Assert.EnterMultipleScope`. The body runs on, and the test fails when it ends, with every failure listed.
+`Expect.Soft` records each failure on the NUnit result, as inside `Assert.EnterMultipleScope`. The body runs on, and the test fails when it ends, with every failure listed. The report and `e2e mcp` read a test that only soft failures failed as one `ASSERTION_FAILED`. When the body also threw, its error stays first and the soft failures are listed beside it.
 
 `Expect.Poll(read)` retries a value. `E2E.NUnit` adds `ToMatchAsync`, which takes any NUnit constraint. `ToBeAsync` and `ToSatisfyAsync(predicate)` work too:
 

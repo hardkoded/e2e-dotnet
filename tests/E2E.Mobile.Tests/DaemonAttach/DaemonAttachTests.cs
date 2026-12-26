@@ -210,6 +210,8 @@ public sealed class DaemonAttachTests
             Assert.Equal("INVALID_CONFIG", failure.Code);
             Assert.Contains("0.21.1", failure.Message, StringComparison.Ordinal);
             Assert.Contains(AgentDeviceVersion.Pinned, failure.Message, StringComparison.Ordinal);
+            var refusal = Assert.IsType<AgentDeviceError>(failure.InnerException);
+            Assert.Equal("daemon-incompatible", refusal.Details?["reason"]);
         }
         finally
         {

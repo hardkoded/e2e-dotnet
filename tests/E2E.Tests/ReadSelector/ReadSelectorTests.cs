@@ -115,6 +115,45 @@ public sealed class ReadSelectorTests
         """role=button[name="role=checkbox[checked=true]"]""",
         """role=button >> e2e-role-name={"role":"button","value":"role=checkbox[checked=true]","op":"=","caseSensitive":true,"includeHidden":false}"""
     )]
+    [InlineData(
+        """role=form[name="Billing details"]""",
+        """role=form >> e2e-role-name={"role":"form","value":"Billing details","op":"=","caseSensitive":true,"includeHidden":false}"""
+    )]
+    [InlineData(
+        """role=form[name="Billing" i]""",
+        """role=form >> e2e-role-name={"role":"form","value":"Billing","op":"=","caseSensitive":false,"includeHidden":false}"""
+    )]
+    [InlineData(
+        """internal:role=form[name="Billing" i]""",
+        """internal:role=form >> e2e-role-name={"role":"form","value":"Billing","op":"*=","caseSensitive":false,"includeHidden":false}"""
+    )]
+    [InlineData(
+        """role=form[name=Billing]""",
+        """role=form >> e2e-role-name={"role":"form","value":"Billing","op":"=","caseSensitive":true,"includeHidden":false}"""
+    )]
+    [InlineData(
+        """role=form[name=/^Billing/]""",
+        """role=form >> e2e-role-name={"role":"form","patternSource":"^Billing","patternFlags":"","op":"=","caseSensitive":true,"includeHidden":false}"""
+    )]
+    [InlineData(
+        """role=form[name=/^[A-Z]\d+/iu]""",
+        """role=form >> e2e-role-name={"role":"form","patternSource":"^[A-Z]\\d+","patternFlags":"iu","op":"=","caseSensitive":true,"includeHidden":false}"""
+    )]
+    [InlineData(
+        "internal:has=\"role=form[name=Billing]\"",
+        "internal:has=\"role=form >> e2e-role-name={\\\"role\\\":\\\"form\\\",\\\"value\\\":\\\"Billing\\\",\\\"op\\\":\\\"=\\\",\\\"caseSensitive\\\":true,\\\"includeHidden\\\":false}\""
+    )]
+    [InlineData(
+        """role=form[name^="Billing"]""",
+        """role=form >> e2e-role-name={"role":"form","value":"Billing","op":"^=","caseSensitive":true,"includeHidden":false}"""
+    )]
+    [InlineData(
+        """role=form[name~=Billing]""",
+        """role=form >> e2e-role-name={"role":"form","value":"Billing","op":"~=","caseSensitive":true,"includeHidden":false}"""
+    )]
+    [InlineData("""role=form[name^=/Billing/]""", """role=form[name^=/Billing/]""")]
+    [InlineData("""role=form[name=Billing details]""", """role=form[name=Billing details]""")]
+    [InlineData("""role=form[name]""", """role=form[name]""")]
     [InlineData("""css=input[checked]""", """css=input[checked]""")]
     public void Moves_a_raw_role_name_filter_to_the_role_name_engine(string selector, string expected)
     {

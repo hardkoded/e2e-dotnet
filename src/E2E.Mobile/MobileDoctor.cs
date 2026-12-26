@@ -67,7 +67,34 @@ internal sealed partial class MobileRuntime
                     cancellationToken
                 )
                 .ConfigureAwait(false);
-            return [new EngineDoctorCheck("attach-session", EngineDoctorStatus.Fail, cause.Message), .. failed];
+            return [AttachFailure(cause), .. failed];
+        }
+
+        if (found is null)
+        {
+            try
+            {
+                await EnsureDaemonAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception cause) when (VersionConflict(cause) is { } conflict)
+            {
+                var build = await BuildCheckAsync(
+                        devices,
+                        info,
+                        () => Task.FromResult(IosTargetKind.Unknown),
+                        cancellationToken
+                    )
+                    .ConfigureAwait(false);
+                return
+                [
+                    new EngineDoctorCheck(
+                        "daemon-version",
+                        EngineDoctorStatus.Fail,
+                        $"{conflict} Set AGENT_DEVICE_STATE_DIR to a separate directory for e2e doctor and your test run."
+                    ),
+                    .. build,
+                ];
+            }
         }
 
         // The daemon that holds an attached session is the user's: the check reaches it only when it runs, and never starts one.
@@ -166,6 +193,48 @@ internal sealed partial class MobileRuntime
 
         return checks;
     }
+
+    /// <summary>A daemon's or client's version, when the error reports one. Upstream's <c>reportedVersion</c>.</summary>
+    private static string? ReportedVersion(object? identity)
+    {
+        var version = identity switch
+        {
+            IReadOnlyDictionary<string, object?> fields => fields.GetValueOrDefault("version") as string,
+            JsonObject fields => Text(fields["version"]),
+            _ => null,
+        };
+        return version is not null && SemanticVersion().IsMatch(version) ? version : null;
+    }
+
+    /// <summary>
+    /// What to report when the running daemon is of another version than the client, or null for any other failure. The port's client
+    /// wraps agent-device's error in the <see cref="ConfigurationException"/> it throws. Upstream's <c>versionConflict</c>.
+    /// </summary>
+    private static string? VersionConflict(Exception? cause)
+    {
+        if (
+            (cause as AgentDeviceError ?? cause?.InnerException as AgentDeviceError)?.Details is not { } details
+            || details.GetValueOrDefault("reason") is not "daemon-incompatible"
+            || ReportedVersion(details.GetValueOrDefault("daemon")) is not { } daemon
+            || ReportedVersion(details.GetValueOrDefault("client")) is not { } client
+            || daemon == client
+        )
+        {
+            return null;
+        }
+
+        return $"The running agent-device daemon ({daemon}) cannot serve the client used by e2e ({client}).";
+    }
+
+    /// <summary>The <c>attach-session</c> check of a session that could not be reached. Upstream's <c>attachFailure</c>.</summary>
+    private static EngineDoctorCheck AttachFailure(Exception cause) =>
+        new(
+            "attach-session",
+            EngineDoctorStatus.Fail,
+            VersionConflict(cause.InnerException) is { } conflict
+                ? $"{conflict} Leave it running to keep its sessions. To use a separate daemon, unset AGENT_DEVICE_SESSION and set AGENT_DEVICE_STATE_DIR to a separate directory for e2e doctor and your test run."
+                : cause.Message
+        );
 
     /// <summary>
     /// The binding each configured device is checked under, resolved the way <c>prepare</c> resolves it, so a phone's UDID or
@@ -452,6 +521,13 @@ internal sealed partial class MobileRuntime
 
     private static string? Text(JsonNode? node) =>
         node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
+
+    [GeneratedRegex(
+        @"\A[0-9]+\.[0-9]+\.[0-9]+(?:[-+][a-zA-Z0-9.+-]+)?\z",
+        RegexOptions.None,
+        matchTimeoutMilliseconds: 1000
+    )]
+    private static partial Regex SemanticVersion();
 
     [GeneratedRegex(@"\A[a-z][a-z0-9-]*\z")]
     private static partial Regex CheckId();

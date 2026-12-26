@@ -169,7 +169,7 @@ public sealed class SecretFillStaleRetryTests
             new RunProjectOptions
             {
                 Tests = [test],
-                EngineHandle = engine.Handle,
+                EngineDefinition = engine.Engine,
                 Config = Config,
                 Agents = new Dictionary<string, AgentOptions>
                 {
@@ -199,15 +199,19 @@ public sealed class SecretFillStaleRetryTests
     /// <summary>The document engine, failing the first fill after <see cref="Stale"/> is set with a stale node, once the page has changed.</summary>
     private sealed class StaleOnceEngine
     {
-        public StaleOnceEngine(EngineHandle inner, Action onStale, Recorder recorder)
+        public StaleOnceEngine(Engine<object> inner, Action onStale, Recorder recorder)
         {
-            var innerHandle = inner;
-            Handle = EngineHandleWrap.Wrap(innerHandle, spec => spec with { Perform = (nodeRef, action, context) =>
+            Engine = EngineDefinitionWrap.Wrap(inner, handle =>
+            {
+                var perform = handle.Perform!;
+                return handle with
+                {
+                    Perform = (nodeRef, action, call) =>
                     {
                         if (action is LocatorAction.Fill)
                         {
                             // Recorded before the stale check, as upstream records the origin of every fill it is asked to perform.
-                            recorder.Origins.Add(context.Origin);
+                            recorder.Origins.Add(call.Origin);
                             if (Stale)
                             {
                                 Stale = false;
@@ -220,12 +224,14 @@ public sealed class SecretFillStaleRetryTests
                             }
                         }
 
-                        return innerHandle.Perform!(nodeRef, action, context);
-                    } });
+                        return perform(nodeRef, action, call);
+                    },
+                };
+            });
         }
 
-        /// <summary>The handle of this engine, over the inner engine's.</summary>
-        public EngineHandle Handle { get; }
+        /// <summary>The engine, over the inner engine's.</summary>
+        public Engine<object> Engine { get; }
 
         public bool Stale { get; set; }
     }

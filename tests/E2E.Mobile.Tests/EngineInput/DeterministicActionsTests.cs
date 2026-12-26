@@ -17,14 +17,14 @@ public sealed class DeterministicActionsTests
     private static Harness WithTransition(int milliseconds) =>
         Harness.Create(options => options with { TransitionMilliseconds = milliseconds });
 
-    private static Task Tap(DeviceSession session, SemanticNode node) =>
+    private static Task Tap(MobileSurface session, SemanticNode node) =>
         session.PerformAsync(node, new LocatorAction.Tap(), OperationContext.Test, CancellationToken.None);
 
     /// <summary>
     /// Taps with the clock stopped. A press that goes out without asking for a delay is one that neither settled nor
     /// waited out a transition budget. The delay is what stands for the wait, whatever the machine's speed.
     /// </summary>
-    private static async Task TapsAtOnce(Harness h, DeviceSession session, SemanticNode node, string expected)
+    private static async Task TapsAtOnce(Harness h, MobileSurface session, SemanticNode node, string expected)
     {
         var delays = h.Delays.Count;
         await Tap(session, node);
@@ -185,7 +185,7 @@ public sealed class DeterministicActionsTests
         switch (action)
         {
             case "type":
-                await session.Surface.TypeTextAsync("blue", replace: false);
+                await session.TypeTextAsync("blue", replace: false);
                 break;
             case "focused character":
                 await session.PressAsync("a", CancellationToken.None);
@@ -307,7 +307,7 @@ public sealed class DeterministicActionsTests
             switch (action)
             {
                 case "type":
-                    await session.Surface.TypeTextAsync("blue", replace: false);
+                    await session.TypeTextAsync("blue", replace: false);
                     break;
                 case "fill":
                     await session.PerformAsync(
@@ -613,10 +613,10 @@ public sealed class DeterministicActionsTests
     private static LocatorExpression TestIdQuery(string testId) =>
         LocatorExpression.For("testid", TextMatch.FromString(testId), new TextMatchOptions(), nameof(testId));
 
-    private static Task<IReadOnlyList<SemanticNode>> Located(DeviceSession session, LocatorExpression expression) =>
+    private static Task<IReadOnlyList<SemanticNode>> Located(MobileSurface session, LocatorExpression expression) =>
         session.LocateAsync(expression, TimeSpan.FromSeconds(5), CancellationToken.None);
 
-    private static Task Focus(DeviceSession session, SemanticNode node) =>
+    private static Task Focus(MobileSurface session, SemanticNode node) =>
         session.PerformAsync(node, new LocatorAction.Focus(), OperationContext.Test, CancellationToken.None);
 
     [Fact]
@@ -1464,7 +1464,7 @@ public sealed class DeterministicActionsTests
         $"perform swipe failed: the {DeviceErrors.OriginUnknownBounds} Nothing was sent. Swipe the screen with screen.swipe({{ direction }}), or between screen points with screen.swipe({{ from, to }}) not taken from those bounds.";
 
     private static async Task RefusesNodeSwipe(
-        DeviceSession session,
+        MobileSurface session,
         SemanticNode node,
         OperationContext context,
         LocatorAction? action = null
@@ -1634,7 +1634,7 @@ public sealed class DeterministicActionsTests
         );
 
     private static Task Perform(
-        DeviceSession session,
+        MobileSurface session,
         SemanticNode node,
         LocatorAction action,
         int? timeoutMs = null
@@ -1646,10 +1646,10 @@ public sealed class DeterministicActionsTests
             CancellationToken.None
         );
 
-    private static Task Swipe(DeviceSession session, SemanticNode node, OperationContext context) =>
+    private static Task Swipe(MobileSurface session, SemanticNode node, OperationContext context) =>
         session.PerformAsync(node, Swipe(), context, CancellationToken.None);
 
-    private static Task PointTap(DeviceSession session) =>
+    private static Task PointTap(MobileSurface session) =>
         session.PerformAtAsync(
             new Point(10, 20),
             new PointerAction.Tap(),
@@ -1694,7 +1694,7 @@ public sealed class DeterministicActionsTests
     private static Harness Android(int transition) => OnPlatform("android", transition);
 
     /// <summary>Opens with a 120 ms transition, waits it out, taps the named control, and answers when the tap returned.</summary>
-    private static async Task<(Harness H, DeviceSession Session, DateTimeOffset TappedAt)> Tapped(
+    private static async Task<(Harness H, MobileSurface Session, DateTimeOffset TappedAt)> Tapped(
         string name = "Back",
         int transition = 120,
         Harness? harness = null
@@ -2071,7 +2071,7 @@ public sealed class DeterministicActionsTests
 
         Assert.Contains("interactions.pan", h.Fake.Methods());
 
-        static Task Perform(DeviceSession session, SemanticNode node, bool test) =>
+        static Task Perform(MobileSurface session, SemanticNode node, bool test) =>
             session.PerformAsync(
                 node,
                 Swipe(ScrollDirection.Up),
@@ -2148,7 +2148,7 @@ public sealed class DeterministicActionsTests
     }
 
     /// <summary>Two taps on Back, each after the transition of what came before, on a screen that stays as it is.</summary>
-    private static async Task<DateTimeOffset> TappedBackTwice(Harness h, DeviceSession session)
+    private static async Task<DateTimeOffset> TappedBackTwice(Harness h, MobileSurface session)
     {
         Sleep(h, 150);
         await Tap(session, await Observed(session, "Back"));

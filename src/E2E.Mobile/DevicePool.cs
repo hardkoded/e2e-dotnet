@@ -10,7 +10,7 @@ using E2E.Internal;
 
 namespace E2E.Mobile;
 
-/// <summary>What <see cref="MobileEngineAdapter.PrepareAsync"/> is given, once per run and target, before any worker exists.</summary>
+/// <summary>What the engine's <c>Prepare</c> hands its devices, once per run and target, before any worker exists.</summary>
 public sealed record MobilePrepareInfo
 {
     public required string RunId { get; init; }
@@ -68,7 +68,7 @@ public sealed record MobilePrepareResult
     public string? ReceiptDir { get; init; }
 }
 
-/// <summary>What <see cref="MobileEngineAdapter.FinishAsync"/> is given, once per run and target, after the last worker ended.</summary>
+/// <summary>What the engine's prepare <c>Dispose</c> hands its devices, once per run and target, after the last worker ended.</summary>
 public sealed record MobileFinishInfo
 {
     public required string RunId { get; init; }

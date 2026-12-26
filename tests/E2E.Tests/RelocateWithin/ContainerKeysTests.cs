@@ -80,27 +80,337 @@ public sealed class ContainerKeysTests
     }
 
     [Fact]
-    public void Masks_a_secret_learned_after_the_look_that_the_keys_length_limit_would_cut_and_replay_still_finds_the_row_by_it()
+    public void Masks_a_secret_learned_after_the_look_and_still_finds_the_row_by_its_complete_key()
     {
         const string token = "tok_live_9f8e7d6c5b4a3210fedcba9876543210";
         var cell = Node("cell", text: "Deploy key " + new string('x', 61) + " " + token + " rotated");
         var button = Node("button", "Delete");
         var row = Node("row", null, null, cell, button);
         var tree = Node("table", "Keys", null, row);
-        // Observed before the secret resolved: the tree holds it as the app shows it, and the cut at 80 falls 6 characters into it.
-        var parents = AgentActions.ParentsOf([tree]);
-        var within = AgentActions.ContainerText(button, parents, Redactor.None);
+        // Observed before the secret resolved: the tree holds it as the app shows it.
+        var within = AgentActions.ContainerKey(button, AgentActions.ParentsOf([tree]), Redactor.None);
         Assert.Contains(token, within, StringComparison.Ordinal);
 
         var ledger = Redactor.For([Secret.Create("deployToken", token)]);
         var target = Recorder.DescribeTarget(button, ledger, within);
-        Assert.Equal("Deploy key " + new string('x', 61) + " <secre…", target.Within);
+        Assert.Equal("Deploy key " + new string('x', 61) + " <secret:deployToken> rotated", target.Within);
         // The twins were counted on the key as seen, so the recording that keeps this cannot replay (TraceRecorder).
-        Assert.True(AgentActions.Regrouped(within, ledger));
+        Assert.True(AgentActions.UnsafeTarget(within, null, ledger));
         Assert.DoesNotContain(token[..6], System.Text.Json.JsonSerializer.Serialize(target), StringComparison.Ordinal);
         // Replay reads the row with the secret known, and its key comes out the same.
         var live = Screen(tree);
         Assert.Equal(new RelocationResult.Found(button.Ref.Id), Relocate.RelocateDescriptor(target, live, ledger));
+    }
+
+    private static string? Within(SemanticNode root, SemanticNode node) => KeyOfEngine(root, node.Ref.Id);
+
+    private static IdScope? ScopeOf(SemanticNode root, SemanticNode node, string? within) =>
+        Relocate.RecordingIdScope(node, within, Screen(root), Redactor.None);
+
+    // Upstream's describeAction({ name: 'tap', node, within, idScope }).target: what the recorder stores for a tap.
+    private static RecordedTarget Key(SemanticNode node, string? within, IdScope? idScope) =>
+        Recorder.TargetOf(new Recorder(() => Redactor.None).Record("tap", node, within: within, idScope: idScope));
+
+    private static RelocationResult Find(RecordedTarget key, SemanticNode root) =>
+        Relocate.RelocateDescriptor(key, Screen(root), Redactor.None);
+
+    private static void AssertFound(SemanticNode node, RelocationResult result) =>
+        Assert.Equal(new RelocationResult.Found(node.Ref.Id), result);
+
+    private static void AssertFailed(RelocationResult result) => Assert.IsType<RelocationResult.Failed>(result);
+
+    [Fact]
+    public void Keeps_a_leading_action_button_with_its_own_row_after_reordering_including_an_icon_label()
+    {
+        var (_, cell1, delete1, delete2) = Table();
+        var cell2 = Node("cell", text: "Vendor list");
+        var row1 = Node("row", null, null, delete1 with { Text = "\u00d7" }, cell1);
+        var row2 = Node("row", null, null, delete2 with { Text = "\u00d7" }, cell2);
+        var table = Node("table", "Documents", null, row1, row2);
+
+        var within = Within(table, delete1);
+
+        Assert.Equal("Budget draft", within);
+        var reordered = table with { Children = [row2, row1] };
+        AssertFound(
+            delete1,
+            Find(
+                new RecordedTarget
+                {
+                    Role = "button",
+                    Name = "Delete",
+                    Within = within,
+                },
+                reordered
+            )
+        );
+    }
+
+    [Fact]
+    public void Uses_an_unlabelled_wrapper_ID_only_while_it_wraps_one_button()
+    {
+        var button = new SemanticNode(new NodeRef("b", ""), Role: "button", Name: "Checkout (3)");
+        static SemanticNode Wrapper(params SemanticNode[] children) =>
+            new(new NodeRef("w", ""), TestId: "checkout", Children: children);
+        var key = Key(button, null, ScopeOf(Wrapper(button), button, null));
+        Assert.Equal(
+            ("button", "checkout", "Checkout (3)", null, null),
+            (key.Role, key.WithinTestId, key.ActionLabel, key.Name, key.TestId)
+        );
+
+        var renamed = button with { Name = "Checkout (5)" };
+        var page = Wrapper(renamed);
+        AssertFailed(Find(key, page));
+        var literal = key.Copy();
+        literal.ActionLabel = "Checkout ({integer})";
+        AssertFailed(Find(literal, page));
+        var counter = new RecordedTarget
+        {
+            Role = "button",
+            WithinTestId = "checkout",
+            ActionLabelPattern = "Checkout ({integer})",
+        };
+        AssertFound(renamed, Find(counter, page));
+        var elsewhere = counter.Copy();
+        elsewhere.Within = "Other cart";
+        AssertFailed(Find(elsewhere, page));
+        AssertFailed(Find(key, Wrapper(button with { Name = "Refund" })));
+        AssertFailed(Find(key, Wrapper(renamed, renamed with { Ref = new NodeRef("other", "") })));
+    }
+
+    [Theory]
+    [InlineData("link")]
+    [InlineData("checkbox")]
+    [InlineData("menuitem")]
+    [InlineData("other")]
+    public void Vetoes_a_reused_ID_when_the_label_changes(string role)
+    {
+        var control = new SemanticNode(new NodeRef("l", ""), Role: role, Name: "Open Budget", TestId: "open");
+
+        var key = Key(control, null, ScopeOf(control, control, null));
+
+        AssertFound(control, Find(key, control));
+        AssertFailed(Find(key, control with { Name = "Open Forecast" }));
+    }
+
+    [Theory]
+    [InlineData("row", "Actions")]
+    [InlineData(
+        "row",
+        "Actions Actions Actions Actions Actions Actions Actions Actions Actions Actions Actions Actions "
+    )]
+    [InlineData("row", "")]
+    [InlineData("group", "")]
+    public void Checks_the_title_of_a_recycled_row_even_with_unique_IDs(string role, string groupName)
+    {
+        var confirm = new SemanticNode(new NodeRef("b", ""), Role: "button", Name: "Archive", TestId: "archive");
+        SemanticNode Page(string name, string? group = null)
+        {
+            var label = group ?? groupName;
+            var title = new SemanticNode(new NodeRef("t", ""), Role: "button", Name: name);
+            var menu = new SemanticNode(
+                new NodeRef("m", ""),
+                Role: "group",
+                Name: label,
+                TestId: "menu",
+                Children: [confirm]
+            );
+            var status = new SemanticNode(new NodeRef("a", ""), Role: "text", Text: "Active");
+            var shared = new SemanticNode(new NodeRef("s", ""), Role: "button", Name: "Delete");
+            return new SemanticNode(
+                new NodeRef("r", ""),
+                Role: role,
+                Name: role == "group" ? name : null,
+                TestId: "item",
+                Children: [status, shared, title, label.Length > 0 ? menu : confirm]
+            );
+        }
+
+        var page = Page("Budget");
+        var within = Within(page, confirm);
+        var key = Key(confirm, within, ScopeOf(page, confirm, within));
+
+        AssertFound(confirm, Find(key, page));
+        AssertFailed(Find(key, Page("Forecast")));
+        AssertFailed(Find(key, Page("Budget", "Actions for Forecast")));
+    }
+
+    [Fact]
+    public void Keeps_a_row_found_when_a_sibling_count_changes_but_not_when_a_numbered_title_does()
+    {
+        static (SemanticNode Row, SemanticNode Archive) Page(
+            string likes,
+            string title = "Budget post",
+            string extra = "Share"
+        )
+        {
+            var label = new SemanticNode(new NodeRef("t", ""), Role: "text", Text: title);
+            string[] names = ["Archive", likes, "(" + likes[5..] + ") comments", "\u00d7", extra];
+            var buttons = names
+                .Select((name, index) => new SemanticNode(new NodeRef("b" + index, ""), Role: "button", Name: name))
+                .ToArray();
+            return (
+                new SemanticNode(new NodeRef("r", ""), Role: "listitem", Children: [label, .. buttons]),
+                buttons[0]
+            );
+        }
+
+        var (row, archive) = Page("Like 12");
+        var within = Within(row, archive);
+        Assert.Equal("[\"Share\",\"Budget post\"]", within);
+        var key = new RecordedTarget
+        {
+            Role = "button",
+            Name = "Archive",
+            Within = within,
+        };
+        AssertFound(archive, Find(key, Page("Like 1.3K").Row));
+        AssertFailed(Find(key, Page("Like 12", "Forecast post").Row));
+
+        foreach (var (first, second) in new[] { ("Invoice 1042", "Invoice 1043"), ("Invoice 42", "Invoice 43") })
+        {
+            var (invoice, action) = Page("Like 12", "Active", first);
+            var invoiceKey = key.Copy();
+            invoiceKey.Within = Within(invoice, action);
+            AssertFailed(Find(invoiceKey, Page("Like 12", "Active", second).Row));
+        }
+    }
+
+    [Theory]
+    [InlineData("article", "heading")]
+    [InlineData("article", "text")]
+    [InlineData("row", "text")]
+    public void Names_a_large_record_by_its_title_so_its_target_stays_recordable(string role, string titleRole)
+    {
+        var title = new SemanticNode(new NodeRef("t", ""), Role: titleRole, Name: "Trail Shoe");
+        var buttons = Enumerable
+            .Range(0, 25)
+            .Select(index => new SemanticNode(
+                new NodeRef("b" + index, ""),
+                Role: "button",
+                Name: "Colour option " + (char)(65 + index)
+            ))
+            .ToArray();
+        var card = new SemanticNode(new NodeRef("a", ""), Role: role, Children: [title, .. buttons]);
+
+        var within = Within(card, buttons[0]);
+
+        Assert.Equal("Trail Shoe", Key(buttons[0], within, null).Within);
+        Assert.False(AgentActions.UnsafeTarget(within, null, Redactor.None));
+    }
+
+    [Theory]
+    [InlineData("region", "heading")]
+    [InlineData("group", "heading")]
+    [InlineData("region", "text")]
+    [InlineData("group", "text")]
+    public void Keeps_the_document_title_in_a_section_with_a_shared_label(string role, string titleRole)
+    {
+        var button = new SemanticNode(new NodeRef("b", ""), Role: "button", Name: "Archive", TestId: "archive");
+        SemanticNode Page(string name)
+        {
+            var title = new SemanticNode(new NodeRef("h", ""), Role: titleRole, Name: name);
+            return new SemanticNode(new NodeRef("s", ""), Role: role, Name: "Documents", Children: [title, button]);
+        }
+
+        var page = Page("Budget");
+        var within = Within(page, button);
+        var key = Key(button, within, ScopeOf(page, button, within));
+
+        AssertFound(button, Find(key, page));
+        AssertFailed(Find(key, Page("Forecast")));
+    }
+
+    [Fact]
+    public void Keeps_a_confirmation_in_its_original_dialog_even_when_its_ID_is_unique()
+    {
+        var confirm = new SemanticNode(new NodeRef("b", ""), Role: "button", Name: "Confirm", TestId: "confirm");
+        SemanticNode Page(string text) =>
+            new(
+                new NodeRef("d", ""),
+                Role: "dialog",
+                Children: [confirm, new SemanticNode(new NodeRef("m", ""), Role: "text", Text: text)]
+            );
+
+        var page = Page("Archive Budget?");
+        var within = Within(page, confirm);
+        var key = Key(confirm, within, ScopeOf(page, confirm, within));
+
+        AssertFound(confirm, Find(key, page));
+        AssertFailed(Find(key, Page("Archive Forecast?")));
+    }
+
+    [Fact]
+    public void Requires_the_button_label_even_at_an_explicitly_recorded_position()
+    {
+        var refund = new SemanticNode(new NodeRef("Refund", ""), Role: "button", Name: "Refund", TestId: "shared");
+        var pay = new SemanticNode(new NodeRef("Pay", ""), Role: "button", Name: "Pay", TestId: "shared");
+        var page = Node("generic", null, null, refund, pay);
+        var key = new RecordedTarget
+        {
+            Role = "button",
+            TestId = "shared",
+            Position = new TracePosition { Index = 0, Of = 2 },
+            ActionLabel = "Pay",
+        };
+
+        AssertFailed(Find(key, page));
+        key.ActionLabel = "Refund";
+        AssertFound(refund, Find(key, page));
+    }
+
+    [Fact]
+    public void Records_a_calculator_key_independently_of_the_display_but_honors_an_explicit_scope()
+    {
+        var button = new SemanticNode(new NodeRef("b", ""), Role: "button", Name: "7", TestId: "Seven");
+        var display = new SemanticNode(new NodeRef("d", ""), Role: "text", Text: "9");
+        var group = new SemanticNode(new NodeRef("g", ""), Role: "group", Children: [display, button]);
+
+        var key = Key(button, "9", ScopeOf(group, button, "9"));
+
+        Assert.Equal(("button", "Seven", "7", null), (key.Role, key.TestId, key.ActionLabel, key.Within));
+        var scoped = key.Copy();
+        scoped.Within = "0";
+        AssertFailed(Find(scoped, group));
+        AssertFound(button, Find(key, group));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Stops_when_the_recorded_row_is_recycled_or_disappears(bool scopedByTestId)
+    {
+        var (_, cell1, delete1, delete2) = Table();
+        var cell2 = Node("cell", text: "Vendor list");
+        delete1 = delete1 with { TestId = "delete" };
+        delete2 = delete2 with { TestId = "delete" };
+        var row1 = Node("row", null, null, cell1, delete1) with { TestId = scopedByTestId ? "document-1" : null };
+        var row2 = Node("row", null, null, cell2, delete2) with { TestId = scopedByTestId ? "document-2" : null };
+        var table = Node("table", "Documents", null, row1, row2);
+
+        var within = Within(table, delete1);
+        var target = Key(delete1, within, ScopeOf(table, delete1, within));
+
+        Assert.Equal(
+            ("button", "delete", "Delete", "Budget draft", scopedByTestId ? "document-1" : null),
+            (target.Role, target.TestId, target.ActionLabel, target.Within, target.WithinTestId)
+        );
+        AssertFound(delete1, Find(target, table));
+        var recycled = row1 with { Children = [cell2, delete1] };
+        AssertFailed(Find(target, table with { Children = [recycled, row2] }));
+        AssertFailed(Find(target, table with { Children = [row2] }));
+    }
+
+    [Fact]
+    public void Refuses_a_duplicated_ID_even_if_only_one_copy_still_has_the_recorded_role()
+    {
+        var (_, cell1, delete1, delete2) = Table();
+        var copy = cell1 with { TestId = "delete" };
+        var row = Node("row", null, null, copy, delete1 with { TestId = "delete" }, delete2);
+
+        var result = Find(new RecordedTarget { Role = "button", TestId = "delete" }, row);
+
+        Assert.Equal(RelocationFailure.TargetAmbiguous, Assert.IsType<RelocationResult.Failed>(result).Failure);
     }
 
     [Fact]

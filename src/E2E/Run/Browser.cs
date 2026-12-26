@@ -27,6 +27,7 @@ internal sealed class Browser
     // Names and nulls are kept as written, as JSON.stringify and EvaluateAsync keep them.
     private static readonly JsonSerializerOptions InitScriptArgumentOptions = new()
     {
+        Encoder = LoneSurrogateJavaScriptEncoder.Escaping,
         Converters = { new SecretRefusal(), new LoneSurrogateJsonElementConverter() },
     };
 

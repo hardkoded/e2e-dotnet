@@ -62,10 +62,11 @@ internal sealed class SessionHostOptions
     internal bool HasCustomCreateEngine => _createEngine is not null;
 
     private static IEngine DefaultCreateEngine(TargetConfig target, bool headed) =>
-        TargetEngines.Create(target, !headed, DeviceTargets.Create, MacosTargets.Create);
+        TargetEngines.Create(target, !headed);
 
     /// <summary>Creates the device engine of a session whose <c>engine.options.device</c> names a hosted provider (<c>limrun</c> or <c>devflow</c>).</summary>
-    public Func<TargetConfig, ProviderCall, IEngine> CreateDeviceEngine { get; init; } = DeviceTargets.Create;
+    public Func<TargetConfig, ProviderCall?, IEngineDefinition> CreateDeviceEngine { get; init; } =
+        static (target, device) => device is null ? DeviceTargets.Create(target) : DeviceTargets.Create(target, device);
 
     /// <summary>Creates the web engine of a session whose <c>engine.options.browser</c> names a hosted browser provider (<c>kernel</c> or <c>testmu</c>).</summary>
     public Func<TargetConfig, ProviderCall, bool, IEngine> CreateBrowserEngine { get; init; } = BrowserTargets.Create;
@@ -701,18 +702,60 @@ internal class SessionHost : IDisposable
                     TargetApps.CheckTargetApp(target, definition);
                 }
 
+                // A macos target, or a session that asks for desktop options, runs on the v2 engine of E2E.Desktop.
+                if (handle is null && definition is null)
+                {
+                    var desktopOptions = source.Engine is { } desktop ? Config.DesktopOptionsOf(desktop.Engine) : null;
+                    if (
+                        desktopOptions is not null
+                        || (
+                            !_options.HasCustomCreateEngine
+                            && target is { Engine: null, EngineHandle: null, Platform: "macos" }
+                        )
+                    )
+                    {
+                        definition = EngineDefinitions.Of(
+                            desktopOptions is null
+                                ? MacosTargets.Create(target)
+                                : MacosTargets.Create(target, desktopOptions)
+                        );
+                        TargetApps.CheckTargetApp(target, definition);
+                    }
+                }
+
+                // An ios or android target, and one whose engine names a hosted device provider, runs on the v2 engine of E2E.Mobile.
+                var provider = source.Engine is { } named
+                    ? Config.DeviceProviderOf(named.Engine, _hints.Gateway)
+                    : null;
+                if (
+                    handle is null
+                    && definition is null
+                    && (
+                        provider is not null
+                        || (
+                            !_options.HasCustomCreateEngine
+                            && target is { Engine: null, EngineHandle: null, Platform: "ios" or "android" }
+                        )
+                    )
+                )
+                {
+                    definition = EngineDefinitions.Of(_options.CreateDeviceEngine(target, provider));
+                    TargetApps.CheckTargetApp(target, definition);
+                }
+
                 engine =
                     handle is not null || definition is not null ? null
-                    : source.Engine is { } named && Config.DeviceProviderOf(named.Engine, _hints.Gateway) is { } device
-                        ? _options.CreateDeviceEngine(target, device)
                     : source.Engine is { } hosted
                     && Config.BrowserProviderOf(hosted.Engine, _hints.Gateway) is { } browser
                         ? _options.CreateBrowserEngine(target, browser, !headed)
-                    : source.Engine is { } desktop && Config.DesktopOptionsOf(desktop.Engine) is { } desktopOptions
-                        ? MacosTargets.Create(target, desktopOptions)
                     : _options.CreateEngine(target, headed);
-                // A v2 engine's capabilities are known once its session is open, where the claim is made below.
-                if (definition is null && CapabilitiesOf(engine, handle, null).HasFlag(EngineCapabilities.PinnedApp))
+                // A v2 engine's capabilities are known once its session is open, where the claim is made below; a device target is known to
+                // run one app, so it is claimed before its services and device are.
+                if (
+                    definition is null
+                        ? CapabilitiesOf(engine, handle, null).HasFlag(EngineCapabilities.PinnedApp)
+                        : definition.Platform is "ios" or "android"
+                )
                 {
                     _sessions.ClaimEngine(id, target.Name);
                 }

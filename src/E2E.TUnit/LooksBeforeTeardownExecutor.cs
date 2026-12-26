@@ -45,6 +45,14 @@ public sealed class LooksBeforeTeardownExecutor : ITestExecutor
         {
             BodyDone(context);
             var outcome = Outcome(ex);
+            // What the body left running is noted beside its failure; a skip keeps its verdict alone.
+            if (context.Metadata.TestDetails.ClassInstance is E2ETest { CurrentSession: { } session })
+            {
+                await session
+                    .NoteNotAwaitedAsync(outcome.Skipped is { } skipped ? new SkipException(skipped) : ex)
+                    .ConfigureAwait(false);
+            }
+
             // A soft failure outranks a skip, as in the other adapters. TUnit reports a body that threw a skip as skipped, whatever its
             // hooks throw after it, so the failure is thrown here in place of the skip. The session caches the close, so the after-test hook gets the same one.
             if (

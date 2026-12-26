@@ -3,9 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
-using E2E.Tests.Agent;
-using E2E.Tests.AgentAct;
-using static E2E.Tests.AgentAct.ExecutorKit;
+using E2E.Tests.ScriptedScreen;
 using static E2E.Tests.Explore.ExploreHarness;
 using Explorer = E2E.Explore;
 
@@ -30,10 +28,31 @@ public sealed class ExploreEngineHandleTests
                     _ => ExploreModel.Done("passed", "Counter went to 1"),
                 }
         );
+        using var scene = new ScriptedScene(_ =>
+        {
+            var counter = new ScriptedNode
+            {
+                Id = "counter",
+                Role = "status",
+                Name = "Counter",
+                Text = "0",
+            };
+            return
+            [
+                new ScriptedNode
+                {
+                    Id = "increment",
+                    Role = "button",
+                    Name = "Increment",
+                    On = (_, _) => counter.Text = "1",
+                },
+                counter,
+            ];
+        });
         var root = TempRoot();
         var config = ExploreHarness
             .Config(root, "\"actionTimeout\": 10000")
-            .WithTarget("web", ExploreHarness.Engine().Handle);
+            .WithTarget("web", new ScriptedEngine(scene).Handle);
         var options = new ExploreOptions
         {
             Cwd = root,
@@ -47,5 +66,7 @@ public sealed class ExploreEngineHandleTests
         var outcome = await Explorer.ExploreAsync(options);
         Assert.Null(outcome.Error);
         Assert.Equal(RunStatus.Passed, outcome.Status);
+        Assert.Contains(scene.Performs, perform => perform.Id == "increment" && perform.Action is LocatorAction.Tap);
+        Assert.True(scene.Observations > 0);
     }
 }

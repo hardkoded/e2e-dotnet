@@ -334,16 +334,18 @@ public sealed class DevFlowAgentsTests
     [Fact]
     public void The_engine_takes_the_provider_as_a_client_source()
     {
-        var engine = new MobileEngineAdapter(
+        var provider = new DevFlowAgents();
+        var engine = MobileEngine.Create(
             new MobileOptions
             {
                 Platform = MobilePlatform.Ios,
-                Provider = new DevFlowAgents(),
+                Provider = provider,
                 App = new MobileAppDeclaration { BundleId = FakeAgent.PackageId },
             }
         );
 
-        Assert.Equal("devflow", engine.Options.Provider!.Name);
-        Assert.IsAssignableFrom<IDeviceClientSource>(engine.Options.Provider);
+        Assert.Equal("mobile", engine.Name);
+        Assert.Equal("devflow", provider.Name);
+        Assert.IsAssignableFrom<IDeviceClientSource>(provider);
     }
 }

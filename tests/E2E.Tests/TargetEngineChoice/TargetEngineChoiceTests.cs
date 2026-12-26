@@ -36,7 +36,7 @@ public sealed class TargetEngineChoiceTests
     }
 
     [Fact]
-    public void Builds_a_web_engine_for_a_web_target_without_asking_for_a_device_engine()
+    public void Builds_a_web_engine_for_a_web_target()
     {
         // A web target opens app.url; a bundle id on it is refused at config load (see WebAndTheTargetAppTests).
         var web = new TargetConfig
@@ -45,63 +45,22 @@ public sealed class TargetEngineChoiceTests
             Platform = "web",
             App = new AppConfig { Url = "http://localhost:3000" },
         };
-        var engine = TargetEngines.Create(web, headless: true, mobile: _ =>
-            throw new InvalidOperationException("no device engine for web")
-        );
+        var engine = TargetEngines.Create(web, headless: true);
         Assert.IsType<WebEngineAdapter>(engine);
     }
 
-    [Theory]
-    [InlineData("ios")]
-    [InlineData("android")]
-    public void Builds_the_device_engine_of_the_host_for_an_ios_or_android_target(string platform)
-    {
-        var target = Target(platform);
-        TargetConfig? seen = null;
-        var engine = TargetEngines.Create(target, headless: null, mobile: given =>
-        {
-            seen = given;
-            return new DeviceEngine(platform);
-        });
-        Assert.Same(target, seen);
-        Assert.Equal(platform, engine.Platform);
-    }
-
     [Fact]
-    public void Builds_the_macos_engine_of_the_host_for_a_macos_target_without_asking_for_a_device_engine()
+    public void Refuses_a_macos_target_since_the_host_builds_its_v2_engine()
     {
-        var target = Target("macos");
-        TargetConfig? seen = null;
-        var engine = TargetEngines.Create(
-            target,
-            headless: null,
-            mobile: _ => throw new InvalidOperationException("no device engine for macos"),
-            macos: given =>
-            {
-                seen = given;
-                return new DeviceEngine("macos");
-            }
-        );
-        Assert.Same(target, seen);
-        Assert.Equal("macos", engine.Platform);
-    }
-
-    [Fact]
-    public void Refuses_a_macos_target_when_the_host_has_no_macos_engine()
-    {
-        var error = Assert.Throws<ConfigurationException>(() =>
-            TargetEngines.Create(Target("macos"), headless: null, mobile: _ => new DeviceEngine("ios"), macos: null)
-        );
+        var error = Assert.Throws<ConfigurationException>(() => TargetEngines.Create(Target("macos"), headless: null));
         Assert.Equal("INVALID_CONFIG", error.Code);
-        Assert.Contains("has no macOS desktop engine", error.Message, StringComparison.Ordinal);
+        Assert.Contains("runs on a v2 engine", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
     public void Refuses_a_device_target_when_the_host_has_no_device_engine()
     {
-        var error = Assert.Throws<ConfigurationException>(() =>
-            TargetEngines.Create(Target("ios"), headless: null, mobile: null)
-        );
+        var error = Assert.Throws<ConfigurationException>(() => TargetEngines.Create(Target("ios"), headless: null));
         Assert.Equal("INVALID_CONFIG", error.Code);
         Assert.Contains("has no device engine", error.Message, StringComparison.Ordinal);
     }
@@ -110,7 +69,7 @@ public sealed class TargetEngineChoiceTests
     public void Refuses_a_windows_target_when_the_host_has_no_windows_engine()
     {
         var error = Assert.Throws<ConfigurationException>(() =>
-            TargetEngines.Create(Target("windows"), headless: null, mobile: _ => new DeviceEngine("ios"))
+            TargetEngines.Create(Target("windows"), headless: null)
         );
         Assert.Equal("INVALID_CONFIG", error.Code);
         Assert.Contains("runs on a v2 engine", error.Message, StringComparison.Ordinal);
@@ -121,7 +80,7 @@ public sealed class TargetEngineChoiceTests
     public void Says_an_electron_target_is_run_by_ElectronTest_only()
     {
         var error = Assert.Throws<ConfigurationException>(() =>
-            TargetEngines.Create(Target("electron"), headless: null, mobile: _ => new DeviceEngine("electron"))
+            TargetEngines.Create(Target("electron"), headless: null)
         );
         Assert.Equal("INVALID_CONFIG", error.Code);
         Assert.Contains("only an ElectronTest runs", error.Message, StringComparison.Ordinal);
@@ -130,9 +89,7 @@ public sealed class TargetEngineChoiceTests
     [Fact]
     public void Refuses_a_platform_that_is_not_web_ios_android_windows_or_macos()
     {
-        var error = Assert.Throws<ConfigurationException>(() =>
-            TargetEngines.Create(Target("tvos"), headless: null, mobile: _ => new DeviceEngine("tvos"))
-        );
+        var error = Assert.Throws<ConfigurationException>(() => TargetEngines.Create(Target("tvos"), headless: null));
         Assert.Equal("INVALID_CONFIG", error.Code);
         Assert.Contains(
             "the platform must be web, ios, android, windows, or macos",

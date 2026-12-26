@@ -130,7 +130,7 @@ In `e2e mcp`, pass `options: {platform: "windows", physicalInput: true}` to the 
 
 `DesktopEngine` (project `E2E.Desktop`) is the engine for native macOS and Windows apps, ported from upstream. **Desktop support is experimental**: pin the `E2E.Desktop` package to an exact version. It runs on Windows 10 or later on x64, asks for no permission, and needs a signed-in desktop session.
 
-Use it from code, with `DesktopTest` (`E2E.Desktop.NUnit`, `E2E.Desktop.XUnit.V3`, or `E2E.Desktop.TUnit`), `DesktopEngine.Create`, or `DesktopEngineAdapter`. The `e2e` tool (`e2e doctor`, `e2e explore`, and `e2e mcp`) still builds `WinAppEngine` for a `windows` target.
+Use it from code, with `DesktopTest` (`E2E.Desktop.NUnit`, `E2E.Desktop.XUnit.V3`, or `E2E.Desktop.TUnit`), or `DesktopEngine.Create`. The `e2e` tool (`e2e doctor`, `e2e explore`, and `e2e mcp`) still builds `WinAppEngine` for a `windows` target.
 
 ```bash
 dotnet add package E2E.Desktop.NUnit

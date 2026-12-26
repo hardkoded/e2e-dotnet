@@ -24,10 +24,10 @@ public sealed class ContextAppsAndSettingsTests
     public async Task Partial_Puts_the_locator_keyboard_navigate_and_back_on_screen_and_the_builds_on_app_not_on_context()
     {
         var harness = Harness.Create();
-        var handle = await Started(harness);
+        var (worker, handle) = await Started(harness);
         try
         {
-            var session = Assert.Single(harness.Engine.ActiveSessions);
+            var session = Assert.Single(harness.Engine.ActiveSurfaces);
             var screen = new Screen(
                 session.ObserveAsync,
                 session.PerformAsync,
@@ -121,53 +121,29 @@ public sealed class ContextAppsAndSettingsTests
         }
         finally
         {
-            await Ended(handle);
+            await Ended(worker, handle);
         }
     }
 
-    private static async Task<EngineHandle> Started(Harness harness)
+    private static async Task<(TestWorker Worker, EngineSessionHandle Handle)> Started(Harness harness)
     {
-        var handle = MobileEngine.BuildHandle(harness.Engine.Runtime);
-        await handle.Init!(
-            new EngineInitInfo
-            {
-                RunId = "run",
-                TargetName = "ios",
-                WorkerSlot = 0,
-                Env = new Dictionary<string, string?>(),
-                ProjectRoot = harness.Root,
-                Log = _ => { },
-            }
-        );
-        await handle.StartAttempt!(
-            new EngineAttemptContext
-            {
-                AttemptId = "a1",
-                ArtifactsDir = Path.Combine(harness.Root, "artifacts"),
-                ResolveSecret = (_, _) => throw new InvalidOperationException("no secrets"),
-                AppLog = _ => { },
-                Navigation = _ => { },
-                Environment = _ => { },
-            }
-        );
-        return handle;
+        var worker = await TestWorker.StartAsync(harness);
+        return (worker, await worker.OpenAsync());
     }
 
-    private static async Task Ended(EngineHandle handle)
+    private static async Task Ended(TestWorker worker, EngineSessionHandle handle)
     {
-        await handle.EndAttempt!(new EngineCleanupContext(CancellationToken.None, TimeSpan.FromSeconds(5)));
-        await handle.Dispose!(
-            new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(5), Signal = CancellationToken.None }
-        );
+        await handle.Dispose!(new EngineDisposeOptions { Timeout = TimeSpan.FromSeconds(5) });
+        await worker.DisposeAsync();
     }
 
-    private static Task Tap(DeviceSession session, SemanticNode node) =>
+    private static Task Tap(MobileSurface session, SemanticNode node) =>
         session.PerformAsync(node, new LocatorAction.Tap(), OperationContext.Test, CancellationToken.None);
 
     /// <summary>One <c>tv_remote</c> call, as the agent makes it.</summary>
     private static Task<string> RemoteTool(Harness h, string key) =>
         MobileTools
-            .TvTools(h.Engine)["tv_remote"]
+            .TvTools(h.Engine.Definition)["tv_remote"]
             .ExecuteAsync(new JsonObject { ["key"] = key }, CancellationToken.None);
 
     private static Harness Android(string? bundleId = null, bool pinned = true) =>
@@ -662,22 +638,14 @@ public sealed class ContextAppsAndSettingsTests
             ["appBundleId"] = "dev.e2e.benchmark",
         });
         var before = h.Fake.Calls.Count;
-        await ((IEngineSession)session).OpenLinkAsync(
-            "e2e-benchmark://orders/42",
-            OperationContext.Agent,
-            CancellationToken.None
-        );
+        await session.OpenLinkAsync("e2e-benchmark://orders/42", OperationContext.Agent, CancellationToken.None);
         JsonAssert.Calls(
             h.Fake.Calls,
             before,
             ("apps.open", """{"snapshot":false,"platform":"ios","app":"Settings","url":"e2e-benchmark://orders/42"}""")
         );
         var refused = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            ((IEngineSession)session).OpenLinkAsync(
-                "javascript:alert(1)",
-                OperationContext.Agent,
-                CancellationToken.None
-            )
+            session.OpenLinkAsync("javascript:alert(1)", OperationContext.Agent, CancellationToken.None)
         );
         Assert.Equal("POLICY_DENIED", refused.Code);
     }
@@ -691,7 +659,7 @@ public sealed class ContextAppsAndSettingsTests
     public async Task Redacts_the_label_and_driver_failure_for_link(string link)
     {
         var h = Harness.Create(app: app => app with { LinkBase = "myapp://" });
-        var handle = await Started(h);
+        var (worker, handle) = await Started(h);
         // Upstream navigationLabel: with a base, relative paths are kept as written and cut at the query and fragment.
         var expected = link switch
         {
@@ -709,21 +677,21 @@ public sealed class ContextAppsAndSettingsTests
                 : throw new InvalidOperationException($"ECONNREFUSED {link}")
         );
         var error = await Record.ExceptionAsync(() =>
-            handle.Session!.Navigate!(new EngineNavigateOptions(link, null), OperationContext.Test)
+            handle.Navigate!(new EngineNavigateOptions(link, null), TestWorker.Call)
         );
         var engine = Assert.IsType<EngineException>(error);
         Assert.Equal("ENGINE_FAILURE", engine.Code);
         Assert.Contains("ECONNREFUSED", error.ToString());
         Assert.DoesNotMatch("(?i)secret|HASH|app\\.url|app\\.command", error.ToString());
         Assert.Null(error.InnerException);
-        await Ended(handle);
+        await Ended(worker, handle);
     }
 
     [Fact]
     public async Task Screen_navigate_without_app_linkBase_opens_a_custom_deep_link_as_given()
     {
         var h = Harness.Create();
-        var session = (IEngineSession)await OpenAttempt(h);
+        var session = await OpenAttempt(h);
         h.Fake.Respond(DeviceMethods.AppsOpen, _ => new JsonObject
         {
             ["session"] = "s",
@@ -741,7 +709,7 @@ public sealed class ContextAppsAndSettingsTests
     public async Task Agent_navigate_without_app_linkBase_opens_a_web_link_alone_and_a_path_is_APP_URL_REQUIRED()
     {
         var h = Harness.Create();
-        var session = (IEngineSession)await OpenAttempt(h);
+        var session = await OpenAttempt(h);
         var before = h.Fake.Calls.Count;
         var path = await Assert.ThrowsAsync<ConfigurationException>(() =>
             session.OpenLinkAsync("/orders/42", OperationContext.Agent, CancellationToken.None)
@@ -1117,7 +1085,7 @@ public sealed class ContextAppsAndSettingsTests
         );
     }
 
-    private static async Task<(Harness H, DeviceSession Session)> WithPermissionFailure(Func<Exception> failure)
+    private static async Task<(Harness H, MobileSurface Session)> WithPermissionFailure(Func<Exception> failure)
     {
         var h = Harness.Create(app: app => app with { BundleId = "com.example.app" });
         var session = await h.Boot();
@@ -1206,7 +1174,7 @@ public sealed class ContextAppsAndSettingsTests
                 """{"platform":"android","setting":"clear-app-state","state":"clear","app":"dev.e2e.examples.maui"}"""
             )
         );
-        await session.Surface.OpenRequestedAppAsync(
+        await session.OpenRequestedAppAsync(
             new MobileAppOpenOptions
             {
                 LaunchArgumentValues = new Dictionary<string, LaunchArgumentValue?>

@@ -37,6 +37,8 @@ public sealed class ViewportIntersectionOnTheWebEngineTests : IAsyncLifetime
         <input id="secret" type="password" value="hunter2" style="position: absolute; left: 10px; top: 500px">
         <iframe id="frame" style="BOX; left: 700px; top: 10px; border: 0"
           srcdoc="<div id='framed' style='BOX; left: 50px; top: 0'></div>"></iframe>
+        <iframe id="scriptless" sandbox="allow-same-origin" style="BOX; left: 850px; top: -50px; border: 0"
+          srcdoc="<div id='framed' style='BOX; left: 0; top: 0'></div>"></iframe>
         """.Replace("BOX", Box, StringComparison.Ordinal);
 
     private static readonly OperationContext Operation = OperationContext.Test with
@@ -56,10 +58,13 @@ public sealed class ViewportIntersectionOnTheWebEngineTests : IAsyncLifetime
         await _session.OpenAsync("about:blank", CancellationToken.None);
         _page = WebEngineAdapter.SurfaceOf(_session)!.Page();
         await _page.SetContentAsync(Document);
-        await _page
-            .FrameLocator("#frame")
-            .Locator("#framed")
-            .WaitForAsync(new() { State = WaitForSelectorState.Attached });
+        foreach (var frame in (string[])["#frame", "#scriptless"])
+        {
+            await _page
+                .FrameLocator(frame)
+                .Locator("#framed")
+                .WaitForAsync(new() { State = WaitForSelectorState.Attached });
+        }
     }
 
     public async Task DisposeAsync() => await _session.DisposeAsync();
@@ -78,7 +83,7 @@ public sealed class ViewportIntersectionOnTheWebEngineTests : IAsyncLifetime
         await _session.ViewportIntersectionAsync(await LocateAsync(selector, frame), Operation, CancellationToken.None);
 
     [Fact]
-    public async Task Partial_Measures_the_share_of_the_box_the_viewport_and_clipping_ancestors_leave()
+    public async Task Measures_the_share_of_the_box_the_viewport_and_clipping_ancestors_leave()
     {
         Assert.Equal(new Intersection(true, 1), await MeasureAsync("#inside"));
         Assert.Equal(new Intersection(true, 0.5), await MeasureAsync("#half-off"));
@@ -87,9 +92,7 @@ public sealed class ViewportIntersectionOnTheWebEngineTests : IAsyncLifetime
         Assert.Equal(new Intersection(false, 0), await MeasureAsync("#clipped-out"));
         Assert.Equal(new Intersection(false, 0), await MeasureAsync("#scrolled-away"));
         Assert.Equal(new Intersection(true, 0.5), await MeasureAsync("#framed", "#frame"));
-        // Upstream also reads 0.5 for an element half above the viewport in an iframe sandboxed without allow-scripts. The port measures
-        // in the page's own world (.NET Playwright reaches no utility world), where that frame delivers no IntersectionObserver entry, so
-        // the read times out.
+        Assert.Equal(new Intersection(true, 0.5), await MeasureAsync("#framed", "#scriptless"));
     }
 
     [Fact]

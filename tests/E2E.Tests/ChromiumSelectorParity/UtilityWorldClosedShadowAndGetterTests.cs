@@ -120,4 +120,43 @@ public sealed class UtilityWorldClosedShadowAndGetterTests : IAsyncLifetime
             )
         );
     }
+
+    [Fact]
+    public async Task Matches_a_name_or_label_regex_against_the_text_upstream_reads()
+    {
+        var longName = new string('a', 257);
+        await _page.SetContentAsync(
+            $"""
+            <button data-testid="long" aria-label="{longName}">x</button>
+            <button data-testid="glyph" aria-label="&#xE000;Save">x</button>
+            <label>First  Name<input data-testid="first"></label>
+            <div role="button" data-testid="hidden"><button id="inner" data-testid="inner">Send</button></div>
+            <label for="inner">Public<span hidden> secret</span></label>
+            """
+        );
+
+        Task<string[]> RawAsync(string selector) => IdsAsync(WebLocators.SelectorNode(selector));
+        Assert.Equal(["long"], await RawAsync($"""role=button[name="{longName}"]"""));
+        Assert.Empty(await RawAsync($"""role=button[name="{longName[1..]}"]"""));
+        Assert.Equal(["glyph"], await RawAsync("""role=button[name=/\uE000/]"""));
+        Assert.Empty(await RawAsync("""role=button[name="Save"]"""));
+        Assert.Equal(
+            ["glyph"],
+            await IdsAsync(
+                LocatorExpression.ForRole("button", TextMatch.FromString("Save"), new RoleOptions { Exact = true })
+            )
+        );
+        Assert.Equal(["hidden", "inner"], await RawAsync("""role=button[include-hidden=true][name="Public secret"]"""));
+        Assert.Equal(
+            ["first"],
+            await IdsAsync(
+                LocatorExpression.For(
+                    "label",
+                    TextMatch.FromRegex(new System.Text.RegularExpressions.Regex("First {2}Name")),
+                    new TextMatchOptions(),
+                    "label"
+                )
+            )
+        );
+    }
 }

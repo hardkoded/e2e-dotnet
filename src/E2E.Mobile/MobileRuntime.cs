@@ -8,13 +8,66 @@ using E2E.Mobile.State;
 
 namespace E2E.Mobile;
 
+/// <summary>What a worker's start is given: which target and worker slot it serves, and the environment <c>prepare</c> left.</summary>
+internal sealed record MobileStartInfo
+{
+    public string RunId { get; init; } = "";
+
+    /// <summary>The attempt's id, which a provider that records names the recording by. Upstream's <c>EngineAttemptContext.attemptId</c>. Defaults to a new one.</summary>
+    public string AttemptId { get; init; } = Guid.NewGuid().ToString("n");
+
+    public required string TargetName { get; init; }
+
+    public int WorkerSlot { get; init; }
+
+    /// <summary>
+    /// The device and session a context opened beside a worker's drives (<c>context.create()</c>, upstream's <c>openAnother</c>), in place of the ones the
+    /// worker's slot has from <c>prepare</c>.
+    /// </summary>
+    internal (SlotBinding Binding, string Session)? Another { get; init; }
+
+    /// <summary>The <c>launch()</c> host this worker belongs to; the target is held by one host.</summary>
+    public string? HostId { get; init; }
+
+    /// <summary>Engine-specific settings for this launch, as upstream's <c>EngineLaunchOptions.overrides</c>: <see cref="MobileLaunchOptions.Device"/> names a local device.</summary>
+    public object? Overrides { get; init; }
+
+    /// <summary>The host's <c>getReservedResources</c> reader, when a launch may open a device beside the worker's.</summary>
+    internal Func<CancellationToken, Task<IReadOnlySet<string>>>? ReadReservedDevices { get; init; }
+
+    public string ProjectRoot { get; init; } = Directory.GetCurrentDirectory();
+
+    /// <summary>The directory the worker keeps its storage cleanup receipts in, shared by the workers of a run and by a replacement worker. Upstream's <c>MobileResource.receiptDir</c>. Default: the one <c>prepare</c> made, else one of the worker's own.</summary>
+    public string? ReceiptDir { get; init; }
+
+    /// <summary>The environment the worker reads its binding from, never the process environment.</summary>
+    public IReadOnlyDictionary<string, string?> Env { get; init; } = new Dictionary<string, string?>();
+
+    public Action<string> Log { get; init; } = static _ => { };
+
+    /// <summary>The attempt's artifact directory: where a video is written. Null for a worker started without one.</summary>
+    public string? ArtifactsDir { get; init; }
+
+    /// <summary>Takes the screen a locate matched against, for the attempt's trace. Upstream's <c>EngineAttemptContext.screen</c>.</summary>
+    public Action<Observation>? Screen { get; init; }
+
+    /// <summary>Takes the facts about what the attempt runs on. Upstream's <c>EngineAttemptContext.environment</c>.</summary>
+    public Action<IReadOnlyDictionary<string, string>>? Environment { get; init; }
+
+    /// <summary>Takes one completed phase in milliseconds, named <c>mobile.*</c>, with <c>E2E_DEBUG</c>. Upstream's <c>EngineOpenOptions.onTiming</c>.</summary>
+    public Action<string, double>? OnTiming { get; init; }
+
+    /// <summary>The budget of one input. Upstream reads it per call, from <c>operation.timeoutMs</c>; see <see cref="MobileSurface.ActionTimeout"/>.</summary>
+    public TimeSpan ActionTimeout { get; init; } = E2EDefaults.ActionTimeout;
+}
+
 /// <summary>
 /// What every worker of one mobile engine shares: its options, client factory, pool, and the surfaces with an attempt
 /// open. Upstream's <c>MobileRuntime</c> (<c>mobile/src/worker.ts</c>), built by <c>mobileRuntime()</c>
 /// (<c>mobile/src/engine.ts</c>). The port's surface settings live in <see cref="Options"/>, as they did on the
 /// options before this runtime split them out; the registries below (worker per slot, claimed slots, surfaces with an
 /// attempt open, in-flight commands per device) are .NET-only: upstream's worker holds one surface per worker process,
-/// while this runtime serves every slot of a handle in one process, as <see cref="MobileEngineAdapter"/> did.
+/// while this runtime serves every slot of a handle in one process, as one engine of the port serves several workers.
 /// </summary>
 internal sealed partial class MobileRuntime
 {
@@ -45,20 +98,30 @@ internal sealed partial class MobileRuntime
 
     /// <summary>Creates the runtime over the local agent-device daemon, or the daemon a lease names. Needs Node 22.12 or newer at run time. A provider that implements <see cref="IDeviceClientSource"/> makes the clients itself instead.</summary>
     internal MobileRuntime(MobileOptions options)
-        : this(options, ClientsOf(options)) { }
+        : this(options, ClientsOf(options), EnsureLocalDaemonAsync) { }
 
-    /// <summary>Creates the runtime over a client of the caller's making: the seam unit tests script.</summary>
-    internal MobileRuntime(MobileOptions options, DeviceClientFactory createClient)
+    /// <summary>
+    /// Creates the runtime over a client of the caller's making: the seam unit tests script. <paramref name="startDaemon"/> starts the
+    /// local daemon; without one nothing is started (upstream's <c>mobileRuntime</c>).
+    /// </summary>
+    internal MobileRuntime(
+        MobileOptions options,
+        DeviceClientFactory createClient,
+        Func<CancellationToken, Task>? startDaemon = null
+    )
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(createClient);
         Validate(options);
         Options = options;
         CreateClient = createClient;
+        _startDaemon = startDaemon ?? (static _ => Task.CompletedTask);
         Pool = new DevicePool(options, createClient);
     }
 
     public MobileOptions Options { get; }
+
+    private readonly Func<CancellationToken, Task> _startDaemon;
 
     /// <summary>
     /// .NET-only: splits a configured device pool among the parallel test fixtures of this process. <c>MobileAppHost</c> attaches
@@ -71,6 +134,28 @@ internal sealed partial class MobileRuntime
 
     /// <summary>How a surface's client is made, for its session and connection.</summary>
     internal DeviceClientFactory CreateClient { get; }
+
+    /// <summary>Starts the local daemon, or finds the one that runs; a cancel ends the wait. Upstream's <c>ensureDaemon</c>.</summary>
+    internal async Task EnsureDaemonAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _startDaemon(cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw DeviceSupport.Cancelled("starting the agent-device daemon cancelled");
+        }
+    }
+
+    /// <summary>Upstream's <c>ensureLocalDaemon</c>: a remote daemon at <c>AGENT_DEVICE_DAEMON_BASE_URL</c> is not ours to start.</summary>
+    private static async Task EnsureLocalDaemonAsync(CancellationToken cancellationToken)
+    {
+        if (AgentDeviceDaemon.NonBlank(Environment.GetEnvironmentVariable("AGENT_DEVICE_DAEMON_BASE_URL")) is null)
+        {
+            await AgentDeviceDaemon.LocalAsync(null, cancellationToken).ConfigureAwait(false);
+        }
+    }
 
     /// <summary>The code that performs node actions, keys, scrolls, and screenshots.</summary>
     internal IDeviceActions Actions { get; set; } = new DeviceActions();

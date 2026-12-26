@@ -61,7 +61,7 @@ internal static partial class CacheKeys
                 return "The field needs a distinct label or test ID.";
             }
 
-            if (target.Within is { } within && (within.EndsWith('…') || !NamedInStep(within)))
+            if (target.Within is { } within && !ContainerLabel.WithinParts(within).Any(NamedInStep))
             {
                 return "Name the form or group in the instruction or a plain parameter.";
             }
@@ -75,13 +75,17 @@ internal static partial class CacheKeys
                 target.Selector,
                 target.InputPurpose,
                 target.Within,
+                target.WithinTestId,
+                target.ActionLabel,
+                target.ActionLabelPattern,
+                target.AlertText,
                 target.Value,
             ];
             if (
-                identity.Any(field =>
-                    field is not null
-                    && marked.Any(text => field.ToLowerInvariant().Contains(text, StringComparison.Ordinal))
-                )
+                identity
+                    .OfType<string>()
+                    .SelectMany(ContainerLabel.WithinParts)
+                    .Any(field => marked.Any(text => field.ToLowerInvariant().Contains(text, StringComparison.Ordinal)))
             )
             {
                 return "A unique() input appears in a target. Use a plain parameter for targets.";
@@ -114,7 +118,11 @@ internal static partial class CacheKeys
 
             if (
                 action.Kind == "tap"
-                && (index != trace.Actions.Count - 1 || target.Role != "button" || !NamedInStep(target.Name ?? ""))
+                && (
+                    index != trace.Actions.Count - 1
+                    || target.Role != "button"
+                    || !NamedInStep(target.ActionLabel ?? target.Name ?? "")
+                )
             )
             {
                 return "Use one final submit button and name it in the instruction or a plain parameter.";
@@ -167,13 +175,16 @@ internal static partial class CacheKeys
             );
     }
 
-    /// <summary>Upstream's <c>sameField</c>: whether a recorded target and an anchor name one field.</summary>
+    /// <summary>
+    /// Upstream's <c>sameField</c>: whether a recorded target and an anchor name one field. A target found by its test id keeps its label as
+    /// <see cref="RecordedTarget.ActionLabel"/> in place of its name, and its container only when the recording needed it.
+    /// </summary>
     private static bool SameField(RecordedTarget target, RecordedTarget anchor) =>
-        target.Within == anchor.Within
-        && target.Role == anchor.Role
-        && target.Name == anchor.Name
+        target.Role == anchor.Role
         && target.TestId == anchor.TestId
-        && target.Placeholder == anchor.Placeholder;
+        && target.Placeholder == anchor.Placeholder
+        && (target.ActionLabel is { } label ? label == (anchor.Name ?? anchor.Text) : target.Name == anchor.Name)
+        && (target.Within == anchor.Within || (target.Within is null && target.TestId is not null));
 
     /// <summary>Upstream's <c>fieldAction</c>: the recorded action that set the field <paramref name="anchor"/> reads.</summary>
     private static RecordedAction? FieldAction(
@@ -240,7 +251,16 @@ internal static partial class CacheKeys
         result.Name = Field(anchor.Name, EvidenceKind.Anchor);
         result.Text = Field(anchor.Text, EvidenceKind.Anchor);
         result.Value = Field(anchor.Value, EvidenceKind.Anchor, isValue: true);
-        result.Within = Field(anchor.Within, EvidenceKind.Within);
+        // A row's key can hold several labels as JSON text, so each label is mapped on its own and the list is encoded again.
+        if (anchor.Within is { } within && ContainerLabel.WithinParts(within) is { Count: > 1 } parts)
+        {
+            var mappedParts = parts.Select(part => Field(part, EvidenceKind.Within)!).ToList();
+            result.Within = "[" + string.Join(",", mappedParts.Select(UploadPaths.Quote)) + "]";
+        }
+        else
+        {
+            result.Within = Field(anchor.Within, EvidenceKind.Within);
+        }
         result.TestId = Field(anchor.TestId, EvidenceKind.Anchor);
         result.Placeholder = Field(anchor.Placeholder, EvidenceKind.Anchor);
         return failed ? null
@@ -438,8 +458,7 @@ internal static partial class CacheKeys
                     return expanded;
                 }
 
-                var label = TextRules.Collapse(expanded);
-                return kind == EvidenceKind.Within ? AgentActions.WithinKey(label) : label;
+                return TextRules.Collapse(expanded);
             },
             (text, pointer) =>
                 text == Placeholder(pointer, null) && values.TryGetValue(pointer, out var value)

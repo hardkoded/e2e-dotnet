@@ -522,8 +522,8 @@ public sealed class AcpTests : IDisposable
     {
         var agent = Scripted(_directory, Turns([new { ranOnSignal = "Bash: background task" }, Pass], [Pass]));
         var world = new TodoPage().World();
-        var engine = new HookedEngine(new DocumentEngineAdapter(world));
-        await using var session = await StartAsync(agent.Executor, world, engine: engine);
+        var engine = new HookedEngine(DocumentEngine.Create(world));
+        await using var session = await StartAsync(agent.Executor, world, definition: engine.Engine);
         await session.Agent.ActAsync("add a todo");
         var pid = Assert.Single(agent.Pids());
         // The first turn's background task reports while the next step reads its screen, and the report stops that agent.
@@ -637,8 +637,8 @@ public sealed class AcpTests : IDisposable
         var agent = Scripted(_directory, Turns([Pass]));
         using var abort = new CancellationTokenSource();
         var world = new TodoPage().World();
-        var engine = new HookedEngine(new DocumentEngineAdapter(world));
-        await using var session = await StartAsync(agent.Executor, world, engine: engine);
+        var engine = new HookedEngine(DocumentEngine.Create(world));
+        await using var session = await StartAsync(agent.Executor, world, definition: engine.Engine);
         // The first look of the step is the one that ends it.
         engine.OnObserve = () =>
         {
@@ -659,10 +659,10 @@ public sealed class AcpTests : IDisposable
     {
         var agent = Scripted(_directory, Turns([Pass]));
         var world = new TodoPage().World();
-        var engine = new HookedEngine(new DocumentEngineAdapter(world));
+        var engine = new HookedEngine(DocumentEngine.Create(world));
         // The grammar tools drive a context the runtime opened, so the step's context is the one a session hands an executor.
         var capture = new CapturingExecutor();
-        await using var session = await StartAsync(capture, world, engine: engine);
+        await using var session = await StartAsync(capture, world, definition: engine.Engine);
         await session.Agent.ActAsync("add a todo");
         var step = capture.Context!;
         var before = engine.Observations;
@@ -679,8 +679,8 @@ public sealed class AcpTests : IDisposable
     {
         var agent = Scripted(_directory, Turns([Pass], [Pass]));
         var world = new TodoPage().World();
-        var engine = new HookedEngine(new DocumentEngineAdapter(world));
-        await using var session = await StartAsync(agent.Executor, world, engine: engine);
+        var engine = new HookedEngine(DocumentEngine.Create(world));
+        await using var session = await StartAsync(agent.Executor, world, definition: engine.Engine);
         await session.Agent.ActAsync("add a todo");
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var before = engine.Observations;
@@ -729,8 +729,8 @@ public sealed class AcpTests : IDisposable
     {
         var agent = Scripted(_directory, Turns([new { ignoreCancel = true }], [Pass]));
         var world = new TodoPage().World();
-        var engine = new HookedEngine(new DocumentEngineAdapter(world));
-        await using var session = await StartAsync(agent.Executor, world, engine: engine);
+        var engine = new HookedEngine(DocumentEngine.Create(world));
+        await using var session = await StartAsync(agent.Executor, world, definition: engine.Engine);
         // .NET-only figure: the step's timeout also covers the agent process starting, which a busy machine can take over a second to do.
         var run = session.Agent.ActAsync("add a todo", new ActOptions { Timeout = TimeSpan.FromSeconds(10) });
         await EventuallyAsync(() => Assert.Single(agent.Prompts()));

@@ -1399,6 +1399,8 @@ internal static class ReadSemantics
           // element, including labelled custom elements), else a file input's "Choose File", else its title,
           // or a text field's placeholder. Null only for an element with no associated labels that is not
           // a native control.
+          // Set while matchedNameOf reads a name with includeHidden.
+          let readsHiddenNames = false;
           const nativeControlNameOf = (el, walk) => {
             if (isPresentational(el)) return null;
             const native = NATIVE_CONTROL_TAGS.indexOf(tagOf(el)) !== -1;
@@ -1412,7 +1414,7 @@ internal static class ReadSemantics
                 .map((label) =>
                   contentNameOf(label, styleOf(label), {
                     inReference: false,
-                    hiddenAllowed: isReferenceHidden(label),
+                    hiddenAllowed: readsHiddenNames || isReferenceHidden(label),
                     visited: walk.visited,
                     accessible: true,
                     fromContent: false,
@@ -1676,12 +1678,27 @@ internal static class ReadSemantics
           // A locator read takes upstream's node projection (contentNames and hiddenNames off): a role accname does not name from content
           // has no name from its text, and an element out of the accessibility tree has an empty one. hiddenAllowed reads a name past
           // aria-hidden and hidden content, as a raw role selector's include-hidden mode does.
-          const nameOf = (el, role, forLocator = false, hiddenAllowed = false) => {
+          const nameOf = (el, role, forLocator = false) => {
             // A locator read gives a role that prohibits naming no name, a title included (upstream's projection.prohibitedNames).
             const ariaRole = forLocator ? ariaRoleOf(el) : null;
-            const accname = ariaRole !== null && prohibitsName(ariaRole) ? null : accessibleName(el, role, !forLocator, hiddenAllowed);
-            const name = reportedName(el, !hiddenAllowed && forLocator && accname !== null && isHiddenForAria(el) ? "" : accname);
+            const accname = ariaRole !== null && prohibitsName(ariaRole) ? null : accessibleName(el, role, !forLocator);
+            const name = reportedName(el, forLocator && accname !== null && isHiddenForAria(el) ? "" : accname);
             return name === null ? null : cut(name, 256);
+          };
+          // The name a role query's name filter tests: a locator read's name in full, as upstream's queryRole tests it, with the
+          // icon glyphs it keeps unless glyphless reads the name as the tree reports it. includeHidden reads past aria-hidden and
+          // hidden content, a nested control's <label> included.
+          const matchedNameOf = (el, role, includeHidden, glyphless) => {
+            const ariaRole = ariaRoleOf(el);
+            if (ariaRole !== null && prohibitsName(ariaRole)) return null;
+            readsHiddenNames = includeHidden;
+            try {
+              const accname = accessibleName(el, role, false, includeHidden);
+              const name = !includeHidden && accname !== null && isHiddenForAria(el) ? "" : accname;
+              return glyphless ? reportedName(el, name) : name;
+            } finally {
+              readsHiddenNames = false;
+            }
           };
           // The roles aria-disabled applies to (WAI-ARIA 1.2), as Playwright's
           // toBeDisabled reads them.
@@ -1917,9 +1934,9 @@ internal static class ReadSemantics
             }
             return [...childNodesOf(el)];
           };
-          // An element's text content as upstream's read-semantics domTextOf reads it: its DOM text, input button values,
-          // and an open shadow root's text, with whitespace collapsed (upstream's flatTextOf).
-          const flatTextOf = (el) => {
+          // An element's whole text content as upstream's read-semantics domTextOf reads it (domTextOf here is the bounded one): its DOM text, input button values,
+          // and an open shadow root's text, whitespace as written.
+          const rawTextOf = (el) => {
             let out = "";
             const read = (node) => {
               if (node.nodeType === 1) {
@@ -1939,8 +1956,9 @@ internal static class ReadSemantics
               }
             };
             read(el);
-            return out.replace(/\s+/g, " ").trim();
+            return out;
           };
+          const flatTextOf = (el) => rawTextOf(el).replace(/\s+/g, " ").trim();
           // What a label query finds an element by, as Playwright's getByLabel does: its aria-label, the elements its
           // aria-labelledby names, and the labels it is associated with. Its content, title, and placeholder are no label.
           const labelsOf = (el) => {

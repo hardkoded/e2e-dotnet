@@ -12,23 +12,28 @@ internal sealed class ObservationCountingEngine
     private int _observations;
 
     public ObservationCountingEngine(DocumentWorld world) =>
-        Handle = EngineHandleWrap.Wrap(E2E.Engine.DocumentEngine.Create(world), spec => spec with { Observe = (
-                    context,
-                    options
-                ) =>
+        Engine = EngineDefinitionWrap.Wrap(E2E.Engine.DocumentEngine.Create(world), handle =>
+        {
+            var observe = handle.Observe!;
+            var locate = handle.Locate!;
+            return handle with
+            {
+                Observe = (options, call) =>
                 {
                     Interlocked.Increment(ref _observations);
-                    return spec.Observe!(context, options);
+                    return observe(options, call);
                 },
                 // A locate resolved over a look, as the session this replaces did.
-                Locate = (expression, context) =>
+                Locate = (expression, call) =>
                 {
                     Interlocked.Increment(ref _observations);
-                    return spec.Locate!(expression, context);
-                } });
+                    return locate(expression, call);
+                },
+            };
+        });
 
-    /// <summary>The handle of this engine, over the document engine's.</summary>
-    public EngineHandle Handle { get; }
+    /// <summary>The engine, over the document engine's.</summary>
+    public Engine<object> Engine { get; }
 
     public int Observations => Volatile.Read(ref _observations);
 }

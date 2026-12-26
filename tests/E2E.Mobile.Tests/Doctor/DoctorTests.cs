@@ -193,10 +193,11 @@ public sealed class DoctorTests : IDisposable
     internal static Harness DoctorHarness(
         Func<MobileOptions, MobileOptions>? configure = null,
         Func<MobileAppDeclaration, MobileAppDeclaration>? app = null,
+        Func<CancellationToken, Task>? startDaemon = null,
         params string[] known
     )
     {
-        var harness = Harness.Create(configure, true, app);
+        var harness = Harness.Create(configure, true, app, startDaemon: startDaemon);
         // agent-device's inventory: one booted iPhone simulator, so the build check knows the target drives simulators.
         harness.Fake.Respond(DeviceMethods.DevicesList, _ => Inventory(("iPhone 17", SimulatorUdid, "simulator")));
         harness.Fake.Respond(DeviceMethods.CommandDoctor, args =>
@@ -256,6 +257,39 @@ public sealed class DoctorTests : IDisposable
             Headed = false,
             Log = _ => { },
         };
+
+    internal const string DaemonVersion = "0.22.11";
+    internal const string ClientVersion = "0.22.9";
+    internal const string StopCommand = "agent-device daemon stop";
+
+    /// <summary>Upstream's <c>versionConflict()</c>.</summary>
+    internal static AgentDeviceError VersionConflict() =>
+        new(
+            "COMMAND_FAILED",
+            "The running daemon cannot serve this client.",
+            new Dictionary<string, object?>
+            {
+                ["reason"] = "daemon-incompatible",
+                ["daemon"] = new Dictionary<string, object?> { ["pid"] = 123, ["version"] = DaemonVersion },
+                ["client"] = new Dictionary<string, object?> { ["version"] = ClientVersion },
+                ["hint"] = $"Stop it with {StopCommand} --state-dir /shared/agent-device, then retry.",
+            }
+        );
+
+    [Fact]
+    public async Task Still_checks_the_app_path_when_the_running_daemon_cannot_serve_this_client()
+    {
+        const string AppPathName = "Missing.app";
+        var h = DoctorHarness(
+            app: app => app with { AppPath = AppPathName },
+            startDaemon: _ => Task.FromException(VersionConflict())
+        );
+        var checks = await h.Engine.DoctorAsync(Info(h), CancellationToken.None);
+        Assert.Equal(2, checks.Count);
+        Assert.Equal(("daemon-version", EngineDoctorStatus.Fail), (checks[0].Id, checks[0].Status));
+        Assert.Equal(("app-path", EngineDoctorStatus.Fail), (checks[1].Id, checks[1].Status));
+        Assert.Contains($"{AppPathName} does not exist", checks[1].Message, StringComparison.Ordinal);
+    }
 
     [Fact]
     public async Task Maps_agent_device_findings_dropping_evidence_Metro_and_an_app_check_with_no_single_booted_device()

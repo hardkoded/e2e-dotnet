@@ -180,7 +180,10 @@ internal sealed partial class ActionDispatcher : IExecutorActions
             })
             .ConfigureAwait(false);
         var recorded = Target(node, "drag", PlacementOf(node));
-        recorded.Destination = DescribePlaced(dropped!);
+        var dropPlacement = PlacementOf(dropped!);
+        _accounting.Recorder.Poison(dropPlacement.Within, dropPlacement.IdScope);
+        recorded.DescribedDestination = DescribePlaced(dropped!, dropPlacement);
+        recorded.Destination = Recorded(recorded.DescribedDestination, dropPlacement);
         await CommitAsync(recorded).ConfigureAwait(false);
     }
 
@@ -1202,13 +1205,17 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     // The node as the target an action names it by, not yet recorded.
     private RecordedAction Target(SemanticNode node, string kind, Placement placement = default)
     {
-        // The action reaches the recorder already described, with its key cut, so the check of a key a secret learned later changes runs here.
-        _accounting.Recorder.Regroup(placement.Within);
-        return TraceRecorder.ActionOf(kind, DescribePlaced(node, placement));
+        // The action reaches the recorder already described, so the check of a target it cannot replay runs here.
+        _accounting.Recorder.Poison(placement.Within, placement.IdScope);
+        var described = DescribePlaced(node, placement);
+        var action = TraceRecorder.ActionOf(kind, Recorded(described, placement));
+        action.Described = described;
+        return action;
     }
 
-    // Upstream's describePlaced: the node's descriptor with the placement it was acted on in.
-    private RecordedTarget DescribePlaced(SemanticNode node) => DescribePlaced(node, PlacementOf(node));
+    // Upstream's recordingTarget and bounded: the descriptor the trace keeps of a node described in its placement.
+    private RecordedTarget Recorded(RecordedTarget described, Placement placement) =>
+        _accounting.Recorder.Bounded(AgentActions.RecordingTarget(described, placement.IdScope, _scope.Redactor));
 
     private RecordedTarget DescribePlaced(SemanticNode node, Placement placement) =>
         TraceRecorder.DescribeTarget(
@@ -1225,13 +1232,13 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     // that finds the same number pick the same one.
     private Placement PlacementOf(SemanticNode node, PreparedObservation observation)
     {
-        var whole = AgentActions.ContainerText(node, AgentActions.ParentsOf(observation.Tree), _scope.Redactor);
-        var within = whole is null ? null : AgentActions.WithinKey(whole);
+        var within = AgentActions.ContainerKey(node, AgentActions.ParentsOf(observation.Tree), _scope.Redactor);
+        var idScope = Relocate.RecordingIdScope(node, within, observation, _scope.Redactor);
         var position = Relocate.DescribePosition(node, within, observation, _scope.Redactor);
         var twinned = Relocate.HasTwinsWithoutTestId(node, within, observation, _scope.Redactor);
         // A count taken on a look an earlier action of the step ran from is marked: that action may have changed the twins.
         var earlier = (position is not null || twinned) && _feed.IsLook(observation, _actedFrom);
-        return new Placement(whole, position, twinned, earlier);
+        return new Placement(within, position, twinned, earlier, idScope);
     }
 
     // The screen is the newest one that listed the node, and the node is the one that screen lists under its ref: a look taken since the
@@ -1252,7 +1259,8 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                 placement.Within,
                 placement.Position,
                 placement.TwinsWithoutTestId,
-                placement.CountedOnEarlierLook
+                placement.CountedOnEarlierLook,
+                placement.IdScope
             ),
             node: node
         );

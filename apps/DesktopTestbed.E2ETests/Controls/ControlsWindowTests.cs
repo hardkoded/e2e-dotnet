@@ -29,16 +29,16 @@ public sealed class ControlsWindowTests : TestbedTest
     {
         await App.OpenAsync();
         // Through `desktop`, which makes the window active: `desktop.keyboard` and the window handles below act on the active one.
-        await DesktopContext.WaitForScreenAsync(() => Screen.GetByRole("button", "Controls…").TapAsync());
+        await WindowContext.WaitForScreenAsync(() => Screen.GetByRole("button", "Controls…").TapAsync());
         Controls = (await ScreenContext.ScreensAsync(new ScreenMatcher { Title = "Controls" }))[0];
     }
 
     [Test]
     public async Task Partial_Reads_the_window_the_trigger_opened_as_the_active_one_and_switches_back_by_title()
     {
-        var signIn = await DesktopContext.WaitForScreenAsync(new ScreenMatcher { Title = new Regex("^Sign") });
-        var controls = await DesktopContext.WaitForScreenAsync(new ScreenMatcher { Title = "Controls" });
-        Assert.That(await DesktopContext.ScreensAsync(), Has.Count.EqualTo(2));
+        var signIn = await WindowContext.WaitForScreenAsync(new ScreenMatcher { Title = new Regex("^Sign") });
+        var controls = await WindowContext.WaitForScreenAsync(new ScreenMatcher { Title = "Controls" });
+        Assert.That(await WindowContext.ScreensAsync(), Has.Count.EqualTo(2));
         Assert.That(
             new[] { await controls.IsActiveAsync(), await signIn.IsActiveAsync(), await controls.IsClosedAsync() },
             Is.EqualTo(new[] { true, false, false })
@@ -50,7 +50,7 @@ public sealed class ControlsWindowTests : TestbedTest
         );
         await Expect.That(Screen.GetByRole("button", "Sign in")).ToBeVisibleAsync();
         var missing = await RefusedAsync(() =>
-            DesktopContext.WaitForScreenAsync(
+            WindowContext.WaitForScreenAsync(
                 new ScreenMatcher { Title = "Settings" },
                 new ActionOptions { Timeout = TimeSpan.FromMilliseconds(500) }
             )
@@ -62,7 +62,7 @@ public sealed class ControlsWindowTests : TestbedTest
     [Test]
     public async Task Closes_the_active_window_and_reads_the_focused_one_again()
     {
-        var controls = await DesktopContext.WaitForScreenAsync(new ScreenMatcher { Title = "Controls" });
+        var controls = await WindowContext.WaitForScreenAsync(new ScreenMatcher { Title = "Controls" });
         await controls.CloseAsync();
         Assert.That(await controls.IsClosedAsync(), Is.True);
         var refused = await RefusedAsync(() => controls.ActivateAsync());
@@ -71,11 +71,11 @@ public sealed class ControlsWindowTests : TestbedTest
         await Expect.That(Screen.GetByRole("button", "Sign in")).ToBeVisibleAsync();
         Assert.That(
             await (
-                await DesktopContext.WaitForScreenAsync(new ScreenMatcher { Title = new Regex("^Sign") })
+                await WindowContext.WaitForScreenAsync(new ScreenMatcher { Title = new Regex("^Sign") })
             ).IsActiveAsync(),
             Is.True
         );
-        Assert.That(await DesktopContext.ScreensAsync(), Has.Count.EqualTo(1));
+        Assert.That(await WindowContext.ScreensAsync(), Has.Count.EqualTo(1));
     }
 
     [Test]
@@ -181,7 +181,7 @@ public sealed class ControlsWindowTests : TestbedTest
         var failure = await RefusedAsync(() => opener.PressSequentiallyAsync("xyz"));
         Assert.That(failure.ToString(), Does.Match("typing stopped"));
         await Expect.That(opener).ToHaveValueAsync("x");
-        await DesktopContext.WaitForScreenAsync(new ScreenMatcher { Title = "Popup" });
+        await WindowContext.WaitForScreenAsync(new ScreenMatcher { Title = "Popup" });
         var popup = (await ScreenContext.ScreensAsync(new ScreenMatcher { Title = "Popup" }))[0];
         await Expect.That(popup.GetByRole("textbox", "Popup field")).ToHaveValueAsync("");
     }
@@ -193,7 +193,7 @@ public sealed class ControlsWindowTests : TestbedTest
         var failure = await RefusedAsync(() => Controls.GetByRole("textbox", "Note").PressSequentiallyAsync("ab\txyz"));
         Assert.That(failure.ToString(), Does.Match("typing stopped"));
         await Expect.That(Controls.GetByRole("textbox", "Opener")).ToHaveValueAsync("x");
-        await DesktopContext.WaitForScreenAsync(new ScreenMatcher { Title = "Popup" });
+        await WindowContext.WaitForScreenAsync(new ScreenMatcher { Title = "Popup" });
         var popup = (await ScreenContext.ScreensAsync(new ScreenMatcher { Title = "Popup" }))[0];
         await Expect.That(popup.GetByRole("textbox", "Popup field")).ToHaveValueAsync("");
     }

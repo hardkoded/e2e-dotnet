@@ -224,7 +224,7 @@ public sealed class VideoTests : IDisposable
         var h = Harness.Create(options => options with { Platform = platform, Device = device });
         Recorder(h);
         var first = await OpenAttempt(h, _artifactsDir);
-        await first.Surface.CloseAppAsync(CancellationToken.None);
+        await first.CloseAppAsync(CancellationToken.None);
         await first.DisposeAsync();
         var second = await OpenAttempt(h, _artifactsDir);
         await second.StartVideoAsync(CancellationToken.None);
@@ -629,7 +629,7 @@ public sealed class VideoTests : IDisposable
         Assert.Equal(EngineErrorCodes.Cancelled, (await Assert.ThrowsAsync<EngineException>(() => stopping)).Code);
 
         // The cleanup budget expires while the stop is still finalizing.
-        await session.Surface.CloseAsync(TimeSpan.FromMilliseconds(50), CancellationToken.None);
+        await session.CloseAsync(TimeSpan.FromMilliseconds(50), CancellationToken.None);
         File.AppendAllText(Requested(h), "mp4 bytes");
         release.SetResult(new JsonObject { ["recording"] = "stopped" });
         await WaitFor(() => !Directory.Exists(Path.GetDirectoryName(Requested(h))));
@@ -661,7 +661,7 @@ public sealed class VideoTests : IDisposable
 
         // The attempt ends and its cleanup budget runs out while the stop is still finalizing.
         var second = session.StopVideoAsync(CancellationToken.None);
-        await session.Surface.CloseAsync(TimeSpan.FromMilliseconds(50), CancellationToken.None);
+        await session.CloseAsync(TimeSpan.FromMilliseconds(50), CancellationToken.None);
         File.WriteAllText(Requested(h), "mp4 bytes");
         release.SetResult(new JsonObject { ["recording"] = "stopped" });
         var segment = Assert.IsType<VideoFile>(Assert.Single(await second));

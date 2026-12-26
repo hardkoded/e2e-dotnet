@@ -403,7 +403,12 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             return session.LiveSurface();
         }
 
-        if (context is IEngine { Name: "web", Platform: "web" } or EngineHandle { Name: "web", Platform: "web" })
+        if (
+            context
+            is IEngine { Name: "web", Platform: "web" }
+                or EngineHandle { Name: "web", Platform: "web" }
+                or Engine<WebResource> { Name: "web", Platform: "web" }
+        )
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
@@ -1029,6 +1034,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         {
                             Name = _options.BrowserName,
                             Headed = !(_headless && !options.Headed),
+                            Timeout = E2EDefaults.LaunchTimeout,
                             ChromiumSandbox = _options.ChromiumSandbox ?? BrowserConnection.DefaultChromiumSandbox(),
                             DeviceScaleFactor = sized.Viewport is null ? null : sized.DeviceScaleFactor ?? 1,
                             Launch = _options.WebMcp ? WebMcp.Launch(_options.BrowserName) : null,
@@ -2336,8 +2342,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         public string? Site { get; init; }
         private IPage? _page;
         private readonly object _pageLock = new();
-        private readonly object _windowBoundsLock = new();
+        private readonly SemaphoreSlim _windowBoundsGate = new(1, 1);
+        private readonly ConditionalWeakTable<IPage, ViewportRevision> _viewportRevisions = new();
         private static readonly TimeSpan MaxSizeWindowWait = TimeSpan.FromSeconds(5);
+        private static readonly TimeSpan HistoryCommitWait = TimeSpan.FromMilliseconds(250);
         private Task<IPage>? _pendingPage;
         private ViewportSize? _viewport;
         private readonly double? _captureDeviceScaleFactor;
@@ -2638,7 +2646,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            var settle = page.EvaluateAsync(PageScript.SettleScripts);
+            var settle = PageWorld.FrameEvaluateAsync<JsonElement?>(page.MainFrame, PageScript.SettleScripts);
             _ = settle.ContinueWith(
                 static abandoned => _ = abandoned.Exception,
                 CancellationToken.None,
@@ -3040,8 +3048,13 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 // matches are read through their handles.
                 var nativeState = ReadSelector.FiltersNativeState(expression);
                 // .NET-only: other expressions are matched there too, closed shadow roots included through the bridge, and read the same way.
+                var locateFrame = frame.Frame ?? Page.MainFrame;
                 var offPage =
-                    !nativeState && observed is null && (inUtilityWorld ?? ReadSelector.ReadsOffPage(expression));
+                    !nativeState
+                    && observed is null
+                    && (inUtilityWorld ?? ReadSelector.ReadsOffPage(expression))
+                    && !await HasClosedShadowRootsAsync(expression, budget, locateFrame).ConfigureAwait(false);
+                var shadowed = PageWorld.IsPageShadowed(Page);
                 var projected = WebLocators.ProjectExpression(
                     Page,
                     expression,
@@ -3067,17 +3080,38 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             .ConfigureAwait(false);
                     }
 
-                    var query = reading.ElementHandlesAsync();
+                    var group = shadowed && offPage ? PageWorld.NewGroup() : null;
+                    var query = (
+                        group is null ? reading : reading.Locator(PageWorld.StashSelector(group))
+                    ).ElementHandlesAsync();
+                    IReadOnlyList<IElementHandle> matched;
                     try
                     {
-                        return await budget.WithinAsync(query).ConfigureAwait(false);
+                        matched = await budget.WithinAsync(query).ConfigureAwait(false);
                     }
                     catch
                     {
                         // The handles of a query the deadline or a cancel abandoned still arrive.
                         WebSupport.DisposeAllWhenSettled(query);
+                        if (group is not null)
+                        {
+                            _ = PageWorld.ForgetGroupWhenSettledAsync(locateFrame, group, query);
+                        }
+
                         throw;
                     }
+
+                    if (group is not null)
+                    {
+                        for (var index = 0; index < matched.Count; index++)
+                        {
+                            PageWorld.Track(matched[index], locateFrame, group, index);
+                        }
+
+                        await PageWorld.CacheGroupAsync(locateFrame, group, matched).ConfigureAwait(false);
+                    }
+
+                    return matched;
                 }
 
                 WebNode?[] taken;
@@ -3109,27 +3143,28 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         : offPage
                             ? await budget
                                 .WithinAsync(
-                                    handles[0]
-                                        .EvaluateAsync<System.Text.Json.JsonElement>(
-                                            ReadSelector.ReadOffPageFunction,
-                                            new { testIdAttribute = _testIdAttribute, elements = handles }
-                                        )
+                                    PageWorld.ElementsFunctionAsync<System.Text.Json.JsonElement>(
+                                        handles,
+                                        ReadSelector.ReadOffPageFunction,
+                                        () => new { testIdAttribute = _testIdAttribute, elements = handles },
+                                        new { testIdAttribute = _testIdAttribute }
+                                    )
                                 )
                                 .ConfigureAwait(false)
                         : await budget
                             .WithinAsync(
-                                handles[0]
-                                    .EvaluateAsync<System.Text.Json.JsonElement>(
-                                        nativeState
-                                            ? ReadSelector.ReadElementsFunction
-                                            : ReadSelector.TakeReadsFunction,
+                                PageWorld.ElementsFunctionAsync<System.Text.Json.JsonElement>(
+                                    handles,
+                                    nativeState ? ReadSelector.ReadElementsFunction : ReadSelector.TakeReadsFunction,
+                                    () =>
                                         new
                                         {
                                             token = read.Token,
                                             testIdAttribute = _testIdAttribute,
                                             elements = handles,
-                                        }
-                                    )
+                                        },
+                                    new { token = read.Token, testIdAttribute = _testIdAttribute }
+                                )
                             )
                             .ConfigureAwait(false);
                     // .NET-only: no reads from a utility-world match means the document attached a closed shadow root since the check above,
@@ -3156,15 +3191,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     try
                     {
                         if (
-                            again.Count == handles.Count
+                            handles is { }
+                            && again.Count == handles.Count
                             && await budget
-                                .WithinAsync(
-                                    handles[0]
-                                        .EvaluateAsync<bool>(
-                                            "(_, { read, again }) => read.every((element, at) => element === again[at])",
-                                            new { read = handles, again }
-                                        )
-                                )
+                                .WithinAsync(PageWorld.SameElementsAsync(handles, again))
                                 .ConfigureAwait(false)
                         )
                         {
@@ -3204,7 +3234,12 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
                 var reads = taken.Select(raw => raw!).ToList();
                 // Outside a probe and a predicate, its matches are still acted on through the locator, as every other selector's are.
-                if ((nativeState || offPage) && observed is null && projected is { DisplayValue: null, Name: null })
+                if (
+                    (nativeState || offPage)
+                    && observed is null
+                    && projected is { DisplayValue: null, Name: null }
+                    && !shadowed
+                )
                 {
                     foreach (var handle in handles ?? [])
                     {
@@ -3338,7 +3373,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     var id = Refs.StoreLocated(target);
                     reads[index].Ref = id;
                     var stored = ToNode(reads[index], _testIdAttribute, located: true);
-                    if (handles is null && reads.Count == 1)
+                    if ((handles is null || shadowed) && reads.Count == 1)
                     {
                         _strict.Set(stored.Ref.Id, expression, offPage);
                     }
@@ -3518,7 +3553,13 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
             if (element is null)
             {
-                return new FrameScope(Hidden: false, InFrame: false, Content: null, Bounds: null);
+                return new FrameScope(
+                    Hidden: false,
+                    InFrame: false,
+                    Content: null,
+                    Bounds: null,
+                    Frame: Page.MainFrame
+                );
             }
 
             // Read every frame element in the chain, as upstream's frameOf does: a frame with no box shows nothing of the frames inside it.
@@ -3557,7 +3598,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         private async Task<FrameRead> ReadFrameElementAsync(IElementHandle element, OperationBudget budget)
         {
             var read = await budget
-                .WithinAsync(element.EvaluateAsync<FrameRead>(FrameTransform.ReadFrame))
+                .WithinAsync(PageWorld.ElementEvaluateAsync<FrameRead>(element, FrameTransform.ReadFrame))
                 .ConfigureAwait(false);
             if (
                 read.Scale is not null
@@ -3589,6 +3630,18 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             OperationBudget budget
         )
         {
+            IFrame? inner = Page.MainFrame;
+            if (frames.Count > 0)
+            {
+                try
+                {
+                    inner = await frames[^1].ContentFrameAsync().ConfigureAwait(false);
+                }
+                catch (PlaywrightException)
+                {
+                    inner = null;
+                }
+            }
             var scale = new FrameScale();
             var origin = new FrameRect();
             WebRect? bounds = null;
@@ -3600,7 +3653,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 var read = await ReadFrameElementAsync(handle, budget).ConfigureAwait(false);
                 if (read.Box is null || read.Scale is null)
                 {
-                    return new FrameScope(hidden, InFrame: true, Content: null, Bounds: null);
+                    return new FrameScope(hidden, InFrame: true, Content: null, Bounds: null, Frame: inner);
                 }
 
                 var border = new FrameRect
@@ -3630,8 +3683,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
 
             return content is null
-                ? new FrameScope(hidden, InFrame: true, Content: null, Bounds: null)
-                : new FrameScope(hidden, InFrame: true, content, bounds, scale);
+                ? new FrameScope(hidden, InFrame: true, Content: null, Bounds: null, Frame: inner)
+                : new FrameScope(hidden, InFrame: true, content, bounds, scale, inner);
         }
 
         /// <summary>What <see cref="FrameOfAsync"/> found: whether a frame on the way is hidden, and the content box of the innermost one (null for a frame with no box), with <see cref="Bounds"/> the part of every frame's content box showing, where a located node's box is clipped.</summary>
@@ -3640,7 +3693,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             bool InFrame,
             WebRect? Content,
             WebRect? Bounds,
-            FrameScale? Scale = null
+            FrameScale? Scale = null,
+            IFrame? Frame = null
         );
 
         /// <summary>Intersects two rects, keeping the part inside both; null when they share no area.</summary>
@@ -3670,7 +3724,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// Measures how much of a located or observed element is inside the viewport with the page's <c>IntersectionObserver</c>, the check
         /// Playwright's <c>toBeInViewport</c> makes, so scrolling, overflow ancestors and frames clip it. An element with no box, or an empty
         /// one, is outside. It runs in the page's own world, so an app that replaces <c>IntersectionObserver</c>
-        /// changes what it reads. Upstream's <c>viewportIntersection</c>.
+        /// changes what it reads; Chromium measures in an isolated world when that world gets no answer (see <see cref="ViewportMeasure"/>).
+        /// Upstream's <c>viewportIntersection</c>.
         /// </summary>
         public Task<ViewportIntersection> ViewportIntersectionAsync(
             SemanticNode node,
@@ -3744,10 +3799,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                 }
 
                                 cancellationToken.ThrowIfCancellationRequested();
-                                var measured = await budget
-                                    .WithinAsync(
-                                        element.EvaluateAsync<JsonElement>(PageScript.MeasureViewportIntersection)
-                                    )
+                                var measured = await ViewportMeasure
+                                    .MeasureViewportIntersectionAsync(Page, element, budget)
                                     .ConfigureAwait(false);
                                 if (measured.ValueKind == JsonValueKind.String)
                                 {
@@ -4040,7 +4093,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             bool sameMatch = true
         )
         {
-            var frame = await budget.WithinAsync(element.OwnerFrameAsync()).ConfigureAwait(false);
+            var frame = await budget.WithinAsync(PageWorld.OwnerFrameAsync(element)).ConfigureAwait(false);
             if (frame?.ParentFrame is null)
             {
                 return null;
@@ -4154,7 +4207,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             async Task RequireSameMatchAsync(IElementHandle found)
             {
                 var same =
-                    await found.OwnerFrameAsync().ConfigureAwait(false) == frame
+                    await PageWorld.OwnerFrameAsync(found).ConfigureAwait(false) == frame
                     && await found
                         .EvaluateAsync<bool>("(node, other) => node === other", element)
                         .ConfigureAwait(false);
@@ -4172,7 +4225,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// <summary>Whether every frame element around <paramref name="element"/> is visible (upstream's <c>frameShown</c>).</summary>
         private static async Task<bool> FrameShownAsync(IElementHandle element)
         {
-            var frame = await element.OwnerFrameAsync().ConfigureAwait(false);
+            var frame = await PageWorld.OwnerFrameAsync(element).ConfigureAwait(false);
             while (frame?.ParentFrame is not null)
             {
                 var owner = await frame.FrameElementAsync().ConfigureAwait(false);
@@ -4209,9 +4262,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         }
 
         /// <summary>
-        /// A pointer drag between two elements, as Playwright's <c>dragTo</c> does it: hover the source, press, hover the target, release. A
-        /// located target is hovered through <paramref name="targetLocator"/>, which finds it again after the press, so an app that renders it
-        /// again as the drag starts still takes the drop (upstream's <c>target.locator.dragTo(other.locator)</c>).
+        /// A pointer drag between two elements (upstream's <c>dragTo</c>): move onto the source, press, move to the target, release. A located
+        /// target is found again through <paramref name="targetLocator"/> after the press, so an app that renders it again as the drag starts
+        /// still takes the drop.
         /// </summary>
         [SlopwatchSuppress(
             "SW003",
@@ -4229,7 +4282,31 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 .ActionableTargetAsync(Page, source, budget, enabled: false, scroll: true, () => _dialogs.HasOpenDialog)
                 .ConfigureAwait(false);
             await Page.Mouse.MoveAsync((float)from.Point.X, (float)from.Point.Y).ConfigureAwait(false);
+            if (await budget.WithinAsync(target.IsVisibleAsync()).ConfigureAwait(false))
+            {
+                // Upstream's dragTo brings a shown target into view before the press, then finds the source again where the scroll left it.
+                await WebTouch
+                    .DropTargetAsync(
+                        Page,
+                        target,
+                        () => Task.CompletedTask,
+                        budget,
+                        scroll: true,
+                        pressed: false,
+                        () => _dialogs.HasOpenDialog
+                    )
+                    .ConfigureAwait(false);
+                from = await WebTouch
+                    .ActionableTargetAsync(Page, source, budget, enabled: false, scroll: true, () =>
+                        _dialogs.HasOpenDialog
+                    )
+                    .ConfigureAwait(false);
+                await Page.Mouse.MoveAsync((float)from.Point.X, (float)from.Point.Y).ConfigureAwait(false);
+            }
+
+            var sourceBox = (await DragTargetPreviewAsync(source, budget).ConfigureAwait(false))?.Box;
             await Page.Mouse.DownAsync().ConfigureAwait(false);
+            Point? released = null;
             try
             {
                 // Upstream's dragTo checks whether an HTML5 drag starts before it moves to the target. A pointer drag ends at the target
@@ -4254,6 +4331,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
                 if (!htmlDrag)
                 {
+                    // Where the target is before it is scrolled to, which picks the drag's first move below.
+                    var before = await DropTargetBeforeScrollAsync(target, null, budget).ConfigureAwait(false);
                     var drop = await WebTouch
                         .DropTargetAsync(
                             Page,
@@ -4265,7 +4344,21 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             () => _dialogs.HasOpenDialog
                         )
                         .ConfigureAwait(false);
-                    await Page.Mouse.MoveAsync((float)drop.Point.X, (float)drop.Point.Y).ConfigureAwait(false);
+
+                    // Two moves, as upstream's pointerDrag: a page that reads the drag's direction from its first move (an axis lock) reads
+                    // it first, then drops on the second.
+                    var first = await FirstDragMoveAsync(from, drop, target, before, sourceBox, budget)
+                        .ConfigureAwait(false);
+
+                    if (first is { } start)
+                    {
+                        await Page.Mouse.MoveAsync((float)start.X, (float)start.Y).ConfigureAwait(false);
+                    }
+
+                    if (first != drop.Point)
+                    {
+                        await Page.Mouse.MoveAsync((float)drop.Point.X, (float)drop.Point.Y).ConfigureAwait(false);
+                    }
                 }
                 else
                 {
@@ -4287,18 +4380,53 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
                     try
                     {
-                        if (targetLocator is null)
+                        // As upstream's dragTo does: find the drop point to hundredths, start the drag inside the source, then find the drop
+                        // point again, because the drag's first move can shift or cover the target. Playwright's hover is not used: its hit
+                        // check truncates the point to whole pixels, misses a target narrower than a pixel, and loses the drag.
+                        // Upstream's scrolled branch: a target out of view is scrolled to only after a short move has started the drag, or the
+                        // scroll would carry the source away from the pressed pointer.
+                        var shown = await DropTargetBeforeScrollAsync(target, targetLocator, budget)
+                            .ConfigureAwait(false);
+                        if (!shown.InView)
                         {
-                            await target
-                                .HoverAsync(new ElementHandleHoverOptions { Timeout = budget.PlaywrightTimeout })
+                            var step = StepStart(
+                                from.Point,
+                                shown.Center is { } center
+                                    ? new Point(center.X - from.Point.X, center.Y - from.Point.Y)
+                                    : null,
+                                Page.ViewportSize
+                            );
+                            await Page.Mouse.MoveAsync((float)step.X, (float)step.Y).ConfigureAwait(false);
+                        }
+
+                        using var before = await TargetAsync().ConfigureAwait(false);
+                        var start = await FirstDragMoveAsync(
+                                from,
+                                before.Found,
+                                before.Element,
+                                shown,
+                                sourceBox,
+                                budget
+                            )
+                            .ConfigureAwait(false);
+                        if (start is not null)
+                        {
+                            await Page
+                                .Mouse.MoveAsync((float)start.Value.X, (float)start.Value.Y)
                                 .ConfigureAwait(false);
                         }
-                        else
+
+                        var drop = await WebTouch
+                            .ConfirmAsync(Page, before.Element, before.Found, before.Box, budget)
+                            .ConfigureAwait(false);
+                        if (drop is null)
                         {
-                            await targetLocator
-                                .HoverAsync(new LocatorHoverOptions { Timeout = budget.PlaywrightTimeout })
-                                .ConfigureAwait(false);
+                            using var again = await TargetAsync().ConfigureAwait(false);
+                            drop = again.Found.Point;
                         }
+
+                        await Page.Mouse.MoveAsync((float)drop.Value.X, (float)drop.Value.Y).ConfigureAwait(false);
+                        released = drop;
                     }
                     catch (Exception ex) when (WebErrors.IsPlaywright(ex) && !Page.IsClosed)
                     {
@@ -4326,6 +4454,247 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
 
             await Page.Mouse.UpAsync().ConfigureAwait(false);
+            if (released is { } at)
+            {
+                // Upstream moves once more after an HTML5 drop: the browser sends no mouse move of its own, so what re-rendered under the
+                // pointer would not be hovered. Best effort: the drop is already done.
+                try
+                {
+                    await Page.Mouse.MoveAsync((float)at.X, (float)at.Y).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (WebErrors.IsPlaywright(ex)) { }
+            }
+
+            // Upstream's untilMatched: a located target that the app replaces while it is waited on is found again.
+            async Task<DropTarget> TargetAsync()
+            {
+                while (true)
+                {
+                    var found = targetLocator is null
+                        ? null
+                        : new ShownElement(
+                            await targetLocator
+                                .ElementHandleAsync(
+                                    new LocatorElementHandleOptions { Timeout = budget.PlaywrightTimeout }
+                                )
+                                .ConfigureAwait(false)
+                        );
+                    var element = found?.Element ?? target;
+                    try
+                    {
+                        var drop = await WebTouch
+                            .DropTargetAsync(
+                                Page,
+                                element,
+                                () => Task.CompletedTask,
+                                budget,
+                                scroll: true,
+                                pressed: true,
+                                () => _dialogs.HasOpenDialog
+                            )
+                            .ConfigureAwait(false);
+                        var box = await WebTouch.BoxAsync(element, budget).ConfigureAwait(false);
+                        return new DropTarget(element, drop, box, found);
+                    }
+                    catch (EngineException ex)
+                        when (found is not null
+                            && ex.InnerException is EngineException { Code: EngineErrorCodes.NodeStale }
+                            && budget.PollWindowLeft > TimeSpan.Zero
+                        )
+                    {
+                        found.Dispose();
+                        await budget.DelayAsync(TimeSpan.FromMilliseconds(50)).ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        found?.Dispose();
+                        throw;
+                    }
+                }
+            }
+        }
+
+        private sealed record DropTarget(
+            IElementHandle Element,
+            WebTouch.ActionableTarget Found,
+            string? Box,
+            ShownElement? Held
+        ) : IDisposable
+        {
+            public void Dispose() => Held?.Dispose();
+        }
+
+        /// <summary>
+        /// The move that starts an HTML5 drag before its target is scrolled to: ten pixels toward the target, the other way at the edge of
+        /// the viewport (upstream's <c>stepToward</c> in <c>dragTo</c>).
+        /// </summary>
+        private static Point StepStart(Point from, Point? unscrolled, PageViewportSizeResult? viewport)
+        {
+            double StepToward(double origin, double delta, double limit)
+            {
+                var away = origin >= 10 ? -1 : 1;
+                var direction = delta == 0 ? away : Math.Sign(delta);
+                var candidate = origin + (direction * 10);
+                return candidate >= 0 && candidate < limit ? candidate : origin - (direction * 10);
+            }
+
+            var delta = unscrolled ?? new Point(1, 0);
+            var point =
+                Math.Abs(delta.X) >= Math.Abs(delta.Y)
+                    ? new Point(StepToward(from.X, delta.X, viewport?.Width ?? double.MaxValue), from.Y)
+                    : new Point(from.X, StepToward(from.Y, delta.Y, viewport?.Height ?? double.MaxValue));
+            return new Point(
+                Math.Round(point.X, MidpointRounding.AwayFromZero),
+                Math.Round(point.Y, MidpointRounding.AwayFromZero)
+            );
+        }
+
+        /// <summary>Set by Playwright, which fills settable properties.</summary>
+        private sealed class DragBox
+        {
+            public double X { get; set; }
+
+            public double Y { get; set; }
+
+            public double Width { get; set; }
+
+            public double Height { get; set; }
+        }
+
+        private sealed class DragPreview
+        {
+            public DragBox? Box { get; set; }
+
+            public double Ratio { get; set; }
+        }
+
+        /// <summary>Upstream's <c>dragTargetPreview</c>, or null when the element cannot be measured: the wait that follows says why.</summary>
+        private static async Task<DragPreview?> DragTargetPreviewAsync(IElementHandle element, OperationBudget budget)
+        {
+            try
+            {
+                return await budget
+                    .WithinAsync(element.EvaluateAsync<DragPreview>(PageScript.DragTargetPreview))
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Whether all of the drop target is in view, and where its centre is, once it shows and before it is scrolled to (upstream waits for
+        /// <c>checkVisible</c>, reads <c>dragTargetPreview</c> and hit-tests through its frames). A target that never shows or cannot be
+        /// measured counts as in view: the wait for it that follows reports what is wrong with it.
+        /// </summary>
+        private async Task<(bool InView, Point? Center)> DropTargetBeforeScrollAsync(
+            IElementHandle target,
+            ILocator? targetLocator,
+            OperationBudget budget
+        )
+        {
+            try
+            {
+                var window = budget.PollWindowLeft;
+                var started = Stopwatch.GetTimestamp();
+                while (
+                    !await budget
+                        .WithinAsync(targetLocator?.IsVisibleAsync() ?? target.IsVisibleAsync())
+                        .ConfigureAwait(false)
+                )
+                {
+                    if (Stopwatch.GetElapsedTime(started) >= window)
+                    {
+                        return (true, null);
+                    }
+
+                    await budget.WithinAsync(Task.Delay(TimeSpan.FromMilliseconds(16))).ConfigureAwait(false);
+                }
+
+                using var found = targetLocator is null
+                    ? null
+                    : new ShownElement(
+                        await targetLocator
+                            .ElementHandleAsync(new LocatorElementHandleOptions { Timeout = budget.PlaywrightTimeout })
+                            .ConfigureAwait(false)
+                    );
+                var element = found?.Element ?? target;
+                if (await DragTargetPreviewAsync(element, budget).ConfigureAwait(false) is not { Box: { } box } preview)
+                {
+                    return (true, null);
+                }
+
+                var center = new Point(box.X + (box.Width / 2), box.Y + (box.Height / 2));
+                var placed = await WebTouch.FrameOffsetAsync(Page, element, center, budget).ConfigureAwait(false);
+                return placed is { } at ? (preview.Ratio >= 1 && at.Hit, at.Point) : (true, null);
+            }
+            catch (Exception ex)
+                when (WebErrors.IsPlaywright(ex) || ex is EngineException { Code: EngineErrorCodes.NodeStale })
+            {
+                return (true, null);
+            }
+        }
+
+        /// <summary>
+        /// The first move of a drag (upstream's <c>locator.start</c> in <c>dragTo</c>). A target that was in view is aimed at from inside the
+        /// source; one that had to be scrolled to gets both moves inside itself, never one along the axis it lay on before the scroll.
+        /// </summary>
+        private static async Task<Point?> FirstDragMoveAsync(
+            WebTouch.ActionableTarget from,
+            WebTouch.ActionableTarget drop,
+            IElementHandle target,
+            (bool InView, Point? Center) before,
+            DragBox? sourceBox,
+            OperationBudget budget
+        )
+        {
+            if (before.InView)
+            {
+                return InsideToward(from, drop.Point, sourceBox);
+            }
+
+            var dropBox = (await DragTargetPreviewAsync(target, budget).ConfigureAwait(false))?.Box;
+            var toward =
+                before.Center is not { } center
+                || Math.Sqrt(Math.Pow(drop.Point.X - from.Point.X, 2) + Math.Pow(drop.Point.Y - from.Point.Y, 2)) >= 20
+                    ? from.Point
+                    : new Point(drop.Point.X + center.X - from.Point.X, drop.Point.Y + center.Y - from.Point.Y);
+            return InsideToward(drop, toward, dropBox);
+        }
+
+        /// <summary>
+        /// Upstream's <c>insideToward</c>: the whole-pixel point part of the way from <paramref name="start"/>'s point to <paramref name="to"/> that
+        /// stays inside <paramref name="box"/>, at most halfway, or null when there is no room for one. <paramref name="box"/> is in the
+        /// coordinates of the element's frame, which <paramref name="start"/>'s two points place on the page (upstream's <c>inViewport</c>).
+        /// </summary>
+        private static Point? InsideToward(WebTouch.ActionableTarget start, Point to, DragBox? box)
+        {
+            var from = start.Point;
+            var length = Math.Sqrt(Math.Pow(to.X - from.X, 2) + Math.Pow(to.Y - from.Y, 2));
+            if (box is null || length == 0)
+            {
+                return null;
+            }
+
+            var unitX = (to.X - from.X) / length;
+            var unitY = (to.Y - from.Y) / length;
+            double Room(double unit, double at, double low, double high) =>
+                unit > 0 ? (high - 1 - at) / unit
+                : unit < 0 ? (low + 1 - at) / unit
+                : length;
+            var left = box.X + start.Point.X - start.Local.X;
+            var top = box.Y + start.Point.Y - start.Local.Y;
+            var reach = Math.Min(
+                Math.Min(length / 2, Room(unitX, from.X, left, left + box.Width)),
+                Room(unitY, from.Y, top, top + box.Height)
+            );
+            return reach < 1
+                ? null
+                : new Point(
+                    Math.Round(from.X + (unitX * reach), MidpointRounding.AwayFromZero),
+                    Math.Round(from.Y + (unitY * reach), MidpointRounding.AwayFromZero)
+                );
         }
 
         /// <summary>A browser honors the SPI v1 actions plus blur, in-memory uploads, multi-taps, and scrolls to an edge. Upstream's <c>actions: [...LOCATOR_ACTION_KINDS, 'blur', 'setInputFilePayloads', 'multiTap', 'scrollTo']</c>.</summary>
@@ -4968,7 +5337,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
         /// <summary>
         /// The URL the tab's history moves to by <paramref name="delta"/>, or null on a browser without CDP history. Chromium has no
-        /// entry to go to when the tab has none: an action failure, not a no-op (upstream's <c>traverse</c>).
+        /// entry to go to when the tab has none: an action failure, not a no-op (upstream's <c>traverse</c>). Firefox and WebKit are
+        /// checked after the move instead (<see cref="TraverseAsync"/>).
         /// </summary>
         private async Task<string?> HistoryTargetAsync(
             int delta,
@@ -4991,15 +5361,14 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             var index = current + delta;
             if (index < 0 || index >= entries.GetArrayLength())
             {
-                throw new EngineException(
-                    EngineErrorCodes.NotActionable,
-                    $"the tab has no page to go {direction} to",
-                    retryable: false
-                );
+                throw NoHistoryEntry(direction);
             }
 
             return entries[index].GetProperty("url").GetString() ?? "";
         }
+
+        private static EngineException NoHistoryEntry(string direction) =>
+            new(EngineErrorCodes.NotActionable, $"the tab has no page to go {direction} to", retryable: false);
 
         /// <summary>The page's CDP session for history reads; a session that failed to open is not kept, so the next call opens another.</summary>
         private async Task<ICDPSession> HistorySessionAsync(IPage page, OperationBudget budget)
@@ -5025,6 +5394,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// Moves the tab's history by <paramref name="delta"/> through Playwright. A pending navigation the traversal supersedes makes
         /// Playwright report <c>net::ERR_ABORTED</c> before the target loads: the traversal landed when the target reaches its URL,
         /// and fails when the target is the request that failed.
+        /// Without a <paramref name="target"/> (Firefox and WebKit) a move the tab has no entry for fails after Playwright's call, which
+        /// does not say so: it returns no response for that and for a move within the document alike.
         /// </summary>
         private async Task TraverseAsync(
             int delta,
@@ -5057,8 +5428,24 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 Page.FrameNavigated += onNavigated;
                 Page.RequestFailed += onRequestFailed;
             }
+            var page = Page;
+            var navigated = false;
+            var requested = false;
+            IJSHandle? popped = null;
+            EventHandler<IFrame>? onMoved = null;
+            EventHandler<IRequest>? onRequested = null;
             try
             {
+                if (target is null)
+                {
+                    popped = await PopStateProbeAsync(page, budget).ConfigureAwait(false);
+                    onMoved = (_, frame) => navigated |= ReferenceEquals(frame, page.MainFrame);
+                    page.FrameNavigated += onMoved;
+                    onRequested = (_, request) =>
+                        requested |= request.IsNavigationRequest && ReferenceEquals(request.Frame, page.MainFrame);
+                    page.Request += onRequested;
+                }
+
                 Task<IResponse?> navigation =
                     delta < 0
                         ? Page.GoBackAsync(
@@ -5075,7 +5462,33 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                 Timeout = budget.FullPlaywrightTimeout,
                             }
                         );
-                await budget.WithinAsync(navigation).ConfigureAwait(false);
+                var response = await budget.WithinAsync(navigation).ConfigureAwait(false);
+                if (response is null && popped is not null)
+                {
+                    var moved = await MovedWithinOrAwayAsync(
+                            popped,
+                            () => navigated,
+                            () => requested,
+                            budget,
+                            cancellationToken
+                        )
+                        .ConfigureAwait(false);
+                    if (!moved)
+                    {
+                        throw NoHistoryEntry(delta < 0 ? "back" : "forward");
+                    }
+                    if (requested)
+                    {
+                        await budget
+                            .WithinAsync(
+                                page.WaitForLoadStateAsync(
+                                    LoadState.Load,
+                                    new PageWaitForLoadStateOptions { Timeout = budget.FullPlaywrightTimeout }
+                                )
+                            )
+                            .ConfigureAwait(false);
+                    }
+                }
             }
             catch (Exception ex) when (target is not null && WebErrors.IsAborted(ex))
             {
@@ -5095,6 +5508,88 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 {
                     Page.RequestFailed -= onRequestFailed;
                 }
+                if (onMoved is not null)
+                {
+                    page.FrameNavigated -= onMoved;
+                }
+                if (onRequested is not null)
+                {
+                    page.Request -= onRequested;
+                }
+                if (popped is not null)
+                {
+                    // Not awaited: the release of a handle whose document is gone, or behind a dialog, must not hold the move.
+                    _ = popped
+                        .DisposeAsync()
+                        .AsTask()
+                        .ContinueWith(static task => task.Exception, TaskScheduler.Default);
+                }
+            }
+        }
+
+        /// <summary>
+        /// A flag in the shown document that a <c>popstate</c> sets, which a history move within the document fires and
+        /// <c>pushState</c> and <c>replaceState</c> do not. Null when the document cannot be asked, so the move goes unchecked.
+        /// </summary>
+        private static async Task<IJSHandle?> PopStateProbeAsync(IPage page, OperationBudget budget)
+        {
+            try
+            {
+                return await budget
+                    .WithinAsync(
+                        page.EvaluateHandleAsync(
+                            "() => { const state = { popped: false }; "
+                                + "addEventListener('popstate', () => { state.popped = true; }, { capture: true, once: true }); "
+                                + "return state; }"
+                        )
+                    )
+                    .ConfigureAwait(false);
+            }
+            catch (PlaywrightException)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Whether a move Playwright returned no response for happened: the probed document got a <c>popstate</c>, or is gone. A
+        /// <paramref name="navigated"/> main frame with neither may be the page's own <c>replaceState</c> answering Playwright before the
+        /// move committed, so the flag is read again for a short while, and for as long as a document <paramref name="requested"/> for the
+        /// move is still loading. A page's own fragment change also fires <c>popstate</c>, so one made during the call hides a missing entry.
+        /// </summary>
+        private static async Task<bool> MovedWithinOrAwayAsync(
+            IJSHandle popped,
+            Func<bool> navigated,
+            Func<bool> requested,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            var started = Stopwatch.GetTimestamp();
+            while (true)
+            {
+                try
+                {
+                    if (
+                        await budget
+                            .WithinAsync(popped.EvaluateAsync<bool>("state => state.popped"))
+                            .ConfigureAwait(false)
+                    )
+                    {
+                        return true;
+                    }
+                }
+                catch (PlaywrightException)
+                {
+                    return true;
+                }
+
+                if (!requested() && (!navigated() || Stopwatch.GetElapsedTime(started) > HistoryCommitWait))
+                {
+                    return false;
+                }
+
+                await Task.Delay(20, cancellationToken).ConfigureAwait(false);
             }
         }
 
@@ -5866,34 +6361,17 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 try
                 {
                     // A handle, not a value: the boundary resolves to a string, which Playwright keeps out of its in-page serializer when it is taken back from a handle.
-                    IJSHandle handle;
-                    try
-                    {
-                        handle = (
-                            await budget
-                                .WithinAsync(
-                                    Page.EvaluateHandleAsync(Evaluation.CompileEvaluation(expression, hasArg), arg)
+                    var literal = hasArg ? Evaluation.LoneSurrogateLiteral(arg) : null;
+                    var handle = (
+                        await budget
+                            .WithinAsync(
+                                Page.EvaluateHandleAsync(
+                                    Evaluation.CompileEvaluation(expression, hasArg, literal),
+                                    literal is null ? arg : null
                                 )
-                                .ConfigureAwait(false)
-                        )!;
-                    }
-                    catch (InvalidOperationException) when (hasArg)
-                    {
-                        // A non-finite number beside the surrogate throws ArgumentException, refused below.
-                        if (Evaluation.LoneSurrogateLiteral(arg) is not { } literal)
-                        {
-                            throw;
-                        }
-
-                        // Playwright's serializer cannot read the argument, and failed before it sent anything.
-                        handle = (
-                            await budget
-                                .WithinAsync(
-                                    Page.EvaluateHandleAsync(Evaluation.CompileEvaluation(expression, hasArg, literal))
-                                )
-                                .ConfigureAwait(false)
-                        )!;
-                    }
+                            )
+                            .ConfigureAwait(false)
+                    )!;
 
                     try
                     {
@@ -6843,8 +7321,58 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
         private async Task SetViewportAsync(IPage page, int width, int height, OperationBudget? budget = null)
         {
-            await page.SetViewportSizeAsync(width, height).ConfigureAwait(false);
-            await SizeWindowAsync(page, budget).ConfigureAwait(false);
+            var bound = ViewportBound(budget);
+            var token = budget?.CancellationToken ?? CancellationToken.None;
+            if (!await _windowBoundsGate.WaitAsync(bound, token).ConfigureAwait(false))
+            {
+                throw ViewportTimeout();
+            }
+
+            Task? sizing = null;
+            try
+            {
+                budget?.ThrowIfExpired();
+                var revision = NextViewportRevision(page);
+                var write = page.SetViewportSizeAsync(width, height);
+                using var writeLimit = CancellationTokenSource.CreateLinkedTokenSource(token);
+                writeLimit.CancelAfter(bound);
+                try
+                {
+                    await write.WaitAsync(writeLimit.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                {
+                    // Playwright's viewport write has no timeout. Invalidate it before releasing the gate: a later revision
+                    // wins, and this abandoned write must not size the window or notify the page when it completes late.
+                    InvalidateViewportRevision(page, revision);
+                    _ = RecoverWhenSettledAsync(page, write);
+                    throw ViewportTimeout();
+                }
+
+                if (!IsCurrentViewportRevision(page, revision))
+                {
+                    _windowBoundsGate.Release();
+                    return;
+                }
+
+                if ((_options.Connect is null && _options.Browser is null) || page.ViewportSize is null)
+                {
+                    _windowBoundsGate.Release();
+                    return;
+                }
+
+                sizing = SizeWindowLockedAsync(page, SizeWindowBound(budget), notify: true);
+                await sizing.ConfigureAwait(false);
+            }
+            catch
+            {
+                if (sizing is null)
+                {
+                    _windowBoundsGate.Release();
+                }
+
+                throw;
+            }
         }
 
         // Upstream's sizeWindow. Playwright takes a browser it did not launch for a headed one, and adds a window frame to the
@@ -6856,6 +7384,167 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 return;
             }
 
+            var bound = SizeWindowBound(budget);
+            if (
+                !await _windowBoundsGate
+                    .WaitAsync(bound, budget?.CancellationToken ?? CancellationToken.None)
+                    .ConfigureAwait(false)
+            )
+            {
+                return;
+            }
+
+            await SizeWindowLockedAsync(page, bound, notify: true).ConfigureAwait(false);
+        }
+
+        // Runs under the gate and releases it once the bounded sizing, including its CDP session attach, really ends.
+        private async Task SizeWindowLockedAsync(IPage page, TimeSpan bound, bool notify)
+        {
+            var limit = new CancellationTokenSource(bound);
+            var token = limit.Token;
+            var attached = false;
+            try
+            {
+                var sizing = SendWindowBoundsAsync(page, token, notify);
+                _ = sizing.ContinueWith(
+                    static (done, state) =>
+                    {
+                        var (gate, timeout) = ((SemaphoreSlim, CancellationTokenSource))state!;
+                        _ = done.Exception;
+                        timeout.Dispose();
+                        gate.Release();
+                    },
+                    (_windowBoundsGate, limit),
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
+                );
+                attached = true;
+                if (sizing.IsCompleted)
+                {
+                    await sizing.ConfigureAwait(false);
+                }
+                else
+                {
+                    await sizing.WaitAsync(token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                }
+            }
+            catch when (!attached)
+            {
+                limit.Dispose();
+                _windowBoundsGate.Release();
+                throw;
+            }
+        }
+
+        // An abandoned Playwright viewport write can still finish later and leave its metrics cache stale. Once it
+        // settles, reapply the current viewport and correct the window again, bounded, so a late completion has no effect.
+        private async Task RecoverWhenSettledAsync(IPage page, Task write)
+        {
+            try
+            {
+                await write.ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                return;
+            }
+
+            await RecoverViewportAsync(page).ConfigureAwait(false);
+        }
+
+        [SlopwatchSuppress("SW003", "Recovering an abandoned viewport write is best effort, background work")]
+        private async Task RecoverViewportAsync(IPage page)
+        {
+            var bound = ViewportBound(null) + MaxSizeWindowWait;
+            Task? sizing = null;
+            try
+            {
+                if (!await _windowBoundsGate.WaitAsync(bound, CancellationToken.None).ConfigureAwait(false))
+                {
+                    return;
+                }
+
+                if (page.IsClosed || page.ViewportSize is not { } current)
+                {
+                    _windowBoundsGate.Release();
+                    return;
+                }
+
+                var write = page.SetViewportSizeAsync(current.Width, current.Height);
+                using var limit = new CancellationTokenSource(bound);
+                try
+                {
+                    await write.WaitAsync(limit.Token).ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                    _windowBoundsGate.Release();
+                    if (write.IsCompleted)
+                    {
+                        _ = write.Exception;
+                    }
+                    else
+                    {
+                        _ = RecoverWhenSettledAsync(page, write);
+                    }
+
+                    return;
+                }
+
+                if ((_options.Connect is null && _options.Browser is null) || page.ViewportSize is null)
+                {
+                    _windowBoundsGate.Release();
+                    return;
+                }
+
+                sizing = SizeWindowLockedAsync(page, SizeWindowBound(null), notify: false);
+                await sizing.ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                if (sizing is null)
+                {
+                    _windowBoundsGate.Release();
+                }
+            }
+        }
+
+        private TimeSpan ViewportBound(OperationBudget? budget)
+        {
+            if (budget is not null)
+            {
+                return budget.Left > TimeSpan.Zero ? budget.Left : TimeSpan.FromMilliseconds(1);
+            }
+
+            return _actionTimeout > TimeSpan.Zero ? _actionTimeout : MaxSizeWindowWait;
+        }
+
+        private static EngineException ViewportTimeout() =>
+            new(EngineErrorCodes.OperationTimeout, "setViewport timed out", retryable: false);
+
+        private long NextViewportRevision(IPage page) =>
+            ++_viewportRevisions.GetValue(page, static _ => new ViewportRevision()).Value;
+
+        private void InvalidateViewportRevision(IPage page, long revision)
+        {
+            var version = _viewportRevisions.GetValue(page, static _ => new ViewportRevision());
+            if (version.Value == revision)
+            {
+                version.Value++;
+            }
+        }
+
+        private bool IsCurrentViewportRevision(IPage page, long revision) =>
+            _viewportRevisions.TryGetValue(page, out var version) && version.Value == revision;
+
+        private sealed class ViewportRevision
+        {
+            public long Value;
+        }
+
+        private TimeSpan SizeWindowBound(OperationBudget? budget)
+        {
             // The window's size is cosmetic, so a slow browser gets less than the call that sets the viewport has.
             var bound =
                 _actionTimeout > TimeSpan.Zero && _actionTimeout / 2 < MaxSizeWindowWait
@@ -6868,25 +7557,50 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 bound = budget.Left / 2;
             }
 
-            // Waited for as a whole: a sizing left behind still ends, and detaches its session. It never faults, so only the bound
-            // running out is suppressed.
-            await SendWindowBoundsAsync(page).WaitAsync(bound).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            return bound;
         }
 
         [SlopwatchSuppress(
             "SW003",
             "Sizing the window is best effort, as upstream has it: the viewport is already set"
         )]
-        private async Task SendWindowBoundsAsync(IPage page)
+        private async Task SendWindowBoundsAsync(IPage page, CancellationToken limit, bool notify)
         {
+            IJSHandle? documentWindow = null;
             try
             {
-                // The attach has no cap of its own, so a session that attaches late still reaches the detach below.
-                var session = await page.Context.NewCDPSessionAsync(page).ConfigureAwait(false);
+                var sessionTask = page.Context.NewCDPSessionAsync(page);
+                ICDPSession session;
+                try
+                {
+                    session = await sessionTask.WaitAsync(limit).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (limit.IsCancellationRequested)
+                {
+                    // A session that attaches after abandonment still needs detaching, and no bounds are written.
+                    _ = sessionTask.ContinueWith(
+                        static done =>
+                        {
+                            if (done.IsCompletedSuccessfully)
+                            {
+                                _ = DetachQuietlyAsync(done.Result);
+                            }
+                            else
+                            {
+                                _ = done.Exception;
+                            }
+                        },
+                        CancellationToken.None,
+                        TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default
+                    );
+                    return;
+                }
+
                 try
                 {
                     var version = (
-                        await session.SendAsync("Browser.getVersion").WaitAsync(MaxSizeWindowWait).ConfigureAwait(false)
+                        await session.SendAsync("Browser.getVersion").WaitAsync(limit).ConfigureAwait(false)
                     )!.Value;
                     if (
                         !version
@@ -6899,39 +7613,74 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     }
 
                     var window = (
-                        await session
-                            .SendAsync("Browser.getWindowForTarget")
-                            .WaitAsync(MaxSizeWindowWait)
-                            .ConfigureAwait(false)
+                        await session.SendAsync("Browser.getWindowForTarget").WaitAsync(limit).ConfigureAwait(false)
                     )!.Value;
-                    Task sent;
-
-                    // Read and sent as one step, so of two sizings in flight the newest viewport is sent last.
-                    lock (_windowBoundsLock)
+                    var bounds = window.GetProperty("bounds");
+                    if (page.ViewportSize is not { } wanted)
                     {
-                        if (page.ViewportSize is not { } size)
-                        {
-                            return;
-                        }
-
-                        sent = session.SendAsync(
-                            "Browser.setWindowBounds",
-                            new Dictionary<string, object>
-                            {
-                                ["windowId"] = window.GetProperty("windowId").GetInt32(),
-                                ["bounds"] = new Dictionary<string, object>
-                                {
-                                    ["width"] = size.Width,
-                                    ["height"] = size.Height,
-                                },
-                            }
-                        );
+                        return;
                     }
 
+                    if (
+                        bounds.GetProperty("width").GetInt32() == wanted.Width
+                        && bounds.GetProperty("height").GetInt32() == wanted.Height
+                    )
+                    {
+                        return;
+                    }
+
+                    if (notify)
+                    {
+                        // Taken before the bounds write, so a navigation that finishes while it is pending detaches the
+                        // handle and the notification never reaches the document loaded after the viewport change.
+                        var handle = page.EvaluateHandleAsync("() => window");
+                        try
+                        {
+                            documentWindow = await handle.WaitAsync(limit).ConfigureAwait(false);
+                        }
+                        catch (Exception)
+                        {
+                            WebSupport.DisposeWhenSettled(handle);
+                            limit.ThrowIfCancellationRequested();
+                        }
+                    }
+
+                    limit.ThrowIfCancellationRequested();
+                    var sent = session.SendAsync(
+                        "Browser.setWindowBounds",
+                        new Dictionary<string, object>
+                        {
+                            ["windowId"] = window.GetProperty("windowId").GetInt32(),
+                            ["bounds"] = new Dictionary<string, object>
+                            {
+                                ["width"] = wanted.Width,
+                                ["height"] = wanted.Height,
+                            },
+                        }
+                    );
+
+                    // Waited out so the gate cannot pass to another sizing while this write is still in flight.
                     await sent.WaitAsync(MaxSizeWindowWait).ConfigureAwait(false);
+                    limit.ThrowIfCancellationRequested();
+                    if (documentWindow is not null)
+                    {
+                        // Playwright applies the framed bounds and the page metrics together, so the page's resize
+                        // event fires before the correction. One more once the window matches lets a resize listener
+                        // read the corrected outer size, as upstream's listener does when it sizes the window before
+                        // the metrics.
+                        await documentWindow
+                            .EvaluateAsync("win => win.dispatchEvent(new Event('resize'))")
+                            .WaitAsync(limit)
+                            .ConfigureAwait(false);
+                    }
                 }
                 finally
                 {
+                    if (documentWindow is not null)
+                    {
+                        WebSupport.DisposeQuietly(documentWindow);
+                    }
+
                     // Not awaited: the detach of a page that holds a paused request does not answer.
                     _ = DetachQuietlyAsync(session);
                 }
@@ -7234,7 +7983,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             cancellationToken.ThrowIfCancellationRequested();
             await Page.Mouse.MoveAsync((float)point.X, (float)point.Y).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            var measured = await Page.EvaluateAsync<WebTouch.ScrollExtentDto>(
+            var measured = await PageWorld
+                .PageEvaluateAsync<WebTouch.ScrollExtentDto>(
+                    Page,
                     PageScript.ScrollExtent,
                     new
                     {
@@ -7273,7 +8024,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             OperationBudget budget
         )
         {
-            var aimed = await element.EvaluateAsync<WheelAimDto>(PageScript.WheelAim).ConfigureAwait(false);
+            var aimed = await PageWorld
+                .ElementEvaluateAsync<WheelAimDto>(element, PageScript.WheelAim)
+                .ConfigureAwait(false);
             if (aimed.Aim == "blocked")
             {
                 await element
@@ -7320,7 +8073,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         private async Task WheelRenderedAsync(double deltaX, double deltaY)
         {
             await Page.Mouse.WheelAsync((float)deltaX, (float)deltaY).ConfigureAwait(false);
-            await Page.EvaluateAsync(PageScript.NextRenderedFrame).ConfigureAwait(false);
+            await PageWorld.PageRunAsync(Page, PageScript.NextRenderedFrame).ConfigureAwait(false);
         }
 
         public Task<EngineScreenshot> ScreenshotAsync(CancellationToken cancellationToken) =>
@@ -7343,6 +8096,12 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 try
                 {
                     var page = Page;
+                    if (WebObserve.UsesPageMasks(page))
+                    {
+                        return await ScreenshotWithPageMasksAsync(page, budget, cancellationToken)
+                            .ConfigureAwait(false);
+                    }
+
                     var masks = await budget.WithinAsync(WebObserve.SecureFieldMasksAsync(page)).ConfigureAwait(false);
                     var masked = await CountMasksAsync(masks, budget).ConfigureAwait(false);
 
@@ -7375,6 +8134,103 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     throw WebErrors.NavigationStaleOr(ex, "screenshot");
                 }
             });
+
+        /// <summary>
+        /// A screenshot of a page declaring classes that shadow built-ins: the in-page mask overlays cover the secure fields in light
+        /// DOM, open shadow roots and recorded closed roots, and the masks are removed and verified after the capture.
+        /// </summary>
+        private async Task<EngineScreenshot> ScreenshotWithPageMasksAsync(
+            IPage page,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            var placed = await WebObserve.PlacePageMasksAsync(page, budget).ConfigureAwait(false);
+            byte[] png;
+            bool proven;
+            try
+            {
+                png = await budget
+                    .WithinAsync(
+                        CaptureScreenshotWithFallbackAsync(
+                            page,
+                            new PageScreenshotOptions
+                            {
+                                Type = ScreenshotType.Png,
+                                Animations = ScreenshotAnimations.Allow,
+                                Caret = Microsoft.Playwright.ScreenshotCaret.Initial,
+                                Timeout = budget.PlaywrightTimeout,
+                            },
+                            budget,
+                            cancellationToken,
+                            static (candidate, options) => candidate.ScreenshotAsync(options)
+                        )
+                    )
+                    .ConfigureAwait(false);
+            }
+            finally
+            {
+                proven = await WebObserve.RemovePageMasksAsync(page, placed).ConfigureAwait(false);
+            }
+
+            if (!proven)
+            {
+                throw new EngineException(
+                    EngineErrorCodes.EngineFailure,
+                    "the screenshot was withheld: a secure field or frame appeared or moved after its masks were placed",
+                    retryable: false
+                );
+            }
+
+            var scale = await ScreenshotDevicePixelRatioAsync(page, budget, cancellationToken).ConfigureAwait(false);
+            return new EngineScreenshot(png, scale > 0 ? scale : 1, placed.Count);
+        }
+
+        /// <summary>The artifact screenshot of a shadowed page with the in-page masks placed, removed and verified around the capture.</summary>
+        private async Task<byte[]> ScreenshotWithPageMasksRegionAsync(
+            IPage page,
+            EngineScreenshotOptions? screenshotOptions,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            var placed = await budget.WithinAsync(WebObserve.PlacePageMasksAsync(page, budget)).ConfigureAwait(false);
+            byte[] png;
+            bool proven;
+            try
+            {
+                var options = WebScreenshotRegion.Apply(
+                    new PageScreenshotOptions
+                    {
+                        Type = ScreenshotType.Png,
+                        Animations = ScreenshotAnimations.Allow,
+                        Caret = Microsoft.Playwright.ScreenshotCaret.Initial,
+                        Timeout = budget.PlaywrightTimeout,
+                    },
+                    screenshotOptions
+                );
+                png = await budget
+                    .WithinAsync(
+                        CaptureScreenshotWithFallbackAsync(page, options, budget, cancellationToken, _seams.CapturePage)
+                    )
+                    .ConfigureAwait(false);
+            }
+            finally
+            {
+                proven = await WebObserve.RemovePageMasksAsync(page, placed).ConfigureAwait(false);
+            }
+
+            if (!proven)
+            {
+                throw new EngineException(
+                    EngineErrorCodes.EngineFailure,
+                    "the screenshot was withheld: a secure field or frame appeared or moved after its masks were placed",
+                    retryable: false
+                );
+            }
+
+            return png;
+        }
 
         /// <summary>
         /// The screenshot capture the attempt uses: the engine's own seam, or, under touchscreen emulation, one that restores touch
@@ -7585,7 +8441,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             try
             {
                 return await budget
-                    .WithinAsync(page.EvaluateAsync<double>("() => window.devicePixelRatio"))
+                    .WithinAsync(PageWorld.PageEvaluateAsync<double>(page, "() => window.devicePixelRatio"))
                     .ConfigureAwait(false);
             }
             catch (PlaywrightException ex)
@@ -7733,6 +8589,17 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             var page = Page;
                             try
                             {
+                                if (WebObserve.UsesPageMasks(page))
+                                {
+                                    return await ScreenshotWithPageMasksRegionAsync(
+                                            page,
+                                            screenshotOptions,
+                                            read,
+                                            cancellationToken
+                                        )
+                                        .ConfigureAwait(false);
+                                }
+
                                 // As upstream's artifact capture, the locators go straight to the screenshot call: no count to spend the budget on.
                                 var masks = await read.WithinAsync(WebObserve.SecureFieldMasksAsync(page))
                                     .ConfigureAwait(false);
@@ -8116,6 +8983,64 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             return roots;
         }
 
+        /// <summary>Whether the document <paramref name="expression"/> searches recorded a closed shadow root. .NET-only.</summary>
+        private async Task<bool> HasClosedShadowRootsAsync(
+            LocatorExpression expression,
+            OperationBudget budget,
+            IFrame? frame = null
+        )
+        {
+            var frames = WebLocators.FrameSelectors(expression);
+            // A plain evaluate where it can reach the document: Playwright's selector engines do not run in a main world whose built-ins
+            // the page replaced.
+            if (frames.Count == 0 || (frame is not null && PageWorld.IsPageShadowed(Page)))
+            {
+                return await budget
+                    .WithinAsync(
+                        PageWorld.FrameEvaluateAsync<bool>(
+                            frame ?? Page.MainFrame,
+                            ReadSelector.HasClosedShadowRootsFrameFunction
+                        )
+                    )
+                    .ConfigureAwait(false);
+            }
+
+            try
+            {
+                return await budget
+                    .WithinAsync(
+                        WebLocators
+                            .DocumentElement(Page, frames)
+                            .EvaluateAllAsync<bool>(ReadSelector.HasClosedShadowRootsFunction)
+                    )
+                    .ConfigureAwait(false);
+            }
+            catch (PlaywrightException ex)
+                when ((frame is not null || frames.Count == 0)
+                    && PageWorld.IsChromium(Page)
+                    && (
+                        WebErrors.IsPageUtilityFailure(ex)
+                        || WebErrors.Message(ex).Contains("Class constructor Symbol", StringComparison.Ordinal)
+                    )
+                )
+            {
+                if (!await PageWorld.IsShadowingBuiltinsAsync(Page).ConfigureAwait(false))
+                {
+                    throw;
+                }
+
+                PageWorld.MarkShadowed(Page);
+                return await budget
+                    .WithinAsync(
+                        PageWorld.FrameEvaluateAsync<bool>(
+                            frame ?? Page.MainFrame,
+                            ReadSelector.HasClosedShadowRootsFrameFunction
+                        )
+                    )
+                    .ConfigureAwait(false);
+            }
+        }
+
         /// <summary>
         /// A node located as the only match of its locator keeps that locator strict, as upstream's does. When a second element now matches
         /// it, the node is ambiguous: acting could hit the wrong element, so it is stale. A node the observation listed, or one of several
@@ -8131,13 +9056,15 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             try
             {
                 // As upstream's strict locator: the locator is counted in the page, and a second match is a twin.
-                // Counted in the world it was located in; the bridge reaches a closed shadow root attached since there too.
+                // Counted in the world it was located in; a closed shadow root the utility world cannot search moves it to the main world.
+                var offPage =
+                    locatedOffPage && !await HasClosedShadowRootsAsync(expression, budget).ConfigureAwait(false);
                 var projected = WebLocators.ProjectExpression(
                     Page,
                     expression,
                     new ProjectionOptions(_testIdAttribute, FrameHidden: false, expression.IncludeHidden)
                     {
-                        OffPage = locatedOffPage,
+                        OffPage = offPage,
                     }
                 );
                 if (await budget.WithinAsync(projected.Locator.CountAsync()).ConfigureAwait(false) > 1)
@@ -8269,15 +9196,24 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         .ConfigureAwait(false);
                     break;
                 case LocatorAction.DoubleTap doubleTap:
-                    await element
-                        .DblClickAsync(
-                            new ElementHandleDblClickOptions
-                            {
-                                Timeout = budget.PlaywrightTimeout,
-                                Modifiers = Held(doubleTap.Modifiers),
-                            }
-                        )
-                        .ConfigureAwait(false);
+                    var dblClick = new ElementHandleDblClickOptions
+                    {
+                        Timeout = budget.PlaywrightTimeout,
+                        Modifiers = Held(doubleTap.Modifiers),
+                    };
+                    if (await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } dblPosition)
+                    {
+                        dblClick.Position = dblPosition;
+                    }
+
+                    if (
+                        !await MoveOverNodeAsync(element, dblClick.Position, new(dblClick.Modifiers, Count: 2), budget)
+                            .ConfigureAwait(false)
+                    )
+                    {
+                        dblClick.Timeout = budget.PlaywrightTimeout;
+                        await element.DblClickAsync(dblClick).ConfigureAwait(false);
+                    }
                     break;
                 case LocatorAction.MultiTap multi
                     when _options.Touchscreen == true && multi.Pointer != TapPointer.Mouse:
@@ -8296,28 +9232,56 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     }
 
                     // One click sequence with a rising `detail`, as a person's triple click is.
-                    await element
-                        .ClickAsync(
-                            new ElementHandleClickOptions
-                            {
-                                Timeout = budget.PlaywrightTimeout,
-                                ClickCount = (int)multi.Count,
-                                Modifiers = Held(multi.Modifiers),
-                            }
-                        )
-                        .ConfigureAwait(false);
+                    var multiClick = new ElementHandleClickOptions
+                    {
+                        Timeout = budget.PlaywrightTimeout,
+                        ClickCount = (int)multi.Count,
+                        Modifiers = Held(multi.Modifiers),
+                    };
+                    if (await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } multiPosition)
+                    {
+                        multiClick.Position = multiPosition;
+                    }
+
+                    if (
+                        !await MoveOverNodeAsync(
+                                element,
+                                multiClick.Position,
+                                new(multiClick.Modifiers, Count: (int)multi.Count),
+                                budget
+                            )
+                            .ConfigureAwait(false)
+                    )
+                    {
+                        multiClick.Timeout = budget.PlaywrightTimeout;
+                        await element.ClickAsync(multiClick).ConfigureAwait(false);
+                    }
                     break;
                 case LocatorAction.SecondaryTap secondary:
-                    await element
-                        .ClickAsync(
-                            new ElementHandleClickOptions
-                            {
-                                Timeout = budget.PlaywrightTimeout,
-                                Button = MouseButton.Right,
-                                Modifiers = Held(secondary.Modifiers),
-                            }
-                        )
-                        .ConfigureAwait(false);
+                    var secondaryClick = new ElementHandleClickOptions
+                    {
+                        Timeout = budget.PlaywrightTimeout,
+                        Button = MouseButton.Right,
+                        Modifiers = Held(secondary.Modifiers),
+                    };
+                    if (await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } secondaryPosition)
+                    {
+                        secondaryClick.Position = secondaryPosition;
+                    }
+
+                    if (
+                        !await MoveOverNodeAsync(
+                                element,
+                                secondaryClick.Position,
+                                new(secondaryClick.Modifiers, MouseButton.Right),
+                                budget
+                            )
+                            .ConfigureAwait(false)
+                    )
+                    {
+                        secondaryClick.Timeout = budget.PlaywrightTimeout;
+                        await element.ClickAsync(secondaryClick).ConfigureAwait(false);
+                    }
                     break;
                 case LocatorAction.LongPress press when _options.Touchscreen == true:
                     await WebTouch
@@ -8327,15 +9291,29 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         .ConfigureAwait(false);
                     break;
                 case LocatorAction.LongPress press:
-                    await element
-                        .ClickAsync(
-                            new ElementHandleClickOptions
-                            {
-                                Timeout = budget.PlaywrightTimeout,
-                                Delay = (float)(press.Duration ?? DefaultLongPress).TotalMilliseconds,
-                            }
-                        )
-                        .ConfigureAwait(false);
+                    var longClick = new ElementHandleClickOptions
+                    {
+                        Timeout = budget.PlaywrightTimeout,
+                        Delay = (float)(press.Duration ?? DefaultLongPress).TotalMilliseconds,
+                    };
+                    if (await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } longPosition)
+                    {
+                        longClick.Position = longPosition;
+                    }
+
+                    if (
+                        !await MoveOverNodeAsync(
+                                element,
+                                longClick.Position,
+                                new(null, Hold: press.Duration ?? DefaultLongPress),
+                                budget
+                            )
+                            .ConfigureAwait(false)
+                    )
+                    {
+                        longClick.Timeout = budget.PlaywrightTimeout;
+                        await element.ClickAsync(longClick).ConfigureAwait(false);
+                    }
                     break;
                 case LocatorAction.Hover:
                     await HoverElementAsync(element, budget).ConfigureAwait(false);
@@ -8392,7 +9370,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     await element.FocusAsync().ConfigureAwait(false);
                     break;
                 case LocatorAction.Blur:
-                    if (!await element.EvaluateAsync<bool>(PageScript.Blur).ConfigureAwait(false))
+                    if (!await PageWorld.ElementEvaluateAsync<bool>(element, PageScript.Blur).ConfigureAwait(false))
                     {
                         throw new EngineException(EngineErrorCodes.NodeStale, "element is detached", retryable: true);
                     }
@@ -8479,7 +9457,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         {
             try
             {
-                await element.EvaluateAsync<object>(PageScript.StartFocusWatch, token).ConfigureAwait(false);
+                await PageWorld
+                    .ElementEvaluateAsync<object>(element, PageScript.StartFocusWatch, token)
+                    .ConfigureAwait(false);
             }
             catch (Exception ex) when (WebErrors.IsPlaywright(ex))
             {
@@ -8491,7 +9471,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         {
             try
             {
-                return await element.EvaluateAsync<bool>(PageScript.StopFocusWatch, token).ConfigureAwait(false);
+                return await PageWorld
+                    .ElementEvaluateAsync<bool>(element, PageScript.StopFocusWatch, token)
+                    .ConfigureAwait(false);
             }
             catch (Exception ex) when (WebErrors.IsPlaywright(ex))
             {
@@ -8503,16 +9485,22 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// Hovers <paramref name="element"/>, through its label when the label is the only part a pointer can reach (e2e-inc/e2e#4020).
         /// .NET-only: Playwright refuses a checkbox or radio its own label draws or covers.
         /// </summary>
-        private static async Task HoverElementAsync(IElementHandle element, OperationBudget budget)
+        private async Task HoverElementAsync(IElementHandle element, OperationBudget budget)
         {
             var label = await HoverLabelAsync(element).ConfigureAwait(false);
             try
             {
-                await (label ?? element)
-                    .HoverAsync(
-                        new ElementHandleHoverOptions { Timeout = budget.PlaywrightTimeout, Force = label is not null }
-                    )
-                    .ConfigureAwait(false);
+                var hover = new ElementHandleHoverOptions
+                {
+                    Timeout = budget.PlaywrightTimeout,
+                    Force = label is not null,
+                };
+                if (label is null && await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } position)
+                {
+                    hover.Position = position;
+                }
+
+                await (label ?? element).HoverAsync(hover).ConfigureAwait(false);
             }
             finally
             {
@@ -8527,8 +9515,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         {
             try
             {
-                var picked = await element
-                    .EvaluateHandleAsync(PageScript.PickStandIn, Unrendered)
+                var picked = await PageWorld
+                    .ElementEvaluateHandleAsync(element, PageScript.PickStandIn, Unrendered)
                     .ConfigureAwait(false);
                 if (picked is IElementHandle label)
                 {
@@ -8539,7 +9527,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
                     WebSupport.DisposeQuietly(label);
                 }
-                else
+                else if (picked is not null)
                 {
                     WebSupport.DisposeQuietly(picked);
                 }
@@ -8549,8 +9537,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 return null;
             }
 
-            var fallback = await element
-                .EvaluateHandleAsync(
+            var fallback = await PageWorld
+                .ElementEvaluateHandleAsync(
+                    element,
                     """
                     (node) => {
                       const type = node instanceof HTMLInputElement ? Reflect.get(HTMLInputElement.prototype, "type", node) : undefined;
@@ -8572,7 +9561,11 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 return fallbackLabel;
             }
 
-            WebSupport.DisposeQuietly(fallback);
+            if (fallback is not null)
+            {
+                WebSupport.DisposeQuietly(fallback);
+            }
+
             return null;
         }
 
@@ -8580,8 +9573,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         {
             try
             {
-                return await label
-                    .EvaluateAsync<bool>(
+                return await PageWorld
+                    .ElementEvaluateAsync<bool>(
+                        label,
                         """
                         (label) => {
                           const rect = label.getBoundingClientRect();
@@ -8630,7 +9624,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         {
             try
             {
-                return await element.EvaluateAsync<bool>("el => el.isConnected").ConfigureAwait(false);
+                return await PageWorld
+                    .ElementEvaluateAsync<bool>(element, "el => el.isConnected")
+                    .ConfigureAwait(false);
             }
             catch (Exception ex) when (WebErrors.IsPlaywright(ex))
             {
@@ -8644,7 +9640,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             {
                 var element = await frame.FrameElementAsync().ConfigureAwait(false);
                 await using var dispose = element.ConfigureAwait(false);
-                var owner = await element.EvaluateAsync<string?>(PageScript.RefOf).ConfigureAwait(false);
+                var owner = await PageWorld
+                    .ElementEvaluateAsync<string?>(element, PageScript.RefOf)
+                    .ConfigureAwait(false);
                 return (owner, await ReadFrameElementAsync(element, budget).ConfigureAwait(false));
             }
             catch (PlaywrightException)
@@ -8834,22 +9832,37 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         )
         {
             // The compilation and the read are each bounded by the budget inside, and a handle either abandons is released when it arrives.
-            var result = await DocumentReader
-                .ReadDocumentAsync(
-                    frame,
-                    new
-                    {
-                        seed,
-                        max = walk.Remaining,
-                        testIdAttribute = _testIdAttribute,
-                        publish = walk.Publish,
-                    },
-                    budget,
-                    _seams.CompileReader,
-                    _seams.ReadFrame,
-                    () => _scope.Value?.Check()
-                )
-                .ConfigureAwait(false);
+            var readOptions = new
+            {
+                seed,
+                max = walk.Remaining,
+                testIdAttribute = _testIdAttribute,
+                publish = walk.Publish,
+            };
+            if (PageWorld.IsPageShadowed(Page))
+            {
+                return await ReadDocumentFallbackAsync(frame, walk, readOptions, budget).ConfigureAwait(false);
+            }
+
+            IJSHandle result;
+            try
+            {
+                result = await DocumentReader
+                    .ReadDocumentAsync(frame, readOptions, budget, _seams.CompileReader, _seams.ReadFrame, () =>
+                        _scope.Value?.Check()
+                    )
+                    .ConfigureAwait(false);
+            }
+            catch (PlaywrightException ex) when (PageWorld.IsChromium(Page) && WebErrors.IsPageUtilityFailure(ex))
+            {
+                if (!await PageWorld.IsShadowingBuiltinsAsync(Page).ConfigureAwait(false))
+                {
+                    throw;
+                }
+
+                PageWorld.MarkShadowed(Page);
+                return await ReadDocumentFallbackAsync(frame, walk, readOptions, budget).ConfigureAwait(false);
+            }
 
             IJSHandle? elements = null;
             try
@@ -8896,6 +9909,57 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
                 WebSupport.DisposeQuietly(result);
             }
+        }
+
+        private async Task<(WebObservation? Observation, ElementList? List)> ReadDocumentFallbackAsync(
+            IFrame frame,
+            FrameWalk walk,
+            object readOptions,
+            OperationBudget budget
+        )
+        {
+            var collecting = PageWorld.CollectDocumentAsync(
+                frame,
+                readOptions,
+                walk.Publish,
+                Transfer.PrefersBase64Transfer(_options.BrowserName)
+            );
+            (System.Text.Json.JsonElement Sent, ElementList? List) collected;
+            try
+            {
+                collected = await budget.WithinAsync(collecting).ConfigureAwait(false);
+            }
+            catch
+            {
+                _ = collecting.ContinueWith(
+                    static done =>
+                    {
+                        if (done.IsCompletedSuccessfully)
+                        {
+                            done.Result.List?.Dispose();
+                        }
+                        else
+                        {
+                            _ = done.Exception;
+                        }
+                    },
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
+                );
+                throw;
+            }
+
+            var (sent, list) = collected;
+            var dto = Transfer.DecodeJsonTransfer<WebObservation>(sent, JsonDefaults.Options);
+            DropReferenceTags(dto?.Roots, sent.ValueKind != JsonValueKind.String);
+            if (dto is null || !walk.Publish)
+            {
+                list?.Dispose();
+                return (dto, null);
+            }
+
+            return (dto, list);
         }
 
         /// <summary>
@@ -10022,7 +11086,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         {
             foreach (var frame in page.Frames)
             {
-                var tracked = await frame.EvaluateAsync<bool>(PageScript.TracksClosedShadowRoots).ConfigureAwait(false);
+                var tracked = await PageWorld
+                    .FrameEvaluateAsync<bool>(frame, PageScript.TracksClosedShadowRoots)
+                    .ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 if (!tracked)
                 {
@@ -10209,7 +11275,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             Func<IFileChooser, FileChooserSetFilesOptions, Task> setOnChooser
         )
         {
-            if (await element.EvaluateAsync<bool>(PageScript.IsFileInput).ConfigureAwait(false))
+            if (await PageWorld.ElementEvaluateAsync<bool>(element, PageScript.IsFileInput).ConfigureAwait(false))
             {
                 budget.ThrowIfExpired();
                 await setOnInput(new ElementHandleSetInputFilesOptions { Timeout = budget.PlaywrightTimeout })
@@ -10237,9 +11303,13 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
             else
             {
-                await element
-                    .ClickAsync(new ElementHandleClickOptions { Timeout = budget.PlaywrightTimeout })
-                    .ConfigureAwait(false);
+                var uploadClick = new ElementHandleClickOptions { Timeout = budget.PlaywrightTimeout };
+                if (await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } uploadPosition)
+                {
+                    uploadClick.Position = uploadPosition;
+                }
+
+                await element.ClickAsync(uploadClick).ConfigureAwait(false);
             }
             IFileChooser chooser;
             try
@@ -10275,7 +11345,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// still fails <c>NOT_ACTIONABLE</c>. The choice is read again until the control or a label renders, within the deadline. With
         /// <paramref name="trial"/>, it waits for the checks alone and clicks nothing.
         /// </summary>
-        private static async Task ClickControlAsync(
+        private async Task ClickControlAsync(
             IElementHandle element,
             string verb,
             OperationBudget budget,
@@ -10290,11 +11360,11 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 budget.ThrowIfExpired();
                 try
                 {
-                    var picked = await element
-                        .EvaluateHandleAsync(PageScript.PickStandIn, Unrendered)
+                    var picked = await PageWorld
+                        .ElementEvaluateHandleAsync(element, PageScript.PickStandIn, Unrendered)
                         .ConfigureAwait(false);
                     label = picked as IElementHandle;
-                    if (label is null)
+                    if (label is null && picked is not null)
                     {
                         WebSupport.DisposeQuietly(picked);
                     }
@@ -10323,8 +11393,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             {
                 // The operation abandons this call when cancelled; a read still in flight then must not lead to a click (upstream's signal.throwIfAborted()).
                 budget.ThrowIfExpired();
-                var contentPoint = await element
-                    .EvaluateAsync<System.Text.Json.JsonElement?>(PageScript.FirstContentPoint)
+                var contentPoint = await PageWorld
+                    .ElementEvaluateAsync<System.Text.Json.JsonElement?>(element, PageScript.FirstContentPoint)
                     .ConfigureAwait(false);
                 budget.ThrowIfExpired();
                 var options = new ElementHandleClickOptions
@@ -10341,15 +11411,28 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         Y = (float)position.GetProperty("y").GetDouble(),
                     };
                 }
+                else if (await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } subframePosition)
+                {
+                    options.Position = subframePosition;
+                }
 
+                if (
+                    !trial
+                    && await MoveOverNodeAsync(element, options.Position, new(modifiers), budget).ConfigureAwait(false)
+                )
+                {
+                    return;
+                }
+
+                options.Timeout = budget.PlaywrightTimeout;
                 await element.ClickAsync(options).ConfigureAwait(false);
                 return;
             }
 
             try
             {
-                var point = await label
-                    .EvaluateAsync<System.Text.Json.JsonElement?>(PageScript.ControlPoint)
+                var point = await PageWorld
+                    .ElementEvaluateAsync<System.Text.Json.JsonElement?>(label, PageScript.ControlPoint)
                     .ConfigureAwait(false);
                 budget.ThrowIfExpired();
                 var options = new ElementHandleClickOptions
@@ -10367,11 +11450,345 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     };
                 }
 
+                if (
+                    !trial
+                    && await MoveOverNodeAsync(label, options.Position, new(modifiers), budget).ConfigureAwait(false)
+                )
+                {
+                    return;
+                }
+
+                options.Timeout = budget.PlaywrightTimeout;
                 await label.ClickAsync(options).ConfigureAwait(false);
             }
             finally
             {
                 WebSupport.DisposeQuietly(label);
+            }
+        }
+
+        /// <summary>A press of the mouse: what <see cref="MoveOverNodeAsync"/> sends where the pointer is.</summary>
+        private readonly record struct MousePress(
+            IEnumerable<KeyboardModifier>? Modifiers,
+            MouseButton Button = MouseButton.Left,
+            int Count = 1,
+            TimeSpan Hold = default
+        );
+
+        /// <summary>
+        /// Moves the pointer onto an element in a child frame whose parent document shows a layer over it as the pointer enters the frame,
+        /// as a video player shows its controls, or that the pointer's arrival disables, waits for the layer to go and presses there (upstream's <c>moveOverNode</c> and the press
+        /// after it). False, with nothing pressed, for every other element: its Playwright click presses it. Playwright's click checks the
+        /// parents before it moves, and each of its moves announces the pointer to the frame again, which shows the layer again. Upstream
+        /// does not move a pointer that is already at the point either.
+        /// </summary>
+        [SlopwatchSuppress("SW003", "A watch whose document went away took its observer with it")]
+        private static async Task<bool> MoveOverNodeAsync(
+            IElementHandle element,
+            Position? position,
+            MousePress press,
+            OperationBudget budget
+        )
+        {
+            var frame = await PageWorld.OwnerFrameAsync(element).ConfigureAwait(false);
+            budget.ThrowIfExpired();
+            if (frame?.ParentFrame is not { } parent)
+            {
+                return false;
+            }
+
+            var watches = new List<IJSHandle>();
+            try
+            {
+                // Playwright's click waits for an element to show, which a move alone does not.
+                if (!await element.IsVisibleAsync().ConfigureAwait(false))
+                {
+                    return false;
+                }
+
+                // In script: Playwright's scroll first waits for the element to be stable, which a frame the browser does not draw while it is off
+                // screen never is. The page's own `scrollIntoView` is not the browser's.
+                await element
+                    .EvaluateAsync(
+                        OwnBuiltins.WithOwnBuiltins(
+                            "(element) => Element.prototype.scrollIntoView.call(element, { block: 'nearest', inline: 'nearest', behavior: 'instant' })"
+                        )
+                    )
+                    .ConfigureAwait(false);
+                await WatchPointerAsync(element, frame, position, watches).ConfigureAwait(false);
+                if (watches.Count == 0)
+                {
+                    return false;
+                }
+
+                // Playwright's click waits for a disabled element to be enabled.
+                if (!await element.IsEnabledAsync().ConfigureAwait(false))
+                {
+                    return false;
+                }
+
+                // A layer that is there before the pointer arrives is the press's own check's to wait for and report.
+                if ((await HitTestAsync(watches).ConfigureAwait(false)).Covered)
+                {
+                    return false;
+                }
+
+                // Only the move: what takes the pointer is checked below, or by the press's own click.
+                await element
+                    .HoverAsync(
+                        new ElementHandleHoverOptions
+                        {
+                            Timeout = budget.PlaywrightTimeout,
+                            Position = position,
+                            Modifiers = press.Modifiers,
+                            Force = true,
+                        }
+                    )
+                    .ConfigureAwait(false);
+
+                // The parent hears of the pointer after the frame does: give it two frames to show what it shows.
+                await parent.EvaluateAsync(TwoFrames).ConfigureAwait(false);
+                var hovered = await element.BoundingBoxAsync().ConfigureAwait(false);
+                // With no layer, the press is Playwright's, unless the pointer's arrival disabled the element: it takes the press it had accepted,
+                // as upstream's <c>moveOverNode</c> then presses without reading its state again.
+                if (
+                    !await ConfirmUnderPointerAsync(watches, budget).ConfigureAwait(false)
+                    && await element.IsEnabledAsync().ConfigureAwait(false)
+                )
+                {
+                    return false;
+                }
+
+                // The press goes where the pointer is, so the element must still be there and take it.
+                var now = await element.BoundingBoxAsync().ConfigureAwait(false);
+                if (
+                    hovered is null
+                    || now is null
+                    || (now.X, now.Y, now.Width, now.Height) != (hovered.X, hovered.Y, hovered.Width, hovered.Height)
+                    || (await HitTestAsync(watches).ConfigureAwait(false)).Covered
+                    || !await element
+                        .EvaluateAsync<bool>(
+                            """
+                            (element, at) => {
+                              const rect = element.getBoundingClientRect();
+                              const hit = element.getRootNode().elementFromPoint(rect.left + (at?.x ?? 0.5) * rect.width, rect.top + (at?.y ?? 0.5) * rect.height);
+                              return hit !== null && (element === hit || element.contains(hit) || [...(element.labels ?? [])].some((label) => label.contains(hit)));
+                            }
+                            """,
+                            position is null ? null : new { x = position.X / now.Width, y = position.Y / now.Height }
+                        )
+                        .ConfigureAwait(false)
+                )
+                {
+                    throw new EngineException(
+                        EngineErrorCodes.NodeStale,
+                        "another element is under the pointer",
+                        retryable: true
+                    );
+                }
+            }
+            catch (PlaywrightException ex) when (WebErrors.IsPageUtilityFailure(ex))
+            {
+                // The page shadows the built-ins Playwright's helpers read with: nothing was pressed, and the press goes on as for any element.
+                return false;
+            }
+            finally
+            {
+                foreach (var watch in watches)
+                {
+                    try
+                    {
+                        await watch.EvaluateAsync("(watch) => watch.observer.disconnect()").ConfigureAwait(false);
+                    }
+                    catch (PlaywrightException)
+                    {
+                        // The document that held it went away, and the observer with it.
+                    }
+
+                    WebSupport.DisposeQuietly(watch);
+                }
+            }
+
+            budget.ThrowIfExpired();
+            await PressAsync(frame.Page, press, budget).ConfigureAwait(false);
+            return true;
+        }
+
+        /// <summary>
+        /// Whether a parent document drew a layer over the point as the pointer moved there, once it is gone (upstream's
+        /// <c>confirmUnderPointer</c>). False for a point no layer covered. A layer that stays fails the press when the operation's time ends.
+        /// </summary>
+        private static async Task<bool> ConfirmUnderPointerAsync(List<IJSHandle> watches, OperationBudget budget)
+        {
+            var (shown, covered) = await HitTestAsync(watches).ConfigureAwait(false);
+            while (covered)
+            {
+                if (budget.PollWindowLeft <= TimeSpan.Zero)
+                {
+                    throw new EngineException(
+                        EngineErrorCodes.NotActionable,
+                        "the element cannot take the action: a parent document draws another element over its frame",
+                        retryable: false
+                    );
+                }
+
+                await budget.DelayAsync(TimeSpan.FromMilliseconds(WebTouch.FrameMs)).ConfigureAwait(false);
+                (_, covered) = await HitTestAsync(watches).ConfigureAwait(false);
+            }
+
+            return shown;
+        }
+
+        /// <summary>Starts, in each parent document, a watch for a layer drawn over the point a press of the element would use.</summary>
+        private static async Task WatchPointerAsync(
+            IElementHandle element,
+            IFrame frame,
+            Position? position,
+            List<IJSHandle> watches
+        )
+        {
+            if (await element.BoundingBoxAsync().ConfigureAwait(false) is not { } box)
+            {
+                return;
+            }
+
+            var x = box.X + (position?.X ?? box.Width / 2);
+            var y = box.Y + (position?.Y ?? box.Height / 2);
+            for (var child = frame; child.ParentFrame is not null; child = child.ParentFrame)
+            {
+                var owner = await child.FrameElementAsync().ConfigureAwait(false);
+                try
+                {
+                    if (await owner.BoundingBoxAsync().ConfigureAwait(false) is { Width: > 0, Height: > 0 } drawn)
+                    {
+                        watches.Add(
+                            await owner
+                                .EvaluateHandleAsync(
+                                    OwnBuiltins.WithOwnBuiltins(
+                                        """
+                                        (frame, at) => {
+                                          const covered = () => {
+                                            const rect = frame.getBoundingClientRect();
+                                            const hit = frame.getRootNode().elementFromPoint(rect.left + at.x * rect.width, rect.top + at.y * rect.height);
+                                            return hit !== null && hit !== frame;
+                                          };
+                                          const watch = { shown: false, covered, observer: new MutationObserver(() => { watch.shown ||= covered(); }) };
+                                          watch.observer.observe(frame.getRootNode(), { subtree: true, childList: true, attributes: true });
+                                          return watch;
+                                        }
+                                        """
+                                    ),
+                                    new { x = (x - drawn.X) / drawn.Width, y = (y - drawn.Y) / drawn.Height }
+                                )
+                                .ConfigureAwait(false)
+                        );
+                    }
+                }
+                finally
+                {
+                    WebSupport.DisposeQuietly(owner);
+                }
+            }
+        }
+
+        private static async Task<(bool Shown, bool Covered)> HitTestAsync(List<IJSHandle> watches)
+        {
+            var shown = false;
+            var covered = false;
+            foreach (var watch in watches)
+            {
+                var state = await watch
+                    .EvaluateAsync<bool[]>(
+                        "(watch) => { const now = watch.covered(); watch.shown ||= now; return [watch.shown, now]; }"
+                    )
+                    .ConfigureAwait(false);
+                shown |= state[0];
+                covered |= state[1];
+            }
+
+            return (shown, covered);
+        }
+
+        private static async Task PressAsync(IPage page, MousePress press, OperationBudget budget)
+        {
+            var held = new List<string>();
+            try
+            {
+                foreach (var modifier in press.Modifiers ?? [])
+                {
+                    held.Add(modifier.ToString());
+                    await page.Keyboard.DownAsync(held[^1]).ConfigureAwait(false);
+                }
+
+                for (var click = 1; click <= press.Count; click++)
+                {
+                    budget.ThrowIfExpired();
+                    await page
+                        .Mouse.DownAsync(new MouseDownOptions { Button = press.Button, ClickCount = click })
+                        .ConfigureAwait(false);
+                    try
+                    {
+                        if (press.Hold > TimeSpan.Zero)
+                        {
+                            await budget.DelayAsync(press.Hold).ConfigureAwait(false);
+                        }
+                    }
+                    finally
+                    {
+                        // A button left down would turn the next move into a drag.
+                        await page
+                            .Mouse.UpAsync(new MouseUpOptions { Button = press.Button, ClickCount = click })
+                            .ConfigureAwait(false);
+                    }
+                }
+            }
+            finally
+            {
+                await Task.WhenAll(held.Select(key => page.Keyboard.UpAsync(key))).ConfigureAwait(false);
+            }
+        }
+
+        private const string TwoFrames =
+            "() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(() => done())); setTimeout(done, 100); })";
+
+        /// <summary>
+        /// The padding-box <see cref="Position"/> Playwright's pointer action takes (its own border box plus
+        /// <c>getElementBorderWidth</c>), so Playwright aims <see cref="WebTouch.TrySubframeClickPointAsync"/>'s page point while keeping
+        /// its actionability checks and retries. Null for a main-frame target or when the frame could not be read. .NET-only: upstream's
+        /// CDP engine dispatches input at the page point itself.
+        /// </summary>
+        private async Task<Position?> SubframePositionAsync(IElementHandle element, OperationBudget budget)
+        {
+            if (await WebTouch.TrySubframeClickPointAsync(Page, element, budget).ConfigureAwait(false) is not { } point)
+            {
+                return null;
+            }
+
+            try
+            {
+                var box = await budget.WithinAsync(element.BoundingBoxAsync()).ConfigureAwait(false);
+                if (box is null)
+                {
+                    return null;
+                }
+
+                var border = await budget
+                    .WithinAsync(PageWorld.ElementEvaluateAsync<JsonElement>(element, PageScript.BorderWidth))
+                    .ConfigureAwait(false);
+                var left =
+                    border.ValueKind == JsonValueKind.Object && border.TryGetProperty("left", out var l)
+                        ? l.GetDouble()
+                        : 0;
+                var top =
+                    border.ValueKind == JsonValueKind.Object && border.TryGetProperty("top", out var t)
+                        ? t.GetDouble()
+                        : 0;
+                return new Position { X = (float)(point.X - box.X - left), Y = (float)(point.Y - box.Y - top) };
+            }
+            catch (Exception ex) when (ex is EngineException || WebErrors.IsPlaywright(ex))
+            {
+                // Playwright's own click handles a detached or gone element with its own wording; a failed read leaves the point it computes.
+                return null;
             }
         }
 
@@ -10462,7 +11879,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     RefuseNativeRadioUncheck();
                 }
 
-                var frame = await element.OwnerFrameAsync().ConfigureAwait(false)
+                var frame = await PageWorld.OwnerFrameAsync(element).ConfigureAwait(false)
                     ?? throw new EngineException(
                         EngineErrorCodes.InvalidState,
                         "element is detached from every frame",
@@ -12015,7 +13432,9 @@ internal static partial class WebErrors
     private static partial Regex NotEditablePattern();
 
     [GeneratedRegex(
-        "execution context was destroyed|because of a navigation|navigating and changing the content|frame was detached|frame got detached|node is detached from document",
+        "execution context was destroyed|because of a navigation|navigating and changing the content|frame was detached|frame got detached|node is detached from document|"
+            + "Cannot find context with specified id|Inspected target navigated or closed|Cannot find default execution context|"
+            + "Frame with the given id was not found|No frame for given id found|uniqueContextId not found",
         RegexOptions.IgnoreCase
     )]
     private static partial Regex NavigationRacePattern();

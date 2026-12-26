@@ -248,7 +248,7 @@ public sealed class ContextAppsAndSettingsDeviceSessionRecoveryTests
         Assert.Contains("the app is not open", observed.Message, StringComparison.Ordinal);
 
         // Subsequent app.open() still launches the app fresh (relaunch: true) inside the active session.
-        await second.Surface.RestartAsync(CancellationToken.None);
+        await second.RestartAsync(CancellationToken.None);
         JsonAssert.Args(
             """{"platform":"ios","device":"iPhone 16e","app":"com.apple.Preferences","snapshot":false,"relaunch":true}""",
             h.Fake.LastArgs(DeviceMethods.AppsOpen)
@@ -293,7 +293,7 @@ public sealed class ContextAppsAndSettingsDeviceSessionRecoveryTests
         );
 
         // Opening an app again clears the closed marker and restores device commands.
-        await session.Surface.RestartAsync(CancellationToken.None);
+        await session.RestartAsync(CancellationToken.None);
         Assert.False(await session.Device.IsLockedAsync());
     }
 
@@ -429,7 +429,7 @@ public sealed class ContextAppsAndSettingsDeviceSessionRecoveryTests
             ["appName"] = "Settings",
             ["appBundleId"] = "com.apple.Preferences",
         });
-        await session.Surface.RestartAsync(CancellationToken.None);
+        await session.RestartAsync(CancellationToken.None);
         Assert.Equal(new ForegroundApp("Settings", "com.apple.Preferences"), await device.ForegroundAppAsync());
     }
 

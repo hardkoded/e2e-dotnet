@@ -255,12 +255,10 @@ internal sealed partial class ActionDispatcher
         node => SnapshotText.FormatNode(node, 0, _scope.Redactor, _scope.AppOrigin).TrimStart();
 
     // Upstream's traceHandle: the listed node whose box contained the point, with where that node sat (its container key and twin position), for the recorder's
-    // withinOf to place the point inside its box, so replay can follow the node when the layout shifts. Nothing for a screen without a tree.
-    // The port's tree has no single root that stands for the page (it lists the page's top-level nodes), so upstream's skip of the root has
-    // nothing to skip.
+    // withinOf to place the point inside its box, so replay can follow the node when the layout shifts. Nothing for a screen without a tree, or for its root.
     private PlacedPoint Placed(PreparedObservation observation, SemanticNode? under, Point point)
     {
-        if (under is null || observation.Kind == PreparedKind.Pixels)
+        if (under is null || observation.Kind == PreparedKind.Pixels || under.Ref.Id == observation.RootId)
         {
             return new PlacedPoint(point);
         }
@@ -272,7 +270,8 @@ internal sealed partial class ActionDispatcher
             placement.Within,
             placement.Position,
             placement.TwinsWithoutTestId,
-            placement.CountedOnEarlierLook
+            placement.CountedOnEarlierLook,
+            placement.IdScope
         );
     }
 

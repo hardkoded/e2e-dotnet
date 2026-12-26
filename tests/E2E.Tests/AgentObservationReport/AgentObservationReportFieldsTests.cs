@@ -64,7 +64,7 @@ public sealed class AgentObservationReportFieldsTests
                 var session = await E2ESession.StartAsync(
                     new E2ESessionOptions
                     {
-                        EngineHandle = engine.Handle,
+                        Definition = engine.Engine,
                         Model = model,
                         BaseUrl = "https://fixture.test",
                         CacheEnabled = false,
@@ -91,17 +91,23 @@ public sealed class AgentObservationReportFieldsTests
     /// <summary>An engine over another that marks every observation as stopped at a limit.</summary>
     private sealed class TruncatedEngine
     {
-        public TruncatedEngine(EngineHandle inner)
+        public TruncatedEngine(Engine<object> inner)
         {
-            var innerHandle = inner;
-            Handle = EngineHandleWrap.Wrap(innerHandle, spec => spec with { Observe = async (context, options) =>
+            Engine = EngineDefinitionWrap.Wrap(inner, handle =>
+            {
+                var observe = handle.Observe!;
+                return handle with
+                {
+                    Observe = async (options, call) =>
                     {
-                        var snapshot = await innerHandle.Observe!(context, options).ConfigureAwait(false);
+                        var snapshot = await observe(options, call).ConfigureAwait(false);
                         return snapshot with { Truncated = true };
-                    } });
+                    },
+                };
+            });
         }
 
-        /// <summary>The handle of this engine, over the inner engine's.</summary>
-        public EngineHandle Handle { get; }
+        /// <summary>The engine, over the inner engine's.</summary>
+        public Engine<object> Engine { get; }
     }
 }

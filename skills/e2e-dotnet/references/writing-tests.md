@@ -775,6 +775,8 @@ docs/reference/context.mdx.
   `WaitForAsync()`, or `Agent.WaitForAsync(...)`.
 - `await` every step, `Expect.Poll`, and `ToPassAsync`, else `STEP_NOT_AWAITED`. A step a
   read or a try started is cancelled when that read or try is given up on.
+  What the body leaves running is cancelled when it ends, before teardown; a step is reported
+  before an `Expect.Poll`. A poll that times out ends with `last: expected <got> to be <wanted>`.
 - A task you start and never await fails the test with its own error when it faults while the test runs or right after it returns (the first failure wins); after that it is a run error `UNHANDLED_REJECTION` naming the last test that finished.
 - Assert required literal fragments with a matcher such as
   `ToContainTextAsync`, and semantic outcomes where negation or phrasing can

@@ -17,33 +17,41 @@ internal sealed class DeviceEngine
 
     public DeviceEngine(DocumentWorld world)
     {
-        var inner = new ScreenshotEngine(world, _ => ScreenshotEngine.Png());
-        Handle = EngineHandleWrap.Wrap(inner.Handle, spec => spec with { Observe = (context, options) =>
+        var inner = new ScreenshotEngine(world, _ => ScreenshotEngine.Png()).Engine;
+        Engine = EngineDefinitionWrap.Wrap(inner, handle =>
+        {
+            var observe = handle.Observe!;
+            var locate = handle.Locate!;
+            var navigate = handle.Navigate!;
+            Task Restart(EngineCall call)
+            {
+                Record("restart");
+                return navigate(new EngineNavigateOptions("/"), call);
+            }
+
+            return handle with
+            {
+                Observe = (options, call) =>
                 {
                     Record("observe");
-                    return spec.Observe!(context, options);
+                    return observe(options, call);
                 },
                 // A locate resolved over a look, as the session this replaces did.
-                Locate = (expression, context) =>
+                Locate = (expression, call) =>
                 {
                     Record("observe");
-                    return spec.Locate!(expression, context);
-                }, Session = spec.Session is { } session
-                    ? session with
-                    {
-                        // A pinned app opens no URL: its restart launches the app (upstream's launchesPinnedApp).
-                        Open = null,
-                        Restart = async context =>
-                        {
-                            Record("restart");
-                            await session.Open!("/", context).ConfigureAwait(false);
-                        },
-                    }
-                    : null });
+                    return locate(expression, call);
+                },
+                // A pinned app opens no URL: its open and restart launch the app (upstream's launchesPinnedApp).
+                Navigate = null,
+                OpenApp = (_, call) => Restart(call),
+                Restart = Restart,
+            };
+        });
     }
 
-    /// <summary>The handle of this engine, over the screenshot document engine's.</summary>
-    public EngineHandle Handle { get; }
+    /// <summary>The engine, over the screenshot document engine's.</summary>
+    public Engine<object> Engine { get; }
 
     public IReadOnlyList<string> Operations
     {

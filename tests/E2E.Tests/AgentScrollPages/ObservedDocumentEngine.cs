@@ -34,12 +34,19 @@ internal sealed class ObservedDocumentEngine
             };
         }
 
-        Handle = EngineHandleWrap.Wrap(inner, spec => spec with { Observe = (context, options) =>
+        Engine = EngineDefinitionWrap.Wrap(inner, handle =>
+        {
+            var observe = handle.Observe!;
+            var locate = handle.Locate!;
+            var perform = handle.Perform!;
+            return handle with
+            {
+                Observe = (options, call) =>
                 {
                     lock (sync)
                     {
                         beforeObserve();
-                        var snapshot = inner.Observe!(context, options).GetAwaiter().GetResult();
+                        var snapshot = observe(options, call).GetAwaiter().GetResult();
                         return Task.FromResult(
                             listId?.Invoke() is { } shown
                                 ? snapshot with
@@ -49,20 +56,29 @@ internal sealed class ObservedDocumentEngine
                                 : snapshot
                         );
                     }
-                }, Locate = (expression, context) =>
+                },
+                Locate = (expression, call) =>
                 {
                     lock (sync)
                     {
                         beforeObserve();
-                        var nodes = inner.Locate!(expression, context).GetAwaiter().GetResult();
+                        var nodes = locate(expression, call).GetAwaiter().GetResult();
                         IReadOnlyList<SemanticNode> shownNodes = listId?.Invoke() is { } shown
                             ? [.. nodes.Select(node => Renumbered(node, shown))]
                             : nodes;
                         return Task.FromResult(shownNodes);
                     }
-                }, Perform = (nodeRef, action, context) => inner.Perform!(_engineIds.TryGetValue(nodeRef.Id, out var own) ? nodeRef with { Id = own } : nodeRef, action, context) });
+                },
+                Perform = (nodeRef, action, call) =>
+                    perform(
+                        _engineIds.TryGetValue(nodeRef.Id, out var own) ? nodeRef with { Id = own } : nodeRef,
+                        action,
+                        call
+                    ),
+            };
+        });
     }
 
-    /// <summary>The handle of this engine, over the document engine's.</summary>
-    public EngineHandle Handle { get; }
+    /// <summary>The engine, over the document engine's.</summary>
+    public Engine<object> Engine { get; }
 }

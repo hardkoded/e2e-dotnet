@@ -4,6 +4,7 @@
 
 using System.Buffers;
 using System.Globalization;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -175,19 +176,55 @@ internal static class Evaluation
 
     private static readonly JsonSerializerOptions s_argumentOptions = new()
     {
-        Converters = { new LoneSurrogateJsonElementConverter() },
+        Encoder = LoneSurrogateJavaScriptEncoder.Escaping,
+        MaxDepth = MaxTypedDepth,
+        Converters =
+        {
+            new LoneSurrogateJsonElementConverter(),
+            new JavaScriptNumberConverter<double>(),
+            new JavaScriptNumberConverter<float>(),
+        },
     };
 
+    // Writes NaN and the infinities as the JavaScript literals, which the argument's literal can hold and JSON cannot.
+    private sealed class JavaScriptNumberConverter<T> : JsonConverter<T>
+        where T : struct, IFloatingPoint<T>
+    {
+        public override T Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+            throw new NotSupportedException();
+
+        public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options)
+        {
+            if (T.IsFinite(value))
+            {
+                writer.WriteNumberValue(double.CreateChecked(value));
+                return;
+            }
+
+            writer.WriteRawValue(value.ToString(null, CultureInfo.InvariantCulture), skipInputValidation: true);
+        }
+    }
+
     /// <summary>
-    /// .NET-only: the JavaScript literal of an argument that holds a surrogate escape, or null when it holds none. Playwright's
-    /// serializer reads each string of a <see cref="JsonElement"/>, which fails on a lone surrogate, so such an argument is written
+    /// .NET-only: the JavaScript literal of an argument that holds a lone surrogate, or null when it holds none. Playwright's
+    /// serializer writes U+FFFD for one in a string, and fails on one in a <see cref="JsonElement"/>, so such an argument is written
     /// into the source of the function instead. A literal needs no built-in of the page. Each key is computed, so <c>__proto__</c>
-    /// stays a property. Unlike Playwright's serializer, a <see cref="DateTime"/> beside the surrogate arrives as a string.
+    /// stays a property. Unlike Playwright's serializer, the other values beside the surrogate arrive as <c>System.Text.Json</c>
+    /// writes them: a <see cref="DateTime"/> as a string, a <c>byte[]</c> as base64. An argument it cannot write is left to Playwright.
     /// </summary>
     internal static string? LoneSurrogateLiteral(object? argument)
     {
-        var json = JsonSerializer.Serialize(argument, s_argumentOptions);
-        if (!LoneSurrogateJsonElementConverter.HoldsSurrogateEscape(json))
+        string json;
+        try
+        {
+            json = JsonSerializer.Serialize(argument, s_argumentOptions);
+        }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
+        {
+            return null;
+        }
+
+        if (!LoneSurrogateJavaScriptEncoder.HoldsLoneSurrogateEscape(json))
         {
             return null;
         }

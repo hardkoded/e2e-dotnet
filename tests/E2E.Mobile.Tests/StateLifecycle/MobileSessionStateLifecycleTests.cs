@@ -327,7 +327,7 @@ public sealed class MobileSessionStateLifecycleTests : StateTestBase
         Blob storage;
         await using (
             var first = await Launch.LaunchAsync(
-                h.Handle,
+                h.H.Engine.Definition,
                 new LaunchOptions
                 {
                     Cwd = dir,
@@ -345,7 +345,7 @@ public sealed class MobileSessionStateLifecycleTests : StateTestBase
 
         await using (
             var second = await Launch.LaunchAsync(
-                h.Handle,
+                h.H.Engine.Definition,
                 new LaunchOptions
                 {
                     Cwd = dir,

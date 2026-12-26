@@ -37,8 +37,8 @@ e2e explore --changed-since origin/main   # explore what the branch changed
 
 The target's platform picks the engine: `web` (default), or `ios`, `android`, and
 `windows` through their engines ([mobile.md](mobile.md), [windows.md](windows.md)).
-A library caller with a device target must set `ExploreOptions.Engine` or
-`ExploreOptions.EngineHandle`; a hosted
+A library caller with a device target must set `ExploreOptions.Engine`,
+`ExploreOptions.EngineHandle` or `ExploreOptions.EngineDefinition`; a hosted
 device release that fails joins the outcome (docs/docs/explore.mdx, "Flags and
 devices in detail").
 
@@ -59,7 +59,7 @@ run: only reported issues fail the verdict.
 an `ExploreOutcome`; read `outcome.Explore.Findings`, `outcome.Report`, and
 `outcome.ReportPath`. `OnEvent` hears its run events, `run-finished` last. It finds the nearest
 `e2e.config.json` from `Cwd` (or reads `ConfigPath`), drives a `WebEngineAdapter`
-unless `Engine` or `EngineHandle` names another, and runs as the config's `default` agent, or the
+unless `Engine`, `EngineHandle` or `EngineDefinition` names another, and runs as the config's `default` agent, or the
 one `Agent` names. An unknown agent or target, a goal over 2000 characters, a
 budget out of range, and an agent with no model throw before anything starts.
 `Notice` hears what is decided before the run starts, such as the target and

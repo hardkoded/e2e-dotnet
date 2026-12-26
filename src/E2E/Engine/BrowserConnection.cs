@@ -53,6 +53,9 @@ internal sealed record BrowserAcquireOptions
     /// <summary>Whether the browser opens headed.</summary>
     public bool Headed { get; init; }
 
+    /// <summary>How long a local launch may take (upstream <c>timeoutMs</c>).</summary>
+    public required TimeSpan Timeout { get; init; }
+
     /// <summary>Whether a Chromium launch keeps its OS sandbox on; other browsers ignore it.</summary>
     public bool ChromiumSandbox { get; init; }
 
@@ -137,6 +140,7 @@ internal sealed class BrowserConnection(
         var launch = new BrowserTypeLaunchOptions
         {
             Headless = !options.Headed,
+            Timeout = (float)options.Timeout.TotalMilliseconds,
             HandleSIGINT = false,
             HandleSIGTERM = false,
             HandleSIGHUP = false,
@@ -204,6 +208,16 @@ internal sealed class BrowserConnection(
                 .Selectors.RegisterAsync(
                     name,
                     new SelectorsRegisterOptions { Script = "(" + source + ")()", ContentScript = contentScript }
+                )
+                .ConfigureAwait(false);
+        }
+
+        foreach (var (name, source) in SelectorEngines.ContentScripts)
+        {
+            await playwright
+                .Selectors.RegisterAsync(
+                    name,
+                    new SelectorsRegisterOptions { Script = "(" + source + ")()", ContentScript = true }
                 )
                 .ConfigureAwait(false);
         }

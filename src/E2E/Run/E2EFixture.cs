@@ -77,7 +77,7 @@ public abstract class E2EFixture
     /// <summary>Secrets declared in the config, with <c>E2E_SECRET_{NAME}</c> overrides.</summary>
     protected Secrets Secrets => Config.Secrets;
 
-    /// <summary>Browser engine. Override to supply a custom engine, or a <see cref="DocumentEngine"/> handle through <see cref="CreateEngineHandle"/>.</summary>
+    /// <summary>Browser engine. Override to supply a custom engine, a <see cref="DocumentEngine"/> through <see cref="CreateEngineDefinition"/>, or an <see cref="EngineHandle"/> through <see cref="CreateEngineHandle"/>.</summary>
     protected virtual IEngine CreateEngine() => new WebEngineAdapter();
 
     /// <summary>
@@ -91,6 +91,19 @@ public abstract class E2EFixture
     /// <see cref="CreateEngine()"/>. .NET-only: upstream's target holds its engine, and a test base class has no config to put one in.
     /// </summary>
     protected virtual IEngineDefinition? CreateEngineDefinition() => null;
+
+    /// <summary>
+    /// Whether the v2 engine <see cref="CreateEngineDefinition"/> returns is this attempt's own, so its worker starts for the attempt and is disposed
+    /// with it. A shared one (the default) starts its worker once per target and keeps it to the run's end. .NET-only: a test framework runs
+    /// fixtures side by side, and a mobile fixture's device must be free for the next one when its test ends.
+    /// </summary>
+    internal virtual bool RunsWorkerPerTest => false;
+
+    /// <summary>
+    /// Gives back what preparing this attempt's own engine leased, once the attempt cannot start (.NET-only: the mobile parallel-fixture device
+    /// pool leases a device per attempt). Never throws: cleanup must not replace the start failure.
+    /// </summary>
+    internal virtual Task ReleaseUnstartedAttemptAsync() => Task.CompletedTask;
 
     /// <summary>The engines this fixture prepares. Defaults to the process's, so a declared engine is prepared once for every test it runs. .NET-only.</summary>
     internal virtual PreparedEngines Prepared => HostRun.Prepared;
@@ -198,7 +211,7 @@ public abstract class E2EFixture
 
         var definition = target.Engine is { } declaredEngine ? EngineDefinitions.Of(declaredEngine) : null;
         var handle = definition is null ? target.EngineHandle : null;
-        var engine = handle is null && definition is null ? TargetEngines.Create(target, null, null, null) : null;
+        var engine = handle is null && definition is null ? TargetEngines.Create(target, null) : null;
         return SessionTargetRuntime.Resolve(
             target,
             engine,
@@ -556,9 +569,9 @@ public abstract class E2EFixture
         var configuredUrl = baseUrl;
         var declared = DeclaredTarget;
         // A target that declares an engine runs it as it is (upstream's target.engine is always an engine).
-        var definition =
-            declared.Engine is { } declaredEngine ? EngineDefinitions.Of(declaredEngine)
-            : declared.EngineHandle is null && CreateEngineDefinition() is { } created ? EngineDefinitions.Of(created)
+        var created = declared.Engine is null && declared.EngineHandle is null ? CreateEngineDefinition() : null;
+        var definition = (declared.Engine ?? created) is { } engineDefinition
+            ? EngineDefinitions.Of(engineDefinition)
             : null;
         var handle = definition is null ? declared.EngineHandle ?? CreateEngineHandle() : null;
 
@@ -796,7 +809,8 @@ public abstract class E2EFixture
 
             var workerEnv = prepared is null ? null : PreparedEngines.MergeWorkerEnv(runEnvironment, prepared);
             EngineSessions? workerSessions = null;
-            if (definition is not null)
+            // An engine of this attempt's own starts no shared worker: the session starts one and disposes it with the attempt.
+            if (definition is not null && (created is null || !RunsWorkerPerTest))
             {
                 await Prepared
                     .StartWorkerOnceAsync(
@@ -953,11 +967,7 @@ public abstract class E2EFixture
         catch
         {
             // An engine built for this attempt whose prepare leased a per-attempt resource gives it back once the attempt cannot start.
-            if (engine is IUnstartedAttemptRelease release)
-            {
-                await release.ReleaseUnstartedAttemptAsync().ConfigureAwait(false);
-            }
-
+            await ReleaseUnstartedAttemptAsync().ConfigureAwait(false);
             throw;
         }
     }
@@ -1028,6 +1038,12 @@ public abstract class E2EFixture
         catch (Exception ex)
         {
             failed = true;
+            // A setup body that threw leaves its un-awaited calls noted beside its error (upstream's `abandonNotAwaited`).
+            await session
+                .NoteNotAwaitedAsync(
+                    ex is System.Reflection.TargetInvocationException { InnerException: { } thrown } ? thrown : ex
+                )
+                .ConfigureAwait(false);
             error = ex is System.Reflection.TargetInvocationException { InnerException: { } inner } ? inner : ex;
             try
             {

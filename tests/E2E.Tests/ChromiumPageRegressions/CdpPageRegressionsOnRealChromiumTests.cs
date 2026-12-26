@@ -471,7 +471,7 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Partial_Starts_a_drag_inside_the_source_and_then_moves_straight_to_the_target_so_no_cell_between_is_entered()
+    public async Task Starts_a_drag_inside_the_source_and_then_moves_straight_to_the_target_so_no_cell_between_is_entered()
     {
         await using var own = await TabAsync("/swap-on-enter");
         await own.DragAsync("#a", "#c");
@@ -490,6 +490,10 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
             "0,1,2,3,4,15,6,7,8,9,10,11,12,13,14,5,16,17,18,19,",
             await own.Page.EvaluateAsync<string>("() => document.querySelector('main').textContent")
         );
+
+        await own.NavigateAsync("/sorts-past-threshold");
+        await own.DragAsync("#draft", "#done");
+        Assert.Equal("Done", await own.Page.EvaluateAsync<string>("() => document.querySelector('output').value"));
     }
 
     [Fact]
@@ -994,13 +998,12 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         );
     }
 
-    // Upstream also taps on a player that shows its controls for 40 ms as the pointer enters the frame. Playwright, which the port
-    // drives, presses the controls then (the frame's button gets no click), so that case is left out.
     [Theory]
     [InlineData("tap", "click", "/slow-to-draw-frame", "page")]
     [InlineData("longPress", "mousedown", "/slow-to-draw-frame", "page")]
     [InlineData("hover", "pointerenter", "/slow-to-draw-frame", "page")]
-    public async Task Partial_Sends_a_x_to_a_cross_site_frame_the_browser_is_still_drawing_on_a_y(
+    [InlineData("tap", "click", "/slow-to-draw-player", "player that briefly shows controls")]
+    public async Task Sends_a_x_to_a_cross_site_frame_the_browser_is_still_drawing_on_a_y(
         string kind,
         string @event,
         string route,
@@ -1209,6 +1212,29 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
                 "() => [...document.querySelectorAll('li')].map((li) => li.id).join('') + ' ' + document.querySelector('li:hover')?.id"
             )
         );
+    }
+
+    [Fact]
+    public async Task First_moves_a_pointer_dragTo_straight_into_a_target_below_the_viewport_not_along_the_unscrolled_axis_then_moves_again_inside_it()
+    {
+        await using var own = await TabAsync("/axis-lock-below");
+
+        foreach (
+            var (selector, operation) in new[]
+            {
+                ("#task", "Reschedule"),
+                ("#photo", "Reschedule"),
+                ("#note", "Reorder"),
+            }
+        )
+        {
+            await own.Page.EvaluateAsync("() => scrollTo(0, 0)");
+            await own.DragAsync(selector, "#slot");
+            Assert.Equal(
+                $"{operation} slot",
+                await own.Page.EvaluateAsync<string>("() => document.querySelector('output').value")
+            );
+        }
     }
 
     [Fact]
@@ -1431,22 +1457,31 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         Assert.Equal("de", await own.Page.EvaluateAsync<string>("() => document.querySelector('#lang').value"));
     }
 
-    /// <summary>Partial: taps only. Playwright's drag does not drop on the bar narrower than a pixel.</summary>
     [Fact]
-    public async Task Partial_Taps_and_drops_onto_an_svg_bar_narrower_than_a_pixel_in_the_page_and_in_a_frame_that_moves_by_a_fraction_of_a_pixel_during_the_drag()
+    public async Task Taps_and_drops_onto_an_svg_bar_narrower_than_a_pixel_in_the_page_and_in_a_frame_that_moves_by_a_fraction_of_a_pixel_during_the_drag()
     {
         await using var own = await TabAsync("/subpixel-bars");
         await own.Page.WaitForFunctionAsync(
             "() => document.querySelector('#f').contentDocument?.querySelector('#bar') != null"
         );
-        await own.PerformAsync(await own.OnlyAsync("#bar"), new LocatorAction.Tap(), 2_000);
-        Assert.Equal(["click"], await own.Page.EvaluateAsync<string[]>("() => globalThis.hits"));
+        var bar = await own.OnlyAsync("#bar");
+        await own.PerformAsync(bar, new LocatorAction.Tap(), 2_000);
+        await own.PerformAsync(await own.OnlyAsync("#src"), new LocatorAction.DragTo(bar.Ref), 5_000);
+        Assert.Equal(["click", "drop"], await own.Page.EvaluateAsync<string[]>("() => globalThis.hits"));
         var framed = await own.OnlyAsync(WebLocators.FrameNode("#f", WebLocators.SelectorNode("#bar")));
         await own.PerformAsync(framed, new LocatorAction.Tap(), 2_000);
         Assert.Equal(
             "yes",
             await own.Page.EvaluateAsync<string>(
                 "() => document.querySelector('#f').contentDocument.querySelector('#bar').dataset.clicked"
+            )
+        );
+        await own.Page.EvaluateAsync("() => { globalThis.shift = true; }");
+        await own.PerformAsync(await own.OnlyAsync("#src"), new LocatorAction.DragTo(framed.Ref), 5_000);
+        Assert.Equal(
+            "yes",
+            await own.Page.EvaluateAsync<string>(
+                "() => document.querySelector('#f').contentDocument.querySelector('#bar').dataset.dropped"
             )
         );
     }
@@ -1771,6 +1806,14 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
             "<!doctype html><body style=\"margin:0\"><iframe id=\"far\" src=\"OTHER_SITE/records-input\" style=\"width:400px;height:300px;border:0\"></iframe>"
             + SlowBackdrop
             + "</body>",
+        ["/slow-to-draw-player"] =
+            """
+                <!doctype html><body style="margin:0"><iframe id="far" src="OTHER_SITE/records-input" style="width:400px;height:300px;border:0"></iframe><div id="controls" style="display:none;position:absolute;inset:0">Controls</div><script>
+                    document.querySelector('#far').onpointerenter = () => { controls.style.display = 'block'; setTimeout(() => { controls.style.display = 'none'; }, 40); };
+                  </script>
+                """
+            + SlowBackdrop
+            + "</body>",
         ["/records-input"] = """
             <body><script>globalThis.seen = [];</script><button onpointerenter="seen.push('pointerenter')" onmousedown="seen.push('mousedown')" onclick="seen.push('click')">Pay</button></body>
             """,
@@ -1789,6 +1832,43 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
             """,
         ["/motion-path-clipped"] = """
             <!doctype html><body><button style="position:fixed;top:0;left:0;offset-path:path('M0 320 L100 420');offset-distance:10%;width:200px;height:44px" onclick="this.textContent = 'Clicked'">Release</button></body>
+            """,
+        ["/axis-lock-below"] = """
+            <!doctype html><body style="margin:0;height:3000px"><div id="task" style="position:absolute;left:20px;top:20px;width:120px;height:80px">Report</div><img id="photo" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='80'/%3E" style="position:absolute;left:20px;top:120px;-webkit-user-drag:none"><div id="note" style="position:absolute;left:600px;top:700px;width:120px;height:80px">Memo</div><div id="slot" style="position:absolute;left:600px;top:1600px;width:120px;height:80px">Friday</div><output></output><script>
+                addEventListener('pointerdown', (down) => {
+                  let axis = '';
+                  let over = 'nothing';
+                  onpointermove = (event) => {
+                    const dx = Math.abs(event.clientX - down.clientX), dy = Math.abs(event.clientY - down.clientY);
+                    if (axis === '') {
+                      if (Math.max(dx, dy) >= 8) axis = dx > dy ? 'Reschedule' : 'Reorder';
+                      return;
+                    }
+                    over = document.elementFromPoint(event.clientX, event.clientY)?.id ?? 'nothing';
+                  };
+                  onpointerup = () => { document.querySelector('output').value = axis + ' ' + over; };
+                });
+              </script></body>
+            """,
+        ["/sorts-past-threshold"] = """
+            <!doctype html><body><style>li { height: 48px; user-select: none }</style><ul><li id="draft">Draft</li><li>Review</li><li id="done">Done</li></ul><output></output><script>
+                let start = null;
+                let active = false;
+                let over = null;
+                document.querySelector('ul').addEventListener('pointerdown', (event) => { start = { x: event.clientX, y: event.clientY }; over = event.target; });
+                document.addEventListener('pointermove', (event) => {
+                  if (start === null) return;
+                  if (!active) {
+                    active = Math.hypot(event.clientX - start.x, event.clientY - start.y) > 8;
+                    return;
+                  }
+                  over = document.elementFromPoint(event.clientX, event.clientY);
+                });
+                document.addEventListener('pointerup', () => {
+                  document.querySelector('output').value = active ? over.textContent : 'not dragged';
+                  start = null;
+                });
+              </script></body>
             """,
         ["/reorders-on-drop"] = """
             <!doctype html><body style="margin:0"><style>ul { margin: 0; padding: 0 } li { height: 40px; width: 300px; list-style: none }</style><ul id="list"></ul><script>

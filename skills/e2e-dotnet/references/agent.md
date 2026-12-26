@@ -335,6 +335,12 @@ continues from the current screen when the app no longer matches.
   point stops even while a source already on screen is still loading
   (hidden, without a box, or out of view); a source not on screen yet
   still waits.
+- A control with a stable test id is recorded with its label as
+  `actionLabel`: the id finds it, the label only vetoes it. A renamed id or
+  label stops the replay. So does a control whose row, dialog, or named
+  section now reads differently (`within`, `withinTestId`). In a recording
+  you can write `actionLabelPattern` (`Checkout ({integer})`) in place of
+  `actionLabel`, or `alertText` for the message a system dialog must show.
 
 Full reference: docs/features/caching.md.
 

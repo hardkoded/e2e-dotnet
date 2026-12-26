@@ -21,6 +21,7 @@ public sealed class E2ESession : IAsyncDisposable
     private readonly CancellationTokenSource _timeout;
     private readonly AttemptBudget _budget;
     private CancelsOnClose? _cancelsOnClose;
+    private bool _sharesSoftFailures;
     private readonly IDisposable _errorRedaction;
     private IDisposable? _credentials;
     private ResolvedConfig? _config;
@@ -61,6 +62,9 @@ public sealed class E2ESession : IAsyncDisposable
     private readonly List<Exception> _cleanupErrors = [];
     private readonly List<Exception> _hookErrors = [];
     private readonly List<Exception> _secondaryErrors = [];
+
+    // How many of them an outcome already told, so the close does not repeat them.
+    private int _secondaryTold;
     private long _bodyMs;
 
     // The members of a serial group that shared this session, each with where its records start in the session's (upstream's per-member records, run/serial.ts).
@@ -571,6 +575,10 @@ public sealed class E2ESession : IAsyncDisposable
                     LaunchTimeout = options.LaunchTimeout,
                     CleanupTimeout = options.CleanupTimeout,
                     Overrides = options.Overrides,
+                    // What a v2 engine's worker is started with: its relative build paths resolve from the project root.
+                    ProjectRoot = projectRoot,
+                    App = options.HookApp,
+                    Headed = options.Headed,
                     OnNotice = notice,
                     Start = attemptStart,
                     Debug = new DebugTrace(options.Debug),
@@ -692,7 +700,7 @@ public sealed class E2ESession : IAsyncDisposable
             var cache = cacheOn
                 ? CacheContexts.CreateAgentCacheContext(cacheConfig, projectRoot, options.Attempt - 1)
                 : null;
-            var softFailures = new SoftFailures(options.OnSoftFailure);
+            var softFailures = options.SoftFailures ?? new SoftFailures(options.OnSoftFailure);
             var testFailed = options.TestFailed ?? (static () => false);
             var scope = new AttemptScope
             {
@@ -1061,9 +1069,13 @@ public sealed class E2ESession : IAsyncDisposable
                 Steps = scope.Steps,
                 Pending = launched.Pending,
             };
-            softFailures.Redact = text => scope.Redactor.Redact(text);
-            softFailures.Steps = scope.Steps;
-            softFailures.Elsewhere = options.SoftFailureElsewhere;
+            // A made context's are the test's, which already reports them by the test's redactor and record.
+            if (options.SoftFailures is null)
+            {
+                softFailures.Redact = text => scope.Redactor.Redact(text);
+                softFailures.Steps = scope.Steps;
+            }
+
             browser.Redact = text => scope.Redactor.Redact(text);
             app.OperationBudget = api => browser.OperationBudget(api);
 
@@ -1240,6 +1252,7 @@ public sealed class E2ESession : IAsyncDisposable
                 {
                     Clock = options.Clock,
                     _cancelsOnClose = options.CancelsOnClose,
+                    _sharesSoftFailures = options.SoftFailures is not null,
                     _video = video,
                     _engineSessions = engineSessions,
                     _ownedWorker = OwnsWorker(options, workerEngineSessions) ? engineSessions : null,
@@ -1333,7 +1346,7 @@ public sealed class E2ESession : IAsyncDisposable
                                     options.ResolveTarget,
                                     options.ReserveHost,
                                     options.RunEnvironment ?? env,
-                                    softFailures.Survive
+                                    softFailures
                                 ),
                                 () => session._failOnAppError
                             )
@@ -1405,7 +1418,7 @@ public sealed class E2ESession : IAsyncDisposable
     }
 
     /// <summary>Whether an exception is the skip of the running test: the one this session recorded, or the host's own (upstream's <c>isRuntimeSkip</c>).</summary>
-    private bool IsSkipOfTest(Exception thrown) => RuntimeSkip is not null || IsRuntimeSkip?.Invoke(thrown) == true;
+    internal bool IsSkipOfTest(Exception thrown) => RuntimeSkip is not null || IsRuntimeSkip?.Invoke(thrown) == true;
 
     /// <summary>
     /// <c>Step</c> for this attempt, which records on its steps. A skip thrown inside a step leaves the step passed, and the step is cut with the
@@ -1681,7 +1694,7 @@ public sealed class E2ESession : IAsyncDisposable
     /// the test body settles and fail the test with the result. Later soft
     /// matchers throw as hard ones would.
     /// </summary>
-    public TestException? CloseSoftFailures() => Screen.SoftFailures.Close();
+    public TestException? CloseSoftFailures() => _sharesSoftFailures ? null : Screen.SoftFailures.Close();
 
     /// <summary>The signal the test's own timeout cancels.</summary>
     internal CancellationToken TimeoutSignal => _timeout.Token;
@@ -1831,55 +1844,129 @@ public sealed class E2ESession : IAsyncDisposable
     internal Task CloseGuestsAsync() => _guests?.CloseAllAsync() ?? Task.CompletedTask;
 
     /// <summary>
+    /// Fails what the test body left running, once, when it ends, however it ended: its steps, then those of the contexts it made, then its polls,
+    /// which is the order their errors come back in. The steps are cancelled and waited for within the cleanup timeout, so teardown starts with none of
+    /// them running. A later call returns nothing. Upstream's <c>abandonNotAwaited</c> (<c>run/execute.ts</c>).
+    /// </summary>
+    private async Task<IReadOnlyList<Exception>> AbandonNotAwaitedAsync()
+    {
+        if (Interlocked.Exchange(ref _bodyEnded, 1) != 0)
+        {
+            return [];
+        }
+
+        // A poll is cancelled alone; left alone, its timeout would fail whatever ran then.
+        var pollsNotAwaited = _publishedAttempt?.Polls?.Close();
+        // A rejection that landed while the body ran is the test's first failure, as it cuts the body upstream.
+        List<Exception> abandoned = [];
+        while (TakeStray() is { } stray)
+        {
+            abandoned.Add(stray);
+        }
+
+        // A step the test's own timeout cut is still ending: it was not left un-awaited.
+        var stepsNotAwaited = TimeoutSignal.IsCancellationRequested ? null : _scope.Steps.AbandonRunning();
+        if (stepsNotAwaited is not null)
+        {
+            abandoned.Add(stepsNotAwaited);
+        }
+
+        if (_guests is { } guests)
+        {
+            abandoned.AddRange(await guests.AbandonRunningAsync().ConfigureAwait(false));
+        }
+
+        if (stepsNotAwaited is not null)
+        {
+            try
+            {
+                await _budget.AbortBodyAsync().ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // A cancellation callback that throws must not replace the body's outcome; upstream reports it apart too.
+            catch (Exception callback)
+#pragma warning restore CA1031
+            {
+                RecordSecondaryError(callback);
+            }
+
+            var settled = _scope.Steps.SettleAbandonedAsync();
+            _ = settled.ContinueWith(
+                static task => _ = task.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted,
+                TaskScheduler.Default
+            );
+            _ = await Task.WhenAny(settled, Task.Delay(_scope.CleanupTimeout)).ConfigureAwait(false);
+            // Teardown gets a signal of its own, as upstream's enter('afterEach') gives it: an adapter's derived teardown runs before the adapter
+            // enters its teardown budget, and must still drive the app.
+            _ = _budget.Enter(_openToken);
+        }
+
+        if (pollsNotAwaited is not null)
+        {
+            abandoned.Add(pollsNotAwaited);
+        }
+
+        // A task the body faulted and never awaited reports once it is collected, which .NET waits for; upstream's wait for the microtasks to drain.
+        StrayRejections.CollectFor(AttemptId);
+        while (TakeStray() is { } after)
+        {
+            abandoned.Add(after);
+        }
+
+        return abandoned;
+    }
+
+    /// <summary>
+    /// The end of a body that threw: what it left running is noted beside its error, never in place of it. A skip keeps its verdict alone, and a body
+    /// its own timeout cut is charged with nothing more, since it may have been awaiting what still runs. Upstream's <c>mainWork</c> catch.
+    /// </summary>
+    internal async Task NoteNotAwaitedAsync(Exception cause)
+    {
+        var timedOut = TimeoutSignal.IsCancellationRequested;
+        var notAwaited = await AbandonNotAwaitedAsync().ConfigureAwait(false);
+        if (timedOut || cause is SkipException || IsSkipOfTest(cause))
+        {
+            return;
+        }
+
+        foreach (var error in notAwaited)
+        {
+            RecordSecondaryError(error);
+        }
+    }
+
+    /// <summary>
     /// Collects a failure the engine holds from a path no step awaited (a route or dialog handler), within the cleanup budget, and
     /// throws it as it was so its code is kept. An adapter calls it when the test body has settled, then again after the teardown, before
     /// the verdict. Upstream's <c>settleAttempt</c>.
     /// </summary>
     public async Task SettleAttemptAsync(CancellationToken cancellationToken = default)
     {
-        // The first call is the body's end: what it left running on the sessions it opened fails the test, and is cut before teardown starts.
-        var bodyEnd = _guests is not null && Interlocked.Exchange(ref _bodyEnded, 1) == 0;
-        if (bodyEnd && _guests is { } guests)
+        // The first call is the body's end: what it left running fails the test, and is cut before teardown starts.
+        var bodyEnd = Volatile.Read(ref _bodyEnded) == 0;
+        var notAwaited = await AbandonNotAwaitedAsync().ConfigureAwait(false);
+        if (notAwaited.Count > 0)
         {
-            // A poll is cancelled alone; left alone, its timeout would fail whatever ran then. Steps come first in the errors, polls last.
-            var pollsNotAwaited = _publishedAttempt?.Polls?.Close();
-            // A rejection that landed while the body ran is the test's first failure, as it cuts the body upstream.
-            List<Exception> landed = [];
-            while (TakeStray() is { } stray)
+            // The attempt's own settle still runs; the first of the errors is the test's, and the settle's own failure is secondary.
+            try
             {
-                landed.Add(stray);
+                await SettleOwnAsync(cancellationToken).ConfigureAwait(false);
             }
-
-            var abandoned = await guests.AbandonRunningAsync().ConfigureAwait(false);
-            if (pollsNotAwaited is not null)
-            {
-                abandoned = [.. abandoned, pollsNotAwaited];
-            }
-
-            // A task the body faulted and never awaited reports once it is collected, which .NET waits for; upstream's wait for the microtasks to drain.
-            StrayRejections.CollectFor(AttemptId);
-            abandoned = [.. landed, .. abandoned];
-            while (TakeStray() is { } after)
-            {
-                abandoned = [.. abandoned, after];
-            }
-
-            if (abandoned.Count > 0)
-            {
-                // The attempt's own settle still runs; the first of the errors is the test's, and the settle's own failure is secondary.
-                try
-                {
-                    await SettleOwnAsync(cancellationToken).ConfigureAwait(false);
-                }
 #pragma warning disable CA1031 // The test fails with what the body left running.
-                catch (Exception secondary)
+            catch (Exception secondary)
 #pragma warning restore CA1031
-                {
-                    abandoned[0].Data["secondary"] = secondary.GetType().Name;
-                }
-
-                throw abandoned[0];
+            {
+                notAwaited[0].Data["secondary"] = secondary.GetType().Name;
             }
+
+            // Upstream's `moreNotAwaited`: the rest are told beside the first.
+            foreach (var more in notAwaited.Skip(1))
+            {
+                RecordSecondaryError(more);
+            }
+
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(notAwaited[0]).Throw();
         }
 
         await SettleOwnAsync(cancellationToken).ConfigureAwait(false);
@@ -2040,6 +2127,17 @@ public sealed class E2ESession : IAsyncDisposable
         _memberLogFrom += log.Count;
         _memberSecondaryFrom += secondary.Count;
         _memberStartedAt = now;
+    }
+
+    /// <summary>
+    /// The secondary errors so far, for an outcome told before the session closes (upstream's <c>secondaryErrors</c> of a test's outcome). The
+    /// report keeps them, and the close returns only the ones recorded after.
+    /// </summary>
+    internal IReadOnlyList<Exception> TellSecondaryErrors()
+    {
+        var told = SecondaryErrorsSnapshot();
+        _secondaryTold = told.Count;
+        return told;
     }
 
     private List<Exception> SecondaryErrorsSnapshot()
@@ -2287,7 +2385,7 @@ public sealed class E2ESession : IAsyncDisposable
         }
 
         // A poll the timeout cut tells its last failed assertion beside the timeout.
-        errors.AddRange(SecondaryErrorsSnapshot());
+        errors.AddRange(SecondaryErrorsSnapshot().Skip(_secondaryTold));
 
         // A hosted session's cancel (upstream's <c>signal</c>) that cut a step ends the attempt as interrupted: upstream's <c>classifyAttemptStatus(failure, timedOut, interrupted)</c>.
         Exception? interrupted =
@@ -3456,8 +3554,8 @@ public sealed record E2ESessionOptions
     /// <summary>The replay cache of the agent steps of a context a test made, which the test's attempt gives it (upstream's <c>environment.cache</c>). Null for any other session.</summary>
     internal AgentCacheContext? AgentCache { get; init; }
 
-    /// <summary>For a made context: what settles its kept soft failures by the test's record (<see cref="SoftFailures.Elsewhere"/>).</summary>
-    internal Action? SoftFailureElsewhere { get; init; }
+    /// <summary>For a made context: the test's soft failures, which it keeps its own into and never closes.</summary>
+    internal SoftFailures? SoftFailures { get; init; }
 
     /// <summary>The values of the config's services for <see cref="TestContext.Services"/>.</summary>
     public ServiceValues Services { get; init; } = ServiceValues.Empty;

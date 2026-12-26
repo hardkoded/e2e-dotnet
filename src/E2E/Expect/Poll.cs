@@ -69,7 +69,7 @@ public sealed class PollExpectation<T>
         return PollAsync(
             "toBe",
             value => EqualityComparer<T>.Default.Equals(value, expected),
-            value => "received " + Format(value) + ", expected " + (_negated ? "not " : "") + Format(expected),
+            value => $"expected {ValueFormat.Of(value)} {(_negated ? "not " : "")}to be {ValueFormat.Of(expected)}",
             cancellationToken
         );
     }
@@ -86,7 +86,7 @@ public sealed class PollExpectation<T>
         return PollAsync(
             "toSatisfy",
             predicate,
-            value => "received " + Format(value) + ", which does " + (_negated ? "" : "not ") + "satisfy " + condition,
+            value => $"expected {ValueFormat.Of(value)} {(_negated ? "not " : "")}to satisfy {condition}",
             cancellationToken
         );
     }
@@ -320,17 +320,6 @@ public sealed class PollExpectation<T>
 #pragma warning disable CS0618 // The deprecated alias of Intervals.
         return options.Intervals ?? (options.Interval is { } interval ? [interval] : ExpectRetry.DefaultIntervals);
 #pragma warning restore CS0618
-    }
-
-    private static string Format(T value)
-    {
-        return value switch
-        {
-            null => "null",
-            string text => "\"" + text + "\"",
-            IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
-            _ => value.ToString() ?? "",
-        };
     }
 
     /// <summary>A malformed option would poll forever; it is refused before the first read (upstream's <c>checkOptions</c>).</summary>

@@ -713,6 +713,15 @@ internal static partial class WebLocators
         );
     }
 
+    /// <summary>The root element of the document <paramref name="frames"/> lead to, to read what that document recorded. .NET-only.</summary>
+    public static ILocator DocumentElement(IPage page, IReadOnlyList<string> frames)
+    {
+        ArgumentNullException.ThrowIfNull(page);
+        ArgumentNullException.ThrowIfNull(frames);
+        var scope = frames.Aggregate(PwScope.Of(page), (current, selector) => current.FrameLocator(selector));
+        return scope.Locator(":root");
+    }
+
     /// <summary>
     /// The locator of a projection that must participate in Playwright's own locator chain: a scope for child queries or a <c>has</c> target.
     /// A display-value projection cannot, because its value predicate lives outside that chain (upstream's <c>requireComposable</c>).

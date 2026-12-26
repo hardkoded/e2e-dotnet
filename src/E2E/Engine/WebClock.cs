@@ -153,7 +153,7 @@ internal static partial class WebClock
 
     /// <summary>Runs in a frame: the time its page clock reads, or undefined before the clock is installed there (upstream's <c>readClockNow</c>).</summary>
     public static async Task<double?> ReadClockNowAsync(IFrame frame) =>
-        await frame.EvaluateAsync<double?>(PageScript.ReadClockNow).ConfigureAwait(false);
+        await PageWorld.FrameEvaluateAsync<double?>(frame, PageScript.ReadClockNow).ConfigureAwait(false);
 
     /// <summary><c>pauseAt</c> to a time before the clock's current time: the test's argument, refused.</summary>
     public static TestException PausedInThePast(string label, Exception? cause = null)
@@ -217,7 +217,36 @@ internal static partial class WebClock
     {
         try
         {
-            await CallClockAsync(context, call).ConfigureAwait(false);
+            if (context.Pages.Any(PageWorld.IsPageShadowed))
+            {
+                await ApplyFallbackClockAsync(context, call, token).ConfigureAwait(false);
+            }
+            else
+            {
+                try
+                {
+                    await CallClockAsync(context, call).ConfigureAwait(false);
+                }
+                catch (PlaywrightException ex)
+                    when (context.Pages.Count > 0
+                        && PageWorld.IsChromium(context.Pages[0])
+                        && WebErrors.IsPageUtilityFailure(ex)
+                    )
+                {
+                    var shadowed = false;
+                    foreach (var page in context.Pages)
+                    {
+                        shadowed |= await PageWorld.IsShadowingBuiltinsAsync(page).ConfigureAwait(false);
+                    }
+
+                    if (!shadowed)
+                    {
+                        throw;
+                    }
+
+                    await ApplyFallbackClockAsync(context, call, token).ConfigureAwait(false);
+                }
+            }
         }
         catch
         {
@@ -227,6 +256,45 @@ internal static partial class WebClock
         }
 
         await ControlPerformanceAsync(context).ConfigureAwait(false);
+    }
+
+    private static async Task ApplyFallbackClockAsync(IBrowserContext context, ClockCall call, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var callValue = new Dictionary<string, object> { ["method"] = call.Name, ["ms"] = call.Ms };
+        var callJson = JsonSerializer.Serialize(callValue, E2E.Internal.JsonDefaults.Options);
+        var at = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        await context
+            .AddInitScriptAsync(
+                "(" + OwnBuiltins.WithOwnBuiltins(ClockScript.Replay) + ")(" + callJson + ", " + at + ");"
+            )
+            .ConfigureAwait(false);
+        Exception? failure = null;
+        foreach (var frame in context.Pages.SelectMany(page => page.Frames).ToArray())
+        {
+            token.ThrowIfCancellationRequested();
+            if (!await FrameDocument.HasReadableDocumentAsync(frame).ConfigureAwait(false))
+            {
+                continue;
+            }
+
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                await PageWorld
+                    .FrameEvaluateRawAsync<System.Text.Json.JsonElement?>(frame, ClockScript.Control, callValue)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is PlaywrightException or EngineException)
+            {
+                failure ??= ex;
+            }
+        }
+
+        if (failure is not null)
+        {
+            throw failure;
+        }
     }
 
     private static async Task CallClockAsync(IBrowserContext context, ClockCall call)
@@ -282,7 +350,10 @@ internal static partial class WebClock
         }
 
         // Only pauseAt moves the clock to a time; runFor and fastForward take ticks, refused below zero.
-        if (method == ClockMethod.PauseAt && first == "Error: Cannot fast-forward to the past")
+        if (
+            method == ClockMethod.PauseAt
+            && first is "Error: Cannot fast-forward to the past" or "Error: the time is before the clock's current time"
+        )
         {
             return PausedInThePast(label, cause);
         }
@@ -310,7 +381,7 @@ internal static partial class WebClock
     private static async Task ControlFrameAsync(IFrame frame)
     {
         // A lazy frame that never loads has no document to answer, and the init script reaches the one it gets later.
-        var evaluation = frame.EvaluateAsync(PageScript.ClockControl);
+        var evaluation = PageWorld.FrameRunAsync(frame, PageScript.ClockControl);
         try
         {
             await evaluation.WaitAsync(s_frameWait).ConfigureAwait(false);

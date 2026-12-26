@@ -34,7 +34,7 @@ public sealed class CacheModelProvenanceTests
             new E2ESessionOptions
             {
                 ResultsDirectory = report?.Results,
-                EngineHandle = E2E.Engine.DocumentEngine.Create(CounterPage.World()),
+                Definition = E2E.Engine.DocumentEngine.Create(CounterPage.World()),
                 Model = model,
                 AgentExecutor = executor,
                 BaseUrl = "https://counter.test",
@@ -71,7 +71,7 @@ public sealed class CacheModelProvenanceTests
         new()
         {
             Tests = Suite(),
-            EngineHandle = CounterPage.Handle(CounterPage.World()),
+            EngineDefinition = CounterPage.Engine(CounterPage.World()),
             CacheDir = cacheDir,
             NoCache = noCache,
             Agents = new Dictionary<string, AgentOptions>

@@ -15,7 +15,7 @@ public sealed class ToolPixelsTests
     [Fact]
     public async Task Offers_pixel_verbs_after_a_secret_fill()
     {
-        var engine = Harness.Create().Engine;
+        var engine = Harness.Create().Engine.Definition;
         var offered = new List<string>();
         var model = new ScriptedModel(request =>
         {

@@ -450,13 +450,62 @@ public sealed class BrowserEvaluateErrorBoundariesTests
             Assert.Equal(expected, await session.Web().EvaluateAsync<string>("(v) => JSON.stringify(v)", result));
             var nested = await session.Web().EvaluateAsync<string>("(v) => JSON.stringify(v.result)", new { result });
             Assert.Equal(expected, nested);
-            var refused = await Assert.ThrowsAsync<TestException>(() =>
-                session.Web().EvaluateAsync<string>("(v) => v", new { result, bad = double.NaN })
+            Assert.Equal(
+                "NaN",
+                await session.Web().EvaluateAsync<string>("(v) => `${v.bad}`", new { result, bad = double.NaN })
             );
-            Assert.Equal("INVALID_ARGUMENT", refused.Code);
             // Without the page's Array, Chromium runs the evaluation over CDP.
             await session.Web().EvaluateAsync<object>("() => { delete globalThis.Array; }");
             Assert.Equal(expected, await session.Web().EvaluateAsync<string>("(v) => JSON.stringify(v)", result));
+        });
+    }
+
+    // .NET-only: no upstream it. Upstream passes a string that holds a lone surrogate to the page as it is.
+    [Fact]
+    public async Task Passes_a_string_with_a_lone_surrogate_to_the_page()
+    {
+        await AttemptAsync(async session =>
+        {
+            const string read = "(v) => JSON.stringify(v)";
+            object[] arguments =
+            [
+                "a\ud800",
+                '\udc00',
+                new[] { "\udc00\ud83d\ude00" },
+                new Dictionary<string, string> { ["k\ud800"] = "v" },
+                new { text = "a\ud800", count = 1 },
+            ];
+            string[] expected =
+            [
+                "\"a\\ud800\"",
+                "\"\\udc00\"",
+                "[\"\\udc00\ud83d\ude00\"]",
+                "{\"k\\ud800\":\"v\"}",
+                "{\"text\":\"a\\ud800\",\"count\":1}",
+            ];
+            for (var index = 0; index < arguments.Length; index++)
+            {
+                Assert.Equal(expected[index], await session.Web().EvaluateAsync<string>(read, arguments[index]));
+            }
+
+            Assert.Equal(
+                "NaN -Infinity 0.5 true",
+                await session
+                    .Web()
+                    .EvaluateAsync<string>(
+                        "(v) => `${v.bad} ${v.low} ${v.half} ${v.text === 'a\\ud800'}`",
+                        new
+                        {
+                            text = "a\ud800",
+                            bad = double.NaN,
+                            low = float.NegativeInfinity,
+                            half = 0.5f,
+                        }
+                    )
+            );
+            // Without the page's Array, Chromium runs the evaluation over CDP.
+            await session.Web().EvaluateAsync<object>("() => { delete globalThis.Array; }");
+            Assert.Equal(expected[0], await session.Web().EvaluateAsync<string>(read, arguments[0]));
         });
     }
 

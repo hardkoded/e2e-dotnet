@@ -18,7 +18,7 @@ internal sealed class Harness
     public static readonly string ProjectRoot = Path.GetFullPath("/project");
 
     private Harness(
-        MobileEngineAdapter engine,
+        TestEngine engine,
         FakeDeviceClient fake,
         List<string> sessions,
         List<string> clientSessions,
@@ -58,7 +58,7 @@ internal sealed class Harness
     /// <summary>The project root this harness boots with: <see cref="ProjectRoot"/>, unless a test passed a real directory.</summary>
     public string Root { get; }
 
-    public MobileEngineAdapter Engine { get; }
+    public TestEngine Engine { get; }
 
     public FakeDeviceClient Fake { get; }
 
@@ -88,7 +88,8 @@ internal sealed class Harness
         bool pinned = true,
         Func<MobileAppDeclaration, MobileAppDeclaration>? app = null,
         string? projectRoot = null,
-        Func<string, FakeDeviceClient?>? clientFor = null
+        Func<string, FakeDeviceClient?>? clientFor = null,
+        Func<CancellationToken, Task>? startDaemon = null
     )
     {
         var fake = new FakeDeviceClient();
@@ -120,19 +121,23 @@ internal sealed class Harness
             App = appInfo,
         };
         options = configure?.Invoke(options) ?? options;
-        var engine = new MobileEngineAdapter(options, (session, connection) =>
-        {
-            clientSessions.Add(session);
-            if (session != "e2e-inventory")
+        var engine = new TestEngine(
+            options,
+            (session, connection) =>
             {
-                sessions.Add(session);
-            }
+                clientSessions.Add(session);
+                if (session != "e2e-inventory")
+                {
+                    sessions.Add(session);
+                }
 
-            connections.Add(connection);
+                connections.Add(connection);
 
-            // A session a test scripts apart from the rest, as agent-device gives each session its own client.
-            return clientFor?.Invoke(session) ?? fake;
-        })
+                // A session a test scripts apart from the rest, as agent-device gives each session its own client.
+                return clientFor?.Invoke(session) ?? fake;
+            },
+            startDaemon
+        )
         {
             Delay = (span, token) =>
             {
@@ -168,7 +173,7 @@ internal sealed class Harness
     }
 
     /// <summary>Starts the worker of one slot, as its init does, with the environment the runner left.</summary>
-    public Task<DeviceSession> Boot(
+    public Task<MobileSurface> Boot(
         string targetName = "ios-simulator",
         int workerSlot = 0,
         IReadOnlyDictionary<string, string?>? env = null,

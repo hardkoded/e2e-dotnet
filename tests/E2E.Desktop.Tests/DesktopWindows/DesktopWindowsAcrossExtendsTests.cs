@@ -37,8 +37,8 @@ public sealed class DesktopWindowsAcrossExtendsTests : SurfaceTestBase
         var (surface, _, _) = await Launched(
             new Scenario { ["listWindows"] = [listing, listing, listing, listing, listing, listing] }
         );
-        var first = new Desktop(surface, () => null, TimeSpan.FromSeconds(5));
-        var second = new Desktop(surface, () => null, TimeSpan.FromSeconds(5));
+        var first = new Desktop(() => surface, () => null, TimeSpan.FromSeconds(5));
+        var second = new Desktop(() => surface, () => null, TimeSpan.FromSeconds(5));
         var a = await first.WindowsAsync();
         Assert.Same(a[0], (await first.WindowsAsync())[0]);
         var b = await second.WindowsAsync();

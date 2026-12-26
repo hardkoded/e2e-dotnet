@@ -923,6 +923,20 @@ internal static class PageScript
             const floored = Math.floor(middle);
             return floored >= low ? floored : rounded;
           };
+          const turnedOf = (target) => {
+            let kind = "none";
+            for (let at = target; at !== null; at = parentOf(at)) {
+              const style = view.getComputedStyle(at);
+              if (style.perspective && style.perspective !== "none") return "turned";
+              if (style.rotate !== "none" || style.transform.startsWith("matrix3d")) return "turned";
+              if (style.offsetPath !== "none" && style.offsetRotate !== "0deg") return "turned";
+              const matrix = /^matrix\(([^,]+), ([^,]+), ([^,]+), ([^,]+),/.exec(style.transform);
+              if (matrix !== null && (Number(matrix[2]) !== 0 || Number(matrix[3]) !== 0)) return "turned";
+              const resized = matrix !== null && (Number(matrix[1]) !== 1 || Number(matrix[4]) !== 1);
+              if (resized || (style.scale !== "none" && style.scale !== "1")) kind = "scaled";
+            }
+            return kind;
+          };
           const intersection = (target, box = rectOf(target)) => {
             if (box.width <= 0 || box.height <= 0) return { intersects: false, ratio: 0 };
             let left = Math.max(0, box.left);
@@ -1081,23 +1095,37 @@ internal static class PageScript
             const aimY = after.point?.y ?? Math.round(after.top + after.height / 2);
             return { box: { x: aimX - 0.5, y: aimY - 0.5, width: 1, height: 1 }, moving };
           };
-          const aim = (box) => {
-            const left = Math.max(0, box.x);
-            const top = Math.max(0, box.y);
-            const right = Math.min(viewWidth(), box.x + box.width);
-            const bottom = Math.min(viewHeight(), box.y + box.height);
-            if (right <= left || bottom <= top) return { ok: false, reason: "it is outside the viewport" };
+          const aim = (box, within = { left: 0, top: 0, right: viewWidth(), bottom: viewHeight() }) => {
+            const left = Math.max(within.left, box.x);
+            const top = Math.max(within.top, box.y);
+            const right = Math.min(within.right, box.x + box.width);
+            const bottom = Math.min(within.bottom, box.y + box.height);
+            const turned = turnedOf(element) === "turned";
+            if (right <= left || bottom <= top) return { ok: false, reason: "it is outside the viewport", outside: true };
             const centre = args.exact === true
               ? { x: left + (right - left) / 2, y: top + (bottom - top) / 2 }
               : { x: pixel(left, right), y: pixel(top, bottom) };
             const hit = hitTestFor(element, centre.x, centre.y);
-            if (!hit.ok) return { ok: false, reason: hit.reason, covered: true };
-            return { ok: true, point: centre, box: boxOf(element) };
+            if (!hit.ok) return { ok: false, reason: hit.reason, covered: true, ...(turned ? { turned: true } : {}) };
+            return { ok: true, point: centre, box: boxOf(element), ...(turned ? { turned: true } : {}) };
           };
 
           if (op === "enabled") return checkEnabled(args.enabled === true);
           if (op === "box") return element.isConnected ? boxOf(element) : null;
           if (op === "hitTest") return element.isConnected ? hitTestFor(element, args.x, args.y) : { ok: false, detached: true, reason: "Node is detached from document" };
+          if (op === "aimWithin") {
+            const box = boxOf(element);
+            if (box === null) return { ok: false, reason: "it has no box on screen (hidden, or empty)" };
+            if (args.pageOnly === true) {
+              return aim(box, { left: args.left, top: args.top, right: args.right, bottom: args.bottom });
+            }
+            return aim(box, {
+              left: Math.max(0, args.left),
+              top: Math.max(0, args.top),
+              right: Math.min(viewWidth(), args.right),
+              bottom: Math.min(viewHeight(), args.bottom),
+            });
+          }
           if (op === "swipeArea") {
             const ready = checkEnabled(false);
             if (!ready.ok) return ready;
@@ -1184,6 +1212,39 @@ internal static class PageScript
         """;
 
     /// <summary>
+    /// The box of a drag's source or drop target in its own frame, and how much of it is in view, upstream's <c>dragTargetPreview</c> in
+    /// <c>web/src/chromium/in-page/node-ops.ts</c>. A <c>display: contents</c> element has no box of its own: its contents' box stands
+    /// for it, and its first rendered element, or else its parent, is what the viewport is measured on.
+    /// </summary>
+    public const string DragTargetPreview = """
+        (element) => {
+          const view = element.ownerDocument.defaultView ?? window;
+          const sized = (rect) => rect.width > 0 && rect.height > 0;
+          let rect = [...element.getClientRects()].find(sized);
+          let anchor = element;
+          if (rect === undefined && view.getComputedStyle(element).display === "contents") {
+            const range = element.ownerDocument.createRange();
+            range.selectNodeContents(element);
+            const contents = range.getBoundingClientRect();
+            if (sized(contents)) rect = contents;
+            anchor = [...element.querySelectorAll("*")].find((child) => [...child.getClientRects()].some(sized)) ?? element.parentElement ?? element;
+          }
+          if (rect === undefined) return { box: null, ratio: 0 };
+          const box = { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+          if (typeof view.IntersectionObserver !== "function") return { box, ratio: 1 };
+          return new Promise((resolve) => {
+            const observer = new view.IntersectionObserver((entries) => {
+              observer.disconnect();
+              resolve({ box, ratio: Math.min(1, entries.at(-1)?.intersectionRatio ?? 0) });
+            });
+            observer.observe(anchor);
+            // The native frame: under Playwright's clock, the page's own would queue a timer in the page's fake clock.
+            (view.__pwClock?.builtins ?? view).requestAnimationFrame(() => {});
+          });
+        }
+        """;
+
+    /// <summary>
     /// Reports where a point of an iframe's document lands in the viewport of its parent document, whether the iframe is hit there, whether
     /// it or an ancestor is animating, and can scroll it into view on an alignment. Upstream's <c>FRAME_BOX</c> in <c>web/src/chromium/page.ts</c>.
     /// Runs on the iframe element handle in its parent document.
@@ -1243,7 +1304,36 @@ internal static class PageScript
             const parsed = Number.isFinite(parseFloat(computed.zoom)) ? parseFloat(computed.zoom) : value;
             return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
           };
+          const is3dTransform = (computed) => {
+            if (computed.perspective && computed.perspective !== "none") return true;
+            const transform = computed.transform;
+            if (transform !== "none" && (transform.startsWith("matrix3d") || /(?:rotate[XYZ]|translate3d|translateZ|scale3d|perspective|matrix3d)\(/.test(transform))) return true;
+            const rotate = computed.rotate;
+            if (rotate && rotate !== "none" && /(?:^|\s)(?:x|y|z|3d)(?:\s|$)/i.test(rotate)) return true;
+            const scale = computed.scale;
+            return !!scale && scale !== "none" && scale.trim().split(/\s+/).length > 2;
+          };
+          const mapsPlainly = (computed) =>
+            !is3dTransform(computed) &&
+            !(computed.translate && computed.translate !== "none") &&
+            !(computed.offsetPath && computed.offsetPath !== "none");
+          const hasTransform = (computed) =>
+            (computed.transform && computed.transform !== "none") ||
+            (computed.rotate && computed.rotate !== "none") ||
+            (computed.scale && computed.scale !== "none") ||
+            (computed.translate && computed.translate !== "none");
           const above = (element) => element.assignedSlot ?? element.parentElement ?? (element.getRootNode().host ?? null);
+          const topSelector = [":modal", ":popover-open", ":fullscreen"].filter((selector) => {
+            try {
+              Element.prototype.matches.call(el, selector);
+              return true;
+            } catch {
+              return false;
+            }
+          }).join(", ");
+          const onTop = (element) => topSelector !== "" && Element.prototype.matches.call(element, topSelector);
+          const drawsTransform = (element, computed) =>
+            computed.display !== "contents" && (computed.display !== "inline" || element === el || element instanceof SVGElement);
           const measure = () => {
             const style = getComputedStyle(el);
             const width = el.offsetWidth;
@@ -1254,10 +1344,16 @@ internal static class PageScript
             let around = [1, 0, 0, 1];
             const hasGeoAnim = (node) => node.getAnimations?.().some((animation) => (animation.pending || animation.playState === "running") && mayAffectGeometry(animation)) ?? false;
             let animated = hasGeoAnim(el);
+            let layered = onTop(el);
+            let mapped = mapsPlainly(style);
             for (let at = above(el); at !== null; at = above(at)) {
-              if (!animated && hasGeoAnim(at)) animated = true;
               const atStyle = getComputedStyle(at);
               zoom *= zoomOf(atStyle);
+              if (layered) continue;
+              if (!animated && hasGeoAnim(at)) animated = true;
+              layered = onTop(at);
+              if (!drawsTransform(at, atStyle)) continue;
+              if (!mapsPlainly(atStyle) || hasTransform(atStyle)) mapped = false;
               const outer = matrixOf(atStyle);
               if (outer === undefined) continue;
               const [a, b, c, d] = around;
@@ -1276,6 +1372,10 @@ internal static class PageScript
               };
             };
             const corners = [map(0, 0), map(width, 0), map(0, height), map(width, height)];
+            const zero = corners[0];
+            const unitX = map(1, 0);
+            const unitY = map(0, 1);
+            const scaled = [unitX.x - zero.x - 1, unitX.y - zero.y, unitY.x - zero.x, unitY.y - zero.y - 1].some((delta) => Math.abs(delta) > 1e-6);
             const bounds = el.getBoundingClientRect();
             const left = bounds.left - Math.min(...corners.map((corner) => corner.x));
             const top = bounds.top - Math.min(...corners.map((corner) => corner.y));
@@ -1284,6 +1384,8 @@ internal static class PageScript
               point: { x: left + inner.x, y: top + inner.y },
               box: { left: bounds.left, top: bounds.top, width: bounds.width, height: bounds.height },
               animated,
+              scaled,
+              mapped,
             };
           };
           const checkHit = (point) => {
@@ -1317,8 +1419,8 @@ internal static class PageScript
               measured = measure();
             }
           }
-          const { point, box, animated } = measured;
-          return { x: point.x, y: point.y, hit: hitTest ? checkHit(point) : true, box, animated };
+          const { point, box, animated, scaled, mapped } = measured;
+          return { x: point.x, y: point.y, hit: hitTest ? checkHit(point) : true, box, animated, scaled, mapped };
         }
         """;
 
@@ -1542,6 +1644,102 @@ internal static class PageScript
           const centre = ({ left, top, width, height }) => [left + width / 2, top + height / 2];
           const topmost = (x, y) => root.elementsFromPoint(x, y).find((hit) => hit === node || labels.some((label) => label.contains(hit)));
           const pressesInteractive = (label, hit) => label.contains(hit?.closest(INTERACTIVE) ?? null);
+          const pointKey = Symbol.for("e2e.standInPoint");
+          for (const label of labels) delete label[pointKey];
+          const doc = node.ownerDocument;
+          const view = doc.defaultView;
+          const parentOf = (at) => at.assignedSlot ?? at.parentElement ?? (at.parentNode instanceof ShadowRoot ? at.parentNode.host : null);
+          const deepAt = (x, y) => {
+            if (typeof doc.elementFromPoint !== "function") return null;
+            let hit = doc.elementFromPoint(x, y);
+            let depth = 0;
+            while (hit !== null && depth < 32) {
+              depth += 1;
+              const shadow = hit.shadowRoot;
+              if (shadow === null) break;
+              const inner = shadow.elementFromPoint?.(x, y) ?? shadow.elementsFromPoint?.(x, y)?.[0] ?? null;
+              if (inner === null || inner === hit) break;
+              hit = inner;
+            }
+            return hit;
+          };
+          const hitTestFor = (x, y) => {
+            const hit = deepAt(x, y);
+            if (hit === null) return false;
+            const control = node.matches("input, textarea, select") ? node : (node.closest("button, [role=button], a, [role=link]") ?? node);
+            for (let at = hit; at !== null; at = parentOf(at)) if (at === node || at === control) return true;
+            for (let at = hit; at !== null; at = parentOf(at)) {
+              if (at instanceof HTMLLabelElement) {
+                if (at.control === node) return true;
+                break;
+              }
+              let interactive = false;
+              try { interactive = at.matches(INTERACTIVE); } catch {}
+              if (interactive) break;
+            }
+            return false;
+          };
+          const isClippedHiddenCheckbox = () => {
+            const own = node.getBoundingClientRect();
+            if (own.width <= 0 || own.height <= 0) return true;
+            const style = view.getComputedStyle(node);
+            return (
+              style.clip === "rect(0px, 0px, 0px, 0px)" ||
+              style.clip === "rect(0px 0px 0px 0px)" ||
+              /^inset\(\s*(?:50%|100%)\s*\)$/.test(style.clipPath ?? "") ||
+              (own.width <= 1 && own.height <= 1 && (style.overflow === "hidden" || style.overflow === "clip" || style.overflowX === "hidden" || style.overflowX === "clip"))
+            );
+          };
+          const visibleLabels = () => {
+            const found = [];
+            for (const label of labels) {
+              if (!label.checkVisibility({ visibilityProperty: true })) continue;
+              const box = label.getBoundingClientRect();
+              if (box.width > 0 && box.height > 0) found.push(label);
+            }
+            return found;
+          };
+          const verifiedLabelPoint = (label) => {
+            if (typeof doc.elementFromPoint !== "function") return null;
+            const r = label.getBoundingClientRect();
+            const left = Math.max(0, r.left);
+            const top = Math.max(0, r.top);
+            const right = Math.min(view.innerWidth, r.right);
+            const bottom = Math.min(view.innerHeight, r.bottom);
+            if (right <= left || bottom <= top) return null;
+            const width = right - left;
+            const height = bottom - top;
+            const clampX = (value) => Math.min(Math.floor(right - 0.001), Math.max(Math.ceil(left), Math.round(value)));
+            const clampY = (value) => Math.min(Math.floor(bottom - 0.001), Math.max(Math.ceil(top), Math.round(value)));
+            const cx = clampX(left + width / 2);
+            const cy = clampY(top + height / 2);
+            const candidates = [
+              [cx, cy],
+              [clampX(left + width * 0.25), cy],
+              [clampX(left + width * 0.75), cy],
+              [clampX(left + 2), cy],
+              [clampX(right - 2), cy],
+              [cx, clampY(top + 2)],
+              [cx, clampY(bottom - 2)],
+            ];
+            const seen = new Set();
+            for (const [x, y] of candidates) {
+              const key = `${x},${y}`;
+              if (seen.has(key)) continue;
+              seen.add(key);
+              if (hitTestFor(x, y)) return { x, y };
+            }
+            return null;
+          };
+          const labelFallback = () => {
+            const shown = visibleLabels();
+            if (shown.length === 0) return null;
+            for (const label of shown) {
+              const point = verifiedLabelPoint(label);
+              if (point !== null) return { label, point };
+            }
+            return { label: shown[0], point: null };
+          };
           node.scrollIntoView({ block: "nearest", inline: "nearest" });
           const box = node.getBoundingClientRect();
           if (!hasBox(box)) {
@@ -1556,7 +1754,13 @@ internal static class PageScript
           }
           const [x, y] = centre(box);
           const hit = topmost(x, y);
-          if (hit === undefined) throw new Error(unrendered);
+          if (hit === undefined) {
+            if (!isClippedHiddenCheckbox()) throw new Error(unrendered);
+            const fallback = labelFallback();
+            if (fallback === null) throw new Error(unrendered);
+            fallback.label[pointKey] = fallback.point;
+            return fallback.label;
+          }
           const label = labels.find((own) => own.contains(hit));
           if (label === undefined || pressesInteractive(label, hit)) return null;
           const outer = label.getBoundingClientRect();
@@ -1565,13 +1769,32 @@ internal static class PageScript
         """;
 
     // Runs in the page (upstream's controlPoint): where a click on the label lands, the centre of its control relative to the label, or
-    // null for a control with no box, which takes the label's centre.
+    // null for a control with no box, which takes the label's centre. For a clipped checkbox its label draws (upstream's labelFallback),
+    // PickStandIn leaves the verified point of the label, or null for the label's centre.
     public const string ControlPoint = """
         (label) => {
+          const pointKey = Symbol.for("e2e.standInPoint");
+          const fallback = label[pointKey];
+          if (fallback !== undefined) {
+            delete label[pointKey];
+            if (fallback === null) return null;
+            const outer = label.getBoundingClientRect();
+            return { x: fallback.x - outer.left, y: fallback.y - outer.top };
+          }
           const box = label.control?.getBoundingClientRect();
           if (box === undefined || box.width === 0 || box.height === 0) return null;
           const outer = label.getBoundingClientRect();
           return { x: box.left + box.width / 2 - outer.left, y: box.top + box.height / 2 - outer.top };
+        }
+        """;
+
+    // The border width Playwright's injected <c>getElementBorderWidth</c> reads, in whole CSS pixels: how far the padding box sits inside the
+    // border box a click position is measured from.
+    public const string BorderWidth = """
+        (node) => {
+          if (node.nodeType !== 1 || !node.ownerDocument || !node.ownerDocument.defaultView) return { left: 0, top: 0 };
+          const style = node.ownerDocument.defaultView.getComputedStyle(node);
+          return { left: parseInt(style.borderLeftWidth || "", 10) || 0, top: parseInt(style.borderTopWidth || "", 10) || 0 };
         }
         """;
 

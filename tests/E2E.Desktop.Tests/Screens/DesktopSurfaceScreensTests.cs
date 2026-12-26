@@ -162,10 +162,44 @@ public sealed class DesktopSurfaceScreensTests : ScreensTestBase
     }
 
     [Fact]
-    public void Declares_screens_with_no_open_since_only_the_app_opens_a_window()
+    public async Task Launches_the_app_once_per_handle_and_again_after_the_handle_closed_it()
     {
-        var screens = DesktopEngine.Create().Screens;
-        Assert.NotNull(screens);
-        Assert.Null(screens.Open);
+        var (_, scenario) = ScriptedAppOf([Main]);
+        var (surface, fake) = await Initialized(NewFake(scenario));
+        Open(surface);
+        await surface.OpenAppAsync(Operation());
+        await surface.OpenAppAsync(Operation());
+        Assert.Single(fake.Of("launch"));
+        await surface.CloseAppAsync(Operation(timeoutMs: 2_000));
+        await surface.OpenAppAsync(Operation());
+        Assert.Equal(2, fake.Of("launch").Count);
+        await surface.CloseAsync(CancellationToken.None, 2_000);
+    }
+
+    [Fact]
+    public async Task Declares_screens_with_no_open_since_only_the_app_opens_a_window()
+    {
+        var fake = NewFake();
+        var engine = DesktopEngine.Create(new DesktopOptions { Settle = false }, () => fake, new DesktopHost("darwin"));
+        var worker = await engine.Start!(
+            new EngineStartOptions<DesktopWorkerData>
+            {
+                ProjectRoot = Directory.GetCurrentDirectory(),
+                App = new EngineAppInfo { BundleId = "dev.e2e.spike.form" },
+                OnNotice = Logs.Add,
+            }
+        );
+        try
+        {
+            var handle = await worker.Open(new EngineOpenOptions());
+            var screens = handle.Screens;
+            Assert.NotNull(screens);
+            Assert.Null(screens.Open);
+        }
+        finally
+        {
+            // The worker's dispose closes what the handle holds.
+            await worker.Dispose(new EngineDisposeOptions());
+        }
     }
 }

@@ -5,7 +5,7 @@ sidebar:
   label: Writing an engine
 ---
 
-This page ports upstream's `docs/writing-an-engine.mdx`. An engine connects `Screen`, `App`, and agent calls to a UI platform through the `E2E.Engine` contract. Write one to test a desktop app, a TV, or another platform. `WebEngineAdapter`, `MobileEngineAdapter`, and `WinAppEngineAdapter` implement the same public `IEngine` and `IEngineSession` and are complete examples.
+This page ports upstream's `docs/writing-an-engine.mdx`. An engine connects `Screen`, `App`, and agent calls to a UI platform through the `E2E.Engine` contract. Write one to test a desktop app, a TV, or another platform. `WebEngineAdapter` and `DesktopEngineAdapter` implement the same public `IEngine` and `IEngineSession`, and `MobileEngine` and `WinAppEngine` are complete `Engine<TWorkerData>` examples.
 
 An engine runs in the test's own process. Upstream's out-of-process engine protocol is ported in part: the server, the transports, and the client are, and the runner, `E2EFixture`, and `E2EHost.OpenAsync` run an `EngineHandle` target, and `Launch.LaunchAsync` takes an `EngineHandle` as its first argument. A .NET engine is two classes: an `IEngine` that describes it and starts a session, and an `IEngineSession` that drives one attempt. The SPI layer (`EngineManifest.DefineEngine` and `EngineSessionFactory.CreateEngineSession`, upstream's `defineEngine` and `createEngineSession`) is an alternative for an engine written as a set of functions; it checks the spec when it is built and runs the same routing rules as upstream. The test runner still takes an `IEngine`.
 
@@ -106,7 +106,7 @@ To open a session from your own runner, set `OpenHostOptions.EngineFactory` (see
 
 - `Version` is required. The report names it, and a saved session restores only under the version that saved it. The replay cache doesn't key on it; it keys on `Name`, which defaults to `Platform`.
 - Core resolves every `Screen` query through `LocateAsync`. Over a semantic tree, call `ExpressionResolution.ResolveExpression` on the observation. See [Capabilities](#capabilities).
-- The port's `e2e.config.json` names a platform, not a live engine. The `e2e explore`, `e2e mcp`, and `e2e doctor` commands build `web`, `ios`, `android`, and `windows` targets only. A custom engine reaches a test through `CreateEngine` (or `CreateEngineHandle` for a handle), and `ExploreOptions.Engine` or `ExploreOptions.EngineHandle` for `Explore.ExploreAsync`.
+- The port's `e2e.config.json` names a platform, not a live engine. The `e2e explore`, `e2e mcp`, and `e2e doctor` commands build `web`, `ios`, `android`, and `windows` targets only. A custom engine reaches a test through `CreateEngine` (or `CreateEngineHandle` for a handle and `CreateEngineDefinition` for an `Engine<TWorkerData>`), and `ExploreOptions.Engine`, `ExploreOptions.EngineHandle` or `ExploreOptions.EngineDefinition` for `Explore.ExploreAsync`.
 
 ## Capabilities
 

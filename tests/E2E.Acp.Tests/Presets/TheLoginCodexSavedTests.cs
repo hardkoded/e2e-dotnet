@@ -259,8 +259,8 @@ public sealed class TheLoginCodexSavedTests : PresetsTestBase
         };
         var executor = InProject(directory, () => AcpExecutor.Codex(new AcpAgentOptions { Env = variables }));
         var world = new TodoPage().World();
-        var engine = new HookedEngine(new DocumentEngineAdapter(world));
-        await using var session = await StartAsync(executor, world, engine: engine);
+        var engine = new HookedEngine(DocumentEngine.Create(world));
+        await using var session = await StartAsync(executor, world, definition: engine.Engine);
         await session.Agent.ActAsync("add a todo");
         File.WriteAllText(Path.Combine(home, "auth.json"), Login(new { OPENAI_API_KEY = before }));
         // The screen is read after the step has started and before its turn ends: a login saved then is one the turn renewed.

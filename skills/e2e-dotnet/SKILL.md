@@ -193,6 +193,7 @@ targets run on one engine object, and its worker shuts down after its tests.
   `WebContext.WaitForURLAsync` waits on the active tab. A string is a URL glob (a
   URL with no wildcard matches exactly), a `Regex` tests the full URL, and the
   default timeout is the test timeout.
+- **Drags with the mouse (web):** `DragToAsync` scrolls a drop target that shows into view before the press, and fails `NOT_ACTIONABLE`, with nothing pressed, when the target cannot take the drag then.
 - **Touchscreens:** set `WebEngineOptions.Touchscreen = true` (Chromium only; Firefox and WebKit fail with `UNSUPPORTED_CAPABILITY`, and a persistent context fails with `INVALID_CONFIG`) or `ElectronOptions.Touchscreen = true` to emulate a touchscreen. `ClickAsync()`/`DblClickAsync()` stay mouse input while `TapAsync()`, `DoubleTapAsync()`, `CheckAsync()`, `UncheckAsync()`, `LongPressAsync()`, `DragToAsync()`, `SwipeAsync()`, and touch point actions send touch input (topic `writing-tests`, "Actions"; docs references `web` and `electron`). A swipe's first move goes just past the touch slop, as upstream's `panStart` does, and a swipe that ends while the finger still moves lets the page coast on. `Touchscreen = true` also joins the engine's `ReplayProfile()`, so replay-cache entries recorded with touch never serve a mouse target. A custom engine returns the non-secret settings that change what the agent sees from `ReplayProfile(overrides)` (a `JsonObject`, or `null` for the defaults); `overrides` are the launch's own.
 - **Closing launched contexts:** `Launch.LaunchAsync` returns the first context and `CreateAsync` opens siblings on the same worker.
   Close each context you own (`await using` or `CloseAsync()`): closing one never closes the others, and the worker, the
@@ -205,7 +206,7 @@ targets run on one engine object, and its worker shuts down after its tests.
 - **Storage:** `Context.Context!.Storage` (`GetAsync()`, `SetAsync(blob)`, `ClearAsync()`) reads, restores, or clears the context's cookies and
   local storage, on a test's own context too. `SetAsync` and `ClearAsync` leave the app closed: call `App.OpenAsync()` next. On a device `ClearAsync` resets the app's
   permissions with its data (on an iOS simulator too: a local or Limrun one keeps notifications, and a runtime that cannot reset them, or a Revyl that
-  declines, keeps them all), and the next `App.OpenAsync()` applies the configured permissions again. On a supported mobile device (a local iOS simulator on macOS, a local Android
+  declines, keeps them all), and the next `App.OpenAsync()` applies the configured permissions again. On a local iOS simulator it also empties the app's App Groups, so other apps that share a group lose that data too. On a supported mobile device (a local iOS simulator on macOS, a local Android
   emulator or device, or a leased device whose `IDeviceProvider.Storage` is set) `GetAsync()` reads the app's persisted data and `SetAsync` replaces
   it, so `[E2ESetup]` and `[E2ESession]` work there (topic `mobile`, "Session storage"); a physical iOS device, a remote daemon, an attached
   session, and a provider without `Storage` fail with `UNSUPPORTED_CAPABILITY`.
@@ -243,7 +244,9 @@ targets run on one engine object, and its worker shuts down after its tests.
   what the browser does flat on it (`GotoAsync`, `CookiesAsync`, `SetCookiesAsync` — a `url` cookie gets the RFC 6265 default path without its final slash; a malformed cookie, or on Chromium `SameSite = "None"` without an effective `Secure`, is `INVALID_ARGUMENT` and sets nothing —, `WaitForDownloadAsync`, `Expect.That(context)`), `Platform` (`"web"`), and
   `Metadata` (`WebMetadata`: browser and version). `E2ETest` has it as `WebContext`
   (`ElectronTest`, `DesktopTest` and `MobileAppTest` have `ElectronContext`,
-  `DesktopContext` and `MobileContext`). The port has no `Browser`, `Device`,
+  `DesktopContext` and `MobileContext`; on `DesktopTest` and `ElectronTest` the
+  context itself is `WindowContext`, and `DesktopContext` is the
+  `DesktopContextMembers` the engine adds: `Keyboard` and `CloseAppAsync`). The port has no `Browser`, `Device`,
   `Electron` or `Desktop` fixture, and no tabs or window calls beside
   `ScreensAsync` and `WaitForScreenAsync`. Steps are recorded as `context.goto`,
   `context.cookies`, and so on. `WebContext.SetNetworkAsync(WebNetworkState.Offline)`
@@ -257,11 +260,15 @@ targets run on one engine object, and its worker shuts down after its tests.
   When the tab has no page in that direction, `Screen.BackAsync()` and
   `WebContext.ForwardAsync()` fail and stay on the current URL. A new tab
   keeps `about:blank` in its history, so back from the first loaded page goes
-  there instead of failing; a tab opened to a URL with `target="_blank"` or
-  `window.open(url)` does not.
+  there instead of failing, except on Firefox, which drops that `about:blank`;
+  a tab opened to a URL with `target="_blank"` or `window.open(url)` has no
+  entry behind it.
 - **Window size over CDP:** on a headless Chromium attached over CDP,
-  `outerWidth` and `outerHeight` match the viewport; a `resize` listener can
-  still read the larger `outerHeight` from before the window is sized.
+  `outerWidth` and `outerHeight` match the viewport. The page's `resize` event
+  can still read the larger framed `outerHeight` Playwright sets first; the
+  engine fires a second, untrusted `resize` event as best effort once the
+  window matches, so store the latest values instead of using `{ once: true }`
+  or ignoring untrusted events.
 - **Downloads:** `WebContext.WaitForDownloadAsync` and `WaitForDownloadsAsync`
   return the saved file itself: `Path` is its absolute path (there is no
   `AbsolutePath`), with the bytes the app served, and it is deleted when the
@@ -342,7 +349,7 @@ targets run on one engine object, and its worker shuts down after its tests.
   `APP_UNREACHABLE`, and so does every later test on a target that depends on
   it. Fix the server (set its `Log`) and run again.
 - **Uncaught errors in `e2e explore`:** an uncaught exception or unobserved task exception in the CLI's process, such as one an engine leaves, is `UNCAUGHT_ERROR`: the exploration stops, services shut down, and it exits 3.
-- **Signals in `e2e explore` and `e2e doctor`:** the first Ctrl-C, `SIGTERM`, or closed terminal interrupts (exit 130), a second Ctrl-C or `SIGTERM` cuts the teardown of services short, and a third exits at once.
+- **Signals in `e2e explore` and `e2e doctor`:** the first Ctrl-C, `SIGTERM`, or closed terminal interrupts (exit 130), a second Ctrl-C or `SIGTERM` cuts the teardown of services short, and a third exits at once. A stopped run or exploration waits at most `cleanupTimeout` for an engine that is still preparing, then reports `CLEANUP_TIMEOUT` and releases what it prepares late. An interrupted `e2e explore` that had started prints `interrupted`, its run errors, and the summary. In `e2e explore`, teardown failures (a failed engine finish or service stop) are still `cleanup` run errors in `report.json`.
 - **Unreachable apps:** when a navigation fails with `APP_UNREACHABLE`, the error message's hint says, for an app a service serves, to check that the service still serves it and to set `Log` on its `server()`; for a fixed `app.url`, to start the app there, point `app.url` at where it runs, or serve it from a `server()` service.
 - **Run facts:** `report.json` names the checkout in `run.git` and the CI run
   in `run.ci` (`provider`, `runId`, `attempt`, `job`, `url`, `pullRequest`).

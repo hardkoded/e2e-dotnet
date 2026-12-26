@@ -480,7 +480,8 @@ internal static partial class ReadSelector
                 null,
                 exact ? "=" : "*=",
                 exact,
-                includeHidden
+                includeHidden,
+                Glyphless: true
             );
         return RoleNameSelector(body);
     }
@@ -520,14 +521,15 @@ internal static partial class ReadSelector
           const readerOf = () => {
         {{ReadSemantics.PlainAttributeKey}}
         {{ReadSemantics.Prelude}}
-            return { nameOf };
+            return { matchedNameOf };
           };
           const normalize = (text) => text.replace(/[\u200b\u00ad]/gu, "").trim().replace(/\s+/gu, " ");
           const queryAll = (root, selector) => {
             if (root.nodeType !== 1) return [];
             const reader = readerOf();
             const body = JSON.parse(selector);
-            const name = normalize(reader.nameOf(root, body.role, true, body.includeHidden === true) ?? "");
+            const includeHidden = body.includeHidden === true;
+            const name = normalize(reader.matchedNameOf(root, body.role, includeHidden, body.glyphless === true) ?? "");
             if (body.patternSource !== undefined) {
               const pattern = new RegExp(body.patternSource, body.patternFlags ?? "");
               return pattern.test(name) ? [root] : [];
@@ -721,16 +723,30 @@ internal static partial class ReadSelector
                 {
                     return null;
                 }
+
+                while (i < rest.Length && char.IsWhiteSpace(rest[i]))
+                {
+                    i++;
+                }
             }
             else
             {
                 var valueStart = i;
-                while (i < rest.Length && rest[i] != ']' && !char.IsWhiteSpace(rest[i]))
+                while (i < rest.Length && IsUnquotedRoleValueChar(rest[i]))
                 {
                     i++;
                 }
 
+                if (i == valueStart)
+                {
+                    return null;
+                }
+
                 value = rest[valueStart..i];
+                while (i < rest.Length && char.IsWhiteSpace(rest[i]))
+                {
+                    i++;
+                }
             }
 
             if (i >= rest.Length || rest[i] != ']')
@@ -742,6 +758,10 @@ internal static partial class ReadSelector
             attributes.Add(new RoleAttribute(start, i - start, name, value, flags, op, isRegex, quoted, true));
         }
     }
+
+    private static bool IsUnquotedRoleValueChar(char c) =>
+        c >= '\x80'
+        || c is (>= '0' and <= '9') or (>= 'A' and <= 'Z') or (>= 'a' and <= 'z') or '_' or '-' or '+' or '.';
 
     private sealed record RoleAttribute(
         int Start,
@@ -832,6 +852,20 @@ internal static partial class ReadSelector
         }
         """;
 
+    // A JavaScript condition, true in a main world that recorded a closed shadow root and has no bridge to the utility world.
+    private static string UnbridgedClosedShadowRoots =>
+        $$"""((globalThis[Symbol.for("{{DocumentScripts.ClosedShadowRootsKey}}")]?.count ?? 0) > 0 && !(Symbol.for("{{DocumentScripts.ClosedShadowRootsBridgeKey}}") in globalThis))""";
+
+    /// <summary>
+    /// Whether the document of the element it is evaluated on recorded a closed shadow root that the utility world cannot search: one
+    /// recorded without <see cref="DocumentScripts.ClosedShadowRootsBridgeInitScript"/>, as in a document older than that script. .NET-only.
+    /// </summary>
+    public static readonly string HasClosedShadowRootsFunction =
+        $$"""(elements) => elements.length > 0 && {{UnbridgedClosedShadowRoots}}""";
+
+    /// <summary>The same check for a frame's main world, with no element argument (the CDP fallback of e2e-inc/e2e#3818). .NET-only.</summary>
+    public static readonly string HasClosedShadowRootsFrameFunction = $$"""() => {{UnbridgedClosedShadowRoots}}""";
+
     /// <summary>
     /// <see cref="ReadElementsFunction"/> for the matches of a utility-world query: null, which sends the locate to the main-world path,
     /// when the page removed a match between the query and this read, or when the document recorded a closed shadow root the utility
@@ -839,11 +873,7 @@ internal static partial class ReadSelector
     /// </summary>
     public static readonly string ReadOffPageFunction = $$"""
         (first, arg) => {
-          const roots = globalThis[Symbol.for("e2e.closedShadowRoots")];
-          const bridged = Symbol.for({{JsonSerializer.Serialize(
-            DocumentScripts.ClosedShadowRootsBridgeKey
-        )}}) in globalThis;
-          if ((roots?.count ?? 0) > 0 && !bridged) return null;
+          if ({{UnbridgedClosedShadowRoots}}) return null;
           if (!arg.elements.every((element) => element.isConnected)) return null;
           // Each element keeps the mark e2e-read leaves on the ones it read.
           const key = Symbol.for({{JsonSerializer.Serialize(ReadsKey)}});
@@ -920,6 +950,7 @@ internal static partial class ReadSelector
         string? PatternFlags,
         string Op,
         bool CaseSensitive,
-        bool IncludeHidden
+        bool IncludeHidden,
+        bool? Glyphless = null
     );
 }

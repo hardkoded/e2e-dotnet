@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections.Concurrent;
+using System.Text.Json.Nodes;
 using E2E.Engine;
 using E2E.Reports;
 using E2E.Tests.Agent;
@@ -12,23 +14,37 @@ using Explorer = E2E.Explore;
 namespace E2E.Tests.Explore;
 
 /// <summary>
-/// .NET-only: what <c>e2e explore</c> reports when the engine's <c>finish</c> hook fails. Upstream runs the exploration as a run, which
-/// records a cleanup failure as a run error and folds it into the exit code (<c>run/runner.ts</c>, <c>currentExitCode</c>); the port's
-/// exploration has no runner, so these read the outcome <see cref="Explorer.ExploreAsync"/> returns. No upstream <c>it</c> covers it.
+/// .NET-only: what <c>e2e explore</c> reports when the engine's <c>finish</c> hook fails, or a service fails to stop, including while a
+/// caller's cancel runs the teardown. Upstream runs the exploration as a run, which records a cleanup failure as a run error and folds it
+/// into the exit code (<c>run/runner.ts</c>, <c>currentExitCode</c>); the port's exploration has no runner, so these read the outcome
+/// <see cref="Explorer.ExploreAsync"/> returns or the report its cancelled call left. No upstream <c>it</c> covers it.
 /// </summary>
 public sealed class ExploreCleanupTests
 {
-    private static EngineHandle FinishFailing(Exception failure) =>
-        EngineHandleWrap.Wrap(new ScreenshotEngine(CounterPage.World(), _ => ScreenshotEngine.Png()).Handle, spec =>
-            spec with
-            {
-                Prepare = _ => Task.FromResult<EnginePrepareResult?>(new EnginePrepareResult()),
-                Finish = _ => Task.FromException(failure),
-            }
-        );
+    private static Engine<object> FinishFailing(Exception failure) =>
+        ExploreHarness.Engine().Engine with
+        {
+            Prepare = _ =>
+                Task.FromResult(new EnginePrepareResult<object> { Dispose = _ => Task.FromException(failure) }),
+        };
 
     private static ExploreModel Finishing() =>
         new(_ => ExploreModel.Finish("Looked."), _ => ExploreModel.Done("passed", "unused"));
+
+    private static ExploreModel BlockingAfterAStep() =>
+        new(_ => ExploreModel.Step("Counter", "Look at the counter"), _ => ModelResponses.Call("observe", new { }));
+
+    private static string ReportFileOf(string root) => Path.Combine(root, ".e2e", "report.json");
+
+    private static async Task<JsonNode> ReadReportAsync(string root) =>
+        JsonNode.Parse(await File.ReadAllTextAsync(ReportFileOf(root)))!;
+
+    private static async IAsyncEnumerable<object> StopThrows(string message)
+    {
+        await Task.Yield();
+        yield return new object();
+        throw new InvalidOperationException(message);
+    }
 
     [Fact]
     public async Task Returns_the_outcome_with_a_failed_finish_as_an_infrastructure_error()
@@ -95,5 +111,79 @@ public sealed class ExploreCleanupTests
         var error = Assert.IsType<EngineException>(outcome.Error);
         Assert.Equal("CLEANUP_TIMEOUT", error.Code);
         Assert.DoesNotContain("bookworm", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Records_a_failed_finish_as_a_cleanup_error_when_the_caller_cancels_the_exploration()
+    {
+        const string message = "lease release refused while the exploration was interrupted";
+        var facts = new ConcurrentQueue<RunEventFact>();
+        var root = TempRoot();
+        using var controller = new CancellationTokenSource();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            Explorer.ExploreAsync(
+                Options(
+                    root,
+                    BlockingAfterAStep().Model,
+                    [],
+                    engine: FinishFailing(new InvalidOperationException(message)),
+                    onEvent: runEvent =>
+                    {
+                        facts.Enqueue(runEvent.Fact);
+                        if (runEvent.Fact is ExploreEvent { Progress: ExploreProgress.StepStarted })
+                        {
+                            controller.Cancel();
+                        }
+                    }
+                ),
+                controller.Token
+            )
+        );
+
+        var report = ReportSerializer.Read((await ReadReportAsync(root)).AsObject());
+        Assert.Equal(130, report.Run.ExitCode);
+        Assert.Equal(ReportRunStatus.Interrupted, report.Run.Status);
+        Assert.Contains(report.Run.Errors, recorded =>
+            recorded.Phase == ErrorPhase.Cleanup
+            && recorded.Code == "ENGINE_FAILURE"
+            && recorded.Message.Contains(message, StringComparison.Ordinal)
+        );
+        Assert.Contains(facts.OfType<RunErrorEvent>(), runError =>
+            runError.Error.Message.Contains(message, StringComparison.Ordinal)
+        );
+    }
+
+    [Fact]
+    public async Task Records_a_service_stop_failure_as_a_cleanup_error_when_the_caller_cancels_the_exploration()
+    {
+        const string message = "could not flush the inbox while the exploration was interrupted";
+        var facts = new ConcurrentQueue<RunEventFact>();
+        var root = TempRoot();
+        var config = ExploreHarness.Config(root).WithService("inbox", Define.DefineService(_ => StopThrows(message)));
+        using var controller = new CancellationTokenSource();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            Explorer.ExploreAsync(Options(root, BlockingAfterAStep().Model, [], config: config, onEvent: runEvent =>
+                {
+                    facts.Enqueue(runEvent.Fact);
+                    if (runEvent.Fact is ExploreEvent { Progress: ExploreProgress.StepStarted })
+                    {
+                        controller.Cancel();
+                    }
+                }), controller.Token)
+        );
+
+        var report = ReportSerializer.Read((await ReadReportAsync(root)).AsObject());
+        Assert.Equal(130, report.Run.ExitCode);
+        Assert.Equal(ReportRunStatus.Interrupted, report.Run.Status);
+        Assert.Contains(report.Run.Errors, recorded =>
+            recorded.Phase == ErrorPhase.Cleanup
+            && recorded.Code == "SERVICE_STOP_FAILED"
+            && recorded.Message.Contains(message, StringComparison.Ordinal)
+        );
+        Assert.Contains(facts.OfType<RunErrorEvent>(), runError =>
+            runError.Error.Message.Contains(message, StringComparison.Ordinal)
+        );
     }
 }

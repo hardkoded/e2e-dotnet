@@ -48,7 +48,7 @@ public sealed class ProjectExpressionTests
 
     /// <summary>The step a role query's name projects to: our engine reading the reader's accessible name for the role.</summary>
     private static string RoleName(string role, string value, bool exact = true, bool includeHidden = false) =>
-        $"locator(e2e-role-name={{\"role\":\"{role}\",\"value\":\"{value}\",\"op\":\"{(exact ? "=" : "*=")}\",\"caseSensitive\":{(exact ? "true" : "false")},\"includeHidden\":{(includeHidden ? "true" : "false")}}})";
+        $"locator(e2e-role-name={{\"role\":\"{role}\",\"value\":\"{value}\",\"op\":\"{(exact ? "=" : "*=")}\",\"caseSensitive\":{(exact ? "true" : "false")},\"includeHidden\":{(includeHidden ? "true" : "false")},\"glyphless\":true}})";
 
     private const string SecureFieldSelector = "input[type=password i], input[autocomplete=current-password i]";
 

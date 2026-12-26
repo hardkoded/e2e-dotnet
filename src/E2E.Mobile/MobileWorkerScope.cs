@@ -9,9 +9,8 @@ namespace E2E.Mobile;
 /// <summary>
 /// One worker's scope on a mobile target: the surface the worker's handle drives, started by its first attempt and
 /// ended by its last. Upstream's <c>MobileWorkerScope</c> (<c>mobile/src/worker.ts</c>), which <c>startWorker</c>
-/// returns from a worker's <c>start</c>. .NET-only differences: a handle here serves one attempt at a time (the
-/// engine adapter's handle did as well). A second handle beside the first (<c>context.create()</c>, upstream's <c>openAnother</c>) is a
-/// <see cref="MobileEngine.BuildHandle"/> <c>Sibling</c>: a scope with a <paramref name="parent"/> that starts its surface on another free
+/// returns from a worker's <c>start</c>. .NET-only differences: a handle here serves one attempt at a time. A second handle beside the first (<c>context.create()</c>, upstream's <c>openAnother</c>) is a
+/// further handle of the worker's <c>Open</c>: a scope with a <paramref name="parent"/> that starts its surface on another free
 /// device under a session named after the parent's. The surface itself outlives the attempt on a leased device, as
 /// upstream's does: ending an attempt keeps its worker booted for the next one on the slot.
 /// </summary>
@@ -24,7 +23,7 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
     private RevocableHandle<MobileSurface>? _held;
     private Task? _disposal;
     private volatile bool _disposed;
-    private CancellationTokenSource _closing = new();
+    private readonly CancellationTokenSource _closing = new();
     private readonly HashSet<Task> _pending = [];
 
     /// <summary>What the worker's <c>init</c> named: its target, slot, and the environment <c>prepare</c> left. Upstream's worker data of <c>startWorker</c>.</summary>
@@ -32,20 +31,6 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
     {
         ArgumentNullException.ThrowIfNull(info);
         _init = info;
-
-        // .NET-only, temporary (#4431): the in-tree handle the engine bridge starts a worker on again after a dispose is one scope, so a start makes
-        // it a live worker again. A v2 worker is a scope of its own.
-        if (parent is null && _disposed)
-        {
-            lock (_pending)
-            {
-                _disposed = false;
-                _siblings.Clear();
-            }
-
-            _closing.Dispose();
-            _closing = new CancellationTokenSource();
-        }
     }
 
     /// <summary>The surface of the attempt running on this worker, if one is.</summary>
@@ -459,9 +444,6 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
             )
             .ConfigureAwait(false);
     }
-
-    /// <summary>Settles the attempt. A device session reports no failure that landed off a step's path, so there is nothing to rethrow.</summary>
-    internal Task SettleAttemptAsync(EngineCleanupContext context) => Task.CompletedTask;
 
     /// <summary>
     /// Ends the attempt within the cleanup budget. The disposal is bounded by the budget the host hands over; when it

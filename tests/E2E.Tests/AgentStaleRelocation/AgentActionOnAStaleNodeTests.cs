@@ -1055,17 +1055,33 @@ public sealed class AgentActionOnAStaleNodeTests
     [Fact]
     public async Task Rejects_positional_row_labels_numbers_ordinals_Rank_N_when_controls_have_no_unique_testId()
     {
-        foreach (var (first, second) in new[] { ("1", "2"), ("1st", "2nd"), ("Rank 1", "Rank 2") })
+        foreach (
+            var (first, second, withMenu) in new[]
+            {
+                ("1", "2", false),
+                ("1st", "2nd", false),
+                ("Rank 1", "Rank 2", false),
+                ("Rank 1", "Rank 2", true),
+            }
+        )
         {
             var counts = new Counts();
             var performedIds = counts.PerformedIds;
-            SemanticNode Row(int gen, string rank, string item) =>
-                ContainerNode(
+            SemanticNode Row(int gen, string rank, string item)
+            {
+                var row = ContainerNode(
                     $"row-{rank}-{gen}",
                     "listitem",
                     TextNode($"rank-{rank}-{gen}", rank),
                     ButtonNode($"btn-{item}-{gen}", "Open")
                 );
+                return withMenu
+                    ? row with
+                    {
+                        Children = [.. row.Children!, ButtonNode($"more-{row.Ref.Id}", "More")],
+                    }
+                    : row;
+            }
             var engine = EngineManifest.DefineEngine(
                 new EngineSpec
                 {

@@ -359,9 +359,10 @@ internal static class StateRunners
         var runner = new ScriptedRunner
         {
             HostPlatform = options.HostPlatform,
-            ExecText = (file, args, _) =>
+            ExecText = (file, given, _) =>
             {
-                Record(file, args);
+                Record(file, given);
+                IReadOnlyList<string> args = given is [_, "--set", ..] ? ["simctl", .. given.Skip(3)] : given;
                 if (file == "xcrun" && args[0] == "simctl" && args[1] == "get_app_container")
                 {
                     if (!sims.TryGetValue(args[2], out var sim))
@@ -613,12 +614,15 @@ internal sealed class StateHarness
         H = harness;
         _target = target;
         _runId = runId;
-        Handle = MobileEngine.BuildHandle(harness.Engine.Runtime);
     }
 
     public Harness H { get; }
 
-    public EngineHandle Handle { get; }
+    private TestWorker? _worker;
+    private EngineSessionHandle? _handle;
+
+    /// <summary>The handle of the latest attempt. Upstream's <c>h.handle</c>.</summary>
+    public EngineSessionHandle Handle => _handle ?? throw new InvalidOperationException("no handle: open one first");
 
     public FakeDeviceClient Fake => H.Fake;
 
@@ -628,15 +632,14 @@ internal sealed class StateHarness
     public MobileSurface Surface => Runtime.ActiveSurfaces.Single();
 
     /// <summary>Whether the opened handle declares storage. Upstream's <c>handle.storage !== undefined</c>.</summary>
-    public bool DeclaresStorage =>
-        EngineHandleBridge.ToSessionHandle(Handle, _runId, $"a{_attempts}").Storage is not null;
+    public bool DeclaresStorage => Handle.Storage is not null;
 
     /// <summary>The names of the hooks the opened handle's storage declares. Upstream's <c>Object.keys(handle.storage)</c>.</summary>
     public IReadOnlyList<string> StorageKeys
     {
         get
         {
-            var storage = EngineHandleBridge.ToSessionHandle(Handle, _runId, $"a{_attempts}").Storage;
+            var storage = Handle.Storage;
             return
             [
                 .. new[] { storage?.Get is null ? null : "get", storage?.Set is null ? null : "set" }
@@ -717,7 +720,7 @@ internal sealed class StateHarness
     }
 
     /// <summary>A worker's data for one device bound to slot 0, as <c>prepare</c> leaves it. Upstream's <c>resource</c> of <c>h.start</c>.</summary>
-    public static MobileWorkerData WorkerData(string target, string receiptDir, string? device = null) =>
+    public static MobileResource WorkerData(string target, string receiptDir, string? device = null) =>
         new()
         {
             RunId = "run-1",
@@ -732,14 +735,14 @@ internal sealed class StateHarness
 
     /// <summary>Starts a worker of the v2 engine and opens one handle on it. Upstream's <c>engine.start!(…)</c> then <c>worker.launch(…)</c>.</summary>
     public static async Task<(EngineWorker Worker, EngineSessionHandle Handle)> LaunchAsync(
-        Engine<MobileWorkerData> engine,
-        MobileWorkerData data,
+        Engine<MobileResource> engine,
+        MobileResource data,
         string projectRoot
     )
     {
         var worker = await engine
             .Start!(
-                new EngineStartOptions<MobileWorkerData>
+                new EngineStartOptions<MobileResource>
                 {
                     Worker = data,
                     ProjectRoot = projectRoot,
@@ -791,45 +794,20 @@ internal sealed class StateHarness
     private async Task StartAsync(IReadOnlyDictionary<string, string?> env, int slot)
     {
         _env = env;
-        await Handle
-            .Init!(
-                new EngineInitInfo
-                {
-                    RunId = _runId,
-                    TargetName = _target,
-                    WorkerSlot = slot,
-                    Env = env,
-                    ProjectRoot = H.Root,
-                    Log = _ => { },
-                }
-            )
+        _worker = await TestWorker
+            .StartAsync(H.Engine.Definition, H.Root, slot, _runId, env, targetName: _target)
             .ConfigureAwait(false);
     }
 
     /// <summary>Starts an attempt. Upstream's <c>h.open()</c>.</summary>
-    public async Task OpenAsync()
-    {
-        _attempts++;
-        await Handle
-            .StartAttempt!(
-                new EngineAttemptContext
-                {
-                    AttemptId = $"a{_attempts}",
-                    ArtifactsDir = Path.Combine(H.Root, "artifacts"),
-                    ResolveSecret = (_, _) => throw new InvalidOperationException("no secrets"),
-                    AppLog = _ => { },
-                    Navigation = _ => { },
-                    Environment = _ => { },
-                }
-            )
+    public async Task OpenAsync() =>
+        _handle = await (_worker ?? throw new InvalidOperationException("no worker: start one first"))
+            .OpenAsync($"a{++_attempts}")
             .ConfigureAwait(false);
-    }
 
     /// <summary>Ends the attempt. Upstream's <c>handle.dispose()</c> (<c>endAttempt</c>).</summary>
     public Task EndAttemptAsync(int timeoutMs = 10_000, CancellationToken signal = default) =>
-        Handle.EndAttempt!(
-            new EngineCleanupContext(signal, TimeSpan.FromMilliseconds(timeoutMs)) { AttemptId = $"a{_attempts}" }
-        );
+        Handle.Dispose!(new EngineDisposeOptions { Signal = signal, Timeout = TimeSpan.FromMilliseconds(timeoutMs) });
 
     /// <summary>Disposes the worker. Upstream's <c>h.worker.dispose()</c>.</summary>
     public Task DisposeWorkerAsync(
@@ -837,26 +815,31 @@ internal sealed class StateHarness
         CancellationToken? reuse = null,
         CancellationToken signal = default
     ) =>
-        Handle.Dispose!(
-            new EngineDisposeContext
+        _worker!.DisposeAsync(
+            new EngineDisposeOptions
             {
-                CleanupTimeout = TimeSpan.FromMilliseconds(timeoutMs),
+                Timeout = TimeSpan.FromMilliseconds(timeoutMs),
                 Signal = signal,
                 ReuseSignal = reuse,
             }
         );
 
+    /// <summary>The engine call of <paramref name="context"/>.</summary>
+    public static EngineCall Of(OperationContext context) =>
+        new(context.Signal, context.Timeout ?? TimeSpan.FromSeconds(30), context.Origin);
+
     /// <summary>Upstream's <c>handle.storage.get(call)</c>.</summary>
-    public Task<EngineStorageData> GetStorageAsync(OperationContext call) => Handle.State!.Capture!(call);
+    public Task<EngineStorageData> GetStorageAsync(OperationContext call) => Handle.Storage!.Get!(Of(call));
 
     /// <summary>Upstream's <c>handle.storage.set(state, call)</c>.</summary>
-    public Task SetStorageAsync(EngineStorageData state, OperationContext call) => Handle.State!.Restore!(state, call);
+    public Task SetStorageAsync(EngineStorageData state, OperationContext call) =>
+        Handle.Storage!.Set!(state, Of(call));
 
     /// <summary>Upstream's <c>handle.openApp(options, call)</c>.</summary>
-    public Task OpenAppAsync(OperationContext call) => Handle.Session!.OpenApp!(null, call);
+    public Task OpenAppAsync(OperationContext call) => Handle.OpenApp!(null, Of(call));
 
     /// <summary>Upstream's <c>handle.observe({}, call)</c>.</summary>
-    public Task ObserveAsync(OperationContext call) => Handle.Observe!(call, null);
+    public Task ObserveAsync(OperationContext call) => Handle.Observe!(null, Of(call));
 }
 
 /// <summary>A device provider with storage hooks a test scripts. Upstream's object literals of <c>DeviceProvider</c> in the state tests.</summary>

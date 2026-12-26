@@ -108,7 +108,7 @@ internal static class AttachFixture
         DeviceBindings.Decode(prepared.Env[Harness.PoolVariableIn(prepared.Env, "IOS")]) ?? [];
 
     /// <summary>Starts the worker of slot 0 on what prepare left, as a worker that did <c>init</c> and <c>startAttempt</c> does.</summary>
-    public static async Task<DeviceSession> OpenAsync(
+    public static async Task<MobileSurface> OpenAsync(
         Harness h,
         MobilePrepareResult prepared,
         string? artifactsDir = null,
@@ -116,43 +116,19 @@ internal static class AttachFixture
         object? overrides = null
     ) => await h.Boot(target, env: Harness.WorkerEnv(prepared), artifactsDir: artifactsDir, overrides: overrides);
 
-    /// <summary>A worker started without prepare's data, through the handle a run builds: the first attempt of slot 0.</summary>
-    public static async Task<EngineHandle> StartUnpreparedAsync(
+    /// <summary>A worker started without prepare's data, as a run starts it: the first attempt of slot 0.</summary>
+    public static async Task<(TestWorker Worker, EngineSessionHandle Handle)> StartUnpreparedAsync(
         Harness h,
         Action<string>? log = null,
         string attemptId = "a1",
         Func<Task<IReadOnlyList<string>>>? getReservedResources = null
     )
     {
-        var handle = MobileEngine.BuildHandle(h.Engine.Runtime);
-        await handle.Init!(
-            new EngineInitInfo
-            {
-                RunId = "run-1",
-                TargetName = "ios",
-                WorkerSlot = 0,
-                Env = new Dictionary<string, string?>(),
-                ProjectRoot = h.Root,
-                Log = log ?? (_ => { }),
-                GetReservedResources = getReservedResources is null ? null : _ => getReservedResources(),
-            }
-        );
-        await handle.StartAttempt!(Attempt(h, attemptId));
-        return handle;
+        var worker = await TestWorker.StartAsync(h, log: log, getReservedResources: getReservedResources);
+        return (worker, await worker.OpenAsync(attemptId));
     }
 
-    public static EngineAttemptContext Attempt(Harness h, string id) =>
-        new()
-        {
-            AttemptId = id,
-            ArtifactsDir = Path.Combine(h.Root, "artifacts"),
-            ResolveSecret = (_, _) => throw new InvalidOperationException("no secrets"),
-            AppLog = _ => { },
-            Navigation = _ => { },
-            Environment = _ => { },
-        };
-
-    public static EngineCleanupContext Cleanup() => new(CancellationToken.None, TimeSpan.FromSeconds(5));
+    public static EngineDisposeOptions Cleanup() => new() { Timeout = TimeSpan.FromSeconds(5) };
 
     public static Task DisposeWorkersAsync(Harness h, CancellationToken signal = default, TimeSpan? timeout = null) =>
         h.Engine.DisposeAsync(timeout ?? TimeSpan.FromSeconds(5), null, signal);

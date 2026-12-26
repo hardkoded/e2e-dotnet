@@ -63,6 +63,23 @@ public sealed record BrowserRequest
 }
 
 /// <summary>
+/// What <c>Prepare</c> of the web engine hands one worker when a browser provider leases for it: the run, the target, and the worker's slot.
+/// Upstream's <c>WebResource</c> (<c>provider.ts</c>).
+/// </summary>
+/// <param name="RunId">The run the leases belong to.</param>
+/// <param name="TargetName">The target being run.</param>
+/// <param name="Slot">The worker's slot, <c>0</c> to <paramref name="Slots"/> minus one.</param>
+/// <param name="Slots">Worker slots the run uses for the target, in all.</param>
+internal sealed record WebResource(string RunId, string TargetName, int Slot, int Slots)
+{
+    /// <summary>.NET-only: names the prepare the leases came from, so two hosts of one target never read each other's.</summary>
+    internal string HostId { get; init; } = "";
+
+    /// <summary>.NET-only: the environment the prepare left, which carries the leased browsers to the worker (upstream's <c>lease</c>).</summary>
+    internal IReadOnlyDictionary<string, string?> Env { get; init; } = new Dictionary<string, string?>();
+}
+
+/// <summary>
 /// One leased browser, as <see cref="IBrowserProvider.AcquireAsync"/> returns it and
 /// <see cref="IBrowserProvider.ReleaseAsync"/> gets it back. A provider may derive from it and keep further fields:
 /// release gets that same object, while only the declared fields travel from the runner to the worker that attaches to it.

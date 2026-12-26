@@ -39,7 +39,7 @@ public sealed class ContextAgentCacheTests : IAsyncLifetime
         Directory.Delete(_dir, recursive: true);
     }
 
-    private async Task<Context> Host(IEngine engine, LaunchOptions options)
+    private async Task<Context> Host(Engine<object> engine, LaunchOptions options)
     {
         var opened = await Launch.LaunchAsync(
             engine,
@@ -73,7 +73,7 @@ public sealed class ContextAgentCacheTests : IAsyncLifetime
         var cacheDir = Path.Combine(_dir, "cache");
         var (executor, calls) = ContextAgentTests.Scripted();
         await using var runtime = Launch.Prepare(
-            (IEngine)new DocumentEngineAdapter(ContextAgentTests.Shop()),
+            DocumentEngine.Create(ContextAgentTests.Shop()),
             new PrepareOptions
             {
                 App = FakeApp,
@@ -115,7 +115,7 @@ public sealed class ContextAgentCacheTests : IAsyncLifetime
         {
             var (executor, _) = ContextAgentTests.Scripted();
             await using var opened = await Host(
-                new DocumentEngineAdapter(ContextAgentTests.Shop()),
+                DocumentEngine.Create(ContextAgentTests.Shop()),
                 new LaunchOptions
                 {
                     Secrets = new Dictionary<string, string?> { ["TOKEN"] = token },
@@ -144,7 +144,7 @@ public sealed class ContextAgentCacheTests : IAsyncLifetime
         {
             var (executor, _) = ContextAgentTests.Scripted();
             await using var root = await Host(
-                new DocumentEngineAdapter(ContextAgentTests.Shop()),
+                DocumentEngine.Create(ContextAgentTests.Shop()),
                 new LaunchOptions
                 {
                     Env = env,

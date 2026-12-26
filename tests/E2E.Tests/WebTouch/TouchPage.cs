@@ -344,7 +344,8 @@ internal static class TouchPage
                 Agents = named,
                 BaseUrl = site.Url,
                 TestTitle = title,
-                ActionTimeout = actionTimeout ?? TimeSpan.FromSeconds(5),
+                // Upstream's <c>launch</c> gives an action 30 s when no timeout is set.
+                ActionTimeout = actionTimeout ?? TimeSpan.FromSeconds(30),
                 AssertionTimeout = TimeSpan.FromSeconds(5),
                 TestTimeout = testTimeout ?? TimeSpan.FromSeconds(90),
                 CacheEnabled = false,

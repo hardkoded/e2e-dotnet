@@ -23,7 +23,7 @@ public sealed class OpenHostDeadlineTests : IAsyncLifetime
 
     /// <summary>The message of the cut a poll's last failed assertion tells, when the session's cut does not land first.</summary>
     private const string CutMessageRegex =
-        @"\Aexpect\.poll\(\.\.\.\)\.toBe\(\.\.\.\) stopped at the attempt deadline after \d+ ms\nlast: received ""running"", expected ""done""\z";
+        @"\Aexpect\.poll\(\.\.\.\)\.toBe\(\.\.\.\) stopped at the attempt deadline after \d+ ms\nlast: expected ""running"" to be ""done""\z";
 
     private readonly string _dir = Directory.CreateTempSubdirectory("e2e-open-host-deadline-").FullName;
     private readonly List<E2EHost> _hosts = [];

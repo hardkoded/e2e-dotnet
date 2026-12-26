@@ -55,7 +55,7 @@ public sealed class TapModifiersInTheGrammarToolsTests
             "/",
             null,
             model,
-            wrap: inner => declared ? (engine = new TapModifiersEngine(inner)).Handle : inner
+            wrap: inner => declared ? (engine = new TapModifiersEngine(inner)).Engine : inner
         );
         Assert.Null(step.Error);
         var results = model

@@ -7,7 +7,7 @@ namespace E2E.NUnit.Tests.McpTestRun;
 /// <summary>
 /// <c>describe('a soft check and the replay cache')</c> of <c>tests/integration/mcp-test-run.test.ts</c> (e2e-inc/e2e#3929). It runs
 /// <see cref="NUnitSessionTestRunner"/> with the host's config, the seam <c>e2e mcp</c> hands the config it loaded through, as
-/// <see cref="TheReplayCacheTests"/> does. Partial: upstream's open reads <c>ASSERTION_FAILED</c>, and the NUnit runner reports its own <c>TEST_FAILED</c>.
+/// <see cref="TheReplayCacheTests"/> does.
 /// </summary>
 public sealed class ASoftCheckAndTheReplayCacheTests
 {
@@ -15,7 +15,7 @@ public sealed class ASoftCheckAndTheReplayCacheTests
 
     [Test]
     [NonParallelizable]
-    public async Task Partial_records_no_step_a_soft_check_failed_on_although_a_later_check_passed()
+    public async Task Records_no_step_a_soft_check_failed_on_although_a_later_check_passed()
     {
         var directory = Path.Combine(Path.GetTempPath(), "e2e-session-soft-cache", Guid.NewGuid().ToString("n"));
         var name = typeof(SoftCheckFixture).FullName + "." + nameof(SoftCheckFixture.Increments_the_counter);
@@ -43,8 +43,10 @@ public sealed class ASoftCheckAndTheReplayCacheTests
             Assert.That(outcome, Is.Not.Null);
             await using (var closing = outcome!)
             {
-                // NUnit reports a soft failure as its own assertion result, so the outcome names the matcher where upstream has ASSERTION_FAILED.
-                Assert.That(outcome!.Failure?.Message, Does.Contain("expect.toHaveText failed"));
+                Assert.That(
+                    outcome!.Failure,
+                    Is.InstanceOf<TestException>().With.Property("Code").EqualTo("ASSERTION_FAILED")
+                );
                 outcome.Session!.Complete(outcome.Failure);
             }
 

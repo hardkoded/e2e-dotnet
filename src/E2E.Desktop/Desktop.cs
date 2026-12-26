@@ -154,15 +154,18 @@ internal sealed class Desktop
         StringComparer.Ordinal
     );
 
-    internal Desktop(DesktopSurface surface, Func<EngineFixtureContext?> context, TimeSpan actionTimeout)
+    private readonly Func<DesktopSurface> _surface;
+
+    internal Desktop(Func<DesktopSurface> surface, Func<EngineFixtureContext?> context, TimeSpan actionTimeout)
     {
-        Surface = surface;
+        _surface = surface;
         _context = context;
         _actionTimeout = actionTimeout;
         Keyboard = new DesktopKeyboard(this);
     }
 
-    internal DesktopSurface Surface { get; }
+    /// <summary>The surface, reached through the handle: <c>INVALID_STATE</c> once it is disposed.</summary>
+    internal DesktopSurface Surface => _surface();
 
     /// <summary>The OS the app runs on: <c>macos</c> or <c>windows</c>.</summary>
     public string Platform => Surface.Platform;
@@ -330,6 +333,16 @@ internal sealed class Desktop
     )
     {
         Time.CheckStepTimeout(timeout, api);
+        try
+        {
+            // A call on a closed context fails as one on the handle does, before a step of an ended attempt would report it cancelled.
+            _ = Surface;
+        }
+        catch (EngineException revoked)
+        {
+            return Task.FromException<T>(revoked);
+        }
+
         var context = _context();
         var budget = timeout is { } own ? (own == TimeSpan.Zero ? Time.Unbounded : own) : (TimeSpan?)null;
         Task<T> Run()
@@ -343,14 +356,4 @@ internal sealed class Desktop
             ? Run()
             : context.RunOperationAsync(StepKind.Resource, api, label, Run, null, EngineStepBudget.None);
     }
-}
-
-/// <summary>
-/// What a context on a <see cref="DesktopEngineAdapter"/> holds beside <c>Screen</c> and <c>App</c>: nothing of its own, since the app's members are flat on <see cref="DesktopContext"/>. Read it from
-/// <c>context.Members&lt;DesktopFixtures&gt;()</c> after a typed <see cref="Launch.LaunchAsync{TFixtures}(IEngine{TFixtures}, LaunchOptions, CancellationToken)"/>. Upstream's
-/// <c>DesktopFixtures</c> (<c>fixtures.ts</c>).
-/// </summary>
-public sealed class DesktopFixtures
-{
-    internal DesktopFixtures() { }
 }

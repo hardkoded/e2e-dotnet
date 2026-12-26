@@ -336,7 +336,7 @@ public sealed class DeviceProviderTests
         Assert.Equal(["devices.boot"], worker.Fake.Methods());
 
         // The suite's context.installApp() installs the build on the leased device.
-        await session.Surface.InstallAppAsync(cancellationToken: CancellationToken.None);
+        await session.InstallAppAsync(cancellationToken: CancellationToken.None);
         var install = worker.Fake.LastArgs("apps.install");
         Assert.NotNull(install);
         Assert.Equal("sim-0", install["device"]?.GetValue<string>());
@@ -1233,7 +1233,7 @@ public sealed class DeviceProviderTests
         var host = await Standalone.OpenWorkerAsync(
             new StandaloneHostOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(runner.Engine),
+                Definition = runner.Engine.Definition.AsDefinition(),
                 TargetName = target,
                 ProjectRoot = Directory.GetCurrentDirectory(),
             }
@@ -1246,7 +1246,7 @@ public sealed class DeviceProviderTests
             var opened = await host.OpenAttemptAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(runner.Engine),
+                    Definition = runner.Engine.Definition.AsDefinition(),
                     TargetName = target,
                     TestTitle = $"attempt {attempt}",
                 }
@@ -1300,7 +1300,7 @@ public sealed class DeviceProviderTests
         var host = await Standalone.OpenWorkerAsync(
             new StandaloneHostOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(runner.Engine),
+                Definition = runner.Engine.Definition.AsDefinition(),
                 TargetName = target,
                 ProjectRoot = Directory.GetCurrentDirectory(),
             }
@@ -1308,16 +1308,16 @@ public sealed class DeviceProviderTests
         var attempt = await host.OpenAttemptAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(runner.Engine),
+                Definition = runner.Engine.Definition.AsDefinition(),
                 TargetName = target,
                 TestTitle = "attempt",
             }
         );
         Assert.Empty(await attempt.CloseAsync());
-        var disposable = (IDisposableEngine)runner.Engine;
+        var disposable = runner.Engine.Runtime;
         using var reuse = new CancellationTokenSource();
 
-        await disposable.DisposeAsync(
+        await disposable.DisposeEngineAsync(
             new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(5), ReuseSignal = reuse.Token },
             CancellationToken.None
         );
@@ -1327,7 +1327,7 @@ public sealed class DeviceProviderTests
 
         // The kept worker left the engine with its session, so a dispose without the permission has no worker of its own left to close.
         var calls = runner.Fake.Methods().Count;
-        await disposable.DisposeAsync(
+        await disposable.DisposeEngineAsync(
             new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(5) },
             CancellationToken.None
         );

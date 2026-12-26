@@ -48,8 +48,8 @@ internal sealed class AppLogStore
     // Calls to listeners not made yet, in the order the entries came, and whether they are being made now.
     private readonly Queue<Action> _deliveries = new();
 
-    // The replays `Subscribe` started and has not finished, for `SettleAsync`.
-    private readonly List<Task> _replays = [];
+    // The last replay `Subscribe` started. Each runs after the one before, in the order of the calls, as upstream's microtasks do.
+    private Task _replay = Task.CompletedTask;
     private ManualResetEventSlim? _replayGate;
     private volatile bool _ended;
     private bool _delivering;
@@ -294,13 +294,10 @@ internal sealed class AppLogStore
     /// <summary>Waits for each <c>Subscribe</c> made so far to replay what its view held, which it does once it has returned. A test seam, as upstream's <c>settle</c>.</summary>
     internal Task SettleAsync()
     {
-        Task[] replays;
         lock (_gate)
         {
-            replays = [.. _replays];
+            return _replay;
         }
-
-        return Task.WhenAll(replays);
     }
 
     /// <summary>Holds each replay <c>Subscribe</c> starts from now on until <paramref name="gate"/> is set, so a test can report an entry before the replay, as upstream's microtask lets it. A test seam.</summary>
@@ -437,44 +434,36 @@ internal sealed class AppLogStore
 
             // Replayed once `Subscribe` has returned, so a listener may dispose what it returned from the start.
             var held = _replayGate;
-            var started = new TaskCompletionSource();
-            lock (_gate)
+            void Replay()
             {
-                _replays.Add(started.Task);
+                held?.Wait();
+                lock (_gate)
+                {
+                    _deliveries.Enqueue(() =>
+                    {
+                        replaying = true;
+                        var entries = initial.Concat(early).ToArray();
+                        initial.Clear();
+                        early.Clear();
+                        foreach (var kept in entries)
+                        {
+                            call(kept);
+                        }
+                    });
+                }
+
+                Deliver();
             }
 
-            _ = Task.Run(() =>
+            lock (_gate)
             {
-                try
-                {
-                    held?.Wait();
-                    lock (_gate)
-                    {
-                        _deliveries.Enqueue(() =>
-                        {
-                            replaying = true;
-                            var entries = initial.Concat(early).ToArray();
-                            initial.Clear();
-                            early.Clear();
-                            foreach (var kept in entries)
-                            {
-                                call(kept);
-                            }
-                        });
-                    }
-
-                    Deliver();
-                }
-                finally
-                {
-                    lock (_gate)
-                    {
-                        _replays.Remove(started.Task);
-                    }
-
-                    started.SetResult();
-                }
-            });
+                _replay = _replay.ContinueWith(
+                    _ => Replay(),
+                    CancellationToken.None,
+                    TaskContinuationOptions.DenyChildAttach,
+                    TaskScheduler.Default
+                );
+            }
 
             return new Subscription(Unsubscribe);
         }

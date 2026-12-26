@@ -1,6 +1,8 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <RootNamespace>E2E</RootNamespace>
+    <!-- LoneSurrogateJavaScriptEncoder overrides the pointer members of JavaScriptEncoder. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>E2E</AssemblyName>
     <PackageId>E2E</PackageId>
     <Description>Community .NET port of the e2e agentic testing framework. Describe a goal, drive the app with Playwright, and check it with locators. Not an official TesterArmy product.</Description>
@@ -31,6 +33,9 @@
     <InternalsVisibleTo Include="E2E.Cli.Tests" />
     <InternalsVisibleTo Include="E2E.Mobile" />
     <InternalsVisibleTo Include="E2E.Mobile.Tests" />
+    <InternalsVisibleTo Include="E2E.Mobile.NUnit" />
+    <InternalsVisibleTo Include="E2E.Mobile.TUnit" />
+    <InternalsVisibleTo Include="E2E.Mobile.XUnit.V3" />
     <InternalsVisibleTo Include="E2E.WinApp" />
     <InternalsVisibleTo Include="E2E.WinApp.Tests" />
     <InternalsVisibleTo Include="E2E.Desktop" />

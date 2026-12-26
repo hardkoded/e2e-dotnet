@@ -58,10 +58,10 @@ internal static class LabelSelector
               labelsOf,
               primaryLabelsOf: (el) => {
                 const targets = labelledByTargetsOf(el);
-                if (targets !== null) return targets.map(flatTextOf);
+                if (targets !== null) return targets.map(rawTextOf);
                 const ariaLabel = getAttr(el, "aria-label");
                 if (ariaLabel !== null && ariaLabel.trim() !== "") return [ariaLabel];
-                return associatedLabels(el).map(flatTextOf);
+                return associatedLabels(el).map(rawTextOf);
               },
             };
           };

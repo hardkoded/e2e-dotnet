@@ -7,7 +7,7 @@ using E2E.Engine;
 namespace E2E.Desktop;
 
 /// <summary>
-/// Builds the <see cref="DesktopEngineAdapter"/> of a <c>macos</c> config target, for <c>e2e explore</c> and <c>e2e mcp</c>. There is no upstream
+/// Builds the <see cref="Engine{TWorkerData}"/> of a <c>macos</c> config target, for <c>e2e explore</c> and <c>e2e mcp</c>. There is no upstream
 /// counterpart: upstream's config holds a live engine handle (<c>desktop()</c>), and the port's <c>e2e.config.json</c> names a platform. The
 /// target's <c>app.bundleId</c> and <c>app.appPath</c> reach the engine when a session starts, as for any pinned-app target.
 /// </summary>
@@ -15,7 +15,7 @@ public static class DesktopTargetEngine
 {
     /// <summary>Builds the engine of <paramref name="target"/>.</summary>
     /// <exception cref="ConfigurationException"><c>INVALID_CONFIG</c>: the platform is not <c>macos</c>, or the app is missing.</exception>
-    public static DesktopEngineAdapter Create(TargetConfig target, DesktopOptions? options = null)
+    public static Engine<DesktopWorkerData> Create(TargetConfig target, DesktopOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(target);
         if (target.Platform != "macos")
@@ -26,7 +26,7 @@ public static class DesktopTargetEngine
             );
         }
 
-        var engine = new DesktopEngineAdapter(options);
+        var engine = DesktopEngine.Create(options);
         try
         {
             DesktopEngine.Validate(
