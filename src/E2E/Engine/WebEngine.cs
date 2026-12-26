@@ -4214,9 +4214,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         }
 
         /// <summary>
-        /// A pointer drag between two elements, as Playwright's <c>dragTo</c> does it: hover the source, press, hover the target, release. A
-        /// located target is hovered through <paramref name="targetLocator"/>, which finds it again after the press, so an app that renders it
-        /// again as the drag starts still takes the drop (upstream's <c>target.locator.dragTo(other.locator)</c>).
+        /// A pointer drag between two elements (upstream's <c>dragTo</c>): move onto the source, press, move to the target, release. A located
+        /// target is found again through <paramref name="targetLocator"/> after the press, so an app that renders it again as the drag starts
+        /// still takes the drop.
         /// </summary>
         [SlopwatchSuppress(
             "SW003",
@@ -4234,8 +4234,31 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 .ActionableTargetAsync(Page, source, budget, enabled: false, scroll: true, () => _dialogs.HasOpenDialog)
                 .ConfigureAwait(false);
             await Page.Mouse.MoveAsync((float)from.Point.X, (float)from.Point.Y).ConfigureAwait(false);
+            if (await budget.WithinAsync(target.IsVisibleAsync()).ConfigureAwait(false))
+            {
+                // Upstream's dragTo brings a shown target into view before the press, then finds the source again where the scroll left it.
+                await WebTouch
+                    .DropTargetAsync(
+                        Page,
+                        target,
+                        () => Task.CompletedTask,
+                        budget,
+                        scroll: true,
+                        pressed: false,
+                        () => _dialogs.HasOpenDialog
+                    )
+                    .ConfigureAwait(false);
+                from = await WebTouch
+                    .ActionableTargetAsync(Page, source, budget, enabled: false, scroll: true, () =>
+                        _dialogs.HasOpenDialog
+                    )
+                    .ConfigureAwait(false);
+                await Page.Mouse.MoveAsync((float)from.Point.X, (float)from.Point.Y).ConfigureAwait(false);
+            }
+
             var sourceBox = (await DragTargetPreviewAsync(source, budget).ConfigureAwait(false))?.Box;
             await Page.Mouse.DownAsync().ConfigureAwait(false);
+            Point? released = null;
             try
             {
                 // Upstream's dragTo checks whether an HTML5 drag starts before it moves to the target. A pointer drag ends at the target
@@ -4261,7 +4284,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 if (!htmlDrag)
                 {
                     // Where the target is before it is scrolled to, which picks the drag's first move below.
-                    var before = await DropTargetBeforeScrollAsync(target, budget).ConfigureAwait(false);
+                    var before = await DropTargetBeforeScrollAsync(target, null, budget).ConfigureAwait(false);
                     var drop = await WebTouch
                         .DropTargetAsync(
                             Page,
@@ -4275,28 +4298,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         .ConfigureAwait(false);
 
                     // Two moves, as upstream's pointerDrag: a page that reads the drag's direction from its first move (an axis lock) reads
-                    // it first, then drops on the second. A target that was in view is aimed at from inside the source; one that had to be
-                    // scrolled to gets both moves inside itself, never one along the axis it lay on before the scroll.
-                    Point? first;
-                    if (before.InView)
-                    {
-                        first = InsideToward(from, drop.Point, sourceBox);
-                    }
-                    else
-                    {
-                        var dropBox = (await DragTargetPreviewAsync(target, budget).ConfigureAwait(false))?.Box;
-                        var toward =
-                            before.Center is not { } center
-                            || Math.Sqrt(
-                                Math.Pow(drop.Point.X - from.Point.X, 2) + Math.Pow(drop.Point.Y - from.Point.Y, 2)
-                            ) >= 20
-                                ? from.Point
-                                : new Point(
-                                    drop.Point.X + center.X - from.Point.X,
-                                    drop.Point.Y + center.Y - from.Point.Y
-                                );
-                        first = InsideToward(drop, toward, dropBox);
-                    }
+                    // it first, then drops on the second.
+                    var first = await FirstDragMoveAsync(from, drop, target, before, sourceBox, budget)
+                        .ConfigureAwait(false);
 
                     if (first is { } start)
                     {
@@ -4328,18 +4332,53 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
                     try
                     {
-                        if (targetLocator is null)
+                        // As upstream's dragTo does: find the drop point to hundredths, start the drag inside the source, then find the drop
+                        // point again, because the drag's first move can shift or cover the target. Playwright's hover is not used: its hit
+                        // check truncates the point to whole pixels, misses a target narrower than a pixel, and loses the drag.
+                        // Upstream's scrolled branch: a target out of view is scrolled to only after a short move has started the drag, or the
+                        // scroll would carry the source away from the pressed pointer.
+                        var shown = await DropTargetBeforeScrollAsync(target, targetLocator, budget)
+                            .ConfigureAwait(false);
+                        if (!shown.InView)
                         {
-                            await target
-                                .HoverAsync(new ElementHandleHoverOptions { Timeout = budget.PlaywrightTimeout })
+                            var step = StepStart(
+                                from.Point,
+                                shown.Center is { } center
+                                    ? new Point(center.X - from.Point.X, center.Y - from.Point.Y)
+                                    : null,
+                                Page.ViewportSize
+                            );
+                            await Page.Mouse.MoveAsync((float)step.X, (float)step.Y).ConfigureAwait(false);
+                        }
+
+                        using var before = await TargetAsync().ConfigureAwait(false);
+                        var start = await FirstDragMoveAsync(
+                                from,
+                                before.Found,
+                                before.Element,
+                                shown,
+                                sourceBox,
+                                budget
+                            )
+                            .ConfigureAwait(false);
+                        if (start is not null)
+                        {
+                            await Page
+                                .Mouse.MoveAsync((float)start.Value.X, (float)start.Value.Y)
                                 .ConfigureAwait(false);
                         }
-                        else
+
+                        var drop = await WebTouch
+                            .ConfirmAsync(Page, before.Element, before.Found, before.Box, budget)
+                            .ConfigureAwait(false);
+                        if (drop is null)
                         {
-                            await targetLocator
-                                .HoverAsync(new LocatorHoverOptions { Timeout = budget.PlaywrightTimeout })
-                                .ConfigureAwait(false);
+                            using var again = await TargetAsync().ConfigureAwait(false);
+                            drop = again.Found.Point;
                         }
+
+                        await Page.Mouse.MoveAsync((float)drop.Value.X, (float)drop.Value.Y).ConfigureAwait(false);
+                        released = drop;
                     }
                     catch (Exception ex) when (WebErrors.IsPlaywright(ex) && !Page.IsClosed)
                     {
@@ -4367,6 +4406,99 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
 
             await Page.Mouse.UpAsync().ConfigureAwait(false);
+            if (released is { } at)
+            {
+                // Upstream moves once more after an HTML5 drop: the browser sends no mouse move of its own, so what re-rendered under the
+                // pointer would not be hovered. Best effort: the drop is already done.
+                try
+                {
+                    await Page.Mouse.MoveAsync((float)at.X, (float)at.Y).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (WebErrors.IsPlaywright(ex)) { }
+            }
+
+            // Upstream's untilMatched: a located target that the app replaces while it is waited on is found again.
+            async Task<DropTarget> TargetAsync()
+            {
+                while (true)
+                {
+                    var found = targetLocator is null
+                        ? null
+                        : new ShownElement(
+                            await targetLocator
+                                .ElementHandleAsync(
+                                    new LocatorElementHandleOptions { Timeout = budget.PlaywrightTimeout }
+                                )
+                                .ConfigureAwait(false)
+                        );
+                    var element = found?.Element ?? target;
+                    try
+                    {
+                        var drop = await WebTouch
+                            .DropTargetAsync(
+                                Page,
+                                element,
+                                () => Task.CompletedTask,
+                                budget,
+                                scroll: true,
+                                pressed: true,
+                                () => _dialogs.HasOpenDialog
+                            )
+                            .ConfigureAwait(false);
+                        var box = await WebTouch.BoxAsync(element, budget).ConfigureAwait(false);
+                        return new DropTarget(element, drop, box, found);
+                    }
+                    catch (EngineException ex)
+                        when (found is not null
+                            && ex.InnerException is EngineException { Code: EngineErrorCodes.NodeStale }
+                            && budget.PollWindowLeft > TimeSpan.Zero
+                        )
+                    {
+                        found.Dispose();
+                        await budget.DelayAsync(TimeSpan.FromMilliseconds(50)).ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        found?.Dispose();
+                        throw;
+                    }
+                }
+            }
+        }
+
+        private sealed record DropTarget(
+            IElementHandle Element,
+            WebTouch.ActionableTarget Found,
+            string? Box,
+            ShownElement? Held
+        ) : IDisposable
+        {
+            public void Dispose() => Held?.Dispose();
+        }
+
+        /// <summary>
+        /// The move that starts an HTML5 drag before its target is scrolled to: ten pixels toward the target, the other way at the edge of
+        /// the viewport (upstream's <c>stepToward</c> in <c>dragTo</c>).
+        /// </summary>
+        private static Point StepStart(Point from, Point? unscrolled, PageViewportSizeResult? viewport)
+        {
+            double StepToward(double origin, double delta, double limit)
+            {
+                var away = origin >= 10 ? -1 : 1;
+                var direction = delta == 0 ? away : Math.Sign(delta);
+                var candidate = origin + (direction * 10);
+                return candidate >= 0 && candidate < limit ? candidate : origin - (direction * 10);
+            }
+
+            var delta = unscrolled ?? new Point(1, 0);
+            var point =
+                Math.Abs(delta.X) >= Math.Abs(delta.Y)
+                    ? new Point(StepToward(from.X, delta.X, viewport?.Width ?? double.MaxValue), from.Y)
+                    : new Point(from.X, StepToward(from.Y, delta.Y, viewport?.Height ?? double.MaxValue));
+            return new Point(
+                Math.Round(point.X, MidpointRounding.AwayFromZero),
+                Math.Round(point.Y, MidpointRounding.AwayFromZero)
+            );
         }
 
         /// <summary>Set by Playwright, which fills settable properties.</summary>
@@ -4410,6 +4542,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// </summary>
         private async Task<(bool InView, Point? Center)> DropTargetBeforeScrollAsync(
             IElementHandle target,
+            ILocator? targetLocator,
             OperationBudget budget
         )
         {
@@ -4417,7 +4550,11 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             {
                 var window = budget.PollWindowLeft;
                 var started = Stopwatch.GetTimestamp();
-                while (!await budget.WithinAsync(target.IsVisibleAsync()).ConfigureAwait(false))
+                while (
+                    !await budget
+                        .WithinAsync(targetLocator?.IsVisibleAsync() ?? target.IsVisibleAsync())
+                        .ConfigureAwait(false)
+                )
                 {
                     if (Stopwatch.GetElapsedTime(started) >= window)
                     {
@@ -4427,19 +4564,55 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     await budget.WithinAsync(Task.Delay(TimeSpan.FromMilliseconds(16))).ConfigureAwait(false);
                 }
 
-                if (await DragTargetPreviewAsync(target, budget).ConfigureAwait(false) is not { Box: { } box } preview)
+                using var found = targetLocator is null
+                    ? null
+                    : new ShownElement(
+                        await targetLocator
+                            .ElementHandleAsync(new LocatorElementHandleOptions { Timeout = budget.PlaywrightTimeout })
+                            .ConfigureAwait(false)
+                    );
+                var element = found?.Element ?? target;
+                if (await DragTargetPreviewAsync(element, budget).ConfigureAwait(false) is not { Box: { } box } preview)
                 {
                     return (true, null);
                 }
 
                 var center = new Point(box.X + (box.Width / 2), box.Y + (box.Height / 2));
-                var placed = await WebTouch.FrameOffsetAsync(Page, target, center, budget).ConfigureAwait(false);
+                var placed = await WebTouch.FrameOffsetAsync(Page, element, center, budget).ConfigureAwait(false);
                 return placed is { } at ? (preview.Ratio >= 1 && at.Hit, at.Point) : (true, null);
             }
-            catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+            catch (Exception ex)
+                when (WebErrors.IsPlaywright(ex) || ex is EngineException { Code: EngineErrorCodes.NodeStale })
             {
                 return (true, null);
             }
+        }
+
+        /// <summary>
+        /// The first move of a drag (upstream's <c>locator.start</c> in <c>dragTo</c>). A target that was in view is aimed at from inside the
+        /// source; one that had to be scrolled to gets both moves inside itself, never one along the axis it lay on before the scroll.
+        /// </summary>
+        private static async Task<Point?> FirstDragMoveAsync(
+            WebTouch.ActionableTarget from,
+            WebTouch.ActionableTarget drop,
+            IElementHandle target,
+            (bool InView, Point? Center) before,
+            DragBox? sourceBox,
+            OperationBudget budget
+        )
+        {
+            if (before.InView)
+            {
+                return InsideToward(from, drop.Point, sourceBox);
+            }
+
+            var dropBox = (await DragTargetPreviewAsync(target, budget).ConfigureAwait(false))?.Box;
+            var toward =
+                before.Center is not { } center
+                || Math.Sqrt(Math.Pow(drop.Point.X - from.Point.X, 2) + Math.Pow(drop.Point.Y - from.Point.Y, 2)) >= 20
+                    ? from.Point
+                    : new Point(drop.Point.X + center.X - from.Point.X, drop.Point.Y + center.Y - from.Point.Y);
+            return InsideToward(drop, toward, dropBox);
         }
 
         /// <summary>
