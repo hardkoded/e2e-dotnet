@@ -11737,6 +11737,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         }
 
         /// <summary>Whether a child frame's element shares some of the element's box, so a press could end up in that frame. .NET-only.</summary>
+        [SlopwatchSuppress("SW003", "A frame that went away while it was read cannot take the press")]
         private static async Task<bool> LiesOverFrameAsync(IElementHandle element, IFrame frame)
         {
             if (frame.ChildFrames.Count == 0 || await element.BoundingBoxAsync().ConfigureAwait(false) is not { } box)
