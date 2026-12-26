@@ -55,11 +55,9 @@ internal static class CdpSelectors
         }
 
         foreach (
-            var (name, source, contentScript) in SelectorEngines
-                .All.Select(engine => (engine.Name, engine.Source, ContentScript: false))
-                .Concat(
-                    SelectorEngines.ContentScripts.Select(engine => (engine.Name, engine.Source, ContentScript: true))
-                )
+            var (name, source, contentScript) in SelectorEngines.All.Concat(
+                SelectorEngines.ContentScripts.Select(engine => (engine.Name, engine.Source, ContentScript: true))
+            )
         )
         {
             try

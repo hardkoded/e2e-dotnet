@@ -129,18 +129,12 @@ public sealed class LocatorMisc2Tests : PlaywrightTest
         await promise;
     }
 
-    // Upstream: { fail: 'locators resolve in the main world, which a page script that replaces `window.Map` before the first locator call
-    // breaks; Playwright resolves its own in a utility world, but e2e\'s closed-shadow reach and locate reads need the main world' }. In the
-    // port, the locator fails with `EVALUATE_FAILED`.
     [Test]
     public async Task Locator_count_should_work_with_deleted_Map_in_main_world()
     {
-        await ExpectedToFailAsync("the page deleted or replaced a JavaScript built-in", async () =>
-        {
-            await WebContext.GotoAsync(Content("<script>window.Map = 1;</script>"));
-            await WebContext.Locator("#searchResultTableDiv .x-grid3-row").CountAsync();
-            await Expect.That(WebContext.Locator("#searchResultTableDiv .x-grid3-row")).ToHaveCountAsync(0);
-        });
+        await WebContext.GotoAsync(Content("<script>window.Map = 1;</script>"));
+        await WebContext.Locator("#searchResultTableDiv .x-grid3-row").CountAsync();
+        await Expect.That(WebContext.Locator("#searchResultTableDiv .x-grid3-row")).ToHaveCountAsync(0);
     }
 
     [Test]
