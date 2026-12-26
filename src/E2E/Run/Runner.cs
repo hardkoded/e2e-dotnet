@@ -521,7 +521,12 @@ internal static partial class Runner
         var interruptedBeforeStart = options.SharedPrepared is null && options.InterruptSignal.IsCancellationRequested;
         if (announce)
         {
-            await HostRun.StartedAsync(config).ConfigureAwait(false);
+            // CI is read from the run's environment, as the report reads it.
+            await HostRun
+                .StartedAsync(config, env: name =>
+                    env is null ? Environment.GetEnvironmentVariable(name) : env.GetValueOrDefault(name)
+                )
+                .ConfigureAwait(false);
         }
 
         // Upstream's `interrupt`: each mode is told once, a forced one after the graceful one. A signal already raised is told here.
@@ -574,12 +579,14 @@ internal static partial class Runner
             ?? "web";
         var nodes = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
         var resultsRoot = OutputLayout.Of(config.ResolveOutput(options.Output)).Results;
+        var (registration, registeredTests) = InMemoryRegistration.Build(options.Tests.Tests);
         void AddSkipped(ReportResult skipped)
         {
             results.Add(skipped);
             var node = ReportWire.Result(skipped, runPlatform, resultsRoot);
             ReportWire.Redact(node, Redactor.For(config.AllSecrets).Redact);
             nodes[skipped.Id] = node;
+            EmitRecordedResult(skipped, registeredTests, resultsRoot, config);
         }
 
         ResolvedConfig? resolvedConfig = null;
@@ -751,7 +758,6 @@ internal static partial class Runner
             // A serial group attempt makes a realm of its own over the registration, as upstream's creates one from the file.
             _ => Task.FromResult(built!)
         );
-        var (registration, registeredTests) = InMemoryRegistration.Build(options.Tests.Tests);
         built = registration;
         var realm = realms.Adopt(registration, options.Tests.File);
         // The tests of each serial describe run as one unit on one shared session (upstream's `runSerialUnit`), when the unit's first member comes up.
@@ -1129,19 +1135,13 @@ internal static partial class Runner
                             targetFailures.SkipReasonFor(targetName) is { } reason
                                 ? new SkipInfo("infrastructure-unavailable", reason)
                                 : null,
-                        member =>
-                        {
-                            AddSkipped(member);
-                            EmitMemberFinished(member, registeredTests, resultsRoot, config);
-                        },
+                        AddSkipped,
                         group =>
                         {
                             serialGroups.Add(group);
                             if (RunEvents.HasSubscribers)
                             {
-                                RunEvents.Emit(
-                                    EventWire.Group(group, resultsRoot, Redactor.For(config.AllSecrets).Redact)
-                                );
+                                SessionEvents.Emit(() => EventWire.Group(group, resultsRoot, EventRedaction(config)));
                             }
                         },
                         (document, resolved, failure, cleanup) =>
@@ -1612,9 +1612,11 @@ internal static partial class Runner
         }
 
         // Upstream's `writeCanonicalReport`, which a multi-target run does once, after its last target.
-        var (reportPath, reportFailure) = options.SharedPrepared is null
-            ? ReportFile.Written(resultsRoot, Redactor.For(config.AllSecrets).Redact)
-            : default;
+        // A run that ran nothing wrote nothing: what an earlier run of the process left there is not its own.
+        var (reportPath, reportFailure) =
+            options.SharedPrepared is null && !interruptedBeforeStart
+                ? ReportFile.Written(resultsRoot, Redactor.For(config.AllSecrets).Redact)
+                : default;
         if (reportFailure is not null)
         {
             RunEvents.Emit(new RunErrorEvent(EventWire.Error(reportFailure)));
@@ -1703,9 +1705,17 @@ internal static partial class Runner
         return Finished(announce, outcome);
     }
 
-    // Upstream's `recordResult` of a serial member, told after its group with the attempts left to the group record.
-    private static void EmitMemberFinished(
-        ReportResult member,
+    // What the run's own events lose: the config's secrets, and what the process learned since.
+    private static Func<string, string> EventRedaction(E2EConfig config)
+    {
+        var configured = Redactor.For(config.AllSecrets);
+        return text => Secrecy.RedactError(configured.Redact(text));
+    }
+
+    // Upstream's `recordResult` of a result no session tells: a serial member, after its group with the attempts left to the group record,
+    // and a test skipped or interrupted by the run.
+    private static void EmitRecordedResult(
+        ReportResult result,
         IReadOnlyList<RegisteredTest> registered,
         string resultsRoot,
         E2EConfig config
@@ -1716,17 +1726,15 @@ internal static partial class Runner
             return;
         }
 
-        var declared = registered[member.DeclarationIndex];
+        var declared = registered[result.DeclarationIndex];
         var identity = new E2E.Reports.TestIdentity(
             declared.TitlePath,
-            member.TestId,
-            member.File,
-            member.DeclarationIndex
+            Ids.TestId(result.File, declared.TitlePath),
+            result.File,
+            result.DeclarationIndex
         );
-        RunEvents.Emit(
-            new TestFinishedEvent(
-                EventWire.Result(member, identity, resultsRoot, Redactor.For(config.AllSecrets).Redact)
-            )
+        SessionEvents.Emit(() =>
+            new TestFinishedEvent(EventWire.Result(result, identity, resultsRoot, EventRedaction(config)))
         );
     }
 

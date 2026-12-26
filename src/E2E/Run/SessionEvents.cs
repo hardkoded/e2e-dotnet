@@ -154,10 +154,8 @@ internal sealed class SessionEvents
         Emit(() => EventWire.Group(group, resultsRoot, redact));
     }
 
-    private static void Emit(RunEventFact fact) => RunEvents.Emit(fact);
-
-    // A producer that cannot build its fact must not fail the test it reports: the events are a courtesy, as the report is.
-    private static void Emit(Func<RunEventFact> build)
+    /// <summary>Emits what <paramref name="build"/> builds. A producer that cannot build its fact must not fail the test it reports: the events are a courtesy, as the report is.</summary>
+    internal static void Emit(Func<RunEventFact> build)
     {
         try
         {
@@ -170,4 +168,6 @@ internal sealed class SessionEvents
             Console.Error.WriteLine("[e2e] could not emit a run event: " + ex.Message);
         }
     }
+
+    private static void Emit(RunEventFact fact) => RunEvents.Emit(fact);
 }

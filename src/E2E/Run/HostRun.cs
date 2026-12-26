@@ -134,7 +134,8 @@ internal sealed class HostRun : IDisposable
     public static async Task StartedAsync(
         E2EConfig config,
         IReadOnlyList<string>? targets = null,
-        string agentName = "default"
+        string agentName = "default",
+        Func<string, string?>? env = null
     )
     {
         ArgumentNullException.ThrowIfNull(config);
@@ -145,7 +146,7 @@ internal sealed class HostRun : IDisposable
             redact
         );
         var ci = CiDetection.Redact(
-            await CiDetection.DetectAsync(Environment.GetEnvironmentVariable).ConfigureAwait(false),
+            await CiDetection.DetectAsync(env ?? Environment.GetEnvironmentVariable).ConfigureAwait(false),
             redact
         );
         var agent = config.Agents.GetValueOrDefault(agentName);
