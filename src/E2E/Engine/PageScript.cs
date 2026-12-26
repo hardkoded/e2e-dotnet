@@ -2034,10 +2034,11 @@ internal static class PageScript
     // instanceof WeakMap reads the page's own WeakMap, which a polyfill may swap out.
     public const string ClosedShadowHelpersSource = """
           const key = Symbol.for("e2e.closedShadowRoots");
-          const tracked = key in globalThis;
           const roots = globalThis[key];
+          // A utility world's receiver (IsolatedClosedShadowRootsSource) is no proof that this document recorded its roots.
+          const tracked = roots !== undefined && roots.receiver !== true;
           const closedRootsUnder = (root, out) => {
-            if (!tracked || roots.count === 0) return out;
+            if (roots === undefined || roots.count === 0) return out;
             const scan = (el) => {
               const closed = roots.get(el);
               if (closed !== undefined) out.push(closed);
@@ -2057,6 +2058,45 @@ internal static class PageScript
             return out;
           };
         """;
+
+    // The receiver a selector engine in Playwright's utility world installs before looking for closed roots: its own WeakMap under
+    // the same well-known symbol, filled from the main world's bridge events (DocumentScripts.ClosedShadowRootsBridgeInitScript),
+    // and a :hooked event that has the bridge replay the roots attached before the listener. A world that already holds the main
+    // world's record (or the bridge marker) keeps it. .NET-only: upstream's isolated world receives the same events.
+    private static readonly string IsolatedClosedShadowRootsSource = $$"""
+          {
+            const key = Symbol.for("{{DocumentScripts.ClosedShadowRootsKey}}");
+            const bridgeKey = Symbol.for("{{DocumentScripts.ClosedShadowRootsBridgeKey}}");
+            if (!(key in globalThis) && !(bridgeKey in globalThis)) {
+              const channel = {{System.Text.Json.JsonSerializer.Serialize(
+            DocumentScripts.ClosedShadowRootsBridgeChannel
+        )}};
+              const roots = new WeakMap();
+              Object.defineProperty(roots, "count", { value: 0, enumerable: false, configurable: false, writable: true });
+              // Playwright also builds an engine in the main world, where this record must not pass for the document's own.
+              Object.defineProperty(roots, "receiver", { value: true, enumerable: false, configurable: false, writable: false });
+              Object.defineProperty(globalThis, key, { value: roots, enumerable: false, configurable: false, writable: false });
+              const { performance, FocusEvent, EventTarget, Event, ShadowRoot, Reflect } = globalThis;
+              const { apply } = Reflect;
+              const { getOwnPropertyDescriptor } = Object;
+              const { dispatchEvent, addEventListener } = EventTarget.prototype;
+              const relatedTargetOf = getOwnPropertyDescriptor(FocusEvent.prototype, "relatedTarget").get;
+              apply(addEventListener, performance, [channel + ":closed-root", (event) => {
+                const root = apply(relatedTargetOf, event, []);
+                if (root instanceof ShadowRoot) {
+                  roots.set(root.host, root);
+                  roots.count += 1;
+                }
+              }]);
+              apply(dispatchEvent, performance, [new Event(channel + ":hooked")]);
+            }
+          }
+        """;
+
+    // <see cref="ClosedShadowHelpersSource"/> with the isolated world receiver above, for an engine that may run in Playwright's
+    // utility world. .NET-only.
+    public static readonly string IsolatedClosedShadowHelpersSource =
+        IsolatedClosedShadowRootsSource + ClosedShadowHelpersSource;
 
     // The engine behind e2e-closed=<css>: every element matching the CSS selector inside a closed shadow root
     // the init script recorded, reached from the query root through light DOM and open roots, and through roots
@@ -2084,9 +2124,9 @@ internal static class PageScript
     // CSS engine, which sorts a list's matches in DOM order through shadowRoot and so drops the direct children of a closed
     // root; the matches of one root keep their document order and roots follow in the order they were found. A document without
     // the record answers as Playwright alone would, so a locator never fails where it used to work.
-    public const string SearchRootsSelectorEngineSource = $$"""
+    public static readonly string SearchRootsSelectorEngineSource = $$"""
         () => {
-        {{ClosedShadowHelpersSource}}
+        {{IsolatedClosedShadowHelpersSource}}
           const queryAll = (root, selector) => {
             if (selector === "") return [root, ...closedRootsUnder(root, [])];
             const out = matchesIn(root, selector, []);
@@ -2099,6 +2139,9 @@ internal static class PageScript
 
     // Whether a document ran RecordClosedShadowRoots.
     public const string TracksClosedShadowRoots = """
-        () => Symbol.for("e2e.closedShadowRoots") in globalThis
+        () => {
+          const roots = globalThis[Symbol.for("e2e.closedShadowRoots")];
+          return roots !== undefined && roots.receiver !== true;
+        }
         """;
 }

@@ -202,10 +202,13 @@ internal sealed class BrowserConnection(
     /// </summary>
     internal static async Task RegisterSelectorEnginesAsync(IPlaywright playwright)
     {
-        foreach (var (name, source) in SelectorEngines.All)
+        foreach (var (name, source, contentScript) in SelectorEngines.All)
         {
             await playwright
-                .Selectors.RegisterAsync(name, new SelectorsRegisterOptions { Script = "(" + source + ")()" })
+                .Selectors.RegisterAsync(
+                    name,
+                    new SelectorsRegisterOptions { Script = "(" + source + ")()", ContentScript = contentScript }
+                )
                 .ConfigureAwait(false);
         }
 

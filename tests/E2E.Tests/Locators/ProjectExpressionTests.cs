@@ -46,9 +46,11 @@ public sealed class ProjectExpressionTests
     private static IReadOnlyList<string> Chain(Microsoft.Playwright.ILocator locator) =>
         ChainRecording.ChainOf(locator);
 
-    /// <summary>The step an exact role name projects to: the name with icon-font glyphs allowed around its words.</summary>
-    private static string ExactRoleName(string role, string name, string options = "") =>
-        $"locator(internal:role={role}{options}[name=/^[\\s\\p{{Co}}]*{name}[\\s\\p{{Co}}]*$/u])";
+    /// <summary>The step a role query's name projects to: our engine reading the reader's accessible name for the role.</summary>
+    private static string RoleName(string role, string value, bool exact = true, bool includeHidden = false) =>
+        $"locator(e2e-role-name={{\"role\":\"{role}\",\"value\":\"{value}\",\"op\":\"{(exact ? "=" : "*=")}\",\"caseSensitive\":{(exact ? "true" : "false")},\"includeHidden\":{(includeHidden ? "true" : "false")},\"glyphless\":true}})";
+
+    private const string SecureFieldSelector = "input[type=password i], input[autocomplete=current-password i]";
 
     [Fact]
     public void Projects_an_exact_label_query_onto_the_label_engine_with_a_label_predicate_and_composes_exactly()
@@ -59,8 +61,8 @@ public sealed class ProjectExpressionTests
         Assert.True(projected.Name.Value.Exact);
         // The label engine runs the reader in the page, with the reader's options, so only the labelled controls are
         // candidates; alone and in composition alike.
-        const string ExactLabel =
-            """locator(e2e-label={"value":"Display name","testIdAttribute":"data-testid","secureFieldSelector":"input[type=password i], input[autocomplete=current-password i]"})""";
+        var ExactLabel =
+            $$"""locator(e2e-label={"value":"Display name","testIdAttribute":"data-testid","secureFieldSelector":"{{SecureFieldSelector}}"})""";
         Assert.Equal([ExactLabel], Chain(projected.Locator));
         Assert.Equal([ExactLabel], Chain(projected.Composable!));
         // A position waits for the predicate and also narrows the composable locator.
@@ -106,7 +108,7 @@ public sealed class ProjectExpressionTests
             [Roots, "locator(internal:role=textbox)", $"filter(has={ExactLabel},hasNot={ExactLabel})"],
             Chain(both.Locator)
         );
-        // A substring label query keeps Playwright's own matching.
+        // A substring label query uses the same engine with its substring predicate.
         var loose = Project(
             new LocatorExpression
             {
@@ -116,6 +118,12 @@ public sealed class ProjectExpressionTests
             }
         );
         Assert.Null(loose.Name);
+        Assert.Equal(
+            [
+                $$"""locator(e2e-label={"value":"Display","testIdAttribute":"data-testid","secureFieldSelector":"{{SecureFieldSelector}}","exact":false})""",
+            ],
+            Chain(loose.Locator)
+        );
     }
 
     // Upstream "projects a string placeholder query onto a whitespace-normalized pattern, and a RegExp as written". The pattern is the
@@ -275,7 +283,10 @@ public sealed class ProjectExpressionTests
             Value = "Dashboard",
             Level = 1,
         };
-        Assert.Equal([Roots, ExactRoleName("heading", "Dashboard", "[level=1]")], Chain(Project(heading).Locator));
+        Assert.Equal(
+            [Roots, "locator(internal:role=heading[level=1])", RoleName("heading", "Dashboard")],
+            Chain(Project(heading).Locator)
+        );
         var checkbox = new LocatorExpression
         {
             Kind = "role",
@@ -299,7 +310,7 @@ public sealed class ProjectExpressionTests
             Role = "image",
             Value = "Map",
         };
-        Assert.Equal([Roots, ExactRoleName("img", "Map")], Chain(Project(image).Locator));
+        Assert.Equal([Roots, "locator(internal:role=img)", RoleName("img", "Map")], Chain(Project(image).Locator));
         var emptyRole = new LocatorExpression
         {
             Kind = "role",
@@ -307,7 +318,7 @@ public sealed class ProjectExpressionTests
             Value = "",
         };
         Assert.Equal(
-            [Roots, @"locator(internal:role=button[name=/^[\s\p{Co}]*$/u])"],
+            [Roots, "locator(internal:role=button)", RoleName("button", "")],
             Chain(Project(emptyRole).Locator)
         );
         var tablist = new LocatorExpression { Kind = "role", Role = "tablist" };
@@ -324,7 +335,10 @@ public sealed class ProjectExpressionTests
             Value = "Pass\u00adwort\u200b",
             Exact = true,
         };
-        Assert.Equal([Roots, ExactRoleName("button", "Passwort")], Chain(Project(broken).Locator));
+        Assert.Equal(
+            [Roots, "locator(internal:role=button)", RoleName("button", "Passwort")],
+            Chain(Project(broken).Locator)
+        );
     }
 
     [Fact]
