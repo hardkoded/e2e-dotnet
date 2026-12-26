@@ -3989,7 +3989,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             || ex is EngineException { Code: EngineErrorCodes.OperationTimeout }
                         )
                     {
-                        throw WebErrors.ClassifyAction(ex, action);
+                        throw WebErrors.ClassifyAction(ex, action, Page.Frames.Count > 1);
                     }
                 }));
 
@@ -4012,7 +4012,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             {
                 // A lookup the deadline abandoned still pins its list when it settles.
                 WebSupport.DisposePinWhenSettled(lookup);
-                throw WebErrors.ClassifyAction(ex, action);
+                throw WebErrors.ClassifyAction(ex, action, Page.Frames.Count > 1);
             }
         }
 
@@ -4047,7 +4047,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         )
                     {
                         WebSupport.DisposeWhenSettled(resolving);
-                        throw WebErrors.ClassifyAction(ex, action);
+                        throw WebErrors.ClassifyAction(ex, action, Page.Frames.Count > 1);
                     }
                     catch
                     {
@@ -4064,7 +4064,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 WebSupport.DisposePinWhenSettled(lookup);
 
                 // As upstream, the deadline cutting off any part of an action is the action's cut-off.
-                throw WebErrors.ClassifyAction(ex, action);
+                throw WebErrors.ClassifyAction(ex, action, Page.Frames.Count > 1);
             }
             catch
             {
@@ -11668,11 +11668,12 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         Y = (float)(target.Point.Y - box.Y - borderTop),
                     };
 
-                IJSHandle guard;
                 try
                 {
-                    guard = await GuardPressAsync(
+                    // With no position, the press is at the actionable point, which is known in the element's own frame.
+                    await GuardPressAsync(
                             element,
+                            position is null ? target.Local : null,
                             borderLeft + options.Position.X,
                             borderTop + options.Position.Y
                         )
@@ -11698,7 +11699,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 }
                 finally
                 {
-                    verdict = await PressGuardedAsync(guard).ConfigureAwait(false);
+                    verdict = await PressGuardedAsync(element).ConfigureAwait(false);
                 }
 
                 var mayHaveLanded = verdict.Blocked < inputs;
@@ -11777,47 +11778,58 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
         /// <summary>
         /// Starts the watch on the element's document that judges its next press (upstream's <c>guardPress</c>). The press point is
-        /// given from the element's border box, so it reads in the element's own frame.
+        /// <paramref name="point"/> in the element's frame, or else measured from the element's border box.
         /// </summary>
-        private static Task<IJSHandle> GuardPressAsync(IElementHandle element, double dx, double dy) =>
-            element.EvaluateHandleAsync(
-                OwnBuiltins.WithOwnBuiltins(PageScript.TouchProbe),
+        private static Task<bool> GuardPressAsync(IElementHandle element, Point? point, double dx, double dy) =>
+            PageWorld.ElementEvaluateAsync<bool>(
+                element,
+                PageScript.TouchProbe,
                 new
                 {
                     op = "guardPress",
                     closedRootsKey = DocumentScripts.ClosedShadowRootsKey,
+                    x = point?.X,
+                    y = point?.Y,
                     dx,
                     dy,
                 }
-            );
+            )!;
 
         /// <summary>
         /// The verdict of <see cref="GuardPressAsync"/>'s watch, which is stopped (upstream's <c>pressGuarded</c>). A press that took
-        /// its document away, or one that left a dialog open that blocks the page, counts as taken.
+        /// its document away, or one that left a dialog open that blocks the page, counts as taken; the watch is stopped all the same,
+        /// once the page answers.
         /// </summary>
-        private async Task<PressVerdict> PressGuardedAsync(IJSHandle guard)
+        private async Task<PressVerdict> PressGuardedAsync(IElementHandle element)
         {
+            var read = PageWorld.ElementEvaluateAsync<JsonElement>(
+                element,
+                PageScript.TouchProbe,
+                new { op = "pressGuarded" }
+            );
+            if (_dialogs.HasOpenDialog)
+            {
+                _ = read.ContinueWith(
+                    static done => _ = done.Exception,
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
+                );
+                return new PressVerdict(true, "", 0);
+            }
+
             try
             {
-                if (_dialogs.HasOpenDialog)
-                {
-                    return new PressVerdict(true, "", 0);
-                }
-
-                var read = await guard.EvaluateAsync<JsonElement>(PageScript.PressGuarded).ConfigureAwait(false);
+                var verdict = await read.ConfigureAwait(false);
                 return new PressVerdict(
-                    read.GetProperty("ok").GetBoolean(),
-                    read.GetProperty("reason").GetString()!,
-                    read.GetProperty("blocked").GetInt32()
+                    verdict.GetProperty("ok").GetBoolean(),
+                    verdict.GetProperty("reason").GetString()!,
+                    verdict.GetProperty("blocked").GetInt32()
                 );
             }
             catch (PlaywrightException)
             {
                 return new PressVerdict(true, "", 0);
-            }
-            finally
-            {
-                WebSupport.DisposeQuietly(guard);
             }
         }
 
@@ -13349,14 +13361,15 @@ internal static partial class WebErrors
     /// Whether a failed Playwright action had dispatched its input, read from its call log: in the message for a timeout, and for an
     /// error such as a page closing under the action (upstream's <c>dispatchedInput</c>).
     /// </summary>
-    public static bool DispatchedInput(Exception cause) => DispatchedInput(Message(cause));
+    public static bool DispatchedInput(Exception cause) => PostDispatchPattern().IsMatch(Message(cause));
 
-    // An attempt Playwright's hit-target check answered with an intercept had every input event kept from the page.
-    private static bool DispatchedInput(string log) =>
-        PostDispatchPattern().IsMatch(InterceptedAttemptPattern().Replace(log, ""));
+    // An attempt Playwright's hit-target check answered with an intercept had every input event kept from the element's document. In a
+    // page with child frames the input can still have gone into one of them, so it counts there.
+    private static bool DispatchedInput(string log, bool framed) =>
+        PostDispatchPattern().IsMatch(framed ? log : InterceptedAttemptPattern().Replace(log, ""));
 
     /// <summary>Classifies a failed locator action. A timeout after the input was dispatched may have committed.</summary>
-    public static E2EException ClassifyAction(Exception rawCause, LocatorAction action)
+    public static E2EException ClassifyAction(Exception rawCause, LocatorAction action, bool framed = false)
     {
         // `scrollTo` reports its own budget with the reason it ran out, which core quotes; a scroll toward an edge is safe to repeat, so it is
         // not input to guard.
@@ -13412,7 +13425,7 @@ internal static partial class WebErrors
         // locates again; possibly committed once the call log shows the input went out.
         if (StrictModePattern().IsMatch(text))
         {
-            return DispatchedInput(text)
+            return DispatchedInput(text, framed)
                 ? new EngineException(
                     EngineErrorCodes.ActionMayHaveCommitted,
                     kind + " matched more than one element after its input was dispatched: " + text,
@@ -13429,7 +13442,7 @@ internal static partial class WebErrors
 
         if (TimeoutPattern().IsMatch(text) || rawCause is System.TimeoutException)
         {
-            if (DispatchedInput(text))
+            if (DispatchedInput(text, framed))
             {
                 return new EngineException(
                     EngineErrorCodes.ActionMayHaveCommitted,

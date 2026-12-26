@@ -1110,6 +1110,21 @@ internal static class PageScript
             return { ok: true, point: centre, box: boxOf(element), ...(turned ? { turned: true } : {}) };
           };
 
+          const pressGuards = () => {
+            const key = Symbol.for("e2e.pressGuards");
+            const known = Reflect.get(globalThis, key);
+            if (known !== undefined) return known;
+            const created = new WeakMap();
+            Reflect.set(globalThis, key, created);
+            return created;
+          };
+          if (op === "pressGuarded") {
+            const guards = pressGuards();
+            const guard = guards.get(element);
+            guard?.stop();
+            guards.delete(element);
+            return { ok: guard?.verdict?.ok ?? true, reason: guard?.verdict?.reason ?? "", blocked: guard?.blocked ?? 0 };
+          }
           if (op === "guardPress") {
             // Upstream's guardPress (node-ops.ts): judges the first press event this document gets and keeps a missed press from
             // the app. `blocked` counts only the events at the press point, so another input elsewhere is not counted as this press's.
@@ -1123,7 +1138,8 @@ internal static class PageScript
             };
             let enabled = readiness();
             const at = element.getBoundingClientRect();
-            const press = { x: at.left + args.dx, y: at.top + args.dy };
+            const press = { x: args.x ?? at.left + args.dx, y: args.y ?? at.top + args.dy };
+            pressGuards().get(element)?.stop();
             const guard = { verdict: undefined, blocked: 0, stop: () => {
               for (const target of [view, element]) for (const type of moves) forget.call(target, type, approach);
               for (const type of types) forget.call(view, type, judge, true);
@@ -1139,13 +1155,14 @@ internal static class PageScript
               }
               if (guard.verdict.ok) return;
               if ((event.type === "pointerdown" || event.type === "pointerup")
-                && Math.abs(event.clientX - press.x) <= 1 && Math.abs(event.clientY - press.y) <= 1) guard.blocked += 1;
+                && Math.abs(event.clientX - press.x) <= 2 && Math.abs(event.clientY - press.y) <= 2) guard.blocked += 1;
               event.preventDefault();
               event.stopImmediatePropagation();
             };
             for (const target of [view, element]) for (const type of moves) listen.call(target, type, approach);
             for (const type of types) listen.call(view, type, judge, true);
-            return guard;
+            pressGuards().set(element, guard);
+            return true;
           }
           if (op === "enabled") return checkEnabled(args.enabled === true);
           if (op === "box") return element.isConnected ? boxOf(element) : null;
@@ -1204,14 +1221,6 @@ internal static class PageScript
           const settled = checkEnabled(args.enabled !== false);
           if (!settled.ok) return settled;
           return aim(stable.box);
-        }
-        """;
-
-    /// <summary>Stops the watch the <c>guardPress</c> op of <see cref="TouchProbe"/> started and reads its verdict (upstream's <c>pressGuarded</c>).</summary>
-    public const string PressGuarded = """
-        (guard) => {
-          guard.stop();
-          return { ok: guard.verdict?.ok ?? true, reason: guard.verdict?.reason ?? "", blocked: guard.blocked };
         }
         """;
 
