@@ -750,7 +750,35 @@ internal static class ValueFormat
         public int Left { get; set; } = MaxWalked;
     }
 
-    public static string Of(object? value) => Of(value, []);
+    /// <summary><c>format</c> of upstream's <c>format.ts</c>. It never throws: a value whose members or items do prints as its own text.</summary>
+    public static string Of(object? value)
+    {
+        try
+        {
+            return Of(value, []);
+        }
+#pragma warning disable CA1031 // A diagnostic: what a getter or an enumerator throws must not replace the failure it describes.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return Text(value);
+        }
+    }
+
+    // Upstream's String(value), and its '[object Object]' when that throws too.
+    private static string Text(object? value)
+    {
+        try
+        {
+            return Convert.ToString(value, CultureInfo.InvariantCulture) ?? "[object Object]";
+        }
+#pragma warning disable CA1031 // As above.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return "[object Object]";
+        }
+    }
 
     public static string Number(double value) => value.ToString("R", CultureInfo.InvariantCulture);
 

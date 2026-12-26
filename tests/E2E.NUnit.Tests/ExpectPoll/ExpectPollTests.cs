@@ -31,4 +31,19 @@ public sealed class ExpectPollTests
         Assert.That(running.Message, Does.StartWith("expect.poll(...).toSatisfy(...) timed out after 60 ms"));
         Assert.That(running.Message, Does.Contain("last: expected \"running\" to satisfy"));
     }
+
+    [Test]
+    public async Task Keeps_polling_a_value_whose_items_throw_while_they_are_printed()
+    {
+        var reads = 0;
+        IEnumerable<int> wanted = [1, 2];
+        await Expect.Poll(() => ++reads > 1 ? wanted : Broken(), Every(5)).ToBeAsync(wanted);
+        Assert.That(reads, Is.EqualTo(2));
+    }
+
+    private static IEnumerable<int> Broken()
+    {
+        yield return 1;
+        throw new InvalidOperationException("the source broke");
+    }
 }
