@@ -1034,6 +1034,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         {
                             Name = _options.BrowserName,
                             Headed = !(_headless && !options.Headed),
+                            Timeout = E2EDefaults.LaunchTimeout,
                             ChromiumSandbox = _options.ChromiumSandbox ?? BrowserConnection.DefaultChromiumSandbox(),
                             DeviceScaleFactor = sized.Viewport is null ? null : sized.DeviceScaleFactor ?? 1,
                             Launch = _options.WebMcp ? WebMcp.Launch(_options.BrowserName) : null,
@@ -4255,6 +4256,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 await Page.Mouse.MoveAsync((float)from.Point.X, (float)from.Point.Y).ConfigureAwait(false);
             }
 
+            var sourceBox = (await DragTargetPreviewAsync(source, budget).ConfigureAwait(false))?.Box;
             await Page.Mouse.DownAsync().ConfigureAwait(false);
             Point? released = null;
             try
@@ -4281,6 +4283,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
                 if (!htmlDrag)
                 {
+                    // Where the target is before it is scrolled to, which picks the drag's first move below.
+                    var before = await DropTargetBeforeScrollAsync(target, null, budget).ConfigureAwait(false);
                     var drop = await WebTouch
                         .DropTargetAsync(
                             Page,
@@ -4292,7 +4296,21 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             () => _dialogs.HasOpenDialog
                         )
                         .ConfigureAwait(false);
-                    await Page.Mouse.MoveAsync((float)drop.Point.X, (float)drop.Point.Y).ConfigureAwait(false);
+
+                    // Two moves, as upstream's pointerDrag: a page that reads the drag's direction from its first move (an axis lock) reads
+                    // it first, then drops on the second.
+                    var first = await FirstDragMoveAsync(from, drop, target, before, sourceBox, budget)
+                        .ConfigureAwait(false);
+
+                    if (first is { } start)
+                    {
+                        await Page.Mouse.MoveAsync((float)start.X, (float)start.Y).ConfigureAwait(false);
+                    }
+
+                    if (first != drop.Point)
+                    {
+                        await Page.Mouse.MoveAsync((float)drop.Point.X, (float)drop.Point.Y).ConfigureAwait(false);
+                    }
                 }
                 else
                 {
@@ -4319,49 +4337,30 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         // check truncates the point to whole pixels, misses a target narrower than a pixel, and loses the drag.
                         // Upstream's scrolled branch: a target out of view is scrolled to only after a short move has started the drag, or the
                         // scroll would carry the source away from the pressed pointer.
-                        var scrolled = !await WebTouch
-                            .VisibleWithoutScrollAsync(Page, target, budget)
+                        var shown = await DropTargetBeforeScrollAsync(target, targetLocator, budget)
                             .ConfigureAwait(false);
-                        Point? unscrolled = null;
-                        if (scrolled)
+                        if (!shown.InView)
                         {
-                            var box = await budget.WithinAsync(target.BoundingBoxAsync()).ConfigureAwait(false);
-                            if (box is not null)
-                            {
-                                unscrolled = new Point(
-                                    box.X + (box.Width / 2) - from.Point.X,
-                                    box.Y + (box.Height / 2) - from.Point.Y
-                                );
-                            }
-
-                            var first = StepStart(from.Point, unscrolled, Page.ViewportSize);
-                            await Page.Mouse.MoveAsync((float)first.X, (float)first.Y).ConfigureAwait(false);
+                            var step = StepStart(
+                                from.Point,
+                                shown.Center is { } center
+                                    ? new Point(center.X - from.Point.X, center.Y - from.Point.Y)
+                                    : null,
+                                Page.ViewportSize
+                            );
+                            await Page.Mouse.MoveAsync((float)step.X, (float)step.Y).ConfigureAwait(false);
                         }
 
                         using var before = await TargetAsync().ConfigureAwait(false);
-                        var to = before.Found.Point;
-                        Point? start;
-                        if (!scrolled)
-                        {
-                            start = InsideToward(
-                                from.Point,
-                                to,
-                                await budget.WithinAsync(source.BoundingBoxAsync()).ConfigureAwait(false)
-                            );
-                        }
-                        else
-                        {
-                            var toward =
-                                unscrolled is not { } delta || Distance(from.Point, to) >= 20
-                                    ? from.Point
-                                    : new Point(to.X + delta.X, to.Y + delta.Y);
-                            start = InsideToward(
-                                to,
-                                toward,
-                                await budget.WithinAsync(before.Element.BoundingBoxAsync()).ConfigureAwait(false)
-                            );
-                        }
-
+                        var start = await FirstDragMoveAsync(
+                                from,
+                                before.Found,
+                                before.Element,
+                                shown,
+                                sourceBox,
+                                budget
+                            )
+                            .ConfigureAwait(false);
                         if (start is not null)
                         {
                             await Page
@@ -4502,16 +4501,129 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             );
         }
 
-        private static double Distance(Point a, Point b) =>
-            Math.Sqrt(((b.X - a.X) * (b.X - a.X)) + ((b.Y - a.Y) * (b.Y - a.Y)));
+        /// <summary>Set by Playwright, which fills settable properties.</summary>
+        private sealed class DragBox
+        {
+            public double X { get; set; }
+
+            public double Y { get; set; }
+
+            public double Width { get; set; }
+
+            public double Height { get; set; }
+        }
+
+        private sealed class DragPreview
+        {
+            public DragBox? Box { get; set; }
+
+            public double Ratio { get; set; }
+        }
+
+        /// <summary>Upstream's <c>dragTargetPreview</c>, or null when the element cannot be measured: the wait that follows says why.</summary>
+        private static async Task<DragPreview?> DragTargetPreviewAsync(IElementHandle element, OperationBudget budget)
+        {
+            try
+            {
+                return await budget
+                    .WithinAsync(element.EvaluateAsync<DragPreview>(PageScript.DragTargetPreview))
+                    .ConfigureAwait(false);
+            }
+            catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+            {
+                return null;
+            }
+        }
 
         /// <summary>
-        /// Upstream's <c>insideToward</c>: a whole point inside <paramref name="box"/> on the way from <paramref name="from"/> to
-        /// <paramref name="to"/>, or null when there is no room for one.
+        /// Whether all of the drop target is in view, and where its centre is, once it shows and before it is scrolled to (upstream waits for
+        /// <c>checkVisible</c>, reads <c>dragTargetPreview</c> and hit-tests through its frames). A target that never shows or cannot be
+        /// measured counts as in view: the wait for it that follows reports what is wrong with it.
         /// </summary>
-        private static Point? InsideToward(Point from, Point to, ElementHandleBoundingBoxResult? box)
+        private async Task<(bool InView, Point? Center)> DropTargetBeforeScrollAsync(
+            IElementHandle target,
+            ILocator? targetLocator,
+            OperationBudget budget
+        )
         {
-            var length = Distance(from, to);
+            try
+            {
+                var window = budget.PollWindowLeft;
+                var started = Stopwatch.GetTimestamp();
+                while (
+                    !await budget
+                        .WithinAsync(targetLocator?.IsVisibleAsync() ?? target.IsVisibleAsync())
+                        .ConfigureAwait(false)
+                )
+                {
+                    if (Stopwatch.GetElapsedTime(started) >= window)
+                    {
+                        return (true, null);
+                    }
+
+                    await budget.WithinAsync(Task.Delay(TimeSpan.FromMilliseconds(16))).ConfigureAwait(false);
+                }
+
+                using var found = targetLocator is null
+                    ? null
+                    : new ShownElement(
+                        await targetLocator
+                            .ElementHandleAsync(new LocatorElementHandleOptions { Timeout = budget.PlaywrightTimeout })
+                            .ConfigureAwait(false)
+                    );
+                var element = found?.Element ?? target;
+                if (await DragTargetPreviewAsync(element, budget).ConfigureAwait(false) is not { Box: { } box } preview)
+                {
+                    return (true, null);
+                }
+
+                var center = new Point(box.X + (box.Width / 2), box.Y + (box.Height / 2));
+                var placed = await WebTouch.FrameOffsetAsync(Page, element, center, budget).ConfigureAwait(false);
+                return placed is { } at ? (preview.Ratio >= 1 && at.Hit, at.Point) : (true, null);
+            }
+            catch (Exception ex)
+                when (WebErrors.IsPlaywright(ex) || ex is EngineException { Code: EngineErrorCodes.NodeStale })
+            {
+                return (true, null);
+            }
+        }
+
+        /// <summary>
+        /// The first move of a drag (upstream's <c>locator.start</c> in <c>dragTo</c>). A target that was in view is aimed at from inside the
+        /// source; one that had to be scrolled to gets both moves inside itself, never one along the axis it lay on before the scroll.
+        /// </summary>
+        private static async Task<Point?> FirstDragMoveAsync(
+            WebTouch.ActionableTarget from,
+            WebTouch.ActionableTarget drop,
+            IElementHandle target,
+            (bool InView, Point? Center) before,
+            DragBox? sourceBox,
+            OperationBudget budget
+        )
+        {
+            if (before.InView)
+            {
+                return InsideToward(from, drop.Point, sourceBox);
+            }
+
+            var dropBox = (await DragTargetPreviewAsync(target, budget).ConfigureAwait(false))?.Box;
+            var toward =
+                before.Center is not { } center
+                || Math.Sqrt(Math.Pow(drop.Point.X - from.Point.X, 2) + Math.Pow(drop.Point.Y - from.Point.Y, 2)) >= 20
+                    ? from.Point
+                    : new Point(drop.Point.X + center.X - from.Point.X, drop.Point.Y + center.Y - from.Point.Y);
+            return InsideToward(drop, toward, dropBox);
+        }
+
+        /// <summary>
+        /// Upstream's <c>insideToward</c>: the whole-pixel point part of the way from <paramref name="start"/>'s point to <paramref name="to"/> that
+        /// stays inside <paramref name="box"/>, at most halfway, or null when there is no room for one. <paramref name="box"/> is in the
+        /// coordinates of the element's frame, which <paramref name="start"/>'s two points place on the page (upstream's <c>inViewport</c>).
+        /// </summary>
+        private static Point? InsideToward(WebTouch.ActionableTarget start, Point to, DragBox? box)
+        {
+            var from = start.Point;
+            var length = Math.Sqrt(Math.Pow(to.X - from.X, 2) + Math.Pow(to.Y - from.Y, 2));
             if (box is null || length == 0)
             {
                 return null;
@@ -4520,15 +4632,14 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             var unitX = (to.X - from.X) / length;
             var unitY = (to.Y - from.Y) / length;
             double Room(double unit, double at, double low, double high) =>
-                unit switch
-                {
-                    > 0 => (high - 1 - at) / unit,
-                    < 0 => (low + 1 - at) / unit,
-                    _ => length,
-                };
+                unit > 0 ? (high - 1 - at) / unit
+                : unit < 0 ? (low + 1 - at) / unit
+                : length;
+            var left = box.X + start.Point.X - start.Local.X;
+            var top = box.Y + start.Point.Y - start.Local.Y;
             var reach = Math.Min(
-                length / 2,
-                Math.Min(Room(unitX, from.X, box.X, box.X + box.Width), Room(unitY, from.Y, box.Y, box.Y + box.Height))
+                Math.Min(length / 2, Room(unitX, from.X, left, left + box.Width)),
+                Room(unitY, from.Y, top, top + box.Height)
             );
             return reach < 1
                 ? null

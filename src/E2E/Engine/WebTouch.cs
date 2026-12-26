@@ -735,6 +735,20 @@ internal static class WebTouch
         }
     }
 
+    /// <summary>Where a point of <paramref name="element"/>'s frame lands on the page and whether it is hit there, or null when the frame went away (upstream's <c>page.frameOffset</c>).</summary>
+    internal static async Task<(Point Point, bool Hit)?> FrameOffsetAsync(
+        IPage page,
+        IElementHandle element,
+        Point local,
+        OperationBudget budget
+    )
+    {
+        var frame = await ElementFrameAsync(element).ConfigureAwait(false);
+        var placed = await ToPageAsync(page, frame, local, null, budget, DocumentScripts.ClosedShadowRootsKey)
+            .ConfigureAwait(false);
+        return placed is null ? null : (placed.Point, placed.Hit);
+    }
+
     private static async Task<PlacedPoint?> ToPageAsync(
         IPage page,
         IFrame frame,
@@ -1462,43 +1476,6 @@ internal static class WebTouch
         {
             // Upstream's confirm finds the target again when a check of the earlier find fails.
             return null;
-        }
-    }
-
-    /// <summary>
-    /// Whether the drop target takes the drag without a scroll: its point is in view and uncovered, in its frame and the frame's parents
-    /// (upstream's <c>visibleWithoutScroll</c> in <c>dragTo</c>).
-    /// </summary>
-    internal static async Task<bool> VisibleWithoutScrollAsync(
-        IPage page,
-        IElementHandle target,
-        OperationBudget budget
-    )
-    {
-        try
-        {
-            var probe = await OpAsync<TouchProbeDto>(
-                    target,
-                    "probe",
-                    new Dictionary<string, object?> { ["enabled"] = false, ["scroll"] = false },
-                    budget
-                )
-                .ConfigureAwait(false);
-            if (probe is not { Ok: true })
-            {
-                return false;
-            }
-
-            var frame = await ElementFrameAsync(target).ConfigureAwait(false);
-            var local = new Point(probe.Point?.X ?? 0, probe.Point?.Y ?? 0);
-            var placed = await ToPageAsync(page, frame, local, null, budget, DocumentScripts.ClosedShadowRootsKey)
-                .ConfigureAwait(false);
-            return placed is { Hit: true };
-        }
-        catch (Exception ex)
-            when (!page.IsClosed && (ex is PlaywrightException or EngineException { Code: EngineErrorCodes.NodeStale }))
-        {
-            return false;
         }
     }
 
