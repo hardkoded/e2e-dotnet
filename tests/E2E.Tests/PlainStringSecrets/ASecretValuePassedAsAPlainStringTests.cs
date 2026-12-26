@@ -198,7 +198,7 @@ public sealed class ASecretValuePassedAsAPlainStringTests
         var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.DocumentEngine.Create(AgentAct.CounterPage.World()),
+                Definition = E2E.Engine.DocumentEngine.Create(AgentAct.CounterPage.World()),
                 AgentExecutor = recording,
                 AgentContext = "context " + Value,
                 BaseUrl = "https://counter.test",

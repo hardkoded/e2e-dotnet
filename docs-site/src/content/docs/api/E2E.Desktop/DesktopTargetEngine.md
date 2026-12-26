@@ -1,6 +1,6 @@
 ---
 title: "DesktopTargetEngine"
-description: "Builds the DesktopEngineAdapter of a macos config target, for e2e explore and e2e mcp. There is no upstream counterpart: upstream's config holds a live engin..."
+description: "Builds the Engine<T> of a macos config target, for e2e explore and e2e mcp. There is no upstream counterpart: upstream's config holds a live engine handle (d..."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public static class DesktopTargetEngine
 ```
 
 
-Builds the [DesktopEngineAdapter](/api/E2E.Desktop/DesktopEngineAdapter/) of a `macos` config target, for `e2e explore` and `e2e mcp`. There is no upstream
+Builds the `Engine<T>` of a `macos` config target, for `e2e explore` and `e2e mcp`. There is no upstream
 counterpart: upstream's config holds a live engine handle (`desktop()`), and the port's `e2e.config.json` names a platform. The
 target's `app.bundleId` and `app.appPath` reach the engine when a session starts, as for any pinned-app target.
 
@@ -36,7 +36,7 @@ target's `app.bundleId` and `app.appPath` reach the engine when a session starts
 
 
 ```csharp
-public static DesktopEngineAdapter Create(TargetConfig target, DesktopOptions? options = null)
+public static Engine<DesktopWorkerData> Create(TargetConfig target, DesktopOptions? options = null)
 ```
 
 
@@ -49,7 +49,7 @@ Builds the engine of `target`.
 | `target` | [TargetConfig](/api/E2E/TargetConfig/) |  |
 | `options` | [DesktopOptions](/api/E2E.Desktop/DesktopOptions/) |  |
 
-**Returns:** [DesktopEngineAdapter](/api/E2E.Desktop/DesktopEngineAdapter/)
+**Returns:** `Engine<DesktopWorkerData>`
 
 **Exceptions**
 

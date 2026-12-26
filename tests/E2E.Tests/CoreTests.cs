@@ -1069,7 +1069,7 @@ public sealed class CoreTests
         IReadOnlyDictionary<string, AgentTool>? agentTools = null,
         IStepExecutor? executor = null,
         ReportJson.ReportDirectory? report = null,
-        Func<IEngine, IEngine>? wrapEngine = null,
+        Func<Engine<object>, Engine<object>>? wrapEngine = null,
         bool debug = false,
         string? agentSystem = null,
         IReadOnlyDictionary<string, AgentOptions>? agents = null,
@@ -1078,14 +1078,12 @@ public sealed class CoreTests
         int? maxInputTokens = null
     )
     {
-        IEngine engine = new DocumentEngineAdapter(world ?? BillingWorld.Create());
+        var engine = DocumentEngine.Create(world ?? BillingWorld.Create());
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
                 ResultsDirectory = report?.Results,
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
-                    wrapEngine is null ? engine : wrapEngine(engine)
-                ),
+                Definition = wrapEngine is null ? engine : wrapEngine(engine),
                 Model = model,
                 AgentTools = agentTools,
                 AgentSystem = agentSystem,

@@ -34,7 +34,7 @@ public sealed class AgentActOnBeforeActionTests
         E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.DocumentEngine.Create(CounterPage.World()),
+                Definition = E2E.Engine.DocumentEngine.Create(CounterPage.World()),
                 Model = model,
                 AgentExecutor = executor,
                 BaseUrl = "https://counter.test",

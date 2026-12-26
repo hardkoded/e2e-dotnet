@@ -31,9 +31,16 @@ public sealed class TheFixtureExecutorTests
 
     private sealed class Fixture(IStepExecutor executor) : E2EFixture
     {
+        // The fixture owns its engine's worker: the process's shared one may be finished by another test running beside it.
+        private readonly PreparedEngines _prepared = new();
+
         protected override E2EConfig Config => E2EConfig.Parse("{}", Path.GetTempPath(), _ => null);
 
-        protected override EngineHandle? CreateEngineHandle() => DocumentEngine.Create(CounterPage.World());
+        internal override PreparedEngines Prepared => _prepared;
+
+        internal override HostReservations Reservations { get; } = new();
+
+        protected override IEngineDefinition? CreateEngineDefinition() => DocumentEngine.Create(CounterPage.World());
 
         protected override string? BaseUrl => "https://counter.test";
 
@@ -50,6 +57,16 @@ public sealed class TheFixtureExecutorTests
             var session = TakeSession()!;
             session.Complete();
             await session.DisposeAsync();
+            await _prepared.FinishAsync(
+                new FinishScope
+                {
+                    RunId = AttemptReport.RunId,
+                    Env = PreparedEngines.ProcessEnvironment(),
+                    CleanupTimeout = E2EDefaults.CleanupTimeout,
+                    Notice = (_, _) => { },
+                    OnFailure = _ => { },
+                }
+            );
         }
     }
 }

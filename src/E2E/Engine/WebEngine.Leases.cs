@@ -19,6 +19,25 @@ public sealed partial class WebEngineAdapter : IAsyncDisposable, IDisposableEngi
     private readonly object _sharedGate = new();
     private Task<(IPlaywright Playwright, BrowserConnection Connection)>? _shared;
 
+    /// <summary>Whether a browser provider leases this engine's browsers.</summary>
+    internal bool LeasesBrowsers => _leases is not null;
+
+    /// <summary>This engine's settings with a client's <paramref name="overrides"/>, checked.</summary>
+    internal WebEngineOptions ContextSettings(object? overrides) => ContextSettings(_options, overrides);
+
+    /// <summary>
+    /// The checks and installs upstream's <c>prepareWeb</c> makes before a worker starts: the init scripts are read, so a missing file fails the
+    /// run once, and a browser the engine launches itself is installed.
+    /// </summary>
+    internal async Task ProvisionAsync(string? projectRoot, bool headed, CancellationToken cancellationToken)
+    {
+        _ = await ReadInitScriptsAsync(projectRoot, cancellationToken).ConfigureAwait(false);
+        if (_leases is null && _options.Connect is null)
+        {
+            await EnsureBrowser(_options.BrowserName, headed || !_headless, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
     /// <summary>
     /// Leases one browser per worker slot the run will use from the provider, once per run and target, before any worker
     /// starts. The result's environment is what the workers read in <see cref="Init"/>. An engine with no provider has
@@ -282,7 +301,7 @@ public sealed partial class WebEngineAdapter : IAsyncDisposable, IDisposableEngi
         return finish;
     }
 
-    private static Dictionary<string, string?> ProcessEnvironment()
+    internal static Dictionary<string, string?> ProcessEnvironment()
     {
         var env = new Dictionary<string, string?>(StringComparer.Ordinal);
         foreach (DictionaryEntry entry in Environment.GetEnvironmentVariables())

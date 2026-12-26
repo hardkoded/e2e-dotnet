@@ -32,7 +32,7 @@ public sealed class AgentGrammarToolsTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = engine.Handle,
+                Definition = engine.Engine,
                 Model = model,
                 AgentTools = tools,
                 BaseUrl = "https://billing.test",
@@ -88,7 +88,7 @@ public sealed class AgentGrammarToolsTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = engine.Handle,
+                Definition = engine.Engine,
                 AgentExecutor = executor,
                 BaseUrl = "https://billing.test",
                 TestTitle = "grammar",
@@ -123,7 +123,7 @@ public sealed class AgentGrammarToolsTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.DocumentEngine.Create(CounterPage.World()),
+                Definition = E2E.Engine.DocumentEngine.Create(CounterPage.World()),
                 Model = acting,
                 AgentTools = tools,
                 BaseUrl = "https://billing.test",
@@ -159,7 +159,7 @@ public sealed class AgentGrammarToolsTests
         await using var custom = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.DocumentEngine.Create(CounterPage.World()),
+                Definition = E2E.Engine.DocumentEngine.Create(CounterPage.World()),
                 AgentExecutor = capturing,
                 BaseUrl = "https://billing.test",
                 TestTitle = "grammar",

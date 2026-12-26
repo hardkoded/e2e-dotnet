@@ -25,7 +25,7 @@ internal sealed class CheckoutSessions : IAsyncDisposable
     public async Task<CheckoutSessions> StartAsync(IStepExecutor executor)
     {
         _host = await Launch.LaunchAsync(
-            new DocumentEngineAdapter(ContextAgentTests.Shop()),
+            DocumentEngine.Create(ContextAgentTests.Shop()),
             new LaunchOptions
             {
                 App = FakeApp,

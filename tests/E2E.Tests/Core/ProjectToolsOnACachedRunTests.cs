@@ -114,12 +114,12 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
     private async Task<Context> HostOf(
         DocumentWorld? world,
         IReadOnlyDictionary<string, string?>? secrets = null,
-        IEngine? engine = null,
+        Engine<object>? engine = null,
         LaunchOptions? options = null
     )
     {
         var opened = await Launch.LaunchAsync(
-            engine ?? new DocumentEngineAdapter(world!),
+            engine ?? DocumentEngine.Create(world!),
             (options ?? new LaunchOptions()) with
             {
                 App = FakeApp,
@@ -137,7 +137,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
         public Func<DocumentWorld>? World { get; init; }
 
         /// <summary>An engine of its own, one per round, in place of the document engine over <see cref="World"/>.</summary>
-        public Func<IEngine>? Engine { get; init; }
+        public Func<Engine<object>>? Engine { get; init; }
 
         public required IAgentModel Model { get; init; }
 
@@ -1153,7 +1153,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
         var played = await RoundsAsync(
             new RoundsOptions
             {
-                Engine = () => new ScriptedSceneEngine(Scene()),
+                Engine = () => new ScriptedSceneEngine(Scene()).Engine,
                 Model = model.Model,
                 Tools = _ => Tools(("read_order", order)),
                 Instruction = "open the order the tool names",

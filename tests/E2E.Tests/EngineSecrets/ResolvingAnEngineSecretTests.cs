@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
-using E2E.Tests.EngineContract;
 
 namespace E2E.Tests.EngineSecrets;
 
@@ -22,16 +21,15 @@ public sealed class ResolvingAnEngineSecretTests
         var declared = Secret.Create("declared", "declared-value");
         var undeclared = Secret.Create("undeclared", "undeclared-value");
         var resolved = new List<string>();
-        var engine = new AskingEngine(
-            DocumentEngine.Create(BillingWorld.Create()),
-            [declared],
-            async (options, attemptIndex) =>
-                resolved.Add(await options.ResolveSecret!(attemptIndex == 0 ? declared : undeclared, null))
+        var engine = new AskingEngine([declared], async (options, attemptIndex) =>
+            resolved.Add(await options.ResolveSecret!(attemptIndex == 0 ? declared : undeclared, null))
         );
 
-        await using (await StartAsync(engine.Handle, "first")) { }
+        await using (await StartAsync(EngineHandleAdapter.ToHandle(engine), "first")) { }
 
-        var refused = await Assert.ThrowsAsync<ConfigurationException>(() => StartAsync(engine.Handle, "second"));
+        var refused = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            StartAsync(EngineHandleAdapter.ToHandle(engine), "second")
+        );
 
         Assert.Equal(["declared-value"], resolved);
         Assert.Equal("SECRET_UNAVAILABLE", refused.Code);
@@ -53,38 +51,49 @@ public sealed class ResolvingAnEngineSecretTests
         );
 
     /// <summary>A document engine that declares secrets and asks for one when an attempt starts (upstream's fake engine with <c>secrets</c> and <c>onStartAttempt</c>).</summary>
-    private sealed class AskingEngine
+    private sealed class AskingEngine(IReadOnlyList<Secret> secrets, Func<EngineStartOptions, int, Task> onStartAttempt)
+        : IEngine
     {
         private int _started = -1;
 
-        public AskingEngine(
-            EngineHandle inner,
-            IReadOnlyList<Secret> secrets,
-            Func<EngineStartOptions, int, Task> onStartAttempt
-        )
+        public string AppIdentity(EngineAppDeclaration app, string projectRoot) => "document";
+
+        public string Platform => "document";
+
+        public string Version => "1.0.0";
+
+        public IReadOnlyList<Secret> Secrets => secrets;
+
+        public EngineCapabilities Capabilities => EngineCapabilities.Observation;
+
+        public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
         {
-            var innerHandle = inner;
-            Handle = EngineHandleWrap.Wrap(innerHandle, spec => spec with { Secrets = secrets, StartAttempt =
-                        async context =>
-                        {
-                            await onStartAttempt(
-                                    new EngineStartOptions
-                                    {
-                                        AttemptId = context.AttemptId,
-                                        ArtifactsDir = context.ArtifactsDir,
-                                        ResolveSecret = context.ResolveSecret,
-                                        AppLog = context.AppLog,
-                                        Navigation = context.Navigation,
-                                        Environment = context.Environment,
-                                    },
-                                    Interlocked.Increment(ref _started)
-                                )
-                                .ConfigureAwait(false);
-                            await innerHandle.StartAttempt!(context).ConfigureAwait(false);
-                        } });
+            await onStartAttempt(options, Interlocked.Increment(ref _started)).ConfigureAwait(false);
+            return new Session();
         }
 
-        /// <summary>The handle of this engine, over the inner engine's.</summary>
-        public EngineHandle Handle { get; }
+        private sealed class Session : IEngineSession
+        {
+            public string Route => "/";
+
+            public Task OpenAsync(string url, CancellationToken cancellationToken) => Task.CompletedTask;
+
+            public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
+                Task.FromResult(
+                    new Observation
+                    {
+                        Route = "/",
+                        Location = "/",
+                        Roots = [],
+                    }
+                );
+
+            public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
+                Task.CompletedTask;
+
+            public Task PressAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;
+
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
     }
 }

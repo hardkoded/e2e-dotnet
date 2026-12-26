@@ -109,7 +109,7 @@ public sealed class DesktopSurfaceKeysTests : SurfaceTestBase
         Assert.Equal([holder, holder], presses.Select(press => press.ClipboardHolder).ToArray());
         // The holder is no key's input id, so cancelling a key's input never names it.
         Assert.DoesNotContain(holder, presses.Select(press => press.InputId));
-        await surface.EndAttemptAsync(CancellationToken.None, 5_000);
+        await surface.CloseAsync(CancellationToken.None, 5_000);
         Assert.Equal([(object)holder.Value], fake.Of("releaseClipboard").Select(call => call.Args[0]!).ToArray());
         // Released while the app still ran: an app that quits first hands the pasteboard the data it promised, a newer write.
         Assert.Equal([true], appRanAtRelease);
@@ -120,10 +120,10 @@ public sealed class DesktopSurfaceKeysTests : SurfaceTestBase
     {
         var (surface, fake, _) = await Launched();
         await surface.PressKeyAsync("ControlOrMeta+c", Operation());
-        await surface.EndAttemptAsync(CancellationToken.None, 5_000);
-        await surface.RestartAsync(Operation());
+        await surface.CloseAsync(CancellationToken.None, 5_000);
+        await surface.OpenAppAsync(Operation(), restart: true);
         await surface.PressKeyAsync("ControlOrMeta+c", Operation());
-        await surface.EndAttemptAsync(CancellationToken.None, 5_000);
+        await surface.CloseAsync(CancellationToken.None, 5_000);
         var holders = fake.Of("press").Select(call => ((PressRequest)call.Args[0]!).ClipboardHolder).ToArray();
         Assert.Equal(2, holders.Length);
         Assert.All(holders, holder => Assert.NotNull(holder));
@@ -163,7 +163,7 @@ public sealed class DesktopSurfaceKeysTests : SurfaceTestBase
                 ],
             }
         );
-        StartAttempt(surface);
+        Open(surface);
         await surface.PressKeyAsync("ControlOrMeta+v", Operation());
         Assert.Null(Paste(fake));
         await surface.PressKeyAsync("ControlOrMeta+c", Operation());
@@ -175,9 +175,9 @@ public sealed class DesktopSurfaceKeysTests : SurfaceTestBase
         await Rejects(surface.PressKeyAsync("ControlOrMeta+c", Operation()), "NOT_ACTIONABLE");
         await surface.PressKeyAsync("ControlOrMeta+v", Operation());
         Assert.Equal("hello", Paste(fake));
-        await surface.EndAttemptAsync(CancellationToken.None, 5_000);
-        StartAttempt(surface);
-        await surface.RestartAsync(Operation());
+        await surface.CloseAsync(CancellationToken.None, 5_000);
+        Open(surface);
+        await surface.OpenAppAsync(Operation(), restart: true);
         await surface.PressKeyAsync("ControlOrMeta+v", Operation());
         Assert.Null(Paste(fake));
     }
@@ -189,13 +189,13 @@ public sealed class DesktopSurfaceKeysTests : SurfaceTestBase
         var (surface, fake, _) = await Launched(
             new Scenario { ["press"] = [Ok(new Pressed("late")) with { Until = held.Task }, Ok(new Pressed())] }
         );
-        StartAttempt(surface);
+        Open(surface);
         var copy = surface.PressKeyAsync("ControlOrMeta+c", Operation());
         // Closed once the Copy reached the driver: a press whose handle closed before that sends nothing at all.
         await WaitFor(() => fake.Of("press").Count == 1);
-        await surface.EndAttemptAsync(CancellationToken.None, 5_000);
-        StartAttempt(surface);
-        await surface.RestartAsync(Operation());
+        await surface.CloseAsync(CancellationToken.None, 5_000);
+        Open(surface);
+        await surface.OpenAppAsync(Operation(), restart: true);
         // The Copy answers only now, after the next handle opened.
         held.SetResult();
         await copy;
@@ -234,16 +234,16 @@ public sealed class DesktopSurfaceKeysTests : SurfaceTestBase
             new Scenario { ["listWindows"] = [heldOnce], ["press"] = [Ok(new Pressed("late")), Ok(new Pressed())] },
             new LaunchOptions { Observe = false }
         );
-        StartAttempt(surface);
+        Open(surface);
         held = new TaskCompletionSource();
         var answer = held;
         var reads = fake.Of("listWindows").Count;
         var copy = surface.PressKeyAsync("ControlOrMeta+c", Operation());
         // Closed once the press reached its window read, which is the one held.
         await WaitFor(() => fake.Of("listWindows").Count > reads);
-        await surface.EndAttemptAsync(CancellationToken.None, 5_000);
-        StartAttempt(surface);
-        await surface.RestartAsync(Operation());
+        await surface.CloseAsync(CancellationToken.None, 5_000);
+        Open(surface);
+        await surface.OpenAppAsync(Operation(), restart: true);
         answer.SetResult();
         await Rejects(copy, "INVALID_STATE", "closed before the key went to the driver; nothing was sent");
         Assert.Empty(fake.Of("press"));
@@ -257,7 +257,7 @@ public sealed class DesktopSurfaceKeysTests : SurfaceTestBase
         );
         await surface.PressKeyAsync("ControlOrMeta+c", Operation());
         var started = Stopwatch.StartNew();
-        await surface.EndAttemptAsync(CancellationToken.None, 2_000);
+        await surface.CloseAsync(CancellationToken.None, 2_000);
         Assert.True(started.ElapsedMilliseconds < 2_000);
         Assert.Matches("could not be put back.*timed out", string.Join('\n', Logs));
         Assert.True(await Gone(fake.Pid));
@@ -280,7 +280,7 @@ public sealed class DesktopSurfaceKeysTests : SurfaceTestBase
             }
         );
         await surface.PressKeyAsync("ControlOrMeta+c", Operation());
-        await surface.EndAttemptAsync(CancellationToken.None, 5_000);
+        await surface.CloseAsync(CancellationToken.None, 5_000);
         Assert.Contains(Logs, line => line.Contains("could not be put back", StringComparison.Ordinal));
         Assert.True(await Gone(fake.Pid));
     }

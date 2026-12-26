@@ -39,7 +39,7 @@ public sealed class AgentJudgmentTierTests
                     }
                 );
             },
-            engine.Handle,
+            engine.Engine,
             judge: judge
         );
 
@@ -170,7 +170,7 @@ public sealed class AgentJudgmentTierTests
                 await ctx.Screen.NavigateAsync("/");
                 await ctx.Agent.AssertAsync("the order total equals the sum of the line items");
             },
-            new ScreenshotEngine(World()).Handle,
+            new ScreenshotEngine(World()).Engine,
             judge: judge
         );
 
@@ -206,7 +206,7 @@ public sealed class AgentJudgmentTierTests
                 );
                 await ctx.Agent.AssertAsync("the order total equals the sum of the line items");
             },
-            new ScreenshotEngine(World(), _ => ScreenshotEngine.Png()).Handle,
+            new ScreenshotEngine(World(), _ => ScreenshotEngine.Png()).Engine,
             judge: judge
         );
 
@@ -232,7 +232,7 @@ public sealed class AgentJudgmentTierTests
                     new AssertOptions { Vision = VisionMode.On }
                 );
             },
-            new ScreenshotEngine(World(), _ => ScreenshotEngine.Png()).Handle,
+            new ScreenshotEngine(World(), _ => ScreenshotEngine.Png()).Engine,
             judge: judge
         );
 
@@ -262,7 +262,7 @@ public sealed class AgentJudgmentTierTests
                     }
                 );
             },
-            new ScreenshotEngine(World()).Handle,
+            new ScreenshotEngine(World()).Engine,
             judge: judge
         );
 
@@ -376,7 +376,7 @@ public sealed class AgentJudgmentTierTests
                 await ctx.Screen.NavigateAsync("/login");
                 await ctx.Agent.AssertAsync("the password field has a value");
             },
-            new ObservationCountingEngine(world).Handle,
+            new ObservationCountingEngine(world).Engine,
             judge: judge
         );
 
@@ -401,7 +401,7 @@ public sealed class AgentJudgmentTierTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.DocumentEngine.Create(world),
+                Definition = E2E.Engine.DocumentEngine.Create(world),
                 Model = judge,
                 Judge = judge,
                 BaseUrl = "https://app.test",
@@ -461,7 +461,7 @@ public sealed class AgentJudgmentTierTests
                 await ctx.Screen.NavigateAsync("/about");
                 await ctx.Agent.AssertAsync("the screen is at the identity provider's login page");
             },
-            engine.Handle,
+            engine.Engine,
             judge: judge
         );
 
@@ -476,7 +476,7 @@ public sealed class AgentJudgmentTierTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = engine.Handle,
+                Definition = engine.Engine,
                 Model = judge,
                 Judge = judge,
                 BaseUrl = "https://app.test",
@@ -505,7 +505,7 @@ public sealed class AgentJudgmentTierTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = engine.Handle,
+                Definition = engine.Engine,
                 Model = judge,
                 Judge = judge,
                 BaseUrl = "https://app.test",
@@ -534,7 +534,7 @@ public sealed class AgentJudgmentTierTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = engine.Handle,
+                Definition = engine.Engine,
                 Model = judge,
                 Judge = judge,
                 BaseUrl = "https://app.test",
@@ -587,7 +587,7 @@ public sealed class AgentJudgmentTierTests
                     }
                 );
             },
-            engine.Handle,
+            engine.Engine,
             judge: judge
         );
 
@@ -626,7 +626,7 @@ public sealed class AgentJudgmentTierTests
                     }
                 );
             },
-            engine.Handle,
+            engine.Engine,
             judge: judge
         );
 
@@ -655,7 +655,7 @@ public sealed class AgentJudgmentTierTests
                     }
                 );
             },
-            new TickingEngine(DocumentEngine.Create(World())).Handle,
+            new TickingEngine(DocumentEngine.Create(World())).Engine,
             judge: judge
         );
 
@@ -685,7 +685,7 @@ public sealed class AgentJudgmentTierTests
                     new WaitForOptions { Interval = TimeSpan.FromMilliseconds(1500), Timeout = TimeSpan.FromSeconds(6) }
                 );
             },
-            new TickingEngine(DocumentEngine.Create(World())).Handle,
+            new TickingEngine(DocumentEngine.Create(World())).Engine,
             judge: judge
         );
 
@@ -698,7 +698,7 @@ public sealed class AgentJudgmentTierTests
     public async Task A_vision_only_wait_does_not_judge_again_on_a_URL_it_is_not_shown()
     {
         var engine = new LocationEngine(
-            new ScreenshotEngine(World(), _ => ScreenshotEngine.Png()).Handle,
+            new ScreenshotEngine(World(), _ => ScreenshotEngine.Png()).Engine,
             "https://app.test/about",
             "https://app.test/moved"
         );
@@ -724,7 +724,7 @@ public sealed class AgentJudgmentTierTests
                     }
                 );
             },
-            engine.Handle,
+            engine.Engine,
             judge: judge
         );
 
@@ -745,7 +745,7 @@ public sealed class AgentJudgmentTierTests
                 await ctx.Screen.NavigateAsync("/about");
                 await ctx.Agent.AssertAsync("the About page is open");
             },
-            engine.Handle,
+            engine.Engine,
             judge: judge
         );
 
@@ -765,7 +765,7 @@ public sealed class AgentJudgmentTierTests
                 await ctx.Screen.NavigateAsync("/about");
                 await ctx.Agent.AssertAsync("the chart is visible", new AssertOptions { Vision = VisionMode.Only });
             },
-            engine.Handle,
+            engine.Engine,
             judge: judge
         );
 
@@ -777,7 +777,7 @@ public sealed class AgentJudgmentTierTests
 
     private static async Task<CoreTests.Attempt> RunAsync(
         Func<TestContext, Task> body,
-        EngineHandle? engine = null,
+        Engine<object>? engine = null,
         ScriptedModel? actor = null,
         ScriptedModel? judge = null,
         string? context = null,
@@ -787,7 +787,7 @@ public sealed class AgentJudgmentTierTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = engine ?? E2E.Engine.DocumentEngine.Create(World()),
+                Definition = engine ?? E2E.Engine.DocumentEngine.Create(World()),
                 Model = actor ?? judge,
                 Judge = judge,
                 AgentContext = context,

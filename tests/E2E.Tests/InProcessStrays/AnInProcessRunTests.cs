@@ -30,7 +30,7 @@ public sealed class AnInProcessRunTests
                 project,
                 new RunProjectOptions
                 {
-                    EngineHandle = CounterPage.Handle(CounterPage.World()),
+                    EngineDefinition = CounterPage.Engine(CounterPage.World()),
                     Tests = [new InMemoryTest("leaves a rejection behind", async _ =>
                         {
                             await LeakAsync("boom");
@@ -75,7 +75,7 @@ public sealed class AnInProcessRunTests
                 project,
                 new RunProjectOptions
                 {
-                    EngineHandle = CounterPage.Handle(CounterPage.World()),
+                    EngineDefinition = CounterPage.Engine(CounterPage.World()),
                     Tests =
                     [
                         new InMemoryTest("finishes before the leak", _ => Task.CompletedTask)
@@ -114,7 +114,7 @@ public sealed class AnInProcessRunTests
                 project,
                 new RunProjectOptions
                 {
-                    EngineHandle = CounterPage.Handle(CounterPage.World()),
+                    EngineDefinition = CounterPage.Engine(CounterPage.World()),
                     Tests = [new InMemoryTest("leaves two faults behind", async _ =>
                         {
                             await LeakAsync("boom", () =>

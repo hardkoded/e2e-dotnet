@@ -124,7 +124,7 @@ public sealed partial class CreateToolLoopExecutorTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.DocumentEngine.Create(CounterPage.World()),
+                Definition = E2E.Engine.DocumentEngine.Create(CounterPage.World()),
                 Model = model,
                 AgentExecutor = TapOnly(),
                 AgentContext = "Plans are tiers.",

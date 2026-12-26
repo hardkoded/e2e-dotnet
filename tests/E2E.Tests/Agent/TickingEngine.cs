@@ -15,36 +15,34 @@ internal sealed class TickingEngine
 {
     private static readonly TimeSpan Tick = TimeSpan.FromMilliseconds(200);
 
-    private readonly EngineHandle _inner;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
 
-    public TickingEngine(EngineHandle inner)
+    public TickingEngine(Engine<object> inner)
     {
-        _inner = inner;
-        Handle = EngineHandleWrap.Wrap(_inner, spec => spec with { StartAttempt = context =>
+        Engine = EngineDefinitionWrap.Wrap(inner, handle =>
+        {
+            _clock.Restart();
+            var observe = handle.Observe!;
+            var navigate = handle.Navigate;
+            return handle with
+            {
+                Observe = async (options, call) =>
                 {
-                    _clock.Restart();
-                    EngineHandleWrap.BindStart(_inner, context);
-                    return _inner.StartAttempt!(context);
-                }, Observe = async (context, options) =>
-                {
-                    var seen = await _inner.Observe!(context, options).ConfigureAwait(false);
+                    var seen = await observe(options, call).ConfigureAwait(false);
                     var ticks = (long)(_clock.Elapsed / Tick);
                     return seen with { Location = "https://app.test/ticking?clock=" + ticks };
-                }, Session = _inner.Session is { } session
-                    ? session with
+                },
+                Navigate = navigate is null
+                    ? null
+                    : async (options, call) =>
                     {
-                        Open = session.Open is null
-                            ? null
-                            : async (url, context) =>
-                            {
-                                _clock.Restart();
-                                await session.Open(url, context).ConfigureAwait(false);
-                            },
-                    }
-                    : null });
+                        _clock.Restart();
+                        await navigate(options, call).ConfigureAwait(false);
+                    },
+            };
+        });
     }
 
-    /// <summary>The handle of this engine, over the inner engine's.</summary>
-    public EngineHandle Handle { get; }
+    /// <summary>The engine, over the inner engine's.</summary>
+    public Engine<object> Engine { get; }
 }

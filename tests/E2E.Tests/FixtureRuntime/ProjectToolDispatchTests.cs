@@ -160,7 +160,7 @@ public sealed class ProjectToolDispatchTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = engine.Handle,
+                Definition = engine.Engine,
                 AgentExecutor = executor,
                 BaseUrl = "https://counter.test",
                 TestTitle = "keyboard",
@@ -202,7 +202,7 @@ public sealed class ProjectToolDispatchTests
             await using var session = await E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = engine.Handle,
+                    Definition = engine.Engine,
                     AgentExecutor = executor,
                     BaseUrl = "https://settings.test",
                     Cache = new FileStepCache(directory),
@@ -238,22 +238,28 @@ public sealed class ProjectToolDispatchTests
     /// <summary>An engine over another that reports the keyboard state a test sets on every observation.</summary>
     private sealed class KeyboardEngine
     {
-        public KeyboardEngine(EngineHandle inner)
+        public KeyboardEngine(Engine<object> inner)
         {
-            var innerHandle = inner;
-            Handle = EngineHandleWrap.Wrap(innerHandle, spec => spec with { Observe = async (context, options) =>
+            Engine = EngineDefinitionWrap.Wrap(inner, handle =>
+            {
+                var observe = handle.Observe!;
+                return handle with
+                {
+                    Observe = async (options, call) =>
                     {
-                        var snapshot = await innerHandle.Observe!(context, options).ConfigureAwait(false);
+                        var snapshot = await observe(options, call).ConfigureAwait(false);
                         return snapshot with
                         {
                             Truncated = snapshot.Truncated || Truncated,
                             KeyboardVisible = Reported,
                         };
-                    } });
+                    },
+                };
+            });
         }
 
-        /// <summary>The handle of this engine, over the inner engine's.</summary>
-        public EngineHandle Handle { get; }
+        /// <summary>The engine, over the inner engine's.</summary>
+        public Engine<object> Engine { get; }
 
         public bool? Reported { get; set; }
 

@@ -248,6 +248,7 @@ internal static class AcpHarness
         string? projectRoot = null,
         IReadOnlyDictionary<string, AgentOptions>? agents = null,
         IEngine? engine = null,
+        Engine<object>? definition = null,
         string baseUrl = "https://todos.test",
         ResolvedConfig? config = null
     )
@@ -255,7 +256,8 @@ internal static class AcpHarness
         var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(engine ?? new DocumentEngineAdapter(world)),
+                EngineHandle = engine is null ? null : E2E.Engine.EngineHandleAdapter.ToHandle(engine),
+                Definition = definition ?? (engine is null ? DocumentEngine.Create(world) : null),
                 AgentExecutor = executor,
                 Agents = agents,
                 BaseUrl = baseUrl,

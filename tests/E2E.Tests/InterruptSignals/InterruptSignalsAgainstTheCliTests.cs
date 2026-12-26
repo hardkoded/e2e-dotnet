@@ -54,7 +54,7 @@ public sealed class InterruptSignalsAgainstTheCliTests
                         config: config,
                         catchUncaught: cli.CatchUncaught,
                         forceSignal: cli.ForceSignal,
-                        definition: definition
+                        engine: definition
                     ),
                     cancellationToken
                 ),
@@ -256,7 +256,7 @@ public sealed class InterruptSignalsAgainstTheCliTests
                         config: config,
                         catchUncaught: cli.CatchUncaught,
                         forceSignal: cli.ForceSignal,
-                        definition: engine
+                        engine: engine
                     ),
                     cancellationToken
                 ),

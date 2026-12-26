@@ -68,7 +68,7 @@ public sealed class TheLoopGuardWaitsLongerOnTheBuiltInObserveOnlyTests
         IAgentModel model,
         DocumentWorld? world = null,
         IStepExecutor? executor = null,
-        Func<IEngine, IEngine>? wrapEngine = null
+        Func<Engine<object>, Engine<object>>? wrapEngine = null
     ) =>
         RunAsync(
             async ctx =>
@@ -133,7 +133,7 @@ public sealed class TheLoopGuardWaitsLongerOnTheBuiltInObserveOnlyTests
         );
         var model = new ScriptedModel(_ => ModelResponses.Done("passed", "done"));
 
-        await StepAsync(model, executor: executor, wrapEngine: engine => new FakeEngine(engine));
+        await StepAsync(model, executor: executor, wrapEngine: engine => new FakeEngine(engine).Engine);
 
         Assert.Equal(["observe", "screenshot"], names[0]);
         Assert.Equal(["observe", "screenshot"], names[1]);

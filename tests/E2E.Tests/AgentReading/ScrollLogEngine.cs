@@ -14,17 +14,26 @@ internal sealed class ScrollLogEngine
     public ScrollLogEngine(DocumentWorld world)
     {
         var inner = E2E.Engine.DocumentEngine.Create(world);
-        Handle = EngineHandleWrap.Wrap(inner, spec => spec with { Observe = async (context, options) =>
+        Engine = EngineDefinitionWrap.Wrap(inner, handle =>
+        {
+            var observe = handle.Observe!;
+            var locate = handle.Locate!;
+            var perform = handle.Perform!;
+            return handle with
+            {
+                Observe = async (options, call) =>
                 {
-                    var snapshot = await inner.Observe!(context, options).ConfigureAwait(false);
+                    var snapshot = await observe(options, call).ConfigureAwait(false);
                     _nodes.Remember(snapshot);
                     return snapshot;
-                }, Locate = async (expression, context) =>
+                },
+                Locate = async (expression, call) =>
                 {
-                    var nodes = await inner.Locate!(expression, context).ConfigureAwait(false);
+                    var nodes = await locate(expression, call).ConfigureAwait(false);
                     _nodes.RememberLocated(nodes);
                     return nodes;
-                }, Perform = (nodeRef, action, context) =>
+                },
+                Perform = (nodeRef, action, call) =>
                 {
                     switch (action)
                     {
@@ -45,12 +54,14 @@ internal sealed class ScrollLogEngine
                             break;
                     }
 
-                    return inner.Perform!(nodeRef, action, context);
-                } });
+                    return perform(nodeRef, action, call);
+                },
+            };
+        });
     }
 
-    /// <summary>The handle of this engine, over the document engine's.</summary>
-    public EngineHandle Handle { get; }
+    /// <summary>The engine, over the document engine's.</summary>
+    public Engine<object> Engine { get; }
 
     /// <summary>The name, or the text of a node with no name, of each node brought into view.</summary>
     public List<string?> ScrolledIntoView { get; } = [];

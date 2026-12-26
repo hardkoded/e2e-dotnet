@@ -132,7 +132,7 @@ internal static class ExploreHarness
         AgentOptions? agent = null,
         IReadOnlyDictionary<string, AgentOptions>? agents = null,
         E2EConfig? config = null,
-        EngineHandle? engine = null,
+        IEngineDefinition? engine = null,
         IReadOnlyDictionary<string, UserCredential>? credentials = null,
         string? agentName = null,
         string? target = null,
@@ -142,7 +142,6 @@ internal static class ExploreHarness
         TimeSpan? timeout = null,
         bool catchUncaught = false,
         CancellationToken forceSignal = default,
-        IEngineDefinition? definition = null,
         Action<E2E.Reports.RunEvent>? onEvent = null
     ) =>
         new()
@@ -154,8 +153,7 @@ internal static class ExploreHarness
             RawConfig = config ?? Config(root, "\"actionTimeout\": 10000"),
             Agents = agents
                 ?? new Dictionary<string, AgentOptions> { ["default"] = agent ?? new AgentOptions { Model = model } },
-            EngineHandle = definition is null ? engine ?? Engine().Handle : null,
-            EngineDefinition = definition,
+            EngineDefinition = engine ?? Engine().Engine,
             Goal = goal,
             ChangedSince = changedSince,
             MaxSteps = maxSteps,

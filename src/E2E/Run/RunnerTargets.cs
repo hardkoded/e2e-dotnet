@@ -114,6 +114,8 @@ internal static partial class Runner
                     ServicesEnv = options.ServiceEnv,
                     Engine = runtime?.Engine ?? (options.TargetEngines is null ? options.Engine : null),
                     EngineHandle = runtime?.Handle ?? (options.TargetEngines is null ? options.EngineHandle : null),
+                    EngineDefinition = runtime?.Definition
+                        ?? (options.TargetEngines is null ? options.EngineDefinition : null),
                     EngineFixtures = runtime?.Fixtures
                         ?? (options.TargetEngines is null ? options.EngineFixtures : null),
                     AllTargets = config.Targets,
@@ -396,7 +398,9 @@ internal static partial class Runner
 
             // The engine the target's fixture runs, chosen as the fixture chooses it: a declared definition, then a handle, then an in-tree engine.
             var runtime = RuntimeForTarget(options, target);
-            var definition = target.Engine is { } declaredEngine ? EngineDefinitions.Of(declaredEngine) : null;
+            var definition = target.Engine is { } declaredEngine
+                ? EngineDefinitions.Of(declaredEngine)
+                : runtime?.Definition;
             var handle = definition is null ? target.EngineHandle ?? runtime?.Handle : null;
             var engine = handle is null && definition is null ? runtime?.Engine : null;
             if (definition is null && handle is null && engine is not IPreparableEngine)
@@ -671,9 +675,9 @@ internal static partial class Runner
     {
         if (options.TargetEngines is { } engines && engines.TryGetValue(target.Name, out var found))
         {
-            if (found.Engine is not null && found.Handle is not null)
+            if (new object?[] { found.Engine, found.Handle, found.Definition }.Count(set => set is not null) > 1)
             {
-                throw new ArgumentException($"Set only one of Engine and Handle for target {target.Name}.");
+                throw new ArgumentException($"Set only one of Engine, Handle and Definition for target {target.Name}.");
             }
 
             return found;
@@ -685,9 +689,18 @@ internal static partial class Runner
             return null;
         }
 
-        return options.Engine is null && options.EngineHandle is null && options.EngineFixtures is null
+        return
+            options.Engine is null
+            && options.EngineHandle is null
+            && options.EngineDefinition is null
+            && options.EngineFixtures is null
             ? null
-            : new InMemoryTargetEngine(options.Engine, options.EngineHandle, options.EngineFixtures);
+            : new InMemoryTargetEngine(
+                options.Engine,
+                options.EngineHandle,
+                options.EngineFixtures,
+                options.EngineDefinition is null ? null : EngineDefinitions.Of(options.EngineDefinition)
+            );
     }
 
     private static string NarrowConfig(JsonElement rawConfig, int index, TargetConfig target)
@@ -719,6 +732,11 @@ internal static partial class Runner
         if (runtime?.Handle is { } handle)
         {
             return BuildReport.DescribeTarget(handle.Name, handle.Version);
+        }
+
+        if (runtime?.Definition is { } runtimeDefinition)
+        {
+            return BuildReport.DescribeTarget(runtimeDefinition.Name, runtimeDefinition.Version);
         }
 
         if (target.Engine is { } definition)
