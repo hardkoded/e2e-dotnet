@@ -178,7 +178,9 @@ internal static class WebScrollTo
                     throw OutOfBudget();
                 }
 
-                var result = await Bounded(handle.EvaluateAsync<JumpResult>(PageScript.ScrollJump, name))
+                var result = await Bounded(
+                        PageWorld.ElementEvaluateAsync<JumpResult>(handle, PageScript.ScrollJump, name)
+                    )
                     .ConfigureAwait(false);
                 if (result.State == "settled")
                 {
@@ -211,26 +213,37 @@ internal static class WebScrollTo
     }
 
     /// <summary>The container a scroll toward the edge moves, as a handle that holds <c>null</c> when nothing scrolls.</summary>
-    private static Task<IJSHandle> FindContainerAsync(
+    private static async Task<IJSHandle?> FindContainerAsync(
         IPage page,
         ActionTarget? target,
         object args,
         OperationBudget operation
     )
     {
-        var options = new LocatorEvaluateHandleOptions
-        {
-            Timeout = (float)Math.Max(1, operation.Left.TotalMilliseconds),
-        };
+        var timeout = (float)Math.Max(1, operation.Left.TotalMilliseconds);
         return target switch
         {
-            null => page.Locator(":root").EvaluateHandleAsync(PageScript.ScrollContainer, args, options),
-            LocatorTarget { Locator: var locator } => locator.EvaluateHandleAsync(
-                PageScript.ScrollContainer,
-                args,
-                options
-            ),
-            ElementTarget { Element: var element } => element.EvaluateHandleAsync(PageScript.ScrollContainer, args),
+            null => await PageWorld
+                .LocatorEvaluateHandleAsync(
+                    page.Locator(":root"),
+                    page.MainFrame,
+                    PageScript.ScrollContainer,
+                    args,
+                    timeout
+                )
+                .ConfigureAwait(false),
+            LocatorTarget { Locator: var locator } located => await PageWorld
+                .LocatorEvaluateHandleAsync(
+                    locator,
+                    located.Frame ?? page.MainFrame,
+                    PageScript.ScrollContainer,
+                    args,
+                    timeout
+                )
+                .ConfigureAwait(false),
+            ElementTarget { Element: var element } => await PageWorld
+                .ElementEvaluateHandleAsync(element, PageScript.ScrollContainer, args)
+                .ConfigureAwait(false),
             _ => throw new ArgumentOutOfRangeException(nameof(target), target, "unknown action target"),
         };
     }

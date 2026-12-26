@@ -120,6 +120,24 @@ internal static class ObservedFrame
             );
         }
 
+        if (
+            await budget.WithinAsync(PageWorld.OwnerFrameAsync(target)).ConfigureAwait(false) is { } frame
+            && PageWorld.UsesEngineWorld(frame.Page)
+        )
+        {
+            // On Chromium the document handle would live in the page's main world; Playwright parses and runs the selector in the
+            // engine's isolated world from the frame instead, whose document the target belongs to. A target whose document was
+            // replaced is gone: querying the frame's new document would read it, which a probe must not do.
+            if (!await budget.WithinAsync(PageWorld.IsFreshAsync(target)).ConfigureAwait(false))
+            {
+                return [];
+            }
+
+            return await budget
+                .WithinAsync(PageWorld.QueryHandlesAsync(frame.Locator(selector), frame))
+                .ConfigureAwait(false);
+        }
+
         var documentHandle = await budget
             .WithinAsync(target.EvaluateHandleAsync("() => document"))
             .ConfigureAwait(false);

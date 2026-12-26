@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json;
+
 namespace E2E.Engine;
 
 internal static class PageScript
@@ -109,16 +111,18 @@ internal static class PageScript
           // script. Such an element stays listed inside a line, so it keeps an
           // id to act on. A handler added with addEventListener leaves nothing
           // the page can read.
+          // The isolated world's function that asks the main world whether an element has an onclick handler (DocumentScripts.HasOnclickKey).
+          const hasMainOnclick = globalThis[Symbol.for("e2e.hasOnclick")];
           const offersAction = memoized((el) => {
             const tabindex = getAttr(el, "tabindex");
             if (tabindex !== null && /^\s*[-+]?\d/.test(tabindex)) return true;
             if (tagOf(el) === "A" || hasAttribute.call(el, "onclick")) return true;
-            return el instanceof HTMLElement && el.onclick !== null;
+            return el instanceof HTMLElement && (el.onclick !== null || hasMainOnclick?.(el) === true);
           });
           // True when an element reads its own line: it has text of its own,
           // or it offers an action inside an ancestor's line, where its words
           // are what a person aims at.
-          const ownsLine = (el) => directTextOf(el) !== "" || (offersAction(el) && isReadInLine(el));
+          const ownsLine = (el) => directTextOf(el) !== "" || (isReadInLine(el) && offersAction(el));
           // The text an element owns, read as a person reads its line: its own
           // text with every inline descendant's text in place, so a link in a
           // sentence stays a node of its own while the sentence reads whole.
@@ -140,7 +144,7 @@ internal static class PageScript
           // node a text query can answer with. An SVG element has no innerText to
           // read, so it is not listed by text.
           const ownsText = (el) => el instanceof HTMLElement &&
-            (offersAction(el) && isReadInLine(el) ? lineTextOf(el) !== "" : directTextOf(el) !== "" && !isReadInLine(el));
+            (isReadInLine(el) && offersAction(el) ? lineTextOf(el) !== "" : directTextOf(el) !== "" && !isReadInLine(el));
           const hasRole = (role) => !!role && role !== "presentation" && role !== "none";
           // Upstream drops a checkbox or radio with no box from the tree unless a label of its own draws it (isDrawnByLabel); the port
           // lists every other box-less element, marked EmptyBox, so the rule is for these two controls only.

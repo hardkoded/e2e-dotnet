@@ -313,7 +313,7 @@ internal abstract record ActionTarget : RefTarget;
 /// An action target that is a Playwright locator, resolved when the action runs (upstream's <c>{ kind: 'locator' }</c>): a single match keeps the
 /// strict locator, so the action re-resolves it and a page that replaced the element in between loses no action.
 /// </summary>
-internal sealed record LocatorTarget(ILocator Locator) : ActionTarget;
+internal sealed record LocatorTarget(ILocator Locator, IFrame? Frame = null) : ActionTarget;
 
 /// <summary>An action target that is already an element handle (upstream's <c>{ kind: 'element' }</c>).</summary>
 internal sealed record ElementTarget(IElementHandle Element) : ActionTarget;

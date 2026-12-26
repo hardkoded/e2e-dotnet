@@ -151,9 +151,9 @@ internal static partial class WebClock
         ClockMethod.PauseAt,
     ];
 
-    /// <summary>Runs in a frame: the time its page clock reads, or undefined before the clock is installed there (upstream's <c>readClockNow</c>).</summary>
+    /// <summary>Runs in a frame's main world: the time its page clock reads, or undefined before the clock is installed there (upstream's <c>readClockNow</c>).</summary>
     public static async Task<double?> ReadClockNowAsync(IFrame frame) =>
-        await PageWorld.FrameEvaluateAsync<double?>(frame, PageScript.ReadClockNow).ConfigureAwait(false);
+        await PageWorld.FrameEvaluateMainWorldAsync<double?>(frame, PageScript.ReadClockNow).ConfigureAwait(false);
 
     /// <summary><c>pauseAt</c> to a time before the clock's current time: the test's argument, refused.</summary>
     public static TestException PausedInThePast(string label, Exception? cause = null)
@@ -217,35 +217,54 @@ internal static partial class WebClock
     {
         try
         {
-            if (context.Pages.Any(PageWorld.IsPageShadowed))
+            var chromium = context.Pages.Count > 0 && PageWorld.IsChromium(context.Pages[0]);
+            // A page that deleted, replaced or hid the built-ins Playwright's own clock script needs (e2e-inc/e2e#3954) runs the
+            // engine's clock over CDP instead, install included: a page that replaced performance or deleted EventTarget before the
+            // clock was installed must still get it at the asked time.
+            var broken = false;
+            if (chromium)
             {
-                await ApplyFallbackClockAsync(context, call, token).ConfigureAwait(false);
-            }
-            else
-            {
-                try
+                foreach (var page in context.Pages)
                 {
-                    await CallClockAsync(context, call).ConfigureAwait(false);
+                    broken |= await BreaksBuiltinsAsync(page).ConfigureAwait(false);
                 }
-                catch (PlaywrightException ex)
-                    when (context.Pages.Count > 0
-                        && PageWorld.IsChromium(context.Pages[0])
-                        && WebErrors.IsPageUtilityFailure(ex)
-                    )
+            }
+
+            try
+            {
+                if (broken)
                 {
-                    var shadowed = false;
-                    foreach (var page in context.Pages)
-                    {
-                        shadowed |= await PageWorld.IsShadowingBuiltinsAsync(page).ConfigureAwait(false);
-                    }
-
-                    if (!shadowed)
-                    {
-                        throw;
-                    }
-
                     await ApplyFallbackClockAsync(context, call, token).ConfigureAwait(false);
                 }
+                else
+                {
+                    try
+                    {
+                        await CallClockAsync(context, call).ConfigureAwait(false);
+                    }
+                    catch (PlaywrightException ex) when (chromium && WebErrors.IsPageUtilityFailure(ex))
+                    {
+                        // A page timer that threw carries Playwright's utility script in its stack too, so the page is asked first.
+                        var brokenByFailure = false;
+                        foreach (var page in context.Pages)
+                        {
+                            brokenByFailure |= await BreaksBuiltinsAsync(page).ConfigureAwait(false);
+                        }
+
+                        if (!brokenByFailure)
+                        {
+                            throw;
+                        }
+
+                        await ApplyFallbackClockAsync(context, call, token).ConfigureAwait(false);
+                    }
+                }
+            }
+            catch
+            {
+                // The failed call is the one to report, over whatever a broken context refuses here.
+                await ControlPerformanceAsync(context).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                throw;
             }
         }
         catch
@@ -256,6 +275,40 @@ internal static partial class WebClock
         }
 
         await ControlPerformanceAsync(context).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="page"/>'s main world deleted, replaced or lexically hid a built-in Playwright's clock script needs
+    /// (upstream's shadowed-page check plus replaced globals).
+    /// </summary>
+    private static async Task<bool> BreaksBuiltinsAsync(IPage page)
+    {
+        try
+        {
+            return await PageWorld
+                .FrameEvaluateMainWorldRawAsync<bool>(
+                    page.MainFrame,
+                    """
+                    () => {
+                      try {
+                        return typeof Map !== "function" || typeof Set !== "function" || typeof WeakMap !== "function"
+                          || typeof Array !== "function" || typeof Object !== "function" || typeof JSON !== "object"
+                          || typeof Promise !== "function" || typeof Reflect !== "object" || typeof Date !== "function"
+                          || typeof MessageChannel !== "function" || typeof parseInt !== "function"
+                          || typeof Element !== "function" || typeof Event !== "function" || typeof EventTarget !== "function"
+                          || typeof performance?.now !== "function" || typeof performance?.addEventListener !== "function";
+                      } catch {
+                        return true;
+                      }
+                    }
+                    """
+                )
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is PlaywrightException or EngineException)
+        {
+            return false;
+        }
     }
 
     private static async Task ApplyFallbackClockAsync(IBrowserContext context, ClockCall call, CancellationToken token)
@@ -282,7 +335,7 @@ internal static partial class WebClock
             try
             {
                 await PageWorld
-                    .FrameEvaluateRawAsync<System.Text.Json.JsonElement?>(frame, ClockScript.Control, callValue)
+                    .FrameEvaluateMainWorldAsync<System.Text.Json.JsonElement?>(frame, ClockScript.Control, callValue)
                     .ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is PlaywrightException or EngineException)
@@ -381,7 +434,7 @@ internal static partial class WebClock
     private static async Task ControlFrameAsync(IFrame frame)
     {
         // A lazy frame that never loads has no document to answer, and the init script reaches the one it gets later.
-        var evaluation = PageWorld.FrameRunAsync(frame, PageScript.ClockControl);
+        var evaluation = PageWorld.FrameRunMainWorldAsync(frame, PageScript.ClockControl);
         try
         {
             await evaluation.WaitAsync(s_frameWait).ConfigureAwait(false);

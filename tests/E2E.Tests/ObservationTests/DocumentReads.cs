@@ -25,7 +25,7 @@ internal sealed class DocumentReads
     /// <summary>Compiles the reader as the engine does and records it, in the order its frame compiled them (upstream's <c>readerReleases</c>).</summary>
     public async Task<IJSHandle> Compile(IFrame frame)
     {
-        var reader = new CountingHandle(await frame.EvaluateHandleAsync(DocumentReader.ReaderSource));
+        var reader = new CountingHandle(await DocumentReader.CompileAsync(frame));
         var readers = _readers.GetOrAdd(frame, _ => []);
         lock (readers)
         {

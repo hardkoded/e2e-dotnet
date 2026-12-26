@@ -1684,6 +1684,246 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         );
     }
 
+    // Upstream's 'locates, fills, taps, and captures on a page whose library overrides globals and prototypes: %s' (e2e-inc/e2e#3954):
+    // the reader and the selector engines run in the engine's isolated world on Chromium, so Prototype 1.7.3's replaced window.Element
+    // and MooTools' replaced globals no longer break them.
+    [Theory]
+    [InlineData("/prototype-1.7.3")]
+    [InlineData("/mootools")]
+    public async Task Locates_fills_taps_and_captures_on_a_page_whose_library_overrides_globals_and_prototypes(
+        string path
+    )
+    {
+        await using var own = await TabAsync(path);
+        var note = await own.OnlyAsync(ByRole("textbox", "Note"));
+        await own.PerformAsync(note, new LocatorAction.Fill("ship it"));
+        var save = await own.OnlyAsync(ByRole("button", "Save"));
+        await own.PerformAsync(save, new LocatorAction.Tap());
+        Assert.Equal(
+            "ship itSaved",
+            await own.EvaluateAsync<string>(
+                "document.querySelector(\"#note\").value + document.querySelector(\"button\").textContent"
+            )
+        );
+        Assert.True((await own.Session.ScreenshotAsync(CancellationToken.None)).Png.Length > 0);
+    }
+
+    // Upstream's 'reaches a closed shadow root after going back and after document.open(), and leaves the page nothing to read it by'.
+    [Fact]
+    public async Task Reaches_a_closed_shadow_root_after_going_back_and_after_document_open_and_leaves_the_page_nothing_to_read_it_by()
+    {
+        await using var own = await TabAsync("/closed-button");
+        Assert.Single(
+            await own.Session.LocateAsync(ByRole("button", "Pay"), TimeSpan.FromSeconds(10), CancellationToken.None)
+        );
+        await own.Page.GotoAsync(own.Site.Url + "number");
+        await own.Session.BackAsync(CancellationToken.None);
+        Assert.Single(
+            await own.Session.LocateAsync(ByRole("button", "Pay"), TimeSpan.FromSeconds(10), CancellationToken.None)
+        );
+        await own.EvaluateAsync<string?>(
+            """
+            () => {
+              document.open();
+              document.write('<div id="host"></div>');
+              document.close();
+              document.querySelector('#host').attachShadow({ mode: 'closed' }).innerHTML = '<button>Rewritten</button>';
+              return null;
+            }
+            """
+        );
+        var rewritten = await own.OnlyAsync(ByRole("button", "Rewritten"));
+        await own.PerformAsync(rewritten, new LocatorAction.Tap());
+        Assert.Empty(
+            await own.EvaluateAsync<string[]>(
+                """
+                () => [globalThis, document.querySelector('#host')]
+                  .flatMap((value) => Object.getOwnPropertySymbols(value)).map((symbol) => String(symbol)).filter((name) => name.includes('e2e'))
+                """
+            ) ?? []
+        );
+    }
+
+    // Upstream's 'waits for an element that requestAnimationFrame moves on a clock installed on a page as it loaded' and
+    // 'waits for an element that requestAnimationFrame moves on a clock installed on a page whose library replaced Event'.
+    [Theory]
+    [InlineData("as it loaded", "")]
+    [InlineData("whose library replaced Event", "window.Event = function () {}")]
+    public async Task Waits_for_an_element_that_requestAnimationFrame_moves_on_a_clock_installed_on_a_page(
+        string when,
+        string library
+    )
+    {
+        Assert.NotEmpty(when);
+        await using var own = await TabAsync("/slides-in");
+        if (library.Length > 0)
+        {
+            await own.EvaluateAsync<string?>($"() => {{ {library}; return null; }}");
+        }
+
+        await own.Browser.ClockAsync(new ClockCall(ClockMethod.Install, 1_706_860_800_000), CancellationToken.None);
+        var apply = await own.OnlyAsync("#apply");
+        await own.EvaluateAsync<string?>("() => { globalThis.slide(); return null; }");
+        await own.PerformAsync(apply, new LocatorAction.Tap());
+        Assert.Equal(300, await own.EvaluateAsync<double>("globalThis.appliedAt"));
+    }
+
+    // Upstream's 'reads the dialog opened from inside another showModal() as the one on top'.
+    [Fact]
+    public async Task Reads_the_dialog_opened_from_inside_another_showModal_as_the_one_on_top()
+    {
+        await using var own = await TabAsync("/nested-modals");
+        var tree = JsonSerializer.Serialize((await own.Session.ObserveAsync(CancellationToken.None)).Roots);
+        Assert.Contains("Inner", tree);
+        Assert.DoesNotContain("Outer", tree);
+    }
+
+    // Upstream's 'reads inline text as an action while the page keeps a handler in its onclick property'.
+    [Fact]
+    public async Task Reads_inline_text_as_an_action_while_the_page_keeps_a_handler_in_its_onclick_property()
+    {
+        await using var own = await TabAsync("/onclick-property");
+        async Task<string> Tree() =>
+            JsonSerializer.Serialize((await own.Session.ObserveAsync(CancellationToken.None)).Roots);
+        Assert.Contains("\"resend\"", await Tree());
+        await own.Page.EvaluateAsync("() => { document.querySelector('#wired').onclick = null; }");
+        var cleared = await Tree();
+        Assert.Contains("Or resend the code", cleared);
+        Assert.DoesNotContain("\"resend\"", cleared);
+        await own.Page.EvaluateAsync(
+            "() => { const wired = document.querySelector('#wired'); wired.setAttribute('onclick', ''); wired.onclick = () => {}; wired.removeAttribute('onclick'); }"
+        );
+        Assert.DoesNotContain("\"resend\"", await Tree());
+    }
+
+    // Upstream's 'hands the page no element of a closed shadow root as it looks for onclick handlers, and still finds them'.
+    [Fact]
+    public async Task Hands_the_page_no_element_of_a_closed_shadow_root_as_it_looks_for_onclick_handlers_and_still_finds_them()
+    {
+        await using var own = await TabAsync("/onclick-property");
+        async Task<string> Tree() =>
+            JsonSerializer.Serialize((await own.Session.ObserveAsync(CancellationToken.None)).Roots);
+        await own.Page.EvaluateAsync(
+            """
+            () => {
+              globalThis.handed = [];
+              const take = (target) => handed.push(target?.getRootNode?.().querySelector?.('input')?.value ?? String(target));
+              const native = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'onclick');
+              Object.defineProperty(HTMLElement, Symbol.hasInstance, { value: (target) => take(target) > 0 });
+              Object.defineProperty(HTMLElement.prototype, 'onclick', { ...native, get() { take(this); return native.get.call(this); } });
+              const host = document.createElement('div');
+              document.body.append(host);
+              const root = host.attachShadow({ mode: 'closed' });
+              root.innerHTML = '<input type="password" value="secret"><p>Read <span>terms</span> or <span id="help">ask us</span></p>';
+              root.querySelector('#help').onclick = () => {};
+            }
+            """
+        );
+        var wired = await Tree();
+        Assert.Contains("\"resend\"", wired);
+        Assert.Contains("\"ask us\"", wired);
+        Assert.Contains("terms", wired);
+        Assert.DoesNotContain("\"terms\"", wired);
+        await own.Page.EvaluateAsync(
+            "() => { const wired = document.querySelector('#wired'); wired.setAttribute('onclick', ''); wired.removeAttribute('onclick'); }"
+        );
+        Assert.DoesNotContain("\"resend\"", await Tree());
+        Assert.Empty(await own.Page.EvaluateAsync<string[]>("() => globalThis.handed"));
+    }
+
+    // Upstream's 'focuses and presses the field that the focus() of a custom element focuses, with attributes "%s"'.
+    [Theory]
+    [InlineData("")]
+    [InlineData("tabindex=\"0\"")]
+    public async Task Focuses_and_presses_the_field_that_the_focus_of_a_custom_element_focuses(string attributes)
+    {
+        await using var own = await TabAsync("/plain");
+        await own.EvaluateAsync<string?>(
+            $$"""
+            () => {
+              customElements.define('my-field', class extends HTMLElement {
+                constructor() {
+                  super();
+                  this.attachShadow({ mode: 'open' }).innerHTML = '<input>';
+                }
+                focus() {
+                  this.shadowRoot.querySelector('input').focus();
+                }
+              });
+              document.body.innerHTML = '<my-field {{attributes}}></my-field><input id="other">';
+              document.querySelector('#other').focus();
+              return null;
+            }
+            """
+        );
+        var field = await own.OnlyAsync("my-field");
+        await own.PerformAsync(field, new LocatorAction.Focus());
+        Assert.Equal(
+            "input",
+            await own.EvaluateAsync<string>("document.querySelector('my-field').shadowRoot.activeElement?.localName")
+        );
+        await own.EvaluateAsync<string?>("() => { document.querySelector('#other').focus(); return null; }");
+        await own.PerformAsync(field, new LocatorAction.Press("a"));
+        Assert.Equal(
+            "a",
+            await own.EvaluateAsync<string>(
+                "document.querySelector('my-field').shadowRoot.querySelector('input').value"
+            )
+        );
+    }
+
+    // Upstream's 'focuses the field that the focus() of a customized built-in element focuses'.
+    [Fact]
+    public async Task Focuses_the_field_that_the_focus_of_a_customized_built_in_element_focuses()
+    {
+        await using var own = await TabAsync("/plain");
+        await own.EvaluateAsync<string?>(
+            """
+            () => {
+              customElements.define('my-button', class extends HTMLButtonElement {
+                focus() {
+                  document.querySelector('#field').focus();
+                }
+              }, { extends: 'button' });
+              document.body.innerHTML = '<button is="my-button">Search</button><input id="field">';
+              return null;
+            }
+            """
+        );
+        await own.PerformAsync(await own.OnlyAsync("button"), new LocatorAction.Focus());
+        Assert.Equal("field", await own.EvaluateAsync<string>("document.activeElement.id"));
+    }
+
+    // Upstream's 'focuses and presses the field that the focus() of a customized built-in made with createElement focuses'.
+    [Fact]
+    public async Task Focuses_and_presses_the_field_that_the_focus_of_a_customized_built_in_made_with_createElement_focuses()
+    {
+        await using var own = await TabAsync("/plain");
+        await own.EvaluateAsync<string?>(
+            """
+            () => {
+              customElements.define('proxy-button', class extends HTMLButtonElement {
+                focus() {
+                  this.querySelector('input').focus();
+                }
+              }, { extends: 'button' });
+              const button = document.createElement('button', { is: 'proxy-button' });
+              button.innerHTML = '<input id="inner">';
+              document.body.replaceChildren(button, Object.assign(document.createElement('input'), { id: 'other' }));
+              document.querySelector('#other').focus();
+              return null;
+            }
+            """
+        );
+        Assert.False(await own.EvaluateAsync<bool>("document.querySelector('button').hasAttribute('is')"));
+        var button = await own.OnlyAsync("button");
+        await own.PerformAsync(button, new LocatorAction.Focus());
+        Assert.Equal("inner", await own.EvaluateAsync<string>("document.activeElement.id"));
+        await own.EvaluateAsync<string?>("() => { document.querySelector('#other').focus(); return null; }");
+        await own.PerformAsync(button, new LocatorAction.Press("a"));
+        Assert.Equal("a", await own.EvaluateAsync<string>("document.querySelector('#inner').value"));
+    }
+
     private static LocatorExpression ByRole(string role, string name) =>
         LocatorExpression.ForRole(role, TextMatch.FromString(name), new RoleOptions());
 
@@ -1735,9 +1975,13 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
 
     private sealed class Tab(TinySite site, IEngineSession session, IPage page) : IAsyncDisposable
     {
+        public TinySite Site { get; } = site;
+
         public IEngineSession Session { get; } = session;
 
         public IPage Page { get; } = page;
+
+        public IBrowserSession Browser => (IBrowserSession)E2E.Engine.EngineSession.Unwrap(Session)!;
 
         public async ValueTask DisposeAsync()
         {
@@ -1747,11 +1991,17 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
             }
             finally
             {
-                site.Dispose();
+                Site.Dispose();
             }
         }
 
-        public Task NavigateAsync(string path) => Page.GotoAsync(site.Url + path.TrimStart('/'));
+        /// <summary>Evaluates through the engine, so a page whose replaced built-ins break Playwright's own main-world script still answers.</summary>
+        public async Task<T?> EvaluateAsync<T>(string expression) =>
+            await Browser.EvaluateAsync(expression, null, hasArg: false, CancellationToken.None) is { } answer
+                ? answer.Deserialize<T>(E2E.Internal.JsonDefaults.Options)
+                : default;
+
+        public Task NavigateAsync(string path) => Page.GotoAsync(Site.Url + path.TrimStart('/'));
 
         public async Task WaitForUrlAsync(string suffix)
         {
@@ -2125,6 +2375,82 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
                 addEventListener('scroll', () => { document.querySelector('#menu').hidden = true; });
               </script>
             </body>
+            """,
+        ["/prototype-1.7.3"] = """
+            <!doctype html><body><script>
+              function $A(iterable) { if (!iterable) return []; if (iterable.toArray) return iterable.toArray(); const out = []; for (let i = 0; i < (iterable.length || 0); i++) out[i] = iterable[i]; return out; }
+              Array.from = $A;
+              Object.assign(Array.prototype, {
+                toArray() { return this.slice(0); },
+                entries() { return this.slice(0); },
+                find(match) { for (let i = 0; i < this.length; i++) if (match(this[i], i)) return this[i]; },
+                reduce() { return this.length > 1 ? this : this[0]; },
+                toJSON() { return '[' + this.map((item) => Object.toJSON(item)).join(', ') + ']'; },
+              });
+              Object.toJSON = (value) => JSON.stringify(String(value));
+              String.prototype.toJSON = function () { return '"' + this + '"'; };
+              document.getElementsByClassName = () => [];
+              const NativeElement = window.Element;
+              window.Element = function (tagName) { return document.createElement(tagName); };
+              Object.assign(window.Element, NativeElement);
+              Object.assign(HTMLElement.prototype, {
+                remove() { this.parentNode.removeChild(this); return this; },
+                setStyle() { return this; },
+                select(css) { return $A(this.querySelectorAll(css)); },
+                visible() { return this.style.display !== 'none'; },
+              });
+            </script><label>Note <input id="note"></label><input type="password" value="hunter2"><button onclick="this.textContent = 'Saved'">Save</button></body>
+            """,
+        ["/mootools"] = """
+            <!doctype html><body><script>
+              Array.from = (item) => item == null ? [] : Array.isArray(item) ? item : [item];
+              Array.prototype.erase = function (item) { for (let i = this.length; i--;) if (this[i] === item) this.splice(i, 1); return this; };
+              Array.prototype.append = function (items) { this.push.apply(this, items); return this; };
+              Function.prototype.bind = function (that, args) { const self = this; return function () { return self.apply(that, args || arguments); }; };
+              window.Element = window.Document = window.Event = function (tag) { return typeof tag === 'string' ? document.createElement(tag) : tag; };
+              window.Element.prototype = HTMLElement.prototype;
+              Object.assign(HTMLElement.prototype, {
+                get(name) { return this.getAttribute(name); },
+                set(name, value) { this.setAttribute(name, value); return this; },
+                contains() { return false; },
+                getComputedStyle() { return null; },
+                match() { return true; },
+              });
+            </script><label>Note <input id="note"></label><input type="password" value="hunter2"><button onclick="this.textContent = 'Saved'">Save</button></body>
+            """,
+        ["/closed-button"] = """
+            <!doctype html><body><div id="host"></div><script>
+              document.querySelector('#host').attachShadow({ mode: 'closed' }).innerHTML = '<button onclick="this.textContent = &quot;Paid&quot;">Pay</button>';
+            </script></body>
+            """,
+        ["/number"] = """
+            <!doctype html><body><p>Number</p></body>
+            """,
+        ["/slides-in"] = """
+            <!doctype html><body><button id="apply" style="position:fixed;left:0;top:100px;width:100px;height:40px" onclick="globalThis.appliedAt = this.getBoundingClientRect().left">Apply</button><script>
+              globalThis.slide = () => {
+                const started = performance.now();
+                const step = () => {
+                  const progress = Math.min(1, (performance.now() - started) / 600);
+                  document.querySelector('#apply').style.left = 300 * progress + 'px';
+                  if (progress < 1) requestAnimationFrame(step);
+                };
+                requestAnimationFrame(step);
+              };
+            </script></body>
+            """,
+        ["/nested-modals"] = """
+            <!doctype html><style>dialog { pointer-events: none } dialog::backdrop { display: none }</style><body><dialog id="inner"><button>Inner</button></dialog><dialog id="outer"><button autofocus>Outer</button></dialog><script>
+              const [inner, outer] = document.querySelectorAll('dialog');
+              outer.querySelector('button').addEventListener('focus', () => { if (!inner.open) inner.showModal(); });
+              outer.showModal();
+              document.activeElement.blur();
+            </script></body>
+            """,
+        ["/onclick-property"] = """
+            <!doctype html><body><p>Or <span id="wired">resend</span> the code</p><script>
+              document.querySelector('#wired').onclick = () => {};
+            </script></body>
             """,
     };
 }

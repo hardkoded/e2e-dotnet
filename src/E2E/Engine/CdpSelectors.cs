@@ -54,9 +54,11 @@ internal static class CdpSelectors
             );
         }
 
+        // A CDP context is Chromium: every engine runs in Playwright's utility world (a content script), as upstream runs its engine
+        // scripts in an isolated world there (e2e-inc/e2e#3954).
         foreach (
             var (name, source, contentScript) in SelectorEngines
-                .All.Select(engine => (engine.Name, engine.Source, ContentScript: false))
+                .All.Select(engine => (engine.Name, engine.Source, ContentScript: true))
                 .Concat(
                     SelectorEngines.ContentScripts.Select(engine => (engine.Name, engine.Source, ContentScript: true))
                 )

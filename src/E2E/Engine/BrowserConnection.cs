@@ -197,15 +197,24 @@ internal sealed class BrowserConnection(
     }
 
     /// <summary>
-    /// Registers the engine's selector engines before any context exists, so every context the driver creates carries
-    /// them. Every locator and secure-field mask needs them (upstream <c>registerSelectorEngines</c>).
+    /// Registers the engine's selector engines before any context exists, so every context the driver creates carries them. Every
+    /// locator and secure-field mask needs them (upstream <c>registerSelectorEngines</c>). On Chromium each engine runs in Playwright's
+    /// utility world (a content script), as upstream runs its engine scripts in an isolated world there (e2e-inc/e2e#3954); on Firefox
+    /// and WebKit they stay in the page's main world, as upstream keeps them there.
     /// </summary>
-    internal static async Task RegisterSelectorEnginesAsync(IPlaywright playwright)
+    internal static async Task RegisterSelectorEnginesAsync(
+        IPlaywright playwright,
+        BrowserName browser = BrowserName.Chromium
+    )
     {
+        var isolated = browser == BrowserName.Chromium;
         foreach (var (name, source) in SelectorEngines.All)
         {
             await playwright
-                .Selectors.RegisterAsync(name, new SelectorsRegisterOptions { Script = "(" + source + ")()" })
+                .Selectors.RegisterAsync(
+                    name,
+                    new SelectorsRegisterOptions { Script = "(" + source + ")()", ContentScript = isolated }
+                )
                 .ConfigureAwait(false);
         }
 
@@ -392,7 +401,7 @@ internal sealed class BrowserConnection(
         // Upstream registers its selector engines here, once per process; the port's driver belongs to one connection.
         if (!_selectorsRegistered)
         {
-            await RegisterSelectorEnginesAsync(playwright).ConfigureAwait(false);
+            await RegisterSelectorEnginesAsync(playwright, options.Name).ConfigureAwait(false);
             _selectorsRegistered = true;
         }
 

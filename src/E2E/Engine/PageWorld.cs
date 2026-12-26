@@ -10,14 +10,16 @@ using Microsoft.Playwright;
 namespace E2E.Engine;
 
 /// <summary>
-/// A Chromium page's fallback when the page declares top-level classes whose names shadow JavaScript built-ins (e2e-inc/e2e#3818).
-/// Playwright's own in-page utility script and selector engines run in the page's main world and fail there with <c>Object.is is not
-/// a function</c>. The port's engine scripts run in the same main world over CDP instead, with upstream's <c>withOwnBuiltins</c>
-/// bindings, and Playwright element handles are bridged through utility-world content-script selector engines.
+/// The engine's page-side scripts on Chromium, run in an isolated world the page's own scripts cannot reach or break
+/// (e2e-inc/e2e#3954). Playwright for .NET has no public API to evaluate in an isolated world, so the scripts run over CDP in
+/// Playwright's utility world, which the page's replaced or deleted built-ins do not reach. On Firefox and WebKit the scripts stay in
+/// the page's main world through Playwright, as upstream. The port's selector engines run as content scripts there, so Playwright's
+/// queries and actions stay in the same isolated world. Playwright element handles are bridged through utility-world content-script
+/// selector engines.
 /// </summary>
 internal sealed class PageWorld
 {
-    // The content-script engines that exchange elements with the CDP main-world bridge. They run in Playwright's utility world, whose
+    // The content-script engines that exchange elements with the CDP engine-world bridge. They run in Playwright's utility world, whose
     // built-ins the page cannot shadow, and share their global store with the CDP session's utility-world context.
     public const string StashSelectorEngine = "e2e-iso-stash";
 
@@ -54,38 +56,62 @@ internal sealed class PageWorld
 
     private static readonly ConditionalWeakTable<IPage, PageWorld> s_worlds = new();
 
+    // The browser contexts the web engine configured: the engine's selector engines and reader scripts are registered there, so only
+    // those contexts run the engine's page-side scripts in the isolated world. A plain Chromium page another test drives keeps Playwright.
+    private static readonly ConditionalWeakTable<IBrowserContext, object> s_engineContexts = new();
+
     private static readonly ConditionalWeakTable<IElementHandle, ElementRef> s_refs = new();
 
     private static readonly ConditionalWeakTable<IFrame, FrameState> s_frameStates = new();
 
     private readonly IPage _page;
 
-    private readonly SemaphoreSlim _attachGate = new(1, 1);
+    private readonly SemaphoreSlim _targetGate = new(1, 1);
 
-    private readonly object _gate = new();
+    private readonly object _targetsLock = new();
 
-    private readonly Dictionary<int, ContextState> _contexts = new();
+    private readonly Dictionary<IFrame, Target> _targetsByRoot = [];
 
-    private readonly Dictionary<string, int> _mainByFrame = new(StringComparer.Ordinal);
+    private readonly Dictionary<IFrame, IFrame> _targetRootByFrame = [];
 
-    private readonly Dictionary<string, int> _utilityByFrame = new(StringComparer.Ordinal);
-
-    private readonly Dictionary<int, string> _globalByContext = new();
-
-    private ICDPSession? _cdp;
-
-    private volatile bool _shadowed;
+    private Target? _pageTarget;
 
     private PageWorld(IPage page)
     {
         _page = page;
     }
 
-    private sealed record ContextState(int Id, string Name, string FrameId, string Type);
+    internal sealed record ContextState(int Id, string Name, string FrameId, string Type);
 
     private sealed class FrameState
     {
         public string? FrameId;
+    }
+
+    /// <summary>One CDP target (the page or an out-of-process iframe) the engine world runs in, and the contexts it reported.</summary>
+    internal sealed class Target(IFrame root, ICDPSession session, bool owned)
+    {
+        public IFrame Root { get; } = root;
+
+        public ICDPSession Session { get; } = session;
+
+        public bool Owned { get; } = owned;
+
+        public SemaphoreSlim AttachGate { get; } = new(1, 1);
+
+        public string? FrameId { get; set; }
+
+        public Dictionary<int, ContextState> Contexts { get; } = [];
+
+        public Dictionary<string, int> MainByFrame { get; } = new(StringComparer.Ordinal);
+
+        public Dictionary<string, int> UtilityByFrame { get; } = new(StringComparer.Ordinal);
+
+        public Dictionary<int, string> GlobalByContext { get; } = [];
+
+        public HashSet<int> ReadersInstalled { get; } = [];
+
+        public Dictionary<int, Task> ReaderTasks { get; } = [];
     }
 
     internal sealed class ElementRef(PageWorld world, IFrame frame, string group, int index)
@@ -98,110 +124,39 @@ internal sealed class PageWorld
 
         public int Index { get; } = index;
 
-        public string? MainObjectId { get; set; }
+        public string? EngineObjectId { get; set; }
 
-        public int MainContextId { get; set; }
+        public int EngineContextId { get; set; }
     }
 
-    /// <summary>Whether this page is known to declare classes that shadow the built-ins Playwright's in-page scripts need.</summary>
-    public bool IsShadowed => _shadowed;
+    /// <summary>Whether <paramref name="page"/> is Chromium, the only browser whose engine scripts run in an isolated world.</summary>
+    public static bool IsChromium(IPage page) => IsChromium(page.Context);
 
-    /// <summary>Marks the page as shadowed after one of its in-page scripts failed the way such a page makes Playwright fail.</summary>
-    public void MarkShadowed() => _shadowed = true;
-
-    /// <summary>Marks <paramref name="page"/> shadowed for its frame helpers.</summary>
-    public static void MarkShadowed(IPage page) => For(page).MarkShadowed();
-
-    /// <summary>Whether <paramref name="page"/> is already known to shadow built-ins.</summary>
-    public static bool IsPageShadowed(IPage page) => TryGet(page)?.IsShadowed == true;
-
-    // Lexical shadowing (class Object {}, class Symbol {}, ...) leaves the global properties native but hides them from unqualified
-    // identifiers. A page that replaced the global properties themselves is issue #4499, not this fallback.
-    private const string ShadowingExpression = """
-        (() => {
-          try {
-            const native = typeof globalThis.Object.is === "function"
-              && globalThis.Symbol.iterator !== undefined
-              && typeof globalThis.Map.prototype.set === "function"
-              && typeof globalThis.Set.prototype.add === "function"
-              && typeof globalThis.Promise.resolve === "function"
-              && typeof globalThis.Array.isArray === "function"
-              && typeof globalThis.JSON.stringify === "function"
-              && typeof globalThis.Element.prototype.getAttribute === "function"
-              && typeof globalThis.HTMLElement.prototype.click === "function"
-              && typeof globalThis.Event.prototype.preventDefault === "function"
-              && typeof globalThis.Document.prototype.querySelector === "function"
-              && globalThis.Node.ELEMENT_NODE !== undefined;
-            if (!native) return false;
-            return typeof Object.is !== "function"
-              || typeof Symbol.iterator !== "symbol"
-              || typeof Map.prototype.set !== "function"
-              || typeof Set.prototype.add !== "function"
-              || typeof Promise.resolve !== "function"
-              || typeof Array.isArray !== "function"
-              || typeof JSON.stringify !== "function"
-              || typeof Element.prototype.getAttribute !== "function"
-              || typeof HTMLElement.prototype.click !== "function"
-              || typeof Event.prototype.preventDefault !== "function"
-              || typeof Document.prototype.querySelector !== "function"
-              || Node.ELEMENT_NODE === undefined;
-          } catch {
-            return false;
-          }
-        })()
-        """;
-
-    /// <summary>
-    /// Whether <paramref name="page"/> declares top-level classes that shadow the built-ins Playwright's in-page scripts need,
-    /// checked in the main world over CDP. A page that already triggered the fallback is known without another check.
-    /// </summary>
-    [SlopwatchSuppress("SW003", "A page or frame that went away while asked has no answer to give")]
-    public static async Task<bool> IsShadowingBuiltinsAsync(IPage page)
+    /// <summary>Whether <paramref name="context"/> is Chromium, the only browser whose engine scripts run in an isolated world.</summary>
+    public static bool IsChromium(IBrowserContext context)
     {
-        var world = TryGet(page);
-        if (world is { IsShadowed: true })
-        {
-            return true;
-        }
-
-        if (!IsChromium(page) || page.IsClosed)
-        {
-            return false;
-        }
-
-        world ??= For(page);
         try
         {
-            var cdp = await world.CdpAsync().ConfigureAwait(false);
-            var contextId = await world.MainContextIdAsync(page.MainFrame).ConfigureAwait(false);
-            var response = await cdp.SendAsync(
-                    "Runtime.evaluate",
-                    new Dictionary<string, object>
-                    {
-                        ["contextId"] = contextId,
-                        ["expression"] = ShadowingExpression,
-                        ["returnByValue"] = true,
-                    }
-                )
-                .ConfigureAwait(false);
-            if (
-                response is { } root
-                && root.TryGetProperty("result", out var result)
-                && result.TryGetProperty("value", out var value)
-                && value.ValueKind is JsonValueKind.True
-            )
-            {
-                world.MarkShadowed();
-                return true;
-            }
+            return string.Equals(context.Browser?.BrowserType.Name, "chromium", StringComparison.OrdinalIgnoreCase);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // A page or frame that went away while it was asked has no answer to give.
+            return false;
         }
-
-        return false;
     }
+
+    /// <summary>Marks <paramref name="context"/> as one the web engine configured, where the engine's isolated world runs.</summary>
+    public static void MarkEngineContext(IBrowserContext context)
+    {
+        s_engineContexts.GetValue(context, static _ => new object());
+    }
+
+    /// <summary>Whether the engine's page-side scripts run in an isolated world on <paramref name="page"/> (Chromium only, as upstream).</summary>
+    public static bool UsesEngineWorld(IPage page) => UsesEngineWorld(page.Context);
+
+    /// <summary>Whether the engine's page-side scripts run in an isolated world in <paramref name="context"/> (Chromium only, as upstream).</summary>
+    public static bool UsesEngineWorld(IBrowserContext context) =>
+        IsChromium(context) && s_engineContexts.TryGetValue(context, out _);
 
     /// <summary>A fresh stash group id.</summary>
     public static string NewGroup() => Guid.NewGuid().ToString("N");
@@ -211,23 +166,6 @@ internal sealed class PageWorld
 
     /// <summary>The selector that resolves one stashed element back to a Playwright locator match.</summary>
     public static string RefSelector(string group, int index) => RefSelectorEngine + "=" + group + ":" + index;
-
-    /// <summary>Whether this page is Chromium, the only browser whose CDP main-world fallback exists.</summary>
-    public static bool IsChromium(IPage page)
-    {
-        try
-        {
-            return string.Equals(
-                page.Context.Browser?.BrowserType.Name,
-                "chromium",
-                StringComparison.OrdinalIgnoreCase
-            );
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            return false;
-        }
-    }
 
     private static PageWorld? TryGet(IPage page)
     {
@@ -245,7 +183,7 @@ internal sealed class PageWorld
         s_refs.AddOrUpdate(handle, new ElementRef(For(frame.Page), frame, group, index));
     }
 
-    /// <summary>Caches every tracked handle's main-world object and releases the utility-world group it came from.</summary>
+    /// <summary>Caches every tracked handle's engine-world object and releases the utility-world group it came from.</summary>
     public static async Task CacheGroupAsync(IFrame frame, string group, IReadOnlyList<IElementHandle> handles)
     {
         var world = For(frame.Page);
@@ -255,7 +193,7 @@ internal sealed class PageWorld
             {
                 if (s_refs.TryGetValue(handle, out var elementRef))
                 {
-                    await world.MainObjectIdAsync(elementRef).ConfigureAwait(false);
+                    await world.EngineObjectIdAsync(elementRef).ConfigureAwait(false);
                 }
             }
         }
@@ -281,15 +219,16 @@ internal sealed class PageWorld
         await For(frame.Page).ForgetGroupAsync(frame, group).ConfigureAwait(false);
     }
 
-    /// <summary>Removes a stash group after its handles have their main-world objects cached.</summary>
+    /// <summary>Removes a stash group after its handles have their engine-world objects cached.</summary>
     [SlopwatchSuppress("SW003", "A group whose document is gone has already been released with it")]
     internal async Task ForgetGroupAsync(IFrame frame, string group)
     {
         try
         {
-            var cdp = await CdpAsync().ConfigureAwait(false);
-            var context = await UtilityContextIdAsync(frame).ConfigureAwait(false);
-            await cdp.SendAsync(
+            var target = await TargetForAsync(frame).ConfigureAwait(false);
+            var context = await UtilityContextIdAsync(frame, target).ConfigureAwait(false);
+            await target
+                .Session.SendAsync(
                     "Runtime.evaluate",
                     new Dictionary<string, object>
                     {
@@ -317,110 +256,289 @@ internal sealed class PageWorld
         return await handle.OwnerFrameAsync().ConfigureAwait(false);
     }
 
-    /// <summary>Runs a script in a frame's main world, falling back to CDP with native built-ins when the page shadows them.</summary>
-    public static async Task<T> FrameEvaluateAsync<T>(IFrame frame, string script, object? arg = null)
+    /// <summary>
+    /// Queries <paramref name="locator"/> and returns handles the engine world can evaluate. On Chromium every match is stashed in
+    /// Playwright's utility world and tracked, so its engine-world object is cached; elsewhere Playwright's own handles are returned.
+    /// </summary>
+    public static async Task<IReadOnlyList<IElementHandle>> QueryHandlesAsync(ILocator locator, IFrame frame)
     {
-        var world = TryGet(frame.Page);
-        if (world is { IsShadowed: true })
+        if (!UsesEngineWorld(frame.Page))
         {
-            return await world.FrameEvaluateCoreAsync<T>(frame, script, arg, ownBuiltins: true).ConfigureAwait(false);
+            return await locator.ElementHandlesAsync().ConfigureAwait(false);
         }
 
+        var group = NewGroup();
+        var query = locator.Locator(StashSelector(group)).ElementHandlesAsync();
+        IReadOnlyList<IElementHandle> matched;
         try
         {
-            return arg is null
-                ? await frame.EvaluateAsync<T>(script).ConfigureAwait(false)
-                : await frame.EvaluateAsync<T>(script, arg).ConfigureAwait(false);
+            matched = await query.ConfigureAwait(false);
         }
-        catch (PlaywrightException ex) when (IsChromium(frame.Page) && WebErrors.IsPageUtilityFailure(ex))
+        catch
         {
-            if (!await IsShadowingBuiltinsAsync(frame.Page).ConfigureAwait(false))
-            {
-                throw;
-            }
-
-            return await For(frame.Page)
-                .FrameEvaluateCoreAsync<T>(frame, script, arg, ownBuiltins: true)
-                .ConfigureAwait(false);
+            _ = ForgetGroupWhenSettledAsync(frame, group, query);
+            throw;
         }
+
+        for (var index = 0; index < matched.Count; index++)
+        {
+            Track(matched[index], frame, group, index);
+        }
+
+        await CacheGroupAsync(frame, group, matched).ConfigureAwait(false);
+        return matched;
     }
 
-    /// <summary>Runs a script in a frame's main world for a side effect, falling back to CDP when needed.</summary>
+    /// <summary>
+    /// The frame's element handle, tracked for the engine world on Chromium (resolved from the frame owner by CDP, since Playwright's
+    /// frame element handle lives in the page's main world).
+    /// </summary>
+    public static async Task<IElementHandle> FrameElementAsync(IFrame frame)
+    {
+        var parent = frame.ParentFrame;
+        if (!UsesEngineWorld(frame.Page) || parent is null)
+        {
+            return await frame.FrameElementAsync().ConfigureAwait(false);
+        }
+
+        var world = For(frame.Page);
+        var ownerTarget = await world.TargetForAsync(parent).ConfigureAwait(false);
+        var childTarget = await world.TargetForAsync(frame).ConfigureAwait(false);
+        var childFrameId = await world.FrameIdAsync(childTarget, frame).ConfigureAwait(false);
+        var owner = await ownerTarget
+            .Session.SendAsync("DOM.getFrameOwner", new Dictionary<string, object> { ["frameId"] = childFrameId })
+            .ConfigureAwait(false);
+        var backend =
+            owner is { } node && node.TryGetProperty("backendNodeId", out var id)
+                ? id.GetInt32()
+                : throw new EngineException(
+                    EngineErrorCodes.EngineFailure,
+                    "the frame element could not be found",
+                    retryable: true
+                );
+        var context = await world.EngineContextIdAsync(parent).ConfigureAwait(false);
+        var resolved = await ownerTarget
+            .Session.SendAsync(
+                "DOM.resolveNode",
+                new Dictionary<string, object> { ["backendNodeId"] = backend, ["executionContextId"] = context }
+            )
+            .ConfigureAwait(false);
+        var objectId = resolved is { } resolvedNode
+            ? resolvedNode.GetProperty("object").TryGetProperty("objectId", out var objectIdValue)
+                ? objectIdValue.GetString()
+                : null
+            : null;
+        if (objectId is null)
+        {
+            throw StaleElement();
+        }
+
+        return await world.TrackEngineObjectAsync(parent, ownerTarget, objectId, context).ConfigureAwait(false);
+    }
+
+    /// <summary>Runs a script in a frame's engine world: the isolated utility world on Chromium, Playwright's main world elsewhere.</summary>
+    public static async Task<T> FrameEvaluateAsync<T>(IFrame frame, string script, object? arg = null)
+    {
+        if (UsesEngineWorld(frame.Page))
+        {
+            return await For(frame.Page).FrameEvaluateCoreAsync<T>(frame, script, arg).ConfigureAwait(false);
+        }
+
+        return arg is null
+            ? await frame.EvaluateAsync<T>(script).ConfigureAwait(false)
+            : await frame.EvaluateAsync<T>(script, arg).ConfigureAwait(false);
+    }
+
+    /// <summary>Runs a script in a frame's engine world for a side effect.</summary>
     public static async Task FrameRunAsync(IFrame frame, string script, object? arg = null)
     {
         await FrameEvaluateAsync<JsonElement?>(frame, script, arg).ConfigureAwait(false);
     }
 
-    /// <summary>Runs a script in the page's main frame, falling back to CDP when the page shadows built-ins.</summary>
+    /// <summary>Runs a script in the page's main frame's engine world.</summary>
     public static Task<T> PageEvaluateAsync<T>(IPage page, string script, object? arg = null) =>
         FrameEvaluateAsync<T>(page.MainFrame, script, arg);
 
-    /// <summary>Runs a script in the page's main frame for a side effect.</summary>
+    /// <summary>Runs a script in the page's main frame's engine world for a side effect.</summary>
     public static async Task PageRunAsync(IPage page, string script, object? arg = null)
     {
         await PageEvaluateAsync<JsonElement?>(page, script, arg).ConfigureAwait(false);
     }
 
-    /// <summary>Runs a raw expression in a frame's main world over CDP (no WithOwnBuiltins wrapping; the expression captures natives itself).</summary>
+    /// <summary>
+    /// Runs a raw expression in a frame's engine world over CDP on Chromium (no WithOwnBuiltins wrapping; the expression captures
+    /// natives itself), and in Playwright's main world elsewhere.
+    /// </summary>
     public static async Task<T?> FrameEvaluateRawAsync<T>(IFrame frame, string script, object? arg = null)
     {
-        var world = TryGet(frame.Page);
-        if (world is { IsShadowed: true })
+        if (UsesEngineWorld(frame.Page))
         {
-            return await world.FrameEvaluateCoreAsync<T>(frame, script, arg, ownBuiltins: false).ConfigureAwait(false);
+            return await For(frame.Page).FrameEvaluateCoreAsync<T>(frame, script, arg).ConfigureAwait(false);
         }
 
-        try
-        {
-            return arg is null
-                ? await frame.EvaluateAsync<T>(script).ConfigureAwait(false)
-                : await frame.EvaluateAsync<T>(script, arg).ConfigureAwait(false);
-        }
-        catch (PlaywrightException ex) when (IsChromium(frame.Page) && WebErrors.IsPageUtilityFailure(ex))
-        {
-            if (!await IsShadowingBuiltinsAsync(frame.Page).ConfigureAwait(false))
-            {
-                throw;
-            }
-
-            return await For(frame.Page)
-                .FrameEvaluateCoreAsync<T>(frame, script, arg, ownBuiltins: false)
-                .ConfigureAwait(false);
-        }
-    }
-
-    /// <summary>Runs an element script in its main world, falling back to CDP when the page shadows built-ins.</summary>
-    public static async Task<T> ElementEvaluateAsync<T>(IElementHandle element, string script, object? arg = null)
-    {
-        if (s_refs.TryGetValue(element, out var elementRef) && elementRef.World.IsShadowed)
-        {
-            return await elementRef.World.ElementEvaluateCoreAsync<T>(elementRef, script, arg).ConfigureAwait(false);
-        }
-
-        try
-        {
-            return arg is null
-                ? await element.EvaluateAsync<T>(script).ConfigureAwait(false)
-                : await element.EvaluateAsync<T>(script, arg).ConfigureAwait(false);
-        }
-        catch (PlaywrightException ex)
-            when (s_refs.TryGetValue(element, out elementRef)
-                && IsChromium(elementRef.Frame.Page)
-                && WebErrors.IsPageUtilityFailure(ex)
-            )
-        {
-            if (!await IsShadowingBuiltinsAsync(elementRef.Frame.Page).ConfigureAwait(false))
-            {
-                throw;
-            }
-
-            return await elementRef.World.ElementEvaluateCoreAsync<T>(elementRef, script, arg).ConfigureAwait(false);
-        }
+        return arg is null
+            ? await frame.EvaluateAsync<T>(script).ConfigureAwait(false)
+            : await frame.EvaluateAsync<T>(script, arg).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Runs an element script whose argument carries the element list under <c>elements</c>, falling back to CDP with the handlers as
-    /// object references.
+    /// Runs a script in a frame's main world, even on Chromium: for the engine's code upstream keeps in the page's world, such as the
+    /// clock's control and reads (<c>screen.evaluate</c>, WebMCP and init scripts run there too, each through its own path). On Chromium
+    /// it runs over CDP so a page whose deleted built-ins break Playwright's utility script still answers; elsewhere Playwright's own
+    /// evaluation runs.
+    /// </summary>
+    public static async Task<T> FrameEvaluateMainWorldAsync<T>(IFrame frame, string script, object? arg = null)
+    {
+        if (UsesEngineWorld(frame.Page))
+        {
+            var world = For(frame.Page);
+            var target = await world.TargetForAsync(frame).ConfigureAwait(false);
+            var contextId = await world.MainContextIdAsync(frame, target).ConfigureAwait(false);
+            var globalId = await world.GlobalObjectIdAsync(target, contextId).ConfigureAwait(false);
+            var parameters = new Dictionary<string, object>
+            {
+                ["objectId"] = globalId,
+                ["functionDeclaration"] =
+                    "function(__arg) { return (" + OwnBuiltins.WithOwnBuiltins(script) + ")(__arg); }",
+                ["arguments"] = new object[] { CdpArgument(arg) },
+                ["returnByValue"] = true,
+                ["awaitPromise"] = true,
+            };
+            var response = await target.Session.SendAsync("Runtime.callFunctionOn", parameters).ConfigureAwait(false);
+            return ConvertResult<T>(response);
+        }
+
+        return arg is null
+            ? await frame.EvaluateAsync<T>(script).ConfigureAwait(false)
+            : await frame.EvaluateAsync<T>(script, arg).ConfigureAwait(false);
+    }
+
+    /// <summary>Runs a script in a frame's main world for a side effect.</summary>
+    public static async Task FrameRunMainWorldAsync(IFrame frame, string script, object? arg = null)
+    {
+        await FrameEvaluateMainWorldAsync<JsonElement?>(frame, script, arg).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Runs a raw expression in a frame's main world over CDP on Chromium (no WithOwnBuiltins wrapping, so lexical shadowing of
+    /// built-ins shows), and in Playwright's main world elsewhere.
+    /// </summary>
+    public static async Task<T> FrameEvaluateMainWorldRawAsync<T>(IFrame frame, string script, object? arg = null)
+    {
+        if (UsesEngineWorld(frame.Page))
+        {
+            var world = For(frame.Page);
+            var target = await world.TargetForAsync(frame).ConfigureAwait(false);
+            var contextId = await world.MainContextIdAsync(frame, target).ConfigureAwait(false);
+            var globalId = await world.GlobalObjectIdAsync(target, contextId).ConfigureAwait(false);
+            var parameters = new Dictionary<string, object>
+            {
+                ["objectId"] = globalId,
+                ["functionDeclaration"] = "function(__arg) { return (" + script + ")(__arg); }",
+                ["arguments"] = new object[] { CdpArgument(arg) },
+                ["returnByValue"] = true,
+                ["awaitPromise"] = true,
+            };
+            var response = await target.Session.SendAsync("Runtime.callFunctionOn", parameters).ConfigureAwait(false);
+            return ConvertResult<T>(response);
+        }
+
+        return arg is null
+            ? await frame.EvaluateAsync<T>(script).ConfigureAwait(false)
+            : await frame.EvaluateAsync<T>(script, arg).ConfigureAwait(false);
+    }
+
+    /// <summary>Runs an element script in its engine world; on Chromium a handle the bridge tracks runs there, untracked handles fall back to Playwright.</summary>
+    public static async Task<T> ElementEvaluateAsync<T>(IElementHandle element, string script, object? arg = null)
+    {
+        if (s_refs.TryGetValue(element, out var elementRef) && UsesEngineWorld(elementRef.Frame.Page))
+        {
+            return await elementRef.World.ElementEvaluateCoreAsync<T>(elementRef, script, arg).ConfigureAwait(false);
+        }
+
+        return arg is null
+            ? await element.EvaluateAsync<T>(script).ConfigureAwait(false)
+            : await element.EvaluateAsync<T>(script, arg).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Runs an element script in the page's main world, for the engine's code upstream keeps there (a custom element's own
+    /// <c>focus()</c>, which only its own world sees). On Chromium it runs over CDP so deleted page built-ins do not break it.
+    /// </summary>
+    public static async Task<T> ElementEvaluateMainWorldAsync<T>(
+        IElementHandle element,
+        string script,
+        object? arg = null
+    )
+    {
+        if (s_refs.TryGetValue(element, out var elementRef) && UsesEngineWorld(elementRef.Frame.Page))
+        {
+            var world = elementRef.World;
+            var target = await world.TargetForAsync(elementRef.Frame).ConfigureAwait(false);
+            var engineObjectId = await world.EngineObjectIdAsync(elementRef).ConfigureAwait(false);
+            var contextId = await world.MainContextIdAsync(elementRef.Frame, target).ConfigureAwait(false);
+            var stub = await world
+                .TrackedHandleForMainAsync(elementRef, target, engineObjectId, contextId)
+                .ConfigureAwait(false);
+            try
+            {
+                var parameters = new Dictionary<string, object>
+                {
+                    ["objectId"] = stub,
+                    ["functionDeclaration"] =
+                        "function(__arg) { return (" + OwnBuiltins.WithOwnBuiltins(script) + ")(this, __arg); }",
+                    ["arguments"] = new object[] { CdpArgument(arg) },
+                    ["returnByValue"] = true,
+                    ["awaitPromise"] = true,
+                };
+                var response = await target
+                    .Session.SendAsync("Runtime.callFunctionOn", parameters)
+                    .ConfigureAwait(false);
+                return ConvertResult<T>(response);
+            }
+            finally
+            {
+                await ReleaseAsync(target.Session, stub).ConfigureAwait(false);
+            }
+        }
+
+        return arg is null
+            ? await element.EvaluateAsync<T>(script).ConfigureAwait(false)
+            : await element.EvaluateAsync<T>(script, arg).ConfigureAwait(false);
+    }
+
+    // Resolves an engine-world element into a main-world objectId for one call, through its backend node.
+    private async Task<string> TrackedHandleForMainAsync(
+        ElementRef element,
+        Target target,
+        string engineObjectId,
+        int mainContextId
+    )
+    {
+        var described = await target
+            .Session.SendAsync("DOM.describeNode", new Dictionary<string, object> { ["objectId"] = engineObjectId })
+            .ConfigureAwait(false);
+        var backend =
+            described is { } node && node.TryGetProperty("node", out var describedNode)
+                ? describedNode.GetProperty("backendNodeId").GetInt32()
+                : throw StaleElement();
+        var resolved = await target
+            .Session.SendAsync(
+                "DOM.resolveNode",
+                new Dictionary<string, object> { ["backendNodeId"] = backend, ["executionContextId"] = mainContextId }
+            )
+            .ConfigureAwait(false);
+        return
+            resolved is { } answer
+            && answer.TryGetProperty("object", out var resolvedObject)
+            && resolvedObject.TryGetProperty("objectId", out var objectId)
+            ? objectId.GetString() ?? throw StaleElement()
+            : throw StaleElement();
+    }
+
+    /// <summary>
+    /// Runs an element script whose argument carries the element list under <c>elements</c>, in the engine world on Chromium when the
+    /// handles are tracked (with the handlers as object references), else through Playwright.
     /// </summary>
     public static async Task<T> ElementsFunctionAsync<T>(
         IReadOnlyList<IElementHandle> elements,
@@ -430,13 +548,14 @@ internal sealed class PageWorld
     )
     {
         var first = elements[0];
-        if (!s_refs.TryGetValue(first, out var elementRef) || !elementRef.World.IsShadowed)
+        if (!s_refs.TryGetValue(first, out var elementRef) || !UsesEngineWorld(elementRef.Frame.Page))
         {
             return await first.EvaluateAsync<T>(script, normalArg()).ConfigureAwait(false);
         }
 
-        var cdp = await elementRef.World.CdpAsync().ConfigureAwait(false);
-        var firstId = await elementRef.World.MainObjectIdAsync(elementRef).ConfigureAwait(false);
+        var world = elementRef.World;
+        var target = await world.TargetForAsync(elementRef.Frame).ConfigureAwait(false);
+        var firstId = await world.EngineObjectIdAsync(elementRef).ConfigureAwait(false);
         var arguments = new List<object>
         {
             fallbackArg is null
@@ -448,7 +567,7 @@ internal sealed class PageWorld
             arguments.Add(
                 new Dictionary<string, object>
                 {
-                    ["objectId"] = await elementRef.World.MainObjectIdOfAsync(element).ConfigureAwait(false),
+                    ["objectId"] = await world.EngineObjectIdOfAsync(element).ConfigureAwait(false),
                 }
             );
         }
@@ -458,13 +577,13 @@ internal sealed class PageWorld
             ["objectId"] = firstId,
             ["functionDeclaration"] =
                 "function(arg, ...els) { if (arg !== null && arg !== undefined) arg.elements = els; return ("
-                + OwnBuiltins.WithOwnBuiltins(script)
+                + script
                 + ")(this, arg); }",
             ["arguments"] = arguments.ToArray(),
             ["returnByValue"] = true,
             ["awaitPromise"] = true,
         };
-        var response = await cdp.SendAsync("Runtime.callFunctionOn", parameters).ConfigureAwait(false);
+        var response = await target.Session.SendAsync("Runtime.callFunctionOn", parameters).ConfigureAwait(false);
         return ConvertResult<T>(response);
     }
 
@@ -477,19 +596,19 @@ internal sealed class PageWorld
         if (
             first[0] is { } firstElement
             && s_refs.TryGetValue(firstElement, out var elementRef)
-            && elementRef.World.IsShadowed
+            && UsesEngineWorld(elementRef.Frame.Page)
         )
         {
             var world = elementRef.World;
-            var cdp = await world.CdpAsync().ConfigureAwait(false);
-            var firstId = await world.MainObjectIdAsync(elementRef).ConfigureAwait(false);
+            var target = await world.TargetForAsync(elementRef.Frame).ConfigureAwait(false);
+            var firstId = await world.EngineObjectIdAsync(elementRef).ConfigureAwait(false);
             var arguments = new List<object>();
             for (var i = 1; i < first.Count; i++)
             {
                 arguments.Add(
                     new Dictionary<string, object>
                     {
-                        ["objectId"] = await world.MainObjectIdOfAsync(first[i]).ConfigureAwait(false),
+                        ["objectId"] = await world.EngineObjectIdOfAsync(first[i]).ConfigureAwait(false),
                     }
                 );
             }
@@ -499,7 +618,7 @@ internal sealed class PageWorld
                 arguments.Add(
                     new Dictionary<string, object>
                     {
-                        ["objectId"] = await world.MainObjectIdOfAsync(element).ConfigureAwait(false),
+                        ["objectId"] = await world.EngineObjectIdOfAsync(element).ConfigureAwait(false),
                     }
                 );
             }
@@ -515,7 +634,7 @@ internal sealed class PageWorld
                 ["arguments"] = arguments.ToArray(),
                 ["returnByValue"] = true,
             };
-            var response = await cdp.SendAsync("Runtime.callFunctionOn", parameters).ConfigureAwait(false);
+            var response = await target.Session.SendAsync("Runtime.callFunctionOn", parameters).ConfigureAwait(false);
             return ConvertResult<bool>(response);
         }
 
@@ -527,57 +646,1013 @@ internal sealed class PageWorld
             .ConfigureAwait(false);
     }
 
-    /// <summary>Runs an element script returning an element or null, resolving the result back to a Playwright handle.</summary>
+    /// <summary>
+    /// Whether the element or its class defines its own <c>focus()</c>, asked in the engine world (upstream's
+    /// <c>e2e.hasCustomFocus</c> in <c>node-ops.ts</c>). A custom element's own <c>focus()</c> lives in the page's main world, where
+    /// the engine world cannot call it (e2e-inc/e2e#3954).
+    /// </summary>
+    public static async Task<bool> HasCustomFocusAsync(IElementHandle element)
+    {
+        if (!s_refs.TryGetValue(element, out var elementRef) || !UsesEngineWorld(elementRef.Frame.Page))
+        {
+            return false;
+        }
+
+        try
+        {
+            return await elementRef
+                .World.ElementEvaluateCoreAsync<bool>(
+                    elementRef,
+                    """
+                    (el) => {
+                      const hasCustomFocus = globalThis[Symbol.for("e2e.hasCustomFocus")];
+                      return typeof hasCustomFocus === "function" && hasCustomFocus(el) === true;
+                    }
+                    """,
+                    null
+                )
+                .ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is PlaywrightException or EngineException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Calls the element's own <c>focus()</c> in the page's main world, where a custom element defines it, and optionally resets its
+    /// selection as upstream's <c>FOCUS_CUSTOM_ELEMENT</c> does (e2e-inc/e2e#3954).
+    /// </summary>
+    public static async Task FocusCustomAsync(IElementHandle element, bool resetSelection)
+    {
+        await ElementEvaluateMainWorldAsync<JsonElement?>(
+                element,
+                """
+                (el, resetSelection) => {
+                  if (typeof el.focus !== "function") return null;
+                  el.focus();
+                  if (el.focus === globalThis.HTMLElement?.prototype?.focus) el.focus();
+                  if (resetSelection && typeof el.setSelectionRange === "function") {
+                    try { el.setSelectionRange(0, 0); } catch {}
+                  }
+                  return null;
+                }
+                """,
+                resetSelection
+            )
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Runs an element script returning an element or null, resolving the result back to a tracked Playwright handle.</summary>
     public static async Task<IElementHandle?> ElementEvaluateHandleAsync(
         IElementHandle element,
         string script,
         object? arg = null
     )
     {
-        if (s_refs.TryGetValue(element, out var elementRef) && elementRef.World.IsShadowed)
+        if (s_refs.TryGetValue(element, out var elementRef) && UsesEngineWorld(elementRef.Frame.Page))
         {
             return await elementRef.World.ElementEvaluateHandleCoreAsync(elementRef, script, arg).ConfigureAwait(false);
+        }
+
+        var picked = arg is null
+            ? await element.EvaluateHandleAsync(script).ConfigureAwait(false)
+            : await element.EvaluateHandleAsync(script, arg).ConfigureAwait(false);
+        if (picked is IElementHandle pickedElement)
+        {
+            return pickedElement;
+        }
+
+        WebSupport.DisposeQuietly(picked);
+        return null;
+    }
+
+    /// <summary>
+    /// Whether a tracked handle still belongs to its frame's current document on Chromium: false once the frame loaded another document,
+    /// where the element cannot be found again and a query would only read the new one.
+    /// </summary>
+    public static async Task<bool> IsFreshAsync(IElementHandle handle)
+    {
+        if (!s_refs.TryGetValue(handle, out var elementRef) || !UsesEngineWorld(elementRef.Frame.Page))
+        {
+            return true;
         }
 
         try
         {
-            var picked = arg is null
-                ? await element.EvaluateHandleAsync(script).ConfigureAwait(false)
-                : await element.EvaluateHandleAsync(script, arg).ConfigureAwait(false);
-            if (picked is IElementHandle pickedElement)
+            var contextId = await elementRef.World.EngineContextIdAsync(elementRef.Frame).ConfigureAwait(false);
+            if (elementRef.EngineObjectId is null)
             {
-                return pickedElement;
+                await elementRef.World.EngineObjectIdAsync(elementRef).ConfigureAwait(false);
             }
 
-            WebSupport.DisposeQuietly(picked);
-            return null;
+            return elementRef.EngineContextId == contextId;
         }
-        catch (PlaywrightException ex)
-            when (s_refs.TryGetValue(element, out elementRef)
-                && IsChromium(elementRef.Frame.Page)
-                && WebErrors.IsPageUtilityFailure(ex)
-            )
+        catch (Exception ex) when (ex is PlaywrightException or EngineException)
         {
-            if (!await IsShadowingBuiltinsAsync(elementRef.Frame.Page).ConfigureAwait(false))
-            {
-                throw;
-            }
-
-            return await elementRef.World.ElementEvaluateHandleCoreAsync(elementRef, script, arg).ConfigureAwait(false);
+            return false;
         }
     }
 
-    private async Task EnsureAttachedAsync()
+    /// <summary>Whether <paramref name="target"/> is one of <paramref name="candidates"/>, run in the engine world on Chromium.</summary>
+    public static async Task<bool> ContainsElementAsync(IElementHandle target, IReadOnlyList<IElementHandle> candidates)
     {
-        if (_cdp is not null)
+        if (candidates.Count == 0)
+        {
+            return false;
+        }
+
+        if (!s_refs.TryGetValue(target, out var elementRef) || !UsesEngineWorld(elementRef.Frame.Page))
+        {
+            return await target
+                .EvaluateAsync<bool>("(target, hits) => hits.includes(target)", candidates)
+                .ConfigureAwait(false);
+        }
+
+        var world = elementRef.World;
+        try
+        {
+            var cdpTarget = await world.TargetForAsync(elementRef.Frame).ConfigureAwait(false);
+            var targetId = await world.EngineObjectIdAsync(elementRef).ConfigureAwait(false);
+            var arguments = new List<object>();
+            foreach (var candidate in candidates)
+            {
+                arguments.Add(
+                    new Dictionary<string, object>
+                    {
+                        ["objectId"] = await world.EngineObjectIdOfAsync(candidate).ConfigureAwait(false),
+                    }
+                );
+            }
+
+            var response = await cdpTarget
+                .Session.SendAsync(
+                    "Runtime.callFunctionOn",
+                    new Dictionary<string, object>
+                    {
+                        ["objectId"] = targetId,
+                        ["functionDeclaration"] =
+                            "function() { for (const candidate of arguments) if (candidate === this) return true; return false; }",
+                        ["arguments"] = arguments.ToArray(),
+                        ["returnByValue"] = true,
+                    }
+                )
+                .ConfigureAwait(false);
+            return ConvertResult<bool>(response);
+        }
+        catch (EngineException ex) when (ex.Code == EngineErrorCodes.NodeStale)
+        {
+            // An element whose document left cannot be among the current matches.
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Runs <c>querySelectorAll</c> on a tracked element in the engine world (the native method there, unaffected by the page's
+    /// replaced ones) and returns tracked handles. Untracked handles or other browsers use Playwright's own query.
+    /// </summary>
+    public static async Task<IReadOnlyList<IElementHandle>> QuerySelectorAllAsync(
+        IElementHandle element,
+        string selector
+    ) => await QuerySelectorAllCoreAsync(element, selector, fromDocument: false).ConfigureAwait(false);
+
+    /// <summary>
+    /// <c>querySelectorAll</c> in the document <paramref name="target"/> belongs to, in the engine world on Chromium when the handle is
+    /// tracked (upstream's <c>probeMatches</c> reads a document through the pinned element).
+    /// </summary>
+    public static async Task<IReadOnlyList<IElementHandle>> QueryDocumentAllAsync(
+        IElementHandle target,
+        string selector
+    ) => await QuerySelectorAllCoreAsync(target, selector, fromDocument: true).ConfigureAwait(false);
+
+    private static async Task<IReadOnlyList<IElementHandle>> QuerySelectorAllCoreAsync(
+        IElementHandle element,
+        string selector,
+        bool fromDocument
+    )
+    {
+        if (!s_refs.TryGetValue(element, out var elementRef) || !UsesEngineWorld(elementRef.Frame.Page))
+        {
+            if (fromDocument)
+            {
+                var documentHandle = await element.EvaluateHandleAsync("() => document").ConfigureAwait(false);
+                try
+                {
+                    return documentHandle.AsElement() is { } root
+                        ? await root.QuerySelectorAllAsync(selector).ConfigureAwait(false)
+                        : [];
+                }
+                finally
+                {
+                    WebSupport.DisposeQuietly(documentHandle);
+                }
+            }
+
+            return await element.QuerySelectorAllAsync(selector).ConfigureAwait(false);
+        }
+
+        var world = elementRef.World;
+        var target = await world.TargetForAsync(elementRef.Frame).ConfigureAwait(false);
+        var objectId = await world.EngineObjectIdAsync(elementRef).ConfigureAwait(false);
+        var rootExpression = fromDocument ? "(this.ownerDocument ?? this)" : "this";
+        var response = await target
+            .Session.SendAsync(
+                "Runtime.callFunctionOn",
+                new Dictionary<string, object>
+                {
+                    ["objectId"] = objectId,
+                    ["functionDeclaration"] =
+                        "function(selector) { return Array.from(" + rootExpression + ".querySelectorAll(selector)); }",
+                    ["arguments"] = new object[] { new Dictionary<string, object> { ["value"] = selector } },
+                    ["returnByValue"] = false,
+                    ["awaitPromise"] = true,
+                }
+            )
+            .ConfigureAwait(false);
+        var arrayId = ObjectResult(response);
+        if (arrayId is null)
+        {
+            return [];
+        }
+
+        var handles = new List<IElementHandle>();
+        var contextId = await world.EngineContextIdAsync(elementRef.Frame).ConfigureAwait(false);
+        try
+        {
+            var lengthResponse = await target
+                .Session.SendAsync(
+                    "Runtime.callFunctionOn",
+                    new Dictionary<string, object>
+                    {
+                        ["objectId"] = arrayId,
+                        ["functionDeclaration"] = "function() { return this.length; }",
+                        ["returnByValue"] = true,
+                    }
+                )
+                .ConfigureAwait(false);
+            var count = ConvertResult<int>(lengthResponse);
+            for (var index = 0; index < count; index++)
+            {
+                var itemResponse = await target
+                    .Session.SendAsync(
+                        "Runtime.callFunctionOn",
+                        new Dictionary<string, object>
+                        {
+                            ["objectId"] = arrayId,
+                            ["functionDeclaration"] = "function(index) { return this[index] ?? null; }",
+                            ["arguments"] = new object[] { new Dictionary<string, object> { ["value"] = index } },
+                            ["returnByValue"] = false,
+                        }
+                    )
+                    .ConfigureAwait(false);
+                if (ObjectResult(itemResponse) is { } itemId)
+                {
+                    handles.Add(
+                        await world
+                            .TrackEngineObjectAsync(elementRef.Frame, target, itemId, contextId)
+                            .ConfigureAwait(false)
+                    );
+                }
+            }
+        }
+        finally
+        {
+            await ReleaseAsync(target.Session, arrayId).ConfigureAwait(false);
+        }
+
+        return handles;
+    }
+
+    /// <summary>
+    /// Compiles a function source in a frame's engine world on Chromium and returns a handle to it; elsewhere Playwright's own
+    /// <c>EvaluateHandleAsync</c> does. The default of the document reader's compile seam.
+    /// </summary>
+    public static async Task<IJSHandle> CompileFunctionAsync(IFrame frame, string source)
+    {
+        if (!UsesEngineWorld(frame.Page))
+        {
+            return await frame.EvaluateHandleAsync(source).ConfigureAwait(false);
+        }
+
+        var world = For(frame.Page);
+        var target = await world.TargetForAsync(frame).ConfigureAwait(false);
+        var contextId = await world.EngineContextIdAsync(frame).ConfigureAwait(false);
+        // As Playwright's own evaluation: a function the expression evaluates to is called, so `() => (fn)` answers `fn`.
+        var response = await target
+            .Session.SendAsync(
+                "Runtime.evaluate",
+                new Dictionary<string, object>
+                {
+                    ["contextId"] = contextId,
+                    ["expression"] =
+                        "(() => { const value = ("
+                        + source
+                        + "); return typeof value === \"function\" ? value() : value; })()",
+                    ["returnByValue"] = false,
+                    ["awaitPromise"] = true,
+                }
+            )
+            .ConfigureAwait(false);
+        if (response is { } root && root.TryGetProperty("exceptionDetails", out var details))
+        {
+            throw ScriptFailure(details);
+        }
+
+        var objectId = ObjectResult(response);
+        if (objectId is null)
+        {
+            return new EngineHandle(world, frame, target, null, ValueOf(response), contextId);
+        }
+
+        return new EngineHandle(world, frame, target, objectId, null, contextId);
+    }
+
+    /// <summary>
+    /// Evaluates an expression that answers a handle in a page's engine world on Chromium and in Playwright's main world elsewhere
+    /// (.NET-only: lets the tests' reader seams hold handles in the world the handle's own evaluation runs in).
+    /// </summary>
+    public static async Task<IJSHandle> EvaluateHandleAsync(IPage page, string expression, object? arg = null)
+    {
+        if (!UsesEngineWorld(page))
+        {
+            return arg is null
+                ? await page.EvaluateHandleAsync(expression).ConfigureAwait(false)
+                : await page.EvaluateHandleAsync(expression, arg).ConfigureAwait(false);
+        }
+
+        var source = arg is null
+            ? expression
+            : "() => (" + expression + ")(" + JsonSerializer.Serialize(arg, JsonDefaults.Options) + ")";
+        return await CompileFunctionAsync(page.MainFrame, source).ConfigureAwait(false);
+    }
+
+    /// <summary>Invokes <c>expression</c> on a handle from the document reader's compile seam. The default of its read seam.</summary>
+    public static Task<IJSHandle> CallHandleAsync(IJSHandle handle, string expression, object? arg)
+    {
+        return handle.EvaluateHandleAsync(expression, arg);
+    }
+
+    /// <summary>
+    /// The first element <paramref name="locator"/> matches, waiting up to <paramref name="timeoutMs"/> for it, tracked for the engine
+    /// world on Chromium (where Playwright's own handle would live in the page's main world).
+    /// </summary>
+    public static async Task<IElementHandle> LocatorElementHandleAsync(ILocator locator, IFrame frame, float timeoutMs)
+    {
+        if (!UsesEngineWorld(frame.Page))
+        {
+            return await locator
+                .ElementHandleAsync(new LocatorElementHandleOptions { Timeout = timeoutMs })
+                .ConfigureAwait(false);
+        }
+
+        await locator
+            .WaitForAsync(
+                new Microsoft.Playwright.LocatorWaitForOptions
+                {
+                    State = Microsoft.Playwright.WaitForSelectorState.Attached,
+                    Timeout = timeoutMs,
+                }
+            )
+            .ConfigureAwait(false);
+        var matches = await QueryHandlesAsync(locator, frame).ConfigureAwait(false);
+        if (matches.Count == 0)
+        {
+            throw new PlaywrightException($"Timeout {timeoutMs}ms exceeded");
+        }
+
+        for (var index = 1; index < matches.Count; index++)
+        {
+            WebSupport.DisposeQuietly(matches[index]);
+        }
+
+        return matches[0];
+    }
+
+    /// <summary>
+    /// Runs <paramref name="script"/> on the first element <paramref name="locator"/> matches, in the engine world on Chromium, and
+    /// answers the handle it returns (null when it returned no element).
+    /// </summary>
+    public static async Task<IJSHandle> LocatorEvaluateHandleAsync(
+        ILocator locator,
+        IFrame frame,
+        string script,
+        object? arg,
+        float timeoutMs
+    )
+    {
+        if (!UsesEngineWorld(frame.Page))
+        {
+            return await locator
+                .EvaluateHandleAsync(script, arg, new LocatorEvaluateHandleOptions { Timeout = timeoutMs })
+                .ConfigureAwait(false);
+        }
+
+        var element = await LocatorElementHandleAsync(locator, frame, timeoutMs).ConfigureAwait(false);
+        try
+        {
+            return (IJSHandle?)await ElementEvaluateHandleAsync(element, script, arg).ConfigureAwait(false)
+                ?? new NullHandle();
+        }
+        finally
+        {
+            WebSupport.DisposeQuietly(element);
+        }
+    }
+
+    /// <summary>A handle to <c>null</c>: what an element script that returned no element answers.</summary>
+    private sealed class NullHandle : IJSHandle
+    {
+        public IElementHandle? AsElement() => null;
+
+        public Task<T> EvaluateAsync<T>(string expression, object? arg = null) => Task.FromResult(default(T)!);
+
+        public Task<JsonElement?> EvaluateAsync(string expression, object? arg = null) =>
+            Task.FromResult<JsonElement?>(null);
+
+        public Task<IJSHandle> EvaluateHandleAsync(string expression, object? arg = null) =>
+            Task.FromResult<IJSHandle>(this);
+
+        public Task<Dictionary<string, IJSHandle>> GetPropertiesAsync() =>
+            Task.FromResult(new Dictionary<string, IJSHandle>());
+
+        public Task<IJSHandle> GetPropertyAsync(string propertyName) => Task.FromResult<IJSHandle>(this);
+
+        public Task<JsonElement?> JsonValueAsync() => Task.FromResult<JsonElement?>(null);
+
+        public Task<T> JsonValueAsync<T>() => Task.FromResult(default(T)!);
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    /// <summary>A CDP handle to an engine-world object: implements Playwright's <see cref="IJSHandle"/> over the engine's isolated world.</summary>
+    internal sealed class EngineHandle(
+        PageWorld world,
+        IFrame frame,
+        Target target,
+        string? objectId,
+        JsonElement? value,
+        int contextId
+    ) : IJSHandle
+    {
+        private bool _disposed;
+
+        /// <summary>The engine-world object id this handle wraps, or null for a primitive value.</summary>
+        public string? ObjectId { get; } = objectId;
+
+        public async Task<T> EvaluateAsync<T>(string expression, object? arg = null)
+        {
+            var answer = await EvaluateByValueAsync(expression, arg).ConfigureAwait(false);
+            return answer is { } raw ? raw.Deserialize<T>(JsonDefaults.Options)! : default!;
+        }
+
+        public async Task<JsonElement?> EvaluateAsync(string expression, object? arg = null)
+        {
+            return await EvaluateByValueAsync(expression, arg).ConfigureAwait(false);
+        }
+
+        public async Task<IJSHandle> EvaluateHandleAsync(string expression, object? arg = null)
+        {
+            if (_disposed)
+            {
+                throw new PlaywrightException("JSHandle is disposed!");
+            }
+
+            if (ObjectId is null)
+            {
+                return new EngineHandle(world, frame, target, null, value: null, contextId);
+            }
+
+            var response = await target
+                .Session.SendAsync(
+                    "Runtime.callFunctionOn",
+                    new Dictionary<string, object>
+                    {
+                        ["objectId"] = ObjectId,
+                        ["functionDeclaration"] = "function(__arg) { return (" + expression + ")(this, __arg); }",
+                        ["arguments"] = new object[] { await ArgumentAsync(arg).ConfigureAwait(false) },
+                        ["returnByValue"] = false,
+                        ["awaitPromise"] = true,
+                    }
+                )
+                .ConfigureAwait(false);
+            if (response is { } root && root.TryGetProperty("exceptionDetails", out var details))
+            {
+                throw ScriptFailure(details);
+            }
+
+            var resultId = ObjectResult(response);
+            if (resultId is null)
+            {
+                return new EngineHandle(world, frame, target, null, ValueOf(response), contextId);
+            }
+
+            if (await IsElementAsync(target, resultId).ConfigureAwait(false))
+            {
+                return await world.TrackEngineObjectAsync(frame, target, resultId, contextId).ConfigureAwait(false);
+            }
+
+            return new EngineHandle(world, frame, target, resultId, null, contextId);
+        }
+
+        public async Task<IJSHandle> GetPropertyAsync(string propertyName)
+        {
+            if (_disposed || ObjectId is null)
+            {
+                throw new PlaywrightException("JSHandle is disposed!");
+            }
+
+            var response = await target
+                .Session.SendAsync(
+                    "Runtime.callFunctionOn",
+                    new Dictionary<string, object>
+                    {
+                        ["objectId"] = ObjectId,
+                        ["functionDeclaration"] = "function(name) { return this[name]; }",
+                        ["arguments"] = new object[] { new Dictionary<string, object> { ["value"] = propertyName } },
+                        ["returnByValue"] = false,
+                        ["awaitPromise"] = true,
+                    }
+                )
+                .ConfigureAwait(false);
+            if (response is { } root && root.TryGetProperty("exceptionDetails", out var details))
+            {
+                throw ScriptFailure(details);
+            }
+
+            var resultId = ObjectResult(response);
+            if (resultId is null)
+            {
+                return new EngineHandle(world, frame, target, null, ValueOf(response), contextId);
+            }
+
+            if (await IsElementAsync(target, resultId).ConfigureAwait(false))
+            {
+                return await world.TrackEngineObjectAsync(frame, target, resultId, contextId).ConfigureAwait(false);
+            }
+
+            return new EngineHandle(world, frame, target, resultId, null, contextId);
+        }
+
+        public async Task<Dictionary<string, IJSHandle>> GetPropertiesAsync()
+        {
+            var properties = new Dictionary<string, IJSHandle>(StringComparer.Ordinal);
+            if (_disposed || ObjectId is null)
+            {
+                return properties;
+            }
+
+            var answer = await target
+                .Session.SendAsync(
+                    "Runtime.getProperties",
+                    new Dictionary<string, object> { ["objectId"] = ObjectId, ["ownProperties"] = true }
+                )
+                .ConfigureAwait(false);
+            if (
+                answer is not { } root
+                || !root.TryGetProperty("result", out var result)
+                || result.ValueKind != JsonValueKind.Array
+            )
+            {
+                return properties;
+            }
+
+            foreach (var property in result.EnumerateArray())
+            {
+                if (
+                    !property.TryGetProperty("name", out var nameValue)
+                    || nameValue.GetString() is not { } name
+                    || !property.TryGetProperty("value", out var propertyValue)
+                )
+                {
+                    continue;
+                }
+
+                var propertyId = propertyValue.TryGetProperty("objectId", out var id) ? id.GetString() : null;
+                if (propertyId is null)
+                {
+                    properties[name] = new EngineHandle(
+                        world,
+                        frame,
+                        target,
+                        null,
+                        propertyValue.TryGetProperty("value", out var primitive) ? primitive.Clone() : null,
+                        contextId
+                    );
+                    continue;
+                }
+
+                if (await IsElementAsync(target, propertyId).ConfigureAwait(false))
+                {
+                    properties[name] = await world
+                        .TrackEngineObjectAsync(frame, target, propertyId, contextId)
+                        .ConfigureAwait(false);
+                }
+                else
+                {
+                    properties[name] = new EngineHandle(world, frame, target, propertyId, null, contextId);
+                }
+            }
+
+            return properties;
+        }
+
+        public async Task<JsonElement?> JsonValueAsync()
+        {
+            if (_disposed || ObjectId is null)
+            {
+                return value?.Clone();
+            }
+
+            var response = await target
+                .Session.SendAsync(
+                    "Runtime.callFunctionOn",
+                    new Dictionary<string, object>
+                    {
+                        ["objectId"] = ObjectId,
+                        ["functionDeclaration"] = "function() { return this; }",
+                        ["returnByValue"] = true,
+                        ["awaitPromise"] = true,
+                    }
+                )
+                .ConfigureAwait(false);
+            return ValueOf(response)?.Clone();
+        }
+
+        public async Task<T> JsonValueAsync<T>()
+        {
+            var answer = await JsonValueAsync().ConfigureAwait(false);
+            return answer is { } raw ? raw.Deserialize<T>(JsonDefaults.Options)! : default!;
+        }
+
+        public IElementHandle? AsElement() => null;
+
+        private async Task<Dictionary<string, object>> ArgumentAsync(object? arg)
+        {
+            if (arg is EngineHandle { ObjectId: { } otherId } && !ReferenceEquals(arg, this))
+            {
+                return new Dictionary<string, object> { ["objectId"] = otherId };
+            }
+
+            if (arg is IElementHandle element && s_refs.TryGetValue(element, out var elementRef))
+            {
+                return new Dictionary<string, object>
+                {
+                    ["objectId"] = await world.EngineObjectIdAsync(elementRef).ConfigureAwait(false),
+                };
+            }
+
+            return CdpArgument(arg);
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            if (_disposed)
+            {
+                return ValueTask.CompletedTask;
+            }
+
+            _disposed = true;
+            return ObjectId is null ? ValueTask.CompletedTask : new ValueTask(ReleaseAsync(target.Session, ObjectId));
+        }
+
+        private async Task<JsonElement?> EvaluateByValueAsync(string expression, object? arg)
+        {
+            if (_disposed)
+            {
+                throw new PlaywrightException("JSHandle is disposed!");
+            }
+
+            if (ObjectId is null)
+            {
+                return null;
+            }
+
+            var response = await target
+                .Session.SendAsync(
+                    "Runtime.callFunctionOn",
+                    new Dictionary<string, object>
+                    {
+                        ["objectId"] = ObjectId,
+                        ["functionDeclaration"] = "function(__arg) { return (" + expression + ")(this, __arg); }",
+                        ["arguments"] = new object[] { await ArgumentAsync(arg).ConfigureAwait(false) },
+                        ["returnByValue"] = true,
+                        ["awaitPromise"] = true,
+                    }
+                )
+                .ConfigureAwait(false);
+            if (response is { } root && root.TryGetProperty("exceptionDetails", out var details))
+            {
+                throw ScriptFailure(details);
+            }
+
+            return ValueOf(response)?.Clone();
+        }
+
+        private static async Task<bool> IsElementAsync(Target target, string objectId)
+        {
+            try
+            {
+                var described = await target
+                    .Session.SendAsync("DOM.describeNode", new Dictionary<string, object> { ["objectId"] = objectId })
+                    .ConfigureAwait(false);
+                return described is { } response
+                    && response.TryGetProperty("node", out var node)
+                    && node.TryGetProperty("nodeType", out var nodeType)
+                    && nodeType.GetInt32() is 1 or 9;
+            }
+            catch (PlaywrightException)
+            {
+                return false;
+            }
+        }
+    }
+
+    /// <summary>
+    /// The engine-world object id of a tracked handle; on Chromium the object comes from the isolated utility world, elsewhere from the
+    /// main world.
+    /// </summary>
+    private static async Task<string> EngineObjectIdOfAsync(PageWorld world, IElementHandle handle)
+    {
+        if (!s_refs.TryGetValue(handle, out var elementRef))
+        {
+            throw new EngineException(
+                EngineErrorCodes.NodeStale,
+                "the element was not created through the page fallback",
+                retryable: true
+            );
+        }
+
+        return await world.EngineObjectIdAsync(elementRef).ConfigureAwait(false);
+    }
+
+    private async Task<string> EngineObjectIdAsync(ElementRef element)
+    {
+        var contextId = await EngineContextIdAsync(element.Frame).ConfigureAwait(false);
+        if (element.EngineObjectId is { } known && element.EngineContextId == contextId)
+        {
+            return known;
+        }
+
+        var target = await TargetForAsync(element.Frame).ConfigureAwait(false);
+        var utilityObject = await UtilityObjectIdAsync(element, target).ConfigureAwait(false);
+        JsonElement? described;
+        try
+        {
+            described = await target
+                .Session.SendAsync("DOM.describeNode", new Dictionary<string, object> { ["objectId"] = utilityObject })
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            await ReleaseAsync(target.Session, utilityObject).ConfigureAwait(false);
+        }
+
+        var backendNodeId =
+            described is { } nodeResponse && nodeResponse.TryGetProperty("node", out var node)
+                ? node.GetProperty("backendNodeId").GetInt32()
+                : throw StaleElement();
+        var engineContext = await EngineContextIdAsync(element.Frame).ConfigureAwait(false);
+        var resolved = await target
+            .Session.SendAsync(
+                "DOM.resolveNode",
+                new Dictionary<string, object>
+                {
+                    ["backendNodeId"] = backendNodeId,
+                    ["executionContextId"] = engineContext,
+                }
+            )
+            .ConfigureAwait(false);
+        var objectId =
+            resolved is { } answer
+            && answer.TryGetProperty("object", out var resolvedObject)
+            && resolvedObject.TryGetProperty("objectId", out var id)
+                ? id.GetString() ?? throw StaleElement()
+                : throw StaleElement();
+        element.EngineObjectId = objectId;
+        element.EngineContextId = engineContext;
+        return objectId;
+    }
+
+    private async Task<string> EngineObjectIdOfAsync(IElementHandle handle)
+    {
+        return await EngineObjectIdOfAsync(this, handle).ConfigureAwait(false);
+    }
+
+    private async Task<string> UtilityObjectIdAsync(ElementRef element, Target target)
+    {
+        var contextId = await UtilityContextIdAsync(element.Frame, target).ConfigureAwait(false);
+        var group = JsonSerializer.Serialize(element.Group);
+        var expression =
+            "(() => { const list = globalThis.__e2e_iso_refs?.get("
+            + group
+            + "); return list?.["
+            + element.Index
+            + "] ?? null; })()";
+        var response = await target
+            .Session.SendAsync(
+                "Runtime.evaluate",
+                new Dictionary<string, object>
+                {
+                    ["contextId"] = contextId,
+                    ["expression"] = expression,
+                    ["returnByValue"] = false,
+                }
+            )
+            .ConfigureAwait(false);
+        if (response is not { } value)
+        {
+            throw StaleElement();
+        }
+
+        if (value.TryGetProperty("exceptionDetails", out var details))
+        {
+            throw ScriptFailure(details);
+        }
+
+        var result = value.GetProperty("result");
+        if (
+            !result.TryGetProperty("objectId", out var objectId)
+            || objectId.GetString() is not { } id
+            || id.Length == 0
+        )
+        {
+            throw StaleElement();
+        }
+
+        return id;
+    }
+
+    /// <summary>Makes a tracked Playwright element handle for an engine-world element object (stashing it for the ref selector).</summary>
+    private async Task<IElementHandle> TrackEngineObjectAsync(
+        IFrame frame,
+        Target target,
+        string engineObjectId,
+        int engineContextId,
+        int? knownBackendNodeId = null
+    )
+    {
+        var backendNodeId = knownBackendNodeId;
+        if (backendNodeId is null)
+        {
+            var described = await target
+                .Session.SendAsync("DOM.describeNode", new Dictionary<string, object> { ["objectId"] = engineObjectId })
+                .ConfigureAwait(false);
+            backendNodeId =
+                described is { } nodeResponse && nodeResponse.TryGetProperty("node", out var node)
+                    ? node.GetProperty("backendNodeId").GetInt32()
+                    : throw StaleElement();
+        }
+        var utilityContext = await UtilityContextIdAsync(frame, target).ConfigureAwait(false);
+        var resolved = await target
+            .Session.SendAsync(
+                "DOM.resolveNode",
+                new Dictionary<string, object>
+                {
+                    ["backendNodeId"] = backendNodeId.Value,
+                    ["executionContextId"] = utilityContext,
+                }
+            )
+            .ConfigureAwait(false);
+        var utilityObject = resolved?.GetProperty("object").GetProperty("objectId").GetString();
+        if (utilityObject is null)
+        {
+            throw StaleElement();
+        }
+
+        var group = NewGroup();
+        await target
+            .Session.SendAsync(
+                "Runtime.callFunctionOn",
+                new Dictionary<string, object>
+                {
+                    ["objectId"] = utilityObject,
+                    ["functionDeclaration"] =
+                        "function(group) { const refs = (globalThis.__e2e_iso_refs ||= new Map()); refs.set(group, [this]); return true; }",
+                    ["arguments"] = new object[] { new Dictionary<string, object> { ["value"] = group } },
+                    ["returnByValue"] = true,
+                }
+            )
+            .ConfigureAwait(false);
+        await ReleaseAsync(target.Session, utilityObject).ConfigureAwait(false);
+        try
+        {
+            return await ResolveHandleAsync(frame, group, 0, engineObjectId, engineContextId).ConfigureAwait(false);
+        }
+        finally
+        {
+            await ForgetGroupAsync(frame, group).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<T> ElementEvaluateCoreAsync<T>(ElementRef element, string script, object? arg)
+    {
+        var target = await TargetForAsync(element.Frame).ConfigureAwait(false);
+        var objectId = await EngineObjectIdAsync(element).ConfigureAwait(false);
+        var parameters = new Dictionary<string, object>
+        {
+            ["objectId"] = objectId,
+            ["functionDeclaration"] = "function(__arg) { return (" + script + ")(this, __arg); }",
+            ["arguments"] = new object[] { CdpArgument(arg) },
+            ["returnByValue"] = true,
+            ["awaitPromise"] = true,
+        };
+        var response = await target.Session.SendAsync("Runtime.callFunctionOn", parameters).ConfigureAwait(false);
+        return ConvertResult<T>(response);
+    }
+
+    private async Task<IElementHandle?> ElementEvaluateHandleCoreAsync(ElementRef element, string script, object? arg)
+    {
+        var world = element.World;
+        var target = await TargetForAsync(element.Frame).ConfigureAwait(false);
+        var objectId = await world.EngineObjectIdAsync(element).ConfigureAwait(false);
+        var parameters = new Dictionary<string, object>
+        {
+            ["objectId"] = objectId,
+            ["functionDeclaration"] = "function(__arg) { return (" + script + ")(this, __arg); }",
+            ["arguments"] = new object[] { CdpArgument(arg) },
+            ["returnByValue"] = false,
+            ["awaitPromise"] = true,
+        };
+        var response = await target.Session.SendAsync("Runtime.callFunctionOn", parameters).ConfigureAwait(false);
+        if (response is not { } root)
+        {
+            return null;
+        }
+
+        if (root.TryGetProperty("exceptionDetails", out var details))
+        {
+            throw ScriptFailure(details);
+        }
+
+        var result = root.GetProperty("result");
+        if (
+            !result.TryGetProperty("objectId", out var objectIdValue)
+            || objectIdValue.GetString() is not { } resultObject
+        )
+        {
+            return null;
+        }
+
+        var described = await target
+            .Session.SendAsync("DOM.describeNode", new Dictionary<string, object> { ["objectId"] = resultObject })
+            .ConfigureAwait(false);
+        if (
+            described is not { } nodeResponse
+            || !nodeResponse.GetProperty("node").TryGetProperty("nodeType", out var nodeType)
+            || nodeType.GetInt32() is not (1 or 9)
+        )
+        {
+            await ReleaseAsync(target.Session, resultObject).ConfigureAwait(false);
+            return null;
+        }
+
+        var resultContext = await world.EngineContextIdAsync(element.Frame).ConfigureAwait(false);
+        var backend = nodeResponse.GetProperty("node").GetProperty("backendNodeId").GetInt32();
+        return await world
+            .TrackEngineObjectAsync(element.Frame, target, resultObject, resultContext, backend)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Resolves a stashed element back to a Playwright element handle, throwing <c>NODE_STALE</c> when it left the document.</summary>
+    public static async Task<IElementHandle> ResolveHandleAsync(
+        IFrame frame,
+        string group,
+        int index,
+        string? engineObjectId = null,
+        int? engineContextId = null
+    )
+    {
+        var handles = await frame.Locator(RefSelector(group, index)).ElementHandlesAsync().ConfigureAwait(false);
+        if (handles.Count == 0)
+        {
+            throw StaleElement();
+        }
+
+        for (var i = 1; i < handles.Count; i++)
+        {
+            WebSupport.DisposeQuietly(handles[i]);
+        }
+
+        var elementRef = new ElementRef(For(frame.Page), frame, group, index)
+        {
+            EngineObjectId = engineObjectId,
+            EngineContextId = engineContextId ?? 0,
+        };
+        s_refs.AddOrUpdate(handles[0], elementRef);
+        return handles[0];
+    }
+
+    private async Task EnsurePageTargetAsync()
+    {
+        if (_pageTarget is not null)
         {
             return;
         }
 
-        await _attachGate.WaitAsync().ConfigureAwait(false);
+        await _targetGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            if (_cdp is not null)
+            if (_pageTarget is not null)
             {
                 return;
             }
@@ -588,24 +1663,51 @@ internal sealed class PageWorld
             }
 
             var cdp = await _page.Context.NewCDPSessionAsync(_page).ConfigureAwait(false);
+            var target = new Target(_page.MainFrame, cdp, owned: false);
             try
             {
-                cdp.Event("Runtime.executionContextCreated").OnEvent += OnContextCreated;
-                cdp.Event("Runtime.executionContextDestroyed").OnEvent += OnContextDestroyed;
-                cdp.Event("Runtime.executionContextsCleared").OnEvent += OnContextsCleared;
-                await cdp.SendAsync("Runtime.enable").ConfigureAwait(false);
-                _page.Close += (_, _) => _ = DetachQuietlyAsync(cdp);
-                _cdp = cdp;
+                await AttachTargetAsync(target).ConfigureAwait(false);
             }
             catch
             {
                 await DetachQuietlyAsync(cdp).ConfigureAwait(false);
                 throw;
             }
+
+            _page.Close += (_, _) => _ = DetachAllAsync();
+            _page.FrameDetached += (_, detached) => ForgetFrame(detached);
+            _pageTarget = target;
         }
         finally
         {
-            _attachGate.Release();
+            _targetGate.Release();
+        }
+    }
+
+    private async Task AttachTargetAsync(Target target)
+    {
+        target.Session.Event("Runtime.executionContextCreated").OnEvent += (_, payload) =>
+            OnContextCreated(target, payload);
+        target.Session.Event("Runtime.executionContextDestroyed").OnEvent += (_, payload) =>
+            OnContextDestroyed(target, payload);
+        target.Session.Event("Runtime.executionContextsCleared").OnEvent += (_, payload) => OnContextsCleared(target);
+        await target.Session.SendAsync("Runtime.enable").ConfigureAwait(false);
+    }
+
+    [SlopwatchSuppress("SW003", "The target is already gone when its CDP session detaches")]
+    private async Task DetachAllAsync()
+    {
+        Target[] targets;
+        lock (_targetsLock)
+        {
+            targets = _targetsByRoot.Values.Append(_pageTarget).OfType<Target>().ToArray();
+            _targetsByRoot.Clear();
+            _targetRootByFrame.Clear();
+        }
+
+        foreach (var target in targets)
+        {
+            await DetachQuietlyAsync(target.Session).ConfigureAwait(false);
         }
     }
 
@@ -622,7 +1724,166 @@ internal sealed class PageWorld
         }
     }
 
-    private void OnContextCreated(object? sender, JsonElement? payload)
+    private static bool IsUnder(IFrame frame, IFrame root)
+    {
+        for (var at = frame; at is not null; at = at.ParentFrame)
+        {
+            if (ReferenceEquals(at, root))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private void ForgetFrame(IFrame frame)
+    {
+        lock (_targetsLock)
+        {
+            _targetRootByFrame.Remove(frame);
+            foreach (
+                var key in _targetRootByFrame
+                    .Where(pair => ReferenceEquals(pair.Value, frame))
+                    .Select(pair => pair.Key)
+                    .ToList()
+            )
+            {
+                _targetRootByFrame.Remove(key);
+            }
+
+            if (_targetsByRoot.Remove(frame, out var target))
+            {
+                _ = DetachQuietlyAsync(target.Session);
+            }
+        }
+    }
+
+    private async Task<Target> TargetForAsync(IFrame frame)
+    {
+        if (ReferenceEquals(frame, _page.MainFrame))
+        {
+            await EnsurePageTargetAsync().ConfigureAwait(false);
+            return _pageTarget!;
+        }
+
+        lock (_targetsLock)
+        {
+            if (_targetRootByFrame.TryGetValue(frame, out var knownRoot))
+            {
+                if (!knownRoot.IsDetached && IsUnder(frame, knownRoot))
+                {
+                    if (ReferenceEquals(knownRoot, _page.MainFrame))
+                    {
+                        if (_pageTarget is { } existing)
+                        {
+                            return existing;
+                        }
+                    }
+                    else if (_targetsByRoot.TryGetValue(knownRoot, out var existingTarget))
+                    {
+                        return existingTarget;
+                    }
+                }
+                else
+                {
+                    _targetRootByFrame.Remove(frame);
+                    if (!ReferenceEquals(knownRoot, _page.MainFrame) && _targetsByRoot.Remove(knownRoot, out var stale))
+                    {
+                        _ = DetachQuietlyAsync(stale.Session);
+                    }
+                }
+            }
+        }
+
+        await EnsurePageTargetAsync().ConfigureAwait(false);
+        await _targetGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            lock (_targetsLock)
+            {
+                if (
+                    _targetRootByFrame.TryGetValue(frame, out var knownRoot)
+                    && !knownRoot.IsDetached
+                    && IsUnder(frame, knownRoot)
+                )
+                {
+                    if (ReferenceEquals(knownRoot, _page.MainFrame))
+                    {
+                        return _pageTarget!;
+                    }
+
+                    if (_targetsByRoot.TryGetValue(knownRoot, out var existingTarget))
+                    {
+                        return existingTarget;
+                    }
+                }
+            }
+
+            IFrame root = _page.MainFrame;
+            ICDPSession? owned = null;
+            for (var current = frame; current.ParentFrame is not null; current = current.ParentFrame)
+            {
+                try
+                {
+                    owned = await _page.Context.NewCDPSessionAsync(current).ConfigureAwait(false);
+                    root = current;
+                    break;
+                }
+                catch (PlaywrightException ex)
+                    when (ex.Message.Contains("does not have a separate CDP session", StringComparison.Ordinal))
+                {
+                    // Part of the parent frame's session: ask for that one.
+                }
+            }
+
+            if (owned is not null && _targetsByRoot.TryGetValue(root, out var already))
+            {
+                await DetachQuietlyAsync(owned).ConfigureAwait(false);
+                lock (_targetsLock)
+                {
+                    _targetRootByFrame[frame] = root;
+                }
+
+                return already;
+            }
+
+            if (owned is null)
+            {
+                lock (_targetsLock)
+                {
+                    _targetRootByFrame[frame] = _page.MainFrame;
+                }
+
+                return _pageTarget!;
+            }
+
+            var target = new Target(root, owned, owned: true);
+            try
+            {
+                await AttachTargetAsync(target).ConfigureAwait(false);
+            }
+            catch
+            {
+                await DetachQuietlyAsync(owned).ConfigureAwait(false);
+                throw;
+            }
+
+            lock (_targetsLock)
+            {
+                _targetsByRoot[root] = target;
+                _targetRootByFrame[frame] = root;
+            }
+
+            return target;
+        }
+        finally
+        {
+            _targetGate.Release();
+        }
+    }
+
+    private static void OnContextCreated(Target target, JsonElement? payload)
     {
         if (payload is not { } value || !value.TryGetProperty("context", out var context))
         {
@@ -641,23 +1902,40 @@ internal sealed class PageWorld
             context.TryGetProperty("auxData", out aux) && aux.TryGetProperty("type", out var kind)
                 ? kind.GetString() ?? string.Empty
                 : string.Empty;
-        lock (_gate)
+        var utilityWorld = type != "default" && name.StartsWith("__playwright_utility_world", StringComparison.Ordinal);
+        lock (target)
         {
-            _contexts[id] = new ContextState(id, name, frameId, type);
+            target.Contexts[id] = new ContextState(id, name, frameId, type);
             if (type == "default")
             {
-                _mainByFrame[frameId] = id;
+                target.MainByFrame[frameId] = id;
             }
-            else if (name.StartsWith("__playwright_utility_world", StringComparison.Ordinal))
+            else if (utilityWorld)
             {
-                _utilityByFrame[frameId] = id;
+                target.UtilityByFrame[frameId] = id;
             }
 
-            _globalByContext.Remove(id);
+            target.GlobalByContext.Remove(id);
+            target.ReadersInstalled.Remove(id);
+            target.ReaderTasks.Remove(id);
+        }
+
+        if (utilityWorld)
+        {
+            // A new document's engine world gets the reader receiver and the frame channel patch at once (upstream's script to
+            // evaluate on new documents in its isolated world).
+            var install = InstallEngineWorldAsync(target, id);
+            lock (target)
+            {
+                if (target.Contexts.ContainsKey(id))
+                {
+                    target.ReaderTasks[id] = install;
+                }
+            }
         }
     }
 
-    private void OnContextDestroyed(object? sender, JsonElement? payload)
+    private static void OnContextDestroyed(Target target, JsonElement? payload)
     {
         if (payload is not { } value)
         {
@@ -670,53 +1948,60 @@ internal sealed class PageWorld
             return;
         }
 
-        lock (_gate)
+        lock (target)
         {
-            _contexts.Remove(id);
-            _globalByContext.Remove(id);
-            foreach (var key in _mainByFrame.Where(pair => pair.Value == id).Select(pair => pair.Key).ToList())
+            target.Contexts.Remove(id);
+            target.GlobalByContext.Remove(id);
+            target.ReadersInstalled.Remove(id);
+            target.ReaderTasks.Remove(id);
+            foreach (var key in target.MainByFrame.Where(pair => pair.Value == id).Select(pair => pair.Key).ToList())
             {
-                _mainByFrame.Remove(key);
+                target.MainByFrame.Remove(key);
             }
 
-            foreach (var key in _utilityByFrame.Where(pair => pair.Value == id).Select(pair => pair.Key).ToList())
+            foreach (var key in target.UtilityByFrame.Where(pair => pair.Value == id).Select(pair => pair.Key).ToList())
             {
-                _utilityByFrame.Remove(key);
+                target.UtilityByFrame.Remove(key);
             }
         }
     }
 
-    private void OnContextsCleared(object? sender, JsonElement? payload)
+    private static void OnContextsCleared(Target target)
     {
-        lock (_gate)
+        lock (target)
         {
-            _contexts.Clear();
-            _mainByFrame.Clear();
-            _utilityByFrame.Clear();
-            _globalByContext.Clear();
+            target.Contexts.Clear();
+            target.MainByFrame.Clear();
+            target.UtilityByFrame.Clear();
+            target.GlobalByContext.Clear();
+            target.ReadersInstalled.Clear();
+            target.ReaderTasks.Clear();
         }
     }
 
-    private async Task<string> FrameIdAsync(IFrame frame)
+    private async Task<string> FrameIdAsync(Target target, IFrame frame)
     {
         if (s_frameStates.TryGetValue(frame, out var existing) && existing.FrameId is { } known)
         {
             return known;
         }
 
-        var cdp = await CdpAsync().ConfigureAwait(false);
         var chain = new List<IFrame>();
         for (var current = frame; current is not null; current = current.ParentFrame)
         {
             chain.Insert(0, current);
+            if (ReferenceEquals(current, target.Root))
+            {
+                break;
+            }
         }
 
-        var tree = await cdp.SendAsync("Page.getFrameTree").ConfigureAwait(false);
+        var tree = await target.Session.SendAsync("Page.getFrameTree").ConfigureAwait(false);
         if (
             tree is not { } response
             || !response.TryGetProperty("frameTree", out var root)
             || chain.Count == 0
-            || !ReferenceEquals(chain[0], _page.MainFrame)
+            || !ReferenceEquals(chain[0], target.Root)
         )
         {
             throw new EngineException(
@@ -793,16 +2078,15 @@ internal sealed class PageWorld
     }
 
     [SlopwatchSuppress("SW003", "A frame that cannot be queried still gets a utility world when Playwright needs it")]
-    private async Task<int> ContextIdAsync(IFrame frame, bool utility)
+    private async Task<int> ContextIdAsync(Target target, IFrame frame, bool utility)
     {
-        await EnsureAttachedAsync().ConfigureAwait(false);
-        var frameId = await FrameIdAsync(frame).ConfigureAwait(false);
+        var frameId = await FrameIdAsync(target, frame).ConfigureAwait(false);
         for (var attempt = 0; attempt < 100; attempt++)
         {
-            lock (_gate)
+            lock (target)
             {
-                var map = utility ? _utilityByFrame : _mainByFrame;
-                if (map.TryGetValue(frameId, out var id) && _contexts.ContainsKey(id))
+                var map = utility ? target.UtilityByFrame : target.MainByFrame;
+                if (map.TryGetValue(frameId, out var id) && target.Contexts.ContainsKey(id))
                 {
                     return id;
                 }
@@ -826,8 +2110,7 @@ internal sealed class PageWorld
             }
             else if (attempt == 10)
             {
-                var cdp = await CdpAsync().ConfigureAwait(false);
-                await cdp.SendAsync("Runtime.enable").ConfigureAwait(false);
+                await target.Session.SendAsync("Runtime.enable").ConfigureAwait(false);
             }
 
             await Task.Delay(5).ConfigureAwait(false);
@@ -840,30 +2123,110 @@ internal sealed class PageWorld
         );
     }
 
-    private async Task<ICDPSession> CdpAsync()
+    private async Task<int> MainContextIdAsync(IFrame frame, Target target) =>
+        await ContextIdAsync(target, frame, utility: false).ConfigureAwait(false);
+
+    private async Task<int> UtilityContextIdAsync(IFrame frame, Target target) =>
+        await ContextIdAsync(target, frame, utility: true).ConfigureAwait(false);
+
+    /// <summary>The engine-world execution context of <paramref name="frame"/>: the isolated utility world on Chromium, else the main world.</summary>
+    private async Task<int> EngineContextIdAsync(IFrame frame)
     {
-        await EnsureAttachedAsync().ConfigureAwait(false);
-        return _cdp!;
+        var target = await TargetForAsync(frame).ConfigureAwait(false);
+        if (!UsesEngineWorld(frame.Page))
+        {
+            return await MainContextIdAsync(frame, target).ConfigureAwait(false);
+        }
+
+        var contextId = await UtilityContextIdAsync(frame, target).ConfigureAwait(false);
+        await EnsureReaderAsync(target, contextId).ConfigureAwait(false);
+        return contextId;
     }
 
-    private async Task<int> MainContextIdAsync(IFrame frame) =>
-        await ContextIdAsync(frame, utility: false).ConfigureAwait(false);
-
-    private async Task<int> UtilityContextIdAsync(IFrame frame) =>
-        await ContextIdAsync(frame, utility: true).ConfigureAwait(false);
-
-    private async Task<string> GlobalObjectIdAsync(int contextId)
+    /// <summary>
+    /// Installs the isolated reader's receiver and the frame channel patch in a document's engine world and replays what the
+    /// main-world hook could not deliver, once per execution context (upstream's <c>Page.addScriptToEvaluateOnNewDocument</c> for the
+    /// receiver plus <c>READER_SCRIPTS.replay</c>).
+    /// </summary>
+    [SlopwatchSuppress("SW003", "A document that went away while its receiver installed has nothing left to install")]
+    private static async Task InstallEngineWorldAsync(Target target, int contextId)
     {
-        lock (_gate)
+        try
         {
-            if (_globalByContext.TryGetValue(contextId, out var known))
+            var install =
+                DocumentScripts.IsolatedReaderReceiver
+                + "\n;\n"
+                + DocumentScripts.IsolatedReaderReplay
+                + "\n;\n"
+                + DocumentScripts.FrameChannelPatch
+                + "\n;true";
+            var response = await target
+                .Session.SendAsync(
+                    "Runtime.evaluate",
+                    new Dictionary<string, object>
+                    {
+                        ["contextId"] = contextId,
+                        ["expression"] = install,
+                        ["returnByValue"] = true,
+                        ["awaitPromise"] = true,
+                    }
+                )
+                .ConfigureAwait(false);
+            if (response is { } root && root.TryGetProperty("exceptionDetails", out var details))
+            {
+                throw ScriptFailure(details);
+            }
+
+            lock (target)
+            {
+                if (target.Contexts.ContainsKey(contextId))
+                {
+                    target.ReadersInstalled.Add(contextId);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // A document that navigated away as its receiver installed gets a fresh context that installs it again.
+        }
+    }
+
+    /// <summary>Awaits the install started when the utility context was created; starts one when the install was never scheduled.</summary>
+    private static async Task EnsureReaderAsync(Target target, int contextId)
+    {
+        Task? existing;
+        lock (target)
+        {
+            if (target.ReadersInstalled.Contains(contextId))
+            {
+                return;
+            }
+
+            target.ReaderTasks.TryGetValue(contextId, out existing);
+        }
+
+        if (existing is not null)
+        {
+            await existing.ConfigureAwait(false);
+            return;
+        }
+
+        await InstallEngineWorldAsync(target, contextId).ConfigureAwait(false);
+    }
+
+    [SlopwatchSuppress("SW003", "A context that went away has no global object left to keep")]
+    private async Task<string> GlobalObjectIdAsync(Target target, int contextId)
+    {
+        lock (target)
+        {
+            if (target.GlobalByContext.TryGetValue(contextId, out var known))
             {
                 return known;
             }
         }
 
-        var cdp = await CdpAsync().ConfigureAwait(false);
-        var response = await cdp.SendAsync(
+        var response = await target
+            .Session.SendAsync(
                 "Runtime.evaluate",
                 new Dictionary<string, object> { ["contextId"] = contextId, ["expression"] = "globalThis" }
             )
@@ -878,229 +2241,36 @@ internal sealed class PageWorld
             );
         }
 
-        lock (_gate)
+        lock (target)
         {
-            _globalByContext[contextId] = objectId;
+            target.GlobalByContext[contextId] = objectId;
         }
 
         return objectId;
     }
 
-    private async Task<T> FrameEvaluateCoreAsync<T>(IFrame frame, string script, object? arg, bool ownBuiltins)
+    private async Task<T> FrameEvaluateCoreAsync<T>(IFrame frame, string script, object? arg)
     {
-        var cdp = await CdpAsync().ConfigureAwait(false);
-        var contextId = await MainContextIdAsync(frame).ConfigureAwait(false);
-        var globalId = await GlobalObjectIdAsync(contextId).ConfigureAwait(false);
-        var wrapped = ownBuiltins ? OwnBuiltins.WithOwnBuiltins(script) : script;
+        var target = await TargetForAsync(frame).ConfigureAwait(false);
+        var contextId = await EngineContextIdAsync(frame).ConfigureAwait(false);
+        var globalId = await GlobalObjectIdAsync(target, contextId).ConfigureAwait(false);
         var parameters = new Dictionary<string, object>
         {
             ["objectId"] = globalId,
-            ["functionDeclaration"] = "function(__arg) { return (" + wrapped + ")(__arg); }",
+            ["functionDeclaration"] = "function(__arg) { return (" + script + ")(__arg); }",
             ["arguments"] = new object[] { CdpArgument(arg) },
             ["returnByValue"] = true,
             ["awaitPromise"] = true,
         };
-        var response = await cdp.SendAsync("Runtime.callFunctionOn", parameters).ConfigureAwait(false);
+        var response = await target.Session.SendAsync("Runtime.callFunctionOn", parameters).ConfigureAwait(false);
         return ConvertResult<T>(response);
     }
 
-    /// <summary>
-    /// Runs the web reader's <c>PageScript.Collect</c> in a shadowed frame's main world and returns its metadata together with the
-    /// element list the read left in the page.
-    /// </summary>
-    public static async Task<(JsonElement Sent, ElementList? List)> CollectDocumentAsync(
-        IFrame frame,
-        object options,
-        bool publish,
-        bool base64
-    )
+    /// <summary>Releases one CDP object handle on the session that owns <paramref name="frame"/>'s target.</summary>
+    internal async Task ReleaseObjectAsync(IFrame frame, string objectId)
     {
-        var world = For(frame.Page);
-        var cdp = await world.CdpAsync().ConfigureAwait(false);
-        var contextId = await world.MainContextIdAsync(frame).ConfigureAwait(false);
-        var globalId = await world.GlobalObjectIdAsync(contextId).ConfigureAwait(false);
-        var result = await cdp.SendAsync(
-                "Runtime.callFunctionOn",
-                new Dictionary<string, object>
-                {
-                    ["objectId"] = globalId,
-                    ["functionDeclaration"] =
-                        "function(__arg) { return (" + OwnBuiltins.WithOwnBuiltins(PageScript.Collect) + ")(__arg); }",
-                    ["arguments"] = new object[] { CdpArgument(options) },
-                    ["returnByValue"] = false,
-                    ["awaitPromise"] = true,
-                }
-            )
-            .ConfigureAwait(false);
-        var resultObject = ObjectResult(result)
-            ?? throw new EngineException(
-                EngineErrorCodes.EngineFailure,
-                "the document read returned no result",
-                retryable: true
-            );
-        try
-        {
-            var metadata = await cdp.SendAsync(
-                    "Runtime.callFunctionOn",
-                    new Dictionary<string, object>
-                    {
-                        ["objectId"] = resultObject,
-                        ["functionDeclaration"] =
-                            "function(base64) { return ("
-                            + OwnBuiltins.WithOwnBuiltins(ReadNode.TransferDocumentMetadataFunction)
-                            + ")(this, base64); }",
-                        ["arguments"] = new object[] { new Dictionary<string, object> { ["value"] = base64 } },
-                        ["returnByValue"] = true,
-                        ["awaitPromise"] = true,
-                    }
-                )
-                .ConfigureAwait(false);
-            var sent = ConvertResult<JsonElement>(metadata);
-            ElementList? list = null;
-            if (publish)
-            {
-                var elements = await cdp.SendAsync(
-                        "Runtime.callFunctionOn",
-                        new Dictionary<string, object>
-                        {
-                            ["objectId"] = resultObject,
-                            ["functionDeclaration"] = "function() { return this.elements ?? null; }",
-                            ["arguments"] = Array.Empty<object>(),
-                            ["returnByValue"] = false,
-                            ["awaitPromise"] = true,
-                        }
-                    )
-                    .ConfigureAwait(false);
-                if (ObjectResult(elements) is { } elementsObject)
-                {
-                    list = new ElementList(world, frame, elementsObject);
-                }
-            }
-
-            return (sent, list);
-        }
-        finally
-        {
-            await ReleaseAsync(cdp, resultObject).ConfigureAwait(false);
-        }
-    }
-
-    /// <summary>Fetches one element of an observation's main-world elements array and resolves it to a tracked Playwright handle.</summary>
-    internal async Task<IElementHandle> FetchArrayElementAsync(IFrame frame, string arrayObjectId, int index)
-    {
-        var cdp = await CdpAsync().ConfigureAwait(false);
-        var response = await cdp.SendAsync(
-                "Runtime.callFunctionOn",
-                new Dictionary<string, object>
-                {
-                    ["objectId"] = arrayObjectId,
-                    ["functionDeclaration"] = "function(index) { return this[index] ?? null; }",
-                    ["arguments"] = new object[] { new Dictionary<string, object> { ["value"] = index } },
-                    ["returnByValue"] = false,
-                    ["awaitPromise"] = true,
-                }
-            )
-            .ConfigureAwait(false);
-        var elementObject = ObjectResult(response)
-            ?? throw new EngineException(
-                EngineErrorCodes.NodeStale,
-                $"observation node {index} lost its element",
-                retryable: true
-            );
-        var stored = false;
-        try
-        {
-            var described = await cdp.SendAsync(
-                    "DOM.describeNode",
-                    new Dictionary<string, object> { ["objectId"] = elementObject }
-                )
-                .ConfigureAwait(false);
-            if (
-                described is not { } nodeResponse
-                || !nodeResponse.GetProperty("node").TryGetProperty("nodeType", out var nodeType)
-                || nodeType.GetInt32() != 1
-            )
-            {
-                throw new EngineException(
-                    EngineErrorCodes.NodeStale,
-                    $"observation node {index} lost its element",
-                    retryable: true
-                );
-            }
-
-            var backend = nodeResponse.GetProperty("node").GetProperty("backendNodeId").GetInt32();
-            var utilityContext = await UtilityContextIdAsync(frame).ConfigureAwait(false);
-            var resolved = await cdp.SendAsync(
-                    "DOM.resolveNode",
-                    new Dictionary<string, object>
-                    {
-                        ["backendNodeId"] = backend,
-                        ["executionContextId"] = utilityContext,
-                    }
-                )
-                .ConfigureAwait(false);
-            var utilityObject = resolved?.GetProperty("object").GetProperty("objectId").GetString();
-            if (utilityObject is null)
-            {
-                throw new EngineException(
-                    EngineErrorCodes.NodeStale,
-                    $"observation node {index} lost its element",
-                    retryable: true
-                );
-            }
-
-            var mainContext = await MainContextIdAsync(frame).ConfigureAwait(false);
-            var group = NewGroup();
-            await cdp.SendAsync(
-                    "Runtime.callFunctionOn",
-                    new Dictionary<string, object>
-                    {
-                        ["objectId"] = utilityObject,
-                        ["functionDeclaration"] =
-                            "function(group) { const refs = (globalThis.__e2e_iso_refs ||= new Map()); refs.set(group, [this]); return true; }",
-                        ["arguments"] = new object[] { new Dictionary<string, object> { ["value"] = group } },
-                        ["returnByValue"] = true,
-                    }
-                )
-                .ConfigureAwait(false);
-            await ReleaseAsync(cdp, utilityObject).ConfigureAwait(false);
-            try
-            {
-                stored = true;
-                return await ResolveHandleAsync(frame, group, 0, elementObject, mainContext).ConfigureAwait(false);
-            }
-            finally
-            {
-                await ForgetGroupAsync(frame, group).ConfigureAwait(false);
-            }
-        }
-        catch (PlaywrightException ex)
-        {
-            throw new EngineException(
-                EngineErrorCodes.NodeStale,
-                $"observation node {index} lost its element",
-                retryable: true,
-                ex
-            );
-        }
-        finally
-        {
-            if (!stored)
-            {
-                await ReleaseAsync(cdp, elementObject).ConfigureAwait(false);
-            }
-        }
-    }
-
-    /// <summary>Releases one CDP object handle the observation fallback kept alive.</summary>
-    internal async Task ReleaseObjectAsync(string objectId)
-    {
-        if (_cdp is null)
-        {
-            return;
-        }
-
-        await ReleaseAsync(_cdp, objectId).ConfigureAwait(false);
+        var target = await TargetForAsync(frame).ConfigureAwait(false);
+        await ReleaseAsync(target.Session, objectId).ConfigureAwait(false);
     }
 
     private static string? ObjectResult(JsonElement? response)
@@ -1120,132 +2290,8 @@ internal sealed class PageWorld
             : null;
     }
 
-    private async Task<string> MainObjectIdOfAsync(IElementHandle handle)
+    private static JsonElement? ValueOf(JsonElement? response)
     {
-        if (!s_refs.TryGetValue(handle, out var elementRef))
-        {
-            throw new EngineException(
-                EngineErrorCodes.NodeStale,
-                "the element was not created through the page fallback",
-                retryable: true
-            );
-        }
-
-        return await MainObjectIdAsync(elementRef).ConfigureAwait(false);
-    }
-
-    private async Task<string> MainObjectIdAsync(ElementRef element)
-    {
-        var contextId = await MainContextIdAsync(element.Frame).ConfigureAwait(false);
-        if (element.MainObjectId is { } known && element.MainContextId == contextId)
-        {
-            return known;
-        }
-
-        var cdp = await CdpAsync().ConfigureAwait(false);
-        var utilityObject = await UtilityObjectIdAsync(element).ConfigureAwait(false);
-        JsonElement? described;
-        try
-        {
-            described = await cdp.SendAsync(
-                    "DOM.describeNode",
-                    new Dictionary<string, object> { ["objectId"] = utilityObject }
-                )
-                .ConfigureAwait(false);
-        }
-        finally
-        {
-            await ReleaseAsync(cdp, utilityObject).ConfigureAwait(false);
-        }
-
-        var backendNodeId = described?.GetProperty("node").GetProperty("backendNodeId").GetInt32()
-            ?? throw StaleElement();
-        var resolved = await cdp.SendAsync(
-                "DOM.resolveNode",
-                new Dictionary<string, object> { ["backendNodeId"] = backendNodeId, ["executionContextId"] = contextId }
-            )
-            .ConfigureAwait(false);
-        var objectId = resolved?.GetProperty("object").GetProperty("objectId").GetString() ?? throw StaleElement();
-        element.MainObjectId = objectId;
-        element.MainContextId = contextId;
-        return objectId;
-    }
-
-    private async Task<string> UtilityObjectIdAsync(ElementRef element)
-    {
-        var cdp = await CdpAsync().ConfigureAwait(false);
-        var contextId = await UtilityContextIdAsync(element.Frame).ConfigureAwait(false);
-        var group = JsonSerializer.Serialize(element.Group);
-        var expression =
-            "(() => { const list = globalThis.__e2e_iso_refs?.get("
-            + group
-            + "); return list?.["
-            + element.Index
-            + "] ?? null; })()";
-        var response = await cdp.SendAsync(
-                "Runtime.evaluate",
-                new Dictionary<string, object>
-                {
-                    ["contextId"] = contextId,
-                    ["expression"] = expression,
-                    ["returnByValue"] = false,
-                }
-            )
-            .ConfigureAwait(false);
-        if (response is not { } value)
-        {
-            throw StaleElement();
-        }
-
-        if (value.TryGetProperty("exceptionDetails", out var details))
-        {
-            throw ScriptFailure(details);
-        }
-
-        var result = value.GetProperty("result");
-        if (
-            !result.TryGetProperty("objectId", out var objectId)
-            || objectId.GetString() is not { } id
-            || id.Length == 0
-        )
-        {
-            throw StaleElement();
-        }
-
-        return id;
-    }
-
-    private async Task<T> ElementEvaluateCoreAsync<T>(ElementRef element, string script, object? arg)
-    {
-        var cdp = await CdpAsync().ConfigureAwait(false);
-        var objectId = await MainObjectIdAsync(element).ConfigureAwait(false);
-        var parameters = new Dictionary<string, object>
-        {
-            ["objectId"] = objectId,
-            ["functionDeclaration"] =
-                "function(__arg) { return (" + OwnBuiltins.WithOwnBuiltins(script) + ")(this, __arg); }",
-            ["arguments"] = new object[] { CdpArgument(arg) },
-            ["returnByValue"] = true,
-            ["awaitPromise"] = true,
-        };
-        var response = await cdp.SendAsync("Runtime.callFunctionOn", parameters).ConfigureAwait(false);
-        return ConvertResult<T>(response);
-    }
-
-    private async Task<IElementHandle?> ElementEvaluateHandleCoreAsync(ElementRef element, string script, object? arg)
-    {
-        var cdp = await CdpAsync().ConfigureAwait(false);
-        var objectId = await MainObjectIdAsync(element).ConfigureAwait(false);
-        var parameters = new Dictionary<string, object>
-        {
-            ["objectId"] = objectId,
-            ["functionDeclaration"] =
-                "function(__arg) { return (" + OwnBuiltins.WithOwnBuiltins(script) + ")(this, __arg); }",
-            ["arguments"] = new object[] { CdpArgument(arg) },
-            ["returnByValue"] = false,
-            ["awaitPromise"] = true,
-        };
-        var response = await cdp.SendAsync("Runtime.callFunctionOn", parameters).ConfigureAwait(false);
         if (response is not { } root)
         {
             return null;
@@ -1256,96 +2302,17 @@ internal sealed class PageWorld
             throw ScriptFailure(details);
         }
 
-        var result = root.GetProperty("result");
-        if (
-            !result.TryGetProperty("objectId", out var objectIdValue)
-            || objectIdValue.GetString() is not { } resultObject
-        )
+        if (!root.TryGetProperty("result", out var result))
         {
             return null;
         }
 
-        var described = await cdp.SendAsync(
-                "DOM.describeNode",
-                new Dictionary<string, object> { ["objectId"] = resultObject }
-            )
-            .ConfigureAwait(false);
-        if (
-            described is not { } nodeResponse
-            || !nodeResponse.GetProperty("node").TryGetProperty("nodeType", out var nodeType)
-            || nodeType.GetInt32() != 1
-        )
+        if (result.TryGetProperty("value", out var value))
         {
-            await ReleaseAsync(cdp, resultObject).ConfigureAwait(false);
-            return null;
+            return value.Clone();
         }
 
-        var backend = nodeResponse.GetProperty("node").GetProperty("backendNodeId").GetInt32();
-        var resultContext = await MainContextIdAsync(element.Frame).ConfigureAwait(false);
-        var utilityContext = await UtilityContextIdAsync(element.Frame).ConfigureAwait(false);
-        var resolved = await cdp.SendAsync(
-                "DOM.resolveNode",
-                new Dictionary<string, object> { ["backendNodeId"] = backend, ["executionContextId"] = utilityContext }
-            )
-            .ConfigureAwait(false);
-        var utilityObject = resolved?.GetProperty("object").GetProperty("objectId").GetString();
-        if (utilityObject is null)
-        {
-            await ReleaseAsync(cdp, resultObject).ConfigureAwait(false);
-            return null;
-        }
-
-        var group = NewGroup();
-        await cdp.SendAsync(
-                "Runtime.callFunctionOn",
-                new Dictionary<string, object>
-                {
-                    ["objectId"] = utilityObject,
-                    ["functionDeclaration"] =
-                        "function(group) { const refs = (globalThis.__e2e_iso_refs ||= new Map()); refs.set(group, [this]); return true; }",
-                    ["arguments"] = new object[] { new Dictionary<string, object> { ["value"] = group } },
-                    ["returnByValue"] = true,
-                }
-            )
-            .ConfigureAwait(false);
-        await ReleaseAsync(cdp, utilityObject).ConfigureAwait(false);
-        try
-        {
-            return await ResolveHandleAsync(element.Frame, group, 0, resultObject, resultContext).ConfigureAwait(false);
-        }
-        finally
-        {
-            await ForgetGroupAsync(element.Frame, group).ConfigureAwait(false);
-        }
-    }
-
-    /// <summary>Resolves a stashed element back to a Playwright element handle, throwing <c>NODE_STALE</c> when it left the document.</summary>
-    public static async Task<IElementHandle> ResolveHandleAsync(
-        IFrame frame,
-        string group,
-        int index,
-        string? mainObjectId = null,
-        int? mainContextId = null
-    )
-    {
-        var handles = await frame.Locator(RefSelector(group, index)).ElementHandlesAsync().ConfigureAwait(false);
-        if (handles.Count == 0)
-        {
-            throw StaleElement();
-        }
-
-        for (var i = 1; i < handles.Count; i++)
-        {
-            WebSupport.DisposeQuietly(handles[i]);
-        }
-
-        var elementRef = new ElementRef(For(frame.Page), frame, group, index)
-        {
-            MainObjectId = mainObjectId,
-            MainContextId = mainContextId ?? 0,
-        };
-        s_refs.AddOrUpdate(handles[0], elementRef);
-        return handles[0];
+        return null;
     }
 
     private static Dictionary<string, object> CdpArgument(object? arg)
