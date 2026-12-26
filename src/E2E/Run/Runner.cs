@@ -622,6 +622,28 @@ internal static partial class Runner
         // queued for the runner, which merges it with the run's other errors after teardown, so a test body abandoned by a timeout cannot touch the lists.
         // A task nobody observed that faults between two tests is a run error naming the last test that finished (upstream's `strayRejection` between attempts).
         System.Collections.Concurrent.ConcurrentQueue<(ReportError Error, int ExitCode)> strayBetweenErrors = [];
+        // A cleanup failure of the engines' preparation, which may land while the run tears down (upstream's `recordFailure(cause, 'cleanup')`).
+        var finished = false;
+        void RecordRunCleanup(Exception failure)
+        {
+            if (Volatile.Read(ref finished))
+            {
+                return;
+            }
+
+            var configured = Redactor.For(config.AllSecrets);
+            var error = ReportError.Of(
+                ErrorSerializer.Serialize(failure, config.ProjectRoot, text =>
+                    Secrecy.RedactError(configured.Redact(text))
+                ),
+                "cleanup"
+            );
+            RunEvents.Emit(new RunErrorEvent(EventWire.Error(error)));
+            strayBetweenErrors.Enqueue(
+                (error, ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category))
+            );
+        }
+
         var runAborted = 0;
         prepared.Models = new WorkerModels(failure =>
         {
@@ -790,111 +812,127 @@ internal static partial class Runner
             // one run error (`INVALID_CONFIG`, exit 2) with the services stopped in the teardown below — not a failure of
             // every attempt. A run with no test to run checks none, as upstream's `hasWork` guard does.
             E2EException? factoryFailure = null;
-            if (targetHasTests && options.Tests.Tests.Count > 0 && !interrupt.IsCancellationRequested)
+            // Upstream's `startup` controller: a failure of the services or of an engine cancels the other's start.
+            using var startup = CancellationTokenSource.CreateLinkedTokenSource(signal);
+            async Task StartRunServicesAsync()
             {
-                try
+                if (targetHasTests && options.Tests.Tests.Count > 0 && !interrupt.IsCancellationRequested)
                 {
-                    // A target an earlier one's failure took down starts nothing.
-                    var services = targetFailures.For(targetName) is null
-                        ? await RunApps
-                            .StartServicesAsync(
-                                config,
-                                activeTargets,
-                                null,
-                                signal,
-                                null,
-                                options.ForceSignal,
-                                options.ServiceEnv
-                            )
-                            .ConfigureAwait(false)
-                        : ServiceValues.Empty;
-                    if (
-                        options.SharedServices is { } shared
-                        && activeTargets.Length > 0
-                        && targetFailures.For(targetName) is null
-                    )
+                    try
                     {
-                        var firstHold = shared.Count == 0;
-                        shared.Add(
-                            await RunApps
-                                .HoldServicesAsync(
+                        // A target an earlier one's failure took down starts nothing.
+                        var services = targetFailures.For(targetName) is null
+                            ? await RunApps
+                                .StartServicesAsync(
                                     config,
                                     activeTargets,
-                                    signal,
-                                    targetFailures.ServiceFailed,
+                                    null,
+                                    startup.Token,
+                                    null,
                                     options.ForceSignal,
-                                    options.ServiceEnv
+                                    options.ServiceEnv,
+                                    // Upstream's `startFailed`: the engines are cancelled at once, not after the other services settled.
+                                    _ => startup.CancelAsync()
                                 )
                                 .ConfigureAwait(false)
-                        );
-                        if (firstHold)
+                            : ServiceValues.Empty;
+                        if (
+                            options.SharedServices is { } shared
+                            && activeTargets.Length > 0
+                            && targetFailures.For(targetName) is null
+                        )
                         {
-                            await HoldOptInServicesAsync(options, config, shared, targetFailures, signal)
-                                .ConfigureAwait(false);
+                            var firstHold = shared.Count == 0;
+                            shared.Add(
+                                await RunApps
+                                    .HoldServicesAsync(
+                                        config,
+                                        activeTargets,
+                                        startup.Token,
+                                        targetFailures.ServiceFailed,
+                                        options.ForceSignal,
+                                        options.ServiceEnv
+                                    )
+                                    .ConfigureAwait(false)
+                            );
+                            if (firstHold)
+                            {
+                                await HoldOptInServicesAsync(options, config, shared, targetFailures, startup.Token)
+                                    .ConfigureAwait(false);
+                            }
+                        }
+
+                        var mergedAgents = config.Agents.ToDictionary(
+                            pair => pair.Key,
+                            pair => pair.Value.CreateOptions(),
+                            StringComparer.Ordinal
+                        );
+                        foreach (var pair in options.Agents ?? new Dictionary<string, AgentOptions>())
+                        {
+                            mergedAgents[pair.Key] = pair.Value;
+                        }
+
+                        foreach (var view in RunApps.ViewsOf(config, activeTargets, services))
+                        {
+                            ResolvedAgent.CheckAgentTools(mergedAgents, view);
                         }
                     }
-
-                    var mergedAgents = config.Agents.ToDictionary(
-                        pair => pair.Key,
-                        pair => pair.Value.CreateOptions(),
-                        StringComparer.Ordinal
-                    );
-                    foreach (var pair in options.Agents ?? new Dictionary<string, AgentOptions>())
+                    catch (Exception) when (launchFailed && !signal.IsCancellationRequested)
                     {
-                        mergedAgents[pair.Key] = pair.Value;
+                        // The engine that failed to prepare cancelled the services still starting: only its failure is the run's.
+                        return;
                     }
-
-                    foreach (var view in RunApps.ViewsOf(config, activeTargets, services))
+                    catch (E2EException ex)
                     {
-                        ResolvedAgent.CheckAgentTools(mergedAgents, view);
+                        factoryFailure = ex;
+                        await startup.CancelAsync().ConfigureAwait(false);
                     }
-                }
-                catch (E2EException ex)
-                {
-                    factoryFailure = ex;
-                }
-                catch (OperationCanceledException) when (signal.IsCancellationRequested)
-                {
-                    // The interrupt cut the services' start short (a handler of the starting event can do it): no factory
-                    // failure to record, and the attempt loop below ends the run interrupted as it does without this check.
-                    interrupted = true;
+                    catch (OperationCanceledException) when (signal.IsCancellationRequested)
+                    {
+                        // The interrupt cut the services' start short (a handler of the starting event can do it): no factory
+                        // failure to record, and the attempt loop below ends the run interrupted as it does without this check.
+                        interrupted = true;
+                    }
+                    catch
+                    {
+                        await startup.CancelAsync().ConfigureAwait(false);
+                        throw;
+                    }
                 }
             }
 
-            if (factoryFailure is not null)
+            // Upstream's `provisioning`: the engines are prepared while the services start. A multi-target run did it for every target.
+            async Task ProvisionRunEnginesAsync()
             {
-                suiteRunErrors.Add(
-                    ReportError.Of(
-                        ErrorSerializer.Serialize(factoryFailure, config.ProjectRoot, text =>
-                            Secrecy.RedactError(Redactor.For(config.AllSecrets).Redact(text))
-                        )
-                    )
-                );
-                exitCodes.Add(ExitCodeOf(factoryFailure));
-            }
+                if (
+                    options.SharedPrepared is not null
+                    || !targetHasTests
+                    || startup.IsCancellationRequested
+                    || interrupt.IsCancellationRequested
+                )
+                {
+                    return;
+                }
 
-            // Upstream's `provisionEngines`: the engine is prepared before the plan. A multi-target run did it for every target.
-            if (
-                options.SharedPrepared is null
-                && factoryFailure is null
-                && !interrupted
-                && targetHasTests
-                && !interrupt.IsCancellationRequested
-            )
-            {
                 try
                 {
-                    await ProvisionEnginesAsync(options, config, prepared, reservations, cancellationToken)
+                    await ProvisionedAsync(options, config, prepared, reservations, startup.Token, RecordRunCleanup)
                         .ConfigureAwait(false);
                 }
-                catch (OperationCanceledException) when (signal.IsCancellationRequested)
+                catch (OperationCanceledException) when (startup.IsCancellationRequested)
                 {
-                    interrupted = true;
+                    interrupted |= signal.IsCancellationRequested;
                 }
 #pragma warning disable CA1031 // Upstream's `recordFailure(cause, 'launch')` takes whatever a prepare throws.
                 catch (Exception ex) when (ex is not OperationCanceledException)
 #pragma warning restore CA1031
                 {
+                    // A failure after the start was cancelled is not the run's (upstream's `failed`).
+                    if (startup.IsCancellationRequested)
+                    {
+                        return;
+                    }
+
                     var configured = Redactor.For(config.AllSecrets);
                     var error = ReportError.Of(
                         ErrorSerializer.Serialize(ex, config.ProjectRoot, text =>
@@ -906,7 +944,23 @@ internal static partial class Runner
                     RunEvents.Emit(new RunErrorEvent(EventWire.Error(error)));
                     exitCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(ex).Category));
                     launchFailed = true;
+                    await startup.CancelAsync().ConfigureAwait(false);
                 }
+            }
+
+            var startingServices = StartRunServicesAsync();
+            await Task.WhenAll(startingServices, ProvisionRunEnginesAsync()).ConfigureAwait(false);
+
+            if (factoryFailure is not null)
+            {
+                suiteRunErrors.Add(
+                    ReportError.Of(
+                        ErrorSerializer.Serialize(factoryFailure, config.ProjectRoot, text =>
+                            Secrecy.RedactError(Redactor.For(config.AllSecrets).Redact(text))
+                        )
+                    )
+                );
+                exitCodes.Add(ExitCodeOf(factoryFailure));
             }
 
             if (options.SharedPrepared is null && factoryFailure is null && !launchFailed && !interrupted)
@@ -1486,6 +1540,7 @@ internal static partial class Runner
 
         // A task the last hook left faulted reports once it is collected: looked for before the run's errors are read, and a run error fails the run.
         StrayRejections.Collect();
+        Volatile.Write(ref finished, true);
         var strayRunErrors = strayBetweenErrors.ToArray();
         exitCodes.AddRange(strayRunErrors.Select(each => each.ExitCode));
 
@@ -1665,7 +1720,7 @@ internal static partial class Runner
     /// <summary>
     /// What the run's scheduled targets hold before any host opens: one worker for each target whose tests run and whose engine has a
     /// <c>prepare</c> hook, as upstream's <c>provisionEngines</c> allocates for an in-process run. The target's prepare fills in its limit here
-    /// once it runs; a multi-target run prepares its planned targets up front (see <c>ProvisionEnginesAsync</c>).
+    /// once it runs; a multi-target run prepares its planned targets up front (see <c>ProvisionedAsync</c>).
     /// </summary>
     private static Dictionary<string, TargetAllocation> ScheduledAllocations(RunOptions options, E2EConfig config)
     {
