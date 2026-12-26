@@ -2,18 +2,20 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using E2E.Engine;
 
 namespace E2E.Tests.ChromiumServices;
 
 /// <summary>
-/// <c>describe('direct Chromium services')</c> of <c>chromium-services.test.ts</c>, the IndexedDB snapshot cases of e2e-inc/e2e#3274.
-/// Upstream builds them on its CDP <c>exportStorageState</c> and <c>importStorageState</c>, which the port does not have: its web engine
+/// <c>describe('direct Chromium services')</c> of <c>chromium-services.test.ts</c>: the redirect hops the port can drive through
+/// Playwright, and the IndexedDB snapshot cases of e2e-inc/e2e#3274. Upstream builds the latter on its CDP <c>exportStorageState</c> and <c>importStorageState</c>, which the port does not have: its web engine
 /// drives Chromium through Playwright. These tests feed the snapshot such an export writes to <c>RestoreStateAsync</c>, so only the
 /// Playwright restore half runs; each is <c>Partial_</c>.
 /// </summary>
@@ -110,6 +112,72 @@ public sealed class DirectChromiumServicesTests
             .Page()
             .EvaluateAsync("() => fetch('/orders', { method: 'POST', body: 'sku=1' }).catch(() => undefined)");
         Assert.Equal([site.Url + "orders"], routed);
+    }
+
+    // Partial: no worker session or Network ID to order through Playwright, and the headers a test or the app's configuration adds
+    // to the body headers are stripped by the browser on the GET, where upstream's mocked protocol keeps them.
+    [Fact]
+    public async Task Partial_recognizes_a_worker_redirect_when_only_the_Network_ID_survives_across_origins()
+    {
+        var received = new TaskCompletionSource<(string Method, string? Gate, string? ContentType)>(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        using var other = await TinySite.StartAsync(context =>
+        {
+            if (context.Request.Url!.AbsolutePath == "/echo")
+            {
+                received.TrySetResult(
+                    (
+                        context.Request.HttpMethod,
+                        context.Request.Headers["x-gate"],
+                        context.Request.Headers["content-type"]
+                    )
+                );
+            }
+
+            return TinySite.RespondAsync(context, Page);
+        });
+        using var site = await TinySite.StartAsync(context =>
+        {
+            if (context.Request.Url!.AbsolutePath == "/cross")
+            {
+                context.Response.StatusCode = 303;
+                context.Response.RedirectLocation = other.Url + "echo";
+                context.Response.Close();
+                return Task.CompletedTask;
+            }
+
+            return TinySite.RespondAsync(context, "<form method=post action=/cross><input name=sku value=1></form>");
+        });
+        await using var context = await Launch.LaunchAsync(
+            new WebEngineAdapter(
+                new WebEngineOptions
+                {
+                    Headless = true,
+                    Headers = new Dictionary<string, string> { ["X-Gate"] = "open" },
+                }
+            ),
+            new LaunchOptions { App = new LaunchApp { Url = site.Url } }
+        );
+        var web = Assert.IsType<WebContext>(context);
+        var routed = new ConcurrentQueue<(string Url, string? ContentType)>();
+        await web.RouteAsync(new Regex(@"/(cross|echo)$"), route =>
+        {
+            routed.Enqueue((route.Request.Url, route.Request.Headers.GetValueOrDefault("content-type")));
+            return route.ContinueAsync(
+                new RouteContinueOverrides
+                {
+                    Headers = new Dictionary<string, string>(route.Request.Headers) { ["content-language"] = "fr" },
+                }
+            );
+        });
+        await web.GotoAsync("/");
+
+        await web.EvaluateAsync<object>("() => document.forms[0].submit()");
+
+        var hop = await received.Task.WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Equal(("GET", "open", (string?)null), hop);
+        Assert.Equal([(site.Url + "cross", (string?)"application/x-www-form-urlencoded")], routed);
     }
 
     [Fact]
