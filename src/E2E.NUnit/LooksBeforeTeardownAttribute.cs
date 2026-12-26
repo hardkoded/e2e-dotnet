@@ -41,6 +41,7 @@ internal sealed class LooksBeforeTeardownAttribute : Attribute, IWrapTestMethod
                 // NUnit wraps what a method that is not async throws.
                 var thrown = ex is NUnitException { InnerException: { } inner } ? inner : ex;
                 // Assert.Pass passes by throwing: what it left running fails it, as a body that returned.
+                (context.TestObject as E2ETest)?.KeepBodyThrown(thrown);
                 if (thrown is SuccessException && Settle(context) is { } leftRunning)
                 {
                     Look(context, leftRunning);
@@ -123,7 +124,7 @@ internal sealed class LooksBeforeTeardownAttribute : Attribute, IWrapTestMethod
                         ResultState.Status: TestStatus.Skipped or TestStatus.Inconclusive or TestStatus.Passed
                     }
                 ? thrown
-                : SoftFailureOf(context.CurrentResult);
+                : SoftFailureOf(context);
             if (failure is null || context.TestObject is not E2ETest fixture)
             {
                 return;
@@ -139,9 +140,18 @@ internal sealed class LooksBeforeTeardownAttribute : Attribute, IWrapTestMethod
             }
         }
 
-        private static TestException? SoftFailureOf(TestResult result)
+        // The soft failures of the body, or else any assertion it recorded and caught, which fails the test too.
+        private static TestException? SoftFailureOf(TestExecutionContext context)
         {
-            var failed = result.AssertionResults.FirstOrDefault(assertion =>
+            if (
+                context.TestObject is E2ETest { CurrentSession: { } session } fixture
+                && fixture.SoftFailureOf(session) is { } soft
+            )
+            {
+                return soft;
+            }
+
+            var failed = context.CurrentResult.AssertionResults.FirstOrDefault(assertion =>
                 assertion.Status == AssertionStatus.Failed
             );
             return failed is null ? null : new TestException("TEST_FAILED", failed.Message);

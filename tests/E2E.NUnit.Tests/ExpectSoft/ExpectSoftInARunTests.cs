@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Internal;
 using E2E.NUnit.Tests.SkipAfterFailure;
 using NUnit.Framework.Interfaces;
 
@@ -18,10 +19,11 @@ namespace E2E.NUnit.Tests.ExpectSoft;
 public sealed class ExpectSoftInARunTests
 {
     [Test]
-    public void Runs_the_body_to_its_end_then_fails_the_attempt_with_every_soft_locator_failure_in_order()
+    [NonParallelizable]
+    public async Task Runs_the_body_to_its_end_then_fails_the_attempt_with_every_soft_locator_failure_in_order()
     {
-        // Partial: no "N soft assertions failed" header or numbering (NUnit lists each failure as in Assert.Multiple), no
-        // value matcher failure (expect.soft(1).toBe(2)), and no step list.
+        // Partial: NUnit's own message has no "N soft assertions failed" header or numbering (it lists each failure as in Assert.Multiple),
+        // no value matcher failure (expect.soft(1).toBe(2)), and no step list.
         var result = NestedRun.Run(nameof(SoftSuiteFixture.Soft_failures_let_the_body_run_on));
 
         Assert.That(result.ResultState.Status, Is.EqualTo(TestStatus.Failed));
@@ -33,21 +35,41 @@ public sealed class ExpectSoftInARunTests
         );
         // The hard matcher after the failures ran and passed, so exactly the two soft failures are recorded.
         Assert.That(result.AssertionResults, Has.Count.EqualTo(2));
+
+        // The attempt's error, as the report has it.
+        await using var outcome = await NestedRun.OpenAsync(
+            typeof(SoftSuiteFixture),
+            nameof(SoftSuiteFixture.Soft_failures_let_the_body_run_on)
+        );
+        Assert.That(outcome.Failure, Is.InstanceOf<TestException>().With.Property("Code").EqualTo("ASSERTION_FAILED"));
+        Assert.That(outcome.Failure!.Message, Does.StartWith("2 soft assertions failed\n1. expect.toHaveText failed"));
+        Assert.That(outcome.Failure.Message, Does.Contain("\n2. expect.toBeHidden failed"));
+        Assert.That(await outcome.Session!.CloseAsync(), Is.Empty);
     }
 
     [Test]
-    public void Keeps_the_body_error_and_the_soft_failures_in_one_failure()
+    [NonParallelizable]
+    public async Task Keeps_the_body_error_and_the_soft_failures_in_one_failure()
     {
-        // Partial: NUnit lists the soft failure first and the body error after it, where upstream keeps the body error primary.
+        // Partial: NUnit's own message lists the soft failure first and the body error after it. The report keeps the body error primary, as upstream.
         var result = NestedRun.Run(nameof(SoftSuiteFixture.A_body_error_stays_primary_over_the_soft_failures));
 
         Assert.That(result.ResultState.Status, Is.EqualTo(TestStatus.Failed));
         Assert.That(result.Message, Does.Contain("the body gave up"));
         Assert.That(result.Message, Does.Contain("toHaveText failed").And.Contain("expected: text \"the count\""));
+
+        await using var outcome = await NestedRun.OpenAsync(
+            typeof(SoftSuiteFixture),
+            nameof(SoftSuiteFixture.A_body_error_stays_primary_over_the_soft_failures)
+        );
+        Assert.That(outcome.Failure?.Message, Does.Contain("the body gave up"));
+        Assert.That(outcome.Failure!.Message, Does.Not.Contain("toHaveText failed"));
+        await AssertOneSoftFailureBesideAsync(outcome);
     }
 
     [Test]
-    public void Notes_the_soft_failures_of_a_body_that_timed_out_beside_the_timeout()
+    [NonParallelizable]
+    public async Task Notes_the_soft_failures_of_a_body_that_timed_out_beside_the_timeout()
     {
         // Partial: NUnit reports the timeout as the CancelAfter message, not as a TEST_TIMEOUT code.
         // NUnit's timer also covers SetUp, which opens the page. The first session in a process also checks the Chromium install
@@ -60,5 +82,20 @@ public sealed class ExpectSoftInARunTests
 
         Assert.That(result.ResultState.Status, Is.EqualTo(TestStatus.Failed));
         Assert.That(result.Message, Does.Contain("toHaveText failed").And.Contain("expected: text \"the count\""));
+
+        await using var outcome = await NestedRun.OpenAsync(
+            typeof(SoftSuiteFixture),
+            nameof(SoftSuiteFixture.A_timed_out_body_still_settles_its_soft_failures)
+        );
+        await AssertOneSoftFailureBesideAsync(outcome);
+    }
+
+    // The session's secondary errors, which closing it returns.
+    private static async Task AssertOneSoftFailureBesideAsync(SessionTestOutcome outcome)
+    {
+        var secondary = await outcome.Session!.CloseAsync();
+        Assert.That(secondary, Has.Count.EqualTo(1));
+        Assert.That(secondary[0], Is.InstanceOf<TestException>().With.Property("Code").EqualTo("ASSERTION_FAILED"));
+        Assert.That(secondary[0].Message, Does.StartWith("1 soft assertion failed\n1. expect.toHaveText failed"));
     }
 }

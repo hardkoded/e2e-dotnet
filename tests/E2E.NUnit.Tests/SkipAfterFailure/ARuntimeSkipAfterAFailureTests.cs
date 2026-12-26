@@ -27,7 +27,8 @@ public sealed class ARuntimeSkipAfterAFailureTests
     }
 
     [Test]
-    public void Fails_with_the_soft_failures_and_the_skip_reason_and_runs_teardown()
+    [NonParallelizable]
+    public async Task Fails_with_the_soft_failures_and_the_skip_reason_and_runs_teardown()
     {
         var result = NestedRun.Run(nameof(SkippingFixture.Soft_then_skip));
 
@@ -36,6 +37,16 @@ public sealed class ARuntimeSkipAfterAFailureTests
         Assert.That(result.Message, Does.Contain("toHaveText failed").And.Contain("expected: text \"the version\""));
         Assert.That(result.Message, Does.Contain("feature disabled"));
         Assert.That(SkippingFixture.TeardownRan, Is.True);
+
+        await using var outcome = await NestedRun.OpenAsync(
+            typeof(SkippingFixture),
+            nameof(SkippingFixture.Soft_then_skip)
+        );
+        Assert.That(outcome.Failure, Is.InstanceOf<TestException>().With.Property("Code").EqualTo("ASSERTION_FAILED"));
+        Assert.That(outcome.Failure!.Message, Does.StartWith("2 soft assertions failed\n1. "));
+        Assert.That(outcome.Failure.Message, Does.Contain("\n2. "));
+        Assert.That(outcome.Session!.RuntimeSkip?.Reason, Is.EqualTo("feature disabled"));
+        Assert.That(await outcome.Session.CloseAsync(), Is.Empty);
     }
 
     [Test]

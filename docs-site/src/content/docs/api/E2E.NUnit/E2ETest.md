@@ -30,6 +30,7 @@ Each `Expect.Soft` failure is recorded on the NUnit result, as inside
 `Assert.EnterMultipleScope`, so the test fails when its body ends and
 lists every soft failure. A soft failure outranks a skip: `Assert.Ignore` or
 `Assert.Inconclusive` after one fails the test, and the skip reason stays in the message.
+The report and `e2e mcp` read a test that only soft failures failed as one `ASSERTION_FAILED`; after a body error, they are listed beside it.
 Settings come from [E2EFixture](/api/E2E/E2EFixture/).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [E2EFixture](/api/E2E/E2EFixture/)

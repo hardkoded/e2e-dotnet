@@ -24,6 +24,7 @@ namespace E2E.NUnit;
 /// <c>Assert.EnterMultipleScope</c>, so the test fails when its body ends and
 /// lists every soft failure. A soft failure outranks a skip: <c>Assert.Ignore</c> or
 /// <c>Assert.Inconclusive</c> after one fails the test, and the skip reason stays in the message.
+/// The report and <c>e2e mcp</c> read a test that only soft failures failed as one <c>ASSERTION_FAILED</c>; after a body error, they are listed beside it.
 /// Settings come from <see cref="E2EFixture"/>.
 /// </summary>
 [LooksBeforeTeardown]
@@ -136,6 +137,59 @@ public abstract partial class E2ETest : E2EFixture
 
     private bool _bodyDone;
 
+    // The running test's Expect.Soft failures, beside the NUnit assertion results RecordSoftFailure makes of them: NUnit keeps only their text.
+    private readonly System.Collections.Concurrent.ConcurrentQueue<TestException> _softFailures = new();
+
+    // Set by the method's wrapper: NUnit's recorded exception is a derived [TearDown]'s when that threw after the body.
+    private bool _bodyThrew;
+
+    internal void KeepBodyThrown(Exception thrown)
+    {
+        _bodyThrew =
+            thrown
+                is not ResultStateException
+                {
+                    ResultState.Status: not global::NUnit.Framework.Interfaces.TestStatus.Failed
+                }
+            && !IsRuntimeSkip(thrown);
+    }
+
+    // The body, or a [SetUp] before it, failed with an error of its own, which stays primary over the soft failures.
+    private bool FailedOnItsOwn(global::NUnit.Framework.TestContext.ResultAdapter result) =>
+        _bodyThrew || result.Outcome.Site == global::NUnit.Framework.Interfaces.FailureSite.SetUp;
+
+    private void KeepSoftFailure(TestException failure)
+    {
+        _softFailures.Enqueue(failure);
+        RecordSoftFailure(failure);
+    }
+
+    /// <summary>
+    /// The one <c>ASSERTION_FAILED</c> of the running test's soft failures (upstream's <c>soft.close(redact)</c>), or null when it kept none.
+    /// </summary>
+    internal TestException? SoftFailureOf(E2ESession session)
+    {
+        var soft = new SoftFailures { Redact = session.Screen.SoftFailures.Redact };
+        foreach (var failure in _softFailures)
+        {
+            soft.Keep(failure);
+        }
+
+        return soft.Close();
+    }
+
+    // A body that failed on its own keeps its error, and the soft failures land beside it (upstream's secondaryErrors).
+    private void NoteSoftBesideBodyError(E2ESession session)
+    {
+        if (
+            FailedOnItsOwn(global::NUnit.Framework.TestContext.CurrentContext.Result)
+            && SoftFailureOf(session) is { } soft
+        )
+        {
+            session.RecordSecondaryError(soft);
+        }
+    }
+
     // Not async: StartSessionAsync reserves the slot a host the test body launches finds its attempt through, in the flow of its caller. An
     // async [SetUp] would keep the slot to itself, and NUnit runs the body in the flow of the method it calls, not in the one an async method ends in.
     [SetUp]
@@ -143,6 +197,8 @@ public abstract partial class E2ETest : E2EFixture
     {
         _bodyDone = false;
         _late = null;
+        _softFailures.Clear();
+        _bodyThrew = false;
         var current = global::NUnit.Framework.TestContext.CurrentContext;
         var method = TestExecutionContext.CurrentContext.CurrentTest.Method?.MethodInfo;
         if (RunSelection.ReasonFor(GetType(), current.Test.MethodName) is { } leftOut)
@@ -218,7 +274,7 @@ public abstract partial class E2ETest : E2EFixture
         var started = StartSessionAsync(
             CacheTitle(current.Test),
             AttemptOf(current),
-            RecordSoftFailure,
+            KeepSoftFailure,
             HasFailed,
             current.CancellationToken,
             method
@@ -304,6 +360,7 @@ public abstract partial class E2ETest : E2EFixture
         var skipped = FailSkippedAfterSoftFailure();
         var current = global::NUnit.Framework.TestContext.CurrentContext;
         KeepSkipBesideFailure(session);
+        NoteSoftBesideBodyError(session);
 
         // A derived [TearDown] that threw ran before this one: NUnit keeps its failure in the result, which the report tells as an afterEach secondary error.
         if (HookFailureOf(current.Result) is { } hookFailure)
@@ -346,7 +403,7 @@ public abstract partial class E2ETest : E2EFixture
         // A fixture that built an engine handle hands that over in place of an engine, as it ran the test on it.
         // An app error the test passed with is found once the teardown is over, a derived [TearDown] included (upstream's final check);
         // while a host keeps the session open, only a body app error fails the opening now and the teardown's runs at close.
-        if ((ErrorForCache(current.Result, _late) ?? late) is null)
+        if ((ErrorForCache(current.Result, _late, session) ?? late) is null)
         {
             if (deferredState is null)
             {
@@ -366,7 +423,7 @@ public abstract partial class E2ETest : E2EFixture
         // A setup test that passed every check, its app errors included, saves its sessions; a contract it broke fails it, and its result stands.
         if (
             current.Result.Outcome.Status == global::NUnit.Framework.Interfaces.TestStatus.Passed
-            && (ErrorForCache(current.Result, _late) ?? late) is null
+            && (ErrorForCache(current.Result, _late, session) ?? late) is null
         )
         {
             try
@@ -390,7 +447,7 @@ public abstract partial class E2ETest : E2EFixture
         if (deferredState is not null)
         {
             var method = CurrentMethod;
-            var bodyPassed = (ErrorForCache(current.Result, _late) ?? late) is null;
+            var bodyPassed = (ErrorForCache(current.Result, _late, session) ?? late) is null;
             deferred = new DeferredTeardown(() => RunDeferredTeardownAsync(session, method, deferredState, bodyPassed));
         }
 
@@ -401,7 +458,7 @@ public abstract partial class E2ETest : E2EFixture
                 session,
                 EngineInUse,
                 EngineHandleInUse,
-                session.VerdictOf(ErrorForCache(current.Result, _late) ?? late, current.CancellationToken),
+                session.VerdictOf(ErrorForCache(current.Result, _late, session) ?? late, current.CancellationToken),
                 session.FailurePhase switch
                 {
                     "afterEach" => RunPhase.AfterEach,
@@ -440,7 +497,7 @@ public abstract partial class E2ETest : E2EFixture
 
         try
         {
-            session.Complete(ErrorForCache(current.Result, _late) ?? late, current.CancellationToken);
+            session.Complete(ErrorForCache(current.Result, _late, session) ?? late, current.CancellationToken);
         }
         finally
         {
@@ -543,6 +600,7 @@ public abstract partial class E2ETest : E2EFixture
         if (CurrentSession is { } session)
         {
             KeepSkipBesideFailure(session);
+            NoteSoftBesideBodyError(session);
         }
 
         Exception? late = null;
@@ -562,7 +620,7 @@ public abstract partial class E2ETest : E2EFixture
         }
 
         // A member that failed or errored ends the group: the later members skip, and the session commits as failed. A skip does not.
-        var memberError = ErrorForCache(current.Result, _late) ?? late;
+        var memberError = ErrorForCache(current.Result, _late, CurrentSession) ?? late;
 
         // An app error the member passed with is found once its teardown is over (upstream's final check per serial member).
         if (memberError is null && CurrentSession is { } serialSession)
@@ -751,9 +809,10 @@ public abstract partial class E2ETest : E2EFixture
     )]
     private static partial Regex HookFailure();
 
-    private static Exception? ErrorForCache(
+    private Exception? ErrorForCache(
         global::NUnit.Framework.TestContext.ResultAdapter result,
-        TestException? late
+        TestException? late,
+        E2ESession? session
     )
     {
         var recorded = result.RecordedException;
@@ -764,6 +823,8 @@ public abstract partial class E2ETest : E2EFixture
             global::NUnit.Framework.Interfaces.TestStatus.Skipped
             or global::NUnit.Framework.Interfaces.TestStatus.Inconclusive => recorded as SkipException
                 ?? new SkipException(string.IsNullOrWhiteSpace(result.Message) ? "skipped" : result.Message),
+            // Soft failures failed the test (a skip or a teardown failure after them does not outrank them): they are the error.
+            _ when session is not null && !FailedOnItsOwn(result) && SoftFailureOf(session) is { } soft => soft,
             _ => recorded
                 // NUnit appends what a teardown threw to the message.
                 ?? (
