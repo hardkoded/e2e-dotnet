@@ -682,9 +682,15 @@ internal static class WebTouch
         public bool? Final { get; set; }
         public bool? Covered { get; set; }
         public bool? Outside { get; set; }
-        public bool? Turned { get; set; }
+        public TouchViewDto? Turned { get; set; }
         public bool? Detached { get; set; }
         public TouchPointDto? Point { get; set; }
+    }
+
+    private sealed class TouchViewDto
+    {
+        public double Width { get; set; }
+        public double Height { get; set; }
     }
 
     private sealed class SwipeAreaDto
@@ -727,6 +733,9 @@ internal static class WebTouch
     );
 
     internal sealed record ActionableTarget(Point Point, Point Local);
+
+    /// <summary>The page point Playwright's click should aim at for an element in a child frame, and whether the frame's drawn scale makes Playwright's own hit test unreliable (<c>Force</c>).</summary>
+    internal sealed record SubframeClickPoint(Point Point, bool Scaled);
 
     private static async Task<IFrame> ElementFrameAsync(IElementHandle element)
     {
@@ -926,7 +935,7 @@ internal static class WebTouch
         bool hundredths
     )
     {
-        if (frame.ParentFrame is null || probed.Turned == true || (!probed.Ok && probed.Covered != true))
+        if (frame.ParentFrame is null || probed.Turned is not null || (!probed.Ok && probed.Covered != true))
         {
             return null;
         }
@@ -1008,13 +1017,137 @@ internal static class WebTouch
     }
 
     /// <summary>
+    /// Upstream's <c>aimAtQuads</c> (<c>web/src/chromium/actionability.ts</c>, e2e-inc/e2e#4031): the middle of the first content quad of the
+    /// element whose clipped area is still a pixel, to hundredths, when that point hits the element through its frame's hit test. Returns the
+    /// point, or the hit test's reason when the point is covered, or neither when no quad remains in view. .NET-only: the quads come from
+    /// <see cref="PageScript.ContentQuads"/> because Playwright exposes no content quads.
+    /// </summary>
+    private static async Task<(Point? Point, string? Reason)> AimAtQuadsAsync(
+        IElementHandle element,
+        TouchViewDto view,
+        OperationBudget budget,
+        string closedRootsKey
+    )
+    {
+        JsonElement? quads;
+        try
+        {
+            quads = await budget
+                .WithinAsync(PageWorld.ElementEvaluateAsync<JsonElement?>(element, PageScript.ContentQuads))
+                .ConfigureAwait(false);
+        }
+        catch (PlaywrightException ex) when (WebErrors.IsDetached(ex) || WebErrors.IsNavigationRace(ex))
+        {
+            throw new EngineException(EngineErrorCodes.NodeStale, "the element left the page", retryable: true, ex);
+        }
+
+        if (quads is not { ValueKind: JsonValueKind.Array } list)
+        {
+            return (null, null);
+        }
+
+        foreach (var quad in list.EnumerateArray())
+        {
+            var values = quad.EnumerateArray().Select(static value => value.GetDouble()).ToList();
+            var shown = ClipToView(values, view.Width, view.Height);
+            if (PolygonArea(shown) <= 0.99)
+            {
+                continue;
+            }
+
+            var point = Hundredths(new Point(shown.Average(static at => at.X), shown.Average(static at => at.Y)));
+            var hit = await EvaluateProbeAsync(
+                    budget,
+                    element,
+                    new Dictionary<string, object?>
+                    {
+                        ["op"] = "hitTest",
+                        ["x"] = point.X,
+                        ["y"] = point.Y,
+                        ["closedRootsKey"] = closedRootsKey,
+                    }
+                )
+                .ConfigureAwait(false);
+            if (hit is null || hit.Ok != true)
+            {
+                return (null, hit?.Reason ?? "it is not hit there");
+            }
+
+            return (point, null);
+        }
+
+        return (null, null);
+    }
+
+    /// <summary>The part of a flat content quad that stays inside the frame's viewport, as upstream's <c>clipToView</c> (Sutherland–Hodgman).</summary>
+    private static List<Point> ClipToView(IReadOnlyList<double> quad, double width, double height)
+    {
+        var polygon = new List<Point>(quad.Count / 2);
+        for (var index = 0; index + 1 < quad.Count; index += 2)
+        {
+            polygon.Add(new Point(quad[index], quad[index + 1]));
+        }
+
+        (bool AlongX, double Edge, int Inward)[] edges =
+        [
+            (true, 0, 1),
+            (true, width, -1),
+            (false, 0, 1),
+            (false, height, -1),
+        ];
+        foreach (var (alongX, edge, inward) in edges)
+        {
+            var input = polygon;
+            polygon = new List<Point>();
+            for (var index = 0; index < input.Count; index++)
+            {
+                var a = input[index];
+                var b = input[(index + 1) % input.Count];
+                var aValue = alongX ? a.X : a.Y;
+                var bValue = alongX ? b.X : b.Y;
+                var aInside = inward * (aValue - edge) >= 0;
+                var bInside = inward * (bValue - edge) >= 0;
+                if (aInside != bInside)
+                {
+                    var t = (edge - aValue) / (bValue - aValue);
+                    polygon.Add(
+                        alongX ? new Point(edge, a.Y + t * (b.Y - a.Y)) : new Point(a.X + t * (b.X - a.X), edge)
+                    );
+                }
+
+                if (bInside)
+                {
+                    polygon.Add(b);
+                }
+            }
+        }
+
+        return polygon;
+    }
+
+    /// <summary>The area of a polygon, in square CSS pixels, as upstream's <c>polygonArea</c>.</summary>
+    private static double PolygonArea(IReadOnlyList<Point> polygon)
+    {
+        var twice = 0.0;
+        for (var index = 0; index < polygon.Count; index++)
+        {
+            var a = polygon[index];
+            var b = polygon[(index + 1) % polygon.Count];
+            twice += (a.X * b.Y) - (b.X * a.Y);
+        }
+
+        return Math.Abs(twice) / 2;
+    }
+
+    /// <summary>
     /// The page point the port's Playwright click should aim at for an element inside a child frame, following upstream's <c>actionableTarget</c>
     /// aim (e2e-inc/e2e#4099): the centre of the element's part the page viewport shows when that is a clean hit through every frame and the
-    /// frame is not scaled, else the in-frame point, aiming at the part the page viewport and the frame show when the frame clips it. Null when
-    /// the element is not actionable now, the frame cannot be read, or the element needs no in-frame aim, so the caller keeps Playwright's own
-    /// click and its retries. .NET-only: on the Playwright path this supplies the click <c>Position</c> Playwright itself computes wrongly.
+    /// frame is not scaled, else the in-frame point, aiming at the part the page viewport and the frame show when the frame clips it. A turned
+    /// element aims at the middle of its drawn shape (e2e-inc/e2e#4031). Null when the element is not actionable now, the frame cannot be read,
+    /// or the element needs no in-frame aim, so the caller keeps Playwright's own click and its retries. .NET-only: on the Playwright path this
+    /// supplies the click <c>Position</c> Playwright itself computes wrongly.
     /// </summary>
-    internal static async Task<Point?> TrySubframeClickPointAsync(
+    internal static async Task<SubframeClickPoint?> TrySubframeClickPointAsync(
         IPage page,
         IElementHandle element,
         OperationBudget budget
@@ -1071,12 +1204,7 @@ internal static class WebTouch
                     }
                 )
                 .ConfigureAwait(false);
-            if (
-                probed is null
-                || probed.Detached == true
-                || probed.Turned == true
-                || (!probed.Ok && probed.Covered != true)
-            )
+            if (probed is null || probed.Detached == true || (!probed.Ok && probed.Covered != true))
             {
                 return null;
             }
@@ -1091,14 +1219,46 @@ internal static class WebTouch
                     hundredths: true
                 )
                 .ConfigureAwait(false);
-            var chosen = aimed ?? (probed.Ok ? probed : null);
-            if (chosen is null)
+            Point? local = aimed?.Point is { } aimedPoint ? new Point(aimedPoint.X, aimedPoint.Y) : null;
+            if (local is null)
+            {
+                if (probed.Ok)
+                {
+                    local = new Point(probed.Point?.X ?? 0, probed.Point?.Y ?? 0);
+                    if (probed.Turned is { } view)
+                    {
+                        var (quadPoint, quadReason) = await AimAtQuadsAsync(element, view, attempt, closedRootsKey)
+                            .ConfigureAwait(false);
+                        if (quadReason is not null)
+                        {
+                            return null;
+                        }
+
+                        if (quadPoint is { } point)
+                        {
+                            local = point;
+                        }
+                    }
+                }
+                else if (probed.Turned is { } view)
+                {
+                    var (quadPoint, _) = await AimAtQuadsAsync(element, view, attempt, closedRootsKey)
+                        .ConfigureAwait(false);
+                    if (quadPoint is not { } point)
+                    {
+                        return null;
+                    }
+
+                    local = point;
+                }
+            }
+
+            if (local is not { } chosen)
             {
                 return null;
             }
 
-            var local = new Point(chosen.Point?.X ?? 0, chosen.Point?.Y ?? 0);
-            var first = await ToPageAsync(page, frame, local, null, attempt, closedRootsKey).ConfigureAwait(false);
+            var first = await ToPageAsync(page, frame, chosen, null, attempt, closedRootsKey).ConfigureAwait(false);
             if (first is null || !first.Mapped)
             {
                 return null;
@@ -1110,7 +1270,7 @@ internal static class WebTouch
                         page,
                         element,
                         frame,
-                        local,
+                        chosen,
                         first,
                         attempt,
                         closedRootsKey,
@@ -1119,12 +1279,12 @@ internal static class WebTouch
                     .ConfigureAwait(false);
                 if (shown is not null)
                 {
-                    local = shown.Value.Local;
+                    chosen = shown.Value.Local;
                     first = shown.Value.Placed;
                 }
             }
 
-            return first.Hit ? first.Point : null;
+            return first.Hit ? new SubframeClickPoint(first.Point, first.Scaled) : null;
         }
         catch (OperationCanceledException)
         {
@@ -1191,13 +1351,51 @@ internal static class WebTouch
                 ? null
                 : await AimFrameInPageAsync(page, element, frame, probed, budget, closedRootsKey, hundredths)
                     .ConfigureAwait(false);
-            var chosen = aimed ?? (probed.Ok ? probed : null);
-            if (chosen is null)
+            TouchProbeDto? chosen = aimed;
+            if (chosen is null && probed.Ok)
+            {
+                chosen = probed;
+                if (probed.Turned is { } view)
+                {
+                    var (quadPoint, quadReason) = await AimAtQuadsAsync(element, view, budget, closedRootsKey)
+                        .ConfigureAwait(false);
+                    if (quadReason is not null)
+                    {
+                        covered = true;
+                        reason = quadReason;
+                        chosen = null;
+                    }
+                    else if (quadPoint is { } point)
+                    {
+                        chosen = new TouchProbeDto
+                        {
+                            Ok = true,
+                            Point = new TouchPointDto { X = point.X, Y = point.Y },
+                        };
+                    }
+                }
+            }
+            else if (chosen is null)
             {
                 covered = probed.Covered == true || probed.Outside == true;
                 reason = probed.Reason ?? reason;
+                if (probed.Turned is { } view)
+                {
+                    var (quadPoint, _) = await AimAtQuadsAsync(element, view, budget, closedRootsKey)
+                        .ConfigureAwait(false);
+                    if (quadPoint is { } point)
+                    {
+                        covered = false;
+                        chosen = new TouchProbeDto
+                        {
+                            Ok = true,
+                            Point = new TouchPointDto { X = point.X, Y = point.Y },
+                        };
+                    }
+                }
             }
-            else
+
+            if (chosen is not null)
             {
                 var local = new Point(chosen.Point?.X ?? 0, chosen.Point?.Y ?? 0);
                 if (frame.ParentFrame is null)
