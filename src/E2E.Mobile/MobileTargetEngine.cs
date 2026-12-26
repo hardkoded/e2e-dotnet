@@ -18,20 +18,20 @@ public static class MobileTargetEngine
 {
     /// <summary>Builds the engine of <paramref name="target"/>, which drives a local device.</summary>
     /// <exception cref="ConfigurationException"><c>INVALID_CONFIG</c>: the platform is not a device, the app is missing, or <c>E2E_MOBILE_PROVIDER</c> asks for a hosted device this host has none of.</exception>
-    public static Engine<MobileWorkerData> Create(TargetConfig target) =>
+    public static Engine<MobileResource> Create(TargetConfig target) =>
         Create(target, Environment.GetEnvironmentVariable, null);
 
     /// <summary>
     /// Builds the engine of <paramref name="target"/>. With <c>E2E_MOBILE_PROVIDER</c> set to a name other than <c>local</c>,
     /// <paramref name="hostedProvider"/> makes that provider, or throws <c>INVALID_CONFIG</c> for a name it does not know.
     /// </summary>
-    public static Engine<MobileWorkerData> Create(TargetConfig target, Func<string, IDeviceProvider> hostedProvider)
+    public static Engine<MobileResource> Create(TargetConfig target, Func<string, IDeviceProvider> hostedProvider)
     {
         ArgumentNullException.ThrowIfNull(hostedProvider);
         return Create(target, Environment.GetEnvironmentVariable, hostedProvider);
     }
 
-    internal static Engine<MobileWorkerData> Create(
+    internal static Engine<MobileResource> Create(
         TargetConfig target,
         Func<string, string?> environment,
         Func<string, IDeviceProvider>? hostedProvider

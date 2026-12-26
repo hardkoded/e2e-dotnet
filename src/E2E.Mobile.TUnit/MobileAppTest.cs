@@ -22,8 +22,8 @@ namespace E2E.Mobile.TUnit;
 /// </summary>
 public abstract class MobileAppTest : E2ETest
 {
-    private Engine<MobileWorkerData>? _engine;
-    private Engine<MobileWorkerData>? _pending;
+    private Engine<MobileResource>? _engine;
+    private Engine<MobileResource>? _pending;
 
     /// <summary>The bundle id on iOS and the package on Android: <c>targets[0].app.bundleId</c>.</summary>
     protected virtual string AppId => MobileAppHost.AppId(Config);
@@ -68,7 +68,7 @@ public abstract class MobileAppTest : E2ETest
     protected override IReadOnlyDictionary<string, AgentTool>? AgentTools =>
         MobileTools.Create(_pending ??= NewEngine());
 
-    private Engine<MobileWorkerData> NewEngine()
+    private Engine<MobileResource> NewEngine()
     {
         // TUnit runs the base class hooks before the derived ones, and the base hook creates the engine. So the shared engine is made here.
         MobileAppHost.ShareEngine(CreateMobileOptions);

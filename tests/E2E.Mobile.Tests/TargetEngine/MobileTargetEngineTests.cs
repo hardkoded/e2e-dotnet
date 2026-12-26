@@ -44,7 +44,7 @@ public sealed class MobileTargetEngineTests
         ) => throw new InvalidOperationException("nothing is leased when the engine is built");
     }
 
-    private static MobileOptions OptionsOf(Engine<MobileWorkerData> engine) => MobileEngine.RuntimeOf(engine)!.Options;
+    private static MobileOptions OptionsOf(Engine<MobileResource> engine) => MobileEngine.RuntimeOf(engine)!.Options;
 
     [Theory]
     [InlineData("ios", MobilePlatform.Ios)]

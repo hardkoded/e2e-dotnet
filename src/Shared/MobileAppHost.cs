@@ -19,7 +19,7 @@ internal static class MobileAppHost
     // Guards s_engine and AttachesToRunningApp; Gate above guards InstalledDevices.
     private static readonly Lock EngineLock = new();
     private static readonly HashSet<string> InstalledDevices = new(StringComparer.Ordinal);
-    private static Engine<MobileWorkerData>? s_engine;
+    private static Engine<MobileResource>? s_engine;
 
     /// <summary>The next <see cref="ShareEngine"/> starts from no shared engine. .NET-only: a test of the host runs in a process that other tests share.</summary>
     internal static void Reset()
@@ -42,7 +42,7 @@ internal static class MobileAppHost
     }
 
     /// <summary>The engine whose hosted device the run shares, or null when the tests drive a local one.</summary>
-    internal static Engine<MobileWorkerData>? SharedEngine => s_engine;
+    internal static Engine<MobileResource>? SharedEngine => s_engine;
 
     /// <summary>True when the tests attach to an app that is already running (the DevFlow agent): there is no build to install and no relaunch.</summary>
     internal static bool AttachesToRunningApp { get; private set; }
@@ -142,7 +142,7 @@ internal static class MobileAppHost
     /// The engine of one local test attempt. With <see cref="MobileOptions.Devices"/> set, the engine leases one device of the pool
     /// for its attempt, so parallel fixtures take distinct devices from it and a test waits while every device is in use.
     /// </summary>
-    internal static Engine<MobileWorkerData> CreateLocalEngine(Func<IDeviceProvider?, MobileOptions> options)
+    internal static Engine<MobileResource> CreateLocalEngine(Func<IDeviceProvider?, MobileOptions> options)
     {
         var declared = options(null);
         var engine = MobileEngine.Create(declared);
@@ -155,14 +155,14 @@ internal static class MobileAppHost
     }
 
     /// <summary>Checks the app <paramref name="engine"/> drives before the session starts: it may be one a test class set in code, which no config load checks.</summary>
-    internal static void Validate(Engine<MobileWorkerData> engine, string? url)
+    internal static void Validate(Engine<MobileResource> engine, string? url)
     {
         var options = MobileEngine.RuntimeOf(engine)!.Options;
         MobileEngine.Validate(options.App, url, url is not null && E2E.Internal.Urls.NamesFile(url), options.Platform);
     }
 
     /// <summary>Gives back the pool device <paramref name="engine"/> leased for an attempt that could not start.</summary>
-    internal static Task ReleaseUnstartedAttemptAsync(Engine<MobileWorkerData>? engine) =>
+    internal static Task ReleaseUnstartedAttemptAsync(Engine<MobileResource>? engine) =>
         engine is null || MobileEngine.RuntimeOf(engine) is not { } runtime
             ? Task.CompletedTask
             : runtime.ReleaseUnstartedAttemptAsync();

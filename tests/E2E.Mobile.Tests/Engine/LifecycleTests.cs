@@ -276,7 +276,7 @@ public sealed class LifecycleTests
                 }
             );
             var leasedWorker = await leasedEngine.Start!(
-                new EngineStartOptions<MobileWorkerData>
+                new EngineStartOptions<MobileResource>
                 {
                     ProjectRoot = leased.Root,
                     Worker = Assert.Single(preparedLease.Workers!),
@@ -422,12 +422,12 @@ public sealed class LifecycleTests
         new() { Signal = CancellationToken.None, Timeout = TimeSpan.FromSeconds(5) };
 
     private static Task<EngineWorker> StartWorker(
-        Engine<MobileWorkerData> engine,
+        Engine<MobileResource> engine,
         Harness harness,
-        MobileWorkerData? worker = null
+        MobileResource? worker = null
     ) =>
         engine.Start!(
-            new EngineStartOptions<MobileWorkerData>
+            new EngineStartOptions<MobileResource>
             {
                 ProjectRoot = harness.Root,
                 Worker = worker,

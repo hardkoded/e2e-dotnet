@@ -24,7 +24,7 @@ internal sealed class TestEngine
     public MobileRuntime Runtime { get; }
 
     /// <summary>Upstream's <c>h.engine</c>.</summary>
-    public Engine<MobileWorkerData> Definition { get; }
+    public Engine<MobileResource> Definition { get; }
 
     public MobileOptions Options => Runtime.Options;
 
@@ -50,7 +50,7 @@ internal sealed class TestEngine
 
     public IReadOnlyList<MobileSurface> ActiveSurfaces => Runtime.ActiveSurfaces;
 
-    public static implicit operator Engine<MobileWorkerData>(TestEngine engine) => engine.Definition;
+    public static implicit operator Engine<MobileResource>(TestEngine engine) => engine.Definition;
 
     public Task<MobilePrepareResult> PrepareAsync(MobilePrepareInfo info, CancellationToken cancellationToken) =>
         Runtime.PrepareAsync(info, cancellationToken);

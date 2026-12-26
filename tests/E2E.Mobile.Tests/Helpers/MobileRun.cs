@@ -16,7 +16,7 @@ internal static class MobileRun
 {
     /// <summary>Runs the tests on <paramref name="engine"/> in a throwaway project, and returns the run's outcome.</summary>
     public static async Task<RunOutcome> RunAsync(
-        Engine<MobileWorkerData> engine,
+        Engine<MobileResource> engine,
         IReadOnlyList<InMemoryTest> tests,
         IReadOnlyDictionary<string, AgentOptions>? agents = null
     )

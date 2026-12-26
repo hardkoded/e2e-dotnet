@@ -284,7 +284,7 @@ public sealed class ParallelFixturePoolTests
             shared: true
         );
         Assert.NotNull(firstPrepared);
-        var firstEnv = ((MobileWorkerData)firstPrepared.Workers![0]).Env;
+        var firstEnv = ((MobileResource)firstPrepared.Workers![0]).Env;
         var firstSession = await first.Boot(
             "ios",
             0,
@@ -307,7 +307,7 @@ public sealed class ParallelFixturePoolTests
             )
             .WaitAsync(TimeSpan.FromSeconds(10));
         Assert.NotNull(secondPrepared);
-        var secondEnv = ((MobileWorkerData)secondPrepared.Workers![0]).Env;
+        var secondEnv = ((MobileResource)secondPrepared.Workers![0]).Env;
         Assert.Equal("""[{"deviceId":"U-17"}]""", secondEnv[Harness.PoolVariableIn(secondEnv, "IOS")]);
         await second.Engine.FinishAsync(Harness.FinishInfo(targetName: "ios"), CancellationToken.None);
     }

@@ -9,17 +9,17 @@ namespace E2E.Mobile;
 
 /// <summary>
 /// What <see cref="MobileEngine"/>'s <c>Prepare</c> and <c>Start</c> do: bind a device to every worker slot of the run, then start one worker scope
-/// on a slot's <see cref="MobileWorkerData"/>. Upstream's <c>prepare</c> (<c>mobile/src/engine.ts</c>) and <c>startWorker</c> (<c>mobile/src/worker.ts</c>).
+/// on a slot's <see cref="MobileResource"/>. Upstream's <c>prepare</c> (<c>mobile/src/engine.ts</c>) and <c>startWorker</c> (<c>mobile/src/worker.ts</c>).
 /// .NET-only holder name: C# has no free functions.
 /// </summary>
 internal static class MobileWorker
 {
     /// <summary>
     /// Binds a device to every worker slot the run will use (at most <see cref="EnginePrepareOptions.MaxWorkers"/>) and warms each, outside every launch
-    /// budget. The result's <see cref="EnginePrepareResult{TWorkerData}.Workers"/> hold one <see cref="MobileWorkerData"/> per bound device, and its
+    /// budget. The result's <see cref="EnginePrepareResult{TWorkerData}.Workers"/> hold one <see cref="MobileResource"/> per bound device, and its
     /// <c>Dispose</c> closes the sessions the run kept open and releases the leases. Upstream's <c>prepare</c>.
     /// </summary>
-    internal static async Task<EnginePrepareResult<MobileWorkerData>> PrepareAsync(
+    internal static async Task<EnginePrepareResult<MobileResource>> PrepareAsync(
         MobileRuntime runtime,
         EnginePrepareOptions options
     )
@@ -50,14 +50,14 @@ internal static class MobileWorker
                 options.Signal
             )
             .ConfigureAwait(false);
-        return new EnginePrepareResult<MobileWorkerData>
+        return new EnginePrepareResult<MobileResource>
         {
             Workers = prepared.Workers is { } count
                 ?
                 [
                     .. Enumerable
                         .Range(0, count)
-                        .Select(slot => new MobileWorkerData
+                        .Select(slot => new MobileResource
                         {
                             RunId = options.RunId,
                             TargetName = options.TargetName,
@@ -91,7 +91,7 @@ internal static class MobileWorker
     /// a run id of its own. Each <see cref="EngineWorker.Open"/> is one attempt's handle: the first drives the worker's device, a further one (upstream's
     /// <c>openAnother</c>) another free device under a session named after the worker's. Upstream's <c>startWorker</c>.
     /// </summary>
-    internal static Task<EngineWorker> StartAsync(MobileRuntime runtime, EngineStartOptions<MobileWorkerData> options)
+    internal static Task<EngineWorker> StartAsync(MobileRuntime runtime, EngineStartOptions<MobileResource> options)
     {
         ArgumentNullException.ThrowIfNull(runtime);
         ArgumentNullException.ThrowIfNull(options);

@@ -58,7 +58,7 @@ using NUnit.Framework;
 public abstract class MyAppTest : E2ETest
 {
     // One engine for the whole run: the run prepares it before the first test and releases it after the last.
-    private static readonly Engine<MobileWorkerData> DevFlow = MobileEngine.Create(
+    private static readonly Engine<MobileResource> DevFlow = MobileEngine.Create(
         new MobileOptions
         {
             Platform = MobilePlatform.Ios,

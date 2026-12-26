@@ -12,11 +12,11 @@ using E2E.Engine;
 namespace E2E.Mobile;
 
 /// <summary>
-/// What <see cref="MobileEngine"/>'s <c>Prepare</c> hands one worker's <c>Start</c> (upstream's <c>MobileWorkerData</c>, <c>mobile/src/bindings.ts</c>): the run and
+/// What <see cref="MobileEngine"/>'s <c>Prepare</c> hands one worker's <c>Start</c> (upstream's <c>MobileResource</c>, <c>mobile/src/bindings.ts</c>): the run and
 /// target the worker belongs to, its slot, and the environment the pool's binding of the target travels in. .NET-only shape: upstream's worker data is the
 /// slot's resource itself; this port's pool keeps its bindings behind <see cref="DeviceBindings.Variable"/>, so the worker data names them.
 /// </summary>
-public sealed record MobileWorkerData
+public sealed record MobileResource
 {
     /// <summary>The run <c>Prepare</c> bound the devices for.</summary>
     public required string RunId { get; init; }

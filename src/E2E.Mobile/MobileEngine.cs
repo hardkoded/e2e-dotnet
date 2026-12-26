@@ -9,7 +9,7 @@ using E2E.Internal;
 namespace E2E.Mobile;
 
 /// <summary>
-/// The agent-device engine for e2e: a mobile body built as <see cref="Engine{TWorkerData}"/> (<see cref="MobileWorkerData"/>), validated by the
+/// The agent-device engine for e2e: a mobile body built as <see cref="Engine{TWorkerData}"/> (<see cref="MobileResource"/>), validated by the
 /// same rules and graded by the same capabilities as any other engine. Upstream's <c>mobile()</c> in <c>@e2e-dev/mobile</c> <c>engine.ts</c>; it
 /// contributes the <see cref="Device"/> members on <c>context</c> and as the deprecated <c>device</c> alias, the way the browser engine
 /// contributes <c>browser</c>. .NET-only holder name: C# has no free functions. A worker owns one <see cref="MobileSurface"/> per worker
@@ -40,7 +40,7 @@ public static class MobileEngine
     /// <summary>
     /// Creates one agent-device engine: one device per worker; a test launches the pinned app with <c>app.open()</c>. Upstream's
     /// <c>mobile(options)</c>. Core opens it through <c>Prepare</c>, which binds one device per worker slot and hands each worker its
-    /// <see cref="MobileWorkerData"/>, and <c>Start</c>, whose <c>EngineWorker.Open</c> returns one attempt's <c>EngineSessionHandle</c>. Its
+    /// <see cref="MobileResource"/>, and <c>Start</c>, whose <c>EngineWorker.Open</c> returns one attempt's <c>EngineSessionHandle</c>. Its
     /// <c>Extend</c> adds the device members on <c>context</c> (and the deprecated <c>device</c> alias), the metadata naming the device, the app's
     /// builds, the screen's viewport and selector, and the keyboard's <c>IsShownAsync</c>. A device keeps permissions, keychain, and installed apps
     /// from one attempt to the next. Contract v2 has no manifest <c>selectsDevice</c>, <c>grantsAllPermissions</c>, <c>isolation</c>, or
@@ -49,7 +49,7 @@ public static class MobileEngine
     /// </summary>
     /// <param name="options">The engine's options. Needs a platform.</param>
     /// <exception cref="ConfigurationException"><c>INVALID_CONFIG</c>: the options are invalid.</exception>
-    public static Engine<MobileWorkerData> Create(MobileOptions options)
+    public static Engine<MobileResource> Create(MobileOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
         return BuildEngine(new MobileRuntime(options));
@@ -57,15 +57,15 @@ public static class MobileEngine
 
     /// <summary>
     /// Assembles the v2 engine for one runtime, which <see cref="Create"/> returns: the seam unit tests script. Upstream's <c>buildEngine</c>:
-    /// <c>Prepare</c> binds a device per worker slot and hands each worker its <see cref="MobileWorkerData"/>, <c>Start</c> starts one worker
+    /// <c>Prepare</c> binds a device per worker slot and hands each worker its <see cref="MobileResource"/>, <c>Start</c> starts one worker
     /// scope on it, and each <c>Open</c> of that worker is one attempt's handle (the first on the worker's own device, a further one, as
     /// upstream's <c>openAnother</c>, on another free device).
     /// </summary>
-    internal static Engine<MobileWorkerData> BuildEngine(MobileRuntime runtime)
+    internal static Engine<MobileResource> BuildEngine(MobileRuntime runtime)
     {
         ArgumentNullException.ThrowIfNull(runtime);
         var platform = runtime.Options.Platform.WireName();
-        var engine = new Engine<MobileWorkerData>
+        var engine = new Engine<MobileResource>
         {
             Name = Name,
             Version = EngineVersion,

@@ -31,7 +31,7 @@ internal sealed class TestWorker
     ) => await StartAsync(h.Engine.Definition, h.Root, workerSlot, runId, env, log, getReservedResources);
 
     public static async Task<TestWorker> StartAsync(
-        Engine<MobileWorkerData> engine,
+        Engine<MobileResource> engine,
         string projectRoot,
         int workerSlot = 0,
         string runId = "run-1",
@@ -42,10 +42,10 @@ internal sealed class TestWorker
     ) =>
         new(
             await engine.Start!(
-                new EngineStartOptions<MobileWorkerData>
+                new EngineStartOptions<MobileResource>
                 {
                     ProjectRoot = projectRoot,
-                    Worker = new MobileWorkerData
+                    Worker = new MobileResource
                     {
                         RunId = runId,
                         TargetName = targetName,

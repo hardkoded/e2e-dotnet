@@ -38,7 +38,7 @@ device when its session opens and releases it when the session closes.
 
 
 ```csharp
-public static Engine<MobileWorkerData> Create(TargetConfig target)
+public static Engine<MobileResource> Create(TargetConfig target)
 ```
 
 
@@ -50,7 +50,7 @@ Builds the engine of `target`, which drives a local device.
 | --- | --- | --- |
 | `target` | [TargetConfig](/api/E2E/TargetConfig/) |  |
 
-**Returns:** `Engine<MobileWorkerData>`
+**Returns:** `Engine<MobileResource>`
 
 **Exceptions**
 
@@ -64,7 +64,7 @@ Builds the engine of `target`, which drives a local device.
 
 
 ```csharp
-public static Engine<MobileWorkerData> Create(TargetConfig target, Func<string, IDeviceProvider> hostedProvider)
+public static Engine<MobileResource> Create(TargetConfig target, Func<string, IDeviceProvider> hostedProvider)
 ```
 
 
@@ -78,7 +78,7 @@ Builds the engine of `target`. With `E2E_MOBILE_PROVIDER` set to a name other th
 | `target` | [TargetConfig](/api/E2E/TargetConfig/) |  |
 | `hostedProvider` | [Func&lt;string, IDeviceProvider&gt;](https://learn.microsoft.com/dotnet/api/system.func-2) |  |
 
-**Returns:** `Engine<MobileWorkerData>`
+**Returns:** `Engine<MobileResource>`
 
 <a id="E2E_Mobile_MobileTargetEngine_DevicePermissionsOf_"></a>
 <a id="E2E_Mobile_MobileTargetEngine_DevicePermissionsOf_System_String_System_Collections_Generic_IReadOnlyDictionary_System_String_E2E_AppPermissionState__"></a>

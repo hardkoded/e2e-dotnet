@@ -21,7 +21,7 @@ public sealed class DeviceTargetsTests
     private static Func<string, string?> Environment(params (string Name, string Value)[] variables) =>
         name => variables.Where(variable => variable.Name == name).Select(variable => variable.Value).FirstOrDefault();
 
-    private static MobileOptions OptionsOf(E2E.Engine.Engine<MobileWorkerData> engine) =>
+    private static MobileOptions OptionsOf(E2E.Engine.Engine<MobileResource> engine) =>
         MobileEngine.RuntimeOf(engine)!.Options;
 
     [Fact]

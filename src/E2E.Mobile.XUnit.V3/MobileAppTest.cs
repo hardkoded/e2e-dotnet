@@ -21,8 +21,8 @@ namespace E2E.Mobile.XUnit.V3;
 /// </summary>
 public abstract class MobileAppTest : E2ETest
 {
-    private Engine<MobileWorkerData>? _engine;
-    private Engine<MobileWorkerData>? _pending;
+    private Engine<MobileResource>? _engine;
+    private Engine<MobileResource>? _pending;
 
     /// <summary>The bundle id on iOS and the package on Android: <c>targets[0].app.bundleId</c>.</summary>
     protected virtual string AppId => MobileAppHost.AppId(Config);
@@ -67,7 +67,7 @@ public abstract class MobileAppTest : E2ETest
     protected override IReadOnlyDictionary<string, AgentTool>? AgentTools =>
         MobileTools.Create(_pending ??= NewEngine());
 
-    private Engine<MobileWorkerData> NewEngine() =>
+    private Engine<MobileResource> NewEngine() =>
         MobileAppHost.SharedEngine ?? MobileAppHost.CreateLocalEngine(CreateMobileOptions);
 
     // The hosted device's engine is the run's: its worker keeps the device from test to test.

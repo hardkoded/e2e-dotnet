@@ -94,7 +94,7 @@ public sealed class ManifestTests : StateTestBase
         var releaseFailures = new List<Exception>();
         var cleanup = new EngineDisposeOptions { Timeout = TimeSpan.FromSeconds(10) };
 
-        async Task<EngineSessionHandle> Opened(Engine<MobileWorkerData> engine, MobileWorkerData data, string root)
+        async Task<EngineSessionHandle> Opened(Engine<MobileResource> engine, MobileResource data, string root)
         {
             var (worker, handle) = await StateHarness.LaunchAsync(engine, data, root);
             cleanups.Add(() => worker.Dispose(cleanup));
@@ -185,7 +185,7 @@ public sealed class ManifestTests : StateTestBase
     [Fact]
     public void Create_returns_the_v2_engine_over_the_public_worker_data()
     {
-        Engine<MobileWorkerData> engine = MobileEngine.Create(
+        Engine<MobileResource> engine = MobileEngine.Create(
             new MobileOptions
             {
                 Platform = MobilePlatform.Ios,

@@ -719,7 +719,7 @@ internal sealed class StateHarness
     }
 
     /// <summary>A worker's data for one device bound to slot 0, as <c>prepare</c> leaves it. Upstream's <c>resource</c> of <c>h.start</c>.</summary>
-    public static MobileWorkerData WorkerData(string target, string receiptDir, string? device = null) =>
+    public static MobileResource WorkerData(string target, string receiptDir, string? device = null) =>
         new()
         {
             RunId = "run-1",
@@ -734,14 +734,14 @@ internal sealed class StateHarness
 
     /// <summary>Starts a worker of the v2 engine and opens one handle on it. Upstream's <c>engine.start!(…)</c> then <c>worker.launch(…)</c>.</summary>
     public static async Task<(EngineWorker Worker, EngineSessionHandle Handle)> LaunchAsync(
-        Engine<MobileWorkerData> engine,
-        MobileWorkerData data,
+        Engine<MobileResource> engine,
+        MobileResource data,
         string projectRoot
     )
     {
         var worker = await engine
             .Start!(
-                new EngineStartOptions<MobileWorkerData>
+                new EngineStartOptions<MobileResource>
                 {
                     Worker = data,
                     ProjectRoot = projectRoot,

@@ -1,6 +1,6 @@
 ---
 title: "MobileEngine"
-description: "The agent-device engine for e2e: a mobile body built as Engine<T> (MobileWorkerData), validated by the same rules and graded by the same capabilities as any..."
+description: "The agent-device engine for e2e: a mobile body built as Engine<T> (MobileResource), validated by the same rules and graded by the same capabilities as any ot..."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public static class MobileEngine
 ```
 
 
-The agent-device engine for e2e: a mobile body built as `Engine<T>` ([MobileWorkerData](/api/E2E.Mobile/MobileWorkerData/)), validated by the
+The agent-device engine for e2e: a mobile body built as `Engine<T>` ([MobileResource](/api/E2E.Mobile/MobileResource/)), validated by the
 same rules and graded by the same capabilities as any other engine. Upstream's `mobile()` in `@e2e-dev/mobile` `engine.ts`; it
 contributes the [Device](/api/E2E.Mobile/Device/) members on `context` and as the deprecated `device` alias, the way the browser engine
 contributes `browser`. .NET-only holder name: C# has no free functions. A worker owns one `MobileSurface` per worker
@@ -83,13 +83,13 @@ The engine's name, `mobile`.
 
 
 ```csharp
-public static Engine<MobileWorkerData> Create(MobileOptions options)
+public static Engine<MobileResource> Create(MobileOptions options)
 ```
 
 
 Creates one agent-device engine: one device per worker; a test launches the pinned app with `app.open()`. Upstream's
 `mobile(options)`. Core opens it through `Prepare`, which binds one device per worker slot and hands each worker its
-[MobileWorkerData](/api/E2E.Mobile/MobileWorkerData/), and `Start`, whose `EngineWorker.Open` returns one attempt's `EngineSessionHandle`. Its
+[MobileResource](/api/E2E.Mobile/MobileResource/), and `Start`, whose `EngineWorker.Open` returns one attempt's `EngineSessionHandle`. Its
 `Extend` adds the device members on `context` (and the deprecated `device` alias), the metadata naming the device, the app's
 builds, the screen's viewport and selector, and the keyboard's `IsShownAsync`. A device keeps permissions, keychain, and installed apps
 from one attempt to the next. Contract v2 has no manifest `selectsDevice`, `grantsAllPermissions`, `isolation`, or
@@ -102,7 +102,7 @@ permissions (`all` included) are read as declared.
 | --- | --- | --- |
 | `options` | [MobileOptions](/api/E2E.Mobile/MobileOptions/) | The engine's options. Needs a platform. |
 
-**Returns:** `Engine<MobileWorkerData>`
+**Returns:** `Engine<MobileResource>`
 
 **Exceptions**
 
