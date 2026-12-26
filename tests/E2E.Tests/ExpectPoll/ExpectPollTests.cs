@@ -46,7 +46,7 @@ public sealed class ExpectPollTests
     {
         var message = await FailsWith(() => Expect.Poll(() => "running", Options(100, 10)).ToBeAsync("done"));
         Assert.StartsWith("expect.poll(...).toBe(...) timed out after 100 ms\n", message, StringComparison.Ordinal);
-        Assert.EndsWith("last: received \"running\", expected \"done\"", message, StringComparison.Ordinal);
+        Assert.EndsWith("last: expected \"running\" to be \"done\"", message, StringComparison.Ordinal);
         Assert.Equal(2, message.Split('\n').Length);
     }
 
@@ -101,7 +101,7 @@ public sealed class ExpectPollTests
 
         var message = await FailsWith(() => Expect.Poll(() => "running", Options(60, 10)).Not.ToBeAsync("running"));
         Assert.StartsWith("expect.poll(...).not.toBe(...) timed out after 60 ms", message, StringComparison.Ordinal);
-        Assert.Contains("last: received \"running\", expected not \"running\"", message, StringComparison.Ordinal);
+        Assert.Contains("last: expected \"running\" not to be \"running\"", message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -143,7 +143,7 @@ public sealed class ExpectPollTests
             [
                 "expect.poll(...).toBe(...) timed out after 60 ms",
                 "the batch never finished",
-                "last: received \"running\", expected \"done\"",
+                "last: expected \"running\" to be \"done\"",
             ],
             message.Split('\n')
         );
@@ -201,7 +201,7 @@ public sealed class ExpectPollTests
                 )
                 .ToBeAsync("done")
         );
-        Assert.EndsWith("last: received \"running\", expected \"done\"", message, StringComparison.Ordinal);
+        Assert.EndsWith("last: expected \"running\" to be \"done\"", message, StringComparison.Ordinal);
         Assert.Equal(2, reads);
     }
 

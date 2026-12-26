@@ -4,6 +4,7 @@
 
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using E2E.Internal;
 using E2E.Tests.Core;
@@ -22,6 +23,8 @@ public sealed class NotAwaitedRun : IAsyncLifetime
 
     private FixtureProject? _project;
 
+    private string? _output;
+
     private int _abandonedReads;
 
     internal RunOutcome Outcome { get; private set; } = null!;
@@ -30,11 +33,16 @@ public sealed class NotAwaitedRun : IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        _project = RunProject.CreateProject();
+        // A report names a source only inside the project root, so the root is this test project, and the run writes under its obj directory.
+        var output = "obj/not-awaited-run/" + Guid.NewGuid().ToString("n");
+        _project = new FixtureProject(ProjectRoot());
+        _output = Path.Combine(_project.Dir, output);
         Outcome = await RunProject.RunExistingAsync(
             _project,
             new RunProjectOptions
             {
+                Config = $$"""{"output":"{{output}}"}""",
+                CacheDir = Path.Combine(_output, "cache"),
                 EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(
                     new CoreFakeEngine(state: true)
                     {
@@ -66,9 +74,16 @@ public sealed class NotAwaitedRun : IAsyncLifetime
 
     public Task DisposeAsync()
     {
-        _project?.Cleanup();
+        if (_output is { } output && Directory.Exists(output))
+        {
+            Directory.Delete(output, recursive: true);
+        }
+
         return Task.CompletedTask;
     }
+
+    private static string ProjectRoot([CallerFilePath] string testFile = "") =>
+        Path.GetDirectoryName(Path.GetDirectoryName(testFile))!;
 
     private static InMemoryTest Test(string file, string title, Func<E2ESession, Task> body) =>
         new(title, body) { File = file };
@@ -536,6 +551,8 @@ public sealed class NotAwaitedRun : IAsyncLifetime
 /// </summary>
 public sealed partial class ExpectPollNotAwaitedInARunTests(NotAwaitedRun run) : IClassFixture<NotAwaitedRun>
 {
+    private const string SourceFile = "ExpectPollScope/ExpectPollNotAwaitedInARunTests.cs";
+
     private const string NotAwaited =
         @"returned before expect\.poll\(\.\.\.\)\.toBe\(\.\.\.\) finished; put `await` in front of every expect\.poll, resolves, rejects, and toPass matcher\z";
 
@@ -554,15 +571,15 @@ public sealed partial class ExpectPollNotAwaitedInARunTests(NotAwaitedRun run) :
     [Fact]
     public void Partial_produces_a_schema_valid_report_and_fails_the_run() => Assert.Equal(1, run.Outcome.ExitCode);
 
-    /// <summary>Partial: a report names a source only inside the project root, a temporary directory here, so the line of the call is not checked.</summary>
     [Fact]
-    public void Partial_fails_the_body_that_returned_before_its_poll_finished_at_the_line_of_the_call()
+    public void Fails_the_body_that_returned_before_its_poll_finished_at_the_line_of_the_call()
     {
         var attempt = Attempt("an unawaited poll fails the body that started it");
         Assert.Equal("STEP_NOT_AWAITED", attempt.Error?.Code);
         Assert.Equal(E2E.Reports.ErrorPhase.Body, attempt.Error?.Phase);
         Assert.StartsWith("the test body ", attempt.Error?.Message, StringComparison.Ordinal);
         Assert.Matches(NotAwaitedPattern(), attempt.Error!.Message);
+        Assert.Equal(SourceFile, attempt.Error.Source?.File);
         Assert.Empty(attempt.Steps);
         Assert.Empty(attempt.SecondaryErrors);
     }
@@ -576,14 +593,14 @@ public sealed partial class ExpectPollNotAwaitedInARunTests(NotAwaitedRun run) :
         Assert.Equal([("STEP_NOT_AWAITED", E2E.Reports.ErrorPhase.Body)], Codes(attempt.SecondaryErrors));
     }
 
-    /// <summary>Partial: a report names a source only inside the project root, a temporary directory here, so the line of the call is not checked.</summary>
     [Fact]
-    public void Partial_fails_a_body_that_returns_before_a_step_it_started_finished_with_STEP_NOT_AWAITED()
+    public void Fails_a_body_that_returns_before_a_step_it_started_finished_with_STEP_NOT_AWAITED()
     {
         var attempt = Attempt("a step call without await");
         Assert.Equal("STEP_NOT_AWAITED", attempt.Error?.Code);
         Assert.Equal(E2E.Reports.ErrorPhase.Body, attempt.Error?.Phase);
         Assert.Contains("app.open", attempt.Error?.Message, StringComparison.Ordinal);
+        Assert.Equal(SourceFile, attempt.Error?.Source?.File);
         var step = Assert.Single(attempt.Steps);
         Assert.Equal("app.open", step.Api);
         Assert.Equal(E2E.Reports.StepStatus.Failed, step.Status);
@@ -650,15 +667,15 @@ public sealed partial class ExpectPollNotAwaitedInARunTests(NotAwaitedRun run) :
         Assert.Null(attempt.ExpectedFailure);
     }
 
-    /// <summary>Partial: a report names a source only inside the project root, a temporary directory here, so the line of the call is not checked.</summary>
     [Fact]
-    public void Partial_fails_the_test_whose_afterEach_beforeEach_or_fixture_teardown_left_a_poll_running()
+    public void Fails_the_test_whose_afterEach_beforeEach_or_fixture_teardown_left_a_poll_running()
     {
         var afterEach = Attempt("owns the afterEach poll");
         Assert.Equal("STEP_NOT_AWAITED", afterEach.Error?.Code);
         Assert.Equal(E2E.Reports.ErrorPhase.AfterEach, afterEach.Error?.Phase);
         Assert.StartsWith("the afterEach hook ", afterEach.Error?.Message, StringComparison.Ordinal);
         Assert.Matches(NotAwaitedPattern(), afterEach.Error!.Message);
+        Assert.Equal(SourceFile, afterEach.Error.Source?.File);
 
         var beforeEach = Attempt("owns the beforeEach poll");
         Assert.Equal("STEP_NOT_AWAITED", beforeEach.Error?.Code);
@@ -689,9 +706,8 @@ public sealed partial class ExpectPollNotAwaitedInARunTests(NotAwaitedRun run) :
         Assert.NotEqual(E2E.Reports.ResultStatus.Passed, Result("sits under the beforeAll poll").Status);
     }
 
-    /// <summary>Partial: a report names a source only inside the project root, a temporary directory here, so the line of the call is not checked.</summary>
     [Fact]
-    public void Partial_fails_the_attempt_at_an_unawaited_toPass_call()
+    public void Fails_the_attempt_at_an_unawaited_toPass_call()
     {
         var attempt = Attempt("an unawaited toPass fails the body that started it");
         Assert.Equal("STEP_NOT_AWAITED", attempt.Error?.Code);
@@ -700,6 +716,7 @@ public sealed partial class ExpectPollNotAwaitedInARunTests(NotAwaitedRun run) :
             attempt.Error?.Message,
             StringComparison.Ordinal
         );
+        Assert.Equal(SourceFile, attempt.Error?.Source?.File);
         Assert.Empty(attempt.SecondaryErrors);
     }
 
@@ -801,10 +818,9 @@ public sealed partial class ExpectPollNotAwaitedInARunTests(NotAwaitedRun run) :
         );
     }
 
-    /// <summary>A poll matcher's last line reads <c>received X, expected Y</c> in the port, where upstream's reads <c>expected X to be Y</c>.</summary>
     [Theory]
     [InlineData("the test deadline keeps the last failed toPass try", "last: job still running")]
-    [InlineData("the test deadline keeps the last failed poll read", "last: received \"running\", expected \"done\"")]
+    [InlineData("the test deadline keeps the last failed poll read", "last: expected \"running\" to be \"done\"")]
     public void Reports_TEST_TIMEOUT_and_the_last_assertion_failure(string title, string last)
     {
         var attempt = Attempt(title);

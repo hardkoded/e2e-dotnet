@@ -66,6 +66,9 @@ internal sealed partial class StepRecorder : IStepReport
     // The owner each running step was started by, as the error for one left running names it.
     private readonly Dictionary<string, string> _owners = [];
 
+    // The call site of each step still running, which the error of one left un-awaited is thrown at (upstream's <c>step.stack</c>).
+    private readonly Dictionary<string, StackTrace> _stacks = [];
+
     // IDs of steps whose bodies are still executing.
     private readonly HashSet<string> _running = [];
 
@@ -862,6 +865,7 @@ internal sealed partial class StepRecorder : IStepReport
             {
                 _running.Remove(record.Id);
                 _owners.Remove(record.Id);
+                _stacks.Remove(record.Id);
                 _pending.Remove(record.Id);
                 _reading.Remove(record.Id);
                 _named.Remove(record.Id);
@@ -1147,6 +1151,7 @@ internal sealed partial class StepRecorder : IStepReport
 
             _running.Add(record.Id);
             _owners[record.Id] = Owner;
+            _stacks[record.Id] = stack;
             _cutsOnClose[record.Id] = new TaskCompletionSource<Exception>(
                 TaskCreationOptions.RunContinuationsAsynchronously
             );
@@ -1367,6 +1372,7 @@ internal sealed partial class StepRecorder : IStepReport
             {
                 _running.Remove(record.Id);
                 _owners.Remove(record.Id);
+                _stacks.Remove(record.Id);
                 _pending.Remove(record.Id);
                 _reading.Remove(record.Id);
                 _named.Remove(record.Id);
@@ -1668,6 +1674,7 @@ internal sealed partial class StepRecorder : IStepReport
             Task? task;
             lock (_gate)
             {
+                AbandonedWork.RelocateStack(error, _stacks.GetValueOrDefault(step.Id));
                 _abandoned.Add(step.Id);
                 _pending.TryGetValue(step.Id, out task);
                 if (task is not null)
@@ -1696,6 +1703,7 @@ internal sealed partial class StepRecorder : IStepReport
             {
                 _running.Remove(record.Id);
                 _owners.Remove(record.Id);
+                _stacks.Remove(record.Id);
                 _pending.Remove(record.Id);
                 _reading.Remove(record.Id);
                 _named.Remove(record.Id);
