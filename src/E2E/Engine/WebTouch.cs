@@ -1406,6 +1406,114 @@ internal static class WebTouch
         );
     }
 
+    /// <summary>The target's box in its own frame's viewport, as the page serializes it: what <see cref="ConfirmAsync"/> compares.</summary>
+    internal static async Task<string?> BoxAsync(IElementHandle target, OperationBudget budget)
+    {
+        var box = await OpAsync<JsonElement?>(target, "box", [], budget).ConfigureAwait(false);
+        return box?.GetRawText();
+    }
+
+    /// <summary>
+    /// Upstream's <c>confirm</c> in <c>dragTo</c>: the point to release at when the drop target still holds where it was found before the
+    /// drag's first move, else null so the caller finds it again. A cover that the drag's start puts over a target that did not move is
+    /// left to take the drop.
+    /// </summary>
+    internal static async Task<Point?> ConfirmAsync(
+        IPage page,
+        IElementHandle target,
+        ActionableTarget found,
+        string? box,
+        OperationBudget budget
+    )
+    {
+        try
+        {
+            var still = await OpAsync<TouchProbeDto>(
+                    target,
+                    "hitTest",
+                    new Dictionary<string, object?> { ["x"] = found.Local.X, ["y"] = found.Local.Y },
+                    budget
+                )
+                .ConfigureAwait(false);
+            if (still is null || still.Detached == true)
+            {
+                return null;
+            }
+
+            if (!still.Ok && (box is null || await BoxAsync(target, budget).ConfigureAwait(false) != box))
+            {
+                return null;
+            }
+
+            var frame = await ElementFrameAsync(target).ConfigureAwait(false);
+            var placed = await ToPageAsync(page, frame, found.Local, null, budget, DocumentScripts.ClosedShadowRootsKey)
+                .ConfigureAwait(false);
+            if (placed is not { Hit: true })
+            {
+                return null;
+            }
+
+            var now = Whole(placed.Point);
+            var was = Whole(found.Point);
+            return now.X == was.X && now.Y == was.Y ? Hundredths(placed.Point) : null;
+        }
+        catch (Exception ex)
+            when (!page.IsClosed && (ex is PlaywrightException or EngineException { Code: EngineErrorCodes.NodeStale }))
+        {
+            // Upstream's confirm finds the target again when a check of the earlier find fails.
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Whether the drop target takes the drag without a scroll: its point is in view and uncovered, in its frame and the frame's parents
+    /// (upstream's <c>visibleWithoutScroll</c> in <c>dragTo</c>).
+    /// </summary>
+    internal static async Task<bool> VisibleWithoutScrollAsync(
+        IPage page,
+        IElementHandle target,
+        OperationBudget budget
+    )
+    {
+        try
+        {
+            var probe = await OpAsync<TouchProbeDto>(
+                    target,
+                    "probe",
+                    new Dictionary<string, object?> { ["enabled"] = false, ["scroll"] = false },
+                    budget
+                )
+                .ConfigureAwait(false);
+            if (probe is not { Ok: true })
+            {
+                return false;
+            }
+
+            var frame = await ElementFrameAsync(target).ConfigureAwait(false);
+            var local = new Point(probe.Point?.X ?? 0, probe.Point?.Y ?? 0);
+            var placed = await ToPageAsync(page, frame, local, null, budget, DocumentScripts.ClosedShadowRootsKey)
+                .ConfigureAwait(false);
+            return placed is { Hit: true };
+        }
+        catch (Exception ex)
+            when (!page.IsClosed && (ex is PlaywrightException or EngineException { Code: EngineErrorCodes.NodeStale }))
+        {
+            return false;
+        }
+    }
+
+    private static Task<T> OpAsync<T>(
+        IElementHandle element,
+        string op,
+        Dictionary<string, object?> args,
+        OperationBudget budget
+    )
+    {
+        args["op"] = op;
+        args["closedRootsKey"] = DocumentScripts.ClosedShadowRootsKey;
+        return budget.WithinAsync(element.EvaluateAsync<T>(PageScript.TouchProbe, args));
+    }
+
     internal static async Task<ActionableTarget> DropTargetAsync(
         IPage page,
         IElementHandle target,

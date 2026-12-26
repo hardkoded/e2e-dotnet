@@ -1431,22 +1431,31 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         Assert.Equal("de", await own.Page.EvaluateAsync<string>("() => document.querySelector('#lang').value"));
     }
 
-    /// <summary>Partial: taps only. Playwright's drag does not drop on the bar narrower than a pixel.</summary>
     [Fact]
-    public async Task Partial_Taps_and_drops_onto_an_svg_bar_narrower_than_a_pixel_in_the_page_and_in_a_frame_that_moves_by_a_fraction_of_a_pixel_during_the_drag()
+    public async Task Taps_and_drops_onto_an_svg_bar_narrower_than_a_pixel_in_the_page_and_in_a_frame_that_moves_by_a_fraction_of_a_pixel_during_the_drag()
     {
         await using var own = await TabAsync("/subpixel-bars");
         await own.Page.WaitForFunctionAsync(
             "() => document.querySelector('#f').contentDocument?.querySelector('#bar') != null"
         );
-        await own.PerformAsync(await own.OnlyAsync("#bar"), new LocatorAction.Tap(), 2_000);
-        Assert.Equal(["click"], await own.Page.EvaluateAsync<string[]>("() => globalThis.hits"));
+        var bar = await own.OnlyAsync("#bar");
+        await own.PerformAsync(bar, new LocatorAction.Tap(), 2_000);
+        await own.PerformAsync(await own.OnlyAsync("#src"), new LocatorAction.DragTo(bar.Ref), 5_000);
+        Assert.Equal(["click", "drop"], await own.Page.EvaluateAsync<string[]>("() => globalThis.hits"));
         var framed = await own.OnlyAsync(WebLocators.FrameNode("#f", WebLocators.SelectorNode("#bar")));
         await own.PerformAsync(framed, new LocatorAction.Tap(), 2_000);
         Assert.Equal(
             "yes",
             await own.Page.EvaluateAsync<string>(
                 "() => document.querySelector('#f').contentDocument.querySelector('#bar').dataset.clicked"
+            )
+        );
+        await own.Page.EvaluateAsync("() => { globalThis.shift = true; }");
+        await own.PerformAsync(await own.OnlyAsync("#src"), new LocatorAction.DragTo(framed.Ref), 5_000);
+        Assert.Equal(
+            "yes",
+            await own.Page.EvaluateAsync<string>(
+                "() => document.querySelector('#f').contentDocument.querySelector('#bar').dataset.dropped"
             )
         );
     }

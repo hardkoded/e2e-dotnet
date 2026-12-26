@@ -4213,9 +4213,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         }
 
         /// <summary>
-        /// A pointer drag between two elements, as Playwright's <c>dragTo</c> does it: hover the source, press, hover the target, release. A
-        /// located target is hovered through <paramref name="targetLocator"/>, which finds it again after the press, so an app that renders it
-        /// again as the drag starts still takes the drop (upstream's <c>target.locator.dragTo(other.locator)</c>).
+        /// A pointer drag between two elements (upstream's <c>dragTo</c>): move onto the source, press, move to the target, release. A located
+        /// target is found again through <paramref name="targetLocator"/> after the press, so an app that renders it again as the drag starts
+        /// still takes the drop.
         /// </summary>
         [SlopwatchSuppress(
             "SW003",
@@ -4233,7 +4233,30 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 .ActionableTargetAsync(Page, source, budget, enabled: false, scroll: true, () => _dialogs.HasOpenDialog)
                 .ConfigureAwait(false);
             await Page.Mouse.MoveAsync((float)from.Point.X, (float)from.Point.Y).ConfigureAwait(false);
+            if (await budget.WithinAsync(target.IsVisibleAsync()).ConfigureAwait(false))
+            {
+                // Upstream's dragTo brings a shown target into view before the press, then finds the source again where the scroll left it.
+                await WebTouch
+                    .DropTargetAsync(
+                        Page,
+                        target,
+                        () => Task.CompletedTask,
+                        budget,
+                        scroll: true,
+                        pressed: false,
+                        () => _dialogs.HasOpenDialog
+                    )
+                    .ConfigureAwait(false);
+                from = await WebTouch
+                    .ActionableTargetAsync(Page, source, budget, enabled: false, scroll: true, () =>
+                        _dialogs.HasOpenDialog
+                    )
+                    .ConfigureAwait(false);
+                await Page.Mouse.MoveAsync((float)from.Point.X, (float)from.Point.Y).ConfigureAwait(false);
+            }
+
             await Page.Mouse.DownAsync().ConfigureAwait(false);
+            Point? released = null;
             try
             {
                 // Upstream's dragTo checks whether an HTML5 drag starts before it moves to the target. A pointer drag ends at the target
@@ -4291,18 +4314,72 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
                     try
                     {
-                        if (targetLocator is null)
+                        // As upstream's dragTo does: find the drop point to hundredths, start the drag inside the source, then find the drop
+                        // point again, because the drag's first move can shift or cover the target. Playwright's hover is not used: its hit
+                        // check truncates the point to whole pixels, misses a target narrower than a pixel, and loses the drag.
+                        // Upstream's scrolled branch: a target out of view is scrolled to only after a short move has started the drag, or the
+                        // scroll would carry the source away from the pressed pointer.
+                        var scrolled = !await WebTouch
+                            .VisibleWithoutScrollAsync(Page, target, budget)
+                            .ConfigureAwait(false);
+                        Point? unscrolled = null;
+                        if (scrolled)
                         {
-                            await target
-                                .HoverAsync(new ElementHandleHoverOptions { Timeout = budget.PlaywrightTimeout })
-                                .ConfigureAwait(false);
+                            var box = await budget.WithinAsync(target.BoundingBoxAsync()).ConfigureAwait(false);
+                            if (box is not null)
+                            {
+                                unscrolled = new Point(
+                                    box.X + (box.Width / 2) - from.Point.X,
+                                    box.Y + (box.Height / 2) - from.Point.Y
+                                );
+                            }
+
+                            var first = StepStart(from.Point, unscrolled, Page.ViewportSize);
+                            await Page.Mouse.MoveAsync((float)first.X, (float)first.Y).ConfigureAwait(false);
+                        }
+
+                        using var before = await TargetAsync().ConfigureAwait(false);
+                        var to = before.Found.Point;
+                        Point? start;
+                        if (!scrolled)
+                        {
+                            start = InsideToward(
+                                from.Point,
+                                to,
+                                await budget.WithinAsync(source.BoundingBoxAsync()).ConfigureAwait(false)
+                            );
                         }
                         else
                         {
-                            await targetLocator
-                                .HoverAsync(new LocatorHoverOptions { Timeout = budget.PlaywrightTimeout })
+                            var toward =
+                                unscrolled is not { } delta || Distance(from.Point, to) >= 20
+                                    ? from.Point
+                                    : new Point(to.X + delta.X, to.Y + delta.Y);
+                            start = InsideToward(
+                                to,
+                                toward,
+                                await budget.WithinAsync(before.Element.BoundingBoxAsync()).ConfigureAwait(false)
+                            );
+                        }
+
+                        if (start is not null)
+                        {
+                            await Page
+                                .Mouse.MoveAsync((float)start.Value.X, (float)start.Value.Y)
                                 .ConfigureAwait(false);
                         }
+
+                        var drop = await WebTouch
+                            .ConfirmAsync(Page, before.Element, before.Found, before.Box, budget)
+                            .ConfigureAwait(false);
+                        if (drop is null)
+                        {
+                            using var again = await TargetAsync().ConfigureAwait(false);
+                            drop = again.Found.Point;
+                        }
+
+                        await Page.Mouse.MoveAsync((float)drop.Value.X, (float)drop.Value.Y).ConfigureAwait(false);
+                        released = drop;
                     }
                     catch (Exception ex) when (WebErrors.IsPlaywright(ex) && !Page.IsClosed)
                     {
@@ -4330,6 +4407,135 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
 
             await Page.Mouse.UpAsync().ConfigureAwait(false);
+            if (released is { } at)
+            {
+                // Upstream moves once more after an HTML5 drop: the browser sends no mouse move of its own, so what re-rendered under the
+                // pointer would not be hovered. Best effort: the drop is already done.
+                try
+                {
+                    await Page.Mouse.MoveAsync((float)at.X, (float)at.Y).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (WebErrors.IsPlaywright(ex)) { }
+            }
+
+            // Upstream's untilMatched: a located target that the app replaces while it is waited on is found again.
+            async Task<DropTarget> TargetAsync()
+            {
+                while (true)
+                {
+                    var found = targetLocator is null
+                        ? null
+                        : new ShownElement(
+                            await targetLocator
+                                .ElementHandleAsync(
+                                    new LocatorElementHandleOptions { Timeout = budget.PlaywrightTimeout }
+                                )
+                                .ConfigureAwait(false)
+                        );
+                    var element = found?.Element ?? target;
+                    try
+                    {
+                        var drop = await WebTouch
+                            .DropTargetAsync(
+                                Page,
+                                element,
+                                () => Task.CompletedTask,
+                                budget,
+                                scroll: true,
+                                pressed: true,
+                                () => _dialogs.HasOpenDialog
+                            )
+                            .ConfigureAwait(false);
+                        var box = await WebTouch.BoxAsync(element, budget).ConfigureAwait(false);
+                        return new DropTarget(element, drop, box, found);
+                    }
+                    catch (EngineException ex)
+                        when (found is not null
+                            && ex.InnerException is EngineException { Code: EngineErrorCodes.NodeStale }
+                            && budget.PollWindowLeft > TimeSpan.Zero
+                        )
+                    {
+                        found.Dispose();
+                        await budget.DelayAsync(TimeSpan.FromMilliseconds(50)).ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        found?.Dispose();
+                        throw;
+                    }
+                }
+            }
+        }
+
+        private sealed record DropTarget(
+            IElementHandle Element,
+            WebTouch.ActionableTarget Found,
+            string? Box,
+            ShownElement? Held
+        ) : IDisposable
+        {
+            public void Dispose() => Held?.Dispose();
+        }
+
+        /// <summary>
+        /// The move that starts an HTML5 drag before its target is scrolled to: ten pixels toward the target, the other way at the edge of
+        /// the viewport (upstream's <c>stepToward</c> in <c>dragTo</c>).
+        /// </summary>
+        private static Point StepStart(Point from, Point? unscrolled, PageViewportSizeResult? viewport)
+        {
+            double StepToward(double origin, double delta, double limit)
+            {
+                var away = origin >= 10 ? -1 : 1;
+                var direction = delta == 0 ? away : Math.Sign(delta);
+                var candidate = origin + (direction * 10);
+                return candidate >= 0 && candidate < limit ? candidate : origin - (direction * 10);
+            }
+
+            var delta = unscrolled ?? new Point(1, 0);
+            var point =
+                Math.Abs(delta.X) >= Math.Abs(delta.Y)
+                    ? new Point(StepToward(from.X, delta.X, viewport?.Width ?? double.MaxValue), from.Y)
+                    : new Point(from.X, StepToward(from.Y, delta.Y, viewport?.Height ?? double.MaxValue));
+            return new Point(
+                Math.Round(point.X, MidpointRounding.AwayFromZero),
+                Math.Round(point.Y, MidpointRounding.AwayFromZero)
+            );
+        }
+
+        private static double Distance(Point a, Point b) =>
+            Math.Sqrt(((b.X - a.X) * (b.X - a.X)) + ((b.Y - a.Y) * (b.Y - a.Y)));
+
+        /// <summary>
+        /// Upstream's <c>insideToward</c>: a whole point inside <paramref name="box"/> on the way from <paramref name="from"/> to
+        /// <paramref name="to"/>, or null when there is no room for one.
+        /// </summary>
+        private static Point? InsideToward(Point from, Point to, ElementHandleBoundingBoxResult? box)
+        {
+            var length = Distance(from, to);
+            if (box is null || length == 0)
+            {
+                return null;
+            }
+
+            var unitX = (to.X - from.X) / length;
+            var unitY = (to.Y - from.Y) / length;
+            double Room(double unit, double at, double low, double high) =>
+                unit switch
+                {
+                    > 0 => (high - 1 - at) / unit,
+                    < 0 => (low + 1 - at) / unit,
+                    _ => length,
+                };
+            var reach = Math.Min(
+                length / 2,
+                Math.Min(Room(unitX, from.X, box.X, box.X + box.Width), Room(unitY, from.Y, box.Y, box.Y + box.Height))
+            );
+            return reach < 1
+                ? null
+                : new Point(
+                    Math.Round(from.X + (unitX * reach), MidpointRounding.AwayFromZero),
+                    Math.Round(from.Y + (unitY * reach), MidpointRounding.AwayFromZero)
+                );
         }
 
         /// <summary>A browser honors the SPI v1 actions plus blur, in-memory uploads, multi-taps, and scrolls to an edge. Upstream's <c>actions: [...LOCATOR_ACTION_KINDS, 'blur', 'setInputFilePayloads', 'multiTap', 'scrollTo']</c>.</summary>
