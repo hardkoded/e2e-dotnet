@@ -19,6 +19,7 @@ namespace E2E.Tests.Explore;
 /// into the exit code (<c>run/runner.ts</c>, <c>currentExitCode</c>); the port's exploration has no runner, so these read the outcome
 /// <see cref="Explorer.ExploreAsync"/> returns or the report its cancelled call left. No upstream <c>it</c> covers it.
 /// </summary>
+[Collection(ExploreCollection.Name)]
 public sealed class ExploreCleanupTests
 {
     private static Engine<object> FinishFailing(Exception failure) =>

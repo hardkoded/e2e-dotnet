@@ -68,6 +68,7 @@ These reject first, as the matching `e2e explore` flags do. Recognize them with 
 | Code | When |
 | --- | --- |
 | `INVALID_CONFIG` | `Goal`, `MaxSteps`, or `Timeout` is out of range, or `Agent` names no configured agent. |
+| `RUNNER_BUSY` | Another exploration is running or a [hosted runner](#hosted-sessions) is open in this process, or the call comes from a running test or suite hook. Await it, or close the host, before you explore. |
 | `UNKNOWN_TARGET` | `Target` names no configured target. |
 | `MODEL_UNAVAILABLE` | The agent has no model. |
 | `INVALID_CHANGED_SINCE` | `ChangedSince` is empty, starts with `-`, or names a ref git can't measure a change from. |
@@ -133,6 +134,7 @@ Only one hosted attempt may be opening, live, or closing per host. Await `sessio
 | Throws | When |
 | --- | --- |
 | `WORKER_PROTOCOL` | An overlapping hosted attempt, or a call on a closed host. |
+| `RUNNER_BUSY` | `OpenAsync` while an exploration is running. Await it before you open a host. |
 | `ENGINE_FAILURE` | A cleanup failed, or a launch was cut off while the engine still opened it, so the host opens no other session. |
 
 #### `host.OpenSessionAsync`
@@ -239,7 +241,7 @@ A hosted session has no test body, so its steps decide the verdict. With no time
 
 At close, e2e writes `trace.md` to the test's directory (`<results>/<test>`, beside the attempt's directory) through the same redacted formatting reports use. A hosted session writes its trace, not `report.json`, into its own directory, `<results>/host/<segment>`, which is its attempt's directory too. For your runner's reporting, use `OnStep`, `Steps()`, `Report()`, and `CloseAsync()`'s failures. Your runner's test-body failures are not passed to e2e.
 
-The attempt's directory is `<results>/host/<segment>`, and `trace.md` is in it; read `TracePath` for its location. Differences from upstream: the segment is `host-<title words>-<digest>`, or `host-session-<digest>` when a secret is a provider, so a provider's value never reaches a path; the digest covers the session's own id, so two sessions with one name never share a directory; `RUNNER_BUSY` is not raised, since the port has no suite runner. See [Compatibility](/compatibility/#hosted-sessions).
+The attempt's directory is `<results>/host/<segment>`, and `trace.md` is in it; read `TracePath` for its location. Differences from upstream: the segment is `host-<title words>-<digest>`, or `host-session-<digest>` when a secret is a provider, so a provider's value never reaches a path; the digest covers the session's own id, so two sessions with one name never share a directory; the port has no suite runner, so `RUNNER_BUSY` refuses a host only while an exploration runs. See [Compatibility](/compatibility/#hosted-sessions).
 
 ## Types
 

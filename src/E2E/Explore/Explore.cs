@@ -241,6 +241,8 @@ public static class Explore
     /// what the run uses; a config that does not resolve, an unknown agent, or an unknown target is an error before anything starts,
     /// as a bad flag is. A step the app or the model fails is not thrown: it ends the run, and the outcome carries the error. A failure of closing the attempt (the engine's finish hook) is not thrown either: it joins the outcome as a cleanup error, and its exit code (3 for an engine failure) outranks a verdict's 1, as a run's run errors do.
     /// A cancelled <paramref name="cancellationToken"/> throws <see cref="OperationCanceledException"/>; the run's own timeout ends it as an outcome whose error is <c>CANCELLED</c>.
+    /// One exploration holds the process at a time: a second one, or one started while an <see cref="E2EHost"/> is open or from a running test
+    /// or suite hook, throws a <see cref="ConfigurationException"/> <c>RUNNER_BUSY</c>, and a host cannot open while one runs.
     /// </summary>
     public static async Task<ExploreOutcome> ExploreAsync(
         ExploreOptions options,
@@ -248,6 +250,23 @@ public static class Explore
     )
     {
         ArgumentNullException.ThrowIfNull(options);
+        var release = PublicOwnership.ReserveSuiteRun();
+        try
+        {
+            return await RunExplorationAsync(options, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            release();
+        }
+    }
+
+    /// <summary>The exploration itself, under the reservation <see cref="ExploreAsync"/> holds. Upstream's <c>explore</c> (<c>explore/index.ts</c>).</summary>
+    private static async Task<ExploreOutcome> RunExplorationAsync(
+        ExploreOptions options,
+        CancellationToken cancellationToken
+    )
+    {
         using var events = EventSink.Enter(options.OnEvent);
         // Without a sink of the caller's, what is decided before the run starts waits for its start and reaches the run's events.
         var earlyNotices = new List<string>();

@@ -106,7 +106,8 @@ public static Task<E2EHost> OpenAsync(OpenHostOptions? options = null, Cancellat
 
 Opens the worker-scoped owner of preparation, app processes, and engine initialization. A cancelled `cancellationToken` cancels
 provisioning, initialization, and every session's operations; close still releases resources. Upstream's `openHost`, which is a
-free function: C# has none, so the type it returns owns it.
+free function: C# has none, so the type it returns owns it. While an `ExploreAsync` runs in the process, it throws a
+[ConfigurationException](/api/E2E/ConfigurationException/) `RUNNER_BUSY`.
 
 **Parameters**
 

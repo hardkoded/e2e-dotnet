@@ -14,6 +14,7 @@ namespace E2E.Tests.Explore;
 /// Upstream reads them from the run's report and artifacts; the port has neither, so these read the files. Upstream's only
 /// <c>it</c> for the flags, the retry-mode notice, is in <see cref="E2eExploreTests"/>.
 /// </summary>
+[Collection(ExploreCollection.Name)]
 public sealed class ExploreRecordingTests
 {
     private static ExploreModel Finishing() =>
