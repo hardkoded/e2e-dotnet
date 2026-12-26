@@ -11028,6 +11028,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// parents before it moves, and each of its moves announces the pointer to the frame again, which shows the layer again. Upstream
         /// does not move a pointer that is already at the point either.
         /// </summary>
+        [SlopwatchSuppress("SW003", "A watch whose document went away took its observer with it")]
         private static async Task<bool> MoveOverNodeAsync(
             IElementHandle element,
             Position? position,
