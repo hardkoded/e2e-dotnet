@@ -6866,12 +6866,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     // Playwright's viewport write has no timeout. Invalidate it before releasing the gate: a later revision
                     // wins, and this abandoned write must not size the window or notify the page when it completes late.
                     InvalidateViewportRevision(page, revision);
-                    _ = write.ContinueWith(
-                        static done => _ = done.Exception,
-                        CancellationToken.None,
-                        TaskContinuationOptions.ExecuteSynchronously,
-                        TaskScheduler.Default
-                    );
+                    _ = RecoverWhenSettledAsync(page, write);
                     throw ViewportTimeout();
                 }
 
@@ -6960,6 +6955,73 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 limit.Dispose();
                 _windowBoundsGate.Release();
                 throw;
+            }
+        }
+
+        // An abandoned Playwright viewport write can still finish later and leave its metrics cache stale. Once it
+        // settles, reapply the current viewport and correct the window again, bounded, so a late completion has no effect.
+        private async Task RecoverWhenSettledAsync(IPage page, Task write)
+        {
+            try
+            {
+                await write.ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                return;
+            }
+
+            await RecoverViewportAsync(page).ConfigureAwait(false);
+        }
+
+        [SlopwatchSuppress("SW003", "Recovering an abandoned viewport write is best effort, background work")]
+        private async Task RecoverViewportAsync(IPage page)
+        {
+            var bound = ViewportBound(null) + MaxSizeWindowWait;
+            Task? sizing = null;
+            try
+            {
+                if (!await _windowBoundsGate.WaitAsync(bound, CancellationToken.None).ConfigureAwait(false))
+                {
+                    return;
+                }
+
+                if (page.IsClosed || page.ViewportSize is not { } current)
+                {
+                    _windowBoundsGate.Release();
+                    return;
+                }
+
+                var write = page.SetViewportSizeAsync(current.Width, current.Height);
+                using var limit = new CancellationTokenSource(bound);
+                try
+                {
+                    await write.WaitAsync(limit.Token).ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                    _windowBoundsGate.Release();
+                    if (write.IsCompleted)
+                    {
+                        _ = write.Exception;
+                    }
+                    else
+                    {
+                        _ = RecoverWhenSettledAsync(page, write);
+                    }
+
+                    return;
+                }
+
+                sizing = SizeWindowLockedAsync(page, SizeWindowBound(null));
+                await sizing.ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                if (sizing is null)
+                {
+                    _windowBoundsGate.Release();
+                }
             }
         }
 

@@ -168,6 +168,7 @@ internal sealed class FakeTarget
         Page = page;
         PageFake = pageFake;
         var (session, sessionFake) = Fake<ICDPSession>.New();
+        SessionFake = sessionFake;
         sessionFake.Members["SendAsync"] = _ =>
         {
             Interlocked.Increment(ref SendCalls);
@@ -204,6 +205,8 @@ internal sealed class FakeTarget
     public IPage Page { get; }
 
     public Fake<IPage> PageFake { get; }
+
+    public Fake<ICDPSession> SessionFake { get; }
 
     public bool Closed { get; set; }
 
