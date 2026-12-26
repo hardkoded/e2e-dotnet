@@ -44,6 +44,7 @@ public sealed class NestedFramesTests
                     new BrowserTypeLaunchOptions
                     {
                         Channel = "chromium",
+                        Timeout = (float)options.Timeout.TotalMilliseconds,
                         ChromiumSandbox = options.ChromiumSandbox,
                         Args = BrowserConnection.ChromiumArgs(options, fullBuild: true),
                     }
