@@ -75,15 +75,19 @@ internal static partial class Runner
                 cancellationToken,
                 options.InterruptSignal
             );
-            try
+            var provisioning = ProvisionedAsync(
+                options,
+                config,
+                prepared,
+                reservations,
+                stop.Token,
+                RecordPrepareCleanup
+            );
+            await ((Task)provisioning).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            // A run interrupted while an engine prepared goes on: each target's run ends as interrupted (upstream's `runner.ts`).
+            if (!options.InterruptSignal.IsCancellationRequested || cancellationToken.IsCancellationRequested)
             {
-                await ProvisionedAsync(options, config, prepared, reservations, stop.Token, RecordPrepareCleanup)
-                    .ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-                when (options.InterruptSignal.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
-            {
-                // The run was interrupted while an engine prepared: each target's run ends as interrupted (upstream's `runner.ts`).
+                await provisioning.ConfigureAwait(false);
             }
 
             plannedAt = DateTimeOffset.UtcNow;
@@ -303,15 +307,13 @@ internal static partial class Runner
         await Time.WithinCleanupBudget(ManagedProcess.StopsSettled(), signal, config.CleanupTimeout)
             .ConfigureAwait(false);
         var provisioning = ProvisionEnginesAsync(options, config, prepared, reservations, signal);
-        try
+        await provisioning.WaitAsync(signal).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        // Once the signal fired, how the prepare ends is not the run's failure (upstream's `failed`).
+        if (!signal.IsCancellationRequested)
         {
-            await provisioning.WaitAsync(signal).ConfigureAwait(false);
+            await provisioning.ConfigureAwait(false);
             return;
         }
-#pragma warning disable CA1031 // Once the signal fired, how the prepare ends is not the run's failure (upstream's `failed`).
-        catch (Exception) when (signal.IsCancellationRequested)
-#pragma warning restore CA1031
-        { }
 
         var settled = provisioning.ContinueWith(
             static task => _ = task.Exception,

@@ -869,6 +869,7 @@ internal static partial class Runner
                     catch (Exception) when (launchFailed && !signal.IsCancellationRequested)
                     {
                         // The engine that failed to prepare cancelled the services still starting: only its failure is the run's.
+                        return;
                     }
                     catch (E2EException ex)
                     {
