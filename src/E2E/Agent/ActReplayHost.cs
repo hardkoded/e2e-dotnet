@@ -305,7 +305,11 @@ public sealed partial class Agent
         )
         {
             await dispatcher.PageUntilAsync(text, direction, list, cancellationToken).ConfigureAwait(false);
-            feed.ArmAfter(new RecordedAction { Kind = "scrollUntil" });
+            // A scroll to a text that only paged has read the screen it left, so nothing is left to change (upstream's armAfter).
+            if (scope.Target.Verbs.Contains("scrollTo"))
+            {
+                feed.ArmAfter(new RecordedAction { Kind = "scrollUntil" });
+            }
         }
 
         public async Task ScrollAsync(

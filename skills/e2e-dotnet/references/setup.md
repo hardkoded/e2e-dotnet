@@ -364,7 +364,9 @@ hosted Limrun devices, and known limits, read [mobile.md](mobile.md).
 
 Raising `TransitionMilliseconds` gives a changing screen longer to settle.
 Within one `Screen.ScrollUntilVisibleAsync` call, repeat swipes cap that wait
-at 500 ms. The first swipe and later taps keep the configured budget.
+at 500 ms. A replayed `scroll_to({ text })` caps them the same way once the
+screen shows a new page of content. The first swipe, swipes on a specific list,
+and later taps keep the configured budget.
 
 Full reference: docs/get-started/mobile.mdx.
 
