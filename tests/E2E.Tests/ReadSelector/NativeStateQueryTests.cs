@@ -97,14 +97,14 @@ public sealed class NativeStateQueryTests : IAsyncLifetime
     [Fact]
     public async Task Reads_the_elements_property_when_the_page_deleted_the_prototype_getter()
     {
-        // Deleted before the first query creates the engine; the control's own property is then all there is to read.
+        // Deleted before the first query creates the engine: on Chromium the engine world keeps the native getter and reads the real
+        // state past both the page's own lied property and the deleted prototype getter (e2e-inc/e2e#3954).
         await WebEngineAdapter
             .SurfaceOf(_engine)!
             .Page()
             .EvaluateAsync("() => { delete HTMLInputElement.prototype.checked; }");
-        // visible keeps the query in the page's main world, where e2e-state reads; off it, Playwright's utility world reads natively.
         Assert.Equal(
-            ["liar", "aria"],
+            ["real", "aria"],
             await IdsAsync(ByRole("checkbox", new RoleOptions { Checked = true, Visible = true }))
         );
         Assert.Equal(["pro"], await IdsAsync(ByRole("option", new RoleOptions { Selected = true, Visible = true })));

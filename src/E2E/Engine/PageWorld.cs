@@ -321,12 +321,27 @@ internal sealed class PageWorld
             throw;
         }
 
-        for (var index = 0; index < matched.Count; index++)
+        // A frame that was remounted (a frame locator resolved it again) left the old IFrame detached: the matches live in the
+        // frame that owns them now.
+        var trackedFrame = frame;
+        if (frame.IsDetached && matched.Count > 0)
         {
-            Track(matched[index], frame, group, index);
+            try
+            {
+                trackedFrame = await matched[0].OwnerFrameAsync().ConfigureAwait(false) ?? frame;
+            }
+            catch (Exception ex) when (ex is PlaywrightException or EngineException)
+            {
+                trackedFrame = frame;
+            }
         }
 
-        await CacheGroupAsync(frame, group, matched).ConfigureAwait(false);
+        for (var index = 0; index < matched.Count; index++)
+        {
+            Track(matched[index], trackedFrame, group, index);
+        }
+
+        await CacheGroupAsync(trackedFrame, group, matched).ConfigureAwait(false);
         return matched;
     }
 
@@ -1497,38 +1512,73 @@ internal sealed class PageWorld
             + "); return list?.["
             + element.Index
             + "] ?? null; })()";
-        var response = await target
-            .Session.SendAsync(
-                "Runtime.evaluate",
-                new Dictionary<string, object>
+        for (var attempt = 0; ; attempt++)
+        {
+            var response = await target
+                .Session.SendAsync(
+                    "Runtime.evaluate",
+                    new Dictionary<string, object>
+                    {
+                        ["contextId"] = contextId,
+                        ["expression"] = expression,
+                        ["returnByValue"] = false,
+                    }
+                )
+                .ConfigureAwait(false);
+            if (response is not { } value)
+            {
+                throw StaleElement();
+            }
+
+            if (value.TryGetProperty("exceptionDetails", out var details))
+            {
+                throw ScriptFailure(details);
+            }
+
+            var result = value.GetProperty("result");
+            if (result.TryGetProperty("objectId", out var objectId) && objectId.GetString() is { Length: > 0 } id)
+            {
+                return id;
+            }
+
+            if (attempt > 0)
+            {
+                throw StaleElement();
+            }
+
+            // A query after a recovery or a frame remount ran in the page's newer utility world than the one mapped when it began.
+            var refreshed = await WaitForChangedUtilityContextAsync(element.Frame, target, contextId)
+                .ConfigureAwait(false);
+            if (refreshed is null || refreshed.Value == contextId)
+            {
+                throw StaleElement();
+            }
+
+            contextId = refreshed.Value;
+        }
+    }
+
+    private async Task<int?> WaitForChangedUtilityContextAsync(IFrame frame, Target target, int current)
+    {
+        var frameId = await FrameIdAsync(target, frame).ConfigureAwait(false);
+        for (var attempt = 0; attempt < 100; attempt++)
+        {
+            lock (target)
+            {
+                if (
+                    target.UtilityByFrame.TryGetValue(frameId, out var mapped)
+                    && mapped != current
+                    && target.Contexts.ContainsKey(mapped)
+                )
                 {
-                    ["contextId"] = contextId,
-                    ["expression"] = expression,
-                    ["returnByValue"] = false,
+                    return mapped;
                 }
-            )
-            .ConfigureAwait(false);
-        if (response is not { } value)
-        {
-            throw StaleElement();
+            }
+
+            await Task.Delay(5).ConfigureAwait(false);
         }
 
-        if (value.TryGetProperty("exceptionDetails", out var details))
-        {
-            throw ScriptFailure(details);
-        }
-
-        var result = value.GetProperty("result");
-        if (
-            !result.TryGetProperty("objectId", out var objectId)
-            || objectId.GetString() is not { } id
-            || id.Length == 0
-        )
-        {
-            throw StaleElement();
-        }
-
-        return id;
+        return null;
     }
 
     /// <summary>Makes a tracked Playwright element handle for an engine-world element object (stashing it for the ref selector).</summary>
@@ -1746,7 +1796,72 @@ internal sealed class PageWorld
         target.Session.Event("Runtime.executionContextDestroyed").OnEvent += (_, payload) =>
             OnContextDestroyed(target, payload);
         target.Session.Event("Runtime.executionContextsCleared").OnEvent += (_, payload) => OnContextsCleared(target);
+        target.Session.Event("Runtime.consoleAPICalled").OnEvent += (_, payload) =>
+            ReleaseConsoleArguments(target, payload);
+        target.Session.Event("Runtime.exceptionThrown").OnEvent += (_, payload) => ReleaseException(target, payload);
         await target.Session.SendAsync("Runtime.enable").ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The extra CDP session hears each console call too: releasing its argument objects at once keeps the page's logged objects
+    /// collectable, as they are once Chromium's console history drops them on Playwright's own session.
+    /// </summary>
+    private static void ReleaseConsoleArguments(Target target, JsonElement? payload)
+    {
+        if (
+            payload is not { } value
+            || !value.TryGetProperty("args", out var args)
+            || args.ValueKind != JsonValueKind.Array
+        )
+        {
+            return;
+        }
+
+        foreach (var argument in args.EnumerateArray())
+        {
+            ReleaseEventObject(target, argument);
+        }
+    }
+
+    private static void ReleaseException(Target target, JsonElement? payload)
+    {
+        if (
+            payload is not { } value
+            || !value.TryGetProperty("exceptionDetails", out var details)
+            || !details.TryGetProperty("exception", out var exception)
+        )
+        {
+            return;
+        }
+
+        ReleaseEventObject(target, exception);
+    }
+
+    private static void ReleaseEventObject(Target target, JsonElement remote)
+    {
+        if (
+            remote.ValueKind != JsonValueKind.Object
+            || !remote.TryGetProperty("objectId", out var objectId)
+            || objectId.GetString() is not { Length: > 0 } id
+        )
+        {
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await target
+                    .Session.SendAsync("Runtime.releaseObject", new Dictionary<string, object> { ["objectId"] = id })
+                    .WaitAsync(TimeSpan.FromSeconds(2))
+                    .ConfigureAwait(false);
+            }
+            catch
+            {
+                // The session or its object is already gone.
+            }
+        });
     }
 
     [SlopwatchSuppress("SW003", "The target is already gone when its CDP session detaches")]
@@ -1967,7 +2082,12 @@ internal sealed class PageWorld
             }
             else if (utilityWorld)
             {
-                target.UtilityByFrame[frameId] = id;
+                // Runtime.enable reports an existing document's worlds again, possibly older ones first: the newest utility world is
+                // the one Playwright evaluates in (a recovered page has a new one beside the old page's).
+                if (!target.UtilityByFrame.TryGetValue(frameId, out var knownUtility) || id > knownUtility)
+                {
+                    target.UtilityByFrame[frameId] = id;
+                }
             }
 
             target.GlobalByContext.Remove(id);
@@ -2135,6 +2255,11 @@ internal sealed class PageWorld
     [SlopwatchSuppress("SW003", "A frame that cannot be queried still gets a utility world when Playwright needs it")]
     private async Task<int> ContextIdAsync(Target target, IFrame frame, bool utility)
     {
+        if (frame.IsDetached)
+        {
+            throw new EngineException(EngineErrorCodes.NodeStale, "the frame left the document", retryable: true);
+        }
+
         var frameId = await FrameIdAsync(target, frame).ConfigureAwait(false);
         for (var attempt = 0; attempt < 100; attempt++)
         {

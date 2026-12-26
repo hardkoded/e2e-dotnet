@@ -3362,7 +3362,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     var id = Refs.StoreLocated(target);
                     reads[index].Ref = id;
                     var stored = ToNode(reads[index], _testIdAttribute, located: true);
-                    if ((handles is null || engineWorld) && reads.Count == 1)
+                    if (handles is null && reads.Count == 1)
                     {
                         _strict.Set(stored.Ref.Id, expression, offPage);
                     }
@@ -8996,21 +8996,40 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             var frames = WebLocators.FrameSelectors(expression);
             if (PageWorld.UsesEngineWorld(Page))
             {
-                var targetFrame = frame
-                    ?? (
-                        frames.Count == 0
-                            ? Page.MainFrame
-                            : (await FrameOfAsync(frames, budget).ConfigureAwait(false)).Frame
-                    );
-                return targetFrame is not null
-                    && await budget
-                        .WithinAsync(
-                            PageWorld.FrameEvaluateAsync<bool>(
-                                targetFrame,
-                                ReadSelector.HasClosedShadowRootsFrameFunction
-                            )
-                        )
-                        .ConfigureAwait(false);
+                // A frame the page remounts takes a new IFrame and utility world: resolve it again until the budget runs out.
+                while (true)
+                {
+                    budget.ThrowIfExpired();
+                    var targetFrame = frame;
+                    if (targetFrame is null || targetFrame.IsDetached)
+                    {
+                        targetFrame =
+                            frames.Count == 0
+                                ? Page.MainFrame
+                                : (await FrameOfAsync(frames, budget).ConfigureAwait(false)).Frame;
+                    }
+
+                    if (targetFrame is not null && !targetFrame.IsDetached)
+                    {
+                        try
+                        {
+                            return await budget
+                                .WithinAsync(
+                                    PageWorld.FrameEvaluateAsync<bool>(
+                                        targetFrame,
+                                        ReadSelector.HasClosedShadowRootsFrameFunction
+                                    )
+                                )
+                                .ConfigureAwait(false);
+                        }
+                        catch (Exception ex) when (ex is PlaywrightException or EngineException)
+                        {
+                            // The frame went away under the read; wait for the frame that replaces it.
+                        }
+                    }
+
+                    await budget.DelayAsync(TimeSpan.FromMilliseconds(20)).ConfigureAwait(false);
+                }
             }
 
             return await budget
@@ -10940,6 +10959,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 // Playwright seeds custom selectors only in new contexts, so the default context a CDP attach rides needs its own.
                 await seams.RegisterCdpSelectors(context, remaining(), token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
+                // The recovered page is checked in the engine's world, as the document that changed while disconnected is caught there.
+                PageWorld.MarkEngineContext(context);
 
                 if (previous?.Target is not { } original)
                 {

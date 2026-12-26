@@ -194,11 +194,12 @@ internal static class DocumentScripts
               Object.defineProperty(roots, 'count', { value: 0, enumerable: false, configurable: false, writable: true });
               on(':closed-root', (root) => {
                 if (!(root instanceof ShadowRoot)) return;
+                // A re-announcement from the hook (a recovered page's new isolated world) keeps each root counted once.
+                if (roots.get(root.host) === root) return;
                 roots.set(root.host, root);
                 roots.count += 1;
               });
               const order = new WeakMap();
-              const watched = new WeakSet();
               const pending = [];
               const calls = [];
               let opened = 0;
@@ -217,19 +218,8 @@ internal static class DocumentScripts
                   }
                 }
               };
-              const watch = (dialog) => {
-                if (watched.has(dialog)) return;
-                watched.add(dialog);
-                dialog.addEventListener('beforetoggle', (event) => {
-                  if (event.newState === 'open') {
-                    flushPending();
-                    if (!pending.includes(dialog)) number(dialog);
-                  }
-                });
-              };
               on(':show-modal', (dialog) => {
                 if (!(dialog instanceof HTMLDialogElement)) return;
-                watch(dialog);
                 const opens = !dialog.open;
                 flushPending();
                 const tracked = opens && !pending.includes(dialog);
@@ -243,7 +233,6 @@ internal static class DocumentScripts
               });
               on(':modal-opened', (dialog) => {
                 if (!(dialog instanceof HTMLDialogElement)) return;
-                watch(dialog);
                 number(dialog);
               });
               const hasOnclick = (el) => !performance.dispatchEvent(new FocusEvent(channel + ':onclick', { cancelable: true, relatedTarget: el }));
@@ -284,13 +273,21 @@ internal static class DocumentScripts
               if (heard(':hooked', null)) return;
               let first;
               let last;
+              let delivered = false;
+              const remembered = [];
               const drain = () => {
-                while (first !== undefined && heard(first.kind, first.node)) first = first.next;
+                while (first !== undefined && heard(first.kind, first.node)) {
+                  if (first.kind === ':ready') delivered = true;
+                  first = first.next;
+                }
                 if (first === undefined) last = undefined;
               };
               const heardInOrder = (kind, node) => {
                 drain();
-                return first === undefined && heard(kind, node);
+                if (first !== undefined) return false;
+                const ok = heard(kind, node);
+                if (ok && kind === ':ready') delivered = true;
+                return ok;
               };
               const announce = (kind, node = null) => {
                 if (heardInOrder(kind, node)) return;
@@ -301,7 +298,21 @@ internal static class DocumentScripts
               };
               apply(addEventListener, performance, [channel + ':hooked', (event) => {
                 apply(preventDefault, event, []);
+                const wasDelivered = delivered;
                 drain();
+                if (!wasDelivered || !delivered || first !== undefined) return;
+                // A recovered page gets a new isolated world: replay what this hook wrapped into it, and its ready record.
+                // Playwright's utility world takes a new name per page, where upstream's fixed world keeps the receiver.
+                for (let i = 0; i < remembered.length; ) {
+                  const root = remembered[i].deref();
+                  if (root === undefined) {
+                    remembered.splice(i, 1);
+                    continue;
+                  }
+                  announce(':closed-root', root);
+                  i += 1;
+                }
+                announce(':ready');
               }]);
               apply(addEventListener, performance, [channel + ':onclick', (event) => {
                 const target = apply(relatedTargetOf, event, []);
@@ -325,7 +336,10 @@ internal static class DocumentScripts
               const modeOf = getOwnPropertyDescriptor(ShadowRoot.prototype, 'mode').get;
               Element.prototype.attachShadow = function (init) {
                 const root = apply(attachShadow, this, arguments);
-                if (apply(modeOf, root, []) === 'closed') announce(':closed-root', root);
+                if (apply(modeOf, root, []) === 'closed') {
+                  if (typeof WeakRef === 'function') remembered.push(new WeakRef(root));
+                  announce(':closed-root', root);
+                }
                 return root;
               };
               if (typeof HTMLDialogElement === 'function' && typeof HTMLDialogElement.prototype.showModal === 'function') {
@@ -333,12 +347,35 @@ internal static class DocumentScripts
                 const openOf = getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'open').get;
                 const isOpen = (dialog) => apply(openOf, dialog, []);
                 let opening;
+                let calling = 0;
+                const watchedDialogs = new WeakSet();
                 const announceOpened = (call) => {
                   if (call === undefined) return;
                   announceOpened(call.outer);
                   if (call.announced || !isOpen(call.dialog)) return;
                   call.announced = true;
                   announce(':modal-opened', call.dialog);
+                };
+                const watchDialog = (dialog) => {
+                  if (watchedDialogs.has(dialog)) return;
+                  watchedDialogs.add(dialog);
+                  const opened = (event) => {
+                    if (calling > 0) return;
+                    let state;
+                    try {
+                      state = event?.newState;
+                    } catch {
+                      return;
+                    }
+                    if (state === 'open') announce(':modal-opened', dialog);
+                  };
+                  try {
+                    apply(addEventListener, dialog, ['beforetoggle', opened]);
+                  } catch {
+                    try {
+                      dialog.addEventListener('beforetoggle', opened);
+                    } catch {}
+                  }
                 };
                 HTMLDialogElement.prototype.showModal = function () {
                   let wasOpen;
@@ -347,21 +384,27 @@ internal static class DocumentScripts
                   } catch {
                     return apply(showModal, this, arguments);
                   }
-                  if (heardInOrder(':show-modal', this)) {
+                  watchDialog(this);
+                  calling += 1;
+                  try {
+                    if (heardInOrder(':show-modal', this)) {
+                      try {
+                        return apply(showModal, this, arguments);
+                      } finally {
+                        announce(':modal-shown', this);
+                      }
+                    }
+                    announceOpened(opening);
+                    const outer = opening;
+                    opening = { __proto__: null, dialog: this, outer, announced: wasOpen };
                     try {
                       return apply(showModal, this, arguments);
                     } finally {
-                      announce(':modal-shown', this);
+                      announceOpened(opening);
+                      opening = outer;
                     }
-                  }
-                  announceOpened(opening);
-                  const outer = opening;
-                  opening = { __proto__: null, dialog: this, outer, announced: wasOpen };
-                  try {
-                    return apply(showModal, this, arguments);
                   } finally {
-                    announceOpened(opening);
-                    opening = outer;
+                    calling -= 1;
                   }
                 };
               }

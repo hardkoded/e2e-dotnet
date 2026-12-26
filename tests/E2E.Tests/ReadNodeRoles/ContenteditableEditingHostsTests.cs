@@ -146,7 +146,9 @@ public sealed class ContenteditableEditingHostsTests
                 <script>
                   const source = document.querySelector('iframe').contentDocument;
                   source.body.innerHTML = '<article contenteditable aria-label="Draft" data-testid="adopted"><p>Ship the</p><p>handoff.</p></article>';
-                  document.body.append(source.body.firstChild);
+                  // Kept under a main-window name first, as upstream does, so the adopted editor keeps that frame's prototypes.
+                  window.adoptedEditor = source.body.firstChild;
+                  document.body.append(window.adoptedEditor);
                 </script>
                 """
             )
@@ -155,6 +157,7 @@ public sealed class ContenteditableEditingHostsTests
         await WebSemanticsTests.RunAsync(session, async () =>
         {
             await session.Screen.NavigateAsync("/");
+            var directPage = WebEngineAdapter.SurfaceOf(session.Engine)!.Page();
             Assert.False(
                 await session
                     .Web()
