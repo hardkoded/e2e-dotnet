@@ -938,40 +938,124 @@ internal static class PageScript
             }
             return kind;
           };
-          const intersection = (target, box = rectOf(target)) => {
-            if (box.width <= 0 || box.height <= 0) return { intersects: false, ratio: 0 };
-            let left = Math.max(0, box.left);
-            let top = Math.max(0, box.top);
-            let right = Math.min(viewWidth(), box.right);
-            let bottom = Math.min(viewHeight(), box.bottom);
-            const clip = (parent, style) => {
-              if (parent === doc.documentElement || parent === doc.body || style.overflow === "visible") return;
+          // The scrolling of upstream's scrollIntoViewIfNeeded (node-ops.ts), with its helpers.
+          const cssZoomOf = (el) => {
+            const zoom = el.currentCSSZoom;
+            return typeof zoom === "number" && Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
+          };
+          const contained = (style) =>
+            style.contain !== "none" || (style.containerType ?? "normal").split(" ").some((type) => type !== "normal" && type !== "scroll-state");
+          const bodyGivesOverflow = (rootStyle, bodyStyle) =>
+            rootStyle.overflowX === "visible" && rootStyle.overflowY === "visible" && !contained(rootStyle) && !contained(bodyStyle);
+          const holdsFixed = (style) => {
+            const changes = style.willChange.split(",").map((change) => change.trim());
+            if ([style.filter, style.backdropFilter].some((value) => value !== "none") || changes.some((change) => change === "filter" || change === "backdrop-filter")) return true;
+            if (style.display === "inline") return false;
+            return [style.transform, style.translate, style.rotate, style.scale, style.perspective].some((value) => value !== "none") ||
+              /layout|paint|strict|content/.test(style.contain) ||
+              changes.some((change) => ["transform", "translate", "rotate", "scale", "perspective"].includes(change)) ||
+              style.contentVisibility !== "visible";
+          };
+          const containsFrom = (position, style) => (position === "fixed" ? holdsFixed(style) : position !== "absolute" || style.position !== "static");
+          const inTopLayer = (el) => [":popover-open", ":modal", ":fullscreen"].some((selector) => matches(el, selector));
+          const clippingAncestors = (target) => {
+            const found = [];
+            let position = view.getComputedStyle(target).position;
+            for (let parent = inTopLayer(target) ? null : parentOf(target); parent !== null; parent = inTopLayer(parent) ? null : parentOf(parent)) {
+              const style = view.getComputedStyle(parent);
+              if (style.display === "contents" || !containsFrom(position, style)) continue;
+              position = style.position;
+              found.push([parent, style]);
+            }
+            return found;
+          };
+          const clippedRect = (target, box, within, padded = false) => {
+            const inView = within === undefined || within === null;
+            let left = inView ? Math.max(0, box.left) : box.left;
+            let top = inView ? Math.max(0, box.top) : box.top;
+            let right = inView ? Math.min(viewWidth(), box.right) : box.right;
+            let bottom = inView ? Math.min(viewHeight(), box.bottom) : box.bottom;
+            const clip = (parent, style, scroller = false) => {
+              const viewportOwned = parent === doc.documentElement || (parent === doc.body && !scroller);
+              if (viewportOwned || style.overflow === "visible" || style.display === "inline") return;
+              if (parent.namespaceURI === "http://www.w3.org/2000/svg" && parent.ownerSVGElement !== null && tagOf(parent) !== "foreignobject") return;
               const inner = rectOf(parent);
-              const offsetWidth = parent instanceof HTMLElement ? parent.offsetWidth : 0;
-              const offsetHeight = parent instanceof HTMLElement ? parent.offsetHeight : 0;
+              const zoom = cssZoomOf(parent);
+              const transform = turnedOf(parent);
+              const margin = style.getPropertyValue("overflow-clip-margin");
+              const visualBox = /content-box|border-box/.exec(margin)?.[0];
+              const outset = (Number(/(-?[\d.]+)px/.exec(margin)?.[1]) || 0) * zoom;
+              const px = (value) => Math.round((Number.parseFloat(value) || 0) * zoom * 64) / 64;
+              const visualOutset = (border, padding) => {
+                if (visualBox === "border-box") return border + outset;
+                if (visualBox === "content-box") return outset - padding;
+                return outset;
+              };
+              const { offsetWidth, offsetHeight } = parent instanceof view.HTMLElement ? parent : { offsetWidth: 0, offsetHeight: 0 };
+              const span = (low, size, offset, client, clientLow, overflow, edges, snap) => {
+                const [borderLow = 0, borderHigh = 0, paddingLow = 0, paddingHigh = 0] = edges.map(px);
+                const scale = transform === "scaled" && offset > 0 ? size / (offset * zoom) : 1;
+                const rotated = transform === "turned";
+                const gutter = (offset - client) * zoom - borderLow - borderHigh;
+                const lowGutter = clientLow * zoom - borderLow > zoom ? Math.min(gutter, clientLow * zoom - borderLow) : 0;
+                const farGutter = gutter - lowGutter;
+                const farInset = farGutter > zoom ? borderHigh + farGutter : borderHigh;
+                const start = rotated ? low : low + (borderLow + lowGutter) * scale;
+                const end = rotated ? low + size : low + size - farInset * scale;
+                if (overflow === "clip") return [start - visualOutset(borderLow, paddingLow) * scale, end + visualOutset(borderHigh, paddingHigh) * scale];
+                if (!padded) return [start, end];
+                const [snapLow = 0, snapHigh = 0] = snap.map((value) => (value.endsWith("%") ? ((end - start) * Number.parseFloat(value)) / 100 : px(value) * scale));
+                return [start + snapLow, end - snapHigh];
+              };
               if (style.overflowX !== "visible") {
-                const scale = offsetWidth > 0 ? inner.width / offsetWidth : 1;
-                const start = inner.left + parent.clientLeft * scale;
+                const [start, end] = span(inner.left, inner.width, offsetWidth, parent.clientWidth, parent.clientLeft, style.overflowX, [style.borderLeftWidth, style.borderRightWidth, style.paddingLeft, style.paddingRight], [style.scrollPaddingLeft, style.scrollPaddingRight]);
                 left = Math.max(left, start);
-                right = Math.min(right, start + parent.clientWidth * scale);
+                right = Math.min(right, end);
               }
               if (style.overflowY !== "visible") {
-                const scale = offsetHeight > 0 ? inner.height / offsetHeight : 1;
-                const start = inner.top + parent.clientTop * scale;
+                const [start, end] = span(inner.top, inner.height, offsetHeight, parent.clientHeight, parent.clientTop, style.overflowY, [style.borderTopWidth, style.borderBottomWidth, style.paddingTop, style.paddingBottom], [style.scrollPaddingTop, style.scrollPaddingBottom]);
                 top = Math.max(top, start);
-                bottom = Math.min(bottom, start + parent.clientHeight * scale);
+                bottom = Math.min(bottom, end);
               }
             };
-            let position = view.getComputedStyle(target).position;
-            for (let parent = parentOf(target); parent !== null && position !== "fixed"; parent = parentOf(parent)) {
-              const style = view.getComputedStyle(parent);
-              if (style.display === "contents" || (position === "absolute" && style.position === "static")) continue;
-              position = style.position;
-              clip(parent, style);
+            if (within !== undefined) {
+              if (within !== null) clip(within, view.getComputedStyle(within), true);
+              return { left, top, right, bottom };
             }
-            const inside = Math.max(0, right - left) * Math.max(0, bottom - top);
-            const ratio = Math.min(1, inside / (box.width * box.height));
-            return { intersects: inside > 0, ratio };
+            for (const [parent, style] of clippingAncestors(target)) clip(parent, style);
+            return { left, top, right, bottom };
+          };
+          const scrollChain = (target) => {
+            const chain = [];
+            const root = doc.scrollingElement;
+            let position = view.getComputedStyle(target).position;
+            for (let parent = inTopLayer(target) ? null : parentOf(target); parent !== null; parent = inTopLayer(parent) ? null : parentOf(parent)) {
+              if (parent === doc.documentElement) break;
+              const style = view.getComputedStyle(parent);
+              if (style.display === "contents" || !containsFrom(position, style)) continue;
+              position = style.position;
+              if (parent === root || (parent === doc.body && bodyGivesOverflow(view.getComputedStyle(doc.documentElement), style))) continue;
+              if ([style.overflowX, style.overflowY].some((overflow) => overflow !== "visible" && overflow !== "clip")) chain.push(parent);
+            }
+            return root === null ? chain : [...chain, root];
+          };
+          const smoothChain = (start) => {
+            for (let at = start; at !== null; at = parentOf(at)) if (at.ownerDocument.defaultView?.getComputedStyle(at).scrollBehavior === "smooth") return true;
+            return false;
+          };
+          const scrollsSmoothly = (target) => {
+            if (smoothChain(target)) return true;
+            for (let at = view; at !== at.parent; at = at.parent) {
+              const owner = at.frameElement;
+              if (owner === null || smoothChain(owner)) return true;
+            }
+            return false;
+          };
+          const scrollScale = (at, bounds) => {
+            const zoom = cssZoomOf(at);
+            const x = bounds !== null && at instanceof view.HTMLElement && at.offsetWidth > 0 ? (bounds.right - bounds.left) / at.offsetWidth : zoom;
+            const y = bounds !== null && at instanceof view.HTMLElement && at.offsetHeight > 0 ? (bounds.bottom - bounds.top) / at.offsetHeight : zoom;
+            return { x: x > 0 ? x : 1, y: y > 0 ? y : 1 };
           };
           const nativeTimers = () => Reflect.get(view, "__pwClock")?.builtins ?? view;
           const frame = () => {
@@ -1044,12 +1128,92 @@ internal static class PageScript
             if (view.getComputedStyle(element).visibility !== "visible") return { ok: false, reason: "it is not visible" };
             return { ok: true };
           };
+          let scrolled = false;
+          // An element's own scroll methods may be the app's, so every scroll goes through Element.prototype, as upstream's raw and
+          // isolated-world calls do.
+          const scrollBy = (at, options) => view.Element.prototype.scrollBy.call(at, options);
+          const scrollTo = (at, options) => view.Element.prototype.scrollTo.call(at, options);
+          const scroll = (target, block, before = rectOf(target), inline = block, container = "all") => {
+            view.Element.prototype.scrollIntoView.call(target, { block, inline, behavior: "instant", container });
+            const after = rectOf(target);
+            scrolled = before.left !== after.left || before.top !== after.top;
+          };
+          // Upstream's scrollIntoViewIfNeeded op: a scroll container that already shows the whole target keeps its offset.
           const scrollIntoViewIfNeeded = () => {
-            const subject = drawingLabel(element) ?? element;
-            const rect = rectOf(subject);
-            const inside = rect.top >= 0 && rect.left >= 0 && rect.bottom <= viewHeight() && rect.right <= viewWidth();
-            if (!inside || (rect.width > 0 && rect.height > 0 && intersection(subject, rect).ratio < 1)) {
-              subject.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+            const target = drawingLabel(element) ?? element;
+            if (target.getClientRects().length === 0) return;
+            const rect = rectOf(target);
+            const native = view.Element.prototype.scrollIntoViewIfNeeded;
+            if (typeof native === "function" && !scrollsSmoothly(target)) {
+              native.call(target, true);
+              const after = rectOf(target);
+              scrolled = rect.left !== after.left || rect.top !== after.top;
+              return;
+            }
+            const horizontal = view.getComputedStyle(target).writingMode.startsWith("horizontal");
+            const aligns = (box, within) => {
+              const shown = clippedRect(target, box, within, true);
+              const across = shown.right > shown.left;
+              const down = shown.bottom > shown.top;
+              const [block, inline] = horizontal ? [down, across] : [across, down];
+              return [block ? "nearest" : "center", inline ? "nearest" : "center"];
+            };
+            const chain = scrollChain(target);
+            const root = doc.scrollingElement;
+            const port = (at) => at === undefined || at === root ? null : at;
+            const [block, inline] = aligns(rect, port(chain[0]));
+            scroll(target, block, rect, inline, "nearest");
+            for (const [at, style] of clippingAncestors(target)) {
+              if (at === root) break;
+              if (!(at instanceof view.HTMLElement) || at.offsetWidth === 0 || at.offsetHeight === 0) continue;
+              const outer = rectOf(at);
+              const shown = rectOf(target);
+              const scaleX = outer.width / at.offsetWidth;
+              const scaleY = outer.height / at.offsetHeight;
+              const offset = (overflow, range, low, high, start, size) =>
+                /hidden|auto|scroll|overlay/.test(overflow) && range > 0 && (high <= start || low >= start + size) ? (low + high - size) / 2 - start : 0;
+              const dx = offset(style.overflowX, at.scrollWidth - at.clientWidth, shown.left, shown.right, outer.left + at.clientLeft * scaleX, at.clientWidth * scaleX);
+              const dy = offset(style.overflowY, at.scrollHeight - at.clientHeight, shown.top, shown.bottom, outer.top + at.clientTop * scaleY, at.clientHeight * scaleY);
+              if (dx !== 0 || dy !== 0) scrollBy(at, { left: dx / scaleX, top: dy / scaleY, behavior: "instant" });
+            }
+            const settled = rectOf(target);
+            const [outerBlock, outerInline] = aligns(settled);
+            const holds = chain.map((at) => {
+              const shown = clippedRect(target, settled, port(at), true);
+              return {
+                x: shown.left <= settled.left && shown.right >= settled.right,
+                y: shown.top <= settled.top && shown.bottom >= settled.bottom,
+                left: at.scrollLeft,
+                top: at.scrollTop,
+              };
+            });
+            scroll(target, outerBlock, rect, outerInline);
+            const placed = rectOf(target);
+            const extent = () => {
+              const shown = clippedRect(target, rectOf(target));
+              return { x: Math.max(0, shown.right - shown.left), y: Math.max(0, shown.bottom - shown.top) };
+            };
+            const shownAt = extent();
+            const offsets = chain.map((at) => ({ left: at.scrollLeft, top: at.scrollTop }));
+            const restored = chain.findIndex((at, index) => {
+              const hold = holds[index];
+              return (hold.x && at.scrollLeft !== hold.left) || (hold.y && at.scrollTop !== hold.top);
+            });
+            if (restored !== -1) {
+              chain.forEach((at, index) => {
+                const hold = holds[index];
+                if (hold.x || hold.y) scrollTo(at, { left: hold.x ? hold.left : at.scrollLeft, top: hold.y ? hold.top : at.scrollTop, behavior: "instant" });
+              });
+              chain.slice(restored + 1).forEach((at, index) => {
+                const hold = holds[restored + 1 + index];
+                const now = rectOf(target);
+                const div = scrollScale(at, at === root ? null : rectOf(at));
+                scrollBy(at, { left: hold.x ? 0 : (now.left - placed.left) / div.x, top: hold.y ? 0 : (now.top - placed.top) / div.y, behavior: "instant" });
+              });
+              const shown = extent();
+              if (shown.x < shownAt.x - 1 || shown.y < shownAt.y - 1) chain.forEach((at, index) => scrollTo(at, { ...offsets[index], behavior: "instant" }));
+              const after = rectOf(target);
+              scrolled = rect.left !== after.left || rect.top !== after.top;
             }
           };
           const stableBox = async () => {
@@ -1083,7 +1247,7 @@ internal static class PageScript
             await frame();
             let after = read();
             let moving = false;
-            if (initial.own === null || changed(initial, after) || animated(element)) {
+            if (scrolled || initial.own === null || changed(initial, after) || animated(element)) {
               const before = after;
               const hadPending = pendingAnimation(element);
               const rendered = await frame();
@@ -1119,6 +1283,60 @@ internal static class PageScript
             return { ok: true, point: centre, box: boxOf(element) };
           };
 
+          const pressGuards = () => {
+            const key = Symbol.for("e2e.pressGuards");
+            const known = Reflect.get(globalThis, key);
+            if (known !== undefined) return known;
+            const created = new WeakMap();
+            Reflect.set(globalThis, key, created);
+            return created;
+          };
+          if (op === "pressGuarded") {
+            const guards = pressGuards();
+            const guard = guards.get(element);
+            guard?.stop();
+            guards.delete(element);
+            return { ok: guard?.verdict?.ok ?? true, reason: guard?.verdict?.reason ?? "", blocked: guard?.blocked ?? 0 };
+          }
+          if (op === "guardPress") {
+            // Upstream's guardPress (node-ops.ts): judges the first press event this document gets and keeps a missed press from
+            // the app. `blocked` counts only the events at the press point, so another input elsewhere is not counted as this press's.
+            const types = ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "auxclick", "dblclick", "contextmenu"];
+            const moves = ["pointermove", "mousemove"];
+            const listen = EventTarget.prototype.addEventListener;
+            const forget = EventTarget.prototype.removeEventListener;
+            const readiness = () => {
+              const control = closest(labelled(element), "button, input, select, textarea, option, optgroup");
+              return control !== null && matches(control, ":disabled") ? { ok: false, reason: "it is disabled" } : checkEnabled(false);
+            };
+            let enabled = readiness();
+            const at = element.getBoundingClientRect();
+            const press = { x: args.x ?? at.left + args.dx, y: args.y ?? at.top + args.dy };
+            pressGuards().get(element)?.stop();
+            const guard = { verdict: undefined, blocked: 0, stop: () => {
+              for (const target of [view, element]) for (const type of moves) forget.call(target, type, approach);
+              for (const type of types) forget.call(view, type, judge, true);
+            } };
+            const approach = (event) => {
+              if (event.isTrusted && guard.verdict === undefined && element.isConnected) enabled = readiness();
+            };
+            const judge = (event) => {
+              if (!event.isTrusted) return;
+              if (guard.verdict === undefined) {
+                const ready = element.isConnected ? enabled : { ok: false, reason: "it left the document" };
+                guard.verdict = ready.ok && !event.composedPath().includes(element) ? hitTestFor(element, event.clientX, event.clientY) : ready;
+              }
+              if (guard.verdict.ok) return;
+              if ((event.type === "pointerdown" || event.type === "pointerup")
+                && Math.abs(event.clientX - press.x) <= 2 && Math.abs(event.clientY - press.y) <= 2) guard.blocked += 1;
+              event.preventDefault();
+              event.stopImmediatePropagation();
+            };
+            for (const target of [view, element]) for (const type of moves) listen.call(target, type, approach);
+            for (const type of types) listen.call(view, type, judge, true);
+            pressGuards().set(element, guard);
+            return true;
+          }
           if (op === "enabled") return checkEnabled(args.enabled === true);
           if (op === "box") return element.isConnected ? boxOf(element) : null;
           if (op === "hitTest") return element.isConnected ? hitTestFor(element, args.x, args.y) : { ok: false, detached: true, reason: "Node is detached from document" };
@@ -1140,7 +1358,7 @@ internal static class PageScript
             if (!ready.ok) return ready;
             if (args.align) {
               const subject = drawingLabel(element) ?? element;
-              subject.scrollIntoView({ block: args.align, inline: args.align, behavior: "instant" });
+              scroll(subject, args.align);
             }
             const stable = await stableBox();
             if (stable.box === null) return { ok: false, reason: "it has no box on screen to swipe" };
@@ -1166,7 +1384,7 @@ internal static class PageScript
           if (!ready.ok) return ready;
           if (args.align) {
             const subject = drawingLabel(element) ?? element;
-            subject.scrollIntoView({ block: args.align, inline: args.align, behavior: "instant" });
+            scroll(subject, args.align);
           } else if (args.scroll !== false) {
             scrollIntoViewIfNeeded();
           }
@@ -2180,10 +2398,11 @@ internal static class PageScript
     // instanceof WeakMap reads the page's own WeakMap, which a polyfill may swap out.
     public const string ClosedShadowHelpersSource = """
           const key = Symbol.for("e2e.closedShadowRoots");
-          const tracked = key in globalThis;
           const roots = globalThis[key];
+          // A utility world's receiver (IsolatedClosedShadowRootsSource) is no proof that this document recorded its roots.
+          const tracked = roots !== undefined && roots.receiver !== true;
           const closedRootsUnder = (root, out) => {
-            if (!tracked || roots.count === 0) return out;
+            if (roots === undefined || roots.count === 0) return out;
             const scan = (el) => {
               const closed = roots.get(el);
               if (closed !== undefined) out.push(closed);
@@ -2203,6 +2422,45 @@ internal static class PageScript
             return out;
           };
         """;
+
+    // The receiver a selector engine in Playwright's utility world installs before looking for closed roots: its own WeakMap under
+    // the same well-known symbol, filled from the main world's bridge events (DocumentScripts.ClosedShadowRootsBridgeInitScript),
+    // and a :hooked event that has the bridge replay the roots attached before the listener. A world that already holds the main
+    // world's record (or the bridge marker) keeps it. .NET-only: upstream's isolated world receives the same events.
+    private static readonly string IsolatedClosedShadowRootsSource = $$"""
+          {
+            const key = Symbol.for("{{DocumentScripts.ClosedShadowRootsKey}}");
+            const bridgeKey = Symbol.for("{{DocumentScripts.ClosedShadowRootsBridgeKey}}");
+            if (!(key in globalThis) && !(bridgeKey in globalThis)) {
+              const channel = {{System.Text.Json.JsonSerializer.Serialize(
+            DocumentScripts.ClosedShadowRootsBridgeChannel
+        )}};
+              const roots = new WeakMap();
+              Object.defineProperty(roots, "count", { value: 0, enumerable: false, configurable: false, writable: true });
+              // Playwright also builds an engine in the main world, where this record must not pass for the document's own.
+              Object.defineProperty(roots, "receiver", { value: true, enumerable: false, configurable: false, writable: false });
+              Object.defineProperty(globalThis, key, { value: roots, enumerable: false, configurable: false, writable: false });
+              const { performance, FocusEvent, EventTarget, Event, ShadowRoot, Reflect } = globalThis;
+              const { apply } = Reflect;
+              const { getOwnPropertyDescriptor } = Object;
+              const { dispatchEvent, addEventListener } = EventTarget.prototype;
+              const relatedTargetOf = getOwnPropertyDescriptor(FocusEvent.prototype, "relatedTarget").get;
+              apply(addEventListener, performance, [channel + ":closed-root", (event) => {
+                const root = apply(relatedTargetOf, event, []);
+                if (root instanceof ShadowRoot) {
+                  roots.set(root.host, root);
+                  roots.count += 1;
+                }
+              }]);
+              apply(dispatchEvent, performance, [new Event(channel + ":hooked")]);
+            }
+          }
+        """;
+
+    // <see cref="ClosedShadowHelpersSource"/> with the isolated world receiver above, for an engine that may run in Playwright's
+    // utility world. .NET-only.
+    public static readonly string IsolatedClosedShadowHelpersSource =
+        IsolatedClosedShadowRootsSource + ClosedShadowHelpersSource;
 
     // The engine behind e2e-closed=<css>: every element matching the CSS selector inside a closed shadow root
     // the init script recorded, reached from the query root through light DOM and open roots, and through roots
@@ -2230,9 +2488,9 @@ internal static class PageScript
     // CSS engine, which sorts a list's matches in DOM order through shadowRoot and so drops the direct children of a closed
     // root; the matches of one root keep their document order and roots follow in the order they were found. A document without
     // the record answers as Playwright alone would, so a locator never fails where it used to work.
-    public const string SearchRootsSelectorEngineSource = $$"""
+    public static readonly string SearchRootsSelectorEngineSource = $$"""
         () => {
-        {{ClosedShadowHelpersSource}}
+        {{IsolatedClosedShadowHelpersSource}}
           const queryAll = (root, selector) => {
             if (selector === "") return [root, ...closedRootsUnder(root, [])];
             const out = matchesIn(root, selector, []);
@@ -2245,6 +2503,9 @@ internal static class PageScript
 
     // Whether a document ran RecordClosedShadowRoots.
     public const string TracksClosedShadowRoots = """
-        () => Symbol.for("e2e.closedShadowRoots") in globalThis
+        () => {
+          const roots = globalThis[Symbol.for("e2e.closedShadowRoots")];
+          return roots !== undefined && roots.receiver !== true;
+        }
         """;
 }

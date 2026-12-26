@@ -112,12 +112,8 @@ public sealed class AnExactLabelQueryComposedAsAHasFilterTests
         });
     }
 
-    // Partial: upstream queries substrings (exact: false), which the port hands to Playwright's getByLabel, whose label engine reads the
-    // form's ariaLabelledByElements property that the controls shadow, and the reader's exact query reads aria-label beside
-    // aria-labelledby, where upstream reads one label source (e2e-inc/e2e#3664, not ported). The exact queries of the three labels are
-    // checked, without upstream's empty "Fallback" one.
     [Fact]
-    public async Task Partial_Finds_a_form_by_its_label_when_named_controls_shadow_ariaLabelledByElements()
+    public async Task Finds_a_form_by_its_label_when_named_controls_shadow_ariaLabelledByElements()
     {
         using var site = await TinySite.StartAsync(
             """
@@ -142,15 +138,16 @@ public sealed class AnExactLabelQueryComposedAsAHasFilterTests
                     {
                         Kind = "label",
                         Value = label,
-                        Exact = true,
+                        Exact = false,
                     },
                     TimeSpan.FromSeconds(10),
                     CancellationToken.None
                 )
             ).Select(node => node.TestId).ToList();
         Assert.Equal(["signup"], await TestIdsByLabelAsync("Sign up"));
-        Assert.Equal(["billing"], await TestIdsByLabelAsync("Billing details"));
-        Assert.Equal(["shipping"], await TestIdsByLabelAsync("Shipping details"));
+        Assert.Equal(["billing"], await TestIdsByLabelAsync("Billing"));
+        Assert.Empty(await TestIdsByLabelAsync("Fallback"));
+        Assert.Equal(["shipping"], await TestIdsByLabelAsync("Shipping"));
     }
 
     [Fact]
