@@ -1831,55 +1831,119 @@ public sealed class E2ESession : IAsyncDisposable
     internal Task CloseGuestsAsync() => _guests?.CloseAllAsync() ?? Task.CompletedTask;
 
     /// <summary>
+    /// Fails what the test body left running, once, when it ends, however it ended: its steps, then those of the contexts it made, then its polls,
+    /// which is the order their errors come back in. The steps are cancelled and waited for within the cleanup timeout, so teardown starts with none of
+    /// them running. A later call returns nothing. Upstream's <c>abandonNotAwaited</c> (<c>run/execute.ts</c>).
+    /// </summary>
+    private async Task<IReadOnlyList<Exception>> AbandonNotAwaitedAsync()
+    {
+        if (Interlocked.Exchange(ref _bodyEnded, 1) != 0)
+        {
+            return [];
+        }
+
+        // A poll is cancelled alone; left alone, its timeout would fail whatever ran then.
+        var pollsNotAwaited = _publishedAttempt?.Polls?.Close();
+        // A rejection that landed while the body ran is the test's first failure, as it cuts the body upstream.
+        List<Exception> abandoned = [];
+        while (TakeStray() is { } stray)
+        {
+            abandoned.Add(stray);
+        }
+
+        // A step the test's own timeout cut is still ending: it was not left un-awaited.
+        var stepsNotAwaited = TimeoutSignal.IsCancellationRequested ? null : _scope.Steps.AbandonRunning();
+        if (stepsNotAwaited is not null)
+        {
+            abandoned.Add(stepsNotAwaited);
+        }
+
+        if (_guests is { } guests)
+        {
+            abandoned.AddRange(await guests.AbandonRunningAsync().ConfigureAwait(false));
+        }
+
+        if (stepsNotAwaited is not null)
+        {
+            await _budget.AbortAsync().ConfigureAwait(false);
+            var settled = _scope.Steps.SettleAbandonedAsync();
+            _ = settled.ContinueWith(
+                static task => _ = task.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted,
+                TaskScheduler.Default
+            );
+            _ = await Task.WhenAny(settled, Task.Delay(_scope.CleanupTimeout)).ConfigureAwait(false);
+            // Teardown gets a signal of its own, as upstream's enter('afterEach') gives it: an adapter's derived teardown runs before the adapter
+            // enters its teardown budget, and must still drive the app.
+            _ = _budget.Enter(_openToken);
+        }
+
+        if (pollsNotAwaited is not null)
+        {
+            abandoned.Add(pollsNotAwaited);
+        }
+
+        // A task the body faulted and never awaited reports once it is collected, which .NET waits for; upstream's wait for the microtasks to drain.
+        StrayRejections.CollectFor(AttemptId);
+        while (TakeStray() is { } after)
+        {
+            abandoned.Add(after);
+        }
+
+        return abandoned;
+    }
+
+    /// <summary>
+    /// The end of a body that threw: what it left running is noted beside its error, never in place of it. A skip keeps its verdict alone, and a body
+    /// its own timeout cut is charged with nothing more, since it may have been awaiting what still runs. Upstream's <c>mainWork</c> catch.
+    /// </summary>
+    internal async Task NoteNotAwaitedAsync(Exception cause)
+    {
+        var timedOut = TimeoutSignal.IsCancellationRequested;
+        var notAwaited = await AbandonNotAwaitedAsync().ConfigureAwait(false);
+        if (timedOut || cause is SkipException || IsSkipOfTest(cause))
+        {
+            return;
+        }
+
+        foreach (var error in notAwaited)
+        {
+            RecordSecondaryError(error);
+        }
+    }
+
+    /// <summary>
     /// Collects a failure the engine holds from a path no step awaited (a route or dialog handler), within the cleanup budget, and
     /// throws it as it was so its code is kept. An adapter calls it when the test body has settled, then again after the teardown, before
     /// the verdict. Upstream's <c>settleAttempt</c>.
     /// </summary>
     public async Task SettleAttemptAsync(CancellationToken cancellationToken = default)
     {
-        // The first call is the body's end: what it left running on the sessions it opened fails the test, and is cut before teardown starts.
-        var bodyEnd = _guests is not null && Interlocked.Exchange(ref _bodyEnded, 1) == 0;
-        if (bodyEnd && _guests is { } guests)
+        // The first call is the body's end: what it left running fails the test, and is cut before teardown starts.
+        var bodyEnd = Volatile.Read(ref _bodyEnded) == 0;
+        var notAwaited = await AbandonNotAwaitedAsync().ConfigureAwait(false);
+        if (notAwaited.Count > 0)
         {
-            // A poll is cancelled alone; left alone, its timeout would fail whatever ran then. Steps come first in the errors, polls last.
-            var pollsNotAwaited = _publishedAttempt?.Polls?.Close();
-            // A rejection that landed while the body ran is the test's first failure, as it cuts the body upstream.
-            List<Exception> landed = [];
-            while (TakeStray() is { } stray)
+            // The attempt's own settle still runs; the first of the errors is the test's, and the settle's own failure is secondary.
+            try
             {
-                landed.Add(stray);
+                await SettleOwnAsync(cancellationToken).ConfigureAwait(false);
             }
-
-            var abandoned = await guests.AbandonRunningAsync().ConfigureAwait(false);
-            if (pollsNotAwaited is not null)
-            {
-                abandoned = [.. abandoned, pollsNotAwaited];
-            }
-
-            // A task the body faulted and never awaited reports once it is collected, which .NET waits for; upstream's wait for the microtasks to drain.
-            StrayRejections.CollectFor(AttemptId);
-            abandoned = [.. landed, .. abandoned];
-            while (TakeStray() is { } after)
-            {
-                abandoned = [.. abandoned, after];
-            }
-
-            if (abandoned.Count > 0)
-            {
-                // The attempt's own settle still runs; the first of the errors is the test's, and the settle's own failure is secondary.
-                try
-                {
-                    await SettleOwnAsync(cancellationToken).ConfigureAwait(false);
-                }
 #pragma warning disable CA1031 // The test fails with what the body left running.
-                catch (Exception secondary)
+            catch (Exception secondary)
 #pragma warning restore CA1031
-                {
-                    abandoned[0].Data["secondary"] = secondary.GetType().Name;
-                }
-
-                throw abandoned[0];
+            {
+                notAwaited[0].Data["secondary"] = secondary.GetType().Name;
             }
+
+            // Upstream's `moreNotAwaited`: the rest are told beside the first.
+            foreach (var more in notAwaited.Skip(1))
+            {
+                RecordSecondaryError(more);
+            }
+
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(notAwaited[0]).Throw();
         }
 
         await SettleOwnAsync(cancellationToken).ConfigureAwait(false);

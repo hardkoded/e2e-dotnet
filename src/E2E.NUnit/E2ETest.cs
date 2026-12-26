@@ -127,6 +127,13 @@ public abstract partial class E2ETest : E2EFixture
     /// <summary>Set once the test method returned: what runs after it (a derived [TearDown]) comes after the verdict is reached.</summary>
     internal void BodyDone() => _bodyDone = true;
 
+    /// <summary>
+    /// The failure the settle at the body's end set as the result: NUnit keeps only its message there, so it is kept here for the report to read its code.
+    /// </summary>
+    internal void KeepLate(Exception late) => _late = late as TestException;
+
+    private TestException? _late;
+
     private bool _bodyDone;
 
     // Not async: StartSessionAsync reserves the slot a host the test body launches finds its attempt through, in the flow of its caller. An
@@ -135,6 +142,7 @@ public abstract partial class E2ETest : E2EFixture
     public Task StartE2ESessionAsync()
     {
         _bodyDone = false;
+        _late = null;
         var current = global::NUnit.Framework.TestContext.CurrentContext;
         var method = TestExecutionContext.CurrentContext.CurrentTest.Method?.MethodInfo;
         if (RunSelection.ReasonFor(GetType(), current.Test.MethodName) is { } leftOut)
@@ -337,7 +345,7 @@ public abstract partial class E2ETest : E2EFixture
         // A fixture that built an engine handle hands that over in place of an engine, as it ran the test on it.
         // An app error the test passed with is found once the teardown is over, a derived [TearDown] included (upstream's final check);
         // while a host keeps the session open, only a body app error fails the opening now and the teardown's runs at close.
-        if ((ErrorForCache(current.Result) ?? late) is null)
+        if ((ErrorForCache(current.Result, _late) ?? late) is null)
         {
             if (deferredState is null)
             {
@@ -357,7 +365,7 @@ public abstract partial class E2ETest : E2EFixture
         // A setup test that passed every check, its app errors included, saves its sessions; a contract it broke fails it, and its result stands.
         if (
             current.Result.Outcome.Status == global::NUnit.Framework.Interfaces.TestStatus.Passed
-            && (ErrorForCache(current.Result) ?? late) is null
+            && (ErrorForCache(current.Result, _late) ?? late) is null
         )
         {
             try
@@ -381,7 +389,7 @@ public abstract partial class E2ETest : E2EFixture
         if (deferredState is not null)
         {
             var method = CurrentMethod;
-            var bodyPassed = (ErrorForCache(current.Result) ?? late) is null;
+            var bodyPassed = (ErrorForCache(current.Result, _late) ?? late) is null;
             deferred = new DeferredTeardown(() => RunDeferredTeardownAsync(session, method, deferredState, bodyPassed));
         }
 
@@ -392,7 +400,7 @@ public abstract partial class E2ETest : E2EFixture
                 session,
                 EngineInUse,
                 EngineHandleInUse,
-                session.VerdictOf(ErrorForCache(current.Result) ?? late, current.CancellationToken),
+                session.VerdictOf(ErrorForCache(current.Result, _late) ?? late, current.CancellationToken),
                 session.FailurePhase switch
                 {
                     "afterEach" => RunPhase.AfterEach,
@@ -431,7 +439,7 @@ public abstract partial class E2ETest : E2EFixture
 
         try
         {
-            session.Complete(ErrorForCache(current.Result) ?? late, current.CancellationToken);
+            session.Complete(ErrorForCache(current.Result, _late) ?? late, current.CancellationToken);
         }
         finally
         {
@@ -553,7 +561,7 @@ public abstract partial class E2ETest : E2EFixture
         }
 
         // A member that failed or errored ends the group: the later members skip, and the session commits as failed. A skip does not.
-        var memberError = ErrorForCache(current.Result) ?? late;
+        var memberError = ErrorForCache(current.Result, _late) ?? late;
 
         // An app error the member passed with is found once its teardown is over (upstream's final check per serial member).
         if (memberError is null && CurrentSession is { } serialSession)
@@ -742,7 +750,10 @@ public abstract partial class E2ETest : E2EFixture
     )]
     private static partial Regex HookFailure();
 
-    private static Exception? ErrorForCache(global::NUnit.Framework.TestContext.ResultAdapter result)
+    private static Exception? ErrorForCache(
+        global::NUnit.Framework.TestContext.ResultAdapter result,
+        TestException? late
+    )
     {
         var recorded = result.RecordedException;
         return result.Outcome.Status switch
@@ -753,10 +764,12 @@ public abstract partial class E2ETest : E2EFixture
             or global::NUnit.Framework.Interfaces.TestStatus.Inconclusive => recorded as SkipException
                 ?? new SkipException(string.IsNullOrWhiteSpace(result.Message) ? "skipped" : result.Message),
             _ => recorded
-                ?? new TestException(
-                    "TEST_FAILED",
-                    string.IsNullOrWhiteSpace(result.Message) ? "The test failed." : result.Message
-                ),
+                ?? (string.Equals(result.Message, late?.Message, StringComparison.Ordinal) ? late : null)
+                ?? (Exception)
+                    new TestException(
+                        "TEST_FAILED",
+                        string.IsNullOrWhiteSpace(result.Message) ? "The test failed." : result.Message
+                    ),
         };
     }
 }

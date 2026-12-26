@@ -38,7 +38,16 @@ internal sealed class LooksBeforeTeardownAttribute : Attribute, IWrapTestMethod
             catch (Exception ex)
             {
                 (context.TestObject as E2ETest)?.BodyDone();
-                // The body failed first: a handler failure that lands after it is collected so it does not reach the next test, and the body's own failure stays the verdict.
+                // Assert.Pass passes by throwing: what it left running fails it, as a body that returned.
+                if (ex is SuccessException && Settle(context) is { } leftRunning)
+                {
+                    Look(context, leftRunning);
+                    throw leftRunning;
+                }
+
+                // The body failed first: what it left running is noted beside its failure, and a handler failure that lands after it is collected so
+                // it does not reach the next test. The body's own failure stays the verdict.
+                NoteNotAwaited(context, ex);
                 Settle(context);
                 Look(context, ex);
                 throw;
@@ -51,6 +60,7 @@ internal sealed class LooksBeforeTeardownAttribute : Attribute, IWrapTestMethod
             if (late is not null && result.ResultState.Status == TestStatus.Passed)
             {
                 result.SetResult(ResultState.Failure, late.Message, late.StackTrace);
+                (context.TestObject as E2ETest)?.KeepLate(late);
                 Look(context, late);
                 return result;
             }
@@ -63,6 +73,18 @@ internal sealed class LooksBeforeTeardownAttribute : Attribute, IWrapTestMethod
 
             Look(context, null);
             return result;
+        }
+
+        private static void NoteNotAwaited(TestExecutionContext context, Exception thrown)
+        {
+            if ((context.TestObject as E2ETest)?.CurrentSession is not { } session)
+            {
+                return;
+            }
+
+            // NUnit ends a test it skips by throwing: a skip keeps its verdict alone.
+            var skipped = thrown is ResultStateException { ResultState.Status: not TestStatus.Failed };
+            session.NoteNotAwaitedAsync(skipped ? new SkipException(thrown.Message) : thrown).GetAwaiter().GetResult();
         }
 
         private static Exception? Settle(TestExecutionContext context)

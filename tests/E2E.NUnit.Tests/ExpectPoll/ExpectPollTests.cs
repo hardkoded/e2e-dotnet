@@ -29,6 +29,6 @@ public sealed class ExpectPollTests
         );
         Assert.That(running!.Code, Is.EqualTo("ASSERTION_FAILED"));
         Assert.That(running.Message, Does.StartWith("expect.poll(...).toSatisfy(...) timed out after 60 ms"));
-        Assert.That(running.Message, Does.Contain("last: received \"running\", which does not satisfy"));
+        Assert.That(running.Message, Does.Contain("last: expected \"running\" to satisfy"));
     }
 }
