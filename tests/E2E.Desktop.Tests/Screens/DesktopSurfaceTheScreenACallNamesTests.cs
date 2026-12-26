@@ -105,7 +105,7 @@ public sealed class DesktopSurfaceTheScreenACallNamesTests : ScreensTestBase
                 ["screenshot"] = [Capture(width, height)],
             }
         );
-        StartAttempt(surface);
+        Open(surface);
         await surface.ScreenshotAsync(OperationOn("102"));
         Assert.Equal(["102"], fake.Of("screenshot").Select(call => ((ScreenshotRequest)call.Args[0]!).WindowId));
         app.Open = [Main];
@@ -211,7 +211,7 @@ public sealed class DesktopSurfaceTheScreenACallNamesTests : ScreensTestBase
         await Rejects(surface.ObserveAsync(OperationOn(OperationContext.FirstScreen), null), "ACTION_FAILED");
         app.Open = [Win("201", "Tools"), Win("202", "Main", focused: true)];
         // `app.open()` from the test's `app` carries the first screen, which a launch does not read by.
-        await surface.RestartAsync(OperationOn(OperationContext.FirstScreen));
+        await surface.OpenAppAsync(OperationOn(OperationContext.FirstScreen), restart: true);
         await surface.ObserveAsync(OperationOn(OperationContext.FirstScreen), null);
         Assert.Equal("202", ReadOf(fake));
         Assert.Equal([("202", true), ("201", false)], await FirstFlags(surface));

@@ -9,7 +9,7 @@ public sealed class CalculatorTests : CalculatorTest
     [Test]
     public async Task Lists_the_window_the_app_opened()
     {
-        var windows = await DesktopContext.ScreensAsync();
+        var windows = await WindowContext.ScreensAsync();
 
         Assert.That(windows, Is.Not.Empty);
         await Expect.That(Screen.GetByRole("button", new() { Name = "5" })).ToBeVisibleAsync();
@@ -39,7 +39,7 @@ public sealed class CalculatorTests : CalculatorTest
         await DesktopContext.Keyboard.PressAsync("3");
         await DesktopContext.Keyboard.PressAsync("Enter");
 
-        Assert.That(await DesktopContext.ScreensAsync(), Is.Not.Empty);
+        Assert.That(await WindowContext.ScreensAsync(), Is.Not.Empty);
     }
 
     [Test]
@@ -56,6 +56,6 @@ public sealed class CalculatorTests : CalculatorTest
     {
         await DesktopContext.CloseAppAsync();
 
-        Assert.That(await DesktopContext.ScreensAsync(), Is.Empty);
+        Assert.That(await WindowContext.ScreensAsync(), Is.Empty);
     }
 }

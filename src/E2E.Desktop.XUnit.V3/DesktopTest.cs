@@ -17,22 +17,29 @@ namespace E2E.Desktop.XUnit.V3;
 /// </summary>
 public abstract class DesktopTest : E2ETest
 {
-    private DesktopEngineAdapter? _engine;
+    private Engine<DesktopWorkerData>? _engine;
 
     /// <summary>
-    /// The test's context on this engine's target, with the app's members flat on it. .NET-only: upstream's <c>context</c>
-    /// narrows to the engine's context type, which a C# base class cannot do through <see cref="E2EFixture.Context"/>.
+    /// The test's context on this engine's target: its screens (one per window), its app, and its steps. .NET-only: upstream's <c>context</c> narrows to the
+    /// engine's context type, which a C# base class cannot do through <see cref="E2EFixture.Context"/>.
     /// </summary>
-    protected DesktopContext DesktopContext =>
-        (DesktopContext)(
+    protected WindowContext WindowContext =>
+        (WindowContext)(
             Context.Context ?? throw new InvalidOperationException("The engine starts with the test session.")
         );
+
+    /// <summary>
+    /// What the desktop engine adds to the test's context: <c>context.Members&lt;DesktopContextMembers&gt;()</c>. .NET-only: upstream's
+    /// <c>context</c> carries them flat, which a C# object cannot do at run time.
+    /// </summary>
+    protected DesktopContextMembers DesktopContext => WindowContext.Members<DesktopContextMembers>();
 
     /// <summary>The options of the engine: what an observation captures, whether physical input is allowed, how long to settle, how deep to read.</summary>
     protected virtual DesktopOptions CreateDesktopOptions() => new();
 
-    /// <summary>A <see cref="DesktopEngineAdapter"/> over the app the target names.</summary>
-    protected override IEngine CreateEngine() => _engine = new DesktopEngineAdapter(CreateDesktopOptions());
+    /// <summary>The <see cref="DesktopEngine"/> over the app the target names, one per run for each set of options.</summary>
+    protected override IEngineDefinition? CreateEngineDefinition() =>
+        _engine ??= DesktopEngine.ForTests(CreateDesktopOptions());
 
     /// <summary>A desktop app is slower than a browser: each action waits for the window to settle, and the model sees a new tree after it.</summary>
     protected override TimeSpan StepTimeout => TimeSpan.FromSeconds(90);

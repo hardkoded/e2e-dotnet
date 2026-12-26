@@ -131,8 +131,7 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
         await surface.CloseAppAsync(Operation(timeoutMs: 5_000));
         int Reads() => fake.Calls.Count(call => call.Method is "snapshot" or "listWindows");
         var before = Reads();
-        var observed = await surface.ObserveAsync(Operation(), null);
-        Assert.Empty(observed.Roots[0].Children ?? []);
+        await Rejects(surface.ObserveAsync(Operation(), null), "INVALID_STATE");
         await Rejects(surface.LocateAsync(TestId("username"), Operation()), "INVALID_STATE", OpenIt);
         await Rejects(surface.PressKeyAsync("Enter", Operation()), "INVALID_STATE");
         await Rejects(surface.TypeTextAsync("x", false, Operation()), "INVALID_STATE", OpenIt);
@@ -584,7 +583,7 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
     {
         var (fake, _) = MenuBarApp();
         var (surface, _, _) = await Launched(fake, new LaunchOptions { Observe = false });
-        StartAttempt(surface);
+        Open(surface);
         await Rejects(
             surface.ScreenshotAsync(Operation()),
             message: "SpikeForm has no window to capture: a screenshot is of a window, and its status items are in none"
@@ -843,7 +842,7 @@ public sealed class DesktopSurfaceReadingTests : SurfaceTestBase
         fake.Carriers.Remove(pid);
         await Rejects(surface.LocateAsync(TestId("nowhere"), Operation()), "INVALID_STATE", "quit");
         Assert.Empty(await surface.WindowsAsync(Operation(timeoutMs: 5_000)));
-        await surface.EndAttemptAsync(CancellationToken.None, 5_000);
+        await surface.CloseAsync(CancellationToken.None, 5_000);
         Assert.False(await Gone(pid, 300));
     }
 

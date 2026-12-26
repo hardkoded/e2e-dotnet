@@ -394,7 +394,7 @@ code (`"platform": "windows"`, `app.appPath` an `.exe`), see
 (`bundleId` names an installed app instead), and derive from its
 `DesktopTest`. A `macos` target runs on macOS only, and the app that starts the
 tests needs the Accessibility permission (and Screen Recording, for screenshots). For the
-`DesktopContext`, the options, and known limits, read [macos.md](macos.md).
+`DesktopContextMembers`, the options, and known limits, read [macos.md](macos.md).
 
 Full reference: docs/get-started/macos.mdx.
 

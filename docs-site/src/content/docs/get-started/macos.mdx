@@ -8,7 +8,7 @@ import { Aside } from '@astrojs/starlight/components';
 `DesktopEngine` runs tests on native macOS apps. It reads and drives the app through the macOS accessibility tree, with a driver that runs in the test process. Tests use the same `Screen`, `Expect`, and agent APIs as web tests. It is the port of upstream's `@e2e-dev/desktop`. The same engine also [drives Windows apps](/get-started/windows/#use-the-desktop-engine).
 
 <Aside type="caution">
-**Desktop support is experimental.** The `DesktopOptions`, the `DesktopContext`, and how the engine behaves can change in any release, including a patch, until it's stable. Pin the `E2E.Desktop` package to an exact version in your project file, with no floating version, and read the [release notes](https://github.com/hardkoded/e2e-dotnet/releases) before you upgrade.
+**Desktop support is experimental.** The `DesktopOptions`, the `DesktopContextMembers`, and how the engine behaves can change in any release, including a patch, until it's stable. Pin the `E2E.Desktop` package to an exact version in your project file, with no floating version, and read the [release notes](https://github.com/hardkoded/e2e-dotnet/releases) before you upgrade.
 </Aside>
 
 A `macos` target runs on macOS 13 or later only. A config with one still loads on Windows and Linux, and its other targets run there when you pick them with `Target`. A run that includes a desktop target on Linux stops with `UNSUPPORTED_CAPABILITY` before any test starts. On Windows the engine drives Windows apps, so a target whose app is a `.app` bundle fails at start.
@@ -59,7 +59,7 @@ An `e2e mcp` session can work in the copy you already run instead, with `open_se
 
 ## 3. Write a test
 
-Derive from `DesktopTest`. By default, `App.OpenAsync()` leaves the app in the background. Run with `--headed` for apps that need to come forward before they show a window. Returning `new DesktopOptions { PhysicalInput = true }` from `CreateDesktopOptions()` brings the app forward too, and turns on the physical input described below. When the engine launched the app before, it quits that copy first. A copy you opened yourself is left alone, and the engine never reads or drives it. Every test ends with the app quit, and no window the app saved at its last quit comes back.
+Derive from `DesktopTest`. By default, `App.OpenAsync()` leaves the app in the background. It leaves a running app alone; `App.OpenAsync(new AppOpenOptions { Restart = true })` relaunches it. Run with `--headed` for apps that need to come forward before they show a window. Returning `new DesktopOptions { PhysicalInput = true }` from `CreateDesktopOptions()` brings the app forward too, and turns on the physical input described below. A relaunch quits the copy the engine launched before. A copy you opened yourself is left alone, and the engine never reads or drives it. Every test ends with the app quit, and no window the app saved at its last quit comes back.
 
 ```csharp
 using E2E.Desktop.NUnit;
@@ -89,7 +89,8 @@ Roles use the names the web uses: `textbox`, `checkbox`, `combobox`, `button`. T
 | `Keyboard.PressAsync(key)` | Presses a key or a combo such as `ControlOrMeta+2` into the active window, for an app with no control that takes keyboard focus |
 | `Keyboard.TypeAsync(text)` | Types text into the focused field |
 | `CloseAppAsync()` | Quits the app. `App.OpenAsync()` launches it again |
-| `Platform` | The OS the app runs on: `macos` here, `windows` on Windows |
+
+`ScreensAsync` and `WaitForScreenAsync` are on the test's context (`DesktopTest.WindowContext`). `Keyboard` and `CloseAppAsync` are on `DesktopTest.DesktopContext` (`context.Members<DesktopContextMembers>()`).
 
 ## Work with several windows
 
@@ -105,7 +106,7 @@ await settings.CloseAsync();
 
 A screen has everything `Screen` has, and `TitleAsync()`, `IsClosedAsync()`, `ActivateAsync()`, and `CloseAsync()`. Reads and taps reach it wherever it is. Its `Keyboard` brings the window to the front first, since the OS sends keys to the front window. For a window that is already open, such as a dialog the app showed by itself, pick it with `context.ScreensAsync(new ScreenMatcher { Title = "Settings" })`.
 
-`DesktopContext` and the agent act on one active window instead: the one a test made active with `ActivateAsync()` (a window `WaitForScreenAsync()` returns is not active until then), else the app's focused window. See [Windows and the active window](/reference/desktop/#windows-and-the-active-window).
+`DesktopContext.Keyboard` and the agent act on one active window instead: the one a test made active with `ActivateAsync()` (a window `WaitForScreenAsync()` returns is not active until then), else the app's focused window. See [Windows and the active window](/reference/desktop/#windows-and-the-active-window).
 
 ## Test a menu bar app
 
