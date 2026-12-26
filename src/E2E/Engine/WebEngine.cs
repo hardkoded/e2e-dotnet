@@ -11042,9 +11042,17 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 return false;
             }
 
+            // Playwright's click waits for an element to show, which a move alone does not.
+            if (!await element.IsVisibleAsync().ConfigureAwait(false))
+            {
+                return false;
+            }
+
+            // In script: Playwright's scroll first waits for the element to be stable, which a frame the browser does not draw while it is off
+            // screen never is. The page's own `scrollIntoView` is not the browser's.
             await element
-                .ScrollIntoViewIfNeededAsync(
-                    new ElementHandleScrollIntoViewIfNeededOptions { Timeout = budget.PlaywrightTimeout }
+                .EvaluateAsync(
+                    "(element) => Element.prototype.scrollIntoView.call(element, { block: 'nearest', inline: 'nearest', behavior: 'instant' })"
                 )
                 .ConfigureAwait(false);
             var watches = new List<IJSHandle>();
