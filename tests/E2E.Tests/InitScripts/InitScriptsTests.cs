@@ -189,6 +189,24 @@ public sealed class InitScriptsTests : IDisposable
         });
     }
 
+    // .NET-only: no upstream it. A C# string may hold a lone surrogate too.
+    [Fact]
+    public async Task Passes_a_string_argument_that_holds_a_lone_surrogate()
+    {
+        using var site = await StartSiteAsync();
+        await AttemptAsync(site, null, async session =>
+        {
+            await session
+                .Web()
+                .AddInitScriptAsync(
+                    WebInitScript.FromFunction("(value) => { (window.trail ??= []).push(JSON.stringify(value)); }"),
+                    new[] { "a\ud800" }
+                );
+            await session.Screen.NavigateAsync("/");
+            Assert.Equal(["""["a\ud800"]"""], await SeenAtBootAsync(session));
+        });
+    }
+
     private static Task<TinySite> StartSiteAsync()
     {
         return TinySite.StartAsync(context =>

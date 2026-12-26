@@ -6356,34 +6356,17 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 try
                 {
                     // A handle, not a value: the boundary resolves to a string, which Playwright keeps out of its in-page serializer when it is taken back from a handle.
-                    IJSHandle handle;
-                    try
-                    {
-                        handle = (
-                            await budget
-                                .WithinAsync(
-                                    Page.EvaluateHandleAsync(Evaluation.CompileEvaluation(expression, hasArg), arg)
+                    var literal = hasArg ? Evaluation.LoneSurrogateLiteral(arg) : null;
+                    var handle = (
+                        await budget
+                            .WithinAsync(
+                                Page.EvaluateHandleAsync(
+                                    Evaluation.CompileEvaluation(expression, hasArg, literal),
+                                    literal is null ? arg : null
                                 )
-                                .ConfigureAwait(false)
-                        )!;
-                    }
-                    catch (InvalidOperationException) when (hasArg)
-                    {
-                        // A non-finite number beside the surrogate throws ArgumentException, refused below.
-                        if (Evaluation.LoneSurrogateLiteral(arg) is not { } literal)
-                        {
-                            throw;
-                        }
-
-                        // Playwright's serializer cannot read the argument, and failed before it sent anything.
-                        handle = (
-                            await budget
-                                .WithinAsync(
-                                    Page.EvaluateHandleAsync(Evaluation.CompileEvaluation(expression, hasArg, literal))
-                                )
-                                .ConfigureAwait(false)
-                        )!;
-                    }
+                            )
+                            .ConfigureAwait(false)
+                    )!;
 
                     try
                     {

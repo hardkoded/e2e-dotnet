@@ -10,7 +10,6 @@ using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using E2E.Internal;
@@ -427,7 +426,7 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
 
     private static readonly JsonSerializerOptions RequestJsonOptions = new()
     {
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        Encoder = LoneSurrogateJavaScriptEncoder.Relaxed,
         Converters = { new LoneSurrogateJsonElementConverter() },
     };
 

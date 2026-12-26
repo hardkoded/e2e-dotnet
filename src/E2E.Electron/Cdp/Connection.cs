@@ -450,9 +450,10 @@ public static class Transports
 /// </summary>
 public sealed class Connection
 {
-    // An evaluate argument may be an earlier result that holds a lone surrogate.
+    // An evaluate argument may hold a lone surrogate, as a string or as an earlier result.
     private static readonly JsonSerializerOptions s_parameterOptions = new()
     {
+        Encoder = LoneSurrogateJavaScriptEncoder.Escaping,
         Converters = { new LoneSurrogateJsonElementConverter() },
     };
 
