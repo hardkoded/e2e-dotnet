@@ -19,13 +19,18 @@ namespace ArgentTestbed;
 public abstract class ArgentTestbedTest : MobileAppTest
 {
     private static readonly Lock EngineLock = new();
-    private static MobileEngineAdapter? s_engine;
+    private static Engine<MobileWorkerData>? s_engine;
 
-    protected override IEngine CreateEngine()
+    protected override IEngineDefinition? CreateEngineDefinition() => SharedEngine();
+
+    /// <summary>The device tools bind the engine the tests run.</summary>
+    protected override IReadOnlyDictionary<string, AgentTool>? AgentTools => MobileTools.Create(SharedEngine());
+
+    private Engine<MobileWorkerData> SharedEngine()
     {
         lock (EngineLock)
         {
-            return s_engine ??= new MobileEngineAdapter(CreateMobileOptions(new ArgentDevices()));
+            return s_engine ??= MobileEngine.Create(CreateMobileOptions(new ArgentDevices()));
         }
     }
 }
