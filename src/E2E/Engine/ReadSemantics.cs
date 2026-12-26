@@ -1958,7 +1958,6 @@ internal static class ReadSemantics
             read(el);
             return out;
           };
-          const flatTextOf = (el) => rawTextOf(el).replace(/\s+/g, " ").trim();
           // What a label query finds an element by, as Playwright's getByLabel does: its aria-label, the elements its
           // aria-labelledby names, and the labels it is associated with. Its content, title, and placeholder are no label.
           const labelsOf = (el) => {

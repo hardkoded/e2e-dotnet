@@ -159,4 +159,44 @@ public sealed class UtilityWorldClosedShadowAndGetterTests : IAsyncLifetime
             )
         );
     }
+
+    [Fact]
+    public async Task Replays_closed_roots_to_a_later_utility_world_and_keeps_an_unbridged_main_world_untracked()
+    {
+        await _page.Context.AddInitScriptAsync(DocumentScripts.ClosedShadowRootsBridgeInitScript);
+        await _page.ReloadAsync();
+        await _page.EvaluateAsync(
+            "() => { const host = document.body.appendChild(document.createElement('div'));"
+                + " host.attachShadow({ mode: 'closed' }).innerHTML = '<button>Inside</button>'; }"
+        );
+        var cdp = await _page.Context.NewCDPSessionAsync(_page);
+        var frameId = (await cdp.SendAsync("Page.getFrameTree"))!
+            .Value.GetProperty("frameTree")
+            .GetProperty("frame")
+            .GetProperty("id")
+            .GetString()!;
+        var count = $"({PageScript.SearchRootsSelectorEngineSource})().queryAll(document, 'button').length";
+        foreach (var worldName in new[] { "first", "after-reconnect" })
+        {
+            var world = await cdp.SendAsync(
+                "Page.createIsolatedWorld",
+                new() { ["frameId"] = frameId, ["worldName"] = worldName }
+            );
+            var result = await cdp.SendAsync(
+                "Runtime.evaluate",
+                new()
+                {
+                    ["expression"] = count,
+                    ["contextId"] = world!.Value.GetProperty("executionContextId").GetInt32(),
+                    ["returnByValue"] = true,
+                }
+            );
+            Assert.Equal(1, result!.Value.GetProperty("result").GetProperty("value").GetInt32());
+        }
+
+        var unbridged = await _page.Context.Browser!.NewPageAsync();
+        await unbridged.EvaluateAsync($"() => {{ ({PageScript.SearchRootsSelectorEngineSource})(); }}");
+        Assert.False(await unbridged.EvaluateAsync<bool>(PageScript.TracksClosedShadowRoots));
+        await unbridged.CloseAsync();
+    }
 }

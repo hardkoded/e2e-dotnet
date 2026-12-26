@@ -56,61 +56,65 @@ internal static class DocumentScripts
     public static readonly string ClosedShadowRootsBridgeChannel = Guid.NewGuid().ToString();
 
     /// <summary>
-    /// The symbol <see cref="ClosedShadowRootsBridgeInitScript"/> defines in the page's main world: whether the closed-root bridge
-    /// is installed. Its value is only <c>true</c>; the event channel stays in the hook's closure. .NET-only.
+    /// The symbol <see cref="ClosedShadowRootsBridgeInitScript"/> defines in the page's main world: whether this process's closed-root
+    /// bridge is installed. It names the channel, so a document bridged to another process's channel reads as unbridged. Its value is
+    /// only <c>true</c>. .NET-only.
     /// </summary>
-    public const string ClosedShadowRootsBridgeKey = "e2e.closedRootsBridge";
+    public static readonly string ClosedShadowRootsBridgeKey =
+        "e2e.closedRootsBridge:" + ClosedShadowRootsBridgeChannel;
 
     /// <summary>
     /// Init script that passes each closed shadow root the page attaches to Playwright's utility world (where the selector engines
     /// run), through an event on <c>performance</c> whose <c>relatedTarget</c> is the root. The channel is unguessable so no page
-    /// listens in. Roots attached before the utility world listens stay queued until it dispatches <c>:hooked</c>, which also runs
-    /// after the page resumes from a pause. Upstream's isolated-world hook (<c>ISOLATED_READER_SCRIPTS</c>) passes its closed
-    /// roots the same way. .NET-only.
+    /// listens in. The hook keeps a weak reference to each root and replays them all whenever a utility world dispatches
+    /// <c>:hooked</c>, so a world made after a root was attached, as by a reconnect, gets it too. Upstream's isolated-world hook
+    /// (<c>ISOLATED_READER_SCRIPTS</c>) passes its closed roots the same way. .NET-only.
     /// </summary>
     public static readonly string ClosedShadowRootsBridgeInitScript = $$"""
         ((channel) => {
           const bridgeKey = Symbol.for("{{ClosedShadowRootsBridgeKey}}");
           if (bridgeKey in globalThis) return;
           Object.defineProperty(globalThis, bridgeKey, { value: true, enumerable: false, configurable: false, writable: false });
-          const { performance, FocusEvent, EventTarget, Event, ShadowRoot, Reflect } = globalThis;
+          const { performance, FocusEvent, EventTarget, ShadowRoot, Reflect, WeakRef } = globalThis;
           const { apply } = Reflect;
           const { getOwnPropertyDescriptor } = Object;
           const { dispatchEvent, addEventListener } = EventTarget.prototype;
-          const { preventDefault } = Event.prototype;
-          const relatedTargetOf = getOwnPropertyDescriptor(FocusEvent.prototype, "relatedTarget").get;
+          const { deref } = WeakRef.prototype;
           const modeOf = getOwnPropertyDescriptor(ShadowRoot.prototype, "mode").get;
           let first;
           let last;
-          const heard = (kind, node) => {
-            const event = new FocusEvent(channel + kind, { __proto__: null, cancelable: true, relatedTarget: node });
-            try { return !apply(dispatchEvent, performance, [event]); } catch { return false; }
+          const tell = (node) => {
+            const event = new FocusEvent(channel + ":closed-root", { __proto__: null, relatedTarget: node });
+            try { apply(dispatchEvent, performance, [event]); } catch {}
           };
-          const drain = () => {
-            while (first !== undefined && heard(first.kind, first.node)) first = first.next;
-            if (first === undefined) last = undefined;
+          const replay = () => {
+            let previous;
+            for (let entry = first; entry !== undefined; entry = entry.next) {
+              const root = apply(deref, entry.ref, []);
+              if (root !== undefined) {
+                tell(root);
+                previous = entry;
+                continue;
+              }
+              if (previous === undefined) first = entry.next;
+              else previous.next = entry.next;
+              if (last === entry) last = previous;
+            }
           };
-          const heardInOrder = (kind, node) => {
-            drain();
-            return first === undefined && heard(kind, node);
+          const announce = (root) => {
+            const entry = { __proto__: null, ref: new WeakRef(root), next: undefined };
+            if (first === undefined) first = entry;
+            else last.next = entry;
+            last = entry;
+            tell(root);
           };
-          const announce = (kind, node = null) => {
-            if (heardInOrder(kind, node)) return;
-            const missed = { __proto__: null, kind, node, next: undefined };
-            if (first === undefined) first = missed;
-            else last.next = missed;
-            last = missed;
-          };
-          apply(addEventListener, performance, [channel + ":hooked", (event) => {
-            apply(preventDefault, event, []);
-            drain();
-          }]);
+          apply(addEventListener, performance, [channel + ":hooked", replay]);
           const attachShadow = Element.prototype.attachShadow;
           Element.prototype.attachShadow = function (init) {
             const root = apply(attachShadow, this, arguments);
             let mode;
             try { mode = apply(modeOf, root, []); } catch { mode = root.mode; }
-            if (mode === "closed") announce(":closed-root", root);
+            if (mode === "closed") announce(root);
             return root;
           };
         })({{System.Text.Json.JsonSerializer.Serialize(ClosedShadowRootsBridgeChannel)}});

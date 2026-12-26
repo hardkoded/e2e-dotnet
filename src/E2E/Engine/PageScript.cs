@@ -2034,10 +2034,11 @@ internal static class PageScript
     // instanceof WeakMap reads the page's own WeakMap, which a polyfill may swap out.
     public const string ClosedShadowHelpersSource = """
           const key = Symbol.for("e2e.closedShadowRoots");
-          const tracked = key in globalThis;
           const roots = globalThis[key];
+          // A utility world's receiver (IsolatedClosedShadowRootsSource) is no proof that this document recorded its roots.
+          const tracked = roots !== undefined && roots.receiver !== true;
           const closedRootsUnder = (root, out) => {
-            if (!tracked || roots.count === 0) return out;
+            if (roots === undefined || roots.count === 0) return out;
             const scan = (el) => {
               const closed = roots.get(el);
               if (closed !== undefined) out.push(closed);
@@ -2060,7 +2061,7 @@ internal static class PageScript
 
     // The receiver a selector engine in Playwright's utility world installs before looking for closed roots: its own WeakMap under
     // the same well-known symbol, filled from the main world's bridge events (DocumentScripts.ClosedShadowRootsBridgeInitScript),
-    // and a :hooked event so roots attached before the listener stay queued and are replayed. A world that already holds the main
+    // and a :hooked event that has the bridge replay the roots attached before the listener. A world that already holds the main
     // world's record (or the bridge marker) keeps it. .NET-only: upstream's isolated world receives the same events.
     private static readonly string IsolatedClosedShadowRootsSource = $$"""
           {
@@ -2072,22 +2073,22 @@ internal static class PageScript
         )}};
               const roots = new WeakMap();
               Object.defineProperty(roots, "count", { value: 0, enumerable: false, configurable: false, writable: true });
+              // Playwright also builds an engine in the main world, where this record must not pass for the document's own.
+              Object.defineProperty(roots, "receiver", { value: true, enumerable: false, configurable: false, writable: false });
               Object.defineProperty(globalThis, key, { value: roots, enumerable: false, configurable: false, writable: false });
               const { performance, FocusEvent, EventTarget, Event, ShadowRoot, Reflect } = globalThis;
               const { apply } = Reflect;
               const { getOwnPropertyDescriptor } = Object;
               const { dispatchEvent, addEventListener } = EventTarget.prototype;
-              const { preventDefault } = Event.prototype;
               const relatedTargetOf = getOwnPropertyDescriptor(FocusEvent.prototype, "relatedTarget").get;
               apply(addEventListener, performance, [channel + ":closed-root", (event) => {
-                apply(preventDefault, event, []);
                 const root = apply(relatedTargetOf, event, []);
                 if (root instanceof ShadowRoot) {
                   roots.set(root.host, root);
                   roots.count += 1;
                 }
               }]);
-              apply(dispatchEvent, performance, [new Event(channel + ":hooked", { cancelable: true })]);
+              apply(dispatchEvent, performance, [new Event(channel + ":hooked")]);
             }
           }
         """;
@@ -2138,6 +2139,9 @@ internal static class PageScript
 
     // Whether a document ran RecordClosedShadowRoots.
     public const string TracksClosedShadowRoots = """
-        () => Symbol.for("e2e.closedShadowRoots") in globalThis
+        () => {
+          const roots = globalThis[Symbol.for("e2e.closedShadowRoots")];
+          return roots !== undefined && roots.receiver !== true;
+        }
         """;
 }
