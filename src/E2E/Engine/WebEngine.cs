@@ -6855,6 +6855,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 .WaitAsync(budget?.CancellationToken ?? CancellationToken.None)
                 .ConfigureAwait(false);
             Task? sizing = null;
+            CancellationTokenSource? limit = null;
             try
             {
                 // Gate admission is part of the operation's deadline: an expired request must not resize the page after
@@ -6871,26 +6872,38 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     return;
                 }
 
-                // Waited for as a whole: a sizing left behind still ends, and detaches its session. It never faults, so only
-                // the bound running out is suppressed. The gate stays held until it really ends.
-                sizing = SendWindowBoundsAsync(page);
+                // The whole sizing, including attaching its CDP session, is bounded; a caller returns after the bound,
+                // and the gate stays held until the bounded sizing really ends.
+                limit = new CancellationTokenSource(SizeWindowBound(budget));
+                var token = limit.Token;
+                sizing = SendWindowBoundsAsync(page, token);
                 _ = sizing.ContinueWith(
-                    static (done, gate) =>
+                    static (done, state) =>
                     {
+                        var (gate, timeout) = ((SemaphoreSlim, CancellationTokenSource))state!;
                         _ = done.Exception;
-                        ((SemaphoreSlim)gate!).Release();
+                        timeout.Dispose();
+                        gate.Release();
                     },
-                    _windowBoundsGate,
+                    (_windowBoundsGate, limit),
                     CancellationToken.None,
                     TaskContinuationOptions.ExecuteSynchronously,
                     TaskScheduler.Default
                 );
-                await sizing.WaitAsync(SizeWindowBound(budget)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                if (sizing.IsCompleted)
+                {
+                    await sizing.ConfigureAwait(false);
+                }
+                else
+                {
+                    await sizing.WaitAsync(token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                }
             }
             catch
             {
                 if (sizing is null)
                 {
+                    limit?.Dispose();
                     _windowBoundsGate.Release();
                 }
 
@@ -6919,17 +6932,43 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             "SW003",
             "Sizing the window is best effort, as upstream has it: the viewport is already set"
         )]
-        private async Task SendWindowBoundsAsync(IPage page)
+        private async Task SendWindowBoundsAsync(IPage page, CancellationToken limit)
         {
             IJSHandle? documentWindow = null;
             try
             {
-                // The attach has no cap of its own, so a session that attaches late still reaches the detach below.
-                var session = await page.Context.NewCDPSessionAsync(page).ConfigureAwait(false);
+                var sessionTask = page.Context.NewCDPSessionAsync(page);
+                ICDPSession session;
+                try
+                {
+                    session = await sessionTask.WaitAsync(limit).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (limit.IsCancellationRequested)
+                {
+                    // A session that attaches after abandonment still needs detaching, and no bounds are written.
+                    _ = sessionTask.ContinueWith(
+                        static done =>
+                        {
+                            if (done.IsCompletedSuccessfully)
+                            {
+                                _ = DetachQuietlyAsync(done.Result);
+                            }
+                            else
+                            {
+                                _ = done.Exception;
+                            }
+                        },
+                        CancellationToken.None,
+                        TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default
+                    );
+                    return;
+                }
+
                 try
                 {
                     var version = (
-                        await session.SendAsync("Browser.getVersion").WaitAsync(MaxSizeWindowWait).ConfigureAwait(false)
+                        await session.SendAsync("Browser.getVersion").WaitAsync(limit).ConfigureAwait(false)
                     )!.Value;
                     if (
                         !version
@@ -6942,10 +6981,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     }
 
                     var window = (
-                        await session
-                            .SendAsync("Browser.getWindowForTarget")
-                            .WaitAsync(MaxSizeWindowWait)
-                            .ConfigureAwait(false)
+                        await session.SendAsync("Browser.getWindowForTarget").WaitAsync(limit).ConfigureAwait(false)
                     )!.Value;
                     var bounds = window.GetProperty("bounds");
                     if (page.ViewportSize is not { } wanted)
@@ -6966,13 +7002,15 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     var handle = page.EvaluateHandleAsync("() => window");
                     try
                     {
-                        documentWindow = await handle.WaitAsync(MaxSizeWindowWait).ConfigureAwait(false);
+                        documentWindow = await handle.WaitAsync(limit).ConfigureAwait(false);
                     }
                     catch (Exception)
                     {
                         WebSupport.DisposeWhenSettled(handle);
+                        limit.ThrowIfCancellationRequested();
                     }
 
+                    limit.ThrowIfCancellationRequested();
                     var sent = session.SendAsync(
                         "Browser.setWindowBounds",
                         new Dictionary<string, object>
@@ -6986,7 +7024,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         }
                     );
 
+                    // Waited out so the gate cannot pass to another sizing while this write is still in flight.
                     await sent.WaitAsync(MaxSizeWindowWait).ConfigureAwait(false);
+                    limit.ThrowIfCancellationRequested();
                     if (documentWindow is not null)
                     {
                         // Playwright applies the framed bounds and the page metrics together, so the page's resize
@@ -6995,7 +7035,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         // the metrics.
                         await documentWindow
                             .EvaluateAsync("win => win.dispatchEvent(new Event('resize'))")
-                            .WaitAsync(MaxSizeWindowWait)
+                            .WaitAsync(limit)
                             .ConfigureAwait(false);
                     }
                 }
