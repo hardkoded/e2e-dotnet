@@ -3989,7 +3989,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             || ex is EngineException { Code: EngineErrorCodes.OperationTimeout }
                         )
                     {
-                        throw WebErrors.ClassifyAction(ex, action);
+                        throw WebErrors.ClassifyAction(ex, action, Page.Frames.Count > 1);
                     }
                 }));
 
@@ -4012,7 +4012,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             {
                 // A lookup the deadline abandoned still pins its list when it settles.
                 WebSupport.DisposePinWhenSettled(lookup);
-                throw WebErrors.ClassifyAction(ex, action);
+                throw WebErrors.ClassifyAction(ex, action, Page.Frames.Count > 1);
             }
         }
 
@@ -4047,7 +4047,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         )
                     {
                         WebSupport.DisposeWhenSettled(resolving);
-                        throw WebErrors.ClassifyAction(ex, action);
+                        throw WebErrors.ClassifyAction(ex, action, Page.Frames.Count > 1);
                     }
                     catch
                     {
@@ -4064,7 +4064,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 WebSupport.DisposePinWhenSettled(lookup);
 
                 // As upstream, the deadline cutting off any part of an action is the action's cut-off.
-                throw WebErrors.ClassifyAction(ex, action);
+                throw WebErrors.ClassifyAction(ex, action, Page.Frames.Count > 1);
             }
             catch
             {
@@ -9200,7 +9200,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     }
 
                     if (
-                        !await MoveOverNodeAsync(element, dblClick.Position, new(dblClick.Modifiers, Count: 2), budget)
+                        !await ClickNodeAsync(element, dblClick.Position, new(dblClick.Modifiers, Count: 2), budget)
                             .ConfigureAwait(false)
                     )
                     {
@@ -9237,7 +9237,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     }
 
                     if (
-                        !await MoveOverNodeAsync(
+                        !await ClickNodeAsync(
                                 element,
                                 multiClick.Position,
                                 new(multiClick.Modifiers, Count: (int)multi.Count),
@@ -9263,7 +9263,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     }
 
                     if (
-                        !await MoveOverNodeAsync(
+                        !await ClickNodeAsync(
                                 element,
                                 secondaryClick.Position,
                                 new(secondaryClick.Modifiers, MouseButton.Right),
@@ -11410,7 +11410,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
                 if (
                     !trial
-                    && await MoveOverNodeAsync(element, options.Position, new(modifiers), budget).ConfigureAwait(false)
+                    && await ClickNodeAsync(element, options.Position, new(modifiers), budget).ConfigureAwait(false)
                 )
                 {
                     return;
@@ -11444,7 +11444,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
                 if (
                     !trial
-                    && await MoveOverNodeAsync(label, options.Position, new(modifiers), budget).ConfigureAwait(false)
+                    && await ClickNodeAsync(label, options.Position, new(modifiers), budget).ConfigureAwait(false)
                 )
                 {
                     return;
@@ -11605,6 +11605,236 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             await PressAsync(frame.Page, press, budget).ConfigureAwait(false);
             return true;
         }
+
+        /// <summary>
+        /// Presses an element itself where Playwright's click would not do (upstream's <c>clickNode</c>): after
+        /// <see cref="MoveOverNodeAsync"/>, or, for an element that lies over a child frame, under upstream's press guard. A press that the
+        /// pointer's arrival sends into the frame is not seen by the element's document, so Playwright's own click would press again.
+        /// Here upstream's checks run without input, one forced click follows, and it is pressed again only when the guard kept all of
+        /// its input from the app. False, with nothing pressed, for every other element: its Playwright click presses it. The frame
+        /// gate is .NET-only: upstream's CDP engine guards every click.
+        /// </summary>
+        private async Task<bool> ClickNodeAsync(
+            IElementHandle element,
+            Position? position,
+            MousePress press,
+            OperationBudget budget
+        )
+        {
+            if (await MoveOverNodeAsync(element, position, press, budget).ConfigureAwait(false))
+            {
+                return true;
+            }
+
+            var frame = await PageWorld.OwnerFrameAsync(element).ConfigureAwait(false);
+            budget.ThrowIfExpired();
+            if (frame is null || !await LiesOverFrameAsync(element, frame).ConfigureAwait(false))
+            {
+                return false;
+            }
+
+            var options = new ElementHandleClickOptions
+            {
+                Button = press.Button,
+                ClickCount = press.Count,
+                Modifiers = press.Modifiers,
+                Force = true,
+            };
+            var inputs = 2 * press.Count;
+            while (true)
+            {
+                // Upstream's <c>actionableTarget</c>, which sends no input: Playwright's trial click would send the press into the frame.
+                var target = await WebTouch
+                    .ActionableTargetAsync(Page, element, budget, enabled: true, scroll: true, () =>
+                        _dialogs.HasOpenDialog
+                    )
+                    .ConfigureAwait(false);
+                if (await element.BoundingBoxAsync().ConfigureAwait(false) is not { } box)
+                {
+                    return false;
+                }
+
+                var border = await PageWorld
+                    .ElementEvaluateAsync<JsonElement>(element, PageScript.BorderWidth)
+                    .ConfigureAwait(false);
+                var borderLeft = border.GetProperty("left").GetDouble();
+                var borderTop = border.GetProperty("top").GetDouble();
+
+                // Playwright measures a position from the padding box.
+                options.Position = position
+                    ?? new Position
+                    {
+                        X = (float)(target.Point.X - box.X - borderLeft),
+                        Y = (float)(target.Point.Y - box.Y - borderTop),
+                    };
+
+                try
+                {
+                    // With no position, the press is at the actionable point, which is known in the element's own frame.
+                    await GuardPressAsync(
+                            element,
+                            position is null ? target.Local : null,
+                            borderLeft + options.Position.X,
+                            borderTop + options.Position.Y
+                        )
+                        .ConfigureAwait(false);
+                }
+                catch (PlaywrightException ex) when (WebErrors.IsPageUtilityFailure(ex))
+                {
+                    // The page shadows the built-ins Playwright's helpers read with: nothing was pressed, and the press goes on as for any element.
+                    return false;
+                }
+
+                PressVerdict verdict;
+                System.TimeoutException? timeout = null;
+                try
+                {
+                    budget.ThrowIfExpired();
+                    options.Timeout = budget.PlaywrightTimeout;
+                    await element.ClickAsync(options).ConfigureAwait(false);
+                }
+                catch (System.TimeoutException ex)
+                {
+                    timeout = ex;
+                }
+                finally
+                {
+                    verdict = await PressGuardedAsync(element).ConfigureAwait(false);
+                }
+
+                var mayHaveLanded = verdict.Blocked < inputs;
+                if (timeout is not null && (verdict.Ok || mayHaveLanded))
+                {
+                    ExceptionDispatchInfo.Throw(timeout);
+                }
+
+                if (verdict.Ok)
+                {
+                    return true;
+                }
+
+                var missed =
+                    "the element moved, was covered, or stopped taking the action as the pointer pressed it: "
+                    + verdict.Reason;
+                if (mayHaveLanded)
+                {
+                    throw new EngineException(
+                        EngineErrorCodes.ActionMayHaveCommitted,
+                        "a press may have landed elsewhere: " + missed,
+                        retryable: false
+                    );
+                }
+
+                if (timeout is not null || budget.PollWindowLeft <= TimeSpan.Zero)
+                {
+                    throw new EngineException(
+                        EngineErrorCodes.NotActionable,
+                        "the element cannot take the action: " + missed,
+                        retryable: false
+                    );
+                }
+            }
+        }
+
+        /// <summary>Whether a child frame's element shares some of the element's box, so a press could end up in that frame. .NET-only.</summary>
+        private static async Task<bool> LiesOverFrameAsync(IElementHandle element, IFrame frame)
+        {
+            if (frame.ChildFrames.Count == 0 || await element.BoundingBoxAsync().ConfigureAwait(false) is not { } box)
+            {
+                return false;
+            }
+
+            foreach (var child in frame.ChildFrames)
+            {
+                try
+                {
+                    var owner = await child.FrameElementAsync().ConfigureAwait(false);
+                    try
+                    {
+                        if (
+                            await owner.BoundingBoxAsync().ConfigureAwait(false) is { } under
+                            && under.X < box.X + box.Width
+                            && box.X < under.X + under.Width
+                            && under.Y < box.Y + box.Height
+                            && box.Y < under.Y + under.Height
+                        )
+                        {
+                            return true;
+                        }
+                    }
+                    finally
+                    {
+                        WebSupport.DisposeQuietly(owner);
+                    }
+                }
+                catch (PlaywrightException)
+                {
+                    // The frame went away while it was read: a press cannot end up in it.
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Starts the watch on the element's document that judges its next press (upstream's <c>guardPress</c>). The press point is
+        /// <paramref name="point"/> in the element's frame, or else measured from the element's border box.
+        /// </summary>
+        private static Task<bool> GuardPressAsync(IElementHandle element, Point? point, double dx, double dy) =>
+            PageWorld.ElementEvaluateAsync<bool>(
+                element,
+                PageScript.TouchProbe,
+                new
+                {
+                    op = "guardPress",
+                    closedRootsKey = DocumentScripts.ClosedShadowRootsKey,
+                    x = point?.X,
+                    y = point?.Y,
+                    dx,
+                    dy,
+                }
+            )!;
+
+        /// <summary>
+        /// The verdict of <see cref="GuardPressAsync"/>'s watch, which is stopped (upstream's <c>pressGuarded</c>). A press that took
+        /// its document away, or one that left a dialog open that blocks the page, counts as taken; the watch is stopped all the same,
+        /// once the page answers.
+        /// </summary>
+        private async Task<PressVerdict> PressGuardedAsync(IElementHandle element)
+        {
+            var read = PageWorld.ElementEvaluateAsync<JsonElement>(
+                element,
+                PageScript.TouchProbe,
+                new { op = "pressGuarded" }
+            );
+            if (_dialogs.HasOpenDialog)
+            {
+                _ = read.ContinueWith(
+                    static done => _ = done.Exception,
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
+                );
+                return new PressVerdict(true, "", 0);
+            }
+
+            try
+            {
+                var verdict = await read.ConfigureAwait(false);
+                return new PressVerdict(
+                    verdict.GetProperty("ok").GetBoolean(),
+                    verdict.GetProperty("reason").GetString()!,
+                    verdict.GetProperty("blocked").GetInt32()
+                );
+            }
+            catch (PlaywrightException)
+            {
+                return new PressVerdict(true, "", 0);
+            }
+        }
+
+        /// <summary>Upstream's <c>PressVerdict</c>: whether the press was judged to reach the element, and how many of its inputs were kept from the app.</summary>
+        private sealed record PressVerdict(bool Ok, string Reason, int Blocked);
 
         /// <summary>
         /// Whether a parent document drew a layer over the point as the pointer moved there, once it is gone (upstream's
@@ -13133,8 +13363,13 @@ internal static partial class WebErrors
     /// </summary>
     public static bool DispatchedInput(Exception cause) => PostDispatchPattern().IsMatch(Message(cause));
 
+    // An attempt Playwright's hit-target check answered with an intercept had every input event kept from the element's document. In a
+    // page with child frames the input can still have gone into one of them, so it counts there.
+    private static bool DispatchedInput(string log, bool framed) =>
+        PostDispatchPattern().IsMatch(framed ? log : InterceptedAttemptPattern().Replace(log, ""));
+
     /// <summary>Classifies a failed locator action. A timeout after the input was dispatched may have committed.</summary>
-    public static E2EException ClassifyAction(Exception rawCause, LocatorAction action)
+    public static E2EException ClassifyAction(Exception rawCause, LocatorAction action, bool framed = false)
     {
         // `scrollTo` reports its own budget with the reason it ran out, which core quotes; a scroll toward an edge is safe to repeat, so it is
         // not input to guard.
@@ -13190,7 +13425,7 @@ internal static partial class WebErrors
         // locates again; possibly committed once the call log shows the input went out.
         if (StrictModePattern().IsMatch(text))
         {
-            return PostDispatchPattern().IsMatch(text)
+            return DispatchedInput(text, framed)
                 ? new EngineException(
                     EngineErrorCodes.ActionMayHaveCommitted,
                     kind + " matched more than one element after its input was dispatched: " + text,
@@ -13207,7 +13442,7 @@ internal static partial class WebErrors
 
         if (TimeoutPattern().IsMatch(text) || rawCause is System.TimeoutException)
         {
-            if (PostDispatchPattern().IsMatch(text))
+            if (DispatchedInput(text, framed))
             {
                 return new EngineException(
                     EngineErrorCodes.ActionMayHaveCommitted,
@@ -13400,6 +13635,12 @@ internal static partial class WebErrors
         RegexOptions.IgnoreCase | RegexOptions.Multiline
     )]
     private static partial Regex PostDispatchPattern();
+
+    [GeneratedRegex(
+        @"^\s*- performing \w+ action\s*\n\s*- [^\n]* intercepts pointer events\s*$",
+        RegexOptions.IgnoreCase | RegexOptions.Multiline
+    )]
+    private static partial Regex InterceptedAttemptPattern();
 
     // A call log line naming what kept a node from being acted on: an element over it, a state it never reached, or a disabled option to
     // select.
