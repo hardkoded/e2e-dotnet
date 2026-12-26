@@ -42,7 +42,7 @@ internal static class WebTouch
     private static readonly TimeSpan SwipeToDefault = TimeSpan.FromMilliseconds(300);
 
     /// <summary>A frame is 60 Hz for pacing paced touch drags (upstream's <c>FRAME_MS</c>).</summary>
-    private const double FrameMs = 16;
+    internal const double FrameMs = 16;
 
     /// <summary>How often an actionability wait reads the page (upstream's poll condition interval).</summary>
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(25);

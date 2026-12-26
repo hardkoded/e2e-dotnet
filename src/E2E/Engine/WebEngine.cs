@@ -8553,15 +8553,22 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         .ConfigureAwait(false);
                     break;
                 case LocatorAction.DoubleTap doubleTap:
-                    await element
-                        .DblClickAsync(
-                            new ElementHandleDblClickOptions
-                            {
-                                Timeout = budget.PlaywrightTimeout,
-                                Modifiers = Held(doubleTap.Modifiers),
-                            }
-                        )
-                        .ConfigureAwait(false);
+                    if (
+                        !await MoveOverNodeAsync(element, null, new(Held(doubleTap.Modifiers), Count: 2), budget)
+                            .ConfigureAwait(false)
+                    )
+                    {
+                        await element
+                            .DblClickAsync(
+                                new ElementHandleDblClickOptions
+                                {
+                                    Timeout = budget.PlaywrightTimeout,
+                                    Modifiers = Held(doubleTap.Modifiers),
+                                }
+                            )
+                            .ConfigureAwait(false);
+                    }
+
                     break;
                 case LocatorAction.MultiTap multi
                     when _options.Touchscreen == true && multi.Pointer != TapPointer.Mouse:
@@ -8580,28 +8587,52 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     }
 
                     // One click sequence with a rising `detail`, as a person's triple click is.
-                    await element
-                        .ClickAsync(
-                            new ElementHandleClickOptions
-                            {
-                                Timeout = budget.PlaywrightTimeout,
-                                ClickCount = (int)multi.Count,
-                                Modifiers = Held(multi.Modifiers),
-                            }
-                        )
-                        .ConfigureAwait(false);
+                    if (
+                        !await MoveOverNodeAsync(
+                                element,
+                                null,
+                                new(Held(multi.Modifiers), Count: (int)multi.Count),
+                                budget
+                            )
+                            .ConfigureAwait(false)
+                    )
+                    {
+                        await element
+                            .ClickAsync(
+                                new ElementHandleClickOptions
+                                {
+                                    Timeout = budget.PlaywrightTimeout,
+                                    ClickCount = (int)multi.Count,
+                                    Modifiers = Held(multi.Modifiers),
+                                }
+                            )
+                            .ConfigureAwait(false);
+                    }
+
                     break;
                 case LocatorAction.SecondaryTap secondary:
-                    await element
-                        .ClickAsync(
-                            new ElementHandleClickOptions
-                            {
-                                Timeout = budget.PlaywrightTimeout,
-                                Button = MouseButton.Right,
-                                Modifiers = Held(secondary.Modifiers),
-                            }
-                        )
-                        .ConfigureAwait(false);
+                    if (
+                        !await MoveOverNodeAsync(
+                                element,
+                                null,
+                                new(Held(secondary.Modifiers), MouseButton.Right),
+                                budget
+                            )
+                            .ConfigureAwait(false)
+                    )
+                    {
+                        await element
+                            .ClickAsync(
+                                new ElementHandleClickOptions
+                                {
+                                    Timeout = budget.PlaywrightTimeout,
+                                    Button = MouseButton.Right,
+                                    Modifiers = Held(secondary.Modifiers),
+                                }
+                            )
+                            .ConfigureAwait(false);
+                    }
+
                     break;
                 case LocatorAction.LongPress press when _options.Touchscreen == true:
                     await WebTouch
@@ -8611,15 +8642,27 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         .ConfigureAwait(false);
                     break;
                 case LocatorAction.LongPress press:
-                    await element
-                        .ClickAsync(
-                            new ElementHandleClickOptions
-                            {
-                                Timeout = budget.PlaywrightTimeout,
-                                Delay = (float)(press.Duration ?? DefaultLongPress).TotalMilliseconds,
-                            }
-                        )
-                        .ConfigureAwait(false);
+                    if (
+                        !await MoveOverNodeAsync(
+                                element,
+                                null,
+                                new(null, Hold: press.Duration ?? DefaultLongPress),
+                                budget
+                            )
+                            .ConfigureAwait(false)
+                    )
+                    {
+                        await element
+                            .ClickAsync(
+                                new ElementHandleClickOptions
+                                {
+                                    Timeout = budget.PlaywrightTimeout,
+                                    Delay = (float)(press.Duration ?? DefaultLongPress).TotalMilliseconds,
+                                }
+                            )
+                            .ConfigureAwait(false);
+                    }
+
                     break;
                 case LocatorAction.Hover:
                     await HoverElementAsync(element, budget).ConfigureAwait(false);
@@ -10625,6 +10668,15 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     };
                 }
 
+                if (
+                    !trial
+                    && await MoveOverNodeAsync(element, options.Position, new(modifiers), budget).ConfigureAwait(false)
+                )
+                {
+                    return;
+                }
+
+                options.Timeout = budget.PlaywrightTimeout;
                 await element.ClickAsync(options).ConfigureAwait(false);
                 return;
             }
@@ -10650,6 +10702,15 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     };
                 }
 
+                if (
+                    !trial
+                    && await MoveOverNodeAsync(label, options.Position, new(modifiers), budget).ConfigureAwait(false)
+                )
+                {
+                    return;
+                }
+
+                options.Timeout = budget.PlaywrightTimeout;
                 await label.ClickAsync(options).ConfigureAwait(false);
             }
             finally
@@ -10657,6 +10718,272 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 WebSupport.DisposeQuietly(label);
             }
         }
+
+        /// <summary>A press of the mouse: what <see cref="MoveOverNodeAsync"/> sends where the pointer is.</summary>
+        private readonly record struct MousePress(
+            IEnumerable<KeyboardModifier>? Modifiers,
+            MouseButton Button = MouseButton.Left,
+            int Count = 1,
+            TimeSpan Hold = default
+        );
+
+        /// <summary>
+        /// Moves the pointer onto an element in a child frame whose parent document shows a layer over it as the pointer enters the frame,
+        /// as a video player shows its controls, or that the pointer's arrival disables, waits for the layer to go and presses there (upstream's <c>moveOverNode</c> and the press
+        /// after it). False, with nothing pressed, for every other element: its Playwright click presses it. Playwright's click checks the
+        /// parents before it moves, and each of its moves announces the pointer to the frame again, which shows the layer again. Upstream
+        /// does not move a pointer that is already at the point either.
+        /// </summary>
+        private static async Task<bool> MoveOverNodeAsync(
+            IElementHandle element,
+            Position? position,
+            MousePress press,
+            OperationBudget budget
+        )
+        {
+            var frame = await element.OwnerFrameAsync().ConfigureAwait(false);
+            budget.ThrowIfExpired();
+            if (frame?.ParentFrame is not { } parent)
+            {
+                return false;
+            }
+
+            await element
+                .ScrollIntoViewIfNeededAsync(
+                    new ElementHandleScrollIntoViewIfNeededOptions { Timeout = budget.PlaywrightTimeout }
+                )
+                .ConfigureAwait(false);
+            var watches = new List<IJSHandle>();
+            try
+            {
+                await WatchPointerAsync(element, frame, position, watches).ConfigureAwait(false);
+                if (watches.Count == 0)
+                {
+                    return false;
+                }
+
+                // Playwright's click waits for a disabled element to be enabled.
+                if (!await element.IsEnabledAsync().ConfigureAwait(false))
+                {
+                    return false;
+                }
+
+                // A layer that is there before the pointer arrives is the press's own check's to wait for and report.
+                if ((await HitTestAsync(watches).ConfigureAwait(false)).Covered)
+                {
+                    return false;
+                }
+
+                // Only the move: what takes the pointer is checked below, or by the press's own click.
+                await element
+                    .HoverAsync(
+                        new ElementHandleHoverOptions
+                        {
+                            Timeout = budget.PlaywrightTimeout,
+                            Position = position,
+                            Modifiers = press.Modifiers,
+                            Force = true,
+                        }
+                    )
+                    .ConfigureAwait(false);
+
+                // The parent hears of the pointer after the frame does: give it two frames to show what it shows.
+                await parent.EvaluateAsync(TwoFrames).ConfigureAwait(false);
+                var hovered = await element.BoundingBoxAsync().ConfigureAwait(false);
+                // With no layer, the press is Playwright's, unless the pointer's arrival disabled the element: it takes the press it had accepted,
+                // as upstream's <c>moveOverNode</c> then presses without reading its state again.
+                if (
+                    !await ConfirmUnderPointerAsync(watches, budget).ConfigureAwait(false)
+                    && await element.IsEnabledAsync().ConfigureAwait(false)
+                )
+                {
+                    return false;
+                }
+
+                // The press goes where the pointer is, so the element must still be there and take it.
+                var now = await element.BoundingBoxAsync().ConfigureAwait(false);
+                if (
+                    hovered is null
+                    || now is null
+                    || (now.X, now.Y, now.Width, now.Height) != (hovered.X, hovered.Y, hovered.Width, hovered.Height)
+                    || (await HitTestAsync(watches).ConfigureAwait(false)).Covered
+                    || !await element
+                        .EvaluateAsync<bool>(
+                            """
+                            (element, at) => {
+                              const rect = element.getBoundingClientRect();
+                              const hit = element.getRootNode().elementFromPoint(rect.left + (at?.x ?? rect.width / 2), rect.top + (at?.y ?? rect.height / 2));
+                              return hit !== null && (element === hit || element.contains(hit) || [...(element.labels ?? [])].some((label) => label.contains(hit)));
+                            }
+                            """,
+                            position is null ? null : new { x = position.X, y = position.Y }
+                        )
+                        .ConfigureAwait(false)
+                )
+                {
+                    throw new EngineException(
+                        EngineErrorCodes.NodeStale,
+                        "another element is under the pointer",
+                        retryable: true
+                    );
+                }
+            }
+            finally
+            {
+                foreach (var watch in watches)
+                {
+                    try
+                    {
+                        await watch.EvaluateAsync("(watch) => watch.observer.disconnect()").ConfigureAwait(false);
+                    }
+                    catch (PlaywrightException)
+                    {
+                        // The document that held it went away, and the observer with it.
+                    }
+
+                    WebSupport.DisposeQuietly(watch);
+                }
+            }
+
+            budget.ThrowIfExpired();
+            await PressAsync(frame.Page, press, budget).ConfigureAwait(false);
+            return true;
+        }
+
+        /// <summary>
+        /// Whether a parent document drew a layer over the point as the pointer moved there, once it is gone (upstream's
+        /// <c>confirmUnderPointer</c>). False for a point no layer covered. A layer that stays fails the press when the operation's time ends.
+        /// </summary>
+        private static async Task<bool> ConfirmUnderPointerAsync(List<IJSHandle> watches, OperationBudget budget)
+        {
+            var (shown, covered) = await HitTestAsync(watches).ConfigureAwait(false);
+            while (covered)
+            {
+                if (budget.PollWindowLeft <= TimeSpan.Zero)
+                {
+                    throw new EngineException(
+                        EngineErrorCodes.NotActionable,
+                        "the element cannot take the action: a parent document draws another element over its frame",
+                        retryable: false
+                    );
+                }
+
+                await budget.DelayAsync(TimeSpan.FromMilliseconds(WebTouch.FrameMs)).ConfigureAwait(false);
+                (_, covered) = await HitTestAsync(watches).ConfigureAwait(false);
+            }
+
+            return shown;
+        }
+
+        /// <summary>Starts, in each parent document, a watch for a layer drawn over the point a press of the element would use.</summary>
+        private static async Task WatchPointerAsync(
+            IElementHandle element,
+            IFrame frame,
+            Position? position,
+            List<IJSHandle> watches
+        )
+        {
+            if (await element.BoundingBoxAsync().ConfigureAwait(false) is not { } box)
+            {
+                return;
+            }
+
+            var x = box.X + (position?.X ?? box.Width / 2);
+            var y = box.Y + (position?.Y ?? box.Height / 2);
+            for (var child = frame; child.ParentFrame is not null; child = child.ParentFrame)
+            {
+                var owner = await child.FrameElementAsync().ConfigureAwait(false);
+                try
+                {
+                    if (await owner.BoundingBoxAsync().ConfigureAwait(false) is { Width: > 0, Height: > 0 } drawn)
+                    {
+                        watches.Add(
+                            await owner
+                                .EvaluateHandleAsync(
+                                    """
+                                    (frame, at) => {
+                                      const covered = () => {
+                                        const rect = frame.getBoundingClientRect();
+                                        const hit = frame.getRootNode().elementFromPoint(rect.left + at.x * rect.width, rect.top + at.y * rect.height);
+                                        return hit !== null && hit !== frame;
+                                      };
+                                      const watch = { shown: false, covered, observer: new MutationObserver(() => { watch.shown ||= covered(); }) };
+                                      watch.observer.observe(frame.getRootNode(), { subtree: true, childList: true, attributes: true });
+                                      return watch;
+                                    }
+                                    """,
+                                    new { x = (x - drawn.X) / drawn.Width, y = (y - drawn.Y) / drawn.Height }
+                                )
+                                .ConfigureAwait(false)
+                        );
+                    }
+                }
+                finally
+                {
+                    WebSupport.DisposeQuietly(owner);
+                }
+            }
+        }
+
+        private static async Task<(bool Shown, bool Covered)> HitTestAsync(List<IJSHandle> watches)
+        {
+            var shown = false;
+            var covered = false;
+            foreach (var watch in watches)
+            {
+                var state = await watch
+                    .EvaluateAsync<bool[]>(
+                        "(watch) => { const now = watch.covered(); watch.shown ||= now; return [watch.shown, now]; }"
+                    )
+                    .ConfigureAwait(false);
+                shown |= state[0];
+                covered |= state[1];
+            }
+
+            return (shown, covered);
+        }
+
+        private static async Task PressAsync(IPage page, MousePress press, OperationBudget budget)
+        {
+            var held = new List<string>();
+            try
+            {
+                foreach (var modifier in press.Modifiers ?? [])
+                {
+                    held.Add(modifier.ToString());
+                    await page.Keyboard.DownAsync(held[^1]).ConfigureAwait(false);
+                }
+
+                for (var click = 1; click <= press.Count; click++)
+                {
+                    budget.ThrowIfExpired();
+                    await page
+                        .Mouse.DownAsync(new MouseDownOptions { Button = press.Button, ClickCount = click })
+                        .ConfigureAwait(false);
+                    try
+                    {
+                        if (press.Hold > TimeSpan.Zero)
+                        {
+                            await budget.DelayAsync(press.Hold).ConfigureAwait(false);
+                        }
+                    }
+                    finally
+                    {
+                        // A button left down would turn the next move into a drag.
+                        await page
+                            .Mouse.UpAsync(new MouseUpOptions { Button = press.Button, ClickCount = click })
+                            .ConfigureAwait(false);
+                    }
+                }
+            }
+            finally
+            {
+                await Task.WhenAll(held.Select(key => page.Keyboard.UpAsync(key))).ConfigureAwait(false);
+            }
+        }
+
+        private const string TwoFrames =
+            "() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(() => done())); setTimeout(done, 100); })";
 
         /// <summary>How often a check or uncheck reads the control's state after the click.</summary>
         private static readonly TimeSpan CheckPollInterval = TimeSpan.FromMilliseconds(100);
