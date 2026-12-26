@@ -246,10 +246,8 @@ public sealed class CoreTests : IAsyncLifetime
         Assert.Single(fake.Events, name => name == "dispose");
     }
 
-    // Partial: upstream mutates the object it passed and expects the engine to get what it held at the call. A C# override is a typed
-    // object the port cannot clone, so this checks what reaches the engine and the refused secret.
     [Fact]
-    public async Task Partial_snapshots_overrides_before_startup_and_passes_them_to_runtime_launch()
+    public async Task Snapshots_overrides_before_startup_and_passes_them_to_runtime_launch()
     {
         var received = new List<object?>();
         var fake = new CoreFakeEngine { OnStart = options => received.Add(options.Overrides) };
@@ -262,22 +260,44 @@ public sealed class CoreTests : IAsyncLifetime
                 Env = new Dictionary<string, string?>(),
             }
         );
-        var first = new CoreViewport(390);
-        var second = new CoreViewport(1200);
-        await Launch.LaunchAsync(runtime, new ContextOptions { Overrides = first });
-        await Launch.LaunchAsync(runtime, new ContextOptions { Overrides = second });
-        var secret = new Dictionary<string, object>
+        var options = new CoreOverrides { Viewport = new CoreViewport { Width = 390 } };
+        var opening = Launch.LaunchAsync(runtime, new ContextOptions { Overrides = options });
+        options.Viewport.Width = 1200;
+        await opening;
+        await Launch.LaunchAsync(runtime, new ContextOptions { Overrides = options });
+        var secret = new CoreOverrides
         {
-            ["password"] = Secret.Create("PASSWORD", "hunter2-hunter2", "generic-secret"),
+            Viewport = options.Viewport,
+            Locale = options.Locale,
+            Password = Secret.Create("PASSWORD", "hunter2-hunter2", "generic-secret"),
         };
         var refused = await Assert.ThrowsAnyAsync<E2EException>(() =>
             Launch.LaunchAsync(runtime, new ContextOptions { Overrides = secret })
         );
         Assert.Equal("POLICY_DENIED", refused.Code);
-        Assert.Equal([first, second], received);
+        Assert.Equal(
+            [(390, null, null), (1200, null, null)],
+            received
+                .Select(Assert.IsType<CoreOverrides>)
+                .Select(taken => (taken.Viewport.Width, taken.Viewport.Height, taken.Locale))
+        );
     }
 
-    private sealed record CoreViewport(int Width);
+    private sealed class CoreOverrides
+    {
+        public required CoreViewport Viewport { get; init; }
+
+        public string? Locale { get; init; }
+
+        public Secret? Password { get; init; }
+    }
+
+    private sealed class CoreViewport
+    {
+        public int Width { get; set; }
+
+        public int? Height { get; init; }
+    }
 
     [Fact]
     public async Task RunsPastScreenPauseRightAwayInAProgram()
