@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E;
+using E2E.Internal;
 using NUnit.Framework.Api;
 using NUnit.Framework.Interfaces;
 using NUnit.Framework.Internal;
@@ -29,6 +30,17 @@ internal static class NestedRun
             })
             .GetAwaiter()
             .GetResult();
+    }
+
+    // The test as e2e mcp's open_session {test} runs it: the outcome carries the error the report has, which NUnit's result does not.
+    public static async Task<SessionTestOutcome> OpenAsync(Type fixture, string testName)
+    {
+        var outcome = await new NUnitSessionTestRunner().RunAsync(
+            fixture.Assembly,
+            fixture.FullName + "." + testName,
+            CancellationToken.None
+        );
+        return outcome ?? throw new InvalidOperationException("no session for " + testName);
     }
 
     // The runner answers with the assembly's result. The test is the one result with no children.

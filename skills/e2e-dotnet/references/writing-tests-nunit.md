@@ -130,7 +130,8 @@ public sealed class Dashboard : E2ETest
 
 - `Expect.Soft(locator)` and `Expect.Soft(screen)` record each failure on the NUnit result, as inside
   `Assert.EnterMultipleScope`. The test body runs on, and the test fails
-  when it ends, with every failure listed.
+  when it ends, with every failure listed. The report and `e2e mcp` read a test that only soft
+  failures failed as one `ASSERTION_FAILED`; after a body error, they are listed beside it.
 - `Expect.That(value, "message")` checks a plain value at once (`ToBeGreaterThanOrEqual`, `ToBeCloseTo`, `ToBeOK` on a `Response` or `WebResponse`,
   `ToEqual`, `ToStrictEqual`, `ToContainEqual`, `ToBeInstanceOf`, `ToThrow`, and the rest, as upstream's `expect(value)`;
   `Expect.CloseTo` for a number inside `ToEqual`; `await Expect.That(task).Rejects.ToThrowAsync()` and `.Resolves` run them on a `Task`), and `Expect.Soft(Screen, value)` keeps its failure
