@@ -79,6 +79,9 @@ public sealed record StepProgress
     /// <summary>End.</summary>
     public string? Explanation { get; init; }
 
+    /// <summary>Start: where the test called the step; null when the call site is not in the project.</summary>
+    public ReportSource? Source { get; init; }
+
     /// <summary>Event.</summary>
     public StepEvent? Event { get; init; }
 

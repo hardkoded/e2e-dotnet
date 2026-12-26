@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json.Serialization;
+
 namespace E2E.Reports;
 
 /// <summary>
@@ -17,6 +19,24 @@ namespace E2E.Reports;
 public sealed record RunEvent(long Seq, DateTimeOffset At, RunEventFact Fact);
 
 /// <summary>One fact about the run; the emitter wraps it in the <see cref="RunEvent"/> envelope. One record per upstream event type.</summary>
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
+[JsonDerivedType(typeof(RunStartedEvent), "run-started")]
+[JsonDerivedType(typeof(PlanEvent), "plan")]
+[JsonDerivedType(typeof(CollectedEvent), "collected")]
+[JsonDerivedType(typeof(NoticeEvent), "notice")]
+[JsonDerivedType(typeof(OutputEvent), "output")]
+[JsonDerivedType(typeof(SetupEvent), "setup")]
+[JsonDerivedType(typeof(TestStartedEvent), "test-started")]
+[JsonDerivedType(typeof(StepProgressEvent), "step")]
+[JsonDerivedType(typeof(ExploreEvent), "explore")]
+[JsonDerivedType(typeof(AttemptStartedEvent), "attempt-started")]
+[JsonDerivedType(typeof(AttemptFinishedEvent), "attempt-finished")]
+[JsonDerivedType(typeof(TestFinishedEvent), "test-finished")]
+[JsonDerivedType(typeof(SerialGroupEvent), "serial-group")]
+[JsonDerivedType(typeof(RunErrorEvent), "run-error")]
+[JsonDerivedType(typeof(RunInterruptedEvent), "run-interrupted")]
+[JsonDerivedType(typeof(RunStoppedEvent), "run-stopped")]
+[JsonDerivedType(typeof(RunFinishedEvent), "run-finished")]
 public abstract record RunEventFact
 {
     private protected RunEventFact() { }
@@ -62,7 +82,11 @@ public sealed record RunStartedEvent : RunEventFact
 /// Upstream's <c>plan</c> fact: what the run will execute, emitted once collection, selection, and every target's setup are done.
 /// From here the run executes, so the list reporter's clock starts with it. <c>Files</c> is upstream's inline <c>{ file, target, tests }</c> list, one tuple per test file on one target.
 /// </summary>
-public sealed record PlanEvent(int Total, IReadOnlyList<(string File, string Target, int Tests)> Files) : RunEventFact;
+public sealed record PlanEvent(
+    int Total,
+    [property: JsonConverter(typeof(PlannedFilesJsonConverter))]
+        IReadOnlyList<(string File, string Target, int Tests)> Files
+) : RunEventFact;
 
 /// <summary>
 /// Upstream's <c>collected</c> fact: the tests the run collected, emitted once right after <c>plan</c>. <c>Total</c> and <c>Files</c> are
@@ -70,7 +94,8 @@ public sealed record PlanEvent(int Total, IReadOnlyList<(string File, string Tar
 /// </summary>
 public sealed record CollectedEvent(
     int Total,
-    IReadOnlyList<(string File, string Target, int Tests)> Files,
+    [property: JsonConverter(typeof(PlannedFilesJsonConverter))]
+        IReadOnlyList<(string File, string Target, int Tests)> Files,
     int RepeatEach,
     IReadOnlyList<CollectedTestInfo> Tests
 ) : RunEventFact;
@@ -115,6 +140,13 @@ public enum NoticeLevel
 }
 
 /// <summary>Where a <see cref="NoticeEvent"/> came from (upstream's <c>NoticeSource</c>).</summary>
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
+[JsonDerivedType(typeof(ServiceNoticeSource), "service")]
+[JsonDerivedType(typeof(FilterNoticeSource), "filter")]
+[JsonDerivedType(typeof(PrepareNoticeSource), "prepare")]
+[JsonDerivedType(typeof(CollectNoticeSource), "collect")]
+[JsonDerivedType(typeof(WorkerNoticeSource), "worker")]
+[JsonDerivedType(typeof(RunNoticeSource), "run")]
 public abstract record NoticeSource
 {
     private protected NoticeSource() { }
@@ -173,6 +205,11 @@ public sealed record OutputEvent(string Target, OutputPair? Pair, OutputStream S
 /// filter, by its name; <c>prepare</c> is one target's engine provisioning; <c>service</c> and <c>app</c> are the processes the run owns, labelled
 /// the way the runner names them (<c>service "postgres"</c>).
 /// </summary>
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
+[JsonDerivedType(typeof(CollectSetupStep), "collect")]
+[JsonDerivedType(typeof(FilterSetupStep), "filter")]
+[JsonDerivedType(typeof(PrepareSetupStep), "prepare")]
+[JsonDerivedType(typeof(ServiceSetupStep), "service")]
 public abstract record SetupStep
 {
     private protected SetupStep() { }
@@ -225,6 +262,7 @@ public sealed record RunEventResult
     public required TestIdentity Test { get; init; }
 
     /// <summary>The target the result ran on, by its stable identity: upstream's inline <c>{ name, platform }</c>.</summary>
+    [JsonConverter(typeof(EventTargetJsonConverter))]
     public required (string Name, string Platform) Target { get; init; }
 
     /// <summary>The report id of the result, which keys its trace page in <see cref="RunFinishedEvent.Traces"/>.</summary>

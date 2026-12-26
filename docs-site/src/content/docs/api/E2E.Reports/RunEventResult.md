@@ -135,6 +135,7 @@ public required ResultStatus Status { get; init; }
 
 
 ```csharp
+[JsonConverter(typeof(EventTargetJsonConverter))]
 public required (string Name, string Platform) Target { get; init; }
 ```
 

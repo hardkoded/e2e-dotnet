@@ -220,6 +220,21 @@ public StepProgressPhase Phase { get; init; }
 
 **Value:** [StepProgressPhase](/api/E2E.Reports/StepProgressPhase/)
 
+<a id="E2E_Reports_StepProgress_Source_"></a>
+<a id="E2E_Reports_StepProgress_Source"></a>
+
+### Source
+
+
+```csharp
+public ReportSource? Source { get; init; }
+```
+
+
+Start: where the test called the step; null when the call site is not in the project.
+
+**Value:** [ReportSource](/api/E2E.Reports/ReportSource/)
+
 <a id="E2E_Reports_StepProgress_Status_"></a>
 <a id="E2E_Reports_StepProgress_Status"></a>
 
