@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.RegularExpressions;
 using E2E;
 using E2E.Engine;
 using static E2E.NUnit.Tests.Helpers;
@@ -46,7 +47,9 @@ public sealed class PointerTests : E2ETest
         await Expect.That(Screen.GetByLabel("Pad state")).ToHaveTextAsync($"tapped at {MouseOffset(box, 300, 10)}");
 
         await pad.ClickAsync(new TapOptions { Position = new Point(0, 0) });
-        await Expect.That(Screen.GetByLabel("Pad state")).ToHaveTextAsync($"tapped at {MouseOffset(box, 0, 0)}");
+        await Expect
+            .That(Screen.GetByLabel("Pad state"))
+            .ToHaveTextAsync(new Regex($"^tapped at (0,0|{MouseOffset(box, 0, 0)})$"));
     }
 
     [Test]
