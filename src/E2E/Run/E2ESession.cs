@@ -21,6 +21,7 @@ public sealed class E2ESession : IAsyncDisposable
     private readonly CancellationTokenSource _timeout;
     private readonly AttemptBudget _budget;
     private CancelsOnClose? _cancelsOnClose;
+    private bool _sharesSoftFailures;
     private readonly IDisposable _errorRedaction;
     private IDisposable? _credentials;
     private ResolvedConfig? _config;
@@ -696,7 +697,7 @@ public sealed class E2ESession : IAsyncDisposable
             var cache = cacheOn
                 ? CacheContexts.CreateAgentCacheContext(cacheConfig, projectRoot, options.Attempt - 1)
                 : null;
-            var softFailures = new SoftFailures(options.OnSoftFailure);
+            var softFailures = options.SoftFailures ?? new SoftFailures(options.OnSoftFailure);
             var testFailed = options.TestFailed ?? (static () => false);
             var scope = new AttemptScope
             {
@@ -1065,9 +1066,13 @@ public sealed class E2ESession : IAsyncDisposable
                 Steps = scope.Steps,
                 Pending = launched.Pending,
             };
-            softFailures.Redact = text => scope.Redactor.Redact(text);
-            softFailures.Steps = scope.Steps;
-            softFailures.Elsewhere = options.SoftFailureElsewhere;
+            // A made context's are the test's, which already reports them by the test's redactor and record.
+            if (options.SoftFailures is null)
+            {
+                softFailures.Redact = text => scope.Redactor.Redact(text);
+                softFailures.Steps = scope.Steps;
+            }
+
             browser.Redact = text => scope.Redactor.Redact(text);
             app.OperationBudget = api => browser.OperationBudget(api);
 
@@ -1244,6 +1249,7 @@ public sealed class E2ESession : IAsyncDisposable
                 {
                     Clock = options.Clock,
                     _cancelsOnClose = options.CancelsOnClose,
+                    _sharesSoftFailures = options.SoftFailures is not null,
                     _video = video,
                     _engineSessions = engineSessions,
                     _ownedWorker = OwnsWorker(options, workerEngineSessions) ? engineSessions : null,
@@ -1337,7 +1343,7 @@ public sealed class E2ESession : IAsyncDisposable
                                     options.ResolveTarget,
                                     options.ReserveHost,
                                     options.RunEnvironment ?? env,
-                                    softFailures.Survive
+                                    softFailures
                                 ),
                                 () => session._failOnAppError
                             )
@@ -1409,7 +1415,7 @@ public sealed class E2ESession : IAsyncDisposable
     }
 
     /// <summary>Whether an exception is the skip of the running test: the one this session recorded, or the host's own (upstream's <c>isRuntimeSkip</c>).</summary>
-    private bool IsSkipOfTest(Exception thrown) => RuntimeSkip is not null || IsRuntimeSkip?.Invoke(thrown) == true;
+    internal bool IsSkipOfTest(Exception thrown) => RuntimeSkip is not null || IsRuntimeSkip?.Invoke(thrown) == true;
 
     /// <summary>
     /// <c>Step</c> for this attempt, which records on its steps. A skip thrown inside a step leaves the step passed, and the step is cut with the
@@ -1685,7 +1691,7 @@ public sealed class E2ESession : IAsyncDisposable
     /// the test body settles and fail the test with the result. Later soft
     /// matchers throw as hard ones would.
     /// </summary>
-    public TestException? CloseSoftFailures() => Screen.SoftFailures.Close();
+    public TestException? CloseSoftFailures() => _sharesSoftFailures ? null : Screen.SoftFailures.Close();
 
     /// <summary>The signal the test's own timeout cancels.</summary>
     internal CancellationToken TimeoutSignal => _timeout.Token;
@@ -3534,8 +3540,8 @@ public sealed record E2ESessionOptions
     /// <summary>The replay cache of the agent steps of a context a test made, which the test's attempt gives it (upstream's <c>environment.cache</c>). Null for any other session.</summary>
     internal AgentCacheContext? AgentCache { get; init; }
 
-    /// <summary>For a made context: what settles its kept soft failures by the test's record (<see cref="SoftFailures.Elsewhere"/>).</summary>
-    internal Action? SoftFailureElsewhere { get; init; }
+    /// <summary>For a made context: the test's soft failures, which it keeps its own into and never closes.</summary>
+    internal SoftFailures? SoftFailures { get; init; }
 
     /// <summary>The values of the config's services for <see cref="TestContext.Services"/>.</summary>
     public ServiceValues Services { get; init; } = ServiceValues.Empty;

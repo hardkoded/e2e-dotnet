@@ -87,9 +87,13 @@ public sealed class AMadeContextsOwnChecksAndANameTakenAgainTests(
         Assert.Equal([("Guest", "Guest.webm"), ("guest", "guest~2.webm")], videos);
     }
 
-    // .NET-only: upstream shares one SoftFailures between an attempt's contexts, and the port's made context has its own (the test's verdict: #4488).
-    [Fact]
-    public async Task A_soft_check_that_failed_on_a_made_context_keeps_what_it_had_not_checked_from_being_saved()
+    // .NET-only: upstream shares one SoftFailures between an attempt's contexts, and no upstream `it` checks it.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_soft_check_that_failed_on_a_made_context_fails_the_test_and_keeps_what_it_had_not_checked_from_being_saved(
+        bool closed
+    )
     {
         var engine = new FakeScreensEngine(new FakeEngineBehavior { Navigation = true, Counter = true });
         var project = RunProject.CreateProject();
@@ -107,6 +111,10 @@ public sealed class AMadeContextsOwnChecksAndANameTakenAgainTests(
                             await reviewer.Agent.ActAsync("increment the counter");
                             await Expect.Soft(reviewer.Screen.GetByRole("status", "Count")).ToHaveTextAsync("9");
                             await Expect.That(reviewer.Screen.GetByRole("status", "Count")).ToBeVisibleAsync();
+                            if (closed)
+                            {
+                                await reviewer.CloseAsync();
+                            }
                         })],
                     EngineHandle = engine.Handle,
                     Config = """{ "actionTimeout": 300, "assertionTimeout": 300, "cache": { "mode": "read-write" } }""",
@@ -118,8 +126,69 @@ public sealed class AMadeContextsOwnChecksAndANameTakenAgainTests(
             );
 
             var attempt = RunProject.ResultByTitle(outcome, "soft on the made context").Attempts[0];
+            Assert.Equal(R.AttemptStatus.Failed, attempt.Status);
+            Assert.Equal("ASSERTION_FAILED", attempt.Error?.Code);
+            Assert.StartsWith("1 soft assertion failed", attempt.Error?.Message);
             var act = Assert.Single(attempt.Steps, step => step.Api == "agent.act");
             Assert.Equal(R.CacheWrite.Unconfirmed, act.Cache?.Write);
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
+    // .NET-only: no upstream `it` checks a soft failure beside a body that then throws or skips (upstream's `execute.ts`).
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task A_soft_check_stays_reported_when_the_body_then_throws_or_skips(bool made, bool skips)
+    {
+        var engine = new FakeScreensEngine(new FakeEngineBehavior { Navigation = true, Counter = true });
+        var project = RunProject.CreateProject();
+        try
+        {
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    Tests = [new InMemoryTest("soft then stops", async session =>
+                        {
+                            var screen = session.Screen;
+                            if (made)
+                            {
+                                var reviewer = await ContextOf(session)
+                                    .CreateAsync(new ContextOptions { Name = "reviewer" });
+                                await reviewer.App.OpenAsync();
+                                screen = reviewer.Screen;
+                            }
+                            else
+                            {
+                                await session.App.OpenAsync();
+                            }
+
+                            await Expect.Soft(screen.GetByRole("status", "Count")).ToHaveTextAsync("9");
+                            throw skips ? new SkipException("later") : new InvalidOperationException("hard");
+                        })],
+                    EngineHandle = engine.Handle,
+                    Config = """{ "actionTimeout": 300, "assertionTimeout": 300 }""",
+                }
+            );
+
+            var attempt = RunProject.ResultByTitle(outcome, "soft then stops").Attempts[0];
+            Assert.Equal(R.AttemptStatus.Failed, attempt.Status);
+            if (skips)
+            {
+                Assert.StartsWith("1 soft assertion failed", attempt.Error?.Message);
+            }
+            else
+            {
+                Assert.Equal("hard", attempt.Error?.Message);
+                var soft = Assert.Single(attempt.SecondaryErrors);
+                Assert.StartsWith("1 soft assertion failed", soft.Message);
+            }
         }
         finally
         {
