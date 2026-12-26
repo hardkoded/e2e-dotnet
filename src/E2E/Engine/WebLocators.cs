@@ -26,8 +26,8 @@ internal readonly record struct TextPattern(TextMatch Match, bool Exact);
 internal sealed record ProjectionOptions(string TestIdAttribute, bool FrameHidden, bool IncludeHidden = false)
 {
     // .NET-only: leaves our main-world engines out of the projection, so Playwright runs it in its utility world, which reads no getter the
-    // page or a named form control defines. Only for an expression ReadSelector.ReadsOffPage accepts, on a document with no closed shadow
-    // root (upstream's Chromium engine matches in an isolated world and reaches closed roots over CDP).
+    // page or a named form control defines. Closed shadow roots are still searched, through the bridge that hands the utility world the
+    // roots the page attaches (upstream's Chromium engine matches in an isolated world and reaches closed roots over CDP).
     public bool OffPage { get; init; }
 
     // .NET-only: set by ProjectExpression when the expression holds a semantic query, which moves its selectors to the page's main world.
@@ -180,9 +180,6 @@ internal static partial class WebLocators
     // shows (on by default), so it is no candidate (upstream's VALUED_SELECTOR).
     private const string ValuedSelector = "input:not([type=\"checkbox\" i]):not([type=\"radio\" i]), textarea, select";
 
-    // Whitespace or an icon-font glyph (a private-use code point), the characters the tree's names drop or collapse (upstream's GLYPH_OR_SPACE).
-    private const string GlyphOrSpace = @"[\s\p{Co}]";
-
     // Matches no element. Inside a hidden frame every node reads as hidden, which the frame's own document cannot see, so a query that never
     // matches a hidden node, a visible or a role query, narrows to it there (upstream's NOTHING_SELECTOR).
     private const string NothingSelector = "css=:not(*)";
@@ -282,8 +279,7 @@ internal static partial class WebLocators
 
     /// <summary>
     /// A <see cref="Regex"/> as Playwright writes a RegExp into a selector: <c>/source/flags</c> with the quotes and <c>&gt;&gt;</c> escaped
-    /// (upstream's <c>escapeRegexForSelector</c> over <c>String(re)</c>). The flags <c>u</c> and <c>v</c>, which a .NET <see cref="Regex"/>
-    /// cannot carry, are written by <see cref="GlyphTolerantName"/> as a string.
+    /// (upstream's <c>escapeRegexForSelector</c> over <c>String(re)</c>).
     /// </summary>
     private static string RegexForSelector(Regex pattern)
     {
@@ -312,25 +308,10 @@ internal static partial class WebLocators
     }
 
     /// <summary>
-    /// A role query's string name as a pattern for the name the browser computes, which keeps the private-use glyphs of an icon font the
-    /// tree drops (<c>in-page/read-semantics.ts</c>): "Login" matches the browser's " Login", the button a person reads as Login. A
-    /// glyph may stand wherever the name has a space or begins or ends. Exact is whole and case-sensitive, else a case-insensitive
-    /// substring, as Playwright matches a string name. Zero-width spaces and soft hyphens are dropped from the query, as Playwright drops
-    /// them from the name it compares against. Upstream's <c>glyphTolerantName</c> returns a <c>RegExp</c> with the <c>u</c> flag;
-    /// Microsoft.Playwright cannot send that flag for a .NET <see cref="Regex"/>, so this is the regular expression written as a selector
-    /// attribute value (<c>/source/u</c>), with upstream's <c>selectorSafeRegExp</c> applied: a quote or the second <c>&gt;</c> of
-    /// <c>&gt;&gt;</c> becomes the hex escape the flag accepts. Playwright escapes both itself, except under <c>u</c> or <c>v</c>, where a
-    /// backslash-quote is a syntax error and a bare quote opens a string that swallows every part chained after it.
-    /// </summary>
-    internal static string GlyphTolerantName(string name, bool exact) =>
-        TolerantPattern(Regex.Replace(name, "[\u200b\u00ad]", ""), exact, GlyphOrSpace);
-
-    /// <summary>
     /// A string placeholder query as a pattern for the raw attribute, which Playwright compares as written: core compares both sides after
     /// whitespace normalization (<c>compileTextMatcher</c>), so each run of whitespace in the query matches any run, and an exact query may
     /// have whitespace at either end. Exact is whole and case-sensitive (<c>u</c>), else a case-insensitive substring with Unicode case
-    /// folding (<c>iu</c>), written as a selector attribute value like <see cref="GlyphTolerantName"/> (upstream's
-    /// <c>whitespaceTolerantText</c>).
+    /// folding (<c>iu</c>), written as a selector attribute value (upstream's <c>whitespaceTolerantText</c>).
     /// </summary>
     internal static string WhitespaceTolerantText(string text, bool exact) => TolerantPattern(text, exact, @"\s");
 
@@ -386,14 +367,7 @@ internal static partial class WebLocators
 
     // The role selector getByRole compiles to (Playwright's getByRoleSelector), written here because a string name is a pattern with the u
     // flag, which Microsoft.Playwright cannot send through getByRole: the properties in Playwright's order, then name.
-    private static string RoleSelector(
-        LocatorExpression query,
-        TextMatch? name,
-        bool exact,
-        bool includeHidden,
-        bool offPage,
-        bool stringName = false
-    )
+    private static string RoleSelector(LocatorExpression query, bool includeHidden, bool offPage)
     {
         var role = AriaRoleByContractRole.GetValueOrDefault(query.Role!, query.Role!);
         var selector = new StringBuilder("internal:role=").Append(role);
@@ -429,25 +403,6 @@ internal static partial class WebLocators
             selector.Append("[level=").Append(level.ToString(CultureInfo.InvariantCulture)).Append(']');
         }
 
-        if (name is not null)
-        {
-            selector.Append("[name=");
-            if (name.Pattern is { } regex)
-            {
-                selector.Append(RegexForSelector(regex));
-            }
-            else if (stringName)
-            {
-                selector.Append(EscapeForAttributeSelector(Regex.Replace(name.Text!, "[\u200b\u00ad]", ""), exact));
-            }
-            else
-            {
-                selector.Append(GlyphTolerantName(name.Text!, exact));
-            }
-
-            selector.Append(']');
-        }
-
         Add("pressed", query.Pressed);
         return selector.ToString();
     }
@@ -477,18 +432,9 @@ internal static partial class WebLocators
     }
 
     /// <summary>
-    /// Playwright's <c>escapeForAttributeSelector</c> for a string role name: a quoted value with the <c>s</c> (whole and case-sensitive) or
-    /// <c>i</c> (substring, comparing upper-cased text) flag.
-    /// </summary>
-    private static string EscapeForAttributeSelector(string value, bool exact) =>
-        "\""
-        + value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("\"", "\\\"", StringComparison.Ordinal)
-        + "\""
-        + (exact ? "s" : "i");
-
-    /// <summary>
-    /// The one table of query kinds: each declares its Playwright getter or its CSS candidate set. An exact label query is the one kind whose
-    /// candidates depend on the pattern: exact goes to the <c>e2e-label</c> engine, substring stays with Playwright's <c>getByLabel</c>.
+    /// The one table of query kinds: each declares its Playwright getter or its CSS candidate set. A role query's name and a label
+    /// query's match run through an engine of ours, which reads names and labels as the reader does, past a <c>display: contents</c>
+    /// shadow host and a shadowed <c>ariaLabelledByElements</c>.
     /// </summary>
     private static Candidates CandidatesOf(LocatorExpression query, ProjectionOptions options)
     {
@@ -496,51 +442,43 @@ internal static partial class WebLocators
         switch (query.Kind)
         {
             case "role":
-                // Upstream's Chromium role match compares a non-exact string name on upper-cased text, as Playwright's string name does, and
-                // allows an icon glyph where the query has a space, as the glyph-tolerant pattern does. A union of both keeps each.
-                return query.Value is { Pattern: null } && !query.Exact
-                    ? new Candidates.Playwright(roots =>
-                    {
-                        var upper = roots.Locator(
-                            RoleSelector(
-                                query,
+                return new Candidates.Playwright(roots =>
+                {
+                    var locator = WithNativeStates(
+                        roots.Locator(RoleSelector(query, options.IncludeHidden, options.OffPage)),
+                        query,
+                        options.OffPage
+                    );
+                    return query.Value is null
+                        ? locator
+                        : locator.Locator(
+                            ReadSelector.RoleNameSelector(
+                                AriaRoleByContractRole.GetValueOrDefault(query.Role!, query.Role!),
                                 query.Value,
                                 query.Exact,
-                                options.IncludeHidden,
-                                options.OffPage,
-                                stringName: true
+                                options.IncludeHidden
                             )
                         );
-                        var glyph = roots.Locator(
-                            RoleSelector(query, query.Value, query.Exact, options.IncludeHidden, options.OffPage)
-                        );
-                        return WithNativeStates(upper.Or(glyph), query, options.OffPage);
-                    })
-                    : new Candidates.Playwright(roots =>
-                        WithNativeStates(
-                            roots.Locator(
-                                RoleSelector(query, query.Value, query.Exact, options.IncludeHidden, options.OffPage)
-                            ),
-                            query,
-                            options.OffPage
-                        )
-                    );
+                });
             case "label":
-                return query.Value!.Pattern is null && query.Exact
-                    ? new Candidates.Engine(
-                        LabelSelector.ExactLabelSelector(
-                            new ExactLabelSelectorBody(
+                return new Candidates.Engine(
+                    LabelSelector.ExactLabelSelector(
+                        query.Value!.Pattern is { } labelRegex
+                            ? new ExactLabelSelectorBody(
+                                null,
+                                options.TestIdAttribute,
+                                ReadNode.SecureFieldSelector,
+                                labelRegex.ToString(),
+                                ReadSelector.RegexFlags(labelRegex)
+                            )
+                            : new ExactLabelSelectorBody(
                                 query.Value.Text!,
                                 options.TestIdAttribute,
-                                ReadNode.SecureFieldSelector
+                                ReadNode.SecureFieldSelector,
+                                Exact: query.Exact ? null : false
                             )
-                        )
                     )
-                    : new Candidates.Playwright(roots =>
-                        query.Value.Pattern is { } regex
-                            ? roots.GetByLabel(Sendable(regex))
-                            : roots.GetByLabel(query.Value.Text!)
-                    );
+                );
             case "placeholder":
                 return new Candidates.Playwright(roots =>
                     roots.Locator(
@@ -577,7 +515,7 @@ internal static partial class WebLocators
             Candidates.Css css => scope.Locator($"{PageScript.SearchRootsSelectorEngine}={css.Selector}"),
             Candidates.Engine engine => scope.Locator(engine.Selector),
             Candidates.Playwright playwright => playwright.Locate(
-                options.OffPage ? scope : PwScope.Of(scope.Locator($"{PageScript.SearchRootsSelectorEngine}="))
+                PwScope.Of(scope.Locator($"{PageScript.SearchRootsSelectorEngine}="))
             ),
             _ => throw new InvalidOperationException(),
         };
@@ -729,9 +667,8 @@ internal static partial class WebLocators
                 var inner = expression.Parent is null
                     ? scope
                     : PwScope.Of(RequireComposable(Project(scope, expression.Parent, options)));
-                var mainWorld = options.MainWorld || ReadSelector.HasFormName(selector);
-                var rewritten = mainWorld ? ReadSelector.WithNativeState(selector) : selector;
-                return Plain(inner.Locator(ReadSelector.WithFormName(rewritten)));
+                var rewritten = options.MainWorld ? ReadSelector.WithNativeState(selector) : selector;
+                return Plain(inner.Locator(ReadSelector.WithRoleName(rewritten)));
             }
             default:
             {

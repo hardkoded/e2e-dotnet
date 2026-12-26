@@ -3047,7 +3047,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 // A raw role= state filter is matched where Playwright's own locator matches it, away from the page's getters, and its
                 // matches are read through their handles.
                 var nativeState = ReadSelector.FiltersNativeState(expression);
-                // .NET-only: other expressions are matched there too while the document has no closed shadow root, and read the same way.
+                // .NET-only: other expressions are matched there too, closed shadow roots included through the bridge, and read the same way.
                 var locateFrame = frame.Frame ?? Page.MainFrame;
                 var offPage =
                     !nativeState
@@ -3281,52 +3281,57 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 {
                     { DisplayValue: { } value } => candidate =>
                         value.Match.Matches(candidate.Node.Value ?? "", value.Exact),
-                    { Name: { } name } => candidate =>
+                    // An off-page exact label query was already filtered by its engine in the utility world; the node read below runs in the
+                    // page's main world, where a getter the page defines could disagree with what the engine matched.
+                    { Name: { } name } when !offPage => candidate =>
                         reads[candidate.Index].Labels is { } labels
                         && labels.Any(label => name.Match.Matches(label, name.Exact)),
                     _ => null,
                 };
-                var matches = predicate is null
-                    ? candidates
-                    : await WebLocators
-                        .ApplyPostSteps(
-                            candidates.Where(candidate => predicate(candidate)).ToList(),
-                            projected.Steps,
-                            // A filter after a position runs on that one element alone.
-                            async (candidate, options) =>
-                            {
-                                var filtered = projected.Locator.Nth(candidate.Index).Filter(options);
-                                if (observed is null)
-                                {
-                                    return await budget.WithinAsync(filtered.CountAsync()).ConfigureAwait(false) > 0;
-                                }
+                // A filter after a position runs on that one element alone.
+                async Task<bool> PassesFilterAsync(
+                    (SemanticNode Node, int Index) candidate,
+                    LocatorFilterOptions options
+                )
+                {
+                    var filtered = projected.Locator.Nth(candidate.Index).Filter(options);
+                    if (observed is null)
+                    {
+                        return await budget.WithinAsync(filtered.CountAsync()).ConfigureAwait(false) > 0;
+                    }
 
-                                var hits = await ObservedFrame
-                                    .ProbeMatchesAsync(observed.Target, filtered, budget)
-                                    .ConfigureAwait(false);
-                                try
-                                {
-                                    return hits.Count == 1
-                                        && await budget
-                                            .WithinAsync(
-                                                hits[0]
-                                                    .EvaluateAsync<bool>(
-                                                        "(hit, selected) => hit === selected",
-                                                        handles![candidate.Index]
-                                                    )
-                                            )
-                                            .ConfigureAwait(false);
-                                }
-                                finally
-                                {
-                                    foreach (var hit in hits)
-                                    {
-                                        WebSupport.DisposeQuietly(hit);
-                                    }
-                                }
-                            }
-                        )
+                    var hits = await ObservedFrame
+                        .ProbeMatchesAsync(observed.Target, filtered, budget)
                         .ConfigureAwait(false);
+                    try
+                    {
+                        return hits.Count == 1
+                            && await budget
+                                .WithinAsync(
+                                    hits[0]
+                                        .EvaluateAsync<bool>(
+                                            "(hit, selected) => hit === selected",
+                                            handles![candidate.Index]
+                                        )
+                                )
+                                .ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        foreach (var hit in hits)
+                        {
+                            WebSupport.DisposeQuietly(hit);
+                        }
+                    }
+                }
+
+                var matched = predicate is null ? candidates : candidates.Where(predicate).ToList();
+                var matches =
+                    predicate is null && projected.Steps.Count == 0
+                        ? matched
+                        : await WebLocators
+                            .ApplyPostSteps(matched, projected.Steps, PassesFilterAsync)
+                            .ConfigureAwait(false);
                 if (observed is not null && handles is not null && matches.Count > 0)
                 {
                     // The probe holds only if the observed element is among the matches; the finally releases every handle otherwise.
@@ -8986,7 +8991,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         )
         {
             var frames = WebLocators.FrameSelectors(expression);
-            if (PageWorld.IsPageShadowed(Page) && (frame is not null || frames.Count == 0))
+            // A plain evaluate where it can reach the document: Playwright's selector engines do not run in a main world whose built-ins
+            // the page replaced.
+            if (frames.Count == 0 || (frame is not null && PageWorld.IsPageShadowed(Page)))
             {
                 return await budget
                     .WithinAsync(
@@ -9049,7 +9056,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             try
             {
                 // As upstream's strict locator: the locator is counted in the page, and a second match is a twin.
-                // Counted in the world it was located in; a closed shadow root attached since is only searched from the main world.
+                // Counted in the world it was located in; a closed shadow root the utility world cannot search moves it to the main world.
                 var offPage =
                     locatedOffPage && !await HasClosedShadowRootsAsync(expression, budget).ConfigureAwait(false);
                 var projected = WebLocators.ProjectExpression(
@@ -9196,7 +9203,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     };
                     if (await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } dblPosition)
                     {
-                        dblClick.Position = dblPosition;
+                        dblClick.Position = dblPosition.Position;
+                        dblClick.Force = dblPosition.Force;
                     }
 
                     if (
@@ -9233,7 +9241,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     };
                     if (await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } multiPosition)
                     {
-                        multiClick.Position = multiPosition;
+                        multiClick.Position = multiPosition.Position;
+                        multiClick.Force = multiPosition.Force;
                     }
 
                     if (
@@ -9259,7 +9268,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     };
                     if (await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } secondaryPosition)
                     {
-                        secondaryClick.Position = secondaryPosition;
+                        secondaryClick.Position = secondaryPosition.Position;
+                        secondaryClick.Force = secondaryPosition.Force;
                     }
 
                     if (
@@ -9291,7 +9301,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     };
                     if (await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } longPosition)
                     {
-                        longClick.Position = longPosition;
+                        longClick.Position = longPosition.Position;
+                        longClick.Force = longPosition.Force;
                     }
 
                     if (
@@ -9490,7 +9501,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 };
                 if (label is null && await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } position)
                 {
-                    hover.Position = position;
+                    hover.Position = position.Position;
+                    hover.Force = position.Force;
                 }
 
                 await (label ?? element).HoverAsync(hover).ConfigureAwait(false);
@@ -10159,6 +10171,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             {
                 await context.AddInitScriptAsync(script).ConfigureAwait(false);
             }
+            await context.AddInitScriptAsync(DocumentScripts.ClosedShadowRootsBridgeInitScript).ConfigureAwait(false);
             // A fresh context has no document yet, so a clock call only registers the clock's script and its log.
             foreach (var setup in _documentSetup.ToArray())
             {
@@ -11298,7 +11311,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 var uploadClick = new ElementHandleClickOptions { Timeout = budget.PlaywrightTimeout };
                 if (await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } uploadPosition)
                 {
-                    uploadClick.Position = uploadPosition;
+                    uploadClick.Position = uploadPosition.Position;
+                    uploadClick.Force = uploadPosition.Force;
                 }
 
                 await element.ClickAsync(uploadClick).ConfigureAwait(false);
@@ -11405,7 +11419,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 }
                 else if (await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } subframePosition)
                 {
-                    options.Position = subframePosition;
+                    options.Position = subframePosition.Position;
+                    options.Force = subframePosition.Force;
                 }
 
                 if (
@@ -11743,15 +11758,22 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         private const string TwoFrames =
             "() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(() => done())); setTimeout(done, 100); })";
 
+        /// <summary>The <see cref="Position"/> Playwright aims at for a child-frame target, and whether it must skip its own hit test (<c>Force</c>).</summary>
+        private sealed record SubframeAim(Position Position, bool Force);
+
         /// <summary>
         /// The padding-box <see cref="Position"/> Playwright's pointer action takes (its own border box plus
         /// <c>getElementBorderWidth</c>), so Playwright aims <see cref="WebTouch.TrySubframeClickPointAsync"/>'s page point while keeping
-        /// its actionability checks and retries. Null for a main-frame target or when the frame could not be read. .NET-only: upstream's
-        /// CDP engine dispatches input at the page point itself.
+        /// its actionability checks and retries. <c>Force</c> is set when the frame is drawn scaled (CSS zoom, scale or rotate on the frame
+        /// element or an ancestor): Playwright's hit-target check subtracts the frame's box from the page point without undoing that scale,
+        /// so it would hit the wrong point in the frame (e2e-inc/e2e#4031, issue #4505). Null for a main-frame target or when the frame
+        /// could not be read. .NET-only: upstream's CDP engine dispatches input at the page point itself.
         /// </summary>
-        private async Task<Position?> SubframePositionAsync(IElementHandle element, OperationBudget budget)
+        private async Task<SubframeAim?> SubframePositionAsync(IElementHandle element, OperationBudget budget)
         {
-            if (await WebTouch.TrySubframeClickPointAsync(Page, element, budget).ConfigureAwait(false) is not { } point)
+            if (
+                await WebTouch.TrySubframeClickPointAsync(Page, element, budget).ConfigureAwait(false) is not { } target
+            )
             {
                 return null;
             }
@@ -11775,7 +11797,14 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     border.ValueKind == JsonValueKind.Object && border.TryGetProperty("top", out var t)
                         ? t.GetDouble()
                         : 0;
-                return new Position { X = (float)(point.X - box.X - left), Y = (float)(point.Y - box.Y - top) };
+                return new SubframeAim(
+                    new Position
+                    {
+                        X = (float)(target.Point.X - box.X - left),
+                        Y = (float)(target.Point.Y - box.Y - top),
+                    },
+                    target.Scaled
+                );
             }
             catch (Exception ex) when (ex is EngineException || WebErrors.IsPlaywright(ex))
             {

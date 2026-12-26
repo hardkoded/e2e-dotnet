@@ -220,6 +220,9 @@ fail under `cache.strict` even after re-recording. `Cache.NotRecorded` reads
   still reach the model with secure fields masked, so a secret the app shows
   outside a secure field reaches the provider. `Only` fails with
   `POLICY_DENIED` when the engine captures no pixels or masks fewer regions
+- On a custom executor, `Vision = VisionMode.Off` set on an `AssertAsync` call
+  differs from leaving `Vision` out: it turns the executor's pixels off for that
+  call, and needs `IStepExecutor.Vision`.
 
 ## Frames from another site
 

@@ -112,9 +112,10 @@ public sealed partial class Agent
         CancellationToken cancellationToken
     )
     {
-        var vision = ResolveVision(options?.Vision ?? VisionMode.Off);
+        var requestedVision = options?.Vision;
+        var vision = ResolveVision(requestedVision ?? VisionMode.Off);
         var custom = agent.Executor is not null;
-        if (vision != VisionMode.Off && custom && !agent.Executor!.Vision)
+        if (requestedVision is not null && custom && !agent.Executor!.Vision)
         {
             throw new ConfigurationException(
                 "UNSUPPORTED_CAPABILITY",
@@ -134,7 +135,7 @@ public sealed partial class Agent
                     MaxModelCalls = maxModelCalls,
                     Screenshot = options?.Screenshot,
                     // Custom executors own their default evidence policy; the built-in loop enforces tree-only mode.
-                    Vision = vision == VisionMode.Off && custom ? null : vision,
+                    Vision = vision == VisionMode.Off && custom && requestedVision is null ? null : vision,
                 },
                 agent,
                 cancellationToken

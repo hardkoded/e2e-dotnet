@@ -280,11 +280,11 @@ public sealed class AgentAssertExploreTests
     }
 
     [Theory]
-    [InlineData(VisionMode.Off, false)]
+    [InlineData(null, false)]
     [InlineData(VisionMode.On, true)]
     [InlineData(VisionMode.Only, true)]
     public async Task Lets_a_vision_capable_custom_executor_choose_tree_only_or_pixel_evidence_with(
-        VisionMode vision,
+        VisionMode? vision,
         bool explore
     )
     {

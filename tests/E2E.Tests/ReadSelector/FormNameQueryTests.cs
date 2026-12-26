@@ -7,7 +7,7 @@ using E2E.Engine;
 namespace E2E.Tests.ReadSelectorDetection;
 
 /// <summary>
-/// .NET-only: the <c>e2e-form-name</c> engine, which reads a form's accessible name past a control named
+/// .NET-only: the <c>e2e-role-name</c> engine, which reads a form's accessible name past a control named
 /// <c>ariaLabelledByElements</c> for a raw <c>role=form</c> selector whose name is a regular expression, an unquoted string, or uses an
 /// operator (e2e-inc/e2e#3958). Upstream's Chromium engine reads form names itself; no upstream <c>it</c> covers those filter forms.
 /// </summary>

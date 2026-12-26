@@ -211,6 +211,7 @@ public sealed class ExecutorStep
 
     /// <summary>
     /// Assert only: the <see cref="AssertOptions.Vision"/> the call asked for, set only for an executor whose <see cref="IStepExecutor.Vision"/> is true.
+    /// <see cref="VisionMode.Off"/> turns pixels off for this call.
     /// <see cref="VisionMode.On"/> shows pixels beside the tree, <see cref="VisionMode.Only"/> pixels alone; null when the call passed none.
     /// </summary>
     public VisionMode? Vision { get; init; }

@@ -609,7 +609,8 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
     [Theory]
     [InlineData("transform:rotate(20deg)")]
     [InlineData("transform:scale(2, 1)")]
-    public async Task Partial_Taps_a_rotated_element_inside_an_iframe_drawn_with(string style)
+    [InlineData("zoom:1.5")]
+    public async Task Taps_a_rotated_element_inside_an_iframe_drawn_with(string style)
     {
         await using var own = await TabAsync("/turned-button-frame");
         await own.Page.EvaluateAsync(

@@ -15,7 +15,8 @@ public abstract class BrowserTest : E2E.TUnit.E2ETest
         _ => null
     );
 
-    protected static readonly TimeSpan SoftTimeout = TimeSpan.FromMilliseconds(200);
+    // Long enough for a first read, which on a page with a closed shadow root takes several calls (issue #4451).
+    protected static readonly TimeSpan SoftTimeout = TimeSpan.FromSeconds(1);
 
     protected override E2EConfig Config => FixtureConfig;
 
