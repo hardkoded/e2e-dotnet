@@ -65,7 +65,7 @@ public sealed class PrepareTests
         );
         Assert.Equal(["U-17P"], prepared.ReservedResources);
         var session = await h.Boot("ios", env: Harness.WorkerEnv(prepared), overrides: overrides);
-        Assert.Equal(new DeviceSelection(MobilePlatform.Ios, Udid: "U-17P"), session.Surface.Selection);
+        Assert.Equal(new DeviceSelection(MobilePlatform.Ios, Udid: "U-17P"), session.Selection);
         var other = await Assert.ThrowsAsync<ConfigurationException>(() =>
             h.Engine.PrepareAsync(
                 h.PrepareInfo(

@@ -44,7 +44,7 @@ public sealed class EngineOverAppiumTests
         }
     }
 
-    private static MobileEngineAdapter EngineOver(FakeTestMu provider) =>
+    private static MobileRuntime EngineOver(FakeTestMu provider) =>
         new(
             new MobileOptions
             {
@@ -85,7 +85,7 @@ public sealed class EngineOverAppiumTests
         // A worker is another engine over the same options: it finds the session through the binding the lease left.
         var worker = EngineOver(provider);
         await using (
-            var session = await worker.StartAsync(
+            var session = await worker.StartSurfaceAsync(
                 new MobileStartInfo
                 {
                     RunId = "run-1",
@@ -146,7 +146,7 @@ public sealed class EngineOverAppiumTests
             },
             CancellationToken.None
         );
-        await using var session = await engine.StartAsync(
+        await using var session = await engine.StartSurfaceAsync(
             new MobileStartInfo
             {
                 RunId = "run-1",

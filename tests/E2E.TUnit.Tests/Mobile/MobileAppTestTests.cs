@@ -12,7 +12,7 @@ namespace E2E.TUnit.Tests.Mobile;
 /// <summary>A mobile fixture that shows the engine its base class creates. It never runs as a test.</summary>
 public sealed class MobileFixture : E2E.Mobile.TUnit.MobileAppTest
 {
-    internal IEngine Create() => CreateEngine();
+    internal IEngineDefinition? Create() => CreateEngineDefinition();
 }
 
 /// <summary>A mobile fixture whose test the filters leave out. Its test never runs, and the tests call its setup by hand.</summary>

@@ -28,7 +28,7 @@ Upstream's `EngineHandle<Fixtures>` (`defineEngine<Fixtures>`).
 | --- | --- |
 | `TFixtures` | What a session on this engine holds beside `Screen` and `App`, such as `Device` on a mobile engine. |
 
-**Derived:** [WebEngineAdapter](/api/E2E.Engine/WebEngineAdapter/), [MobileEngineAdapter](/api/E2E.Mobile/MobileEngineAdapter/)
+**Derived:** [WebEngineAdapter](/api/E2E.Engine/WebEngineAdapter/)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/IEngine.cs)
 

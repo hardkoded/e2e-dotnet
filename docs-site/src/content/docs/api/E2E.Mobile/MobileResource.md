@@ -1,38 +1,38 @@
 ---
-title: "MobileWorkerData"
-description: "What MobileEngine's Prepare hands one worker's Start (upstream's MobileWorkerData, mobile/src/bindings.ts): the run and target the worker belongs to, its slo..."
+title: "MobileResource"
+description: "What MobileEngine's Prepare hands one worker's Start (upstream's MobileResource, mobile/src/bindings.ts): the run and target the worker belongs to, its slot,..."
 editUrl: false
 prev: false
 next: false
 sidebar:
-  label: "MobileWorkerData"
+  label: "MobileResource"
   hidden: true
 ---
 
-<a id="E2E_Mobile_MobileWorkerData"></a>
+<a id="E2E_Mobile_MobileResource"></a>
 
 Namespace: [E2E.Mobile](/api/E2E.Mobile/)
 
 
 ```csharp
-public sealed record MobileWorkerData : IEquatable<MobileWorkerData>
+public sealed record MobileResource : IEquatable<MobileResource>
 ```
 
 
-What [MobileEngine](/api/E2E.Mobile/MobileEngine/)'s `Prepare` hands one worker's `Start` (upstream's `MobileWorkerData`, `mobile/src/bindings.ts`): the run and
+What [MobileEngine](/api/E2E.Mobile/MobileEngine/)'s `Prepare` hands one worker's `Start` (upstream's `MobileResource`, `mobile/src/bindings.ts`): the run and
 target the worker belongs to, its slot, and the environment the pool's binding of the target travels in. .NET-only shape: upstream's worker data is the
 slot's resource itself; this port's pool keeps its bindings behind `Variable`, so the worker data names them.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
-**Implements:** [IEquatable&lt;MobileWorkerData&gt;](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
+**Implements:** [IEquatable&lt;MobileResource&gt;](https://learn.microsoft.com/dotnet/api/system.iequatable-1)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Mobile/DeviceBindings.cs)
 
 ## Properties
 
-<a id="E2E_Mobile_MobileWorkerData_Env_"></a>
-<a id="E2E_Mobile_MobileWorkerData_Env"></a>
+<a id="E2E_Mobile_MobileResource_Env_"></a>
+<a id="E2E_Mobile_MobileResource_Env"></a>
 
 ### Env
 
@@ -46,8 +46,8 @@ The variables `Prepare` left: the encoded bindings of the target, which the work
 
 **Value:** [IReadOnlyDictionary&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 
-<a id="E2E_Mobile_MobileWorkerData_HostId_"></a>
-<a id="E2E_Mobile_MobileWorkerData_HostId"></a>
+<a id="E2E_Mobile_MobileResource_HostId_"></a>
+<a id="E2E_Mobile_MobileResource_HostId"></a>
 
 ### HostId
 
@@ -61,8 +61,8 @@ A token no other `launch()` host holds, which keeps two hosts of one target off 
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
-<a id="E2E_Mobile_MobileWorkerData_RunId_"></a>
-<a id="E2E_Mobile_MobileWorkerData_RunId"></a>
+<a id="E2E_Mobile_MobileResource_RunId_"></a>
+<a id="E2E_Mobile_MobileResource_RunId"></a>
 
 ### RunId
 
@@ -76,8 +76,8 @@ The run `Prepare` bound the devices for.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
-<a id="E2E_Mobile_MobileWorkerData_TargetName_"></a>
-<a id="E2E_Mobile_MobileWorkerData_TargetName"></a>
+<a id="E2E_Mobile_MobileResource_TargetName_"></a>
+<a id="E2E_Mobile_MobileResource_TargetName"></a>
 
 ### TargetName
 
@@ -91,8 +91,8 @@ The target `Prepare` bound the devices for.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
-<a id="E2E_Mobile_MobileWorkerData_WorkerSlot_"></a>
-<a id="E2E_Mobile_MobileWorkerData_WorkerSlot"></a>
+<a id="E2E_Mobile_MobileResource_WorkerSlot_"></a>
+<a id="E2E_Mobile_MobileResource_WorkerSlot"></a>
 
 ### WorkerSlot
 

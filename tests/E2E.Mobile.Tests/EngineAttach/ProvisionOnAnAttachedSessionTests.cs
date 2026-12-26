@@ -82,23 +82,10 @@ public sealed class ProvisionOnAnAttachedSessionTests
             Assert.Single(Bindings(started))
         );
         Assert.Equal(["sessions.list"], android.Fake.Methods());
-        var handle = MobileEngine.BuildHandle(android.Engine.Runtime);
-        await handle.Init!(
-            new EngineInitInfo
-            {
-                RunId = "run-1",
-                TargetName = "ios",
-                WorkerSlot = 0,
-                Env = Harness.WorkerEnv(started),
-                ProjectRoot = android.Root,
-                Log = _ => { },
-            }
-        );
-        await handle.StartAttempt!(Attempt(android, "a1"));
-        Assert.Null(EngineHandleBridge.ToSessionHandle(handle, "run-1", "a1").Storage);
-        await handle.EndAttempt!(Cleanup());
-        await handle.Dispose!(
-            new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(5), Signal = CancellationToken.None }
-        );
+        var worker = await TestWorker.StartAsync(android, env: Harness.WorkerEnv(started));
+        var handle = await worker.OpenAsync("a1");
+        Assert.Null(handle.Storage);
+        await handle.Dispose!(Cleanup());
+        await worker.DisposeAsync();
     }
 }

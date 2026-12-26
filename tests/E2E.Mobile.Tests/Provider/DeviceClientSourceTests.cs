@@ -39,7 +39,7 @@ public sealed class DeviceClientSourceTests
         }
     }
 
-    private static MobileEngineAdapter EngineOver(OwnClients provider) =>
+    private static TestEngine EngineOver(OwnClients provider) =>
         new(
             new MobileOptions
             {

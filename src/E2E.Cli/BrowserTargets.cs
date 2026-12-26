@@ -21,7 +21,6 @@ internal static class BrowserTargets
         TargetEngines.Create(
             target,
             headless,
-            null,
             browser: provider.Name switch
             {
                 "kernel" => new KernelProvider(provider.KernelOptions()),

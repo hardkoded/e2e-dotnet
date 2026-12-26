@@ -13,7 +13,7 @@ namespace E2E.Mobile.Tests.EngineDevice;
 /// </summary>
 public sealed class RevokedContextTests
 {
-    private static Screen ScreenOf(DeviceSession session) =>
+    private static Screen ScreenOf(MobileSurface session) =>
         new(
             session.ObserveAsync,
             session.PerformAsync,
@@ -29,34 +29,22 @@ public sealed class RevokedContextTests
     public async Task A_context_kept_past_its_attempt_fails_with_INVALID_STATE_and_never_reaches_the_next_attempt()
     {
         var harness = Harness.Create();
-        var handle = MobileEngine.BuildHandle(harness.Engine.Runtime);
-        await handle.Init!(
-            new EngineInitInfo
-            {
-                RunId = "run",
-                TargetName = "ios",
-                WorkerSlot = 0,
-                Env = new Dictionary<string, string?>(),
-                ProjectRoot = harness.Root,
-                Log = _ => { },
-            }
-        );
-        var cleanup = new EngineCleanupContext(CancellationToken.None, TimeSpan.FromSeconds(5));
+        var worker = await TestWorker.StartAsync(harness);
+        var handle = await worker.OpenAsync("a1");
         try
         {
-            await handle.StartAttempt!(Attempt(harness, "a1"));
-            var firstSession = Assert.Single(harness.Engine.ActiveSessions);
+            var firstSession = Assert.Single(harness.Engine.ActiveSurfaces);
             var firstScreen = ScreenOf(firstSession);
             var first = Assert.IsType<Device>(handle.Extend!(new TestEngineSteps(firstScreen), firstScreen).Context);
             Assert.NotNull(first.UnstableRaw);
 
-            await handle.EndAttempt!(cleanup);
-            await handle.StartAttempt!(Attempt(harness, "a2"));
+            await handle.Dispose!(new EngineDisposeOptions { Timeout = TimeSpan.FromSeconds(5) });
+            handle = await worker.OpenAsync("a2");
 
             var stale = Assert.Throws<EngineException>(() => first.UnstableRaw);
             Assert.Equal("INVALID_STATE", stale.Code);
             Assert.Equal("this mobile handle was disposed", stale.Message);
-            var nextSession = Assert.Single(harness.Engine.ActiveSessions);
+            var nextSession = Assert.Single(harness.Engine.ActiveSurfaces);
             var nextScreen = ScreenOf(nextSession);
             var next = Assert.IsType<Device>(handle.Extend!(new TestEngineSteps(nextScreen), nextScreen).Context);
             Assert.NotSame(first, next);
@@ -64,21 +52,8 @@ public sealed class RevokedContextTests
         }
         finally
         {
-            await handle.EndAttempt!(cleanup);
-            await handle.Dispose!(
-                new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(5), Signal = CancellationToken.None }
-            );
+            await handle.Dispose!(new EngineDisposeOptions { Timeout = TimeSpan.FromSeconds(5) });
+            await worker.DisposeAsync();
         }
     }
-
-    private static EngineAttemptContext Attempt(Harness harness, string id) =>
-        new()
-        {
-            AttemptId = id,
-            ArtifactsDir = Path.Combine(harness.Root, "artifacts"),
-            ResolveSecret = (_, _) => throw new InvalidOperationException("no secrets"),
-            AppLog = _ => { },
-            Navigation = _ => { },
-            Environment = _ => { },
-        };
 }

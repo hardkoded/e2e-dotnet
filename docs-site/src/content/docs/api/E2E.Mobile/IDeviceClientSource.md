@@ -1,6 +1,6 @@
 ---
 title: "IDeviceClientSource"
-description: "A provider whose devices are not driven through an agent-device daemon: it makes the IDeviceClient for each session itself. MobileEngineAdapter asks an Provi..."
+description: "A provider whose devices are not driven through an agent-device daemon: it makes the IDeviceClient for each session itself. The engine asks an Provider that..."
 editUrl: false
 prev: false
 next: false
@@ -20,7 +20,7 @@ public interface IDeviceClientSource
 
 
 A provider whose devices are not driven through an agent-device daemon: it makes the [IDeviceClient](/api/E2E.Mobile/IDeviceClient/)
-for each session itself. [MobileEngineAdapter](/api/E2E.Mobile/MobileEngineAdapter/) asks an [Provider](/api/E2E.Mobile/MobileOptions/#E2E_Mobile_MobileOptions_Provider) that implements
+for each session itself. The engine asks an [Provider](/api/E2E.Mobile/MobileOptions/#E2E_Mobile_MobileOptions_Provider) that implements
 this for its clients, and builds the agent-device client for any other.
 
 &lt;p&gt;

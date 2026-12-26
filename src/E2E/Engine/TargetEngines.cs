@@ -7,18 +7,13 @@ namespace E2E.Engine;
 /// <summary>
 /// Picks the engine of a config target for <c>e2e explore</c> and <c>e2e mcp</c>. There is no upstream counterpart: upstream's config
 /// holds a live engine handle, and the port's <c>e2e.config.json</c> names a platform instead. The platform decides: <c>web</c> is a
-/// <see cref="WebEngineAdapter"/>, <c>ios</c> and <c>android</c> are built by <c>mobile</c>, which <c>E2E.Mobile</c> supplies. <c>windows</c> and
-/// <c>macos</c> targets run on v2 engines, which the hosts build themselves.
+/// <see cref="WebEngineAdapter"/>. <c>ios</c>, <c>android</c>, <c>windows</c>, and <c>macos</c> targets run on v2 engines, which the hosts build themselves
+/// (<c>E2E.Mobile</c>, <c>E2E.WinApp</c>, <c>E2E.Desktop</c>).
 /// </summary>
 internal static class TargetEngines
 {
     /// <summary>Builds the engine of <paramref name="target"/>. <paramref name="headless"/> is the web window choice; null leaves it to <c>E2E_HEADLESS</c>.</summary>
-    public static IEngine Create(
-        TargetConfig target,
-        bool? headless,
-        Func<TargetConfig, IEngine>? mobile,
-        IBrowserProvider? browser = null
-    )
+    public static IEngine Create(TargetConfig target, bool? headless, IBrowserProvider? browser = null)
     {
         ArgumentNullException.ThrowIfNull(target);
         if (target.EngineHandle is not null || target.Engine is not null)
@@ -32,13 +27,10 @@ internal static class TargetEngines
         IEngine engine = target.Platform switch
         {
             "web" => new WebEngineAdapter(new WebEngineOptions { Headless = headless, Browser = browser }),
-            "ios" or "android" => (
-                mobile
-                ?? throw new ConfigurationException(
-                    "INVALID_CONFIG",
-                    $"target \"{target.Name}\" has platform {target.Platform}, but this host has no device engine; use the e2e tool, or set ExploreOptions.Engine."
-                )
-            ).Invoke(target),
+            "ios" or "android" => throw new ConfigurationException(
+                "INVALID_CONFIG",
+                $"target \"{target.Name}\" has platform {target.Platform}, but this host has no device engine; use the e2e tool, or set E2EConfig.WithTarget or ExploreOptions.EngineDefinition."
+            ),
             "windows" => throw new ConfigurationException(
                 "INVALID_CONFIG",
                 $"target \"{target.Name}\" has platform windows, which runs on a v2 engine (E2E.WinApp's WinAppEngine): the e2e tool builds it on Windows, or set E2EConfig.WithTarget or ExploreOptions.EngineDefinition."

@@ -24,7 +24,7 @@ public sealed class AndroidCoordinatesTests : IDisposable
     }
 
     /// <summary>Launches the app of an attempt that keeps its screenshots in a directory of its own.</summary>
-    private Task<DeviceSession> OpenAsync(Harness h)
+    private Task<MobileSurface> OpenAsync(Harness h)
     {
         var directory = Directory.CreateTempSubdirectory("e2e-mobile-artifacts-");
         _artifacts.Add(directory);
@@ -212,17 +212,17 @@ public sealed class AndroidCoordinatesTests : IDisposable
             )
         );
 
-    private static async Task<DecodedPng> WrittenAsync(DeviceSession session)
+    private static async Task<DecodedPng> WrittenAsync(MobileSurface session)
     {
         var blob = await session.ScreenshotBlobAsync(null, OperationContext.Test, CancellationToken.None)
             ?? throw new InvalidOperationException("no screenshot");
         return Decode(await blob.ToArrayAsync());
     }
 
-    private static Task<Observation> WithPixelsAsync(DeviceSession session) =>
+    private static Task<Observation> WithPixelsAsync(MobileSurface session) =>
         session.ObserveAsync(new ObserveOptions { Pixels = true }, TimeSpan.FromSeconds(30), CancellationToken.None);
 
-    private static Task<Blob?> ShotAsync(DeviceSession session) =>
+    private static Task<Blob?> ShotAsync(MobileSurface session) =>
         session.ScreenshotBlobAsync(null, OperationContext.Test, CancellationToken.None);
 
     private static void RefusedWithPixelsOption(EngineException failure)
@@ -231,7 +231,7 @@ public sealed class AndroidCoordinatesTests : IDisposable
         Assert.Contains(DeviceErrors.PixelsOption, failure.Message, StringComparison.Ordinal);
     }
 
-    private static async Task<DeviceSession> StartTracedAsync(Harness h, List<Observation> screens)
+    private static async Task<MobileSurface> StartTracedAsync(Harness h, List<Observation> screens)
     {
         var session = await h.Engine.StartAsync(
             new MobileStartInfo

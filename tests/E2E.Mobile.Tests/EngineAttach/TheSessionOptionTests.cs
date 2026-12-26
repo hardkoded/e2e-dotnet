@@ -144,12 +144,10 @@ public sealed class TheSessionOptionTests
     public async Task Attaches_a_worker_started_without_provision()
     {
         var h = Named(Listed(Open("mine")));
-        var handle = await StartUnpreparedAsync(h);
+        var (worker, handle) = await StartUnpreparedAsync(h);
         Assert.Equal(new BoundDevice("mine", Udid, "iPhone 17"), Assert.Single(h.Engine.ActiveSurfaces).BoundDevice);
-        await handle.EndAttempt!(Cleanup());
-        await handle.Dispose!(
-            new EngineDisposeContext { CleanupTimeout = TimeSpan.FromSeconds(5), Signal = CancellationToken.None }
-        );
+        await handle.Dispose!(Cleanup());
+        await worker.DisposeAsync();
         Untouched(h);
     }
 }

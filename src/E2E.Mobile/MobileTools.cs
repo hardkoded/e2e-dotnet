@@ -22,13 +22,13 @@ public static class MobileTools
     /// replays with no model turn, so prefer the target's <c>app.bundleId</c> over <c>open_app</c> when a test always starts
     /// in the same app.
     /// </summary>
-    public static IReadOnlyDictionary<string, AgentTool> Create(params IEngine[] handles)
+    public static IReadOnlyDictionary<string, AgentTool> Create(params IEngineDefinition[] handles)
     {
-        var engines = RequireEngines(handles, "mobileTools");
+        var runtimes = RequireRuntimes(handles, "mobileTools");
 
-        var platforms = engines.Select(engine => engine.Platform).Distinct().ToList();
+        var platforms = runtimes.Select(runtime => runtime.Options.Platform.WireName()).Distinct().ToList();
 
-        MobileSurface Active() => RunningSession(engines);
+        MobileSurface Active() => RunningSession(runtimes);
 
         var tools = new (string Name, AgentTool Tool)[]
         {
@@ -125,11 +125,11 @@ public static class MobileTools
     /// platform: when a phone target shares the TV's platform, put the pack on a named agent that the TV tests select.
     /// Upstream's <c>tvTools</c>.
     /// </summary>
-    public static IReadOnlyDictionary<string, AgentTool> TvTools(params IEngine[] handles)
+    public static IReadOnlyDictionary<string, AgentTool> TvTools(params IEngineDefinition[] handles)
     {
-        var engines = RequireEngines(handles, "tvTools");
+        var runtimes = RequireRuntimes(handles, "tvTools");
 
-        var platforms = engines.Select(engine => engine.Platform).Distinct().ToList();
+        var platforms = runtimes.Select(runtime => runtime.Options.Platform.WireName()).Distinct().ToList();
         var tool = new AgentTool(
             "Press a button on the TV's remote, up to 20 times in one call. A TV has no touch screen: the D-pad (up, down, left, right) moves the focus and select activates what is focused. back and menu leave a screen, home opens the launcher, and the media keys control playback (an Apple TV has none).",
             Schema(
@@ -179,7 +179,7 @@ public static class MobileTools
                     throw new TestException("INVALID_ARGUMENT", "times must be an integer from 1 to 20");
                 }
 
-                var session = RunningSession(engines);
+                var session = RunningSession(runtimes);
                 for (var pressed = 0; pressed < times; pressed++)
                 {
                     await session
@@ -215,15 +215,15 @@ public static class MobileTools
     /// Pass every device engine the config declares. Outside an attempt it throws <c>INVALID_STATE</c>. Client calls are not steps, and like
     /// <c>UnstableRaw</c> this can change in any release.
     /// </summary>
-    public static RawDeviceSession UnstableDeviceSession(params IEngine[] handles)
+    public static RawDeviceSession UnstableDeviceSession(params IEngineDefinition[] handles)
     {
-        var engines = RequireEngines(handles, "unstable_deviceSession");
+        var runtimes = RequireRuntimes(handles, "unstable_deviceSession");
 
-        return Device.RawSession(RunningSession(engines));
+        return Device.RawSession(RunningSession(runtimes));
     }
 
-    /// <summary>Upstream's <c>requireSurface</c>: every handle must be a <see cref="MobileEngineAdapter"/>, else <c>INVALID_STATE</c>.</summary>
-    private static MobileEngineAdapter[] RequireEngines(IEngine[] handles, string tool)
+    /// <summary>Upstream's <c>requireRuntime</c>: every engine must be one <see cref="MobileEngine.Create"/> returned, else <c>INVALID_STATE</c>.</summary>
+    private static MobileRuntime[] RequireRuntimes(IEngineDefinition[] handles, string tool)
     {
         ArgumentNullException.ThrowIfNull(handles);
         if (handles.Length == 0)
@@ -234,7 +234,7 @@ public static class MobileTools
         return
         [
             .. handles.Select(handle =>
-                handle as MobileEngineAdapter
+                (handle is null ? null : MobileEngine.RuntimeOf(handle))
                 ?? throw new EngineException(
                     EngineErrorCodes.InvalidState,
                     "device tools need handles returned by mobile()",
@@ -245,16 +245,16 @@ public static class MobileTools
     }
 
     /// <summary>The one session whose attempt is running. A worker runs one attempt at a time, so a tool call made inside a step belongs to that attempt.</summary>
-    private static MobileSurface RunningSession(MobileEngineAdapter[] engines)
+    private static MobileSurface RunningSession(MobileRuntime[] runtimes)
     {
-        var running = engines.SelectMany(engine => engine.ActiveSurfaces).ToList();
+        var running = runtimes.Distinct().SelectMany(runtime => runtime.ActiveSurfaces).ToList();
         return running.Count == 1
             ? running[0]
             : throw new EngineException(
                 EngineErrorCodes.InvalidState,
                 running.Count == 0
-                    ? "no mobile attempt is running; device tools act inside a test attempt only"
-                    : "several mobile attempts are running in one worker; tools cannot pick a device",
+                    ? "no mobile test is running; device tools act inside a test only"
+                    : "several mobile devices are open in one worker; tools cannot pick a device",
                 retryable: false
             );
     }
