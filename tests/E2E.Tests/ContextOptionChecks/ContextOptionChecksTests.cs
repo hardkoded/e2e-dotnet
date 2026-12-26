@@ -55,7 +55,30 @@ public sealed class ContextOptionChecksTests
         Assert.Equal("launch overrides must not contain a Secret", denied.Message);
 
         var plain = new Dictionary<string, object?> { ["device"] = "iPhone 17" };
-        Assert.Same(plain, E2E.ContextOptionChecks.CheckOverrides("launch", plain));
+        var taken = Assert.IsType<Dictionary<string, object?>>(E2E.ContextOptionChecks.CheckOverrides("launch", plain));
+        plain["device"] = "iPhone 18";
+        Assert.Equal("iPhone 17", taken["device"]);
+    }
+
+    /// <summary>.NET-only: a typed overrides object can hold what upstream's plain object cannot.</summary>
+    [Fact]
+    public void RefusesAFrameworkValueAndASecretInAPublicFieldOfTypedOverrides()
+    {
+        var date = Assert.Throws<TestException>(() =>
+            E2E.ContextOptionChecks.CheckOverrides("launch", new { Since = DateTime.UnixEpoch })
+        );
+        Assert.Equal("INVALID_ARGUMENT", date.Code);
+        Assert.Equal("launch overrides must be JSON-safe, found DateTime", date.Message);
+
+        var denied = Assert.Throws<ConfigurationException>(() =>
+            E2E.ContextOptionChecks.CheckOverrides("launch", new FieldOverrides())
+        );
+        Assert.Equal("POLICY_DENIED", denied.Code);
+    }
+
+    private sealed class FieldOverrides
+    {
+        public readonly Secret Token = Secret.Create("token", "123456");
     }
 
     /// <summary>.NET-only: an evaluate returns a <see cref="JsonElement"/>, which <c>checkOverrides</c> takes as the JSON it holds.</summary>

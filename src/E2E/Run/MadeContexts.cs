@@ -289,10 +289,11 @@ internal sealed class MadeContexts : IContextMaker
         // The seat is reserved before anything is awaited too, so what opens is this test's however long it takes.
         // One seat for the host and its session: the context is both, and its close ends both.
         var guest = new OwnedGuest(_hosting.Guests, made);
-        return guest.Opening(OpenGuardedAsync(made, guest, options, checkedOptions.Destination));
+        return guest.Opening(OpenGuardedAsync(made, guest, checkedOptions.Options, checkedOptions.Destination));
     }
 
-    private sealed record CheckedContext(string? Name, SessionTargetRuntime? Destination);
+    /// <summary>What <c>create()</c> checked; <c>Options</c> holds the snapshot of the overrides, not the caller's object.</summary>
+    private sealed record CheckedContext(string? Name, SessionTargetRuntime? Destination, ContextOptions Options);
 
     private async Task<Context> OpenGuardedAsync(
         NamedContext made,
@@ -340,7 +341,7 @@ internal sealed class MadeContexts : IContextMaker
             throw new InfrastructureException("CANCELLED", "context.create() was cancelled before it started");
         }
 
-        ContextOptionChecks.CheckOverrides("context.create()", options.Overrides);
+        var overrides = ContextOptionChecks.CheckOverrides("context.create()", options.Overrides);
 
         var ownTarget = _environment.TargetName;
         SessionTargetRuntime? destination = null;
@@ -398,7 +399,7 @@ internal sealed class MadeContexts : IContextMaker
             }
         }
 
-        return new CheckedContext(name, destination);
+        return new CheckedContext(name, destination, options with { Overrides = overrides });
     }
 
     private async Task<Context> OpenAsync(
