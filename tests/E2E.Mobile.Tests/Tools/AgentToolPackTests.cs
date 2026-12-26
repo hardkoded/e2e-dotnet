@@ -146,7 +146,7 @@ public sealed class AgentToolPackTests
         var iosSession = await iosHarness.Boot("ios");
         var several = Assert.Throws<EngineException>(() => MobileTools.UnstableDeviceSession(ios, android));
         Assert.Equal("INVALID_STATE", several.Code);
-        Assert.Contains("several mobile attempts", several.Message, StringComparison.Ordinal);
+        Assert.Contains("several mobile devices are open", several.Message, StringComparison.Ordinal);
 
         await iosSession.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
         await androidSession.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);

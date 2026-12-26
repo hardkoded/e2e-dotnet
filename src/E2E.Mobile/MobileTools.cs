@@ -253,8 +253,8 @@ public static class MobileTools
             : throw new EngineException(
                 EngineErrorCodes.InvalidState,
                 running.Count == 0
-                    ? "no mobile attempt is running; device tools act inside a test attempt only"
-                    : "several mobile attempts are running in one worker; tools cannot pick a device",
+                    ? "no mobile test is running; device tools act inside a test only"
+                    : "several mobile devices are open in one worker; tools cannot pick a device",
                 retryable: false
             );
     }
