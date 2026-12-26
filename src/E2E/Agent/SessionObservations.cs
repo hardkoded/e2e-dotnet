@@ -16,9 +16,18 @@ internal static class SessionObservations
     public static bool IsPixelsOnly(this SessionObservation observation) =>
         string.Equals(observation.Kind, "pixels", StringComparison.Ordinal);
 
-    /// <summary>The top-level nodes of the tree (the children of upstream's <c>tree</c> root); empty for a pixel-only capture.</summary>
+    /// <summary>
+    /// The top-level nodes of the tree: upstream's <c>tree</c> root itself, as an engine such as Electron's returns the titled document. A root
+    /// that <see cref="EngineHandleAdapter.ToSnapshot"/> added around an observation's roots stands for no node of the screen, so its children
+    /// take its place. Empty for a pixel-only capture.
+    /// </summary>
     public static IReadOnlyList<SemanticNode> Roots(this SessionObservation observation) =>
-        observation.Tree?.Children ?? [];
+        observation.Tree switch
+        {
+            null => [],
+            var tree when EngineHandleAdapter.IsAddedRoot(tree) => tree.Children ?? [],
+            var tree => [tree],
+        };
 
     /// <summary>The capture's pixels as the port's agent handles them (<see cref="EngineScreenshot"/>), or null when there are none.</summary>
     public static EngineScreenshot? Screenshot(this SessionObservation observation) =>
