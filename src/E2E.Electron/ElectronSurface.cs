@@ -905,13 +905,19 @@ internal sealed partial class ElectronSurface
     // --- windows as screens ---
 
     /// <summary><c>screens.list</c>: the open windows in the order they opened, each with the id that names it in an operation. Upstream's <c>screens</c>.</summary>
-    public Task<IReadOnlyList<EngineScreen>> ScreensAsync(OperationContext operation)
+    public async Task<IReadOnlyList<EngineScreen>> ScreensAsync(OperationContext operation)
     {
         ArgumentNullException.ThrowIfNull(operation);
         // No title of a window that left the app's directory: nothing of it is read, and a listed title reaches errors and reports.
-        return _windows.ScreensAsync(window =>
-            LeftApp(window) is null ? WindowTitleAsync(window, operation) : Task.FromResult("")
-        );
+        var screens = await _windows
+            .ScreensAsync(window => LeftApp(window) is null ? WindowTitleAsync(window, operation) : Task.FromResult(""))
+            .ConfigureAwait(false);
+        if (operation.Screen is not null && !_app.Running)
+        {
+            throw _app.NotRunning();
+        }
+
+        return screens;
     }
 
     /// <summary>
