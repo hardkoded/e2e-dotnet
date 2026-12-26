@@ -263,8 +263,11 @@ targets run on one engine object, and its worker shuts down after its tests.
   a tab opened to a URL with `target="_blank"` or `window.open(url)` has no
   entry behind it.
 - **Window size over CDP:** on a headless Chromium attached over CDP,
-  `outerWidth` and `outerHeight` match the viewport; a `resize` listener can
-  still read the larger `outerHeight` from before the window is sized.
+  `outerWidth` and `outerHeight` match the viewport. The page's `resize` event
+  can still read the larger framed `outerHeight` Playwright sets first; the
+  engine fires a second, untrusted `resize` event as best effort once the
+  window matches, so store the latest values instead of using `{ once: true }`
+  or ignoring untrusted events.
 - **Downloads:** `WebContext.WaitForDownloadAsync` and `WaitForDownloadsAsync`
   return the saved file itself: `Path` is its absolute path (there is no
   `AbsolutePath`), with the bytes the app served, and it is deleted when the

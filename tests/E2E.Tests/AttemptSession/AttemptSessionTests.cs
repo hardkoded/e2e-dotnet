@@ -416,6 +416,158 @@ public sealed class AttemptSessionTests
         Assert.Equal((800, 600), active.ViewportCalls[^1]);
     }
 
+    // .NET-only (no upstream `it`): Playwright's setViewportSize has no timeout, so the engine bounds it, invalidates the
+    // abandoned write and releases its gate for a later viewport change.
+    [Fact]
+    public async Task Times_out_a_viewport_write_that_never_answers_without_holding_the_next_one()
+    {
+        var current = Remote("current");
+        _connections.Add(current.Browser);
+        var active = FakeTarget.Create("page");
+        current.Pages.Add(active.Page);
+        await using var owner = await Engine(followWindow: true).StartAsync(Start(), None);
+        var browser = (IBrowserSession)owner;
+        await owner.OpenAsync(Url, None);
+        var never = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        active.PageFake.Members["SetViewportSizeAsync"] = _ => never.Task;
+
+        var first = await Assert
+            .ThrowsAsync<EngineException>(() => browser.SetViewportAsync(800, 600, None))
+            .WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal("OPERATION_TIMEOUT", first.Code);
+        var second = await Assert
+            .ThrowsAsync<EngineException>(() => browser.SetViewportAsync(1024, 768, None))
+            .WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal("OPERATION_TIMEOUT", second.Code);
+    }
+
+    // .NET-only (no upstream `it`): a late completion of an abandoned Playwright viewport write can leave its metrics
+    // cache stale, so the engine reapplies the current viewport and corrects the window once it settles.
+    [Fact]
+    public async Task Recovers_the_latest_viewport_when_an_abandoned_write_completes_late()
+    {
+        var current = Remote("current");
+        _connections.Add(current.Browser);
+        var active = FakeTarget.Create("page");
+        current.Pages.Add(active.Page);
+        await using var owner = await Engine(followWindow: true).StartAsync(Start(), None);
+        var browser = (IBrowserSession)owner;
+        await owner.OpenAsync(Url, None);
+
+        var state = new object();
+        var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var viewport = new PageViewportSizeResult { Width = 320, Height = 200 };
+        (int Width, int Height) cache = (320, 200);
+        var windowWidth = 320;
+        var windowHeight = 200;
+        var calls = 0;
+        active.SessionFake.Members["SendAsync"] = args =>
+        {
+            switch ((string)args[0]!)
+            {
+                case "Browser.getVersion":
+                    return Task.FromResult<JsonElement?>(FakeRemote.Json("""{"userAgent":"HeadlessChrome/1"}"""));
+                case "Browser.getWindowForTarget":
+                    lock (state)
+                    {
+                        return Task.FromResult<JsonElement?>(
+                            FakeRemote.Json(
+                                JsonSerializer.Serialize(
+                                    new { windowId = 1, bounds = new { width = windowWidth, height = windowHeight } }
+                                )
+                            )
+                        );
+                    }
+                case "Browser.setWindowBounds":
+                    var parameters = (Dictionary<string, object>)args[1]!;
+                    var bounds = (Dictionary<string, object>)parameters["bounds"]!;
+                    lock (state)
+                    {
+                        windowWidth = (int)bounds["width"]!;
+                        windowHeight = (int)bounds["height"]!;
+                    }
+
+                    return Task.FromResult<JsonElement?>(FakeRemote.Json("{}"));
+                default:
+                    return Task.FromResult<JsonElement?>(FakeRemote.Json("{}"));
+            }
+        };
+        active.PageFake.Members["get_ViewportSize"] = _ => viewport;
+        active.PageFake.Members["SetViewportSizeAsync"] = args =>
+        {
+            var width = (int)args[0]!;
+            var height = (int)args[1]!;
+            var call = Interlocked.Increment(ref calls);
+            lock (state)
+            {
+                active.ViewportCalls.Add((width, height));
+                viewport = new PageViewportSizeResult { Width = width, Height = height };
+                if (cache == (width, height))
+                {
+                    return Task.CompletedTask;
+                }
+
+                windowWidth = width;
+                windowHeight = height + 87;
+            }
+
+            if (call == 1)
+            {
+                return first.Task.ContinueWith(
+                    _ =>
+                    {
+                        lock (state)
+                        {
+                            cache = (width, height);
+                        }
+                    },
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
+                );
+            }
+
+            lock (state)
+            {
+                cache = (width, height);
+            }
+
+            return Task.CompletedTask;
+        };
+        var (handle, handleFake) = Fake<IJSHandle>.New();
+        handleFake.Members["EvaluateAsync"] = _ => Task.FromResult<JsonElement?>(null);
+        handleFake.Members["DisposeAsync"] = _ => ValueTask.CompletedTask;
+        active.PageFake.Members["EvaluateHandleAsync"] = _ => Task.FromResult(handle);
+
+        var timedOut = await Assert
+            .ThrowsAsync<EngineException>(() => browser.SetViewportAsync(800, 600, None))
+            .WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal("OPERATION_TIMEOUT", timedOut.Code);
+
+        await browser.SetViewportAsync(1024, 768, None);
+        lock (state)
+        {
+            Assert.Equal(1024, viewport.Width);
+            Assert.Equal(768, viewport.Height);
+            Assert.Equal((1024, 768), (windowWidth, windowHeight));
+        }
+
+        first.SetResult();
+        await PollAsync(() =>
+        {
+            lock (state)
+            {
+                return cache == (1024, 768) && windowWidth == 1024 && windowHeight == 768;
+            }
+        });
+        lock (state)
+        {
+            Assert.Equal((1024, 768), cache);
+            Assert.Equal((1024, 768), (viewport.Width, viewport.Height));
+            Assert.Equal((1024, 768), (windowWidth, windowHeight));
+        }
+    }
+
     [Fact]
     public async Task Reads_a_failed_navigation_as_offline_only_while_a_test_holds_a_connected_browser_with_an_open_page_offline()
     {

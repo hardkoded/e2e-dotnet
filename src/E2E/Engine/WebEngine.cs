@@ -2342,7 +2342,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         public string? Site { get; init; }
         private IPage? _page;
         private readonly object _pageLock = new();
-        private readonly object _windowBoundsLock = new();
+        private readonly SemaphoreSlim _windowBoundsGate = new(1, 1);
+        private readonly ConditionalWeakTable<IPage, ViewportRevision> _viewportRevisions = new();
         private static readonly TimeSpan MaxSizeWindowWait = TimeSpan.FromSeconds(5);
         private static readonly TimeSpan HistoryCommitWait = TimeSpan.FromMilliseconds(250);
         private Task<IPage>? _pendingPage;
@@ -7117,8 +7118,58 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
         private async Task SetViewportAsync(IPage page, int width, int height, OperationBudget? budget = null)
         {
-            await page.SetViewportSizeAsync(width, height).ConfigureAwait(false);
-            await SizeWindowAsync(page, budget).ConfigureAwait(false);
+            var bound = ViewportBound(budget);
+            var token = budget?.CancellationToken ?? CancellationToken.None;
+            if (!await _windowBoundsGate.WaitAsync(bound, token).ConfigureAwait(false))
+            {
+                throw ViewportTimeout();
+            }
+
+            Task? sizing = null;
+            try
+            {
+                budget?.ThrowIfExpired();
+                var revision = NextViewportRevision(page);
+                var write = page.SetViewportSizeAsync(width, height);
+                using var writeLimit = CancellationTokenSource.CreateLinkedTokenSource(token);
+                writeLimit.CancelAfter(bound);
+                try
+                {
+                    await write.WaitAsync(writeLimit.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                {
+                    // Playwright's viewport write has no timeout. Invalidate it before releasing the gate: a later revision
+                    // wins, and this abandoned write must not size the window or notify the page when it completes late.
+                    InvalidateViewportRevision(page, revision);
+                    _ = RecoverWhenSettledAsync(page, write);
+                    throw ViewportTimeout();
+                }
+
+                if (!IsCurrentViewportRevision(page, revision))
+                {
+                    _windowBoundsGate.Release();
+                    return;
+                }
+
+                if ((_options.Connect is null && _options.Browser is null) || page.ViewportSize is null)
+                {
+                    _windowBoundsGate.Release();
+                    return;
+                }
+
+                sizing = SizeWindowLockedAsync(page, SizeWindowBound(budget), notify: true);
+                await sizing.ConfigureAwait(false);
+            }
+            catch
+            {
+                if (sizing is null)
+                {
+                    _windowBoundsGate.Release();
+                }
+
+                throw;
+            }
         }
 
         // Upstream's sizeWindow. Playwright takes a browser it did not launch for a headed one, and adds a window frame to the
@@ -7130,6 +7181,167 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 return;
             }
 
+            var bound = SizeWindowBound(budget);
+            if (
+                !await _windowBoundsGate
+                    .WaitAsync(bound, budget?.CancellationToken ?? CancellationToken.None)
+                    .ConfigureAwait(false)
+            )
+            {
+                return;
+            }
+
+            await SizeWindowLockedAsync(page, bound, notify: true).ConfigureAwait(false);
+        }
+
+        // Runs under the gate and releases it once the bounded sizing, including its CDP session attach, really ends.
+        private async Task SizeWindowLockedAsync(IPage page, TimeSpan bound, bool notify)
+        {
+            var limit = new CancellationTokenSource(bound);
+            var token = limit.Token;
+            var attached = false;
+            try
+            {
+                var sizing = SendWindowBoundsAsync(page, token, notify);
+                _ = sizing.ContinueWith(
+                    static (done, state) =>
+                    {
+                        var (gate, timeout) = ((SemaphoreSlim, CancellationTokenSource))state!;
+                        _ = done.Exception;
+                        timeout.Dispose();
+                        gate.Release();
+                    },
+                    (_windowBoundsGate, limit),
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
+                );
+                attached = true;
+                if (sizing.IsCompleted)
+                {
+                    await sizing.ConfigureAwait(false);
+                }
+                else
+                {
+                    await sizing.WaitAsync(token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                }
+            }
+            catch when (!attached)
+            {
+                limit.Dispose();
+                _windowBoundsGate.Release();
+                throw;
+            }
+        }
+
+        // An abandoned Playwright viewport write can still finish later and leave its metrics cache stale. Once it
+        // settles, reapply the current viewport and correct the window again, bounded, so a late completion has no effect.
+        private async Task RecoverWhenSettledAsync(IPage page, Task write)
+        {
+            try
+            {
+                await write.ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                return;
+            }
+
+            await RecoverViewportAsync(page).ConfigureAwait(false);
+        }
+
+        [SlopwatchSuppress("SW003", "Recovering an abandoned viewport write is best effort, background work")]
+        private async Task RecoverViewportAsync(IPage page)
+        {
+            var bound = ViewportBound(null) + MaxSizeWindowWait;
+            Task? sizing = null;
+            try
+            {
+                if (!await _windowBoundsGate.WaitAsync(bound, CancellationToken.None).ConfigureAwait(false))
+                {
+                    return;
+                }
+
+                if (page.IsClosed || page.ViewportSize is not { } current)
+                {
+                    _windowBoundsGate.Release();
+                    return;
+                }
+
+                var write = page.SetViewportSizeAsync(current.Width, current.Height);
+                using var limit = new CancellationTokenSource(bound);
+                try
+                {
+                    await write.WaitAsync(limit.Token).ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                    _windowBoundsGate.Release();
+                    if (write.IsCompleted)
+                    {
+                        _ = write.Exception;
+                    }
+                    else
+                    {
+                        _ = RecoverWhenSettledAsync(page, write);
+                    }
+
+                    return;
+                }
+
+                if ((_options.Connect is null && _options.Browser is null) || page.ViewportSize is null)
+                {
+                    _windowBoundsGate.Release();
+                    return;
+                }
+
+                sizing = SizeWindowLockedAsync(page, SizeWindowBound(null), notify: false);
+                await sizing.ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                if (sizing is null)
+                {
+                    _windowBoundsGate.Release();
+                }
+            }
+        }
+
+        private TimeSpan ViewportBound(OperationBudget? budget)
+        {
+            if (budget is not null)
+            {
+                return budget.Left > TimeSpan.Zero ? budget.Left : TimeSpan.FromMilliseconds(1);
+            }
+
+            return _actionTimeout > TimeSpan.Zero ? _actionTimeout : MaxSizeWindowWait;
+        }
+
+        private static EngineException ViewportTimeout() =>
+            new(EngineErrorCodes.OperationTimeout, "setViewport timed out", retryable: false);
+
+        private long NextViewportRevision(IPage page) =>
+            ++_viewportRevisions.GetValue(page, static _ => new ViewportRevision()).Value;
+
+        private void InvalidateViewportRevision(IPage page, long revision)
+        {
+            var version = _viewportRevisions.GetValue(page, static _ => new ViewportRevision());
+            if (version.Value == revision)
+            {
+                version.Value++;
+            }
+        }
+
+        private bool IsCurrentViewportRevision(IPage page, long revision) =>
+            _viewportRevisions.TryGetValue(page, out var version) && version.Value == revision;
+
+        private sealed class ViewportRevision
+        {
+            public long Value;
+        }
+
+        private TimeSpan SizeWindowBound(OperationBudget? budget)
+        {
             // The window's size is cosmetic, so a slow browser gets less than the call that sets the viewport has.
             var bound =
                 _actionTimeout > TimeSpan.Zero && _actionTimeout / 2 < MaxSizeWindowWait
@@ -7142,25 +7354,50 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 bound = budget.Left / 2;
             }
 
-            // Waited for as a whole: a sizing left behind still ends, and detaches its session. It never faults, so only the bound
-            // running out is suppressed.
-            await SendWindowBoundsAsync(page).WaitAsync(bound).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            return bound;
         }
 
         [SlopwatchSuppress(
             "SW003",
             "Sizing the window is best effort, as upstream has it: the viewport is already set"
         )]
-        private async Task SendWindowBoundsAsync(IPage page)
+        private async Task SendWindowBoundsAsync(IPage page, CancellationToken limit, bool notify)
         {
+            IJSHandle? documentWindow = null;
             try
             {
-                // The attach has no cap of its own, so a session that attaches late still reaches the detach below.
-                var session = await page.Context.NewCDPSessionAsync(page).ConfigureAwait(false);
+                var sessionTask = page.Context.NewCDPSessionAsync(page);
+                ICDPSession session;
+                try
+                {
+                    session = await sessionTask.WaitAsync(limit).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (limit.IsCancellationRequested)
+                {
+                    // A session that attaches after abandonment still needs detaching, and no bounds are written.
+                    _ = sessionTask.ContinueWith(
+                        static done =>
+                        {
+                            if (done.IsCompletedSuccessfully)
+                            {
+                                _ = DetachQuietlyAsync(done.Result);
+                            }
+                            else
+                            {
+                                _ = done.Exception;
+                            }
+                        },
+                        CancellationToken.None,
+                        TaskContinuationOptions.ExecuteSynchronously,
+                        TaskScheduler.Default
+                    );
+                    return;
+                }
+
                 try
                 {
                     var version = (
-                        await session.SendAsync("Browser.getVersion").WaitAsync(MaxSizeWindowWait).ConfigureAwait(false)
+                        await session.SendAsync("Browser.getVersion").WaitAsync(limit).ConfigureAwait(false)
                     )!.Value;
                     if (
                         !version
@@ -7173,39 +7410,74 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     }
 
                     var window = (
-                        await session
-                            .SendAsync("Browser.getWindowForTarget")
-                            .WaitAsync(MaxSizeWindowWait)
-                            .ConfigureAwait(false)
+                        await session.SendAsync("Browser.getWindowForTarget").WaitAsync(limit).ConfigureAwait(false)
                     )!.Value;
-                    Task sent;
-
-                    // Read and sent as one step, so of two sizings in flight the newest viewport is sent last.
-                    lock (_windowBoundsLock)
+                    var bounds = window.GetProperty("bounds");
+                    if (page.ViewportSize is not { } wanted)
                     {
-                        if (page.ViewportSize is not { } size)
-                        {
-                            return;
-                        }
-
-                        sent = session.SendAsync(
-                            "Browser.setWindowBounds",
-                            new Dictionary<string, object>
-                            {
-                                ["windowId"] = window.GetProperty("windowId").GetInt32(),
-                                ["bounds"] = new Dictionary<string, object>
-                                {
-                                    ["width"] = size.Width,
-                                    ["height"] = size.Height,
-                                },
-                            }
-                        );
+                        return;
                     }
 
+                    if (
+                        bounds.GetProperty("width").GetInt32() == wanted.Width
+                        && bounds.GetProperty("height").GetInt32() == wanted.Height
+                    )
+                    {
+                        return;
+                    }
+
+                    if (notify)
+                    {
+                        // Taken before the bounds write, so a navigation that finishes while it is pending detaches the
+                        // handle and the notification never reaches the document loaded after the viewport change.
+                        var handle = page.EvaluateHandleAsync("() => window");
+                        try
+                        {
+                            documentWindow = await handle.WaitAsync(limit).ConfigureAwait(false);
+                        }
+                        catch (Exception)
+                        {
+                            WebSupport.DisposeWhenSettled(handle);
+                            limit.ThrowIfCancellationRequested();
+                        }
+                    }
+
+                    limit.ThrowIfCancellationRequested();
+                    var sent = session.SendAsync(
+                        "Browser.setWindowBounds",
+                        new Dictionary<string, object>
+                        {
+                            ["windowId"] = window.GetProperty("windowId").GetInt32(),
+                            ["bounds"] = new Dictionary<string, object>
+                            {
+                                ["width"] = wanted.Width,
+                                ["height"] = wanted.Height,
+                            },
+                        }
+                    );
+
+                    // Waited out so the gate cannot pass to another sizing while this write is still in flight.
                     await sent.WaitAsync(MaxSizeWindowWait).ConfigureAwait(false);
+                    limit.ThrowIfCancellationRequested();
+                    if (documentWindow is not null)
+                    {
+                        // Playwright applies the framed bounds and the page metrics together, so the page's resize
+                        // event fires before the correction. One more once the window matches lets a resize listener
+                        // read the corrected outer size, as upstream's listener does when it sizes the window before
+                        // the metrics.
+                        await documentWindow
+                            .EvaluateAsync("win => win.dispatchEvent(new Event('resize'))")
+                            .WaitAsync(limit)
+                            .ConfigureAwait(false);
+                    }
                 }
                 finally
                 {
+                    if (documentWindow is not null)
+                    {
+                        WebSupport.DisposeQuietly(documentWindow);
+                    }
+
                     // Not awaited: the detach of a page that holds a paused request does not answer.
                     _ = DetachQuietlyAsync(session);
                 }
