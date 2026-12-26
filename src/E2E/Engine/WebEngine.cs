@@ -403,7 +403,12 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             return session.LiveSurface();
         }
 
-        if (context is IEngine { Name: "web", Platform: "web" } or EngineHandle { Name: "web", Platform: "web" })
+        if (
+            context
+            is IEngine { Name: "web", Platform: "web" }
+                or EngineHandle { Name: "web", Platform: "web" }
+                or Engine<WebResource> { Name: "web", Platform: "web" }
+        )
         {
             throw new ConfigurationException(
                 "INVALID_CONFIG",
