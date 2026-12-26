@@ -90,6 +90,9 @@ internal static class Relocate
     /// <summary>Text is identity too when neither a test id nor a name was recorded.</summary>
     private static readonly DescriptorField[] IdentityFieldsWithText = [.. IdentityFields, DescriptorField.Text];
 
+    /// <summary>The counter a label ends with, which an <see cref="RecordedTarget.ActionLabelPattern"/> lets change.</summary>
+    private static readonly Regex TrailingCounter = new(@" \([0-9]+\)\z", RegexOptions.CultureInvariant, MatchTimeout);
+
     /// <summary>The uuid a test id part may spell.</summary>
     private static readonly Regex Uuid = new(
         "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
@@ -156,7 +159,9 @@ internal static class Relocate
     public static bool IsRelocatableDescriptor(RecordedTarget descriptor)
     {
         ArgumentNullException.ThrowIfNull(descriptor);
-        return !IsAnonymous(descriptor) || (descriptor.Role is not null && IsPlaced(descriptor));
+        return IsWrappedButton(descriptor)
+            || !IsAnonymous(descriptor)
+            || (descriptor.Role is not null && IsPlaced(descriptor));
     }
 
     /// <summary>Whether a recorded place tells the target apart: it was counted alone, or sits in a named container.</summary>
@@ -189,7 +194,7 @@ internal static class Relocate
         }
 
         var strict = new DescriptorTier(DescriptorTierKind.Strict, descriptor);
-        if (descriptor.TestId is null)
+        if (descriptor.TestId is null || (IsIdTarget(descriptor) && TestIdShape(descriptor.TestId) is null))
         {
             return [strict];
         }
@@ -225,7 +230,7 @@ internal static class Relocate
 
     /// <summary>Whether a tier tells nodes apart only by their count and place: an unnamed control, or a test id shape.</summary>
     private static bool MatchesByPlace(DescriptorTier tier) =>
-        tier.Kind == DescriptorTierKind.Shape || IsAnonymous(tier.Descriptor);
+        tier.Kind == DescriptorTierKind.Shape || (IsAnonymous(tier.Descriptor) && !IsWrappedButton(tier.Descriptor));
 
     /// <summary>The test id with each uuid and minted part read as <c>#</c>, null when it has none.</summary>
     private static string? TestIdShape(string testId)
@@ -366,17 +371,39 @@ internal static class Relocate
             descriptor.CountedOnEarlierLook != true
             && (countedNamed || (tier.Kind == DescriptorTierKind.Semantic && descriptor.TwinsWithoutTestId == true));
         var alone = MatchesByPlace(tier) ? position?.Of == 1 : !twinned;
-        if (matches.Count == 1 && alone)
+        var positioned =
+            position is { } place && place.Of == matches.Count && place.Index >= 0 && place.Index < matches.Count
+                ? matches[place.Index]
+                : null;
+        if ((matches.Count == 1 && alone ? matches[0] : positioned) is not { } id)
         {
-            return new RelocationResult.Found(matches[0]);
+            return new RelocationResult.Failed(
+                RelocationFailure.TargetAmbiguous,
+                matches,
+                matches.Count == 1 && twinned
+            );
         }
 
-        if (position is { } place && place.Of == matches.Count && place.Index >= 0 && place.Index < matches.Count)
+        if (descriptor.AlertText is { } message && EnclosingAlert(id, observation, redactor, message) is null)
         {
-            return new RelocationResult.Found(matches[place.Index]);
+            return new RelocationResult.Failed(RelocationFailure.TargetNotFound);
         }
 
-        return new RelocationResult.Failed(RelocationFailure.TargetAmbiguous, matches, matches.Count == 1 && twinned);
+        if (descriptor.ActionLabel is not null || descriptor.ActionLabelPattern is not null)
+        {
+            var control = TraceRecorder.DescribeTarget(observation.Nodes[id], redactor);
+            var label = control.Name ?? control.Text;
+            var pattern = descriptor.ActionLabelPattern;
+            var matchesLabel = pattern is null
+                ? label == descriptor.ActionLabel
+                : label is not null && label != pattern && TrailingCounter.Replace(label, " ({integer})") == pattern;
+            if (!matchesLabel)
+            {
+                return new RelocationResult.Failed(RelocationFailure.TargetNotFound);
+            }
+        }
+
+        return new RelocationResult.Found(id);
     }
 
     /// <summary>
@@ -462,31 +489,323 @@ internal static class Relocate
     {
         var projection = Project(observation, redactor);
         var recorded = tier.Descriptor;
+        if (IsWrappedButton(recorded))
+        {
+            var wrappers = LocatorResolver
+                .Walk(observation.Tree)
+                .Where(node => TraceRecorder.DescribeTarget(node, redactor).TestId == recorded.WithinTestId)
+                .Take(2)
+                .ToList();
+            if (wrappers is not [{ Children: [var child, ..] }])
+            {
+                return [];
+            }
+
+            if (WrapperId(child, observation, projection.Parents, redactor) != recorded.WithinTestId)
+            {
+                return [];
+            }
+
+            return within is not null && AgentActions.ContainerKey(child, projection.Parents, redactor) != within
+                ? []
+                : [child.Ref.Id];
+        }
+
         var identical = IsAnonymous(recorded);
+        var byId = IsIdTarget(recorded);
         var fields = recorded.TestId is null && recorded.Name is null ? IdentityFieldsWithText : IdentityFields;
-        return
-        [
-            .. projection
-                .Described.Where(candidate =>
+        SemanticNode? parent = null;
+        if (recorded.WithinTestId is { } scope)
+        {
+            var containers = projection
+                .Described.Where(candidate => candidate.Descriptor.TestId == scope)
+                .Take(2)
+                .ToList();
+            if (containers.Count != 1)
+            {
+                return [];
+            }
+
+            parent = containers[0].Node;
+        }
+
+        var matches = projection
+            .Described.Where(candidate =>
+            {
+                if (TierView(tier, candidate.Descriptor) is not { } view)
                 {
-                    if (
-                        TierView(tier, candidate.Descriptor) is not { } view
-                        || !(identical ? FieldsIdentical(recorded, view, fields) : FieldsEqual(recorded, view, fields))
-                    )
+                    return false;
+                }
+
+                if (
+                    byId
+                        ? recorded.TestId != view.TestId
+                        : !(identical ? FieldsIdentical(recorded, view, fields) : FieldsEqual(recorded, view, fields))
+                )
+                {
+                    return false;
+                }
+
+                if (parent is not null)
+                {
+                    var current = candidate.Node;
+                    while (projection.Parents.TryGetValue(current, out var above) && !ReferenceEquals(above, parent))
+                    {
+                        current = above;
+                    }
+
+                    if (!projection.Parents.ContainsKey(current))
                     {
                         return false;
                     }
+                }
 
-                    // A recorded container key must hold: the same "Delete" in another row is a different control.
-                    return within is null
-                        || string.Equals(
-                            AgentActions.ContainerKey(candidate.Node, projection.Parents, redactor),
-                            within,
-                            StringComparison.Ordinal
-                        );
-                })
-                .Select(candidate => candidate.Node.Ref.Id),
-        ];
+                // A recorded container key must hold: the same "Delete" in another row is a different control.
+                return within is null
+                    || string.Equals(
+                        AgentActions.ContainerKey(candidate.Node, projection.Parents, redactor),
+                        within,
+                        StringComparison.Ordinal
+                    );
+            })
+            .ToList();
+        // A control found by its id alone must still be the kind of control it was.
+        if (byId && matches is [var only] && !FieldsEqual(recorded, only.Descriptor, fields))
+        {
+            return [];
+        }
+
+        return [.. matches.Select(candidate => candidate.Node.Ref.Id)];
+    }
+
+    // Upstream's stableId: a test id the recording can name a node by: stored as it reads, holding no secret, and not minted per render.
+    private static string? StableId(SemanticNode node, Redactor redactor)
+    {
+        var id = node.TestId;
+        return
+            !string.IsNullOrEmpty(id)
+            && id == TraceRecorder.DescribeTarget(node, redactor).TestId
+            && !id.Contains("<secret:", StringComparison.Ordinal)
+            && TestIdShape(id) is null
+            ? id
+            : null;
+    }
+
+    // Upstream's showsMessage: whether the node, outside any dialog below it, shows the message.
+    private static bool ShowsMessage(SemanticNode node, string message, Redactor redactor)
+    {
+        if (node.States?.Hidden == true || node.States?.Secure == true || node.Role == "button")
+        {
+            return false;
+        }
+
+        if (
+            E2E.Agent.RedactField(node.Text, ObservationLimits.Text, redactor) == message
+            || (
+                node.Children is null or { Count: 0 }
+                && E2E.Agent.RedactField(node.Name, ObservationLimits.Name, redactor) == message
+            )
+        )
+        {
+            return true;
+        }
+
+        return node.Children?.Any(child => !IsDialog(child) && ShowsMessage(child, message, redactor)) ?? false;
+    }
+
+    private static bool IsDialog(SemanticNode node) => node.Role is "alert" or "alertdialog" or "dialog";
+
+    /// <summary>
+    /// Upstream's <c>enclosingAlert</c>: the nearest dialog or alert above a node, none when it is hidden, or when
+    /// <paramref name="message"/> is given and the dialog does not show it.
+    /// </summary>
+    public static SemanticNode? EnclosingAlert(
+        string id,
+        PreparedObservation observation,
+        Redactor redactor,
+        string? message = null
+    )
+    {
+        ArgumentNullException.ThrowIfNull(observation);
+        var parents = Project(observation, redactor).Parents;
+        if (observation.Nodes.GetValueOrDefault(id) is not { } current)
+        {
+            return null;
+        }
+
+        while (parents.TryGetValue(current, out var node))
+        {
+            if (node.States?.Hidden == true)
+            {
+                return null;
+            }
+
+            if (IsDialog(node))
+            {
+                return message is null || ShowsMessage(node, message, redactor) ? node : null;
+            }
+
+            current = node;
+        }
+
+        return null;
+    }
+
+    // Upstream's wrapperId: the test id of a wrapper that holds one unnamed-by-id button and nothing else, outside any list.
+    private static string? WrapperId(
+        SemanticNode node,
+        PreparedObservation observation,
+        IReadOnlyDictionary<SemanticNode, SemanticNode> parents,
+        Redactor redactor
+    )
+    {
+        if (node.Role != "button" || !string.IsNullOrEmpty(node.TestId))
+        {
+            return null;
+        }
+
+        if (!parents.TryGetValue(node, out var parent) || parent.Children is not { Count: 1 })
+        {
+            return null;
+        }
+
+        if (
+            !string.IsNullOrEmpty(parent.Role)
+            || !string.IsNullOrEmpty(parent.Name)
+            || !string.IsNullOrEmpty(parent.Text)
+        )
+        {
+            return null;
+        }
+
+        if (
+            StableId(parent, redactor) is not { } id
+            || Project(observation, redactor).Described.Count(candidate => candidate.Descriptor.TestId == id) != 1
+        )
+        {
+            return null;
+        }
+
+        var current = parent;
+        while (parents.TryGetValue(current, out var ancestor))
+        {
+            if (ContainerLabel.IsRecord(ancestor.Role))
+            {
+                return null;
+            }
+
+            current = ancestor;
+        }
+
+        return id;
+    }
+
+    /// <summary>
+    /// Upstream's <c>recordingIdScope</c>: what a recording stores beside a node's test id so the id names that node alone, and stays in its row,
+    /// dialog or named section. Empty when the id is unique and needs nothing, null when the node is not told by its id, and
+    /// <see cref="IdScope.Ambiguous"/> when nothing tells it apart.
+    /// </summary>
+    public static IdScope? RecordingIdScope(
+        SemanticNode node,
+        string? within,
+        PreparedObservation observation,
+        Redactor redactor
+    )
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        ArgumentNullException.ThrowIfNull(observation);
+        // The ancestry is read by node identity, so take the observation's own node of this ref.
+        node = NodeOf(observation, node.Ref.Id) ?? node;
+        var parents = Project(observation, redactor).Parents;
+        if (StableId(node, redactor) is not { } testId)
+        {
+            return WrapperId(node, observation, parents, redactor) is { } wrapper ? new IdScope(within, wrapper) : null;
+        }
+
+        bool Alone(string? withinTestId, string? key) =>
+            TierMatches(
+                new DescriptorTier(
+                    DescriptorTierKind.Strict,
+                    new RecordedTarget
+                    {
+                        TestId = testId,
+                        Within = key,
+                        WithinTestId = withinTestId,
+                    }
+                ),
+                observation,
+                key,
+                redactor
+            ).Count == 1;
+
+        var unique = Alone(null, null);
+        var record = ContainerLabel.EnclosingRow(node, parents);
+        var needsScope = !unique;
+        var current = node;
+        while (parents.TryGetValue(current, out var parent))
+        {
+            current = parent;
+            if (record is not null && !ReferenceEquals(parent, record))
+            {
+                continue;
+            }
+
+            var row = ReferenceEquals(parent, record);
+            var section = parent.Role is "region" or "group";
+            var named = !string.IsNullOrEmpty(parent.Name) || !string.IsNullOrEmpty(parent.Text);
+            var labelled =
+                IsDialog(parent)
+                || (parent.Role == "group" && named)
+                || (
+                    section
+                    && within is not null
+                    && (named || !string.IsNullOrEmpty(ContainerLabel.SectionHeading(parent, redactor)))
+                );
+            if (unique && !row && !labelled)
+            {
+                continue;
+            }
+
+            if (StableId(parent, redactor) is { } withinTestId && Alone(withinTestId, null))
+            {
+                return (row || labelled) && within is not null
+                    ? new IdScope(within, withinTestId)
+                    : new IdScope(WithinTestId: withinTestId);
+            }
+
+            if (row || labelled)
+            {
+                needsScope = true;
+                break;
+            }
+        }
+
+        if (!needsScope)
+        {
+            return new IdScope();
+        }
+
+        if (within is not null && Alone(null, within))
+        {
+            return new IdScope(within);
+        }
+
+        var target = TraceRecorder.DescribeTarget(node, redactor);
+        return
+            TierMatches(new DescriptorTier(DescriptorTierKind.Strict, target), observation, within, redactor).Count == 1
+            ? null
+            : IdScope.Ambiguous;
+    }
+
+    private static bool IsWrappedButton(RecordedTarget target) =>
+        target.Role == "button" && !string.IsNullOrEmpty(target.WithinTestId) && IsAnonymous(target);
+
+    /// <summary>Upstream's <c>isIdTarget</c>: whether a test id, or the wrapper's, is all that names the control.</summary>
+    public static bool IsIdTarget(RecordedTarget target)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        return IsWrappedButton(target)
+            || (target.TestId is not null && target.Position is null && target.Name is null && target.Text is null);
     }
 
     /// <summary>

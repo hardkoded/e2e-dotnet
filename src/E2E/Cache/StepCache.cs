@@ -215,6 +215,17 @@ public sealed class RecordedAction
     [JsonIgnore]
     internal int? Screens { get; set; }
 
+    /// <summary>
+    /// The target as it was described, which the summary reads: the stored fields keep only what replay checks
+    /// (<see cref="AgentActions.RecordingTarget"/>). Not stored.
+    /// </summary>
+    [JsonIgnore]
+    internal RecordedTarget? Described { get; set; }
+
+    /// <summary>The <see cref="Described"/> of a <c>drag</c>'s drop target. Not stored.</summary>
+    [JsonIgnore]
+    internal RecordedTarget? DescribedDestination { get; set; }
+
     /// <summary>Whether <see cref="Summary"/> is well formed: absent, or within <see cref="Trace.MaxTraceSummaryChars"/>. Upstream's <c>readBoundedText</c>, which makes an oversized summary a miss.</summary>
     internal bool HasValidSummary() => Summary is not { Length: > Trace.MaxTraceSummaryChars };
 
@@ -244,6 +255,24 @@ public sealed class RecordedAction
 
     /// <summary>Upstream's <c>inputPurpose</c> of the target descriptor, such as <c>password</c>. Null for <c>none</c> and for a target that is no field.</summary>
     public string? InputPurpose { get; set; }
+
+    /// <summary>Upstream's <c>withinTestId</c> of the target descriptor: a unique ancestor test id that scopes a repeated control.</summary>
+    public string? WithinTestId { get; set; }
+
+    /// <summary>
+    /// Upstream's <c>actionLabel</c> of the target descriptor: the label of a control found by its test id. A replay that finds the id under
+    /// another label stops. It never finds a control by itself.
+    /// </summary>
+    public string? ActionLabel { get; set; }
+
+    /// <summary>
+    /// Upstream's <c>actionLabelPattern</c> of the target descriptor: a hand-written <see cref="ActionLabel"/> that lets the trailing counter
+    /// change, such as <c>Checkout ({integer})</c>.
+    /// </summary>
+    public string? ActionLabelPattern { get; set; }
+
+    /// <summary>Upstream's <c>alertText</c> of the target descriptor: the message the dialog that holds the target must show.</summary>
+    public string? AlertText { get; set; }
 
     /// <summary>
     /// Upstream's <c>position</c> of the target descriptor: where the target stood among the controls its own description matched on the screen it
@@ -412,6 +441,10 @@ public sealed class RecordedAction
             || target.Name is not null
             || target.TestId is not null
             || target.Within is not null
+            || target.WithinTestId is not null
+            || target.ActionLabel is not null
+            || target.ActionLabelPattern is not null
+            || target.AlertText is not null
             || target.Text is not null
             || target.Placeholder is not null
             || target.InputPurpose is not null;
@@ -478,7 +511,12 @@ public sealed class RecordedAction
     internal bool HasValidDestination() =>
         Kind == "drag"
             ? Destination is { } destination
-                && (destination.Role is not null || destination.Name is not null || destination.TestId is not null)
+                && (
+                    destination.Role is not null
+                    || destination.Name is not null
+                    || destination.TestId is not null
+                    || destination.WithinTestId is not null
+                )
                 && destination.HasValidDescriptor()
             : Destination is null;
 
@@ -615,6 +653,18 @@ public sealed class RecordedTarget
     /// <summary>Upstream's <c>within</c>: the key of the container the target sat in. See <see cref="RecordedAction.Within"/>.</summary>
     public string? Within { get; set; }
 
+    /// <summary>Upstream's <c>withinTestId</c>. See <see cref="RecordedAction.WithinTestId"/>.</summary>
+    public string? WithinTestId { get; set; }
+
+    /// <summary>Upstream's <c>actionLabel</c>. See <see cref="RecordedAction.ActionLabel"/>.</summary>
+    public string? ActionLabel { get; set; }
+
+    /// <summary>Upstream's <c>actionLabelPattern</c>. See <see cref="RecordedAction.ActionLabelPattern"/>.</summary>
+    public string? ActionLabelPattern { get; set; }
+
+    /// <summary>Upstream's <c>alertText</c>. See <see cref="RecordedAction.AlertText"/>.</summary>
+    public string? AlertText { get; set; }
+
     /// <summary>An anchor's text when it differs from its name, with secrets redacted.</summary>
     public string? Text { get; set; }
 
@@ -659,6 +709,7 @@ public sealed class RecordedTarget
         && TextFields.All(field => field is not { Length: > Trace.MaxTraceDescriptorChars })
         && Selector is not { Length: > Trace.MaxTraceDescriptorChars }
         && (Position?.IsValid() ?? true)
+        && HasValidActionLabel()
         && HasValidFlags()
         && HasValidStates();
 
@@ -674,7 +725,26 @@ public sealed class RecordedTarget
             || (CountedOnEarlierLook == true && (Position is not null || TwinsWithoutTestId is not null))
         );
 
-    private IEnumerable<string?> TextFields => [Role, Name, TestId, Within, Text, Placeholder, InputPurpose, Value];
+    private IEnumerable<string?> TextFields =>
+        [
+            Role,
+            Name,
+            TestId,
+            Within,
+            WithinTestId,
+            ActionLabel,
+            ActionLabelPattern,
+            AlertText,
+            Text,
+            Placeholder,
+            InputPurpose,
+            Value,
+        ];
+
+    // Upstream's readDescriptor: only a hand-written pattern varies the trailing counter, and never beside a literal label.
+    private bool HasValidActionLabel() =>
+        ActionLabelPattern is null
+        || (ActionLabel is null && ActionLabelPattern.EndsWith(" ({integer})", StringComparison.Ordinal));
 
     /// <summary>
     /// Whether <see cref="States"/> is well formed: absent, or a non-empty list of <see cref="Trace.TraceAnchorStates"/>, each once, in sorted order, as

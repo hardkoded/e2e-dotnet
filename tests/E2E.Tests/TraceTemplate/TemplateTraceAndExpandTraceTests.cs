@@ -405,11 +405,11 @@ public sealed class TemplateTraceAndExpandTraceTests
 
         Assert.Null(Templated(scoped, Inputs("Acme")));
         var recorded = Templated(scoped, Billing("Acme"))!;
-        var prefix = new string('x', 79);
-        var company = prefix + "AB";
+        // A container key is kept whole, past the 80 characters it was once cut at.
+        var company = new string('x', 79) + "AB";
         var replay = Expanded(recorded, Billing(company))!;
         Assert.Equal(Json(scoped.Actions), Json(replay.Actions));
-        Assert.Equal(Json(Result(company, prefix + "\u2026")), Json(replay.Appeared));
+        Assert.Equal(Json(Result(company)), Json(replay.Appeared));
         Assert.Null(Expanded(recorded, Billing("Billing")));
     }
 

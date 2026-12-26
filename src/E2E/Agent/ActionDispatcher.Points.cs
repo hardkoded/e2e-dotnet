@@ -272,7 +272,8 @@ internal sealed partial class ActionDispatcher
             placement.Within,
             placement.Position,
             placement.TwinsWithoutTestId,
-            placement.CountedOnEarlierLook
+            placement.CountedOnEarlierLook,
+            placement.IdScope
         );
     }
 

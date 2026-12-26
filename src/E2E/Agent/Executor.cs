@@ -487,9 +487,6 @@ public sealed class ExecutorTarget
     /// </summary>
     internal SemanticNode? Node { get; set; }
 
-    /// <summary>The recorded action a replay found this node for, so the action that follows reads its target as recorded.</summary>
-    internal RecordedAction? Recorded { get; init; }
-
     /// <summary>
     /// The recording a replay matched this target by, which every look that resolves it must still match (upstream's <c>ReplayTarget</c>, which
     /// implements its <c>ExecutorTarget</c>; this class is sealed, so it holds one). Null for every other target.

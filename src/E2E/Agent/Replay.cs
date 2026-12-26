@@ -548,7 +548,9 @@ internal static class Replay
                             .Actions.ScrollUntilAsync(
                                 text,
                                 Direction(action.Direction),
-                                scrolled.Node is null ? null : new ExecutorTarget(scrolled.Node) { Recorded = action },
+                                scrolled.Node is null
+                                    ? null
+                                    : ReplayedTarget(DescriptorOf(action)!, scrolled, host.Redact),
                                 token
                             )
                             .ConfigureAwait(false);
@@ -906,6 +908,10 @@ internal static class Replay
             Name = action.Name,
             TestId = action.TestId,
             Within = action.Within,
+            WithinTestId = action.WithinTestId,
+            ActionLabel = action.ActionLabel,
+            ActionLabelPattern = action.ActionLabelPattern,
+            AlertText = action.AlertText,
             // A scrollUntil's Text is the text it paged toward; its target's own text is TargetText (upstream's target.text).
             Text = action.Kind == "scrollUntil" ? action.TargetText : action.Text,
             Placeholder = action.Placeholder,
@@ -1532,6 +1538,12 @@ internal static class Replay
                 : null;
         }
 
+        // A control found by its id alone and refused by its label is another control now, wherever the point falls.
+        if (within.Target is { } recorded && RelocateRules.IsIdTarget(recorded))
+        {
+            return null;
+        }
+
         // A named match refused as a twin of the recorded node is no choice to settle: the point may sit on the twin.
         if (
             relocated.Failure != ReplayHandOffReason.TargetAmbiguous
@@ -1607,7 +1619,6 @@ internal sealed class ReplayTarget
     private static readonly DescriptorField[] ObservedFields =
     [
         DescriptorField.Role,
-        DescriptorField.Name,
         DescriptorField.Placeholder,
         DescriptorField.InputPurpose,
     ];
@@ -1637,6 +1648,9 @@ internal sealed class ReplayTarget
         _twinned = RelocateRules.HasTwinsWithoutTestId(node, null, screen, redactor);
     }
 
+    /// <summary>Upstream's <c>actionLabelPattern</c>: the recorded target's hand-written label pattern, if it has one.</summary>
+    public string? ActionLabelPattern => _descriptor.ActionLabelPattern;
+
     /// <summary>Upstream's <c>matches</c>: whether <paramref name="node"/> of <paramref name="observation"/> is still the control replay matched.</summary>
     public bool Matches(SemanticNode node, PreparedObservation observation)
     {
@@ -1664,7 +1678,11 @@ internal sealed class ReplayTarget
             return false;
         }
 
-        if (!RelocateRules.FieldsEqual(observed, candidate, ObservedFields))
+        // A hand-written label pattern lets the name's counter change; the relocation above has checked the pattern.
+        if (
+            !RelocateRules.FieldsEqual(observed, candidate, ObservedFields)
+            || (_descriptor.ActionLabelPattern is null && observed.Name != candidate.Name)
+        )
         {
             return false;
         }

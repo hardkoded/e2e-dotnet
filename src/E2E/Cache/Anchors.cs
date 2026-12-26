@@ -166,7 +166,7 @@ internal static class Anchors
             if (parents is not null && (InputRoles.Contains(node.Role ?? "") || node.Value is not null))
             {
                 var within = AgentActions.ContainerKey(node, parents, scope!);
-                target.Within = within;
+                target.Within = Trace.BoundDescriptor(within);
             }
 
             // Unscoped alerts are keyed by their shape, so one whose countdown ticked while the step ran stayed on screen.

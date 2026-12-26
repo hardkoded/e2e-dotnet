@@ -772,7 +772,7 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
         bool allowGlobalStrict = true
     )
     {
-        var found = await RelocateStale(stale, previous, redactor, token, placement, allowGlobalStrict)
+        var found = await RelocateStale(stale, previous, redactor, token, placement, allowGlobalStrict, target?.Replay)
             .ConfigureAwait(false);
         if (found is null || target?.Replay is not { } replay)
         {
@@ -788,7 +788,8 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
         Redactor redactor,
         CancellationToken token,
         Placement placement,
-        bool allowGlobalStrict
+        bool allowGlobalStrict,
+        ReplayTarget? original
     )
     {
         var baseDescriptor = TraceRecorder.DescribeTarget(stale, redactor);
@@ -800,9 +801,13 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
         var wasUniqueGlobal =
             RelocateRules.RelocateDescriptor(baseDescriptor, previous, redactor) is RelocationResult.Found
             && RelocateRules.MatchedTierRank(baseDescriptor, previous, redactor) == 0;
-        var rawWithin = placement.Within is null ? null : AgentActions.WithinKey(placement.Within);
+        var rawWithin = placement.Within;
         // Reject bare positional row labels ("1", "2") as a container discriminator: they stay put when rows reorder.
-        var within = rawWithin is not null && !PositionalContainerKey.IsMatch(rawWithin) ? rawWithin : null;
+        var within =
+            rawWithin is not null
+            && !ContainerLabel.WithinParts(rawWithin).Any(part => PositionalContainerKey.IsMatch(part))
+                ? rawWithin
+                : null;
         var scopedBase = baseDescriptor;
         if (within is not null)
         {
@@ -828,6 +833,36 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
         }
 
         var fresh = PreparedOf(observation);
+        // A replayed action stays on its screen and is found again only as strictly as the recording stores it.
+        if (Accounting?.ReplayingTrace == true)
+        {
+            var scope = placement.IdScope;
+            if (!TraceEligible || fresh.Path != previous.Path || scope?.IsAmbiguous == true)
+            {
+                return null;
+            }
+
+            var recorded = AgentActions.RecordingTarget(scopedBase, scope, redactor);
+            if (scope?.Within is not null && recorded.Within is null)
+            {
+                return null;
+            }
+
+            var retry = recorded;
+            if (original?.ActionLabelPattern is not null)
+            {
+                retry = recorded.Copy();
+                retry.ActionLabel = null;
+            }
+
+            return
+                RelocateRules.RelocateDescriptor(retry, fresh, redactor) is RelocationResult.Found again
+                && RelocateRules.MatchedTierRank(retry, fresh, redactor) == 0
+                && RelocateRules.NodeOf(fresh, again.Id) is { } match
+                ? new Resolved(match, fresh)
+                : null;
+        }
+
         // A globally unique testId checks strict matches across the screen first: a unique match follows the control across
         // container labels, and an ambiguous strict match stops instead of falling back to a semantic neighbor in the old container.
         if (baseDescriptor.TestId is not null && wasUniqueGlobal)

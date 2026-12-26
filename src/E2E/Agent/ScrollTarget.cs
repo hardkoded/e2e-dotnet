@@ -28,6 +28,12 @@ internal static class ScrollTarget
     public static Resolved? ResolveScrollTarget(ObservationFeed feed, ExecutorTarget target)
     {
         ArgumentNullException.ThrowIfNull(feed);
+        // A replayed list keeps the recording's guards, so it is resolved by them alone.
+        if (target.Replay is not null)
+        {
+            return feed.Resolve(target);
+        }
+
         var (id, node, observation) = feed.Lookup(target);
         if (node is not null)
         {
