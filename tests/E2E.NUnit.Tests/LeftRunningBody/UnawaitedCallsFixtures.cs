@@ -39,6 +39,22 @@ public sealed class UnawaitedCallsFixture : E2ETest
         throw new InvalidOperationException("the body gave up");
     }
 
+    [Test]
+    public Task Passes_by_throwing_without_awaiting()
+    {
+        Leave();
+        Assert.Pass();
+        return Task.CompletedTask;
+    }
+
+    [Test]
+    public Task Warns_without_awaiting()
+    {
+        Assert.Warn("slow");
+        Leave();
+        return Task.CompletedTask;
+    }
+
     public static bool TeardownDroveApp;
 
     [TearDown]

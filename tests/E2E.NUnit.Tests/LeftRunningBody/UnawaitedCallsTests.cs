@@ -33,6 +33,16 @@ public sealed class UnawaitedCallsTests
         );
     }
 
+    [TestCase(nameof(UnawaitedCallsFixture.Passes_by_throwing_without_awaiting))]
+    [TestCase(nameof(UnawaitedCallsFixture.Warns_without_awaiting))]
+    public void A_body_that_passes_or_warns_without_awaiting_fails(string test)
+    {
+        var result = NestedRun.Run(test);
+
+        Assert.That(result.ResultState.Status, Is.EqualTo(TestStatus.Failed));
+        Assert.That(result.Message, Does.Contain("returned before screen.navigate"));
+    }
+
     [Test]
     public void A_body_that_throws_keeps_its_error_and_notes_both()
     {

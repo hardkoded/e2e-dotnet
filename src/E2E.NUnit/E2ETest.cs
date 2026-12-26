@@ -764,7 +764,12 @@ public abstract partial class E2ETest : E2EFixture
             or global::NUnit.Framework.Interfaces.TestStatus.Inconclusive => recorded as SkipException
                 ?? new SkipException(string.IsNullOrWhiteSpace(result.Message) ? "skipped" : result.Message),
             _ => recorded
-                ?? (string.Equals(result.Message, late?.Message, StringComparison.Ordinal) ? late : null)
+                // NUnit appends what a teardown threw to the message.
+                ?? (
+                    late is not null && result.Message?.StartsWith(late.Message, StringComparison.Ordinal) == true
+                        ? late
+                        : null
+                )
                 ?? (Exception)
                     new TestException(
                         "TEST_FAILED",

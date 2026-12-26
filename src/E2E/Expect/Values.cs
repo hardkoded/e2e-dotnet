@@ -4,6 +4,7 @@
 
 using System.Collections;
 using System.Globalization;
+using System.Numerics;
 using System.Text.RegularExpressions;
 using E2E.Internal;
 
@@ -739,6 +740,8 @@ internal sealed class UndefinedValue
 /// <summary>.NET-only: <c>format</c> of upstream's <c>values.ts</c>, which reads a value the way <c>JSON.stringify</c> does.</summary>
 internal static class ValueFormat
 {
+    private const int MaxDepth = 32;
+
     public static string Of(object? value) => Of(value, []);
 
     public static string Number(double value) => value.ToString("R", CultureInfo.InvariantCulture);
@@ -789,6 +792,11 @@ internal static class ValueFormat
                 return "[Function " + callback.Method.Name + "]";
             case Type type:
                 return type.Name;
+            // A file or directory links back to its parents through a new instance each time, which the cycle check never meets.
+            case FileSystemInfo entry:
+                return JsonQuote.Of(entry.ToString());
+            case BigInteger or Int128 or UInt128 or Half:
+                return ((IFormattable)value).ToString(null, CultureInfo.InvariantCulture);
             case IFormattable formattable when value.GetType().IsPrimitive || value is decimal:
                 return formattable.ToString(value is double or float ? "R" : null, CultureInfo.InvariantCulture);
         }
@@ -801,6 +809,12 @@ internal static class ValueFormat
         if (seen.Any(item => ReferenceEquals(item, value)))
         {
             return "[Circular]";
+        }
+
+        // Any other type whose getters make a new instance each time ends here, not in a stack overflow.
+        if (seen.Count >= MaxDepth)
+        {
+            return "[...]";
         }
 
         seen.Add(value);
