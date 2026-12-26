@@ -108,12 +108,14 @@ public sealed class WebBrowserTests
         Assert.True(await options.Last().IsHiddenAsync());
     }
 
-    // Playwright lists a folder's files in the order the file system returns them, which differs between machines, so the files are
-    // compared sorted. Upstream's e2e-browser lists them in one order.
+    // Partial: Playwright lists a folder's files in the order the file system returns them, which differs between machines, so the files
+    // are compared sorted, and upstream's order is not checked.
     [Theory]
     [InlineData(BrowserName.Firefox)]
     [InlineData(BrowserName.Webkit)]
-    public async Task Uploads_a_folder_with_relative_paths_through_the_input_and_its_chooser(BrowserName browser)
+    public async Task Partial_uploads_a_folder_with_relative_paths_through_the_input_and_its_chooser(
+        BrowserName browser
+    )
     {
         if (!await InstalledAsync(browser))
         {
