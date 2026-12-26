@@ -1684,6 +1684,63 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         );
     }
 
+    [Theory]
+    [InlineData("tap")]
+    [InlineData("doubleTap")]
+    public async Task Does_not_repeat_a_press_whose_first_press_landed_in_a_frame_the_button_uncovered(string kind)
+    {
+        await using var own = await TabAsync("/uncovers-frame");
+        var button = await own.OnlyAsync(ByRole("button", "Save"));
+
+        var error = await Assert.ThrowsAsync<EngineException>(() =>
+            own.PerformAsync(button, kind == "tap" ? new LocatorAction.Tap() : new LocatorAction.DoubleTap())
+        );
+
+        Assert.Equal(EngineErrorCodes.ActionMayHaveCommitted, error.Code);
+        Assert.Equal(1, await own.Page.EvaluateAsync<int>("globalThis.taps"));
+    }
+
+    [Theory]
+    [InlineData("a tap the page never got", "/flees-pointer", "Save", "tap", "NOT_ACTIONABLE", 0)]
+    [InlineData("a tap that landed", "/flees-pointer", "Other", "tap", "ACTION_MAY_HAVE_COMMITTED", 1)]
+    [InlineData(
+        "a double tap whose first press landed in a frame",
+        "/uncovers-frame",
+        "Save",
+        "doubleTap",
+        "ACTION_MAY_HAVE_COMMITTED",
+        1
+    )]
+    public async Task Partial_Reports_a_press_as_its_code_when_its_timeout_ends_in_the_wait_after_it(
+        string press,
+        string route,
+        string name,
+        string kind,
+        string code,
+        int taps
+    )
+    {
+        await using var own = await TabAsync(route);
+        var button = await own.OnlyAsync(ByRole("button", name));
+
+        // Upstream holds the wait after the press with fake timers and a CDP transport spy. Here the page stays busy past the
+        // timeout once the press is released, so the timeout ends after the press.
+        await own.Page.EvaluateAsync(
+            "() => addEventListener('pointerup', () => { const end = Date.now() + 3000; while (Date.now() < end); }, true)"
+        );
+
+        var error = await Assert.ThrowsAsync<EngineException>(() =>
+            own.PerformAsync(
+                button,
+                kind == "tap" ? new LocatorAction.Tap() : new LocatorAction.DoubleTap(),
+                timeoutMs: 1_500
+            )
+        );
+
+        Assert.True(error.Code == code, press + ": " + error.Message);
+        Assert.Equal(taps, await own.Page.EvaluateAsync<int>("globalThis.taps"));
+    }
+
     private static LocatorExpression ByRole(string role, string name) =>
         LocatorExpression.ForRole(role, TextMatch.FromString(name), new RoleOptions());
 
@@ -1909,6 +1966,14 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
                     </script>
                   </body>
                 """,
+        ["/uncovers-frame"] = """
+            <!doctype html><body style="margin:0"><style>iframe, button { position: absolute; left: 0; top: 0; width: 200px; height: 60px; border: 0 }</style>
+                <iframe srcdoc="<body style='margin:0'><button style='width:200px;height:60px' onmousedown='parent.taps += 1; frameElement.remove()'>Delete</button></body>"></iframe>
+                <button onclick="globalThis.taps += 1" onpointerenter="this.style.left = '300px'">Save</button><script>globalThis.taps = 0;</script></body>
+            """,
+        ["/flees-pointer"] = """
+            <!doctype html><body><button onclick="globalThis.taps += 1" onpointerenter="this.style.marginLeft = this.style.marginLeft === '' ? '300px' : ''">Save</button><button onclick="globalThis.taps += 1">Other</button><script>globalThis.taps = 0;</script></body>
+            """,
         ["/checks-on-hover"] = """
             <!doctype html><body><input id="box" type="checkbox" aria-label="Agree" onpointerenter="this.checked = true; this.style.marginLeft = '300px'"></body>
             """,

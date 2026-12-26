@@ -1110,6 +1110,43 @@ internal static class PageScript
             return { ok: true, point: centre, box: boxOf(element), ...(turned ? { turned: true } : {}) };
           };
 
+          if (op === "guardPress") {
+            // Upstream's guardPress (node-ops.ts): judges the first press event this document gets and keeps a missed press from
+            // the app. `blocked` counts only the events at the press point, so another input elsewhere is not counted as this press's.
+            const types = ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "auxclick", "dblclick", "contextmenu"];
+            const moves = ["pointermove", "mousemove"];
+            const listen = EventTarget.prototype.addEventListener;
+            const forget = EventTarget.prototype.removeEventListener;
+            const readiness = () => {
+              const control = closest(labelled(element), "button, input, select, textarea, option, optgroup");
+              return control !== null && matches(control, ":disabled") ? { ok: false, reason: "it is disabled" } : checkEnabled(false);
+            };
+            let enabled = readiness();
+            const at = element.getBoundingClientRect();
+            const press = { x: at.left + args.dx, y: at.top + args.dy };
+            const guard = { verdict: undefined, blocked: 0, stop: () => {
+              for (const target of [view, element]) for (const type of moves) forget.call(target, type, approach);
+              for (const type of types) forget.call(view, type, judge, true);
+            } };
+            const approach = (event) => {
+              if (event.isTrusted && guard.verdict === undefined && element.isConnected) enabled = readiness();
+            };
+            const judge = (event) => {
+              if (!event.isTrusted) return;
+              if (guard.verdict === undefined) {
+                const ready = element.isConnected ? enabled : { ok: false, reason: "it left the document" };
+                guard.verdict = ready.ok && !event.composedPath().includes(element) ? hitTestFor(element, event.clientX, event.clientY) : ready;
+              }
+              if (guard.verdict.ok) return;
+              if ((event.type === "pointerdown" || event.type === "pointerup")
+                && Math.abs(event.clientX - press.x) <= 1 && Math.abs(event.clientY - press.y) <= 1) guard.blocked += 1;
+              event.preventDefault();
+              event.stopImmediatePropagation();
+            };
+            for (const target of [view, element]) for (const type of moves) listen.call(target, type, approach);
+            for (const type of types) listen.call(view, type, judge, true);
+            return guard;
+          }
           if (op === "enabled") return checkEnabled(args.enabled === true);
           if (op === "box") return element.isConnected ? boxOf(element) : null;
           if (op === "hitTest") return element.isConnected ? hitTestFor(element, args.x, args.y) : { ok: false, detached: true, reason: "Node is detached from document" };
@@ -1167,6 +1204,14 @@ internal static class PageScript
           const settled = checkEnabled(args.enabled !== false);
           if (!settled.ok) return settled;
           return aim(stable.box);
+        }
+        """;
+
+    /// <summary>Stops the watch the <c>guardPress</c> op of <see cref="TouchProbe"/> started and reads its verdict (upstream's <c>pressGuarded</c>).</summary>
+    public const string PressGuarded = """
+        (guard) => {
+          guard.stop();
+          return { ok: guard.verdict?.ok ?? true, reason: guard.verdict?.reason ?? "", blocked: guard.blocked };
         }
         """;
 
