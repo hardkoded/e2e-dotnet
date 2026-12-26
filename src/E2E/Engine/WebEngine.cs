@@ -6902,7 +6902,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             .WaitAsync(MaxSizeWindowWait)
                             .ConfigureAwait(false)
                     )!.Value;
-                    Task sent;
+                    var changed = false;
+                    var sent = Task.CompletedTask;
 
                     // Read and sent as one step, so of two sizings in flight the newest viewport is sent last.
                     lock (_windowBoundsLock)
@@ -6912,21 +6913,39 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             return;
                         }
 
-                        sent = session.SendAsync(
-                            "Browser.setWindowBounds",
-                            new Dictionary<string, object>
-                            {
-                                ["windowId"] = window.GetProperty("windowId").GetInt32(),
-                                ["bounds"] = new Dictionary<string, object>
+                        var bounds = window.GetProperty("bounds");
+                        changed =
+                            bounds.GetProperty("width").GetInt32() != size.Width
+                            || bounds.GetProperty("height").GetInt32() != size.Height;
+                        if (changed)
+                        {
+                            sent = session.SendAsync(
+                                "Browser.setWindowBounds",
+                                new Dictionary<string, object>
                                 {
-                                    ["width"] = size.Width,
-                                    ["height"] = size.Height,
-                                },
-                            }
-                        );
+                                    ["windowId"] = window.GetProperty("windowId").GetInt32(),
+                                    ["bounds"] = new Dictionary<string, object>
+                                    {
+                                        ["width"] = size.Width,
+                                        ["height"] = size.Height,
+                                    },
+                                }
+                            );
+                        }
+                    }
+
+                    if (!changed)
+                    {
+                        return;
                     }
 
                     await sent.WaitAsync(MaxSizeWindowWait).ConfigureAwait(false);
+                    // Playwright applies the framed bounds and the page metrics together, so the page's resize event
+                    // fires before the correction. One more once the window matches lets a resize listener read the
+                    // corrected outer size, as upstream's listener does when it sizes the window before the metrics.
+                    await page.EvaluateAsync("() => window.dispatchEvent(new Event('resize'))")
+                        .WaitAsync(MaxSizeWindowWait)
+                        .ConfigureAwait(false);
                 }
                 finally
                 {

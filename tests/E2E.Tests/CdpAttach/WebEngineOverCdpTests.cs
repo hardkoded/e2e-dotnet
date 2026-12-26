@@ -81,7 +81,7 @@ public sealed class WebEngineOverCdpTests
         const string Sizes = "JSON.stringify([innerWidth, innerHeight, outerWidth, outerHeight])";
         Assert.Equal("[1280,720,1280,720]", await browser.EvaluateAsync<string>(Sizes));
         await browser.EvaluateAsync<object>(
-            "() => { addEventListener('resize', () => { window.seenOnResize = `${innerWidth}/${outerWidth}`; }); }"
+            "() => { addEventListener('resize', () => { window.seenOnResize = `${innerWidth}/${outerWidth}/${outerHeight}`; }); }"
         );
         await browser.SetViewportAsync(1000, 700);
         Assert.Equal("[1000,700,1000,700]", await browser.EvaluateAsync<string>(Sizes));
@@ -89,7 +89,7 @@ public sealed class WebEngineOverCdpTests
             .SurfaceOf(session)!
             .Page()
             .WaitForFunctionAsync(
-                "() => window.seenOnResize === '1000/1000'",
+                "() => window.seenOnResize === '1000/1000/700'",
                 null,
                 new Microsoft.Playwright.PageWaitForFunctionOptions { Timeout = 5_000 }
             );
