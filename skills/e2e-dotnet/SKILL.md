@@ -206,7 +206,7 @@ targets run on one engine object, and its worker shuts down after its tests.
 - **Storage:** `Context.Context!.Storage` (`GetAsync()`, `SetAsync(blob)`, `ClearAsync()`) reads, restores, or clears the context's cookies and
   local storage, on a test's own context too. `SetAsync` and `ClearAsync` leave the app closed: call `App.OpenAsync()` next. On a device `ClearAsync` resets the app's
   permissions with its data (on an iOS simulator too: a local or Limrun one keeps notifications, and a runtime that cannot reset them, or a Revyl that
-  declines, keeps them all), and the next `App.OpenAsync()` applies the configured permissions again. On a supported mobile device (a local iOS simulator on macOS, a local Android
+  declines, keeps them all), and the next `App.OpenAsync()` applies the configured permissions again. On a local iOS simulator it also empties the app's App Groups, so other apps that share a group lose that data too. On a supported mobile device (a local iOS simulator on macOS, a local Android
   emulator or device, or a leased device whose `IDeviceProvider.Storage` is set) `GetAsync()` reads the app's persisted data and `SetAsync` replaces
   it, so `[E2ESetup]` and `[E2ESession]` work there (topic `mobile`, "Session storage"); a physical iOS device, a remote daemon, an attached
   session, and a provider without `Storage` fail with `UNSUPPORTED_CAPABILITY`.

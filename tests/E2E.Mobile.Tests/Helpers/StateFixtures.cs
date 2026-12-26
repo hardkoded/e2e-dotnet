@@ -359,9 +359,10 @@ internal static class StateRunners
         var runner = new ScriptedRunner
         {
             HostPlatform = options.HostPlatform,
-            ExecText = (file, args, _) =>
+            ExecText = (file, given, _) =>
             {
-                Record(file, args);
+                Record(file, given);
+                IReadOnlyList<string> args = given is [_, "--set", ..] ? ["simctl", .. given.Skip(3)] : given;
                 if (file == "xcrun" && args[0] == "simctl" && args[1] == "get_app_container")
                 {
                     if (!sims.TryGetValue(args[2], out var sim))
