@@ -1027,7 +1027,7 @@ internal static class WebTouch
         }
 
         var attempt = budget.WithTimeout(
-            TimeSpan.FromMilliseconds(Math.Min(250, Math.Max(25, left.TotalMilliseconds / 3)))
+            TimeSpan.FromMilliseconds(Math.Min(4000, Math.Max(25, left.TotalMilliseconds / 3)))
         );
         try
         {
