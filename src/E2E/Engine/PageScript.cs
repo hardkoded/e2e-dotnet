@@ -1212,6 +1212,39 @@ internal static class PageScript
         """;
 
     /// <summary>
+    /// The box of a drag's source or drop target in its own frame, and how much of it is in view, upstream's <c>dragTargetPreview</c> in
+    /// <c>web/src/chromium/in-page/node-ops.ts</c>. A <c>display: contents</c> element has no box of its own: its contents' box stands
+    /// for it, and its first rendered element, or else its parent, is what the viewport is measured on.
+    /// </summary>
+    public const string DragTargetPreview = """
+        (element) => {
+          const view = element.ownerDocument.defaultView ?? window;
+          const sized = (rect) => rect.width > 0 && rect.height > 0;
+          let rect = [...element.getClientRects()].find(sized);
+          let anchor = element;
+          if (rect === undefined && view.getComputedStyle(element).display === "contents") {
+            const range = element.ownerDocument.createRange();
+            range.selectNodeContents(element);
+            const contents = range.getBoundingClientRect();
+            if (sized(contents)) rect = contents;
+            anchor = [...element.querySelectorAll("*")].find((child) => [...child.getClientRects()].some(sized)) ?? element.parentElement ?? element;
+          }
+          if (rect === undefined) return { box: null, ratio: 0 };
+          const box = { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+          if (typeof view.IntersectionObserver !== "function") return { box, ratio: 1 };
+          return new Promise((resolve) => {
+            const observer = new view.IntersectionObserver((entries) => {
+              observer.disconnect();
+              resolve({ box, ratio: Math.min(1, entries.at(-1)?.intersectionRatio ?? 0) });
+            });
+            observer.observe(anchor);
+            // The native frame: under Playwright's clock, the page's own would queue a timer in the page's fake clock.
+            (view.__pwClock?.builtins ?? view).requestAnimationFrame(() => {});
+          });
+        }
+        """;
+
+    /// <summary>
     /// Reports where a point of an iframe's document lands in the viewport of its parent document, whether the iframe is hit there, whether
     /// it or an ancestor is animating, and can scroll it into view on an alignment. Upstream's <c>FRAME_BOX</c> in <c>web/src/chromium/page.ts</c>.
     /// Runs on the iframe element handle in its parent document.
