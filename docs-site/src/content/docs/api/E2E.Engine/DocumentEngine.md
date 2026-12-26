@@ -1,6 +1,6 @@
 ---
 title: "DocumentEngine"
-description: "In-memory page engine for samples and tests that do not need a browser: a handle factory built by DefineEngine(EngineSpec), its hooks delegating to the sessi..."
+description: "In-memory page engine for samples and tests that do not need a browser: an Engine<T> whose worker opens a handle over a DocumentWorld for each attempt. Each..."
 editUrl: false
 prev: false
 next: false
@@ -19,14 +19,13 @@ public static class DocumentEngine
 ```
 
 
-In-memory page engine for samples and tests that do not need a browser: a handle factory
-built by [DefineEngine(EngineSpec)](/api/E2E.Engine/EngineManifest/#E2E_Engine_EngineManifest_DefineEngine_E2E_Engine_EngineSpec_), its hooks delegating to the session one
-attempt at a time holds over a [DocumentWorld](/api/E2E.Engine/DocumentWorld/). Each open builds a fresh page from
-the route mapped on the world. Actions mutate that page until the next open.
-`app.back` rebuilds the previous route, `app.restart` drops the history and
-`context.storage.clear` blanks the document, which the next open builds again. The document engine
-has no browser, so the `Browser` fixture is unsupported. .NET-only holder name:
-C# has no free functions, and a method cannot take the name of its namespace.
+In-memory page engine for samples and tests that do not need a browser: an `Engine<T>` whose
+worker opens a handle over a [DocumentWorld](/api/E2E.Engine/DocumentWorld/) for each attempt. Each open builds a fresh page from the
+route mapped on the world. Actions mutate that page until the next open. `app.back` rebuilds the previous
+route, `app.restart` drops the history and `context.storage.clear` blanks the document, which the next
+open builds again. The document engine has no browser, so the `Browser` fixture is unsupported.
+.NET-only: upstream has no document engine, so it follows the engine contract v2. .NET-only holder name: C# has no
+free functions, and a method cannot take the name of its namespace.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -69,12 +68,12 @@ The engine's name and platform label. Upstream's `name` and `platform`.
 
 
 ```csharp
-public static EngineHandle Create(DocumentWorld world)
+public static Engine<object> Create(DocumentWorld world)
 ```
 
 
-Creates one document engine over `world`. The handle serves one attempt at a time: `StartAttempt`
-opens the attempt's session over the world, and its hooks answer from that session until `EndAttempt` ends it.
+Creates one document engine over `world`. Each handle its worker opens drives a session of its
+own over the world, so attempts and contexts beside each other share nothing.
 
 **Parameters**
 
@@ -82,4 +81,4 @@ opens the attempt's session over the world, and its hooks answer from that sessi
 | --- | --- | --- |
 | `world` | [DocumentWorld](/api/E2E.Engine/DocumentWorld/) |  |
 
-**Returns:** [EngineHandle](/api/E2E.Engine/EngineHandle/)
+**Returns:** `Engine<object>`

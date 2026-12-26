@@ -12,35 +12,40 @@ namespace E2E.Tests.AgentTapModifiers;
 /// </summary>
 internal sealed class TapModifiersEngine
 {
-    public TapModifiersEngine(EngineHandle inner)
+    public TapModifiersEngine(Engine<object> inner)
     {
-        var innerHandle = inner;
-        Handle = EngineHandleWrap.Wrap(innerHandle, spec =>
-            spec with
+        Engine = EngineDefinitionWrap.Wrap(inner, handle =>
+        {
+            var actions = handle.Actions ?? new EngineActions { Kinds = [] };
+            var perform = handle.Perform!;
+            return handle with
             {
-                TapModifiers = true,
-                Actions = [.. (innerHandle.Actions ?? []).Append("secondaryTap").Distinct(StringComparer.Ordinal)],
-                Perform = (nodeRef, action, context) =>
+                Actions = actions with
+                {
+                    Kinds = [.. actions.Kinds.Append("secondaryTap").Distinct(StringComparer.Ordinal)],
+                    Modifiers = true,
+                },
+                Perform = (nodeRef, action, call) =>
                 {
                     if (action is LocatorAction.Tap or LocatorAction.DoubleTap or LocatorAction.SecondaryTap)
                     {
                         Clicks.Add(action);
                     }
 
-                    return innerHandle.Perform!(
+                    return perform(
                         nodeRef,
                         action is LocatorAction.SecondaryTap secondary
                             ? new LocatorAction.Tap(secondary.Modifiers)
                             : action,
-                        context
+                        call
                     );
                 },
-            }
-        );
+            };
+        });
     }
 
-    /// <summary>The handle of this engine, over the inner engine's.</summary>
-    public EngineHandle Handle { get; }
+    /// <summary>The engine, over the inner engine's.</summary>
+    public Engine<object> Engine { get; }
 
     /// <summary>The taps, double taps, and secondary taps the engine received, in order.</summary>
     public List<LocatorAction> Clicks { get; } = [];

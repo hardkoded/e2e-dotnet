@@ -172,7 +172,7 @@ public sealed class JudgmentsOnACustomExecutorTests : IAsyncLifetime
         var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.DocumentEngine.Create(new DocumentWorld().Map("/", page =>
+                Definition = E2E.Engine.DocumentEngine.Create(new DocumentWorld().Map("/", page =>
                     {
                         var count = 0;
                         page.Status("Counter").Text = "0";

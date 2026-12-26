@@ -184,7 +184,7 @@ public sealed class AssertEvidenceUnderACustomExecutorTests
         E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = new ScreenshotEngine(world, _ => ScreenshotEngine.Png()).Handle,
+                Definition = new ScreenshotEngine(world, _ => ScreenshotEngine.Png()).Engine,
                 AgentExecutor = Judging(),
                 BaseUrl = "https://counter.test",
                 ProjectRoot = root,

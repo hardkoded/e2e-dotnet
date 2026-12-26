@@ -21,10 +21,16 @@ internal sealed class PixelsEngine
     // The image the screen shows now: it changes after an action, so a look that asks for pixels settles on the same one until then.
     private EngineScreenshot? _current;
 
-    public PixelsEngine(EngineHandle inner)
+    public PixelsEngine(Engine<object> inner)
     {
-        var innerHandle = inner;
-        Handle = EngineHandleWrap.Wrap(innerHandle, spec => spec with { Observe = async (context, options) =>
+        Engine = EngineDefinitionWrap.Wrap(inner, handle =>
+        {
+            var observe = handle.Observe!;
+            var perform = handle.Perform!;
+            var navigate = handle.Navigate;
+            return handle with
+            {
+                Observe = async (options, call) =>
                 {
                     lock (Looks)
                     {
@@ -45,7 +51,7 @@ internal sealed class PixelsEngine
                         };
                     }
 
-                    var snapshot = await innerHandle.Observe!(context, options).ConfigureAwait(false);
+                    var snapshot = await observe(options, call).ConfigureAwait(false);
                     if (options?.Pixels != true)
                     {
                         return snapshot;
@@ -60,53 +66,54 @@ internal sealed class PixelsEngine
                         // An engine that captures no more pixels answers the look without any.
                         return snapshot;
                     }
-                }, Perform = (nodeRef, action, context) =>
+                },
+                Perform = (nodeRef, action, call) =>
                 {
                     Changed();
-                    return innerHandle.Perform!(nodeRef, action, context);
-                }, Keyboard = innerHandle.Keyboard is { } keyboard
+                    return perform(nodeRef, action, call);
+                },
+                Keyboard = handle.Keyboard is { } keyboard
                     ? keyboard with
                     {
                         Type = keyboard.Type is null
                             ? null
-                            : async (text, replace, context) =>
+                            : async (options, call) =>
                             {
                                 Changed();
-                                await keyboard.Type(text, replace, context).ConfigureAwait(false);
+                                await keyboard.Type(options, call).ConfigureAwait(false);
                             },
                         Press = keyboard.Press is null
                             ? null
-                            : async (key, context) =>
+                            : async (options, call) =>
                             {
                                 Changed();
-                                await keyboard.Press(key, context).ConfigureAwait(false);
+                                await keyboard.Press(options, call).ConfigureAwait(false);
                             },
                     }
-                    : null, Session = innerHandle.Session is { } session
-                    ? session with
+                    : null,
+                Navigate = navigate is null
+                    ? null
+                    : async (options, call) =>
                     {
-                        Open = session.Open is null
-                            ? null
-                            : async (url, context) =>
-                            {
-                                _route = E2E.Internal.Routes.LocationOf(url);
-                                await session.Open(url, context).ConfigureAwait(false);
-                            },
-                    }
-                    : null, Artifacts = new EngineArtifactsSpec
+                        _route = E2E.Internal.Routes.LocationOf(options.Url);
+                        await navigate(options, call).ConfigureAwait(false);
+                    },
+                Artifacts = new EngineArtifacts
                 {
-                    Screenshot = (_, context) =>
+                    Screenshot = (_, _) =>
                         Task.FromException<Blob>(
                             new EngineException(
                                 "UNSUPPORTED_CAPABILITY",
                                 "screenshots is not supported by this engine."
                             )
                         ),
-                } });
+                },
+            };
+        });
     }
 
-    /// <summary>The handle of this engine, over the inner engine's.</summary>
-    public EngineHandle Handle { get; }
+    /// <summary>The engine, over the inner engine's.</summary>
+    public Engine<object> Engine { get; }
 
     /// <summary>Whether a look that asks for the pixel fallback finds the semantic tree unreadable.</summary>
     public bool TreeUnavailable { get; set; }

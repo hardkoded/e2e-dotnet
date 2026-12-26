@@ -30,10 +30,31 @@ public sealed class SurfaceOfTests
         await using var web = await StartAsync();
         Assert.NotNull(WebEngineAdapter.SurfaceOf(web));
 
-        await using var other = await new DocumentEngineAdapter(new DocumentWorld()).StartAsync(
-            new EngineStartOptions(),
-            CancellationToken.None
-        );
+        await using var other = new ForeignSession();
         Assert.Null(WebEngineAdapter.SurfaceOf(other));
+    }
+
+    private sealed class ForeignSession : IEngineSession
+    {
+        public string Route => "/";
+
+        public Task OpenAsync(string url, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
+            Task.FromResult(
+                new Observation
+                {
+                    Route = "/",
+                    Location = "/",
+                    Roots = [],
+                }
+            );
+
+        public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
+            Task.CompletedTask;
+
+        public Task PressAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 }

@@ -30,7 +30,7 @@ public sealed class AnExecutorThatOptsOutOfTheTraceCacheTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.DocumentEngine.Create(CounterPage.World()),
+                Definition = E2E.Engine.DocumentEngine.Create(CounterPage.World()),
                 AgentExecutor = passing,
                 BaseUrl = "https://counter.test",
                 Cache = new FileStepCache(directory),

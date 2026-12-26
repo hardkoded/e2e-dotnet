@@ -51,7 +51,7 @@ public sealed class AiTraceSessionTests : IDisposable
                         Directory.CreateDirectory(trace);
                         await Act(session);
                     })],
-                EngineHandle = E2E.Engine.DocumentEngine.Create(CounterPage.World()),
+                EngineDefinition = E2E.Engine.DocumentEngine.Create(CounterPage.World()),
                 Agents = new Dictionary<string, AgentOptions>
                 {
                     ["default"] = new() { Model = new ScriptedModel(_ => ModelResponses.Done("passed", "done")) },
@@ -74,7 +74,7 @@ public sealed class AiTraceSessionTests : IDisposable
             var session = await E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = E2E.Engine.DocumentEngine.Create(CounterPage.World()),
+                    Definition = E2E.Engine.DocumentEngine.Create(CounterPage.World()),
                     Model = new ScriptedModel(request =>
                         request.Messages.Any(message => message.Role == "tool")
                             ? ModelResponses.Done("passed", "tapped once; the counter shows 1")

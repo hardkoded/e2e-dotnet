@@ -15,11 +15,11 @@ public sealed class TraceCacheAnEngineIndependentExecutorIsNotGatedByTheCacheTes
     private static string NewDirectory() =>
         Path.Combine(Path.GetTempPath(), "e2e-engine-independent", Guid.NewGuid().ToString("n"));
 
-    private static Task<E2ESession> StartAsync(EngineHandle engine, IStepExecutor executor, string directory) =>
+    private static Task<E2ESession> StartAsync(Engine<object> engine, IStepExecutor executor, string directory) =>
         E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = engine,
+                Definition = engine,
                 AgentExecutor = executor,
                 BaseUrl = "https://counter.test",
                 Cache = new FileStepCache(directory),
@@ -48,7 +48,7 @@ public sealed class TraceCacheAnEngineIndependentExecutorIsNotGatedByTheCacheTes
             executorFinished = true;
             return Passed("the screen already matches");
         });
-        await using var session = await StartAsync(engine.Handle, executor, directory);
+        await using var session = await StartAsync(engine.Engine, executor, directory);
         await session.Screen.NavigateAsync("/");
 
         await session.Agent.ActAsync(Instruction);
@@ -97,23 +97,31 @@ public sealed class TraceCacheAnEngineIndependentExecutorIsNotGatedByTheCacheTes
         {
             _onObserve = onObserve;
             var inner = E2E.Engine.DocumentEngine.Create(world);
-            Handle = EngineHandleWrap.Wrap(inner, spec => spec with { Observe = (context, options) =>
+            Engine = EngineDefinitionWrap.Wrap(inner, handle =>
+            {
+                var observe = handle.Observe!;
+                var locate = handle.Locate!;
+                return handle with
+                {
+                    Observe = (options, call) =>
                     {
                         Interlocked.Increment(ref _observations);
                         _onObserve();
-                        return inner.Observe!(context, options);
+                        return observe(options, call);
                     },
                     // A locate resolved over a look, as the session this replaces did.
-                    Locate = (expression, context) =>
+                    Locate = (expression, call) =>
                     {
                         Interlocked.Increment(ref _observations);
                         _onObserve();
-                        return inner.Locate!(expression, context);
-                    } });
+                        return locate(expression, call);
+                    },
+                };
+            });
         }
 
-        /// <summary>The handle of this engine, over the document engine's.</summary>
-        public EngineHandle Handle { get; }
+        /// <summary>The engine, over the document engine's.</summary>
+        public Engine<object> Engine { get; }
 
         public int Observations => Volatile.Read(ref _observations);
     }

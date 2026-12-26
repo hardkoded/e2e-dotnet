@@ -88,7 +88,7 @@ public sealed class ARunLevelErrorTests
                 project,
                 new RunProjectOptions
                 {
-                    EngineHandle = CounterPage.Handle(CounterPage.World()),
+                    EngineDefinition = CounterPage.Engine(CounterPage.World()),
                     Tests = [new InMemoryTest("never runs", _ => Task.CompletedTask) { Scopes = [scope] }],
                     Config = $$"""{ "secrets": { "probe": "{{Secret}}" } }""",
                 }

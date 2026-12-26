@@ -126,7 +126,7 @@ public sealed class ContextAgentTests : IAsyncLifetime
             ? [.. Directory.EnumerateFiles(cacheDir, "*.json", SearchOption.AllDirectories)]
             : [];
 
-    private async Task<Context> HostOf(IEngine engine, LaunchOptions? options = null)
+    private async Task<Context> HostOf(Engine<object> engine, LaunchOptions? options = null)
     {
         var opened = await Launch.LaunchAsync(
             engine,
@@ -153,7 +153,7 @@ public sealed class ContextAgentTests : IAsyncLifetime
     {
         var (brain, calls) = Scripted();
         var cacheDir = Path.Combine(_dir, "cache");
-        var opened = await HostOf(new DocumentEngineAdapter(Shop()), Cached(brain, cacheDir));
+        var opened = await HostOf(DocumentEngine.Create(Shop()), Cached(brain, cacheDir));
         foreach (var round in new[] { 1, 2 })
         {
             var session = await opened.CreateAsync(new ContextOptions { Name = "checkout" });
@@ -177,7 +177,7 @@ public sealed class ContextAgentTests : IAsyncLifetime
         var cacheDir = Path.Combine(_dir, "cache");
         foreach (var round in new[] { 1, 2 })
         {
-            var opened = await HostOf(new DocumentEngineAdapter(Shop()), Cached(brain, cacheDir));
+            var opened = await HostOf(DocumentEngine.Create(Shop()), Cached(brain, cacheDir));
             await using var session = await opened.CreateAsync(new ContextOptions { Name = "checkout" });
             await session.Screen.NavigateAsync("/");
             var result = await session.Agent.ActAsync("checkout with the coupon");
@@ -196,7 +196,7 @@ public sealed class ContextAgentTests : IAsyncLifetime
     {
         var (brain, calls) = Scripted();
         var cacheDir = Path.Combine(_dir, "cache");
-        var engine = new DocumentEngineAdapter(Shop());
+        var engine = DocumentEngine.Create(Shop());
         var local = await Launch.LaunchAsync(
             engine,
             Cached(brain, cacheDir) with
@@ -260,7 +260,7 @@ public sealed class ContextAgentTests : IAsyncLifetime
     {
         var (brain, _) = Scripted();
         var cacheDir = Path.Combine(_dir, "cache");
-        var session = await HostOf(new DocumentEngineAdapter(Shop()), Cached(brain, cacheDir));
+        var session = await HostOf(DocumentEngine.Create(Shop()), Cached(brain, cacheDir));
         await session.Screen.NavigateAsync("/");
         await session.Agent.ActAsync("checkout with the coupon");
         await session.Screen.GetByRole("button", "Pay now").WaitForAsync();
@@ -288,7 +288,7 @@ public sealed class ContextAgentTests : IAsyncLifetime
         var cacheDir = Path.Combine(_dir, "cache");
         var cached = Cached(flaky, cacheDir);
         await using var runtime = Launch.Prepare(
-            (IEngine)new DocumentEngineAdapter(Shop()),
+            DocumentEngine.Create(Shop()),
             new PrepareOptions
             {
                 App = FakeApp,
@@ -357,7 +357,7 @@ public sealed class ContextAgentTests : IAsyncLifetime
     public async Task Partial_Rejects_removed_act_options_and_runs_a_named_agent_without_a_default_model()
     {
         var context = await HostOf(
-            new DocumentEngineAdapter(Shop()),
+            DocumentEngine.Create(Shop()),
             new LaunchOptions
             {
                 Agents = new Dictionary<string, AgentOptions>

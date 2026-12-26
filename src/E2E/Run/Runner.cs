@@ -306,11 +306,14 @@ internal sealed record RunOptions
     /// <summary>The results directory for this run (<c>--output</c>), relative to the project root, over the config's <c>output</c>.</summary>
     public string? Output { get; init; }
 
-    /// <summary>The engine every test and attempt runs on, one instance the caller owns and disposes (.NET-only: the config names a platform and holds no engine handle, as upstream's does). Defaults to the engine of the target's platform.</summary>
+    /// <summary>The engine every test and attempt runs on, one instance the caller owns and disposes (.NET-only: the config names a platform and holds no engine handle, as upstream's does). Set this, <see cref="EngineHandle"/> or <see cref="EngineDefinition"/>. Defaults to the engine of the target's platform.</summary>
     public IEngine? Engine { get; init; }
 
-    /// <summary>The engine handle every test and attempt runs on, served as it is (upstream's <c>engine</c> of a target when it is an <see cref="EngineHandle"/>). Set this or <see cref="Engine"/>. .NET-only: the config names a platform and holds no engine handle, as upstream's does.</summary>
+    /// <summary>The engine handle every test and attempt runs on, served as it is (upstream's <c>engine</c> of a target when it is an <see cref="EngineHandle"/>). Set this, <see cref="Engine"/> or <see cref="EngineDefinition"/>. .NET-only: the config names a platform and holds no engine handle, as upstream's does.</summary>
     public EngineHandle? EngineHandle { get; init; }
+
+    /// <summary>The v2 engine every test and attempt runs on, started and opened as it is (upstream's <c>engine</c> of a target when it is an <see cref="Engine{TWorkerData}"/>). Set this, <see cref="Engine"/> or <see cref="EngineHandle"/>. .NET-only: the config names a platform and holds no engine.</summary>
+    public IEngineDefinition? EngineDefinition { get; init; }
 
     /// <summary>
     /// Agents given in code, by name, replacing the config's entry of the same name: upstream's config file is code, so its agents carry
@@ -335,7 +338,7 @@ internal sealed record RunOptions
 
     /// <summary>
     /// The engine and fixtures each configured target runs on, by target name (.NET-only: upstream's config holds each target's engine; the
-    /// port's JSON config names only a platform). A target without an entry runs on <see cref="Engine"/> or <see cref="EngineHandle"/>.
+    /// port's JSON config names only a platform). A target without an entry runs on <see cref="Engine"/>, <see cref="EngineHandle"/> or <see cref="EngineDefinition"/>.
     /// </summary>
     public IReadOnlyDictionary<string, InMemoryTargetEngine>? TargetEngines { get; init; }
 
@@ -369,13 +372,15 @@ internal sealed record RunOptions
 }
 
 /// <summary>What one target of an in-memory run runs on (.NET-only: upstream's config holds the engine itself).</summary>
-/// <param name="Engine">The in-tree engine, or null when <paramref name="Handle"/> or the target's declared engine is used.</param>
-/// <param name="Handle">The handle the target runs, or null when <paramref name="Engine"/> or the target's declared engine is used.</param>
+/// <param name="Engine">The in-tree engine, or null when <paramref name="Handle"/>, <paramref name="Definition"/> or the target's declared engine is used.</param>
+/// <param name="Handle">The handle the target runs, or null when <paramref name="Engine"/>, <paramref name="Definition"/> or the target's declared engine is used.</param>
 /// <param name="Fixtures">The fixtures and isolation the engine declares; null for none.</param>
+/// <param name="Definition">The v2 engine the target runs, or null when <paramref name="Engine"/>, <paramref name="Handle"/> or the target's declared engine is used.</param>
 internal sealed record InMemoryTargetEngine(
     IEngine? Engine = null,
     EngineHandle? Handle = null,
-    InMemoryEngineFixtures? Fixtures = null
+    InMemoryEngineFixtures? Fixtures = null,
+    Engine<object>? Definition = null
 );
 
 /// <summary>
@@ -459,9 +464,13 @@ internal static partial class Runner
     public static async Task<RunOutcome> RunAsync(RunOptions options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
-        if (options.Engine is not null && options.EngineHandle is not null)
+        if (
+            new object?[] { options.Engine, options.EngineHandle, options.EngineDefinition }.Count(set =>
+                set is not null
+            ) > 1
+        )
         {
-            throw new ArgumentException("Set only one of Engine and EngineHandle.", nameof(options));
+            throw new ArgumentException("Set only one of Engine, EngineHandle and EngineDefinition.", nameof(options));
         }
 
         // The SDK path is bounded like the flag: a count below one is a configuration error, not a run that stops at once (upstream's `positiveInt(options.maxFailures, 'maxFailures')`).
@@ -532,6 +541,7 @@ internal static partial class Runner
         var results = new List<ReportResult>();
         var runPlatform = options.Engine?.Platform
             ?? options.EngineHandle?.Platform
+            ?? options.EngineDefinition?.Platform
             ?? config.Targets.FirstOrDefault()?.Platform
             ?? "web";
         var nodes = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
@@ -570,12 +580,13 @@ internal static partial class Runner
             config.Targets.FirstOrDefault()?.Name ?? "default",
             options.Engine?.Platform
                 ?? options.EngineHandle?.Platform
+                ?? options.EngineDefinition?.Platform
                 ?? config.Targets.FirstOrDefault()?.Platform
                 ?? "web",
             new Dictionary<string, string>(),
             options.EngineFixtures is { } declared
                 ? new ResolvedEngine(
-                    options.Engine?.Name ?? options.EngineHandle?.Name ?? "fake",
+                    options.Engine?.Name ?? options.EngineHandle?.Name ?? options.EngineDefinition?.Name ?? "fake",
                     new HashSet<string>(),
                     null,
                     declared.Isolation,
@@ -1692,6 +1703,11 @@ internal static partial class Runner
             return handle.Prepare is not null;
         }
 
+        if (runtime?.Definition is { } runtimeDefinition)
+        {
+            return runtimeDefinition.Prepare is not null;
+        }
+
         if (target.Engine is { } definition && definition is IErasedEngine)
         {
             return EngineDefinitions.Of(definition).Prepare is not null;
@@ -2129,6 +2145,9 @@ internal static partial class Runner
 
         protected override EngineHandle? CreateEngineHandle() => TargetRuntime?.Handle ?? options.EngineHandle;
 
+        protected override IEngineDefinition? CreateEngineDefinition() =>
+            TargetRuntime?.Definition ?? options.EngineDefinition;
+
         private InMemoryTargetEngine? TargetRuntime
         {
             get
@@ -2161,16 +2180,21 @@ internal static partial class Runner
             }
             else if (options.TargetEngines is null)
             {
-                runtime = new InMemoryTargetEngine(options.Engine, options.EngineHandle, options.EngineFixtures);
+                runtime = new InMemoryTargetEngine(
+                    options.Engine,
+                    options.EngineHandle,
+                    options.EngineFixtures,
+                    options.EngineDefinition is null ? null : EngineDefinitions.Of(options.EngineDefinition)
+                );
             }
 
-            if (runtime?.Engine is not null || runtime?.Handle is not null)
+            if (runtime?.Engine is not null || runtime?.Handle is not null || runtime?.Definition is not null)
             {
                 return SessionTargetRuntime.Resolve(
                     target,
                     runtime.Engine,
                     runtime.Handle,
-                    null,
+                    runtime.Definition,
                     config.ProjectRoot,
                     ServicesForTarget(config, target, ServiceEnvironment)
                 );

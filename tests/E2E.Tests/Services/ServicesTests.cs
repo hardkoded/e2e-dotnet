@@ -685,7 +685,7 @@ public sealed class ServicesTests
                 project,
                 new RunProjectOptions
                 {
-                    EngineHandle = CounterPage.Handle(CounterPage.World()),
+                    EngineDefinition = CounterPage.Engine(CounterPage.World()),
                     Tests =
                     [
                         new InMemoryTest("passes", _ => Task.CompletedTask),
@@ -754,7 +754,7 @@ public sealed class ServicesTests
                 project,
                 new RunProjectOptions
                 {
-                    EngineHandle = CounterPage.Handle(CounterPage.World()),
+                    EngineDefinition = CounterPage.Engine(CounterPage.World()),
                     Tests = [Reads("reads the build first"), Reads("reads the build again")],
                     NoCache = true,
                     Agents = new Dictionary<string, AgentOptions>
@@ -837,7 +837,7 @@ public sealed class ServicesTests
         RunProjectOptions Options() =>
             new()
             {
-                EngineHandle = CounterPage.Handle(StartFinishWorld()),
+                EngineDefinition = CounterPage.Engine(StartFinishWorld()),
                 Tests = [new InMemoryTest("reads the inbox the call passes", async session =>
                     {
                         await session.Screen.NavigateAsync("/");
@@ -963,7 +963,7 @@ public sealed class ServicesTests
         RunProjectOptions Options() =>
             new()
             {
-                EngineHandle = CounterPage.Handle(StartFinishWorld()),
+                EngineDefinition = CounterPage.Engine(StartFinishWorld()),
                 Tests = [Uses("inbox"), Uses("profile"), Uses("note")],
                 Config = """{ "cache": { "mode": "read-write" } }""",
                 Services = new Dictionary<string, Service>
@@ -1094,7 +1094,7 @@ public sealed class ServicesTests
         RunProjectOptions Options() =>
             new()
             {
-                EngineHandle = CounterPage.Handle(World()),
+                EngineDefinition = CounterPage.Engine(World()),
                 Tests = [new InMemoryTest("signs in with the emailed code", async session =>
                     {
                         await session.Screen.NavigateAsync("/");
@@ -1226,7 +1226,7 @@ public sealed class ServicesTests
         RunProjectOptions Options() =>
             new()
             {
-                EngineHandle = CounterPage.Handle(World()),
+                EngineDefinition = CounterPage.Engine(World()),
                 Tests = [new InMemoryTest("enters the PIN", async session =>
                     {
                         await session.Screen.NavigateAsync("/");
@@ -2285,7 +2285,7 @@ public sealed class ServicesTests
     ) =>
         new()
         {
-            EngineHandle = CounterPage.Handle(CounterPage.World()),
+            EngineDefinition = CounterPage.Engine(CounterPage.World()),
             Tests = tests,
             NoCache = true,
             Services = new Dictionary<string, Service> { ["alpha"] = alpha },

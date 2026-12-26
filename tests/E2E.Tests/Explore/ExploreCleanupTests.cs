@@ -17,14 +17,12 @@ namespace E2E.Tests.Explore;
 /// </summary>
 public sealed class ExploreCleanupTests
 {
-    private static EngineHandle FinishFailing(Exception failure) =>
-        EngineHandleWrap.Wrap(new ScreenshotEngine(CounterPage.World(), _ => ScreenshotEngine.Png()).Handle, spec =>
-            spec with
-            {
-                Prepare = _ => Task.FromResult<EnginePrepareResult?>(new EnginePrepareResult()),
-                Finish = _ => Task.FromException(failure),
-            }
-        );
+    private static Engine<object> FinishFailing(Exception failure) =>
+        ExploreHarness.Engine().Engine with
+        {
+            Prepare = _ =>
+                Task.FromResult(new EnginePrepareResult<object> { Dispose = _ => Task.FromException(failure) }),
+        };
 
     private static ExploreModel Finishing() =>
         new(_ => ExploreModel.Finish("Looked."), _ => ExploreModel.Done("passed", "unused"));

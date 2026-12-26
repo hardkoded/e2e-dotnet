@@ -307,7 +307,7 @@ public sealed class StepCachePipelineTests
             null,
             null,
             executor: executor,
-            wrap: engine => new LosingEngine(engine, () => lost, () => lost = false).Handle
+            wrap: engine => new LosingEngine(engine, () => lost, () => lost = false).Engine
         );
 
         Assert.Null(step.Error);
@@ -338,7 +338,7 @@ public sealed class StepCachePipelineTests
             "/storage",
             Saved,
             model,
-            wrap: engine => new LosingEngine(engine, () => lost, () => lost = false).Handle
+            wrap: engine => new LosingEngine(engine, () => lost, () => lost = false).Engine
         );
 
         Assert.Null(step.Error);
@@ -364,7 +364,7 @@ public sealed class StepCachePipelineTests
                     () => lost,
                     () => lost = false,
                     () => new AgentException("STEP_TIMEOUT", "out of time")
-                ).Handle
+                ).Engine
         );
 
         Assert.Equal("STEP_TIMEOUT", Assert.IsType<AgentException>(step.Error).Code);
@@ -399,7 +399,7 @@ public sealed class StepCachePipelineTests
                     () => lost,
                     () => lost = false,
                     () => new AgentException("STEP_TIMEOUT", "out of time")
-                ).Handle
+                ).Engine
         );
 
         Assert.Equal("STEP_TIMEOUT", Assert.IsType<AgentException>(step.Error).Code);
@@ -1013,14 +1013,14 @@ public sealed class StepCachePipelineTests
         int attempt = 1,
         CacheMode mode = CacheMode.ReadWrite,
         bool strict = false,
-        Func<EngineHandle, EngineHandle>? wrap = null,
+        Func<Engine<object>, Engine<object>>? wrap = null,
         IStepExecutor? executor = null
     )
     {
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = wrap is null
+                Definition = wrap is null
                     ? E2E.Engine.DocumentEngine.Create(world)
                     : wrap(DocumentEngine.Create(world)),
                 Model = model,
@@ -1118,9 +1118,8 @@ public sealed class StepCachePipelineTests
     /// <summary>An engine whose next look fails once <c>lost</c> says so, as a surface that went away can.</summary>
     internal sealed class LosingEngine
     {
-        public LosingEngine(EngineHandle inner, Func<bool> lost, Action recover, Func<Exception>? failure = null)
+        public LosingEngine(Engine<object> inner, Func<bool> lost, Action recover, Func<Exception>? failure = null)
         {
-            var innerHandle = inner;
             void ThrowIfLost()
             {
                 if (lost())
@@ -1130,20 +1129,28 @@ public sealed class StepCachePipelineTests
                 }
             }
 
-            Handle = EngineHandleWrap.Wrap(innerHandle, spec => spec with { Observe = (context, options) =>
+            Engine = EngineDefinitionWrap.Wrap(inner, handle =>
+            {
+                var observe = handle.Observe!;
+                var locate = handle.Locate!;
+                return handle with
+                {
+                    Observe = (options, call) =>
                     {
                         ThrowIfLost();
-                        return innerHandle.Observe!(context, options);
+                        return observe(options, call);
                     },
                     // The session this replaces resolved a locator over its own look, so a lost surface failed the locate too.
-                    Locate = (expression, context) =>
+                    Locate = (expression, call) =>
                     {
                         ThrowIfLost();
-                        return innerHandle.Locate!(expression, context);
-                    } });
+                        return locate(expression, call);
+                    },
+                };
+            });
         }
 
-        /// <summary>The handle of this engine, over the inner engine's.</summary>
-        public EngineHandle Handle { get; }
+        /// <summary>The engine, over the inner engine's.</summary>
+        public Engine<object> Engine { get; }
     }
 }

@@ -53,7 +53,7 @@ internal static class ServerExits
                 Tests = tests,
                 Config = config,
                 Services = services,
-                Engine = new DocumentEngineAdapter(BillingWorld.Create()),
+                EngineDefinition = DocumentEngine.Create(BillingWorld.Create()),
             }
         );
 
