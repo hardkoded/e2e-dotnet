@@ -185,11 +185,15 @@ public sealed class RecordingTests : IAsyncLifetime
         await controller.CancelAsync();
         Assert.Equal(
             "CANCELLED",
-            (await Assert.ThrowsAsync<EngineException>(() => leases.Recorder("a1")(controller.Token))).Code
+            (
+                await Assert.ThrowsAsync<EngineException>(() =>
+                    leases.Recorder("a1", leases.SharedLease)(controller.Token)
+                )
+            ).Code
         );
         Assert.Equal(
             "ENGINE_FAILURE",
-            (await Assert.ThrowsAsync<EngineException>(() => leases.Recorder("a1")(None))).Code
+            (await Assert.ThrowsAsync<EngineException>(() => leases.Recorder("a1", leases.SharedLease)(None))).Code
         );
     }
 

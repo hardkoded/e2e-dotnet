@@ -8,17 +8,13 @@ using Microsoft.Playwright;
 
 namespace E2E.Tests.BrowserProvider;
 
-/// <summary>
-/// <c>describe('attempt scope')</c> of upstream <c>browser-provider.test.ts</c>. The port has no <c>endAttempt</c> to call
-/// after a failed start, so a start that fails gives its lease back itself, and the two tests that call it after a failed
-/// start check that nothing is left to release.
-/// </summary>
+/// <summary><c>describe('attempt scope')</c> of upstream <c>browser-provider.test.ts</c>.</summary>
 public sealed class AttemptScopeTests
 {
     private static readonly CancellationToken None = CancellationToken.None;
 
     [Fact]
-    public async Task Leases_nothing_at_prepare_hands_the_workers_the_slot_count_alone_and_attaches_nothing_at_init()
+    public async Task Leases_nothing_at_prepare_hands_the_workers_their_slots_alone_and_attaches_nothing_at_start()
     {
         var cloud = new ToyCloud(BrowserProviderScope.Attempt);
         var dialer = new Dialer();
@@ -32,30 +28,35 @@ public sealed class AttemptScopeTests
             )
         );
         Assert.Empty((await runner.PrepareAsync(Runner.PrepareInfo(0), None)).Env);
-        runner.Init(Runner.InitInfo(0, Runner.Widen(result.Env)));
+        var worker = dialer.Engine(cloud);
+        worker.Init(Runner.InitInfo(0, Runner.Widen(result.Env)));
         Assert.Empty(cloud.Acquired);
         Assert.Empty(dialer.Endpoints);
+        await worker.DisposeAsync();
         await runner.FinishAsync(Runner.FinishInfo(), None);
         Assert.Empty(cloud.Released);
     }
 
     [Fact]
-    public async Task Leases_a_browser_per_attempt_with_the_attempt_id_attaches_to_it_and_releases_it_at_endAttempt_once()
+    public async Task Leases_a_browser_per_handle_with_an_id_of_its_own_attaches_to_it_and_releases_it_when_the_handle_closes_once()
     {
         var cloud = new ToyCloud(BrowserProviderScope.Attempt);
         var dialer = new Dialer();
         var (_, env) = await Runner.PreparedAsync(cloud, 2);
         var worker = dialer.Engine(cloud);
         var lines = new List<string>();
+        var events = new List<string>();
         env["BROWSER_TOKEN"] = "t";
         worker.Init(Runner.InitInfo(1, env, lines.Add));
-        var first = await worker.StartAsync(Runner.Attempt("a1"), None);
-        var request = Assert.Single(cloud.Acquired);
-        Assert.Equal((1, 2, "a1"), (request.Slot, request.Slots, request.AttemptId));
-        Assert.Equal(env.OrderBy(pair => pair.Key), request.Env.OrderBy(pair => pair.Key));
 
-        // Its progress reaches the reporter through the worker, as a lease from prepare does through the runner.
-        Assert.Equal(["toy-cloud: starting"], lines);
+        // No id of the caller's: the engine names the lease's attempt itself.
+        var first = await worker.StartAsync(Opened(null, events.Add), None);
+        var request = Assert.Single(cloud.Acquired);
+        Assert.Equal((1, 2, "t"), (request.Slot, request.Slots, request.Env["BROWSER_TOKEN"]));
+        var firstId = request.AttemptId;
+        Assert.NotNull(firstId);
+        Assert.Contains("toy-cloud: starting", events);
+        Assert.Empty(lines);
         Assert.Equal(["wss://0.example"], dialer.Endpoints);
         await first.DisposeAsync();
         Assert.Equal(["lease-0"], cloud.ReleasedIds);
@@ -63,12 +64,30 @@ public sealed class AttemptScopeTests
         await first.DisposeAsync();
         Assert.Single(cloud.Released);
 
-        var second = await worker.StartAsync(Runner.Attempt("a2"), None);
-        Assert.Equal("a2", cloud.Acquired[^1].AttemptId);
+        await worker.StartAsync(Runner.Attempt("attempt-1"), None);
+        Assert.Equal("attempt-1", cloud.Acquired[^1].AttemptId);
+        Assert.NotEqual(firstId, cloud.Acquired[^1].AttemptId);
         Assert.Equal(["wss://0.example", "wss://1.example"], dialer.Endpoints);
-        await second.DisposeAsync();
         await worker.DisposeAsync();
         Assert.Equal(["lease-0", "lease-1"], cloud.ReleasedIds);
+    }
+
+    [Fact]
+    public async Task Leases_a_browser_of_its_own_for_a_second_handle_open_beside_the_first()
+    {
+        var cloud = new ToyCloud(BrowserProviderScope.Attempt);
+        var dialer = new Dialer();
+        var (_, env) = await Runner.PreparedAsync(cloud, 1);
+        var worker = dialer.Engine(cloud);
+        worker.Init(Runner.InitInfo(0, env));
+        var first = await worker.StartAsync(Runner.Attempt("a1"), None);
+        var second = await worker.StartAsync(Runner.Attempt("a2"), None);
+        Assert.Equal(["wss://0.example", "wss://1.example"], dialer.Endpoints);
+        Assert.NotSame(WebEngineAdapter.SurfaceOf(first)!.Context(), WebEngineAdapter.SurfaceOf(second)!.Context());
+        await second.DisposeAsync();
+        Assert.Equal(["lease-1"], cloud.ReleasedIds);
+        await worker.DisposeAsync();
+        Assert.Equal(["lease-1", "lease-0"], cloud.ReleasedIds);
     }
 
     [Fact]
@@ -85,9 +104,8 @@ public sealed class AttemptScopeTests
         await worker.DisposeAsync();
     }
 
-    /// <summary>Partial: the failed start releases the lease itself, where upstream's <c>endAttempt</c> does.</summary>
     [Fact]
-    public async Task Releases_the_lease_at_endAttempt_after_a_start_that_failed_to_attach_PARTIAL_the_failed_start_releases_the_lease_itself()
+    public async Task Releases_the_lease_when_the_handle_fails_to_attach()
     {
         var cloud = new ToyCloud(BrowserProviderScope.Attempt);
         var dialer = new Dialer { Failure = new PlaywrightException("endpoint refused") };
@@ -98,11 +116,12 @@ public sealed class AttemptScopeTests
         Assert.Equal("ENGINE_FAILURE", error.Code);
         Assert.Single(cloud.Acquired);
         Assert.Equal(["lease-0"], cloud.ReleasedIds);
+        await worker.DisposeAsync();
+        Assert.Single(cloud.Released);
     }
 
-    /// <summary>Partial: there is no <c>endAttempt</c> to call, so it checks that nothing was released.</summary>
     [Fact]
-    public async Task Fails_the_attempt_start_naming_the_provider_when_the_lease_is_refused_and_endAttempt_has_nothing_to_release_PARTIAL_there_is_no_endAttempt_to_call_after_a_failed_start()
+    public async Task Fails_the_open_naming_the_provider_when_the_lease_is_refused_and_has_nothing_to_release()
     {
         var cloud = new ToyCloud(BrowserProviderScope.Attempt, failSlot: 0);
         var dialer = new Dialer();
@@ -117,16 +136,20 @@ public sealed class AttemptScopeTests
             StringComparison.Ordinal
         );
         Assert.Empty(dialer.Endpoints);
+        await worker.DisposeAsync();
         Assert.Empty(cloud.Released);
     }
 
+    /// <summary>A start cancelled before it began is a cancellation, as .NET reports one, where upstream's open throws <c>CANCELLED</c>.</summary>
     [Fact]
-    public async Task Reports_an_acquire_that_gave_up_on_the_aborted_attempt_as_CANCELLED_not_a_provider_failure()
+    public async Task Asks_for_nothing_when_the_open_is_already_cancelled_and_reports_an_aborted_acquire_as_CANCELLED()
     {
+        var asked = 0;
         var cloud = new ToyCloud(BrowserProviderScope.Attempt)
         {
             OnAcquire = async (request, token) =>
             {
+                asked++;
                 var aborted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 await using var registration = token.Register(() => aborted.SetResult());
                 await aborted.Task;
@@ -137,6 +160,11 @@ public sealed class AttemptScopeTests
         var (_, env) = await Runner.PreparedAsync(new ToyCloud(BrowserProviderScope.Attempt), 1);
         var worker = dialer.Engine(cloud);
         worker.Init(Runner.InitInfo(0, env));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            worker.StartAsync(Runner.Attempt("a1"), new CancellationToken(canceled: true))
+        );
+        Assert.Equal(0, asked);
+
         using var controller = new CancellationTokenSource();
         var starting = Assert.ThrowsAsync<EngineException>(() =>
             worker.StartAsync(Runner.Attempt("a1"), controller.Token)
@@ -144,69 +172,57 @@ public sealed class AttemptScopeTests
         await controller.CancelAsync();
         Assert.Equal("CANCELLED", (await starting).Code);
         Assert.Empty(cloud.Released);
+        await worker.DisposeAsync();
     }
 
-    /// <summary>Partial: the engine ends an attempt only by disposing its session, so the case where the attempt ended while the lease was pending drives the lease bookkeeping directly.</summary>
-    [Fact]
-    public async Task Gives_back_a_lease_that_arrives_after_the_attempt_was_cancelled_or_ended_and_never_commits_it_PARTIAL_the_ended_case_ends_the_lease_bookkeeping_not_an_attempt()
+    [Theory]
+    [InlineData("aborted")]
+    [InlineData("disposed")]
+    public async Task Gives_back_a_lease_that_arrives_after_the_open_was_cancelled_or_the_worker_disposed_and_never_commits_it(
+        string how
+    )
     {
-        // Cancelled: the engine's start gets a lease from a provider that ignored the abort.
+        var cloud = new ToyCloud(BrowserProviderScope.Attempt);
+        var granted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var asking = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        cloud.OnAcquire = async (request, token) =>
         {
-            var cloud = new ToyCloud(BrowserProviderScope.Attempt);
-            var granted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            cloud.OnAcquire = async (request, token) =>
-            {
-                await granted.Task;
-                return await cloud.Grant(request);
-            };
-            var dialer = new Dialer();
-            var (_, env) = await Runner.PreparedAsync(new ToyCloud(BrowserProviderScope.Attempt), 1);
-            var worker = dialer.Engine(cloud);
-            worker.Init(Runner.InitInfo(0, env));
-            using var controller = new CancellationTokenSource();
-            var starting = Assert.ThrowsAsync<EngineException>(() =>
-                worker.StartAsync(Runner.Attempt("a1"), controller.Token)
-            );
+            asking.TrySetResult();
+            await granted.Task;
+            return await cloud.Grant(request);
+        };
+        var dialer = new Dialer();
+        var (_, env) = await Runner.PreparedAsync(new ToyCloud(BrowserProviderScope.Attempt), 1);
+        var worker = dialer.Engine(cloud);
+        worker.Init(Runner.InitInfo(0, env));
+        using var controller = new CancellationTokenSource();
+        var opening = Assert.ThrowsAsync<EngineException>(() =>
+            worker.StartAsync(Runner.Attempt("a1"), controller.Token)
+        );
+        await asking.Task;
+        if (how == "aborted")
+        {
             await controller.CancelAsync();
-            granted.SetResult();
-            var error = await starting;
-            Assert.Equal("CANCELLED", error.Code);
-            Assert.Equal("browser lease from \"toy-cloud\" arrived after the attempt ended", error.Message);
-            Assert.Equal(["lease-0"], cloud.ReleasedIds);
-            Assert.Empty(dialer.Endpoints);
-
-            // The next attempt starts clean and leases its own browser.
-            await Runner.RunAttemptAsync(worker, "a2");
-            Assert.Equal("a2", cloud.Acquired[^1].AttemptId);
-            await worker.DisposeAsync();
-            Assert.Equal(["lease-0", "lease-1"], cloud.ReleasedIds);
         }
-
-        // Ended: the engine ends an attempt only by disposing its session, so this case drives the lease bookkeeping the session ends it through.
+        else
         {
-            var cloud = new ToyCloud(BrowserProviderScope.Attempt);
-            var granted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            cloud.OnAcquire = async (request, token) =>
-            {
-                await granted.Task;
-                return await cloud.Grant(request);
-            };
-            var (_, env) = await Runner.PreparedAsync(new ToyCloud(BrowserProviderScope.Attempt), 1);
-            var leases = new LeasedBrowsers(cloud);
-            leases.Init(Runner.InitInfo(0, env));
-            var starting = Assert.ThrowsAsync<EngineException>(() => leases.StartAttemptAsync("a1", None));
-            await leases.EndAttemptAsync(None);
-            granted.SetResult();
-            var error = await starting;
-            Assert.Equal("CANCELLED", error.Code);
-            Assert.Equal("browser lease from \"toy-cloud\" arrived after the attempt ended", error.Message);
-            Assert.Equal(["lease-0"], cloud.ReleasedIds);
-
-            await leases.StartAttemptAsync("a2", None);
-            Assert.Equal("a2", cloud.Acquired[^1].AttemptId);
-            await leases.EndAttemptAsync(None);
-            Assert.Equal(["lease-0", "lease-1"], cloud.ReleasedIds);
+            await worker.DisposeAsync();
         }
+
+        granted.SetResult();
+        var error = await opening;
+        Assert.Equal("CANCELLED", error.Code);
+        Assert.Equal("browser lease from \"toy-cloud\" arrived after the attempt ended", error.Message);
+        Assert.Equal(["lease-0"], cloud.ReleasedIds);
+        Assert.Empty(dialer.Endpoints);
+        if (how == "aborted")
+        {
+            await worker.StartAsync(Runner.Attempt("a2"), None);
+            await worker.DisposeAsync();
+        }
+
+        Assert.Equal(how == "aborted" ? ["lease-0", "lease-1"] : ["lease-0"], cloud.ReleasedIds);
+        Assert.Equal(how == "aborted" ? ["a2"] : [], cloud.Acquired.Skip(1).Select(request => request.AttemptId));
     }
 
     [Fact]
@@ -226,6 +242,7 @@ public sealed class AttemptScopeTests
             StringComparison.Ordinal
         );
         await session.DisposeAsync();
+        await worker.DisposeAsync();
         Assert.Single(cloud.Released);
     }
 
@@ -260,4 +277,13 @@ public sealed class AttemptScopeTests
         await worker.DisposeAsync();
         Assert.Equal(["lease-0"], cloud.ReleasedIds);
     }
+
+    private static EngineStartOptions Opened(string? attemptId, Action<string> log) =>
+        new()
+        {
+            AttemptId = attemptId,
+            BaseUrl = "http://app.test/",
+            ActionTimeout = TimeSpan.FromSeconds(1),
+            Log = log,
+        };
 }
