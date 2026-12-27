@@ -44,7 +44,7 @@ public sealed class WindowsTests : TestbedTest
         await main.ActivateAsync();
         Assert.False(await settings.IsActiveAsync());
         await Expect.That(Screen.GetByTestId("status")).ToHaveTextAsync("Not signed in");
-        Assert.Equal("1", Json(await ElectronContext.EvaluateAsync("() => globalThis.testbedState.settingsOpened")));
+        Assert.Equal("1", Json(await ElectronApp.EvaluateAsync("() => globalThis.testbedState.settingsOpened")));
         Assert.True(await main.IsActiveAsync());
     }
 
@@ -52,7 +52,7 @@ public sealed class WindowsTests : TestbedTest
     public async Task Partial_Gives_a_window_with_no_document_title_the_OS_windows_which_is_a_title_it_is_found_by()
     {
         await App.OpenAsync();
-        await ElectronContext.EvaluateAsync(
+        await ElectronApp.EvaluateAsync(
             """
             ({ BrowserWindow }) => {
               const untitled = new BrowserWindow({ show: false, title: 'Inspector' });

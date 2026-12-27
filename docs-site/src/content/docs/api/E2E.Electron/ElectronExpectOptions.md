@@ -1,6 +1,6 @@
 ---
 title: "ElectronExpectOptions"
-description: "The options of an expect(electron) matcher: how long it polls. Upstream's inline { timeout } option bag."
+description: "The options of an expect(screen) matcher of an Electron window: how long it polls. Upstream's inline { timeout } option bag."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public record ElectronExpectOptions : IEquatable<ElectronExpectOptions>
 ```
 
 
-The options of an `expect(electron)` matcher: how long it polls. Upstream's inline `{ timeout }` option bag.
+The options of an `expect(screen)` matcher of an Electron window: how long it polls. Upstream's inline `{ timeout }` option bag.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 

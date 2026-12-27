@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Electron.Tests.Support;
 using E2E.Engine;
 
 namespace E2E.Electron.Tests.ScreenMembers;
@@ -21,5 +22,9 @@ internal static class ScreenMembersSupport
 
     /// <summary>Upstream's <c>members(surface, screen)</c>: a screen's members over a context whose operations name <paramref name="screen"/>.</summary>
     public static ElectronScreenMembers Members(ElectronSurface surface, string screen) =>
-        ElectronScreenMembers.Over(surface, () => Operation(screen));
+        ElectronScreenMembers.Create(
+            surface,
+            TestSteps.Screen(),
+            new TestSteps(TimeSpan.FromMilliseconds(1000), screenId: screen)
+        );
 }

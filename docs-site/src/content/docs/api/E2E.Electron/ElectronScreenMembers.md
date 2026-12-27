@@ -1,6 +1,6 @@
 ---
 title: "ElectronScreenMembers"
-description: "What this engine adds to each screen of a context: the window's own URL, a CSS locator in it, code run in its page, and its reload. The harness makes one per..."
+description: "What this engine adds to each screen of a context: the window's own URL and a wait for it, a CSS locator in it, code run in its page, its reload, and its mou..."
 editUrl: false
 prev: false
 next: false
@@ -19,14 +19,32 @@ public sealed class ElectronScreenMembers
 ```
 
 
-What this engine adds to each `screen` of a `context`: the window's own URL, a CSS locator in it, code run in its page, and its reload.
-The harness makes one per screen, over a context whose operations name that window. Upstream's `ElectronScreenMembers`
-(`screen-members.ts`), whose `createScreenMembers` is `Create`. Upstream's harness copies these onto the core screen; C#
-objects take no members at run time, so a test reads them as `screen.Members<ElectronScreenMembers>()` (`Members<T>`).
+What this engine adds to each `screen` of a `context`: the window's own URL and a wait for it, a CSS locator in it, code run in its
+page, its reload, and its mouse. Its keys are [ElectronKeyboard](/api/E2E.Electron/ElectronKeyboard/), its `screen.Keyboard`. The harness makes one per screen, with a
+step builder whose calls name that window. `Expect.Of<IElectronExpectation>(members)` asserts on the window. Upstream's
+`ElectronScreenMembers` (`screen-members.ts`). Upstream's harness copies these onto the core screen; C# objects take no members at run
+time, so a test reads them as `screen.Members<ElectronScreenMembers>()` (`Members<T>`).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Electron/ScreenMembers.cs)
+
+## Properties
+
+<a id="E2E_Electron_ElectronScreenMembers_Mouse_"></a>
+<a id="E2E_Electron_ElectronScreenMembers_Mouse"></a>
+
+### Mouse
+
+
+```csharp
+public ElectronMouse Mouse { get; }
+```
+
+
+Pointer input to this window, in viewport CSS pixels. Upstream's `mouse`.
+
+**Value:** [ElectronMouse](/api/E2E.Electron/ElectronMouse/)
 
 ## Methods
 
@@ -67,7 +85,7 @@ public Locator Locator(string selector)
 ```
 
 
-A locator for a CSS selector in this window, for an element no role, label, text, or test id names. It matches as `electron.locator` does. Upstream's `locator()`.
+A locator for a CSS selector in this window, for an element no role, label, text, or test id names. It matches in the window's document and in each shadow root (an open one, or a closed one a script attached), one root at a time, and never enters a frame. Upstream's `locator()`.
 
 **Parameters**
 
@@ -78,13 +96,13 @@ A locator for a CSS selector in this window, for an element no role, label, text
 **Returns:** [Locator](/api/E2E/Locator/)
 
 <a id="E2E_Electron_ElectronScreenMembers_ReloadAsync_"></a>
-<a id="E2E_Electron_ElectronScreenMembers_ReloadAsync_System_Threading_CancellationToken_"></a>
+<a id="E2E_Electron_ElectronScreenMembers_ReloadAsync_E2E_ActionOptions_System_Threading_CancellationToken_"></a>
 
-### ReloadAsync(CancellationToken)
+### ReloadAsync(ActionOptions?, CancellationToken)
 
 
 ```csharp
-public Task ReloadAsync(CancellationToken cancellationToken = default)
+public Task ReloadAsync(ActionOptions? options = null, CancellationToken cancellationToken = default)
 ```
 
 
@@ -94,6 +112,7 @@ Reloads the window's document and resolves once it has loaded again. Rejects wit
 
 | Name | Type | Description |
 | --- | --- | --- |
+| `options` | [ActionOptions](/api/E2E/ActionOptions/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
@@ -118,3 +137,28 @@ The window's page's current URL. Rejects with `ACTION_FAILED` once the window ha
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Electron_ElectronScreenMembers_WaitForUrlAsync_"></a>
+<a id="E2E_Electron_ElectronScreenMembers_WaitForUrlAsync_E2E_TextMatch_System_Nullable_System_TimeSpan__System_Threading_CancellationToken_"></a>
+
+### WaitForUrlAsync(TextMatch, TimeSpan?, CancellationToken)
+
+
+```csharp
+public Task WaitForUrlAsync(TextMatch url, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
+```
+
+
+Waits for this window's URL to match: a string is an absolute URL, never a glob or a path; a [Regex](https://learn.microsoft.com/dotnet/api/system.text.regularexpressions.regex)
+is tested against it. Rejects with `ASSERTION_FAILED` after `timeout`, or else the remaining test timeout. Upstream's
+`waitForURL`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `url` | [TextMatch](/api/E2E/TextMatch/) |  |
+| `timeout` | [TimeSpan?](https://learn.microsoft.com/dotnet/api/system.timespan) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)

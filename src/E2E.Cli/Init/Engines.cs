@@ -163,7 +163,7 @@ internal static class Engines
                         public async Task App_opens()
                         {
                             await App.OpenAsync();
-                            Expect.That(Electron.Windows().Count).ToBeGreaterThan(0);
+                            Expect.That((await WindowContext.ScreensAsync()).Count).ToBeGreaterThan(0);
                         }
                     """
                 ),

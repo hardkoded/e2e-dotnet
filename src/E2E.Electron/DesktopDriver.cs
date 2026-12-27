@@ -147,7 +147,7 @@ internal static class DesktopDriverCalls
     /// <summary>
     /// Why the driver refused a native press to an app in the background, told with what an Electron test can do about it: the
     /// driver's own text names the desktop engine's options, which an Electron target has none of. Upstream's
-    /// <c>backgroundRefusal</c>, with <c>electron.evaluate</c> for <c>context.evaluate</c>.
+    /// <c>backgroundRefusal</c>, with <c>app.evaluate</c> for <c>app.evaluate</c>.
     /// </summary>
     private static string BackgroundRefusal(object? menuItem)
     {
@@ -165,7 +165,7 @@ internal static class DesktopDriverCalls
         var item = titles is not null ? "\"" + string.Join(" › ", titles) + "\"" : "of the shortcut";
         return "the menu item "
             + item
-            + " is disabled while the app is in the background, so the key would do nothing; nothing was sent. Bring the app to the front, as electron.evaluate(({ app }) => app.focus({ steal: true })) does, and press again";
+            + " is disabled while the app is in the background, so the key would do nothing; nothing was sent. Bring the app to the front, as app.evaluate(({ app }) => app.focus({ steal: true })) does, and press again";
     }
 
     /// <summary>The engine error for a failure the driver reported. Upstream's <c>driverError</c>.</summary>

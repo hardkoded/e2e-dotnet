@@ -41,23 +41,23 @@ public sealed class SignInWindowTests : TestbedTest
         await Expect
             .That(Screen.GetByTestId("status"))
             .ToHaveTextAsync("Signed in as ada on Team, remembered (main process saw 7 characters)");
-        var signIns = await ElectronContext.EvaluateAsync("() => globalThis.testbedState.signIns");
+        var signIns = await ElectronApp.EvaluateAsync("() => globalThis.testbedState.signIns");
         Assert.Equal("""[{"username":"ada","plan":"Team","remember":true}]""", Json(signIns));
         // The function's own error is the test's, whatever it says.
         var thrown = await RefusedAsync(() =>
-            ElectronContext.EvaluateAsync("() => { throw new Error('the dialog has been closed by the user'); }")
+            ElectronApp.EvaluateAsync("() => { throw new Error('the dialog has been closed by the user'); }")
         );
         Assert.Equal("EVALUATE_FAILED", thrown.Code);
         Assert.Equal(
             "6",
             Json(
-                await ElectronContext.EvaluateAsync(
+                await ElectronApp.EvaluateAsync(
                     "(_main, arg) => arg.times * 2",
                     new Dictionary<string, object?> { ["times"] = 3 }
                 )
             )
         );
-        Assert.Equal("true", Json(await ElectronContext.EvaluateAsync("({ app: main }) => main.isReady()")));
+        Assert.Equal("true", Json(await ElectronApp.EvaluateAsync("({ app: main }) => main.isReady()")));
         // Left out: the two @ts-expect-error lines, which check at compile time that a function taking an argument is given one and that the
         // project's electron package types the module. A function is source text here, so there is no type to refuse.
     }
@@ -391,7 +391,7 @@ public sealed class SignInWindowTests : TestbedTest
     }
 
     [Fact]
-    public async Task Answers_a_dialog_as_electron_onDialog_says_until_the_handler_is_removed()
+    public async Task Answers_a_dialog_as_context_onDialog_says_until_the_handler_is_removed()
     {
         var off = await ElectronContext.OnDialogAsync(DialogHandler.Accept);
         await Screen.GetByRole("button", "Ask").TapAsync();
@@ -430,7 +430,7 @@ public sealed class SignInWindowTests : TestbedTest
         await Expect.That(Screen.GetByTestId("username")).ToHaveValueAsync("");
         await Expect.That(Screen.GetByRole("checkbox", "Remember me")).Not.ToBeCheckedAsync();
         await Expect.That(Screen.GetByRole("combobox", "Plan")).ToHaveValueAsync("Pro");
-        var signIns = await ElectronContext.EvaluateAsync("() => globalThis.testbedState.signIns");
+        var signIns = await ElectronApp.EvaluateAsync("() => globalThis.testbedState.signIns");
         Assert.Equal("[]", Json(signIns));
     }
 

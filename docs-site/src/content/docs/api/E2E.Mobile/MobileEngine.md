@@ -21,8 +21,7 @@ public static class MobileEngine
 
 The agent-device engine for e2e: a mobile body built as `Engine<T>` ([MobileResource](/api/E2E.Mobile/MobileResource/)), validated by the
 same rules and graded by the same capabilities as any other engine. Upstream's `mobile()` in `@e2e-dev/mobile` `engine.ts`; it
-contributes the [Device](/api/E2E.Mobile/Device/) members on `context` and as the deprecated `device` alias, the way the browser engine
-contributes `browser`. .NET-only holder name: C# has no free functions. A worker owns one `MobileSurface` per worker
+contributes the [Device](/api/E2E.Mobile/Device/) members on `context`. .NET-only holder name: C# has no free functions. A worker owns one `MobileSurface` per worker
 (`MobileWorkerScope`) over the `MobileRuntime` every worker shares, as upstream's `buildEngine` assembles
 its engine over a `MobileRuntime` (`worker.ts`) whose `startWorker` drives an `AgentDeviceSurface` (`surface.ts`).
 
@@ -43,20 +42,6 @@ public const string EngineVersion = "0.11.0"
 
 
 The version of the engine, as upstream's `@e2e-dev/mobile` numbers the surface this one follows.
-
-**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
-
-<a id="E2E_Mobile_MobileEngine_FixtureName"></a>
-
-### FixtureName
-
-
-```csharp
-public const string FixtureName = "device"
-```
-
-
-The name of the deprecated fixture alias the engine adds beside `context`, [Device](/api/E2E.Mobile/Device/): the same members as `context`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
@@ -90,7 +75,7 @@ public static Engine<MobileResource> Create(MobileOptions options)
 Creates one agent-device engine: one device per worker; a test launches the pinned app with `app.open()`. Upstream's
 `mobile(options)`. Core opens it through `Prepare`, which binds one device per worker slot and hands each worker its
 [MobileResource](/api/E2E.Mobile/MobileResource/), and `Start`, whose `EngineWorker.Open` returns one attempt's `EngineSessionHandle`. Its
-`Extend` adds the device members on `context` (and the deprecated `device` alias), the metadata naming the device, the app's
+`Extend` adds the device members on `context` the metadata naming the device, the app's
 builds, the screen's viewport and selector, and the keyboard's `IsShownAsync`. A device keeps permissions, keychain, and installed apps
 from one attempt to the next. Contract v2 has no manifest `selectsDevice`, `grantsAllPermissions`, `isolation`, or
 `workers` fact: `Prepare` reports the workers it bound and their limit, the pool reads `E2E_DEVICE` itself, and the app's

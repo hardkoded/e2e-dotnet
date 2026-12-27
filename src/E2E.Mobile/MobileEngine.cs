@@ -11,8 +11,7 @@ namespace E2E.Mobile;
 /// <summary>
 /// The agent-device engine for e2e: a mobile body built as <see cref="Engine{TWorkerData}"/> (<see cref="MobileResource"/>), validated by the
 /// same rules and graded by the same capabilities as any other engine. Upstream's <c>mobile()</c> in <c>@e2e-dev/mobile</c> <c>engine.ts</c>; it
-/// contributes the <see cref="Device"/> members on <c>context</c> and as the deprecated <c>device</c> alias, the way the browser engine
-/// contributes <c>browser</c>. .NET-only holder name: C# has no free functions. A worker owns one <see cref="MobileSurface"/> per worker
+/// contributes the <see cref="Device"/> members on <c>context</c>. .NET-only holder name: C# has no free functions. A worker owns one <see cref="MobileSurface"/> per worker
 /// (<see cref="MobileWorkerScope"/>) over the <see cref="MobileRuntime"/> every worker shares, as upstream's <c>buildEngine</c> assembles
 /// its engine over a <c>MobileRuntime</c> (<c>worker.ts</c>) whose <c>startWorker</c> drives an <c>AgentDeviceSurface</c> (<c>surface.ts</c>).
 /// </summary>
@@ -20,9 +19,6 @@ public static class MobileEngine
 {
     /// <summary>The engine's name, <c>mobile</c>.</summary>
     public const string Name = "mobile";
-
-    /// <summary>The name of the deprecated fixture alias the engine adds beside <c>context</c>, <see cref="Device"/>: the same members as <c>context</c>.</summary>
-    public const string FixtureName = "device";
 
     /// <summary>The version of the engine, as upstream's <c>@e2e-dev/mobile</c> numbers the surface this one follows.</summary>
     public const string EngineVersion = "0.11.0";
@@ -41,7 +37,7 @@ public static class MobileEngine
     /// Creates one agent-device engine: one device per worker; a test launches the pinned app with <c>app.open()</c>. Upstream's
     /// <c>mobile(options)</c>. Core opens it through <c>Prepare</c>, which binds one device per worker slot and hands each worker its
     /// <see cref="MobileResource"/>, and <c>Start</c>, whose <c>EngineWorker.Open</c> returns one attempt's <c>EngineSessionHandle</c>. Its
-    /// <c>Extend</c> adds the device members on <c>context</c> (and the deprecated <c>device</c> alias), the metadata naming the device, the app's
+    /// <c>Extend</c> adds the device members on <c>context</c> the metadata naming the device, the app's
     /// builds, the screen's viewport and selector, and the keyboard's <c>IsShownAsync</c>. A device keeps permissions, keychain, and installed apps
     /// from one attempt to the next. Contract v2 has no manifest <c>selectsDevice</c>, <c>grantsAllPermissions</c>, <c>isolation</c>, or
     /// <c>workers</c> fact: <c>Prepare</c> reports the workers it bound and their limit, the pool reads <c>E2E_DEVICE</c> itself, and the app's

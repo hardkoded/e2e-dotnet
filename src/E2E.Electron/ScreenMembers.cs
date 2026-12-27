@@ -3,70 +3,64 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
+using E2E.Internal;
 
 namespace E2E.Electron;
 
 /// <summary>
-/// What this engine adds to each <c>screen</c> of a <c>context</c>: the window's own URL, a CSS locator in it, code run in its page, and its reload.
-/// The harness makes one per screen, over a context whose operations name that window. Upstream's <c>ElectronScreenMembers</c>
-/// (<c>screen-members.ts</c>), whose <c>createScreenMembers</c> is <see cref="Create"/>. Upstream's harness copies these onto the core screen; C#
-/// objects take no members at run time, so a test reads them as <c>screen.Members&lt;ElectronScreenMembers&gt;()</c> (<see cref="Screen.Members{T}"/>).
+/// What this engine adds to each <c>screen</c> of a <c>context</c>: the window's own URL and a wait for it, a CSS locator in it, code run in its
+/// page, its reload, and its mouse. Its keys are <see cref="ElectronKeyboard"/>, its <c>screen.Keyboard</c>. The harness makes one per screen, with a
+/// step builder whose calls name that window. <c>Expect.Of&lt;IElectronExpectation&gt;(members)</c> asserts on the window. Upstream's
+/// <c>ElectronScreenMembers</c> (<c>screen-members.ts</c>). Upstream's harness copies these onto the core screen; C# objects take no members at run
+/// time, so a test reads them as <c>screen.Members&lt;ElectronScreenMembers&gt;()</c> (<see cref="Screen.Members{T}"/>).
 /// </summary>
 public sealed class ElectronScreenMembers
 {
-    private readonly ElectronSurface _surface;
-    private readonly Func<OperationContext> _operation;
-    private readonly EngineFixtureContext? _context;
+    private readonly EngineFixtureContext _context;
+    private readonly Func<CancellationToken, Task<string>> _url;
+    private readonly Func<TextMatch, TimeSpan?, CancellationToken, Task> _waitForUrl;
+    private readonly Func<string, object?, CancellationToken, Task<object?>> _evaluate;
+    private readonly Func<ActionOptions?, CancellationToken, Task> _reload;
 
-    private ElectronScreenMembers(
-        ElectronSurface surface,
-        Func<OperationContext> operation,
-        EngineFixtureContext? context
-    )
+    private ElectronScreenMembers(ElectronSurface surface, Screen screen, EngineStepFactory step)
     {
-        _surface = surface;
-        _operation = operation;
-        _context = context;
+        _context = new EngineFixtureContext(screen);
+        var conditions = new WindowConditions(surface, screen);
+        Mouse = ElectronMouse.Create(surface, step);
+        _url = Url(surface, step);
+        _waitForUrl = conditions.WaitForUrl(step);
+        _evaluate = Evaluating(surface, step);
+        _reload = Reloading(surface, step);
     }
 
-    /// <summary>The members of the screen <paramref name="context"/>'s operations name. Upstream's <c>createScreenMembers</c>.</summary>
-    internal static ElectronScreenMembers Create(ElectronSurface surface, EngineFixtureContext context)
-    {
-        ArgumentNullException.ThrowIfNull(surface);
-        ArgumentNullException.ThrowIfNull(context);
-        return new ElectronScreenMembers(surface, context.Operation, context);
-    }
-
-    /// <summary>
-    /// .NET-only: the members of the screen <paramref name="operation"/> names, with no harness to record their steps and no locators. For a test that drives
-    /// the engine's surface the way the harness does.
-    /// </summary>
-    internal static ElectronScreenMembers Over(
-        ElectronSurface surface,
-        Func<OperationContext> operation,
-        Action<string, EngineStepBudget>? declared = null
-    )
+    /// <summary>The members of one screen, whose matchers name its own window. Upstream's <c>createScreenMembers</c>.</summary>
+    internal static ElectronScreenMembers Create(ElectronSurface surface, Screen screen, EngineStepFactory step)
     {
         ArgumentNullException.ThrowIfNull(surface);
-        ArgumentNullException.ThrowIfNull(operation);
-        return new ElectronScreenMembers(surface, operation, null) { Declared = declared };
+        ArgumentNullException.ThrowIfNull(screen);
+        ArgumentNullException.ThrowIfNull(step);
+        var members = new ElectronScreenMembers(surface, screen, step);
+        return EngineExtend.Expectable(members, () => new WindowConditions(surface, screen).Expectation(step));
     }
 
-    /// <summary>.NET-only: told each step's name and declared budget as it runs, for a test to assert on (upstream's test wraps the step factory).</summary>
-    internal Action<string, EngineStepBudget>? Declared { get; init; }
-
-    // Read per call: the first window is another one after a relaunch.
-    private AppWindow Window(OperationContext operation) => _surface.ScreenWindow(operation.Screen);
+    /// <summary>Pointer input to this window, in viewport CSS pixels. Upstream's <c>mouse</c>.</summary>
+    public ElectronMouse Mouse { get; }
 
     /// <summary>The window's page's current URL. Rejects with <c>ACTION_FAILED</c> once the window has closed, and on <c>screen</c> while the app has no open window or is not running, as <c>title()</c> does. Upstream's <c>url()</c>.</summary>
-    public Task<string> UrlAsync(CancellationToken cancellationToken = default) =>
-        RunAsync("url", cancellationToken, operation =>
-        {
-            operation.Signal.ThrowIfCancellationRequested();
-            return Task.FromResult(Window(operation).Page.Url());
-        });
+    public Task<string> UrlAsync(CancellationToken cancellationToken = default) => _url(cancellationToken);
 
-    /// <summary>A locator for a CSS selector in this window, for an element no role, label, text, or test id names. It matches as <c>electron.locator</c> does. Upstream's <c>locator()</c>.</summary>
+    /// <summary>
+    /// Waits for this window's URL to match: a string is an absolute URL, never a glob or a path; a <see cref="System.Text.RegularExpressions.Regex"/>
+    /// is tested against it. Rejects with <c>ASSERTION_FAILED</c> after <paramref name="timeout"/>, or else the remaining test timeout. Upstream's
+    /// <c>waitForURL</c>.
+    /// </summary>
+    public Task WaitForUrlAsync(TextMatch url, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(url);
+        return _waitForUrl(url, timeout, cancellationToken);
+    }
+
+    /// <summary>A locator for a CSS selector in this window, for an element no role, label, text, or test id names. It matches in the window's document and in each shadow root (an open one, or a closed one a script attached), one root at a time, and never enters a frame. Upstream's <c>locator()</c>.</summary>
     public Locator Locator(string selector) => FixtureArguments.SelectorLocator(_context, selector, "screen.locator()");
 
     /// <summary>
@@ -82,74 +76,78 @@ public sealed class ElectronScreenMembers
     )
     {
         ArgumentNullException.ThrowIfNull(function);
-        return RunAsync("evaluate", cancellationToken, operation =>
-        {
-            if (FixtureArguments.HoldsSecret(arg))
-            {
-                throw new ConfigurationException(
-                    "POLICY_DENIED",
-                    "screen.evaluate cannot take a secret as its argument: fill it into a field with locator.fill"
-                );
-            }
-
-            return _surface.EvaluateInWindowAsync(Window(operation), function, arg, operation, "screen.evaluate");
-        });
+        return _evaluate(function, arg, cancellationToken);
     }
 
     /// <summary>Reloads the window's document and resolves once it has loaded again. Rejects with <c>ACTION_FAILED</c> in the states <see cref="UrlAsync"/> does. Upstream's <c>reload()</c>.</summary>
-    public Task ReloadAsync(CancellationToken cancellationToken = default) =>
-        RunAsync<object?>(
-            "reload",
-            cancellationToken,
-            async operation =>
-            {
-                await _surface.ReloadWindowAsync(Window(operation), operation, "screen.reload").ConfigureAwait(false);
-                return null;
-            },
-            EngineStepBudget.Navigation
-        );
+    public Task ReloadAsync(ActionOptions? options = null, CancellationToken cancellationToken = default) =>
+        _reload(options, cancellationToken);
 
-    /// <summary>
-    /// Runs one member as a recorded <c>resource</c> step of the attempt, as upstream's <c>resource</c> operations are, or as it is without a harness.
-    /// The caller's token and the harness's both end the call; the operation takes the action timeout unless the harness set one.
-    /// </summary>
-    private async Task<T> RunAsync<T>(
-        string member,
-        CancellationToken cancellationToken,
-        Func<OperationContext, Task<T>> body,
-        EngineStepBudget? budget = null
+    private static Func<CancellationToken, Task<string>> Url(ElectronSurface surface, EngineStepFactory step)
+    {
+        var run = step.Step<CancellationToken, string>(new EngineStepOptions { Name = "screen.url" }, (call, token) =>
+            ElectronExtension.RunAsync(call, token, operation =>
+                Task.FromResult(surface.ScreenWindow(operation.Screen).Page.Url())
+            )
+        );
+        return cancellationToken => run(cancellationToken);
+    }
+
+    private static Func<string, object?, CancellationToken, Task<object?>> Evaluating(
+        ElectronSurface surface,
+        EngineStepFactory step
     )
     {
-        // Upstream's `timeout` of the step: `screen.reload` declares `navigation`, the others the action timeout.
-        Declared?.Invoke($"screen.{member}", budget ?? EngineStepBudget.Action);
-        async Task<T> Run()
-        {
-            var inherited = _operation();
-            using var linked =
-                inherited.Signal.CanBeCanceled && cancellationToken.CanBeCanceled
-                    ? CancellationTokenSource.CreateLinkedTokenSource(inherited.Signal, cancellationToken)
-                    : null;
-            var operation = inherited with
-            {
-                Timeout = budget is EngineStepBudget.HarnessBudget { Name: "navigation" }
-                    ? _context?.Root.Engine.LifecycleTimeout ?? E2EDefaults.TestTimeout
-                    : inherited.Timeout ?? E2EDefaults.ActionTimeout,
-                Signal = linked?.Token ?? (cancellationToken.CanBeCanceled ? cancellationToken : inherited.Signal),
-            };
-            return await body(operation).ConfigureAwait(false);
-        }
+        var run = step.Step<string, (object? Arg, CancellationToken Token), object?>(
+            new EngineStepOptions { Name = "screen.evaluate" },
+            (call, function, bound) => ElectronExtension.RunAsync(call, bound.Token, operation =>
+                {
+                    if (FixtureArguments.HoldsSecret(bound.Arg))
+                    {
+                        throw new ConfigurationException(
+                            "POLICY_DENIED",
+                            "screen.evaluate cannot take a secret as its argument: fill it into a field with locator.fill"
+                        );
+                    }
 
-        return _context is null
-            ? await Run().ConfigureAwait(false)
-            : await _context
-                .RunOperationAsync(
-                    StepKind.Resource,
-                    $"screen.{member}",
-                    "",
-                    Run,
-                    null,
-                    budget ?? EngineStepBudget.None
-                )
-                .ConfigureAwait(false);
+                    return surface.EvaluateInWindowAsync(
+                        surface.ScreenWindow(operation.Screen),
+                        function,
+                        bound.Arg,
+                        operation,
+                        "screen.evaluate"
+                    );
+                })
+        );
+        return (function, arg, cancellationToken) => run(function, (arg, cancellationToken));
+    }
+
+    private static Func<ActionOptions?, CancellationToken, Task> Reloading(
+        ElectronSurface surface,
+        EngineStepFactory step
+    )
+    {
+        var run = step.Step<ActionOptions?, CancellationToken, bool>(
+            new EngineStepOptions
+            {
+                Name = "screen.reload",
+                Timeout = args =>
+                    (args[0] as ActionOptions)?.Timeout is { } timeout
+                        ? EngineStepBudget.Of(timeout)
+                        : EngineStepBudget.Navigation,
+            },
+            (call, _, token) => ElectronExtension.RunAsync(call, token, async operation =>
+                {
+                    await surface
+                        .ReloadWindowAsync(surface.ScreenWindow(operation.Screen), operation, "screen.reload")
+                        .ConfigureAwait(false);
+                    return true;
+                })
+        );
+        return (options, cancellationToken) =>
+        {
+            Keyboard.CheckOptions("screen.reload", options);
+            return run(options, cancellationToken);
+        };
     }
 }

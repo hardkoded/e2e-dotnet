@@ -40,6 +40,25 @@ public sealed class QuitTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Recognizes_a_quit_veto_registered_after_launch()
+    {
+        var app = _launch.AppWith($$"""app.whenReady().then(() => { {{Loaded}}; });""");
+        await app.LaunchAsync();
+        await app.App.EvaluateAsync(
+            "({ app: main }) => { main.once('before-quit', (event) => event.preventDefault()); main.quit(); }",
+            null
+        );
+        using var budget = new global::E2E.Electron.Budget(
+            Operation(TimeSpan.FromSeconds(2), CancellationToken.None),
+            "app.open"
+        );
+        await app.App.WaitForPendingExitAsync(budget);
+        Assert.True(app.App.Running);
+        var quitting = await app.App.EvaluateAsync("() => Reflect.get(globalThis, Symbol.for('e2e.quitting'))", null);
+        Assert.Equal("false", JsonSerializer.Serialize(quitting));
+    }
+
+    [Fact]
     public async Task Notices_an_app_that_quits_on_its_own_and_says_how()
     {
         var app = _launch.AppWith($$"""app.whenReady().then(() => { {{Loaded}}; });""");

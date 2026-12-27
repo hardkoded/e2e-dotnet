@@ -43,7 +43,6 @@ public sealed class ContextAppsAndSettingsTests
             var info = new EngineScreen(OperationContext.FirstScreen, "", false, true);
 
             var context = Assert.IsType<Device>(extension.Context);
-            Assert.Same(context, extension.Aliases![MobileEngine.FixtureName]);
             Assert.NotNull(typeof(Device).GetMethod("SetLocaleAsync", BindingFlags.Public | BindingFlags.Instance));
             var contextMembers = typeof(Device)
                 .GetMethods(BindingFlags.Public | BindingFlags.Instance)
