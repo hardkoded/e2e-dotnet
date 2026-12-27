@@ -136,7 +136,7 @@ public sealed partial class Agent
                     )
                 )
                 .ConfigureAwait(false);
-            feed.ArmAfter(new RecordedAction { Kind = "drag" }, reached, replaying: true);
+            dispatcher.ArmAfter(new RecordedAction { Kind = "drag" }, reached, replaying: true);
         }
 
         private Task ClickAsync(
@@ -206,7 +206,7 @@ public sealed partial class Agent
                         .ConfigureAwait(false);
                 })
                 .ConfigureAwait(false);
-            feed.ArmAfter(new RecordedAction { Kind = "fill", Value = armed });
+            dispatcher.ArmAfter(new RecordedAction { Kind = "fill", Value = armed });
         }
 
         public Task ClearAsync(ExecutorTarget target, CancellationToken cancellationToken = default) =>
@@ -237,7 +237,7 @@ public sealed partial class Agent
                     budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout, cancellationToken)
                 )
                 .ConfigureAwait(false);
-            feed.ArmAfter(new RecordedAction { Kind = "typeText" });
+            dispatcher.ArmAfter(new RecordedAction { Kind = "typeText" });
         }
 
         public async Task PressKeyAsync(string key, CancellationToken cancellationToken = default)
@@ -250,7 +250,7 @@ public sealed partial class Agent
                     budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout, cancellationToken)
                 )
                 .ConfigureAwait(false);
-            feed.ArmAfter(new RecordedAction { Kind = "pressKey" });
+            dispatcher.ArmAfter(new RecordedAction { Kind = "pressKey" });
         }
 
         public async Task DismissKeyboardAsync(CancellationToken cancellationToken = default)
@@ -260,7 +260,7 @@ public sealed partial class Agent
                     budget.ActionOperation(OperationContext.Agent, scope.ActionTimeout, cancellationToken)
                 )
                 .ConfigureAwait(false);
-            feed.ArmAfter(new RecordedAction { Kind = "dismissKeyboard" });
+            dispatcher.ArmAfter(new RecordedAction { Kind = "dismissKeyboard" }, replaying: true);
         }
 
         public Task SelectAsync(ExecutorTarget target, string value, CancellationToken cancellationToken = default) =>
@@ -308,7 +308,7 @@ public sealed partial class Agent
             // A scroll to a text that only paged has read the screen it left, so nothing is left to change (upstream's armAfter).
             if (scope.Target.Verbs.Contains("scrollTo"))
             {
-                feed.ArmAfter(new RecordedAction { Kind = "scrollUntil" });
+                dispatcher.ArmAfter(new RecordedAction { Kind = "scrollUntil" });
             }
         }
 
@@ -342,7 +342,7 @@ public sealed partial class Agent
                         .ConfigureAwait(false);
                 }
 
-                feed.ArmAfter(new RecordedAction { Kind = "scroll" });
+                dispatcher.ArmAfter(new RecordedAction { Kind = "scroll" });
             }
         }
 
@@ -355,7 +355,7 @@ public sealed partial class Agent
                     ? scope.Target.App.OpenLinkAsync(url.Trim(), operation)
                     : scope.Target.App.OpenAsync(url.Trim(), operation)
             ).ConfigureAwait(false);
-            feed.ArmAfter(new RecordedAction { Kind = "navigate" });
+            dispatcher.ArmAfter(new RecordedAction { Kind = "navigate" });
         }
 
         public async Task BackAsync(CancellationToken cancellationToken = default)
@@ -363,7 +363,7 @@ public sealed partial class Agent
             await scope
                 .Target.App.BackAsync(budget.Operation(OperationContext.Agent, scope.ActionTimeout, cancellationToken))
                 .ConfigureAwait(false);
-            feed.ArmAfter(new RecordedAction { Kind = "back" });
+            dispatcher.ArmAfter(new RecordedAction { Kind = "back" });
         }
 
         public async Task ResizeAsync(TraceViewport size, CancellationToken cancellationToken = default)
@@ -376,7 +376,7 @@ public sealed partial class Agent
                 )
                 .ConfigureAwait(false);
             scope.Steps.AttachViewport(new StepViewport(viewport.Width, viewport.Height, 1));
-            feed.ArmAfter(new RecordedAction { Kind = "resize" });
+            dispatcher.ArmAfter(new RecordedAction { Kind = "resize" });
         }
 
         public async Task SwitchTabAsync(int tab, CancellationToken cancellationToken = default)
@@ -387,7 +387,7 @@ public sealed partial class Agent
                     budget.Operation(OperationContext.Agent, scope.ActionTimeout, cancellationToken)
                 )
                 .ConfigureAwait(false);
-            feed.ArmAfter(new RecordedAction { Kind = "switchTab", Tab = tab - 1 }, replaying: true);
+            dispatcher.ArmAfter(new RecordedAction { Kind = "switchTab", Tab = tab - 1 }, replaying: true);
         }
 
         public async Task CloseTabAsync(int tab, CancellationToken cancellationToken = default)
@@ -398,7 +398,7 @@ public sealed partial class Agent
                     budget.Operation(OperationContext.Agent, scope.ActionTimeout, cancellationToken)
                 )
                 .ConfigureAwait(false);
-            feed.ArmAfter(new RecordedAction { Kind = "closeTab" });
+            dispatcher.ArmAfter(new RecordedAction { Kind = "closeTab" });
         }
 
         // A recorded bare point goes to the engine as given and arms the next look; the replay commits the action as recorded. The result's
@@ -413,7 +413,7 @@ public sealed partial class Agent
                 )
                 .ConfigureAwait(false);
             _tapped = point;
-            feed.ArmAfter(new RecordedAction { Kind = "tapAt" });
+            dispatcher.ArmAfter(new RecordedAction { Kind = "tapAt" });
             return new PointTapResult(point, null, "");
         }
 
@@ -427,7 +427,7 @@ public sealed partial class Agent
                 )
                 .ConfigureAwait(false);
             _tapped = point;
-            feed.ArmAfter(new RecordedAction { Kind = "hoverAt" });
+            dispatcher.ArmAfter(new RecordedAction { Kind = "hoverAt" });
             return new PointTapResult(point, null, "");
         }
 
@@ -445,7 +445,7 @@ public sealed partial class Agent
                 )
                 .ConfigureAwait(false);
             _dragged = (from, to);
-            feed.ArmAfter(new RecordedAction { Kind = "dragAt" });
+            dispatcher.ArmAfter(new RecordedAction { Kind = "dragAt" });
             return new PointDragResult(from, to, null, null, "");
         }
 
@@ -463,7 +463,7 @@ public sealed partial class Agent
                 )
                 .ConfigureAwait(false);
             _dragged = (from, to);
-            feed.ArmAfter(new RecordedAction { Kind = "swipeAt" });
+            dispatcher.ArmAfter(new RecordedAction { Kind = "swipeAt" });
             return new PointDragResult(from, to, null, null, "");
         }
 
@@ -509,7 +509,7 @@ public sealed partial class Agent
                 .ConfigureAwait(false);
             // Upstream's replay acts through the dispatcher, whose armAfter reads the key and the node it acted on: a caret key on the focused
             // text field arms no change wait while replaying (changeWaitAfter).
-            feed.ArmAfter(
+            dispatcher.ArmAfter(
                 new RecordedAction
                 {
                     Kind = kind,

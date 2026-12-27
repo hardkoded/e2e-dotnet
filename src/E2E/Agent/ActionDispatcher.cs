@@ -654,7 +654,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                     if (repeat > 0)
                     {
                         // Each later repeat reads a settled screen first, and pages the list as that screen shows it.
-                        _feed.ArmAfter(actions[^1], replaying: _accounting.ReplayingTrace);
+                        ArmAfter(actions[^1], replaying: _accounting.ReplayingTrace);
                         await _feed.ObserveAsync(SettleMode.HeldStill, "page", token).ConfigureAwait(false);
                     }
 
@@ -1367,7 +1367,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
         if (recorded.Kind != "scrollUntil" || _scope.Target.Verbs.Contains("scrollTo"))
         {
             _actedFrom = _feed.Latest;
-            _feed.ArmAfter(recorded, node, _accounting.ReplayingTrace);
+            ArmAfter(recorded, node, _accounting.ReplayingTrace);
         }
         else if (recorded.Screens > 0)
         {
@@ -1376,6 +1376,65 @@ internal sealed partial class ActionDispatcher : IExecutorActions
 
         return NotifyAsync(recorded, ActionSource.Model);
     }
+
+    /// <summary>
+    /// Upstream's <c>armAfter</c>: arms the change wait the committed action's settle policy asks for, against the newest
+    /// observation's shape, so the next settled look reads the screen after the effect rather than before. An action whose
+    /// effect the tree cannot show, or shows at once (<see cref="SettlePolicy.ChangeWaitAfter"/>), arms nothing. The newest
+    /// observation is the one the action was resolved against. Only an isolated replayed switch between known tabs can be
+    /// confirmed by tab metadata alone: a prior action such as a tap that opened a popup may still be updating the page we
+    /// return to. A replayed keyboard dismissal that was hidden before and stays hidden across the first two stable
+    /// captures ends its wait early too; when a keyboard actually closes, the next tap target can still be moving.
+    /// </summary>
+    internal void ArmAfter(RecordedAction action, SemanticNode? node = null, bool? replaying = null)
+    {
+        if (action.Kind == "scrollUntil" && !_scope.Target.Verbs.Contains("scrollTo"))
+        {
+            return;
+        }
+
+        _feed.MarkActing();
+        var isReplaying = replaying ?? _accounting.ReplayingTrace;
+        if (SettlePolicy.ChangeWaitAfter(action, node, isReplaying) is not { } wait)
+        {
+            return;
+        }
+
+        var before = _feed.LatestLook;
+        ConfirmsChange<SessionObservation>? confirmsChange = null;
+        if (
+            isReplaying
+            && action.Kind == "switchTab"
+            && before is not null
+            && AgentObservation.TabsOf(before) is { } tabs
+            && tabs.Active != action.Tab + 1
+        )
+        {
+            var count = tabs.Count;
+            bool OnTab(SessionObservation seen) =>
+                AgentObservation.TabsOf(seen) is { } seenTabs
+                && seenTabs.Active == action.Tab + 1
+                && seenTabs.Count == count;
+            confirmsChange = (previous, current, _) => OnTab(previous) && OnTab(current);
+        }
+        else if (isReplaying && action.Kind == "dismissKeyboard" && KeyboardIsHidden(before))
+        {
+            confirmsChange = (previous, current, firstPair) =>
+                firstPair && KeyboardIsHidden(previous) && KeyboardIsHidden(current);
+        }
+
+        _feed.ArmChange(wait, confirmsChange);
+    }
+
+    // Upstream's keyboardIsHidden: a semantic capture that measured the keyboard hidden, is complete, and is not transitional.
+    // Upstream checks the prepared capture, whose truncated flag includes the observation byte-budget cut; the port settles raw
+    // looks, so it reads the prepared capture the feed keeps for the look.
+    private bool KeyboardIsHidden(SessionObservation? seen) =>
+        seen is not null
+        && string.Equals(seen.Kind, "semantic", StringComparison.Ordinal)
+        && seen.KeyboardVisible == false
+        && !_feed.PreparedOf(seen).Truncated
+        && !AgentObservation.IsTransitional(seen);
 
     /// <summary>
     /// Upstream's <c>notify</c>: hands one completed action to the test's <c>OnAction</c> hook once the screen it left settles as
@@ -1511,7 +1570,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                     }
                     finally
                     {
-                        _feed.ArmAfter(gap!, replaying: _accounting.ReplayingTrace);
+                        ArmAfter(gap!, replaying: _accounting.ReplayingTrace);
                     }
                 }
                 else
