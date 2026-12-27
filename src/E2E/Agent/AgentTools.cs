@@ -87,6 +87,70 @@ public static class AgentTools
         ["ASSERTION_FAILED", "ASSERTION_INCONCLUSIVE"]
     );
 
+    // Upstream's CHECKS_RULE: how the model writes result checks when recording a step for replay.
+    private const string ChecksRule =
+        "This step is recorded for replay. With a passed verdict, send verify: one to six checks a replay runs on the screen to confirm it reached the same outcome. "
+        + "Write each check from a screen you have seen after the step's last action, never from what you expect it to show. "
+        + "Check what this step changed, on its own subject and with its exact amount (the row of the item it added, the total after the change, the box it ticked), not the page chrome or anything already true before the step. "
+        + "For a result on screen, send its current node id and the property to check, e.g. {\"node\":\"n42\",\"check\":\"exact\",\"expected\":\"Order confirmed\"}. The runner builds a locator. For hidden or count use a locator instead, scoped by a parent testId in withinTestId. "
+        + "Use the smallest set that proves the result. Check exact result text, including the subject and amount. A heading alone cannot prove a submission. Use contains only alongside a positive result. Never quote passwords, tokens or codes in a check or summary. Include the exact content of any new alert. Use withinTestId for count and pair any disappearance with a fresh positive result such as the deletion confirmation. "
+        + "Avoid values the app generates on each run (ids, timestamps, order numbers) unless the step is about them. "
+        + "For a changing measurement required to be greater than zero use pattern with one {positive} slot, e.g. \"Download {positive} Mbps\". For a new generated number use \"Order #{integer}\". Keep requested values, amounts, counts and existing record IDs exact. "
+        + "Leave verify out when the screen offers nothing stable and specific to check: the step is then not cached, which is safe.";
+
+    private static JsonObject VerifySchema()
+    {
+        JsonObject Field(string description) =>
+            new()
+            {
+                ["type"] = "string",
+                ["minLength"] = 1,
+                ["maxLength"] = 240,
+                ["description"] = description,
+            };
+        var check = new JsonObject
+        {
+            ["type"] = "object",
+            ["additionalProperties"] = false,
+            ["properties"] = new JsonObject
+            {
+                ["node"] = Field(
+                    "Observation id such as n42. Use alone with check and expected, never with locator fields."
+                ),
+                ["testId"] = Field("The node's testid, as the screen lists it."),
+                ["role"] = Field("The node's role, as the screen lists it; include name for visible."),
+                ["name"] = Field("With role only: the node's whole accessible name."),
+                ["text"] = Field("The node's whole visible text, when it has no testId and no distinct role and name."),
+                ["withinTestId"] = Field("The testId of one parent the node sits inside."),
+                ["check"] = new JsonObject
+                {
+                    ["type"] = "string",
+                    ["enum"] = new JsonArray([
+                        .. Checks.ReplayPredicates.Select(predicate => (JsonNode)JsonValue.Create(predicate)!),
+                    ]),
+                    ["description"] =
+                        "visible or hidden: the node is shown or gone. checked or unchecked: a checkbox, switch, or radio state. exact or contains: the node's text equals or contains expected. pattern: the node's whole text equals expected, where one {positive} or {integer} stands for a number. value: an input holds expected. count: exactly expected nodes match.",
+                },
+                ["expected"] = new JsonObject
+                {
+                    ["type"] = "string",
+                    ["maxLength"] = 240,
+                    ["description"] =
+                        "Only with exact, contains, pattern, value (the text) or count (a whole number such as \"3\").",
+                },
+            },
+            ["required"] = new JsonArray("check"),
+        };
+        return new JsonObject
+        {
+            ["type"] = "array",
+            ["minItems"] = 1,
+            ["maxItems"] = Checks.MaxVerifyChecks,
+            ["items"] = check,
+            ["description"] = "With status passed only. " + ChecksRule,
+        };
+    }
+
     private static readonly ModelTool Observe = Tool(
         "observe",
         "Look at the screen again and get what changed since the screen you last received. Action results already include their changes, so call this only after waiting for something in progress, or to check whether a press that commits something (a save, a submit, a delete) went through; never to re-read another action's result.",
@@ -592,8 +656,29 @@ public static class AgentTools
     /// The step's kind. On <see cref="ExecutorStepKind.Act"/>, <c>ASSERTION_INCONCLUSIVE</c> is dropped from a failed verdict the same
     /// way, since only an assertion can be inconclusive. Omit it to keep every code a failed verdict sends.
     /// </param>
-    public static VerdictTool CreateVerdictTool(ExecutorStepKind? kind = null) =>
-        new(Tool(VerdictTool.Name, "End the step with a verdict. blocked requires errorCode.", Done), kind);
+    /// <param name="options">Upstream's <c>VerdictToolOptions</c>: whether the tool offers <c>verify</c>.</param>
+    public static VerdictTool CreateVerdictTool(ExecutorStepKind? kind = null, VerdictToolOptions? options = null)
+    {
+        var withChecks =
+            (options?.Checks == true || options?.RecordChecks is not null) && kind != ExecutorStepKind.Assert;
+        var schema = withChecks
+            ? VerdictSchema(
+                ["passed", "failed", "blocked"],
+                ModelErrorCodes,
+                "Why the step failed or what blocked it. Only with status failed or blocked; a passed step carries none.",
+                checks: true
+            )
+            : Done;
+        return new(
+            Tool(
+                VerdictTool.Name,
+                "Conclude the step with the final verdict. passed = the application behaved as required and you verified it. failed = the application did not behave as required. blocked = credentials, environment, or test setup prevented a product verdict; blocked requires errorCode.",
+                schema
+            ),
+            kind,
+            options
+        );
+    }
 
     /// <summary>
     /// Upstream's <c>createGrammarTools</c>: the built-in agent's action tools for the verbs the step's engine supports, each answering what
@@ -640,11 +725,15 @@ public static class AgentTools
                 "The grammar tools drive the context of a step the runtime opened; they cannot run on a context built by hand."
             );
         var asserting = (options?.Kind ?? context.Step.Kind) == ExecutorStepKind.Assert;
-        // An assertion offers the project tools that read the app, and none that change it (upstream's projectTools).
+        // An assertion or a verify-only replay offers the project tools that read the app, and none that change it
+        // (upstream's projectTools).
         var project = tools is null
             ? new Dictionary<string, AgentTool>()
             : tools
-                .Where(pair => pair.Value.AppliesTo(context.Target.Platform) && (!asserting || !pair.Value.Mutates))
+                .Where(pair =>
+                    pair.Value.AppliesTo(context.Target.Platform)
+                    && (!(asserting || context.VerifyOnly) || !pair.Value.Mutates)
+                )
                 .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
         var offered = project.Select(pair => Project(pair.Key, pair.Value)).ToList();
         var guard = options?.Guard;
@@ -665,7 +754,15 @@ public static class AgentTools
                 options?.SaveScreenshot is not null,
                 options?.InputParams ?? context.Step.InputParams
             )
-            .Where(definition => !asserting || AssertionOffers(definition.Name, project, context.Step.Vision))
+            .Where(definition =>
+                context.VerifyOnly
+                    ? (
+                        project.TryGetValue(definition.Name, out var own)
+                            ? !own.Mutates
+                            : definition.Name is "observe" or ScreenshotName
+                    )
+                    : !asserting || AssertionOffers(definition.Name, project, context.Step.Vision)
+            )
             .Select(definition =>
                 MarkWaiting(
                     definition,
@@ -946,6 +1043,65 @@ public static class AgentTools
                     foreach (var element in value.EnumerateArray())
                     {
                         CheckValue(items, element, [.. path, index++], issues);
+                    }
+                }
+
+                break;
+            case "object":
+                if (
+                    value.ValueKind != JsonValueKind.Object
+                    || !schema.TryGetProperty("properties", out var properties)
+                    || properties.ValueKind != JsonValueKind.Object
+                )
+                {
+                    break;
+                }
+
+                var requiredNames =
+                    schema.TryGetProperty("required", out var nestedRequired)
+                    && nestedRequired.ValueKind == JsonValueKind.Array
+                        ? nestedRequired.EnumerateArray().Select(name => name.GetString()).ToHashSet()
+                        : [];
+                foreach (var property in properties.EnumerateObject())
+                {
+                    if (!value.TryGetProperty(property.Name, out var nestedValue))
+                    {
+                        if (requiredNames.Contains(property.Name) && ExpectedType(property.Value) is { } missing)
+                        {
+                            issues.Add(InvalidType(missing, "undefined", [.. path, property.Name]));
+                        }
+
+                        continue;
+                    }
+
+                    CheckValue(property.Value, nestedValue, [.. path, property.Name], issues);
+                }
+
+                if (
+                    schema.TryGetProperty("additionalProperties", out var additional)
+                    && additional.ValueKind == JsonValueKind.False
+                )
+                {
+                    var nestedKeys = value
+                        .EnumerateObject()
+                        .Select(property => property.Name)
+                        .Where(name => !properties.TryGetProperty(name, out _))
+                        .ToList();
+                    if (nestedKeys.Count > 0)
+                    {
+                        issues.Add(
+                            new Dictionary<string, object>
+                            {
+                                ["code"] = "unrecognized_keys",
+                                ["keys"] = nestedKeys,
+                                ["path"] = path,
+                                ["message"] =
+                                    "Unrecognized key"
+                                    + (nestedKeys.Count > 1 ? "s" : "")
+                                    + ": "
+                                    + string.Join(", ", nestedKeys.Select(key => "\"" + key + "\"")),
+                            }
+                        );
                     }
                 }
 
@@ -1414,23 +1570,52 @@ public static class AgentTools
         return JsonSerializer.SerializeToElement(root);
     }
 
-    private static JsonElement VerdictSchema(string[] statuses, string[] codes, string? codeDescription = null)
+    private static JsonElement VerdictSchema(
+        string[] statuses,
+        string[] codes,
+        string? codeDescription = null,
+        bool checks = false
+    )
     {
-        var codeProperty = codeDescription is null
-            ? $$"""{ "type": "string", "enum": {{JsonSerializer.Serialize(codes)}} }"""
-            : $$"""{ "type": "string", "enum": {{JsonSerializer.Serialize(codes)}}, "description": {{JsonSerializer.Serialize(codeDescription)}} }""";
-        return Parse(
-            $$"""
+        var codeProperty = new JsonObject
+        {
+            ["type"] = "string",
+            ["enum"] = new JsonArray([.. codes.Select(code => (JsonNode)JsonValue.Create(code)!)]),
+        };
+        if (codeDescription is not null)
+        {
+            codeProperty["description"] = codeDescription;
+        }
+
+        var properties = new JsonObject
+        {
+            ["status"] = new JsonObject
             {
-              "type": "object",
-              "properties": {
-                "status": { "type": "string", "enum": {{JsonSerializer.Serialize(statuses)}} },
-                "summary": { "type": "string", "minLength": 1, "maxLength": {{MaxVerdictSummaryChars}}, "description": "One to three sentences for the next step: what you did, what the screen shows now, and any value it will need (a name or id you created, a message you saw). No page narration; under 400 characters." },
-                "errorCode": {{codeProperty}}
-              },
-              "required": ["status", "summary"]
+                ["type"] = "string",
+                ["enum"] = new JsonArray([.. statuses.Select(status => (JsonNode)JsonValue.Create(status)!)]),
+            },
+            ["summary"] = new JsonObject
+            {
+                ["type"] = "string",
+                ["minLength"] = 1,
+                ["maxLength"] = MaxVerdictSummaryChars,
+                ["description"] =
+                    "One to three sentences for the next step: what you did, what the screen shows now, and any value it will need (a name or id you created, a message you saw). No page narration; under 400 characters.",
+            },
+            ["errorCode"] = codeProperty,
+        };
+        if (checks)
+        {
+            properties["verify"] = VerifySchema();
+        }
+
+        return JsonSerializer.SerializeToElement(
+            new JsonObject
+            {
+                ["type"] = "object",
+                ["properties"] = properties,
+                ["required"] = new JsonArray("status", "summary"),
             }
-            """
         );
     }
 
@@ -1557,6 +1742,19 @@ public sealed class GrammarToolsOptions
     internal Func<string, CancellationToken, Task<string>>? SaveScreenshot { get; init; }
 }
 
+/// <summary>Upstream's <c>VerdictToolOptions</c>: whether the conclusion tool offers <c>verify</c> beside the verdict.</summary>
+public sealed class VerdictToolOptions
+{
+    /// <summary>Offers <c>verify</c>, validating each proposal with <c>readChecks</c> (upstream's <c>checks: true</c>).</summary>
+    public bool Checks { get; init; }
+
+    /// <summary>
+    /// Offers <c>verify</c>, turning each proposal into durable checks with this callback (upstream's function form of
+    /// <c>checks</c>). The session supplies it when recording.
+    /// </summary>
+    public RecordChecksDelegate? RecordChecks { get; init; }
+}
+
 /// <summary>
 /// Upstream's <c>VerdictTool</c>: the conclusion tool, the policy that accepts or refuses the verdict a call carries, and the verdict it
 /// collected. Made by <see cref="AgentTools.CreateVerdictTool"/>; the tool loop adds one to every vocabulary, so an executor of its own that
@@ -1569,10 +1767,13 @@ public sealed class VerdictTool
 
     private readonly ExecutorStepKind? _kind;
 
-    internal VerdictTool(ModelTool tool, ExecutorStepKind? kind = null)
+    private readonly VerdictToolOptions? _options;
+
+    internal VerdictTool(ModelTool tool, ExecutorStepKind? kind = null, VerdictToolOptions? options = null)
     {
         Tool = tool;
         _kind = kind;
+        _options = options;
     }
 
     /// <summary>The name the model calls to end a step.</summary>
@@ -1615,7 +1816,8 @@ public sealed class VerdictTool
                     _ => StepVerdictStatus.Failed,
                 },
                 outcome.Summary ?? "",
-                outcome.Code
+                outcome.Code,
+                outcome.Verify
             );
         }
 
@@ -1683,7 +1885,39 @@ public sealed class VerdictTool
             );
         }
 
-        return ToolOutcome.Finish(status, summary, code, dropped, assertionOnly);
+        var withChecks =
+            (_options?.Checks == true || _options?.RecordChecks is not null) && _kind != ExecutorStepKind.Assert;
+        ReplayCheckDecision decision = new(null);
+        if (withChecks && string.Equals(status, "passed", StringComparison.Ordinal))
+        {
+            JsonNode? proposal = null;
+            if (
+                call.Arguments.ValueKind == JsonValueKind.Object
+                && call.Arguments.TryGetProperty("verify", out var verify)
+                && verify.ValueKind != JsonValueKind.Undefined
+            )
+            {
+                proposal = JsonNode.Parse(verify.GetRawText());
+            }
+
+            decision =
+                proposal is not null && _options?.RecordChecks is { } recordChecks
+                    ? recordChecks(proposal)
+                    : new ReplayCheckDecision(proposal is null ? null : Checks.ReadChecks(proposal));
+        }
+
+        if (decision.Rejection is { } rejection)
+        {
+            return ToolOutcome.Reject(
+                "Rejected: "
+                    + rejection
+                    + ". Do not repeat the action. Observe again, correct verify, or fail the step if the outcome is wrong. If successful but unverifiable, omit verify to finish uncached."
+            );
+        }
+
+        var uncheckedStep =
+            withChecks && string.Equals(status, "passed", StringComparison.Ordinal) && decision.Checks is null;
+        return ToolOutcome.Finish(status, summary, code, dropped, assertionOnly, decision.Checks, uncheckedStep);
     }
 }
 

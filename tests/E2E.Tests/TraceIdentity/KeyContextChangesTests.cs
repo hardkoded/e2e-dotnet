@@ -8,7 +8,7 @@ namespace E2E.Tests.TraceIdentity;
 public sealed class KeyContextChangesTests
 {
     private static readonly TraceKeyContext Context = new(
-        "trace-1",
+        "trace-2",
         "conservative/6",
         new string('p', 64),
         "web",
@@ -30,7 +30,7 @@ public sealed class KeyContextChangesTests
     [Fact]
     public void Says_nothing_for_an_entry_that_recorded_no_context_or_the_same_one()
     {
-        Assert.Empty(Identity.KeyContextChanges(null, Context));
+        Assert.Empty(Identity.KeyContextChanges((TraceKeyContext?)null, Context));
         Assert.Empty(Identity.KeyContextChanges(Context, Context));
     }
 }

@@ -336,7 +336,8 @@ JsonObject? ReplayProfile(object? overrides = null)
 
 
 Effective non-secret settings that distinguish replays, including factory defaults: a plain object of the values that change what the
-agent sees, or null for the default settings (upstream's `replayProfile`). It only affects agent replay.
+agent sees, or null for the default settings (upstream's `replayProfile`). It only affects agent replay. An engine that does not
+implement it keys recordings on the launch's own `overrides`.
 
 **Parameters**
 

@@ -990,8 +990,8 @@ public sealed partial class DevicePool
         }
     }
 
-    /// <summary>Whether a binding drives a device on this machine's own daemon, rather than a provider's lease. Upstream's <c>isLocal</c>.</summary>
-    private static bool IsLocal(SlotBinding binding) =>
+    /// <summary>Whether a binding drives a device on this machine's own daemon, rather than a provider's lease or a remote daemon. Upstream's <c>isLocal</c>.</summary>
+    internal static bool IsLocal(SlotBinding binding) =>
         binding.Daemon is null && binding.Client is null && binding.LeaseId is null;
 
     /// <summary>

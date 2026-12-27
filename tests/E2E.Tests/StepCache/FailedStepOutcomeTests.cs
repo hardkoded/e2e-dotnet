@@ -7,7 +7,7 @@ namespace E2E.Tests.StepCache;
 public sealed class FailedStepOutcomeTests
 {
     [Fact]
-    public void Reads_a_cancellation_and_a_model_that_never_answered_as_no_verdict_and_every_other_failure_as_failed()
+    public void Classifies_cancellations_and_unreachable_models_as_no_verdict_and_every_other_failure_as_failed()
     {
         foreach (var code in new[] { "CANCELLED", "MODEL_PROVIDER_FAILED", "MODEL_UNAVAILABLE" })
         {

@@ -664,7 +664,7 @@ public sealed partial class Agent
         var judgment = await AskAsync(
                 api,
                 AgentProtocol.JudgmentSchemaName,
-                AgentProtocol.JudgmentSchema,
+                AgentProtocol.LiveJudgmentSchema,
                 ReadJudgment,
                 "The judge did not answer with an agent-judgment-2 object: ",
                 new CallCount(callsLeft),
@@ -2005,6 +2005,20 @@ public sealed class CacheInfo
             Entry = Entry,
             RecordedBy = recordedBy,
         };
+
+    internal CacheInfo WithDetail(string detail) =>
+        new()
+        {
+            Mode = Mode,
+            Reason = Reason,
+            Derived = Derived,
+            ReplayedActions = ReplayedActions,
+            TotalActions = TotalActions,
+            Detail = detail,
+            NotRecorded = NotRecorded,
+            Entry = Entry,
+            RecordedBy = RecordedBy,
+        };
 }
 
 /// <summary>The vision hint a judgment made from the tree alone carries, so the failing test names the remedy where it is read.</summary>
@@ -2274,6 +2288,9 @@ internal sealed class AttemptScope : ISecretFillRuntime
     /// <summary>Whether the result id and artifact directory include <see cref="TargetName"/>, as upstream's result id always does (for a multi-target run).</summary>
     public bool TargetScopedResults { get; init; }
 
+    /// <summary>Which run of the test this is under repeat-each, 0 for the first; upstream's <c>pair.repeat</c>.</summary>
+    public int Repeat { get; init; }
+
     /// <summary>The full name of the test's class, upstream's test file; see <see cref="E2ESessionOptions.TestFile"/>.</summary>
     public string? TestFile { get; init; }
 
@@ -2369,6 +2386,9 @@ internal sealed class AttemptScope : ISecretFillRuntime
     public TimeSpan ReplayTimeout { get; init; } = E2EDefaults.ReplayTimeout;
 
     public TimeSpan StepTimeout { get; init; } = E2EDefaults.StepTimeout;
+
+    /// <summary>The project's assertion timeout, which a cached replay waits for its checks to hold (upstream's <c>config.assertionTimeout</c>).</summary>
+    public TimeSpan AssertionTimeout { get; init; } = E2EDefaults.AssertionTimeout;
 
     public Func<CancellationToken> Token { get; init; } = static () => CancellationToken.None;
 
@@ -2905,6 +2925,9 @@ internal sealed class PendingAct
     public int RecordedActions { get; set; }
 
     public CacheEntry? Entry { get; set; }
+
+    /// <summary>The step's redactor, when the settlement writes or completes this act's recording (upstream's <c>staged.redact</c>).</summary>
+    public Func<string, string>? Redact { get; init; }
 }
 
 internal readonly record struct Verdict(string Status, string? Summary, string? Code);
@@ -2934,6 +2957,9 @@ internal sealed class ToolOutcome
 
     /// <summary>The screenshot that goes with <see cref="Content"/>, when the tool took one.</summary>
     public ExecutorPixels? Pixels { get; init; }
+
+    /// <summary>On an accepted passed verdict of a recorded step: the replay checks it carried.</summary>
+    public IReadOnlyList<ReplayCheck>? Verify { get; init; }
 
     public static ToolOutcome Ok(string content) => new() { Content = content, Succeeded = true };
 
@@ -2965,12 +2991,14 @@ internal sealed class ToolOutcome
         string? summary,
         string? code,
         string? droppedCode = null,
-        bool assertionOnly = false
+        bool assertionOnly = false,
+        IReadOnlyList<ReplayCheck>? verify = null,
+        bool uncheckedStep = false
     ) =>
         new()
         {
             Content =
-                droppedCode is null ? "Step concluded."
+                droppedCode is null ? "Step concluded." + (uncheckedStep ? UncheckedNotice : "")
                 : assertionOnly
                     ? "Step concluded as "
                         + status
@@ -2979,11 +3007,16 @@ internal sealed class ToolOutcome
                         + " you sent applies only to assertions and was ignored."
                 : "Step concluded as passed; the errorCode"
                     + (droppedCode.Length == 0 ? "" : " " + droppedCode)
-                    + " you sent does not apply to a passed verdict and was ignored.",
+                    + " you sent does not apply to a passed verdict and was ignored."
+                    + (uncheckedStep ? UncheckedNotice : ""),
             Succeeded = true,
             Done = true,
             Status = status,
             Summary = summary,
             Code = code,
+            Verify = verify,
         };
+
+    private const string UncheckedNotice =
+        " No usable verify came with it, so this step will not replay from the cache.";
 }

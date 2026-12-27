@@ -26,6 +26,16 @@ internal interface IReplayHost
     /// </summary>
     Task<PreparedObservation> ObserveAsync(SettleMode mode);
 
+    /// <summary>
+    /// Upstream's <c>observe(mode, target, clock)</c>: a capture bounded by the replay's <paramref name="clock"/>, for a
+    /// target's wait or the recorded-path check. A host that ignores the clock is still a valid host (.NET-only default).
+    /// </summary>
+    Task<PreparedObservation> ObserveAsync(SettleMode mode, RecordedTarget? target, ISettleClock? clock) =>
+        ObserveAsync(mode);
+
+    /// <summary>Where a screen is, as the replay's recorded-path check compares it (upstream's ObservedScreen.path).</summary>
+    string ScreenPathOf(PreparedObservation screen) => CacheRoute.AppLocation(screen.Location ?? screen.Route, null);
+
     /// <summary>The step's grammar. Targets are nodes of the newest observation.</summary>
     IExecutorActions Actions { get; }
 
@@ -86,6 +96,32 @@ internal interface IReplayHost
     Task CommitAsync(RecordedAction action);
 }
 
+/// <summary>Upstream's <c>SettleClock</c> (<c>agent/observation.ts</c>): how much time a replay capture has, and the cancel signal that ends it.</summary>
+internal interface ISettleClock
+{
+    int RemainingMs();
+
+    CancellationToken Signal { get; }
+}
+
+/// <summary>Upstream's <c>ReplayGuardError</c>: the outcome guard stopped the replay, and which hand-off reason that is.</summary>
+internal sealed class ReplayGuardError(string message, ReplayHandOffReason reason = ReplayHandOffReason.EndMismatch)
+    : Exception(message)
+{
+    public ReplayHandOffReason Reason { get; } = reason;
+
+    /// <summary>True when the guard fired while an action was in flight, so the replay stops before that action completes.</summary>
+    public bool MidAction { get; set; }
+}
+
+/// <summary>What an end-state check answers for one screen: keep waiting, the end state holds, or reject it at once.</summary>
+internal enum ScreenHold
+{
+    Wait,
+    Holds,
+    Reject,
+}
+
 /// <summary>Upstream's <c>ReplayToolCall</c>: one recorded read-only project-tool call handed to the host during replay.</summary>
 /// <param name="Name">The tool's name.</param>
 /// <param name="Input">The input as recorded, expanded with this call's params.</param>
@@ -135,21 +171,11 @@ internal sealed class ReplayOptions
     /// </summary>
     public PreparedObservation? Initial { get; init; }
 
-    /// <summary>
-    /// Upstream's <c>looksBeforeFree</c>: whether a free action takes a look first. A free action reads no screen, so without it the screen the previous
-    /// action left goes unseen.
-    /// </summary>
-    public Func<bool>? LooksBeforeFree { get; init; }
-}
+    /// <summary>Upstream's <c>trace.startPath</c>: where the recording began, so an action recorded there follows the live start screen.</summary>
+    public string? StartPath { get; init; }
 
-/// <summary>Upstream's options of <c>verifyEndState</c>.</summary>
-internal sealed class VerifyEndStateOptions
-{
-    /// <summary>How long the recording needed to reach its end state (<see cref="CacheEntry.EndWaitMs"/>). Null waits for nothing beyond the settling backoff.</summary>
-    public int? WaitMs { get; init; }
-
-    /// <summary>The end screen already in hand, which nothing has happened to since it was captured: the first look reads it instead of capturing again.</summary>
-    public PreparedObservation? Initial { get; init; }
+    /// <summary>Upstream's <c>beforeAction</c>: notified before each recorded action runs, for the outcome guard's alert state.</summary>
+    public Action<RecordedAction, int>? BeforeAction { get; init; }
 }
 
 /// <summary>Upstream's <c>ReplayOutcome</c>.</summary>
@@ -181,6 +207,9 @@ internal sealed class ReplayOutcome
     /// <summary>The action whose commit state is unknown, on <see cref="ReplayHandOffReason.ActionUncertain"/> only.</summary>
     public string? UncertainAction { get; init; }
 
+    /// <summary>Upstream's <c>stoppedMidAction</c>: the guard stopped the replay while an action was in flight.</summary>
+    public bool StoppedMidAction { get; init; }
+
     /// <summary>On a <see cref="ReplayHandOffReason.Gap"/> at a typed value: the rule that made the value this run's data.</summary>
     public DerivedReason? Derived { get; init; }
 
@@ -202,11 +231,14 @@ internal static class Replay
     /// <summary>The answer of a yes-or-no probe in <see cref="PollSettled{T}"/>: upstream returns <c>true</c> where the probe holds (.NET-only: a reference answer).</summary>
     private static readonly object Held = new();
 
+    /// <summary>A probe that rejected the screen, which ends <see cref="VerifyEndState"/> at once rather than polling again.</summary>
+    private static readonly object Rejected = new();
+
     /// <summary>
     /// The screen a look starts from: one already in hand, which nothing has happened to since it was captured, or a fresh
     /// capture settled as far as the previous action requires.
     /// </summary>
-    private readonly record struct Look(PreparedObservation? InHand, SettleMode Settle);
+    private readonly record struct Look(PreparedObservation? InHand, SettleMode Settle, string? OnPath = null);
 
     /// <summary>A fresh look that proves the screen holds still.</summary>
     private static readonly Look HeldStill = new(null, SettleMode.HeldStill);
@@ -230,9 +262,11 @@ internal static class Replay
             string? detail = null,
             string? uncertainAction = null,
             DerivedReason? derived = null,
-            ToolStop? toolStop = null
+            ToolStop? toolStop = null,
+            bool stoppedMidAction = false
         )
         {
+            var executed = summaries.Count;
             if (partial is not null)
             {
                 summaries.Add(partial);
@@ -241,7 +275,7 @@ internal static class Replay
             return new ReplayOutcome
             {
                 Completed = false,
-                Executed = summaries.Count,
+                Executed = executed,
                 Total = total,
                 Summaries = summaries,
                 ToolOutputs = toolOutputs,
@@ -249,6 +283,7 @@ internal static class Replay
                 StopReason = stopReason,
                 Detail = detail,
                 UncertainAction = uncertainAction,
+                StoppedMidAction = stoppedMidAction,
                 Derived = derived,
                 ToolStop = toolStop,
             };
@@ -257,6 +292,8 @@ internal static class Replay
         RecordedAction? previous = null;
         // The start capture serves the first action's look, until a tool runs: it took as long as it took.
         var initialScreen = options?.Initial;
+        var openingAnchor = options?.Initial is not null ? options.StartPath : null;
+        var navigated = false;
         for (var position = 0; position < trace.Count; position++)
         {
             var action = trace[position];
@@ -282,6 +319,10 @@ internal static class Replay
                     try
                     {
                         await host.SettleAsync(SettlePolicy.For(previous).Look).ConfigureAwait(false);
+                    }
+                    catch (ReplayGuardError guard)
+                    {
+                        return Stop(guard.Reason, null, guard.Message);
                     }
                     catch (Exception ex)
                         when (!token.IsCancellationRequested
@@ -339,63 +380,44 @@ internal static class Replay
                 host.CommitReplayedTool(new CompletedToolCall(called, action.Input!, result.Output));
                 toolOutputs[position] = result.Output;
                 var recordedSummary = action.Summary ?? AgentActions.DescribeAction(action, Redactor.None);
+                summaries.Add(recordedSummary);
                 // A changed output is this run's data, as a fresh code is: a gap.
                 if (!string.Equals(outputDigest, action.OutputDigest, StringComparison.Ordinal))
                 {
                     return Stop(
                         ReplayHandOffReason.Gap,
-                        recordedSummary,
+                        null,
                         "tool output changed",
                         toolStop: new ToolStop(called, ToolStopKind.Changed)
                     );
                 }
 
-                summaries.Add(recordedSummary);
                 continue;
             }
+
+            options?.BeforeAction?.Invoke(action, position);
+            if (action.Kind == "navigate")
+            {
+                navigated = true;
+            }
+
+            var recordedPath = previous is null ? action.OnPath ?? openingAnchor : action.OnPath;
+            var onPath = navigated
+                ? action.OnPath
+                : LivePath(
+                    recordedPath,
+                    options?.StartPath,
+                    options?.Initial is { } opening ? host.ScreenPathOf(opening) : null
+                );
 
             // The look before this action: the start capture serves the first one; after that, the previous action's settle
             // policy says how far a fresh capture settles.
             var look =
-                previous is not null ? new Look(null, SettlePolicy.For(previous).Look)
-                : initialScreen is { } initial ? new Look(initial, SettleMode.Raw)
-                : HeldStill;
-
-            // An action with no target reads no screen, so the screen the previous action left would go unseen.
-            if (
-                previous is not null
-                && !HasTarget(action)
-                && !IsPointAction(action)
-                && options?.LooksBeforeFree?.Invoke() == true
-            )
-            {
-                await host.ObserveAsync(look.Settle).ConfigureAwait(false);
-            }
+                previous is not null ? new Look(null, SettlePolicy.For(previous).Look, onPath)
+                : initialScreen is { } initial ? new Look(initial, SettleMode.Raw, onPath)
+                : HeldStill with { OnPath = onPath };
 
             var summary = action.Summary ?? AgentActions.DescribeAction(action, Redactor.None);
-
-            // A replayed action draws on the step's action budget like a live one. The first always fits.
-            // An action with a target takes its slot once the target is found, so a lost target is a miss.
-            if (
-                (
-                    action.Kind
-                    is "back"
-                        or "resize"
-                        or "switchTab"
-                        or "closeTab"
-                        or "scroll"
-                        or "scrollUntil"
-                        or "press"
-                        or "typeText"
-                        or "pressKey"
-                        or "dismissKeyboard"
-                )
-                && !HasTarget(action)
-                && !await ReserveAsync(host).ConfigureAwait(false)
-            )
-            {
-                return Stop(ReplayHandOffReason.ActionBudget);
-            }
 
             // Repeats of a folded scroll done before it failed moved the screen: the outcome counts them as executed. The host
             // commits whole actions only, so the act's recording and hand-off prefix leave the partial scroll out.
@@ -411,6 +433,46 @@ internal static class Replay
                         + " repeats)";
             try
             {
+                // An action with no target (or a scroll with no list) reads no screen, so the recorded screen is checked before it acts.
+                var unscoped =
+                    action.Kind
+                        is "back"
+                            or "resize"
+                            or "switchTab"
+                            or "closeTab"
+                            or "navigate"
+                            or "typeText"
+                            or "pressKey"
+                            or "dismissKeyboard"
+                    || (action.Kind is "press" or "scroll" or "scrollUntil" && !HasTarget(action));
+                if (unscoped && (position > 0 || onPath is not null))
+                {
+                    await CheckBeforeDispatch(host, look).ConfigureAwait(false);
+                }
+
+                // A replayed action draws on the step's action budget like a live one. The first always fits.
+                // An action with a target takes its slot once the target is found, so a lost target is a miss.
+                if (
+                    (
+                        action.Kind
+                        is "back"
+                            or "resize"
+                            or "switchTab"
+                            or "closeTab"
+                            or "scroll"
+                            or "scrollUntil"
+                            or "press"
+                            or "typeText"
+                            or "pressKey"
+                            or "dismissKeyboard"
+                    )
+                    && !HasTarget(action)
+                    && !await ReserveAsync(host).ConfigureAwait(false)
+                )
+                {
+                    return Stop(ReplayHandOffReason.ActionBudget);
+                }
+
                 // back, a viewport scroll, and a key press on the focused control target nothing, so they replay as given.
                 // A scroll on a list re-finds the list before each repeat.
                 switch (action.Kind)
@@ -459,13 +521,14 @@ internal static class Replay
                     case "scroll" or "scrollUntil" when !TryDirection(action.Direction, out _):
                         return Stop(ReplayHandOffReason.InvalidEntry);
                     case "scroll" when !HasTarget(action):
-                        // A viewport scroll relocates nothing, so each later repeat takes a settled look of its own, as the
+                        // A viewport scroll relocates nothing, so each later repeat checks the recorded screen again, as the
                         // live loop did between them.
                         for (var index = 0; index < (action.Times ?? 1); index++)
                         {
+                            var repeat = index == 0 ? look : HeldStill with { OnPath = onPath };
                             if (index > 0)
                             {
-                                await host.ObserveAsync(SettleMode.HeldStill).ConfigureAwait(false);
+                                await CheckBeforeDispatch(host, repeat).ConfigureAwait(false);
                             }
 
                             await host
@@ -482,11 +545,11 @@ internal static class Replay
                         var onList = true;
                         for (var index = 0; index < (action.Times ?? 1); index++)
                         {
+                            var repeat = index == 0 ? look : HeldStill with { OnPath = onPath };
                             ExecutorTarget? scrolledList = null;
                             if (onList)
                             {
-                                var list = await Relocate(host, action, index == 0 ? look : HeldStill)
-                                    .ConfigureAwait(false);
+                                var list = await Relocate(host, action, repeat).ConfigureAwait(false);
                                 if (list.Node is null)
                                 {
                                     // A list refused as the twin of the recorded one is not lost: scrolling the screen would scroll the twin.
@@ -504,9 +567,9 @@ internal static class Replay
                             }
                             else if (index > 0)
                             {
-                                // A viewport scroll relocates nothing, so each later repeat takes a settled look of its own, as the
+                                // A viewport scroll relocates nothing, so each later repeat checks the recorded screen again, as the
                                 // live loop did between them.
-                                await host.ObserveAsync(SettleMode.HeldStill).ConfigureAwait(false);
+                                await CheckBeforeDispatch(host, repeat).ConfigureAwait(false);
                             }
 
                             // One slot for the whole scroll, taken once its first repeat has a place to land.
@@ -676,23 +739,39 @@ internal static class Replay
                         break;
                 }
             }
-            catch (E2EException ex) when (IsUncertainCommit(ex) && !token.IsCancellationRequested)
+            catch (Exception cause)
             {
-                // The action's input may have reached the app. The executor verifies the state before it tries anything like it again.
-                return Stop(
-                    ReplayHandOffReason.ActionUncertain,
-                    Partial(),
-                    host.Redact.Redact(FirstLine(ex.Message)),
-                    // A recorded summary can be edited; a dismissal is named as the executor reads it.
-                    action.Kind == "dismissKeyboard"
-                        ? AgentActions.DismissKeyboardSummary
-                        : summary
-                );
-            }
-            catch (E2EException ex) when (!StepExecutors.IsRuntimeHardStop(ex) && !token.IsCancellationRequested)
-            {
+                if (GuardCause(cause) is { } guard)
+                {
+                    return Stop(
+                        guard.Reason,
+                        Partial(),
+                        guard.Message,
+                        stoppedMidAction: guard.MidAction || !ReferenceEquals(guard, cause)
+                    );
+                }
+
+                if (IsReplayFatal(cause, token))
+                {
+                    throw;
+                }
+
+                if (IsUncertainCommit(cause))
+                {
+                    // The action's input may have reached the app. The executor verifies the state before it tries anything like it again.
+                    return Stop(
+                        ReplayHandOffReason.ActionUncertain,
+                        Partial(),
+                        host.Redact.Redact(FirstLine(cause.Message)),
+                        // A recorded summary can be edited; a dismissal is named as the executor reads it.
+                        action.Kind == "dismissKeyboard"
+                            ? AgentActions.DismissKeyboardSummary
+                            : summary
+                    );
+                }
+
                 // A step or test timeout cancels the token. That is the step's own end, not a stale recording.
-                return Stop(ReplayHandOffReason.ActionFailed, Partial(), host.Redact.Redact(FirstLine(ex.Message)));
+                return Stop(ReplayHandOffReason.ActionFailed, Partial(), host.Redact.Redact(FirstLine(cause.Message)));
             }
 
             await host.CommitAsync(action).ConfigureAwait(false);
@@ -743,12 +822,6 @@ internal static class Replay
     /// <summary>Whether the list a recorded scroll moved filled the screen (<see cref="CacheKeys.MainListShare"/>), so it scrolls as the viewport once it is lost.</summary>
     private static bool FilledTheScreen(RecordedAction action) => (action.Spans ?? 0) >= CacheKeys.MainListShare;
 
-    /// <summary>Poll cadence while a replay waits for the recorded end state beyond the settling backoff.</summary>
-    private static readonly TimeSpan EndWaitPoll = TimeSpan.FromSeconds(1);
-
-    /// <summary>The step clock kept back from that wait, so a hand-off still has room to act.</summary>
-    private const int EndWaitReserveMs = 20_000;
-
     /// <summary>
     /// Backoff between looks at the screen while it settles; the last delay repeats until the retry timeout. Capped at half a second: a
     /// capture costs far less than that, and a tail of seconds read a debounced search or a slow fetch seconds after it had rendered.
@@ -763,67 +836,84 @@ internal static class Replay
     ];
 
     /// <summary>
-    /// Waits for a trace's recorded end state on the live screen: <paramref name="holds"/> (the recorded delta, <c>Anchors.Mismatch</c>)
-    /// must be true of one look, or the replay must not pass on its own. Waits on the settling backoff first, because the recording
-    /// run's final look came seconds of model latency after its last action and a replay's comes right away: a save still in flight is
-    /// a wait, not a divergence. Then it waits up to what the recording needed (<see cref="VerifyEndStateOptions.WaitMs"/>), while the
-    /// step clock leaves room for a hand-off to act. A surface that cannot be observed at all is a mismatch too: the executor gets
-    /// the step and judges the live state; only runtime hard stops propagate.
+    /// Upstream's <c>verifyEndState</c>: waits up to <paramref name="timeoutMs"/> (the project's assertion timeout) for the recorded checks
+    /// to hold on the live screen. <paramref name="holds"/> answers whether a screen holds them, whether it rejects the replay at once, or
+    /// whether to keep waiting. With <paramref name="settle"/> the screen must also hold still afterwards, since a check on a hidden or
+    /// counted element can hold before an animation ends. <paramref name="strict"/> keeps the whole timeout: a strict run has no executor
+    /// to hand the step to.
     /// </summary>
     public static async Task<bool> VerifyEndState(
         IReplayHost host,
-        Func<PreparedObservation, bool> holds,
-        VerifyEndStateOptions? options = null
+        Func<PreparedObservation, ScreenHold> holds,
+        int timeoutMs,
+        bool settle = false,
+        bool strict = false
     )
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(holds);
-        var started = host.Time.GetUtcNow();
+        var remaining = host.RemainingMs();
+        var reserve = strict ? 0 : Math.Min(20_000, remaining / 2);
+        var deadline = new Deadline(
+            host.Time.GetUtcNow() + TimeSpan.FromMilliseconds(Math.Min(timeoutMs, remaining - reserve))
+        );
         try
         {
-            if (
-                await PollSettled<object>(
+            while (!deadline.Expired(host.Time.GetUtcNow()))
+            {
+                var present = await PollSettled<object>(
                         host,
-                        screen => holds(screen) ? Held : null,
-                        options?.Initial is { } initial ? new Look(initial, SettleMode.Raw) : HeldStill
+                        screen =>
+                            holds(screen) switch
+                            {
+                                ScreenHold.Holds => Held,
+                                ScreenHold.Wait => null,
+                                _ => Rejected,
+                            },
+                        new Look(null, SettleMode.Raw),
+                        deadline
                     )
-                    .ConfigureAwait(false)
-                is not null
-            )
-            {
-                return true;
-            }
-
-            // The settling backoff covers a slow re-render; the recorded run may have waited far longer than that for its effect, a
-            // report that takes half a minute, and so does the replay, up to what the recording needed.
-            var deadline =
-                started
-                + TimeSpan.FromMilliseconds(
-                    Math.Min(options?.WaitMs ?? 0, Math.Max(0, host.RemainingMs() - EndWaitReserveMs))
-                );
-            while (true)
-            {
-                var pause = deadline - host.Time.GetUtcNow();
-                if (pause <= TimeSpan.Zero)
-                {
-                    return false;
-                }
-
-                await Task.Delay(pause < EndWaitPoll ? pause : EndWaitPoll, host.Time, host.Signal)
                     .ConfigureAwait(false);
-                var screen = await host.ObserveAsync(SettleMode.Raw).ConfigureAwait(false);
-                if (!host.TraceEligible)
+                if (
+                    present is null
+                    || ReferenceEquals(present, Rejected)
+                    || !host.TraceEligible
+                    || deadline.Expired(host.Time.GetUtcNow())
+                )
                 {
                     return false;
                 }
 
-                if (holds(screen))
+                if (!settle)
                 {
                     return true;
                 }
+
+                var settled = await CaptureBefore(host, SettleMode.HeldStill, deadline).ConfigureAwait(false);
+                if (settled is not { Kind: PreparedKind.Semantic } || !host.TraceEligible)
+                {
+                    return false;
+                }
+
+                var result = holds(settled);
+                if (result != ScreenHold.Wait)
+                {
+                    return result == ScreenHold.Holds;
+                }
+
+                var wait = deadline.Remaining(host.Time.GetUtcNow());
+                var delay = wait < RetryDelays[0] ? wait : RetryDelays[0];
+                if (delay <= TimeSpan.Zero)
+                {
+                    return false;
+                }
+
+                await Task.Delay(delay, host.Time, host.Signal).ConfigureAwait(false);
             }
+
+            return false;
         }
-        catch (E2EException ex) when (!StepExecutors.IsRuntimeHardStop(ex) && !host.Signal.IsCancellationRequested)
+        catch (Exception cause) when (!IsReplayFatal(cause, host.Signal))
         {
             return false;
         }
@@ -928,38 +1018,141 @@ internal static class Replay
     /// <summary>
     /// Upstream's <c>pollSettled</c>: probes the first look, then re-probes fresh raw captures on the <see cref="RetryDelays"/> backoff until
     /// the probe answers or the wait runs out, so a screen mid-transition gets a few looks before replay gives the step up. The first look
-    /// is the one in hand, or a capture settled as far as the previous action requires. The backoff's last delay repeats until the wait
-    /// runs out: the list shapes the first looks, the timeout bounds them. A pixel screen or a trace no longer eligible ends the wait.
+    /// is the one in hand, or a capture settled as far as the previous action requires. A pixel screen or an ineligible trace is a guard
+    /// error; a looked-for recorded screen that never appears is one too.
     /// </summary>
-    private static async Task<T?> PollSettled<T>(IReplayHost host, Func<PreparedObservation, T?> probe, Look look)
+    private static async Task<T?> PollSettled<T>(
+        IReplayHost host,
+        Func<PreparedObservation, T?> probe,
+        Look look,
+        Deadline? deadline = null,
+        RecordedTarget? target = null
+    )
         where T : class
     {
-        var started = host.Time.GetUtcNow();
-        var screen = look.InHand ?? await host.ObserveAsync(look.Settle).ConfigureAwait(false);
-        for (var attempt = 0; ; attempt++)
+        var bound = deadline ?? new Deadline(host.Time.GetUtcNow() + host.ReplayTimeout);
+        var screen = look.InHand ?? await CaptureBefore(host, look.Settle, bound, target).ConfigureAwait(false);
+        var wrongPath = look.OnPath is not null;
+        for (var attempt = 0; screen is not null && !bound.Expired(host.Time.GetUtcNow()); attempt++)
         {
-            if (screen.Kind == PreparedKind.Pixels || !host.TraceEligible)
+            if (screen.Kind == PreparedKind.Pixels)
             {
-                return null;
+                throw new ReplayGuardError("the target needs a semantic screen", ReplayHandOffReason.TargetNotFound);
             }
 
-            if (probe(screen) is { } answer)
+            if (!host.TraceEligible)
+            {
+                throw new ReplayGuardError(
+                    "incomplete screen before the next action",
+                    ReplayHandOffReason.ActionFailed
+                );
+            }
+
+            wrongPath = look.OnPath is not null && host.ScreenPathOf(screen) != look.OnPath;
+            if (!wrongPath && probe(screen) is { } answer)
             {
                 return answer;
             }
 
+            var left = bound.Remaining(host.Time.GetUtcNow());
             var delay = RetryDelays[Math.Min(attempt, RetryDelays.Length - 1)];
-            if (
-                host.Time.GetUtcNow() - started + delay > host.ReplayTimeout
-                || host.RemainingMs() <= delay.TotalMilliseconds
-            )
+            if (left < delay)
+            {
+                delay = left;
+            }
+
+            if (delay <= TimeSpan.Zero || host.RemainingMs() <= delay.TotalMilliseconds)
+            {
+                break;
+            }
+
+            await Task.Delay(delay, host.Time, host.Signal).ConfigureAwait(false);
+            screen = await CaptureBefore(host, SettleMode.Raw, bound, target).ConfigureAwait(false);
+        }
+
+        if (wrongPath)
+        {
+            throw new ReplayGuardError(
+                "the recorded screen did not appear before the next action",
+                ReplayHandOffReason.TargetNotFound
+            );
+        }
+
+        return null;
+    }
+
+    // Upstream's checkBeforeDispatch: polls until the next action's screen can be read, or the guard stops the replay.
+    private static async Task<PreparedObservation> CheckBeforeDispatch(IReplayHost host, Look look)
+    {
+        var screen = await PollSettled<PreparedObservation>(host, current => current, look).ConfigureAwait(false);
+        if (screen is null)
+        {
+            throw new ReplayGuardError("incomplete screen before the next action", ReplayHandOffReason.ActionFailed);
+        }
+
+        return screen;
+    }
+
+    // Upstream's captureBefore: one capture bounded by the replay's deadline. Null when the deadline has passed; a timeout at the
+    // deadline is no capture, another error is the step's own.
+    private static async Task<PreparedObservation?> CaptureBefore(
+        IReplayHost host,
+        SettleMode mode,
+        Deadline deadline,
+        RecordedTarget? target = null
+    )
+    {
+        if (deadline.Remaining(host.Time.GetUtcNow()) <= TimeSpan.Zero)
+        {
+            return null;
+        }
+
+        var clock = new ReplayClock(deadline, host.Time, host.Signal);
+        try
+        {
+            var screen = await host.ObserveAsync(mode, target, clock).ConfigureAwait(false);
+            return deadline.Expired(host.Time.GetUtcNow()) ? null : screen;
+        }
+        catch (Exception cause)
+        {
+            if (IsReplayFatal(cause, host.Signal))
+            {
+                throw;
+            }
+
+            if (deadline.Remaining(host.Time.GetUtcNow()) <= Time.PollInterval && Time.IsOperationTimeout(cause))
             {
                 return null;
             }
 
-            await Task.Delay(delay, host.Time, host.Signal).ConfigureAwait(false);
-            screen = await host.ObserveAsync(SettleMode.Raw).ConfigureAwait(false);
+            throw;
         }
+    }
+
+    private sealed class ReplayClock(Deadline deadline, TimeProvider time, CancellationToken signal) : ISettleClock
+    {
+        public CancellationToken Signal { get; } = signal;
+
+        public int RemainingMs() => (int)Math.Max(0, deadline.Remaining(time.GetUtcNow()).TotalMilliseconds);
+    }
+
+    private static string? LivePath(string? recorded, string? startPath, string? opening) =>
+        recorded is not null && recorded == startPath ? opening ?? recorded : recorded;
+
+    private static bool IsReplayFatal(Exception cause, CancellationToken signal) =>
+        signal.IsCancellationRequested || (cause is E2EException hard && StepExecutors.IsRuntimeHardStop(hard));
+
+    private static ReplayGuardError? GuardCause(Exception? cause)
+    {
+        for (var depth = 0; depth < 16 && cause is not null; depth++, cause = cause.InnerException)
+        {
+            if (cause is ReplayGuardError guard)
+            {
+                return guard;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -1030,7 +1223,9 @@ internal static class Replay
 
                     return null;
                 },
-                look
+                look,
+                null,
+                descriptor
             )
             .ConfigureAwait(false);
         if (settled?.Node is not null)
@@ -1141,12 +1336,7 @@ internal static class Replay
     {
         if (within?.Target is not { } recordedNode || !RelocateRules.IsRelocatableDescriptor(recordedNode))
         {
-            var screen = look.InHand ?? await host.ObserveAsync(look.Settle).ConfigureAwait(false);
-            if (screen.Kind == PreparedKind.Pixels)
-            {
-                return new Placed(default, ReplayHandOffReason.ActionFailed);
-            }
-
+            var screen = await CheckBeforeDispatch(host, look).ConfigureAwait(false);
             host.MarkActing();
             if (screen.Viewport is not { } live)
             {
@@ -1346,7 +1536,9 @@ internal static class Replay
                     );
                     return wait ? null : latest;
                 },
-                look
+                look,
+                null,
+                null
             )
             .ConfigureAwait(false);
         return settled ?? latest;

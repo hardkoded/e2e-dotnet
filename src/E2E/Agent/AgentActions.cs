@@ -189,7 +189,7 @@ internal static class AgentActions
                 {
                     return groups.Count == 0 && !string.IsNullOrEmpty(leaf) && Squash(leaf) == own
                         ? null
-                        : ContainerLabel.RowLabel(container, node, leaf, redactor, groups);
+                        : ContainerLabel.RowLabel(container, node.Ref.Id, leaf, redactor, groups);
                 }
 
                 var alert = container.Role is "alert" or "alertdialog";
@@ -200,7 +200,12 @@ internal static class AgentActions
                         ?? (
                             label is null
                                 ? null
-                                : ContainerLabel.FirstLeafText(container, redactor, skipButtons: true, except: node)
+                                : ContainerLabel.FirstLeafText(
+                                    container,
+                                    redactor,
+                                    skipButtons: true,
+                                    exceptId: node.Ref.Id
+                                )
                         );
                     if (!string.IsNullOrEmpty(heading))
                     {
@@ -301,11 +306,11 @@ internal static class AgentActions
         switch (action.Kind)
         {
             case "tapAt" or "hoverAt":
-                target ??= action.Under?.Target;
+                target ??= action.Described ?? action.Under?.Target;
                 break;
             case "dragAt" or "swipeAt":
-                target ??= action.From?.Under?.Target;
-                destination ??= action.To?.Under?.Target;
+                target ??= action.Described ?? action.From?.Under?.Target;
+                destination ??= action.DescribedDestination ?? action.To?.Under?.Target;
                 break;
             default:
                 // The Text of a scrollUntil and a tool gap is the text paged toward and the tool's name, not the target's text.

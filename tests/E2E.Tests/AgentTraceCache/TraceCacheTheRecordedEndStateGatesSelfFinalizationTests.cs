@@ -11,8 +11,8 @@ namespace E2E.Tests.AgentTraceCache;
 
 /// <summary>
 /// Upstream's <c>describe('trace cache: the recorded end state gates self-finalization')</c>, run in two sessions over one cache
-/// directory through the real web engine. Upstream's <c>startPath</c>, <c>endPath</c> and <c>endAnchors</c> are the entry's
-/// <c>Route</c>, <c>EndRoute</c> and <c>Appeared</c>.
+/// directory through the real web engine. Upstream's <c>startPath</c>, <c>endPath</c> and <c>verify</c> are the entry's
+/// <c>Route</c>, <c>EndRoute</c> and <c>Verify</c>.
 /// </summary>
 [Collection(BrowserCollection.Name)]
 public sealed class TraceCacheTheRecordedEndStateGatesSelfFinalizationTests
@@ -30,7 +30,19 @@ public sealed class TraceCacheTheRecordedEndStateGatesSelfFinalizationTests
             }
 
             return Regex.IsMatch(observation.Text, "\"Marker\"[^\n]*text=\"saved\"")
-                ? Passed("the marker reads saved")
+                ? Passed("the marker reads saved") with
+                {
+                    Verify =
+                    [
+                        new ReplayCheck
+                        {
+                            Role = "status",
+                            Name = "Marker",
+                            Check = "exact",
+                            Expected = "saved",
+                        },
+                    ],
+                }
                 : Failed("the marker was not saved");
         }) { Version = "test" };
 
@@ -60,7 +72,7 @@ public sealed class TraceCacheTheRecordedEndStateGatesSelfFinalizationTests
     }
 
     [Fact]
-    public async Task Records_the_effect_of_a_same_path_mutation_as_end_anchors_and_replays_on_them()
+    public async Task Checks_the_visible_effect_of_a_same_path_mutation_on_replay()
     {
         var directory = TwoTapCounter.NewDirectory();
         using var pages = await TraceCacheStatePages.StartAsync();
@@ -71,7 +83,16 @@ public sealed class TraceCacheTheRecordedEndStateGatesSelfFinalizationTests
         var entry = TwoTapCounter.OnlyEntry(directory);
         Assert.Equal("/storage", entry.Route);
         Assert.Equal("/storage", entry.EndRoute);
-        Assert.Contains(entry.Appeared, anchor => anchor is { Role: "status", Name: "Marker", Text: "saved" });
+        Assert.Contains(
+            new ReplayCheck
+            {
+                Role = "status",
+                Name = "Marker",
+                Check = "exact",
+                Expected = "saved",
+            },
+            entry.Verify!
+        );
 
         runs = 0;
         var second = await RunAsync(directory, pages.Url, () => runs++);

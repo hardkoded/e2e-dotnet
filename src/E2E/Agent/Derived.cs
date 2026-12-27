@@ -151,9 +151,12 @@ internal static partial class Derived
     }
 
     // Whether the instruction or a param spells the value out: the step's literal input, which replays verbatim.
-    private static bool IsLiteral(string needle, string instruction, JsonObject? parameters) =>
-        Normalize(instruction).Contains(needle, StringComparison.Ordinal)
-        || ParamStrings(parameters).Any(text => Normalize(text).Contains(needle, StringComparison.Ordinal));
+    internal static bool IsLiteral(string value, string instruction, JsonObject? parameters)
+    {
+        var needle = Normalize(value);
+        return Normalize(instruction).Contains(needle, StringComparison.Ordinal)
+            || ParamStrings(parameters).Any(text => Normalize(text).Contains(needle, StringComparison.Ordinal));
+    }
 
     // Whether the instruction carries the value as a word of its own, or a param is that value: the stricter reading of a literal a
     // one-time-code field gets, where a chunk of a longer number is no spelling of the code.

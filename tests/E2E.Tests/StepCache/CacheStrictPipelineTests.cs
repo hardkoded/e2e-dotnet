@@ -29,6 +29,16 @@ public sealed class CacheStrictPipelineTests
         {
             Route = "/storage",
             Truncated = true,
+            Verify =
+            [
+                new ReplayCheck
+                {
+                    Role = "status",
+                    Name = "Marker saved",
+                    Check = "exact",
+                    Expected = "Marker saved",
+                },
+            ],
             Actions =
             [
                 .. Enumerable
@@ -94,7 +104,7 @@ public sealed class CacheStrictPipelineTests
                     new FileStepCache(directory),
                     "/pricing",
                     Saved,
-                    Script(ModelResponses.Tap("button", "Upgrade"))
+                    Script(ModelResponses.Tap("button", "Upgrade"), PassedWith("Done.", SavedCheckSpec))
                 )
             ).Error
         );

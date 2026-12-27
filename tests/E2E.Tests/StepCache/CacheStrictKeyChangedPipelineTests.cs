@@ -2,28 +2,145 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using static E2E.Tests.RekeyedCache;
+using E2E.Engine;
 
 namespace E2E.Tests.StepCache;
 
 public sealed class CacheStrictKeyChangedPipelineTests
 {
+    private const string OldKey = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    private static object ProCheck =>
+        new
+        {
+            role = "status",
+            name = "Pro",
+            check = "exact",
+            expected = "Pro",
+        };
+
+    private static ModelResponse UpgradedWithVerify() =>
+        ModelResponses.Call(
+            "complete_step",
+            new
+            {
+                status = "passed",
+                summary = "Upgraded to Pro.",
+                verify = new[] { ProCheck },
+            }
+        );
+
+    private static Task<E2ESession> StartAsync(
+        string directory,
+        CacheMode mode,
+        bool strict,
+        string button,
+        Action onAct,
+        string title = "billing > upgrades",
+        string? context = null,
+        int attempt = 1
+    )
+    {
+        return E2ESession.StartAsync(
+            new E2ESessionOptions
+            {
+                Definition = E2E.Engine.DocumentEngine.Create(BillingWorld.Create(button)),
+                Model = new ScriptedModel(request =>
+                {
+                    var text = string.Join('\n', request.Messages.Select(message => message.Content));
+                    if (text.Contains("Decide whether the instruction is true", StringComparison.Ordinal))
+                    {
+                        return text.Contains("Prorated", StringComparison.Ordinal)
+                            ? ModelResponses.Done("passed", "The invoice is prorated.")
+                            : ModelResponses.Done("failed", "No prorated amount.", "ASSERTION_FAILED");
+                    }
+
+                    onAct();
+                    return text.Contains("Tapped", StringComparison.Ordinal)
+                        ? mode == CacheMode.ReadWrite
+                            ? UpgradedWithVerify()
+                            : ModelResponses.Done("passed", "Upgraded to Pro.")
+                        : ModelResponses.Tap("button", button);
+                }),
+                BaseUrl = "https://billing.test",
+                Cache = new FileStepCache(directory),
+                CacheMode = mode,
+                CacheStrict = strict,
+                Attempt = attempt,
+                ActionTimeout = TimeSpan.FromMilliseconds(300),
+                TestTitle = title,
+                AgentContext = context,
+            }
+        );
+    }
+
+    private static string TempCache() => ConfigTests.TempCache();
+
+    private static async Task UpgradeAsync(E2ESession session)
+    {
+        await session.Screen.NavigateAsync("/settings/billing");
+        await session.Agent.ActAsync("upgrade the workspace to the Pro plan");
+        await session.Agent.AssertAsync("the invoice preview shows a prorated amount");
+    }
+
+    private static async Task<CacheEntry> RecordAsync(string directory)
+    {
+        await using (
+            var session = await StartAsync(directory, CacheMode.ReadWrite, strict: false, "Upgrade to Pro", () => { })
+        )
+        {
+            await UpgradeAsync(session);
+            session.Complete();
+        }
+
+        return EntryOf(directory);
+    }
+
+    private static CacheEntry EntryOf(string directory)
+    {
+        var key = Path.GetFileNameWithoutExtension(Directory.GetFiles(directory).Single());
+        return new FileStepCache(directory).Read(key).Entry!;
+    }
+
+    private static void Rekey(string directory, Action<CacheEntry> change)
+    {
+        var cache = new FileStepCache(directory);
+        var key = Path.GetFileNameWithoutExtension(Directory.GetFiles(directory).Single());
+        var entry = cache.Read(key).Entry!;
+        change(entry);
+        cache.Write(OldKey, entry);
+        cache.Delete(key);
+    }
+
+    private static async Task AssertReadsAsMissingAsync(string directory)
+    {
+        var calls = 0;
+        await using (
+            var session = await StartAsync(directory, CacheMode.ReadOnly, strict: true, "Upgrade to Pro", () => calls++)
+        )
+        {
+            await session.Screen.NavigateAsync("/settings/billing");
+            var error = await Assert.ThrowsAsync<AgentException>(() =>
+                session.Agent.ActAsync("upgrade the workspace to the Pro plan")
+            );
+            Assert.Equal("REPLAY_MISSING", error.Code);
+            Assert.Equal(1, session.Missed);
+            session.Complete(error);
+        }
+
+        Assert.Equal(0, calls);
+    }
+
     [Fact]
     public async Task Fails_with_REPLAY_STALE_naming_the_old_entry_instead_of_running_the_step_live_through_the_pipeline()
     {
-        var directory = ConfigTests.TempCache();
+        var directory = TempCache();
         await RecordAsync(directory);
         Rekey(directory, entry => { });
 
         var calls = 0;
         await using (
-            var session = await ConfigTests.StartAsync(
-                directory,
-                CacheMode.ReadOnly,
-                strict: true,
-                "Upgrade to Pro",
-                () => calls++
-            )
+            var session = await StartAsync(directory, CacheMode.ReadOnly, strict: true, "Upgrade to Pro", () => calls++)
         )
         {
             await session.Screen.NavigateAsync("/settings/billing");
@@ -32,7 +149,7 @@ public sealed class CacheStrictKeyChangedPipelineTests
             );
             Assert.Equal("REPLAY_STALE", error.Code);
             Assert.Contains(
-                "holds it under another cache key (" + OldKey + ".json)",
+                "holds it under another cache key (key " + OldKey + ")",
                 error.Message,
                 StringComparison.Ordinal
             );
@@ -51,18 +168,14 @@ public sealed class CacheStrictKeyChangedPipelineTests
     [Fact]
     public async Task Runs_the_step_live_without_cache_strict_through_the_pipeline()
     {
-        var directory = ConfigTests.TempCache();
+        var directory = TempCache();
         await RecordAsync(directory);
         Rekey(directory, entry => { });
 
         var calls = 0;
         await using (
-            var session = await ConfigTests.StartAsync(
-                directory,
-                CacheMode.ReadOnly,
-                strict: false,
-                "Upgrade to Pro",
-                () => calls++
+            var session = await StartAsync(directory, CacheMode.ReadOnly, strict: false, "Upgrade to Pro", () =>
+                calls++
             )
         )
         {
@@ -78,7 +191,7 @@ public sealed class CacheStrictKeyChangedPipelineTests
     [Fact]
     public async Task Reads_as_missing_against_an_entry_recorded_before_the_occurrence_fields_were_which_could_be_another_call_of_the_instruction_through_the_pipeline()
     {
-        var directory = ConfigTests.TempCache();
+        var directory = TempCache();
         await RecordAsync(directory);
         Rekey(directory, entry =>
         {
@@ -97,12 +210,12 @@ public sealed class CacheStrictKeyChangedPipelineTests
     [InlineData("occurrence")]
     [InlineData("agent")]
     [InlineData("test")]
-    [InlineData("engine")]
+    [InlineData("target")]
     public async Task Reads_as_missing_a_step_the_store_holds_no_recording_of_another_instruction_params_occurrence_agent_test_or_target_through_the_pipeline(
         string change
     )
     {
-        var directory = ConfigTests.TempCache();
+        var directory = TempCache();
         await RecordAsync(directory);
         Rekey(directory, entry =>
         {
@@ -123,8 +236,8 @@ public sealed class CacheStrictKeyChangedPipelineTests
                 case "test":
                     entry.Test = "billing > downgrades";
                     break;
-                case "engine":
-                    entry.Engine = "ios";
+                case "target":
+                    entry.TargetId = "ios";
                     break;
             }
         });
@@ -151,7 +264,7 @@ public sealed class CacheStrictKeyChangedPipelineTests
         ];
         foreach (var change in changes)
         {
-            var directory = ConfigTests.TempCache();
+            var directory = TempCache();
             await RecordAsync(directory);
             Rekey(directory, change);
             await AssertReadsAsMissingAsync(directory);
@@ -163,9 +276,9 @@ public sealed class CacheStrictKeyChangedPipelineTests
     {
         const string title = "billing > logs in with hunter2pw";
         var parameters = new Dictionary<string, object?> { ["password"] = Secret.Create("password", "hunter2pw") };
-        var directory = ConfigTests.TempCache();
+        var directory = TempCache();
         await using (
-            var session = await ConfigTests.StartAsync(
+            var session = await StartAsync(
                 directory,
                 CacheMode.ReadWrite,
                 strict: false,
@@ -187,7 +300,7 @@ public sealed class CacheStrictKeyChangedPipelineTests
         Rekey(directory, entry => Assert.DoesNotContain("hunter2pw", entry.Test, StringComparison.Ordinal));
 
         await using (
-            var session = await ConfigTests.StartAsync(
+            var session = await StartAsync(
                 directory,
                 CacheMode.ReadOnly,
                 strict: true,

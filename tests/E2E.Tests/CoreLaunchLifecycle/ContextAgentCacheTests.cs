@@ -99,7 +99,19 @@ public sealed class ContextAgentCacheTests : IAsyncLifetime
             );
             Assert.Contains("Exposed", (await context.ObserveAsync()).Text, StringComparison.Ordinal);
             await context.Actions.TapAtAsync(new Point(100, 720));
-            return new StepVerdict(StepVerdictStatus.Passed, "submitted");
+            return new StepVerdict(
+                StepVerdictStatus.Passed,
+                "submitted",
+                Verify:
+                [
+                    new ReplayCheck
+                    {
+                        Role = "status",
+                        Name = "Submitted",
+                        Check = "visible",
+                    },
+                ]
+            );
         });
         var cacheDir = Path.Combine(_dir, "cache");
 

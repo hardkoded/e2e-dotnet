@@ -8,7 +8,8 @@ description: Writes, runs, and debugs end-to-end tests for web apps with the .NE
 An `E2ETest` opens the app in Chromium. `Agent.ActAsync` drives one goal with
 a model; `Agent.AssertAsync`, `Agent.WaitForAsync`, and `Agent.ExtractAsync`
 judge the screen. `Screen`, `App`, `WebContext`, and `Expect` make exact
-interactions and checks without a model. A verified agent step is recorded
+interactions and checks without a model. A passing agent step records its
+replay checks and replays without a model call when they hold.
 
 ## Start here: pick the reference for the job
 
@@ -161,7 +162,8 @@ of either cancels the other, is a run error, and no test runs.
   whole (web and Electron); `Mask` there also covers a hidden match that keeps
   its box, outside frames. `MaskRegions` paints over rectangles no locator
   reaches, measured as `Clip` is. `Expect.Soft(locator)` keeps `LOCATOR_AMBIGUOUS` too
-  (topic `writing-tests`).
+  (topic `writing-tests`). A kept soft failure fails the test, also when an NUnit test
+  calls `Assert.Pass`, `Assert.Ignore`, or `Assert.Inconclusive` after it.
 - **Popups and windows:** `Screen` and `App` stay on the first tab or window. On a desktop engine, `Screen` stays with the first window even if it briefly disappears from `ScreensAsync()`; a call that names the first screen fails with `ACTION_FAILED` (the first screen, the one `screen` stays on, has closed; `context.screens()` lists the open ones) while the first window is missing, and it works again when the same window id returns. Use `WaitForScreenAsync` (title) to work with another window.
   A popup or a second window is a screen from `Context.Context`
   (`WaitForScreenAsync`, `ScreensAsync`, `NewScreenAsync`); each tab keeps its
@@ -198,7 +200,7 @@ of either cancels the other, is a run error, and no test runs.
   URL with no wildcard matches exactly), a `Regex` tests the full URL, and the
   default timeout is the test timeout.
 - **Drags with the mouse (web):** `DragToAsync` scrolls a drop target that shows into view before the press, and fails `NOT_ACTIONABLE`, with nothing pressed, when the target cannot take the drag then. A drag given up after the press cancels an active HTML5 drag instead of dropping it, and otherwise releases the button off the page, so nothing drops and the pressed source is not clicked.
-- **Touchscreens:** set `WebEngineOptions.Touchscreen = true` (Chromium only; Firefox and WebKit fail with `UNSUPPORTED_CAPABILITY`, and a persistent context fails with `INVALID_CONFIG`) or `ElectronOptions.Touchscreen = true` to emulate a touchscreen. `ClickAsync()`/`DblClickAsync()` stay mouse input while `TapAsync()`, `DoubleTapAsync()`, `CheckAsync()`, `UncheckAsync()`, `LongPressAsync()`, `DragToAsync()`, `SwipeAsync()`, and touch point actions send touch input (topic `writing-tests`, "Actions"; docs references `web` and `electron`). A swipe's first move goes just past the touch slop, as upstream's `panStart` does, and a swipe that ends while the finger still moves lets the page coast on. `Touchscreen = true` also joins the engine's `ReplayProfile()`, so replay-cache entries recorded with touch never serve a mouse target. A custom engine returns the non-secret settings that change what the agent sees from `ReplayProfile(overrides)` (a `JsonObject`, or `null` for the defaults); `overrides` are the launch's own.
+- **Touchscreens:** set `WebEngineOptions.Touchscreen = true` (Chromium only; Firefox and WebKit fail with `UNSUPPORTED_CAPABILITY`, and a persistent context fails with `INVALID_CONFIG`) or `ElectronOptions.Touchscreen = true` to emulate a touchscreen. `ClickAsync()`/`DblClickAsync()` stay mouse input while `TapAsync()`, `DoubleTapAsync()`, `CheckAsync()`, `UncheckAsync()`, `LongPressAsync()`, `DragToAsync()`, `SwipeAsync()`, and touch point actions send touch input (topic `writing-tests`, "Actions"; docs references `web` and `electron`). A swipe's first move goes just past the touch slop, as upstream's `panStart` does, and a swipe that ends while the finger still moves lets the page coast on. `Touchscreen = true` also joins the engine's `ReplayProfile()`, so replay-cache entries recorded with touch never serve a mouse target. A custom engine returns the non-secret settings that change what the agent sees from `ReplayProfile(overrides)` (a `JsonObject`, or `null` for the defaults); `overrides` are the launch's own, and an engine that declares no `ReplayProfile` keys its recordings on them.
 - **Closing launched contexts:** `Launch.LaunchAsync` returns the first context and `CreateAsync` opens siblings on the same worker.
   Close each context you own (`await using` or `CloseAsync()`): closing one never closes the others, and the worker, the
   engine and the temp artifacts end with the last context to close.
@@ -296,16 +298,17 @@ of either cancels the other, is a run error, and no test runs.
 - **List mutations:** add two items, act on the second shown, check the first.
 - **Agent flows and replay:** default to `Agent.ActAsync` for UI actions (data
   in `Params`, `Values.Unique(...)` for fresh field inputs and plain values
-  for choices and targets) and end every test
-  that runs a goal with a verifying matcher or `Agent.AssertAsync`: a passing
-  one confirms the acts that finished before it started, across all clients,
-  for the replay cache (await concurrent `ActAsync` calls before the final
-  check; reads, `Expect.Poll`,
-  and plain-value checks confirm nothing). Split `ActAsync` only for a needed
-  screen state, the `MaxSteps` or `MaxModelCalls` budget, or a step boundary
-  (topic `agent`). On mobile, a replayed `scroll_to({ text })` caps a repeat
-  screen swipe's transition wait at 500 ms once a complete screen read shows a
-  new page of content (topic `mobile`).
+  for choices and targets). A passing `ActAsync` records up to six replay
+  checks that prove the step worked; end every test that runs a goal with a
+  verifying matcher or `Agent.AssertAsync` on the outcome the test guarantees,
+  such as a single payment: a passing one after the act keeps its recording
+  when a later step fails, across all clients (await concurrent `ActAsync`
+  calls before the final check; reads, `Expect.Poll`, and plain-value checks
+  confirm nothing). Split `ActAsync` only for a needed screen state, the
+  `MaxSteps` or `MaxModelCalls` budget, or a step boundary (topic `agent`). On
+  mobile, a replayed `scroll_to({ text })` caps a repeat screen swipe's
+  transition wait at 500 ms once a complete screen read shows a new page of
+  content (topic `mobile`).
 - **Secrets:** never in test code. Declare them under `secrets` or
   `credentials` (in a program, `LaunchOptions.Secrets`, where a `null` entry reads `E2E_SECRET_<NAME>`, or `SecretProviders` for a value computed at fill time, read with `context.Secrets.Get(name)`) and hand `Secrets.Get(name)` or `Credentials.User(name)` only
   to `FillAsync` or `ActOptions.Params`.
@@ -358,6 +361,12 @@ of either cancels the other, is a run error, and no test runs.
   it. Fix the server (set its `Log`) and run again.
 - **Uncaught errors in `e2e explore`:** an uncaught exception or unobserved task exception in the CLI's process, such as one an engine leaves, is `UNCAUGHT_ERROR`: the exploration stops, services shut down, and it exits 3.
 - **Signals in `e2e explore` and `e2e doctor`:** the first Ctrl-C, `SIGTERM`, or closed terminal interrupts (exit 130), a second Ctrl-C or `SIGTERM` cuts the teardown of services short, and a third exits at once. A stopped run or exploration waits at most `cleanupTimeout` for an engine that is still preparing, then reports `CLEANUP_TIMEOUT` and releases what it prepares late. An interrupted `e2e explore` that had started prints `interrupted`, its run errors, and the summary. In `e2e explore`, teardown failures (a failed engine finish or service stop) are still `cleanup` run errors in `report.json`.
+- **Failed navigations (web):** a navigation the browser fails (go to, reload,
+  back, forward) is `ACTION_FAILED` with `navigation failed: ...`. When Firefox
+  or WebKit fails to open the app, e2e asks the address: nothing answering is
+  `APP_UNREACHABLE`, and an untrusted certificate is `ACTION_FAILED` ending in
+  its code, such as `DEPTH_ZERO_SELF_SIGNED_CERT`. With `Connect` or a provider
+  browser the address is not asked.
 - **Unreachable apps:** when a navigation fails with `APP_UNREACHABLE`, the error message's hint says, for an app a service serves, to check that the service still serves it and to set `Log` on its `server()`; for a fixed `app.url`, to start the app there, point `app.url` at where it runs, or serve it from a `server()` service.
 - **Run facts:** `report.json` names the checkout in `run.git` and the CI run
   in `run.ci` (`provider`, `runId`, `attempt`, `job`, `url`, `pullRequest`).

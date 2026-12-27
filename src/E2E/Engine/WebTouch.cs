@@ -635,6 +635,8 @@ internal static class WebTouch
             }
         }
 
+        // Only a navigation request starts a wait: a same-document navigation (a hash link, pushState) makes none and fires no load, and
+        // upstream's wait ends on its Page.navigatedWithinDocument.
         page.Request += OnRequest;
         page.RequestFailed += OnFailed;
         page.Response += OnResponse;

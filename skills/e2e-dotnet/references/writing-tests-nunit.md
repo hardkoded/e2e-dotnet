@@ -40,11 +40,13 @@ public sealed class BillingTests : E2ETest
 
 - Its `[SetUp]` starts one engine session per test, so every test gets a
   fresh browser context. Its `[TearDown]` commits the replay cache from the
-  NUnit result: a pass or a skip records verified acts, a failure evicts
-  the unverified ones, and a cancelled test leaves the cache alone.
+  NUnit result: a pass or a skip records the completed acts whose replay
+  checks passed, a failure evicts the unconfirmed ones, and a cancelled test
+  leaves the cache alone.
 - Your own `[SetUp]` runs after the base class's, so the session is ready
   there. Your `[TearDown]` runs before the base class's. A check there after
-  a failure verifies nothing, so it never lets an act be recorded.
+  a failure confirms nothing, so it never keeps an act recorded on a failed
+  test.
 - The members are protected properties of the base class: `App`, `Agent`,
   `Screen`, `WebContext`, `Secrets`, and `Context`. `Expect` and `Credentials`
   are static classes in the `E2E` namespace.
@@ -56,7 +58,8 @@ public sealed class BillingTests : E2ETest
 
 - `[Test]` marks a test; `[TestCase]` rows work too.
 - `[Retry(n)]`: the first attempt can replay the cache; later attempts run
-  live and still record. Each `[Repeat]` iteration is a first attempt.
+  live and still record. Each `[Repeat]` iteration is a first attempt, and
+  `report.json` and the run events carry its repeat number.
 - `[Category("RealModel")]` marks a test that calls a real model, so CI can
   skip it.
 - `Assert.Ignore(reason)` or `Assume.That(...)` skips a test from inside its body.

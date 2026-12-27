@@ -69,8 +69,18 @@ public sealed class RouteAnnouncerCacheTests
                 .Entry
         );
         Assert.Equal("/library", entry.EndRoute);
-        Assert.Contains(entry.Appeared, anchor => anchor is { Text: "Meeting notes", TestId: "notes" });
-        Assert.Contains(entry.Gone, anchor => anchor is { Text: "Draft notes", TestId: "draft" });
+        Assert.Equal(
+            [
+                new ReplayCheck
+                {
+                    TestId = "notes",
+                    Check = "exact",
+                    Expected = "Meeting notes",
+                },
+                new ReplayCheck { TestId = "draft", Check = "hidden" },
+            ],
+            entry.Verify
+        );
 
         calls = 0;
         variant = replayVariant;
@@ -92,7 +102,6 @@ public sealed class RouteAnnouncerCacheTests
         }
 
         Assert.Equal(0, calls);
-        Assert.DoesNotContain(entry.Appeared, anchor => anchor.Role == "alert");
     }
 
     private static async Task<ActResult> OpenLibraryAsync(E2ESession session)
@@ -114,7 +123,24 @@ public sealed class RouteAnnouncerCacheTests
                     onAct();
                     return string.Join('\n', request.Messages.Select(message => message.Content))
                         .Contains("Tapped", StringComparison.Ordinal)
-                        ? ModelResponses.Done("passed", "Library opened")
+                        ? ModelResponses.Call(
+                            VerdictTool.Name,
+                            new
+                            {
+                                status = "passed",
+                                summary = "Library opened",
+                                verify = new object[]
+                                {
+                                    new
+                                    {
+                                        testId = "notes",
+                                        check = "exact",
+                                        expected = "Meeting notes",
+                                    },
+                                    new { testId = "draft", check = "hidden" },
+                                },
+                            }
+                        )
                         : ModelResponses.Tap("link", "Library");
                 }),
                 BaseUrl = site.Url,

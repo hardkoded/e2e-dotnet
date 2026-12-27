@@ -28,6 +28,20 @@ internal static class IncrementExecutor
                 );
             }
 
-            return ExecutorKit.Passed("incremented");
+            var screen = await context.ObserveAsync(cancellationToken: cancellationToken);
+            var expected = System
+                .Text.RegularExpressions.Regex.Match(screen.Text, "status \"Count\" text=\"(\\d+)\"")
+                .Groups[1];
+            Assert.True(expected.Success, "the screen lists the counter's text:\n" + screen.Text);
+            return ExecutorKit.Passed(
+                "incremented",
+                new ReplayCheck
+                {
+                    Role = "status",
+                    Name = "Count",
+                    Check = "exact",
+                    Expected = expected.Value,
+                }
+            );
         }) { Version = "test" };
 }

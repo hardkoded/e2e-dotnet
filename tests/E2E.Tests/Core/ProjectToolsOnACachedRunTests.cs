@@ -25,6 +25,40 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
 {
     private static readonly LaunchApp FakeApp = new() { Url = "http://127.0.0.1:4500" };
 
+    /// <summary>Upstream's <c>paidCheck</c>: the Paid status visible is what a recorded checkout must show again.</summary>
+    private static readonly object[] PaidCheck =
+    [
+        new
+        {
+            role = "status",
+            name = "Paid",
+            check = "visible",
+        },
+    ];
+
+    /// <summary>Upstream's <c>savedCheck</c>: the form's Status reads Saved.</summary>
+    private static readonly object[] SavedCheck =
+    [
+        new
+        {
+            role = "status",
+            name = "Status",
+            check = "exact",
+            expected = "Saved",
+        },
+    ];
+
+    private static ModelResponse DoneWithVerify(string summary, object[] verify) =>
+        ModelResponses.Call(
+            "complete_step",
+            new
+            {
+                status = "passed",
+                summary,
+                verify,
+            }
+        );
+
     private readonly string _dir = Directory.CreateTempSubdirectory("e2e-core-tools-tests-").FullName;
 
     private readonly List<Context> _hosts = [];
@@ -287,7 +321,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
             );
             return TurnAt(replayed + (call.ToolResults?.Count ?? 0)) is { } turn
                 ? Respond(turn)
-                : ModelResponses.Done("passed", "paid");
+                : DoneWithVerify("paid", PaidCheck);
         });
         var played = await RoundsAsync(
             new RoundsOptions
@@ -825,7 +859,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
             {
                 0 => ModelResponses.Call("lookup_customer", new { email = "ada@test" }),
                 1 => ModelResponses.Tap("button", "Save"),
-                _ => ModelResponses.Done("passed", "saved"),
+                _ => DoneWithVerify("saved", SavedCheck),
             }
         );
         DocumentWorld World() => new DocumentWorld().Map("/", page =>
@@ -1114,7 +1148,29 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
                         }
                     )
                     : ModelResponses.Call("scroll_to", new { text = "Order 12" }),
-                _ => ModelResponses.Done("passed", "done"),
+                _ => DoneWithVerify(
+                    "done",
+                    verb == "select"
+                        ?
+                        [
+                            new
+                            {
+                                role = "status",
+                                name = "Status",
+                                check = "exact",
+                                expected = "Chosen",
+                            },
+                        ]
+                        :
+                        [
+                            new
+                            {
+                                role = "button",
+                                name = "Order 12",
+                                check = "visible",
+                            },
+                        ]
+                ),
             }
         );
         ScriptedScene Scene() =>
@@ -1224,7 +1280,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
                     Check(),
                     ModelResponses.Tap("button", "Pay now"),
                 ])
-                : ModelResponses.Done("passed", "paid");
+                : DoneWithVerify("paid", PaidCheck);
         });
 
         var played = await RoundsAsync(
@@ -1287,7 +1343,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
                     Check(),
                     ModelResponses.Tap("button", "Pay now")
                 ),
-                _ => ModelResponses.Done("passed", "paid"),
+                _ => DoneWithVerify("paid", PaidCheck),
             }
         );
 
@@ -1420,7 +1476,15 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
                 OfferedAsync(context, offered, "slow_check", new { }, token),
                 OfferedAsync(context, offered, "fast_check", new { }, token)
             );
-            return Passed("paid and checked");
+            return Passed(
+                "paid and checked",
+                new ReplayCheck
+                {
+                    Role = "status",
+                    Name = "Paid",
+                    Check = "visible",
+                }
+            );
         }) { Tools = true };
         var cacheDir = Path.Combine(_dir, "cache");
         var opened = await HostOf(
@@ -1513,7 +1577,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
 
             return (call.ToolResults?.Count ?? 0) == 1
                 ? Batch(ModelResponses.Fill("textbox", "Account", account), ModelResponses.Tap("button", "Save"))
-                : ModelResponses.Done("passed", "saved");
+                : DoneWithVerify("saved", SavedCheck);
         });
 
         var played = await RoundsAsync(
@@ -1549,7 +1613,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
 
             if (handedOff)
             {
-                return ModelResponses.Done("passed", "saved");
+                return DoneWithVerify("saved", SavedCheck);
             }
 
             return results switch
@@ -1561,7 +1625,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
                     ModelResponses.Tap("button", "Save")
                 ),
                 4 => ModelResponses.Call("notify", new { }),
-                _ => ModelResponses.Done("passed", "saved"),
+                _ => DoneWithVerify("saved", SavedCheck),
             };
         });
 
@@ -1614,7 +1678,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
 
             return (call.ToolResults?.Count ?? 0) == 1
                 ? Batch(ModelResponses.Fill("textbox", "Account", code), ModelResponses.Tap("button", "Save"))
-                : ModelResponses.Done("passed", "saved");
+                : DoneWithVerify("saved", SavedCheck);
         });
 
         var played = await RoundsAsync(
@@ -1662,7 +1726,18 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
 
             return (call.ToolResults?.Count ?? 0) == (handedOff ? 0 : 1)
                 ? ModelResponses.Call("navigate", new { url = link })
-                : ModelResponses.Done("passed", "verified");
+                : DoneWithVerify(
+                    "verified",
+                    [
+                        new
+                        {
+                            role = "status",
+                            name = "Status",
+                            check = "exact",
+                            expected = "Signed in",
+                        },
+                    ]
+                );
         });
         DocumentWorld World() =>
             new DocumentWorld()
@@ -1720,7 +1795,18 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
 
             return turn == 2
                 ? Batch(ModelResponses.Fill("textbox", "Code", read.Value), ModelResponses.Tap("button", "Verify"))
-                : ModelResponses.Done("passed", "signed in");
+                : DoneWithVerify(
+                    "signed in",
+                    [
+                        new
+                        {
+                            role = "status",
+                            name = "Status",
+                            check = "exact",
+                            expected = "Verified",
+                        },
+                    ]
+                );
         });
         DocumentWorld World() => new DocumentWorld().Map("/", page =>
             {

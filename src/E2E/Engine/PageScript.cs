@@ -755,7 +755,63 @@ internal static class PageScript
             for (const r of rects) if (r.width > 0 && r.height > 0) return { x: r.x, y: r.y, width: r.width, height: r.height };
             return null;
           };
-          const boxOf = (el) => firstArea(el.getClientRects());
+        {{ContentArea}}
+          // Upstream's firstContentArea, what its box() answers: in the viewport first. A display: contents element has none.
+          const firstContentArea = (el) => {
+            const width = view.innerWidth;
+            const height = view.innerHeight;
+            return contentArea(el, (rect) => rect.x < width && rect.y < height && rect.x + rect.width > 0 && rect.y + rect.height > 0) ?? contentArea(el, () => true);
+          };
+          const childNodesOf = (container) => {
+            const assigned = container instanceof view.HTMLSlotElement ? container.assignedNodes() : [];
+            return assigned.length > 0 ? assigned : Array.from(Reflect.get(view.Node.prototype, "childNodes", container));
+          };
+          // Upstream's firstRenderedContent: the first element with a box or text drawn under `root`, through shadow roots and slots.
+          const firstRenderedContent = (root) => {
+            const visit = (container, inheritedVisibility) => {
+              for (const child of childNodesOf(container)) {
+                if (child.nodeType === 3) {
+                  if (inheritedVisibility !== "visible") continue;
+                  const range = doc.createRange();
+                  range.selectNode(child);
+                  const box = firstArea(range.getClientRects());
+                  if (box !== null) return { kind: "text", box };
+                  continue;
+                }
+                if (!(child instanceof view.Element)) continue;
+                const style = view.getComputedStyle(child);
+                if (style.display === "none") continue;
+                const hasArea = firstArea(child.getClientRects()) !== null;
+                if (style.visibility === "visible" && hasArea) return { kind: "element", element: child };
+                const clipsContent = style.overflowX === "hidden" || style.overflowY === "hidden" || style.overflowX === "clip" || style.overflowY === "clip";
+                if (style.display === "contents" || !clipsContent || hasArea) {
+                  const nested = visit(child, style.visibility);
+                  if (nested !== null) return nested;
+                }
+                const shadow = shadowOf(child);
+                if (shadow !== null) {
+                  const inShadow = visit(shadow, style.visibility);
+                  if (inShadow !== null) return inShadow;
+                }
+              }
+              return null;
+            };
+            return visit(shadowOf(root) ?? root, view.getComputedStyle(root).visibility);
+          };
+          // Upstream's contentsBox: the area a display: contents element's content is drawn in, else null.
+          const contentsBox = (el) => {
+            const style = view.getComputedStyle(el);
+            if (el.getClientRects().length > 0 || style.display !== "contents") return null;
+            if (shadowOf(el) === null && style.visibility === "visible") {
+              const range = doc.createRange();
+              range.selectNodeContents(el);
+              const direct = firstArea(range.getClientRects());
+              if (direct !== null) return direct;
+            }
+            const rendered = firstRenderedContent(el);
+            if (rendered === null) return null;
+            return rendered.kind === "text" ? rendered.box : firstArea(rendered.element.getClientRects());
+          };
           // The shared reader's disabled state, built only for an element under aria-disabled.
           const readsDisabled = (subject) => (() => {
         {{ReadSemantics.PlainAttributeKey}}
@@ -802,9 +858,21 @@ internal static class PageScript
           };
           const visible = (el) => {
             const style = view.getComputedStyle(el);
-            if (style.display === "contents") return true;
-            if (typeof el.checkVisibility === "function") return el.checkVisibility({ visibilityProperty: true });
-            return style.visibility === "visible";
+            if (style.display === "contents") {
+              const container = shadowOf(el) ?? el;
+              for (const child of childNodesOf(container)) {
+                if (child instanceof view.Element && visible(child)) return true;
+                if (child.nodeType !== 3 || style.visibility !== "visible") continue;
+                const range = doc.createRange();
+                range.selectNode(child);
+                const box = range.getBoundingClientRect();
+                if (box.width > 0 && box.height > 0) return true;
+              }
+              return false;
+            }
+            if (typeof el.checkVisibility === "function" ? !el.checkVisibility({ visibilityProperty: true }) : style.visibility !== "visible") return false;
+            const box = el.getBoundingClientRect();
+            return box.width > 0 && box.height > 0;
           };
           const deepAt = (x, y) => {
             if (typeof doc.elementFromPoint !== "function") return null;
@@ -814,8 +882,10 @@ internal static class PageScript
               depth += 1;
               const shadow = shadowOf(hit);
               if (shadow === null) break;
-              const inner = shadow.elementFromPoint?.(x, y) ?? shadow.elementsFromPoint?.(x, y)?.[0] ?? null;
-              if (inner === null || inner === hit) break;
+              // A point over slotted text answers the host itself: the list of elements there goes on into the shadow tree.
+              let inner = shadow.elementFromPoint?.(x, y) ?? null;
+              if (inner === null || inner === hit) inner = shadow.elementsFromPoint?.(x, y)?.[0] ?? null;
+              if (inner === null || inner === hit || inner.getRootNode() !== shadow) break;
               hit = inner;
             }
             return hit;
@@ -920,7 +990,7 @@ internal static class PageScript
           };
           const drawingLabel = (target) => {
             if (!isClippedHiddenCheckbox(target)) return null;
-            const own = boxOf(target);
+            const own = firstContentArea(target);
             if (own !== null && ownPointReachable(target, own)) return null;
             return labelFallback(target)?.label ?? null;
           };
@@ -1132,7 +1202,8 @@ internal static class PageScript
             if (!element.isConnected) return { ok: false, detached: true, reason: "Node is detached from document" };
             if (enabled && isDisabled(element)) return { ok: false, reason: "it is disabled" };
             if (isInert(element)) return { ok: false, reason: "it is inert (a modal or the app blocks it)" };
-            if (view.getComputedStyle(element).visibility !== "visible") return { ok: false, reason: "it is not visible" };
+            const style = view.getComputedStyle(element);
+            if (style.visibility !== "visible" && (style.display !== "contents" || !visible(element))) return { ok: false, reason: "it is not visible" };
             return { ok: true };
           };
           let scrolled = false;
@@ -1145,9 +1216,74 @@ internal static class PageScript
             const after = rectOf(target);
             scrolled = before.left !== after.left || before.top !== after.top;
           };
+          // Upstream's scrollBoxIntoView: scrolls the scroll containers above `anchor` until the box of its text shows.
+          const scrollBoxIntoView = (anchor, initial, block, force = false) => {
+            let current = initial;
+            const scrolling = doc.scrollingElement ?? doc.documentElement;
+            const alignDelta = (pos, size, low, high) => {
+              if (block === "start") return pos - low;
+              if (block === "end") return pos + size - high;
+              return pos + size / 2 - (low + (high - low) / 2);
+            };
+            const isViewportFixed = (el) => !(el instanceof view.HTMLElement) || el.offsetParent === null;
+            const anchorStyle = view.getComputedStyle(anchor);
+            if (anchorStyle.display !== "contents" && anchorStyle.position === "fixed" && isViewportFixed(anchor)) return;
+            for (let at = parentOf(anchor); at !== null; at = parentOf(at)) {
+              const isRoot = at === scrolling;
+              const style = view.getComputedStyle(at);
+              const stopsAtFixed = style.display !== "contents" && style.position === "fixed" && isViewportFixed(at);
+              const canY = (isRoot || (style.overflowY !== "visible" && style.overflowY !== "clip")) && at.scrollHeight > at.clientHeight;
+              const canX = (isRoot || (style.overflowX !== "visible" && style.overflowX !== "clip")) && at.scrollWidth > at.clientWidth;
+              if (!canX && !canY) {
+                if (isRoot || stopsAtFixed) break;
+                continue;
+              }
+              const bounds = isRoot ? { left: 0, top: 0, right: viewWidth(), bottom: viewHeight() } : rectOf(at);
+              const needY = canY && (force || current.y < bounds.top || current.y + current.height > bounds.bottom);
+              const needX = canX && (force || current.x < bounds.left || current.x + current.width > bounds.right);
+              if (needX || needY) {
+                const div = scrollScale(at, isRoot ? null : bounds);
+                const beforeX = at.scrollLeft;
+                const beforeY = at.scrollTop;
+                scrollBy(at, {
+                  left: needX ? alignDelta(current.x, current.width, bounds.left, bounds.right) / div.x : 0,
+                  top: needY ? alignDelta(current.y, current.height, bounds.top, bounds.bottom) / div.y : 0,
+                  behavior: "instant",
+                });
+                if (at.scrollLeft !== beforeX || at.scrollTop !== beforeY) {
+                  scrolled = true;
+                  const updated = contentsBox(anchor);
+                  if (updated !== null) current = updated;
+                }
+              }
+              if (isRoot || stopsAtFixed) break;
+            }
+          };
+          // Upstream's laidOut: what stands for a display: contents element, its first rendered element or else a laid-out ancestor.
+          const laidOut = (target) => {
+            if (target.getClientRects().length > 0 || view.getComputedStyle(target).display !== "contents") return target;
+            const first = firstRenderedContent(target);
+            if (first?.kind === "element") return first.element;
+            for (let at = parentOf(target); at !== null; at = parentOf(at)) if (at.getClientRects().length > 0) return at;
+            return target;
+          };
+          // Upstream's scrollIntoView op.
+          const scrollIntoView = (block) => {
+            const subject = drawingLabel(element) ?? element;
+            if (subject.getClientRects().length === 0 && view.getComputedStyle(subject).display === "contents") {
+              const first = firstRenderedContent(subject);
+              if (first?.kind === "text") return scrollBoxIntoView(subject, first.box, block, true);
+            }
+            scroll(laidOut(subject), block);
+          };
           // Upstream's scrollIntoViewIfNeeded op: a scroll container that already shows the whole target keeps its offset.
           const scrollIntoViewIfNeeded = () => {
-            const target = drawingLabel(element) ?? element;
+            const subject = drawingLabel(element) ?? element;
+            if (subject.getClientRects().length === 0 && view.getComputedStyle(subject).display === "contents") {
+              const first = firstRenderedContent(subject);
+              if (first?.kind === "text") return scrollBoxIntoView(subject, first.box, "center");
+            }
+            const target = laidOut(subject);
             if (target.getClientRects().length === 0) return;
             const rect = rectOf(target);
             const native = view.Element.prototype.scrollIntoViewIfNeeded;
@@ -1223,57 +1359,13 @@ internal static class PageScript
               scrolled = rect.left !== after.left || rect.top !== after.top;
             }
           };
-          // Upstream's contentsBox and firstRenderedContent: the box of what a display: contents element shows.
-          const firstRenderedContent = (root) => {
-            const visit = (container, inherited) => {
-              const assigned = container.localName === "slot" ? container.assignedNodes() : [];
-              for (const child of assigned.length > 0 ? assigned : Array.from(container.childNodes)) {
-                if (child.nodeType === 3) {
-                  if (inherited !== "visible") continue;
-                  const range = doc.createRange();
-                  range.selectNode(child);
-                  const box = firstArea(range.getClientRects());
-                  if (box !== null) return { box };
-                  continue;
-                }
-                if (child.nodeType !== 1) continue;
-                const style = view.getComputedStyle(child);
-                if (style.display === "none") continue;
-                const area = firstArea(child.getClientRects());
-                if (style.visibility === "visible" && area !== null) return { element: child };
-                const clips = [style.overflowX, style.overflowY].some((value) => value === "hidden" || value === "clip");
-                if (style.display === "contents" || !clips || area !== null) {
-                  const nested = visit(child, style.visibility);
-                  if (nested !== null) return nested;
-                }
-                const shadow = shadowOf(child);
-                const inShadow = shadow === null ? null : visit(shadow, style.visibility);
-                if (inShadow !== null) return inShadow;
-              }
-              return null;
-            };
-            return visit(shadowOf(root) ?? root, view.getComputedStyle(root).visibility);
-          };
-          const contentsBox = (target) => {
-            const style = view.getComputedStyle(target);
-            if (target.getClientRects().length > 0 || style.display !== "contents") return null;
-            if (shadowOf(target) === null && style.visibility === "visible") {
-              const range = doc.createRange();
-              range.selectNodeContents(target);
-              const direct = firstArea(range.getClientRects());
-              if (direct !== null) return direct;
-            }
-            const rendered = firstRenderedContent(target);
-            if (rendered === null) return null;
-            return rendered.element === undefined ? rendered.box : firstArea(rendered.element.getClientRects());
-          };
           const stableBox = async (wait = true) => {
             // A button's content may move inside a still button, as upstream's steady element.
             const steady = matches(element, "input, textarea, select") || element.isContentEditable
               ? element
               : closest(element, "button, [role=button], [role=checkbox], [role=radio]") ?? element;
             const read = () => {
-              const ownBox = boxOf(element) ?? contentsBox(element);
+              const ownBox = firstContentArea(element) ?? contentsBox(element);
               if (!isClippedHiddenCheckbox(element)) {
                 if (ownBox === null) return null;
                 const r = rectOf(steady);
@@ -1351,7 +1443,7 @@ internal static class PageScript
                   : {}),
               };
             }
-            return { ok: true, point: centre, box: boxOf(element) };
+            return { ok: true, point: centre, box: firstContentArea(element) };
           };
 
           const pressGuards = () => {
@@ -1414,10 +1506,10 @@ internal static class PageScript
           };
           if (op === "guardPress") return guardPress();
           if (op === "enabled") return checkEnabled(args.enabled === true);
-          if (op === "box") return element.isConnected ? boxOf(element) : null;
+          if (op === "box") return element.isConnected ? firstContentArea(element) : null;
           if (op === "hitTest") return element.isConnected ? hitTestFor(element, args.x, args.y) : { ok: false, detached: true, reason: "Node is detached from document" };
           if (op === "aimWithin") {
-            const box = boxOf(element);
+            const box = firstContentArea(element);
             if (box === null) return { ok: false, reason: "it has no box on screen (hidden, or empty)" };
             if (args.pageOnly === true) {
               return aim(box, { left: args.left, top: args.top, right: args.right, bottom: args.bottom });
@@ -1432,10 +1524,7 @@ internal static class PageScript
           if (op === "swipeArea") {
             const ready = checkEnabled(false);
             if (!ready.ok) return ready;
-            if (args.align) {
-              const subject = drawingLabel(element) ?? element;
-              scroll(subject, args.align);
-            }
+            if (args.align) scrollIntoView(args.align);
             const stable = await stableBox();
             if (stable.box === null) return { ok: false, reason: "it has no box on screen to swipe" };
             if (stable.moving) return { ok: false, reason: "it is still moving" };
@@ -1466,8 +1555,7 @@ internal static class PageScript
           const ready = checkEnabled(args.enabled !== false);
           if (!ready.ok) return ready;
           if (args.align) {
-            const subject = drawingLabel(element) ?? element;
-            scroll(subject, args.align);
+            scrollIntoView(args.align);
           } else if (args.scroll !== false) {
             scrollIntoViewIfNeeded();
           }
@@ -1509,8 +1597,10 @@ internal static class PageScript
               depth += 1;
               const shadow = shadowOf(hit);
               if (shadow === null) break;
-              const inner = shadow.elementFromPoint?.(x, y) ?? shadow.elementsFromPoint?.(x, y)?.[0] ?? null;
-              if (inner === null || inner === hit) break;
+              // A point over slotted text answers the host itself: the list of elements there goes on into the shadow tree.
+              let inner = shadow.elementFromPoint?.(x, y) ?? null;
+              if (inner === null || inner === hit) inner = shadow.elementsFromPoint?.(x, y)?.[0] ?? null;
+              if (inner === null || inner === hit || inner.getRootNode() !== shadow) break;
               hit = inner;
             }
             return hit;
@@ -1988,13 +2078,45 @@ internal static class PageScript
         }
         """;
 
+    // Upstream's replacedTags and contentArea (node-ops.ts): the first piece of an inline element's own content that `keep` takes. Needs
+    // `view`, `shadowOf` and `firstArea` in scope.
+    private const string ContentArea = """
+          const replacedTags = new Set(['img', 'video', 'audio', 'canvas', 'iframe', 'embed', 'object', 'input', 'textarea', 'select', 'button', 'meter', 'progress']);
+          const contentArea = (el, keep) => {
+            const own = () => firstArea(Array.from(el.getClientRects()).filter(keep));
+            if (!(el instanceof view.HTMLElement) || replacedTags.has(el.tagName.toLowerCase()) || view.getComputedStyle(el).display !== 'inline') return own();
+            const visit = (container) => {
+              const assigned = container instanceof view.HTMLSlotElement ? container.assignedNodes() : [];
+              const nodes = assigned.length > 0 ? assigned : Array.from(Reflect.get(view.Node.prototype, 'childNodes', container));
+              for (const child of nodes) {
+                if (child.nodeType === 3) {
+                  const parent = child.assignedSlot ?? child.parentElement;
+                  if (parent !== null && view.getComputedStyle(parent).visibility !== 'visible') continue;
+                  const range = el.ownerDocument.createRange();
+                  range.selectNode(child);
+                  const box = firstArea(Array.from(range.getClientRects()).filter(keep));
+                  if (box !== null) return box;
+                  continue;
+                }
+                if (!(child instanceof view.Element)) continue;
+                const style = view.getComputedStyle(child);
+                if (style.display === 'none' || style.float !== 'none' || style.position === 'absolute' || style.position === 'fixed') continue;
+                const box = style.display === 'contents' || style.visibility !== 'visible' ? visit(shadowOf(child) ?? child) : contentArea(child, keep);
+                if (box !== null) return box;
+              }
+              return null;
+            };
+            return visit(shadowOf(el) ?? el) ?? own();
+          };
+        """;
+
     // The point inside the first piece of the element's own content that is in the viewport, relative to its padding box, or null. Runs in
     // the page (upstream's firstContentArea and firstArea of box(), node-ops.ts): a label whose first content is its checkbox is clicked
     // there, not on a link it ends with or on a floated or hidden leading child.
-    public const string FirstContentPoint = """
+    public const string FirstContentPoint = $$"""
         (element) => {
-          const doc = element.ownerDocument;
-          const view = doc.defaultView;
+          const view = element.ownerDocument.defaultView;
+          const shadowOf = (el) => el.shadowRoot;
           const ownStyle = view.getComputedStyle(element);
           if (ownStyle.display !== 'inline') return null;
           for (let at = element; at !== null; at = at.parentElement) {
@@ -2007,33 +2129,7 @@ internal static class PageScript
             }
             return null;
           };
-          const replacedTags = new Set(['img', 'video', 'audio', 'canvas', 'iframe', 'embed', 'object', 'input', 'textarea', 'select', 'button', 'meter', 'progress']);
-          const contentArea = (el, keep) => {
-            const own = () => firstArea(Array.from(el.getClientRects()).filter(keep));
-            if (!(el instanceof HTMLElement) || replacedTags.has(el.tagName.toLowerCase()) || view.getComputedStyle(el).display !== 'inline') return own();
-            const visit = (container) => {
-              const assigned = container instanceof HTMLSlotElement ? container.assignedNodes() : [];
-              const nodes = assigned.length > 0 ? assigned : Array.from(container.childNodes);
-              for (const child of nodes) {
-                if (child.nodeType === 3) {
-                  const parent = child.assignedSlot ?? child.parentElement;
-                  if (parent !== null && view.getComputedStyle(parent).visibility !== 'visible') continue;
-                  const range = doc.createRange();
-                  range.selectNode(child);
-                  const box = firstArea(Array.from(range.getClientRects()).filter(keep));
-                  if (box !== null) return box;
-                  continue;
-                }
-                if (!(child instanceof Element)) continue;
-                const style = view.getComputedStyle(child);
-                if (style.display === 'none' || style.float !== 'none' || style.position === 'absolute' || style.position === 'fixed') continue;
-                const box = style.display === 'contents' || style.visibility !== 'visible' ? visit(child.shadowRoot ?? child) : contentArea(child, keep);
-                if (box !== null) return box;
-              }
-              return null;
-            };
-            return visit(el.shadowRoot ?? el) ?? own();
-          };
+        {{ContentArea}}
           const width = view.innerWidth;
           const height = view.innerHeight;
           const visible = contentArea(element, (rect) => rect.x < width && rect.y < height && rect.x + rect.width > 0 && rect.y + rect.height > 0);
@@ -2183,8 +2279,10 @@ internal static class PageScript
               depth += 1;
               const shadow = hit.shadowRoot;
               if (shadow === null) break;
-              const inner = shadow.elementFromPoint?.(x, y) ?? shadow.elementsFromPoint?.(x, y)?.[0] ?? null;
-              if (inner === null || inner === hit) break;
+              // A point over slotted text answers the host itself: the list of elements there goes on into the shadow tree.
+              let inner = shadow.elementFromPoint?.(x, y) ?? null;
+              if (inner === null || inner === hit) inner = shadow.elementsFromPoint?.(x, y)?.[0] ?? null;
+              if (inner === null || inner === hit || inner.getRootNode() !== shadow) break;
               hit = inner;
             }
             return hit;
