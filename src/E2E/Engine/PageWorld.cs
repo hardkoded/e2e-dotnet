@@ -633,10 +633,24 @@ internal sealed class PageWorld
     /// Runs an element script in the page's main world, for the engine's code upstream keeps there (a custom element's own
     /// <c>focus()</c>, which only its own world sees). On Chromium it runs over CDP so deleted page built-ins do not break it.
     /// </summary>
-    public static async Task<T> ElementEvaluateMainWorldAsync<T>(
+    public static Task<T> ElementEvaluateMainWorldAsync<T>(IElementHandle element, string script, object? arg = null) =>
+        ElementEvaluateMainWorldCoreAsync<T>(element, script, arg, ownBuiltins: true);
+
+    /// <summary>
+    /// Runs an element script in the page's main world without binding built-ins to <c>globalThis</c>, so what the page replaced or
+    /// deleted shows to the script itself (upstream's raw <c>Runtime.callFunctionOn</c> for <c>SET_RELATIVE_PATHS</c>).
+    /// </summary>
+    public static Task<T> ElementEvaluateMainWorldRawAsync<T>(
         IElementHandle element,
         string script,
         object? arg = null
+    ) => ElementEvaluateMainWorldCoreAsync<T>(element, script, arg, ownBuiltins: false);
+
+    private static async Task<T> ElementEvaluateMainWorldCoreAsync<T>(
+        IElementHandle element,
+        string script,
+        object? arg,
+        bool ownBuiltins
     )
     {
         if (s_refs.TryGetValue(element, out var elementRef) && UsesEngineWorld(elementRef.Frame.Page))
@@ -650,11 +664,11 @@ internal sealed class PageWorld
                 .ConfigureAwait(false);
             try
             {
+                var source = ownBuiltins ? OwnBuiltins.WithOwnBuiltins(script) : script;
                 var parameters = new Dictionary<string, object>
                 {
                     ["objectId"] = stub,
-                    ["functionDeclaration"] =
-                        "function(__arg) { return (" + OwnBuiltins.WithOwnBuiltins(script) + ")(this, __arg); }",
+                    ["functionDeclaration"] = "function(__arg) { return (" + source + ")(this, __arg); }",
                     ["arguments"] = new object[] { CdpArgument(arg) },
                     ["returnByValue"] = true,
                     ["awaitPromise"] = true,
