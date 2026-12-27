@@ -82,6 +82,38 @@ public sealed class WindowReadableTests
         }
     }
 
+    /// <summary>
+    /// .NET-only (no upstream <c>it</c>): upstream's <c>if (budgetBound || operation.signal.aborted)</c> keeps a budget that ends a nested read a timeout
+    /// even when the operation's budget is longer than the 10 s launch-readiness cap; the port carries the budget's ending in
+    /// <see cref="DesktopOperation.TimeoutSignal"/> (#4528).
+    /// </summary>
+    [Fact]
+    public async Task Keeps_a_phase_timeout_that_ends_a_nested_read_a_timeout_not_a_window_failure()
+    {
+        var (app, _) = FakeApp([
+            new(130, new EngineException("OPERATION_TIMEOUT", "list windows timed out", retryable: false)),
+        ]);
+        using var signal = new CancellationTokenSource();
+        using var timeout = new CancellationTokenSource();
+        var operation = new DesktopOperation(OperationOrigin.Test, 15_000, signal.Token, null, timeout.Token);
+        var settled = Settle(Wait.WindowReadableAsync(operation, app, app.Clock, 15_000));
+        _ = Task.Delay(TimeSpan.FromMilliseconds(40), app.Clock)
+            .ContinueWith(
+                _ =>
+                {
+                    timeout.Cancel();
+                    signal.Cancel();
+                },
+                TaskScheduler.Default
+            );
+        await app.Clock.RunAllAsync(settled);
+        AssertEngine(
+            await settled,
+            "OPERATION_TIMEOUT",
+            "SpikeForm launched, but the open ran out of time before its window could be read"
+        );
+    }
+
     [Fact]
     public async Task Reports_the_same_failure_when_a_10_s_operation_ends_during_the_last_read()
     {
