@@ -186,7 +186,8 @@ internal static class RunSelection
                         Saves: SessionAttributes.Saves(method),
                         Session: SessionAttributes.Restore(type, method),
                         Retries: RetriesOf(method),
-                        Source: E2E.Internal.Source.OfMethod(method)
+                        Source: E2E.Internal.Source.OfMethod(method),
+                        Repeat: RepeatOf(method)
                     )
                 );
             }
@@ -205,6 +206,17 @@ internal static class RunSelection
             null => method.IsDefined(typeof(RetryAttribute), true) ? 1 : 0,
             { AttributeType: var type, ConstructorArguments: [{ Value: int tries }, ..] }
                 when type == typeof(RetryAttribute) => Math.Max(0, tries - 1),
+            _ => 1,
+        };
+
+    // [Repeat(n)] runs the test n times; NUnit keeps the count in a private field, so the constructor argument is read as Retry does.
+    private static int RepeatOf(MethodInfo method) =>
+        method
+            .GetCustomAttributesData()
+            .FirstOrDefault(data => typeof(RepeatAttribute).IsAssignableFrom(data.AttributeType)) switch
+        {
+            null => 1,
+            { ConstructorArguments: [{ Value: int count }, ..] } => Math.Max(1, count),
             _ => 1,
         };
 

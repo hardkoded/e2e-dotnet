@@ -21,6 +21,12 @@ public sealed class DiscoveredFixture : E2ETest
     [Ignore("only found by reflection")]
     [SlopwatchSuppress("SW001", "A fixture for discovery: reflection reads it, and it must never run")]
     public void Is_retried_twice() { }
+
+    [Test]
+    [Repeat(3)]
+    [Ignore("only found by reflection")]
+    [SlopwatchSuppress("SW001", "A fixture for discovery: reflection reads it, and it must never run")]
+    public void Is_repeated_three_times() { }
 }
 
 /// <summary>The test a nested run starts, which the filters left out.</summary>
@@ -83,6 +89,18 @@ public sealed class RunSelectionTests
 
         Assert.That(found[nameof(DiscoveredFixture.Is_retried_twice)], Is.EqualTo(2));
         Assert.That(found[nameof(DiscoveredFixture.Is_found_by_reflection)], Is.Zero);
+    }
+
+    [Test]
+    public void Finds_how_often_a_test_is_repeated()
+    {
+        var found = E2E
+            .NUnit.RunSelection.Discover(typeof(RunSelectionTests).Assembly)
+            .Where(test => test.TypeName == nameof(DiscoveredFixture))
+            .ToDictionary(test => test.Title, test => test.Repeat);
+
+        Assert.That(found[nameof(DiscoveredFixture.Is_repeated_three_times)], Is.EqualTo(3));
+        Assert.That(found[nameof(DiscoveredFixture.Is_found_by_reflection)], Is.EqualTo(1));
     }
 
     [Test]

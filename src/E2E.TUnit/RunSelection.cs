@@ -177,7 +177,8 @@ internal static class RunSelection
                             ?? assembly.GetCustomAttribute<RetryAttribute>()
                         )?.Times
                             ?? 0,
-                        Source: SourceOf(method)
+                        Source: SourceOf(method),
+                        Repeat: RepeatOf(method, type, assembly)
                     )
                 );
             }
@@ -214,6 +215,17 @@ internal static class RunSelection
             .GetCustomAttributes<SkipAttribute>(true)
             .FirstOrDefault(skip => skip.GetType() == typeof(SkipAttribute))
             ?.Reason;
+
+    // TUnit runs [Repeat(n)] n + 1 times: its RepeatAttribute counts the extra repeats, as TestBuilder loops repeatCount + 1.
+    private static int RepeatOf(MethodInfo method, Type type, Assembly assembly) =>
+        (
+            method.GetCustomAttribute<RepeatAttribute>(true)
+            ?? type.GetCustomAttribute<RepeatAttribute>(true)
+            ?? assembly.GetCustomAttribute<RepeatAttribute>()
+        )
+            is { } repeat
+            ? Math.Max(1, repeat.Times + 1)
+            : 1;
 
     // A nested class is named with its enclosing classes, so two nested classes with one name stay apart.
     private static string TypeNameOf(Type type) =>

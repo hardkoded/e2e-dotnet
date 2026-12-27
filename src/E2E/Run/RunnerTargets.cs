@@ -638,6 +638,7 @@ internal static partial class Runner
 
         var registered = InMemoryRegistration.Build(options.Tests.Tests).Tests;
         var scheduled = ScheduleSetups(options.Tests.Tests);
+        var repeatEach = options.RepeatEach ?? 1;
         var tests = targets
             .SelectMany(target =>
                 scheduled.Select(index =>
@@ -665,13 +666,18 @@ internal static partial class Runner
                 })
             )
             .ToList();
+        static int Repetitions(CollectedTestInfo test, int repeatEach) =>
+            test.Disposition == Disposition.Run && test.Kind == TestKind.Test ? repeatEach : 1;
         var files = tests
             .Where(test => test.Disposition != Disposition.Filtered)
             .GroupBy(test => (test.File, test.Target))
-            .Select(group => (group.Key.File, group.Key.Target, Tests: group.Count()))
+            .Select(group =>
+                (group.Key.File, group.Key.Target, Tests: group.Sum(test => Repetitions(test, repeatEach)))
+            )
             .ToList();
-        RunEvents.Emit(new PlanEvent(tests.Count, files));
-        RunEvents.Emit(new CollectedEvent(tests.Count, files, 1, tests));
+        var total = tests.Sum(test => Repetitions(test, repeatEach));
+        RunEvents.Emit(new PlanEvent(total, files));
+        RunEvents.Emit(new CollectedEvent(total, files, repeatEach, tests));
     }
 
     // Upstream's `run` notices: a retry mode that will record nothing, then each target no test runs on.

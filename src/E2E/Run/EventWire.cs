@@ -72,6 +72,11 @@ internal static class EventWire
     }
 
     /// <summary>The step's progress, as a <c>step</c> event carries it.</summary>
-    public static StepProgressEvent Step(StepProgress progress, string testId, string agent, string target) =>
-        new(testId, agent, 0, target, StepProgressWire.Public(progress));
+    public static StepProgressEvent Step(
+        StepProgress progress,
+        string testId,
+        string agent,
+        string target,
+        int repeat = 0
+    ) => new(testId, agent, repeat, target, StepProgressWire.Public(progress));
 }

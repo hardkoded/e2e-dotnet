@@ -57,19 +57,26 @@ internal static class AttemptReport
     /// <summary>
     /// The id of the result of the test titled <paramref name="title"/> in <paramref name="file"/>, whose head ends the result's directory
     /// name. It hashes the test id, <see cref="Ids.TestId"/>, behind a NUL mark that no title-only hash input has (the digest is the port's own, as upstream hashes JSON), so two tests with one title in two files keep apart. A session started with no
-    /// file hashes the title alone.
+    /// file hashes the title alone. <paramref name="repeat"/> past the first keys a later repeat apart, as upstream's <c>resultId</c> adds <c>repeat</c>.
     /// </summary>
-    public static string ResultId(string? file, string title, string? target = null) =>
+    public static string ResultId(string? file, string title, string? target = null, int repeat = 0) =>
         Convert.ToHexStringLower(
             SHA256.HashData(
                 Encoding.UTF8.GetBytes(
-                    string.IsNullOrEmpty(file)
-                        ? string.IsNullOrEmpty(target)
-                            ? title
-                            : target + "\u0000" + title
-                        : TestIdMark
-                            + Ids.TestId(file, [title])
-                            + (string.IsNullOrEmpty(target) ? "" : "\u0000" + target)
+                    (
+                        string.IsNullOrEmpty(file)
+                            ? string.IsNullOrEmpty(target)
+                                ? title
+                                : target + "\u0000" + title
+                            : TestIdMark
+                                + Ids.TestId(file, [title])
+                                + (string.IsNullOrEmpty(target) ? "" : "\u0000" + target)
+                    )
+                        + (
+                            repeat == 0
+                                ? ""
+                                : "\u0000" + repeat.ToString(System.Globalization.CultureInfo.InvariantCulture)
+                        )
                 )
             )
         );
@@ -79,8 +86,12 @@ internal static class AttemptReport
     /// (<see cref="ArtifactPaths.ResultSegment"/>). A .NET test has no source file of its own, so the file is the test class: its simple
     /// name reads in the segment and its full name goes into the id.
     /// </summary>
-    public static string ResultSegmentOf(string? file, string title, string? target = null) =>
-        ArtifactPaths.ResultSegment(ResultId(file, title, target), file is null ? "" : SimpleName(file), [title]);
+    public static string ResultSegmentOf(string? file, string title, string? target = null, int repeat = 0) =>
+        ArtifactPaths.ResultSegment(
+            ResultId(file, title, target, repeat),
+            file is null ? "" : SimpleName(file),
+            [title]
+        );
 
     /// <summary>The name of a type without its namespace and its declaring types.</summary>
     private static string SimpleName(string typeName)
@@ -113,7 +124,7 @@ internal static class AttemptReport
     {
         var steps = scope.Steps.All();
         var targetScope = scope.TargetScopedResults ? scope.TargetName : null;
-        var id = ResultId(scope.TestFile, scope.TestTitle, targetScope);
+        var id = ResultId(scope.TestFile, scope.TestTitle, targetScope, scope.Repeat);
         // The declaring line (upstream's `serializeResult`); the line of the first step stands in for a host that knows none.
         var located = BuildReport.ProjectSource(scope.ProjectRoot, scope.TestSource, scope.TestFile ?? "unknown")
             ?? steps.Select(step => step.Source).OfType<SourceLocation>().FirstOrDefault();
@@ -216,6 +227,7 @@ internal static class AttemptReport
             },
             Attempts = [attempt],
             Directory = directory,
+            Repeat = scope.Repeat,
         };
 
         // A test run by a framework is named by its class and method, which the host discovers too.
@@ -266,7 +278,7 @@ internal static class AttemptReport
         var file = scope.TestFile ?? "unknown";
         var directory = Path.GetFileName(output.TestDir);
         var serialId = SerialIdOf(file);
-        var groupId = Serial.SerialGroupId(serialId, scope.TargetName, "default", 0);
+        var groupId = Serial.SerialGroupId(serialId, scope.TargetName, "default", scope.Repeat);
         var failing = members.FirstOrDefault(entry =>
             entry.Member.Status is not (AttemptStatus.Passed or AttemptStatus.Skipped)
         );
@@ -334,6 +346,7 @@ internal static class AttemptReport
                 _ => ResultStatus.Failed,
             },
             Attempts = [attempt],
+            Repeat = scope.Repeat,
         };
         var results = members
             .Select(entry =>
@@ -343,7 +356,12 @@ internal static class AttemptReport
                     ?? entry.Member.Steps.Select(step => step.Source).OfType<SourceLocation>().FirstOrDefault();
                 return new ReportResult
                 {
-                    Id = ResultId(scope.TestFile, entry.Title, scope.TargetScopedResults ? scope.TargetName : null),
+                    Id = ResultId(
+                        scope.TestFile,
+                        entry.Title,
+                        scope.TargetScopedResults ? scope.TargetName : null,
+                        scope.Repeat
+                    ),
                     File = located?.File ?? file,
                     Source = located ?? new SourceLocation(file, 0, 0),
                     TitlePath = [entry.Title],
@@ -354,6 +372,7 @@ internal static class AttemptReport
                     TestId = entry.Member.TestId,
                     SerialGroupId = groupId,
                     Directory = directory,
+                    Repeat = scope.Repeat,
                 };
             })
             .ToList();
