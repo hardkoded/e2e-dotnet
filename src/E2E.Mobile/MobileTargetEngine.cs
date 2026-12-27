@@ -110,21 +110,11 @@ public static class MobileTargetEngine
 
         var known = Enum.GetValues<DevicePermission>()
             .ToDictionary(permission => permission.WireName(), StringComparer.Ordinal);
-        var names = known.Keys.ToList();
         var resolved = new Dictionary<DevicePermission, PermissionState>();
         foreach (var (name, state) in permissions)
         {
-            if (!known.TryGetValue(name, out var permission))
-            {
-                var hint = Suggestions.DidYouMean(name, names);
-                throw new ConfigurationException(
-                    "INVALID_CONFIG",
-                    $"target \"{targetName}\" app.permissions has unknown key \"{name}\""
-                        + (hint.Length == 0 ? "; expected one of " + string.Join(", ", names) : hint)
-                );
-            }
-
-            resolved[permission] = state switch
+            Permissions.AssertPermission($"target \"{targetName}\" app.permissions", name, state, "INVALID_CONFIG");
+            resolved[known[name]] = state switch
             {
                 AppPermissionState.Grant => PermissionState.Grant,
                 AppPermissionState.Deny => PermissionState.Deny,

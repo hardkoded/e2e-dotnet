@@ -273,7 +273,7 @@ public sealed class Device
         RunAsync(
             "context.setPermission",
             permission is null ? "undefined"
-                : MobileSurface.PermissionWireNames.Contains(permission) ? permission
+                : DevicePermissions.WireNames.Contains(permission) ? permission
                 : "unknown",
             (call, token) => Session.SetPermissionAsync(permission, state, token),
             cancellationToken

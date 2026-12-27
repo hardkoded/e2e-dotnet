@@ -122,6 +122,7 @@ public static class MobileEngine
             options.FileApp,
             platform
         );
+        Permissions.AssertPermissions("app.permissions", app.Permissions, "INVALID_CONFIG");
     }
 
     /// <summary>
@@ -182,5 +183,6 @@ public static class MobileEngine
                 app.LaunchArgumentValues
             )
         );
+        Permissions.AssertPermissions("app.permissions", app.Permissions, "INVALID_CONFIG");
     }
 }
