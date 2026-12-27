@@ -57,6 +57,21 @@ change, such as `Checkout ({integer})`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_RecordedAction_AlertDigest_"></a>
+<a id="E2E_RecordedAction_AlertDigest"></a>
+
+### AlertDigest
+
+
+```csharp
+public string? AlertDigest { get; set; }
+```
+
+
+Upstream's `alertDigest`: the digest of the alerts on screen when the action was recorded.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 <a id="E2E_RecordedAction_AlertText_"></a>
 <a id="E2E_RecordedAction_AlertText"></a>
 
@@ -231,6 +246,21 @@ Keys a `tap`, `doubleTap`, or `secondaryTap` held for the click, replayed with i
 public string? Name { get; set; }
 ```
 
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_RecordedAction_OnPath_"></a>
+<a id="E2E_RecordedAction_OnPath"></a>
+
+### OnPath
+
+
+```csharp
+public string? OnPath { get; set; }
+```
+
+
+Upstream's `onPath`: the exact location observed after navigation within the step, before dispatch.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

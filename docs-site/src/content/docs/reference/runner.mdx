@@ -363,6 +363,8 @@ A reporter that shows the run to a person in the terminal overrides
 each run error to stderr as `CODE: message`, so a run that stopped before its
 tests, such as on `NO_TESTS`, still says why.
 
+A result's `source` (`{ file, line, column }`) is the line that declares the test, as is the `Source` of each test a `CollectedEvent` lists. xUnit v3 and TUnit give the line of the test's attribute (column 1). NUnit records no line, so it is the first line of the test method's body, from the assembly's portable PDB. When nothing names the line, a result takes the line of its first step, and `Source` is null.
+
 ### Console output
 
 What a test writes to `Console.Out` or `Console.Error` while a reporter listens

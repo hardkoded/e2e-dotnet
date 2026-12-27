@@ -152,7 +152,10 @@ internal static class GesturesSession
                 )
                 : null,
         screen => Expect.That(screen.GetByRole("status", "Gesture state")).ToHaveTextAsync("attached: attachment.txt")
-    );
+    )
+    {
+        Verify = [new { text = "attached: attachment.txt", check = "visible" }],
+    };
 
     // How the observation lists the gestures page's plain elements.
     private const string AccountLine = "text \"Account\"";
@@ -172,7 +175,10 @@ internal static class GesturesSession
                 _ => null,
             },
         screen => Expect.That(screen.GetByRole("status", "Gesture state")).ToHaveTextAsync("redeemed")
-    );
+    )
+    {
+        Verify = [new { text = "redeemed", check = "visible" }],
+    };
 
     /// <summary>Upstream's "right-clicks a file and renames it through the context menu" flow. It is not in <see cref="ReplayFlows"/>, as upstream's replay pass does not run it either.</summary>
     public static readonly Flow RightClickFlow = new(
@@ -211,7 +217,10 @@ internal static class GesturesSession
                 ? ModelResponses.Call("drag", new { target = RefFor(prompt, CardLine), to = RefFor(prompt, DoneLine) })
                 : null,
         screen => Expect.That(screen.GetByRole("status", "Gesture state")).ToHaveTextAsync("Design review is done")
-    );
+    )
+    {
+        Verify = [new { text = "Design review is done", check = "visible" }],
+    };
 
     /// <summary>Upstream's "selects one word with a repeated press and sees the selection" flow: a tap parks the caret, then one press selects the word.</summary>
     public static readonly Flow SelectWordFlow = new(
@@ -233,7 +242,10 @@ internal static class GesturesSession
                 _ => null,
             },
         screen => Expect.That(screen.GetByRole("status", "Gesture state")).ToHaveTextAsync("selected: approved")
-    );
+    )
+    {
+        Verify = [new { text = "selected: approved", check = "visible" }],
+    };
 
     /// <summary>
     /// Upstream's "tabs from the terms checkbox to the memo with one repeated press" flow. Tabbing into a text input selects its contents, which
@@ -255,7 +267,10 @@ internal static class GesturesSession
                 )
                 : null,
         screen => Expect.That(screen.GetByRole("status", "Gesture state")).ToHaveTextAsync("selected: release approved")
-    );
+    )
+    {
+        Verify = [new { text = "selected: release approved", check = "visible" }],
+    };
 
     /// <summary>
     /// Upstream's "hovers a bare point in the screenshot" flow. The trigger's center is CSS (140, 55); the screenshot is 768 wide for the 1280-wide
@@ -288,7 +303,11 @@ internal static class GesturesSession
                 _ => null,
             },
         screen => Expect.That(screen.GetByRole("status", "Gesture state")).ToHaveTextAsync("redeemed")
-    );
+    )
+    {
+        Verify = [new { text = "redeemed", check = "visible" }],
+        LiveOnly = true,
+    };
 
     /// <summary>
     /// The flows of upstream's record-then-replay pass this port can run: the instruction, the
@@ -311,14 +330,29 @@ internal static class GesturesSession
                 await Expect.That(screen.GetByLabel("Agree to terms")).ToBeCheckedAsync();
                 await Expect.That(screen.GetByRole("status", "Gesture state")).ToHaveTextAsync("agreed: true");
             }
-        ),
+        )
+        {
+            Verify =
+            [
+                new
+                {
+                    role = "checkbox",
+                    name = "Agree to terms",
+                    check = "checked",
+                },
+            ],
+            LiveOnly = true,
+        },
         new(
             "checks a radio the pick replaces with its summary",
             "pick Express delivery",
             (calls, prompt) =>
                 calls == 0 ? ModelResponses.Call("check", new { target = RefFor(prompt, "radio \"Express\"") }) : null,
             screen => Expect.That(screen.GetByRole("status", "Gesture state")).ToHaveTextAsync("delivery: Express")
-        ),
+        )
+        {
+            Verify = [new { text = "delivery: Express", check = "visible" }],
+        },
         UploadFlow,
         new(
             "scrolls a listed node into view",
@@ -328,7 +362,10 @@ internal static class GesturesSession
                     ? ModelResponses.Call("scroll_to", new { target = RefFor(prompt, "paragraph \"Footnote\"") })
                     : null,
             screen => Expect.That(screen.GetByLabel("Footnote state")).ToHaveTextAsync("in view")
-        ),
+        )
+        {
+            Verify = [new { text = "in view", check = "visible" }],
+        },
         new(
             "pages a windowed list to a row it has not rendered",
             "scroll the ledger to the golden row",
@@ -340,7 +377,10 @@ internal static class GesturesSession
                     )
                     : null,
             screen => Expect.That(screen.GetByLabel("Ledger state")).ToHaveTextAsync("golden in view")
-        ),
+        )
+        {
+            Verify = [new { text = "golden in view", check = "visible" }],
+        },
         SelectWordFlow,
         TabFlow,
         new(
@@ -354,7 +394,19 @@ internal static class GesturesSession
                     _ => null,
                 },
             screen => Expect.That(screen.GetByRole("heading", "Gestures")).ToBeVisibleAsync()
-        ),
+        )
+        {
+            Verify =
+            [
+                new
+                {
+                    role = "heading",
+                    name = "Gestures",
+                    check = "visible",
+                },
+            ],
+            LiveOnly = true,
+        },
         ResizeFlow,
     ];
 
@@ -397,7 +449,25 @@ internal static class GesturesSession
         return new ScriptedModel(request =>
         {
             var prompt = string.Join('\n', request.Messages.Select(message => message.Content));
-            return flow.Script(calls++, prompt) ?? ModelResponses.Done("passed", "done");
+            if (flow.Script(calls++, prompt) is { } scripted)
+            {
+                return scripted;
+            }
+
+            var lastToolResult = request.Messages.LastOrDefault(message => message.Role == "tool")?.Content ?? "";
+            var summary = lastToolResult.Length > 0 ? lastToolResult[..Math.Min(lastToolResult.Length, 1_500)] : "done";
+            var verify = lastToolResult.Contains("Rejected:", StringComparison.Ordinal) ? null : flow.Verify;
+            return verify is null
+                ? ModelResponses.Done("passed", summary)
+                : ModelResponses.Call(
+                    "complete_step",
+                    new
+                    {
+                        status = "passed",
+                        summary,
+                        verify,
+                    }
+                );
         });
     }
 
@@ -528,4 +598,11 @@ internal sealed record Flow(
     string Instruction,
     Func<int, string, ModelResponse?> Script,
     Func<Screen, Task> Check
-);
+)
+{
+    /// <summary>The checks the step records (upstream's <c>ActionTrace['verify']</c>), or null for a flow it does not record.</summary>
+    public object[]? Verify { get; init; }
+
+    /// <summary>Upstream's <c>liveOnly</c>: a flow whose replay misses and runs the model again.</summary>
+    public bool LiveOnly { get; init; }
+}

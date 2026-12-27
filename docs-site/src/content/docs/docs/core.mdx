@@ -113,7 +113,7 @@ await context.Screen.NavigateAsync("/products/A-1001");
 await context.Agent.ActAsync(
     "Add the item to the cart and apply the coupon with the largest discount"
 );
-// A check after the step lets the cache keep its recording.
+// A check after the step keeps its recording if a later step fails.
 await context.Screen.GetByRole("button", "Pay now").WaitForAsync();
 
 var order = await context.Agent.ExtractAsync<Order>("the order total");
@@ -143,19 +143,19 @@ An `Agents` entry is an `AgentOptions`: a model instance (from `AgentConfig.Crea
 
 ### Replay recorded steps
 
-Pass `Cache` to record passing `ActAsync` steps and replay them on future runs with zero model calls. Entries are keyed by the context name, instruction, params, app, agent, and how many times the context made that call. `Cache` also takes a bare `CacheMode` (for example `CacheMode.ReadWrite`): an unset `Mode` defaults to `ReadWrite`, or `ReadOnly` in CI, while an explicit mode is honored as written.
+Pass `Cache` to record passing `ActAsync` steps and their replay checks, and replay them on future runs with zero model calls. Entries are keyed by the context name, instruction, params, app, agent, how many times the context made that call, and the previous `ActAsync` call's key in the attempt. `Cache` also takes a bare `CacheMode` (for example `CacheMode.ReadWrite`): an unset `Mode` defaults to `ReadWrite`, or `ReadOnly` in CI, while an explicit mode is honored as written.
 
 Pass a value that changes between runs as a param: a value the agent reads off the screen is decided by the model again on each run.
 
-When you close the context, e2e saves an action only if a passing check such as `Locator.WaitForAsync()`, `AssertAsync`, or `WaitForAsync` started after the action finished.
+Recordings are saved when the context closes if the step's replay checks passed. A failed agent step drops unconfirmed recordings. Follow an `ActAsync` with a check such as `WaitForAsync()` or `AssertAsync()` so a later failure doesn't drop its recording.
 
-If you catch an agent failure, it affects only that step and the actions that had finished without confirmation when it failed. Actions still running can be confirmed by a later check. A locator timeout or an unreachable model (`MODEL_UNAVAILABLE`, `MODEL_PROVIDER_FAILED`) leaves existing recordings in place. If you catch a provider outage and then an action fails, e2e still evicts replays that were unconfirmed when the action failed. See [Replay cache](/features/caching/) for how replay and self-healing work.
+If you catch an agent failure, it affects only that step and the actions that had finished without a later passing check confirming them when it failed. Actions still running can be confirmed by a later check. A locator timeout or an unreachable model (`MODEL_UNAVAILABLE`, `MODEL_PROVIDER_FAILED`) leaves existing recordings in place. If you catch a provider outage and then an action fails, e2e still evicts replays that were unconfirmed when the action failed. See [Replay cache](/features/caching/) for how replay and self-healing work.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `Directory` | `.e2e/cache` | Cache directory (relative to the `Cwd` the launch was given). |
 | `Mode` | unset: `ReadWrite`, `ReadOnly` in CI | Set `ReadOnly` to replay without writing. Leave `Cache` unset for off. |
-| `Strict` | `false` | `ActAsync` never calls the model. A stale recording fails with `REPLAY_STALE`, a step with no replayable recording with `REPLAY_MISSING`, and nothing is written. |
+| `Strict` | `false` | `ActAsync` never calls the model. A recording replays only when its replay checks hold; otherwise it fails with `REPLAY_STALE`, and a step with no replayable recording fails with `REPLAY_MISSING`. Nothing is written. |
 | `Store` | - | Custom `IStepCache` instead of local files. |
 
 ### Several launches on devices

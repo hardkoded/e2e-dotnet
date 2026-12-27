@@ -53,7 +53,7 @@ property out.
 | `Label` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The item's label. |
 | `Enabled` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) | Whether the item is enabled. |
 | `Checked` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) | Whether the item shows a mark: a checkbox or radio item that is checked, or, in the Window menu macOS adds, its own mark on a window. Electron updates the mark up to a second after a click changed it: poll for it with `Expect.Poll`. |
-| `Shortcut` | [string](https://learn.microsoft.com/dotnet/api/system.string) | Its accelerator as `keyboard.press(shortcut, native: true)` presses it, in the `press` grammar such as `Shift+Meta+D`; null for a key a native press cannot press: `+`, shifted punctuation such as `?`, a character this Mac's keyboard layout has no unshifted key for, a shortcut that needs the Fn key, and one that quits, logs out, or force-quits, such as `Meta+Q`. |
+| `Shortcut` | [string](https://learn.microsoft.com/dotnet/api/system.string) | Its accelerator as `screen.keyboard.press(shortcut, new ElectronPressOptions { Native = true })` presses it, in the `press` grammar such as `Shift+Meta+D`; null for a key a native press cannot press: `+`, shifted punctuation such as `?`, a character this Mac's keyboard layout has no unshifted key for, a shortcut that needs the Fn key, and one that quits, logs out, or force-quits, such as `Meta+Q`. |
 | `Submenu` | [IReadOnlyList&lt;ElectronMenuItem&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1) | The items of its submenu; null for an item that runs something. |
 
 ## Properties
@@ -114,7 +114,7 @@ public string? Shortcut { get; init; }
 ```
 
 
-Its accelerator as `keyboard.press(shortcut, native: true)` presses it, in the `press` grammar such as
+Its accelerator as `screen.keyboard.press(shortcut, new ElectronPressOptions { Native = true })` presses it, in the `press` grammar such as
 `Shift+Meta+D`; null for a key a native press cannot press: `+`, shifted punctuation such as `?`, a character
 this Mac's keyboard layout has no unshifted key for, a shortcut that needs the Fn key, and one that quits, logs out, or
 force-quits, such as `Meta+Q`.

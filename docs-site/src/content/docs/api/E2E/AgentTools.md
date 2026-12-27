@@ -97,13 +97,13 @@ it. A mutating tool takes an action slot, and failures propagate to the caller. 
 **Returns:** [IReadOnlyList&lt;ToolLoopTool&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
 
 <a id="E2E_AgentTools_CreateVerdictTool_"></a>
-<a id="E2E_AgentTools_CreateVerdictTool_System_Nullable_E2E_ExecutorStepKind__"></a>
+<a id="E2E_AgentTools_CreateVerdictTool_System_Nullable_E2E_ExecutorStepKind__E2E_VerdictToolOptions_"></a>
 
-### CreateVerdictTool(ExecutorStepKind?)
+### CreateVerdictTool(ExecutorStepKind?, VerdictToolOptions?)
 
 
 ```csharp
-public static VerdictTool CreateVerdictTool(ExecutorStepKind? kind = null)
+public static VerdictTool CreateVerdictTool(ExecutorStepKind? kind = null, VerdictToolOptions? options = null)
 ```
 
 
@@ -115,5 +115,6 @@ fresh one for each step: the first accepted verdict is final.
 | Name | Type | Description |
 | --- | --- | --- |
 | `kind` | `ExecutorStepKind?` | The step's kind. On [Act](/api/E2E/ExecutorStepKind/#E2E_ExecutorStepKind_Act), `ASSERTION_INCONCLUSIVE` is dropped from a failed verdict the same way, since only an assertion can be inconclusive. Omit it to keep every code a failed verdict sends. |
+| `options` | [VerdictToolOptions](/api/E2E/VerdictToolOptions/) | Upstream's `VerdictToolOptions`: whether the tool offers `verify`. |
 
 **Returns:** [VerdictTool](/api/E2E/VerdictTool/)

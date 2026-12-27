@@ -28,6 +28,21 @@ public sealed class TraceCacheACodeTypedAcrossBoxesThatDeclareNoPurposeTests
         public bool SawIncorrect { get; set; }
     }
 
+    private static StepVerdict PassedTyped() =>
+        new(
+            StepVerdictStatus.Passed,
+            "typed the code",
+            Verify:
+            [
+                new ReplayCheck
+                {
+                    Role = "status",
+                    Check = "exact",
+                    Expected = "Code verified",
+                },
+            ]
+        );
+
     // Each executor reads the code off the page and types it its own way. No model.
     private static TestExecutor Executor(
         string name,
@@ -47,7 +62,7 @@ public sealed class TraceCacheACodeTypedAcrossBoxesThatDeclareNoPurposeTests
             await type(context, observation.Text, code.Value, token);
             observation = await context.ObserveAsync(cancellationToken: token);
             return observation.Text.Contains("Code verified", StringComparison.Ordinal)
-                ? Passed("typed the code")
+                ? PassedTyped()
                 : Failed("the code was not accepted");
         }) { Version = "test" };
 
@@ -69,6 +84,19 @@ public sealed class TraceCacheACodeTypedAcrossBoxesThatDeclareNoPurposeTests
         }
     }
 
+    // Presses each digit on its box.
+    private static async Task PressAsync(StepExecutorContext context, string text, string code, CancellationToken token)
+    {
+        for (var index = 0; index < code.Length; index++)
+        {
+            await context.Actions.PressAsync(
+                TargetFor(text, $"textbox \"Digit {index + 1}\""),
+                code[index].ToString(),
+                token
+            );
+        }
+    }
+
     // Taps each box and types its digit into the focused field.
     private static async Task FocusedAsync(
         StepExecutorContext context,
@@ -81,6 +109,21 @@ public sealed class TraceCacheACodeTypedAcrossBoxesThatDeclareNoPurposeTests
         {
             await context.Actions.TapAsync(TargetFor(text, $"textbox \"Digit {index + 1}\""), token);
             await context.Actions.TypeTextAsync(code[index].ToString(), new TypeTextOptions { Replace = false }, token);
+        }
+    }
+
+    // Taps each box and sends its digit as a key press.
+    private static async Task TapThenPressKeyAsync(
+        StepExecutorContext context,
+        string text,
+        string code,
+        CancellationToken token
+    )
+    {
+        for (var index = 0; index < code.Length; index++)
+        {
+            await context.Actions.TapAsync(TargetFor(text, $"textbox \"Digit {index + 1}\""), token);
+            await context.Actions.PressKeyAsync(code[index].ToString(), token);
         }
     }
 
@@ -150,6 +193,7 @@ public sealed class TraceCacheACodeTypedAcrossBoxesThatDeclareNoPurposeTests
 
     [Theory]
     [InlineData("one digit per box", "/one-time-code-plain", "digits")]
+    [InlineData("one press per box", "/one-time-code-plain", "press")]
     [InlineData("three and three, with Tab and the focused box", "/one-time-code-plain?parts=2", "halves")]
     public async Task Records_a_split_code_as_one_gap_from_the_first_piece_and_never_types_the_last_runs_code(
         string split,
@@ -158,8 +202,12 @@ public sealed class TraceCacheACodeTypedAcrossBoxesThatDeclareNoPurposeTests
     )
     {
         Assert.NotEmpty(split);
-        Func<StepExecutorContext, string, string, CancellationToken, Task> type =
-            how == "digits" ? DigitsAsync : HalvesAsync;
+        Func<StepExecutorContext, string, string, CancellationToken, Task> type = how switch
+        {
+            "digits" => DigitsAsync,
+            "press" => PressAsync,
+            _ => HalvesAsync,
+        };
         var directory = TwoTapCounter.NewDirectory();
         using var site = await OneTimeCodePage.StartAsync();
         await RunAsync(directory, site.Url, path, Executor(how, new CodeRecord(), type));
@@ -178,30 +226,26 @@ public sealed class TraceCacheACodeTypedAcrossBoxesThatDeclareNoPurposeTests
         );
     }
 
-    [Fact]
-    public async Task Cuts_focused_digits_typed_between_taps_at_the_first_digit_after_the_tap_that_focused_it()
+    [Theory]
+    [InlineData("typeText")]
+    [InlineData("pressKey")]
+    public async Task Cuts_focused_digits_sent_after_the_tap_that_focused_the_first_box(string method)
     {
         var directory = TwoTapCounter.NewDirectory();
         using var site = await OneTimeCodePage.StartAsync();
-        await RunAsync(
-            directory,
-            site.Url,
-            "/one-time-code-plain",
-            Executor("focused", new CodeRecord(), FocusedAsync)
-        );
+        Func<StepExecutorContext, string, string, CancellationToken, Task> type =
+            method == "typeText" ? FocusedAsync : TapThenPressKeyAsync;
+        await RunAsync(directory, site.Url, "/one-time-code-plain", Executor("focused", new CodeRecord(), type));
 
-        var actions = TwoTapCounter.OnlyEntry(directory).Actions;
+        var entry = TwoTapCounter.OnlyEntry(directory);
+        Assert.Empty(entry.Verify ?? []);
+        var actions = entry.Actions;
         Assert.Equal(2, actions.Count);
         Assert.Equal("tap", actions[0].Kind);
         AssertGap(actions[1]);
 
         var second = new CodeRecord();
-        var result = await RunAsync(
-            directory,
-            site.Url,
-            "/one-time-code-plain",
-            Executor("focused", second, FocusedAsync)
-        );
+        var result = await RunAsync(directory, site.Url, "/one-time-code-plain", Executor("focused", second, type));
 
         Assert.Equal(1, second.Calls);
         Assert.False(second.SawIncorrect);

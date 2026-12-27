@@ -21,9 +21,6 @@ public static class WinAppEngine
     /// <summary>The engine's name.</summary>
     public const string Name = "windows";
 
-    /// <summary>The name of the fixture the engine contributes, <see cref="Window"/>.</summary>
-    public const string FixtureName = "window";
-
     /// <summary>The version of the engine.</summary>
     public const string EngineVersion = WinAppEngineAdapter.EngineVersion;
 
@@ -237,12 +234,7 @@ public static class WinAppEngine
                     ?? throw new EngineException(EngineErrorCodes.EngineFailure, "the window returned no screenshot"),
             },
             Extend = (_, _) =>
-                new EngineExtension
-                {
-                    Context = session.Window,
-                    Aliases = new Dictionary<string, object> { [FixtureName] = session.Window },
-                    AgentTools = WinAppTools.Create(engine),
-                },
+                new EngineExtension { Context = session.Window, AgentTools = WinAppTools.Create(engine) },
             Dispose = dispose,
         };
     }

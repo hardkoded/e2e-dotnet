@@ -52,7 +52,12 @@ public sealed class TheRecordedFlagTests
         );
         store.Write(
             StepCacheHarness.Key,
-            recorder.Finalize(StepCacheHarness.ExampleStep, "/integrations", "/integrations", [], [])!
+            recorder.Finalize(
+                StepCacheHarness.ExampleStep,
+                "/integrations",
+                "/integrations",
+                verify: [new ReplayCheck { Text = "Saved", Check = "visible" }]
+            )!
         );
 
         var stored = Assert.IsType<CacheEntry>(store.Read(StepCacheHarness.Key).Entry);

@@ -41,10 +41,24 @@ public sealed partial class Agent
 
         public PreparedObservation? FirstActedOn => feed.FirstActedOn;
 
+        public PreparedObservation? Latest => feed.Latest;
+
         public bool TraceEligible => feed.TraceEligible;
 
         public async Task<PreparedObservation> ObserveAsync(SettleMode mode) =>
             feed.PreparedOf(await feed.ProbeAsync(mode, token).ConfigureAwait(false));
+
+        public async Task<PreparedObservation> ObserveAsync(
+            SettleMode mode,
+            RecordedTarget? target,
+            ISettleClock? clock
+        ) => feed.PreparedOf(await feed.ProbeAsync(mode, token, clock).ConfigureAwait(false));
+
+        public string ScreenPathOf(PreparedObservation screen)
+        {
+            var origin = scope.AppOrigin;
+            return CacheRoute.AppLocation(screen.Location ?? screen.Route, origin);
+        }
 
         // The watched host settles through its own look, which this one never needs.
         public async Task SettleAsync(SettleMode mode) => await ObserveAsync(mode).ConfigureAwait(false);

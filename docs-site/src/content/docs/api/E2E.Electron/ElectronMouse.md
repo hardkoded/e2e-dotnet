@@ -1,6 +1,6 @@
 ---
 title: "ElectronMouse"
-description: "Pointer input to the active window, in viewport CSS pixels. Upstream's ElectronMouse."
+description: "Pointer input to one window of an Electron app, in viewport CSS pixels. Each call is a screen.mouse.<method> step. Upstream's ElectronMouse (fixtures.ts), bu..."
 editUrl: false
 prev: false
 next: false
@@ -19,11 +19,12 @@ public sealed class ElectronMouse
 ```
 
 
-Pointer input to the active window, in viewport CSS pixels. Upstream's `ElectronMouse`.
+Pointer input to one window of an Electron app, in viewport CSS pixels. Each call is a `screen.mouse.<method>` step. Upstream's
+`ElectronMouse` (`fixtures.ts`), built by `createMouse` of `input-members.ts`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
-[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Electron/Electron.cs)
+[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Electron/InputMembers.cs)
 
 ## Methods
 

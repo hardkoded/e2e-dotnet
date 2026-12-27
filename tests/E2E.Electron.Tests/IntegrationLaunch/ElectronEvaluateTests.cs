@@ -66,7 +66,7 @@ public sealed class ElectronEvaluateTests : IAsyncDisposable
             app.EvaluateAsync("() => { throw new Error('mine'); }", null)
         );
         Assert.Equal("EVALUATE_FAILED", thrown.Code);
-        Assert.Equal("context.evaluate: Error: mine", thrown.Message);
+        Assert.Equal("app.evaluate: Error: mine", thrown.Message);
     }
 
     private static async Task<E2EException> RefusedAsync(AppProcess app, object? argument) =>

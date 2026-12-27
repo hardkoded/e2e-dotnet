@@ -79,7 +79,6 @@ internal static partial class CacheKeys
                 target.ActionLabel,
                 target.ActionLabelPattern,
                 target.AlertText,
-                target.Value,
             ];
             if (
                 identity
@@ -162,194 +161,101 @@ internal static partial class CacheKeys
         }
     }
 
-    /// <summary>Upstream's <c>maskOutsideInputs</c>: a text with <paramref name="mask"/> applied only outside the fresh values it spells.</summary>
-    public static Func<string, string> MaskOutsideInputs(
-        IReadOnlyList<ParamTemplate> templates,
-        Func<string, string> mask
-    )
-    {
-        return text =>
-            JsonSerializer.Serialize(
-                TemplateSegments(text, templates)
-                    .Select(part => part.Literal ? (object)mask(part.Text) : new[] { part.Text })
-            );
-    }
-
     /// <summary>
-    /// Upstream's <c>sameField</c>: whether a recorded target and an anchor name one field. A target found by its test id keeps its label as
-    /// <see cref="RecordedTarget.ActionLabel"/> in place of its name, and its container only when the recording needed it.
+    /// Upstream's <c>mapResult</c>: the recording with its paths, action locations and checks mapped. Actions' other fields and the
+    /// verdict summary stay literal. <paramref name="checkCredentials"/> re-validates the checks the way the recording was read.
     /// </summary>
-    private static bool SameField(RecordedTarget target, RecordedTarget anchor) =>
-        target.Role == anchor.Role
-        && target.TestId == anchor.TestId
-        && target.Placeholder == anchor.Placeholder
-        && (target.ActionLabel is { } label ? label == (anchor.Name ?? anchor.Text) : target.Name == anchor.Name)
-        && (target.Within == anchor.Within || (target.Within is null && target.TestId is not null));
-
-    /// <summary>Upstream's <c>fieldAction</c>: the recorded action that set the field <paramref name="anchor"/> reads.</summary>
-    private static RecordedAction? FieldAction(
-        CacheEntry trace,
-        RecordedTarget anchor,
-        IReadOnlyList<RecordedTarget> opposite
-    )
+    private static CacheEntry? MapResult(CacheEntry trace, Func<string, string?> map, bool checkCredentials)
     {
-        if (anchor.Role == "option")
+        string? MapPath(string path)
         {
-            static bool Selected(RecordedTarget option) => option.States?.Contains("selected") == true;
-            var changed = opposite.Any(other => SameField(other, anchor) && Selected(other) != Selected(anchor));
-            return trace.Actions.LastOrDefault(action =>
-                action.Kind == "select" && (changed || action.Value == (anchor.Name ?? anchor.Text))
-            );
+            var mapped = path == trace.Route ? path : map(path);
+            return mapped is null || mapped.Length > Trace.MaxTraceInputChars ? null : mapped;
         }
 
-        return trace.Actions.LastOrDefault(action =>
-            action.Kind is "fill" or "select"
-            && !Trace.IsSecretMarker(action)
-            && SameField(TraceRecorder.TargetOf(action), anchor)
-        );
-    }
-
-    /// <summary>Upstream's <c>MapEvidence</c> kinds.</summary>
-    private enum EvidenceKind
-    {
-        Path,
-        Anchor,
-        Within,
-    }
-
-    /// <summary>
-    /// Upstream's <c>mapDescriptor</c>: an anchor with its texts mapped, its value by <paramref name="fill"/> when given; null when a text maps
-    /// to nothing or past the descriptor budget. The same instance when nothing changed.
-    /// </summary>
-    private static RecordedTarget? MapDescriptor(
-        RecordedTarget anchor,
-        Func<string, EvidenceKind, string?> map,
-        Func<string, string?>? fill = null
-    )
-    {
-        var changed = false;
-        var failed = false;
-        string? Field(string? text, EvidenceKind kind, bool isValue = false)
+        var endRoute = trace.EndRoute is null ? null : MapPath(trace.EndRoute);
+        if (trace.EndRoute is not null && endRoute is null)
         {
-            if (text is null || failed)
-            {
-                return text;
-            }
-
-            var mapped = isValue && fill is not null ? fill(text) : map(text, kind);
-            if (mapped is null || mapped.Length > Trace.MaxTraceDescriptorChars)
-            {
-                failed = true;
-                return text;
-            }
-
-            changed |= mapped != text;
-            return mapped;
+            return null;
         }
 
-        var result = anchor.Copy();
-        result.Name = Field(anchor.Name, EvidenceKind.Anchor);
-        result.Text = Field(anchor.Text, EvidenceKind.Anchor);
-        result.Value = Field(anchor.Value, EvidenceKind.Anchor, isValue: true);
-        // A row's key can hold several labels as JSON text, so each label is mapped on its own and the list is encoded again.
-        if (anchor.Within is { } within && ContainerLabel.WithinParts(within) is { Count: > 1 } parts)
+        var actions = new List<RecordedAction>(trace.Actions.Count);
+        foreach (var action in trace.Actions)
         {
-            var mappedParts = parts.Select(part => Field(part, EvidenceKind.Within)!).ToList();
-            result.Within = "[" + string.Join(",", mappedParts.Select(UploadPaths.Quote)) + "]";
-        }
-        else
-        {
-            result.Within = Field(anchor.Within, EvidenceKind.Within);
-        }
-        result.TestId = Field(anchor.TestId, EvidenceKind.Anchor);
-        result.Placeholder = Field(anchor.Placeholder, EvidenceKind.Anchor);
-        return failed ? null
-            : changed ? result
-            : anchor;
-    }
-
-    /// <summary>
-    /// Upstream's <c>mapResult</c>: the recording with its evidence mapped, the end route and both sides of the delta. Actions and the verdict
-    /// summary stay literal. <paramref name="recordingInputs"/> is given when recording, so a vanished anchor is kept both literal and bound.
-    /// </summary>
-    private static CacheEntry? MapResult(
-        CacheEntry trace,
-        Func<string, EvidenceKind, string?> map,
-        Func<string, string, string?> mapFill,
-        IReadOnlyList<ParamTemplate>? recordingInputs = null
-    )
-    {
-        string? endRoute = null;
-        if (trace.EndRoute is { } route)
-        {
-            endRoute = map(route, EvidenceKind.Path);
-            if (endRoute is null || endRoute.Length > Trace.MaxTraceInputChars)
+            if (action.OnPath is null)
             {
-                return null;
-            }
-        }
-
-        var appeared = new List<RecordedTarget>();
-        foreach (var anchor in trace.Appeared)
-        {
-            var action = FieldAction(trace, anchor, trace.Gone);
-            RecordedTarget? mapped;
-            if (action?.Kind == "select")
-            {
-                mapped = MapDescriptor(anchor, (text, kind) => kind == EvidenceKind.Within ? map(text, kind) : text);
-            }
-            else
-            {
-                var pointer = action?.Kind == "fill" ? action.Param : null;
-                mapped = MapDescriptor(anchor, map, pointer is null ? null : value => mapFill(value, pointer));
+                actions.Add(action);
+                continue;
             }
 
-            if (mapped is null)
+            if (MapPath(action.OnPath) is not { } onPath)
             {
                 return null;
             }
 
-            appeared.Add(mapped);
+            var mapped = action.Copy();
+            mapped.OnPath = onPath;
+            actions.Add(mapped);
         }
 
-        var gone = new List<RecordedTarget>();
-        var mapPrior = recordingInputs is null ? map : (text, _) => TemplateText(text, recordingInputs);
-        foreach (var anchor in trace.Gone)
+        var verify = new List<ReplayCheck>();
+        foreach (var check in trace.Verify ?? [])
         {
-            var prior =
-                FieldAction(trace, anchor, trace.Appeared)?.Kind == "select" ? anchor : MapDescriptor(anchor, mapPrior);
-            if (prior is null)
+            var mapped = check;
+            foreach (
+                var (field, value) in new[]
+                {
+                    ("testId", check.TestId),
+                    ("name", check.Name),
+                    ("text", check.Text),
+                    ("withinTestId", check.WithinTestId),
+                    ("withinLabel", check.WithinLabel),
+                    ("beforeLabel", check.BeforeLabel),
+                    ("expected", check.Expected),
+                }
+            )
             {
-                return null;
+                if (value is null)
+                {
+                    continue;
+                }
+
+                var next = map(value);
+                if (next is null)
+                {
+                    return null;
+                }
+
+                mapped = field switch
+                {
+                    "testId" => mapped with { TestId = next },
+                    "name" => mapped with { Name = next },
+                    "text" => mapped with { Text = next },
+                    "withinTestId" => mapped with { WithinTestId = next },
+                    "withinLabel" => mapped with { WithinLabel = next },
+                    "beforeLabel" => mapped with { BeforeLabel = next },
+                    _ => mapped with { Expected = next },
+                };
             }
 
-            if (recordingInputs is not null && !ReferenceEquals(prior, anchor))
-            {
-                gone.Add(
-                    anchor.TestId is not null && prior.TestId != anchor.TestId
-                        ? new RecordedTarget { TestId = anchor.TestId }
-                        : anchor
-                );
-            }
-
-            gone.Add(prior);
+            verify.Add(mapped);
         }
 
-        if (gone.Count > Trace.MaxBoundGoneAnchors)
+        if (Checks.ReadChecks(verify, new ReadChecksOptions(CheckCredentials: checkCredentials)) is null)
         {
             return null;
         }
 
         var result = trace.Copy();
-        result.Appeared = appeared;
-        result.Gone = gone;
+        result.Actions = actions;
+        result.Verify = verify;
         result.EndRoute = endRoute;
         return result;
     }
 
     /// <summary>
     /// Upstream's <c>templateTrace</c> (<c>cache/template.ts</c>): the recording as stored, each fresh value bound to the field fills by
-    /// reference and to the evidence the step produced, or why it cannot be. <paramref name="start"/> holds the start screen's nodes: a value
+    /// reference and to the checks the step produced, or why it cannot be. <paramref name="start"/> holds the start screen's nodes: a value
     /// that was on screen or in the instruction before the step is no echo of the fill, so evidence spelling it is not bound.
     /// </summary>
     public static BindingResult TemplateTrace(
@@ -396,35 +302,22 @@ internal static partial class CacheKeys
             })
             .ToList();
         var mentionsInput = InputMatcher(templates);
-        string? Evidence(string text, EvidenceKind kind)
+        string? Evidence(string text)
         {
-            if (kind == EvidenceKind.Path && text == trace.Route)
-            {
-                return text;
-            }
-
             var segments = TemplateSegments(text, echoes);
             return segments.Any(segment => segment.Literal && mentionsInput(segment.Text))
                 ? null
                 : string.Concat(segments.Select(segment => segment.Text));
         }
 
-        var result = MapResult(
-            trace,
-            Evidence,
-            (text, pointer) =>
-                templates.Any(input => input.Pointer == pointer && TextRules.Collapse(input.Value) == text)
-                    ? Placeholder(pointer, null)
-                    : null,
-            templates
-        );
+        var result = MapResult(trace, Evidence, checkCredentials: true);
         return result is null
             ? new BindingResult(null, "The confirmation is ambiguous or exceeds the recording limits.")
             : new BindingResult(result, null);
     }
 
     /// <summary>
-    /// Upstream's <c>expandTrace</c> (<c>cache/template.ts</c>): the recording as replayed, the evidence filled from this call's values, or why
+    /// Upstream's <c>expandTrace</c> (<c>cache/template.ts</c>): the recording as replayed, the checks filled from this call's values, or why
     /// this call cannot bind it.
     /// </summary>
     public static BindingResult ExpandTrace(CacheEntry trace, StepInputs inputs)
@@ -448,23 +341,7 @@ internal static partial class CacheKeys
             values[template.Pointer] = template.Value;
         }
 
-        var result = MapResult(
-            trace,
-            (text, kind) =>
-            {
-                var expanded = ExpandText(text, values);
-                if (expanded is null || kind == EvidenceKind.Path)
-                {
-                    return expanded;
-                }
-
-                return TextRules.Collapse(expanded);
-            },
-            (text, pointer) =>
-                text == Placeholder(pointer, null) && values.TryGetValue(pointer, out var value)
-                    ? TextRules.Collapse(value)
-                    : null
-        );
+        var result = MapResult(trace, text => ExpandText(text, values), checkCredentials: false);
         return result is null || SpellsPlaceholder(result) ? invalid : new BindingResult(result, null);
     }
 

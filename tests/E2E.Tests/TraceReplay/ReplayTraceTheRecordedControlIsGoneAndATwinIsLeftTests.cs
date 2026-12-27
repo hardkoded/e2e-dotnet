@@ -43,6 +43,33 @@ public sealed class ReplayTraceTheRecordedControlIsGoneAndATwinIsLeftTests
         Assert.Empty(host.Calls);
     }
 
+    [Fact]
+    public async Task Never_falls_back_to_a_viewport_scroll_after_a_truncated_capture()
+    {
+        var calls = new List<string>();
+        var host = MakeHost(onAction: (name, _) => calls.Add(name));
+        host.Capture = () =>
+        {
+            host.TraceEligible = false;
+            return Screen([]);
+        };
+        var scroll = new RecordedAction
+        {
+            Kind = "scroll",
+            Summary = "scroll down",
+            Direction = "down",
+            Role = "list",
+            Name = "Results",
+            Spans = 0.8,
+        };
+
+        var outcome = await Replay.ReplayTrace(host, [scroll]);
+
+        Assert.False(outcome.Completed);
+        Assert.Equal(0, outcome.Executed);
+        Assert.Empty(calls);
+    }
+
     private static readonly RecordedTarget Placed = new()
     {
         Role = "button",
@@ -206,7 +233,7 @@ public sealed class ReplayTraceTheRecordedControlIsGoneAndATwinIsLeftTests
         Assert.Equal(0, outcome.Executed);
         Assert.Equal(ReplayHandOffReason.TargetAmbiguous, outcome.StopReason);
         Assert.Empty(alone.Calls);
-        Assert.Equal(33, alone.Looks.Count);
+        Assert.Equal(32, alone.Looks.Count);
         // The price of waiting: a twin that renders ahead of the recorded button takes its place, as for two of three.
         var taps = new List<object?>();
         var ahead = Waiting(Collect(taps, "tap"));

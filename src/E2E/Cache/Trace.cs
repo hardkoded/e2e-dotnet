@@ -27,25 +27,13 @@ public sealed record TraceKeyContext(
 internal static class Trace
 {
     /// <summary>Upstream's <c>TRACE_SCHEMA_VERSION</c>.</summary>
-    public const string TraceSchemaVersion = "trace-1";
+    public const string TraceSchemaVersion = "trace-2";
 
     /// <summary>Upstream's <c>MAX_TRACE_ACTIONS</c>: mirrors the default step action budget; overflow marks the trace truncated.</summary>
     public const int MaxTraceActions = 50;
 
     /// <summary>Upstream's <c>MAX_TRACE_SUMMARY_CHARS</c>: the longest summary a recorded action keeps.</summary>
     public const int MaxTraceSummaryChars = 300;
-
-    /// <summary>Upstream's <c>MAX_TRACE_ANCHORS</c>: the most anchors one side of the recorded delta holds.</summary>
-    public const int MaxTraceAnchors = 8;
-
-    /// <summary>Upstream's <c>MAX_BOUND_GONE_ANCHORS</c>: the gone anchors a recording with a fresh input holds, each both literal and bound.</summary>
-    public const int MaxBoundGoneAnchors = MaxTraceAnchors * 2;
-
-    /// <summary>Upstream's <c>TRACE_ANCHOR_STATES</c>: the node states an anchor records, the ones a step sets on a control it leaves on screen.</summary>
-    public static readonly IReadOnlyList<string> TraceAnchorStates = ["checked", "expanded", "pressed", "selected"];
-
-    /// <summary>Upstream's <c>MAX_TRACE_END_WAIT_MS</c>: the longest end wait a recording may ask a replay for.</summary>
-    public const int MaxTraceEndWaitMs = 120_000;
 
     /// <summary>Upstream's <c>MAX_TRACE_UPLOAD_PATHS</c>: most files one upload carries; more is a script, not a form.</summary>
     public const int MaxTraceUploadPaths = 16;

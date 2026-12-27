@@ -418,6 +418,27 @@ public sealed class TheGrammarToolsHaveClosedSchemasTests
     }
 
     [Fact]
+    public void Offers_verify_only_on_a_recorded_step_and_refuses_unknown_fields_that_could_drop_a_constraint()
+    {
+        const string verify = """[{"testId":"status","check":"visible"}]""";
+        var recorded = SchemaOf(
+            AgentTools.CreateVerdictTool(ExecutorStepKind.Act, new VerdictToolOptions { Checks = true }).Tool
+        );
+        Assert.True(recorded.IsValid(Input($$"""{"status":"passed","summary":"done","verify":{{verify}}}""")));
+        Assert.False(
+            recorded.IsValid(
+                Input(
+                    """{"status":"passed","summary":"done","verify":[{"testId":"status","check":"visible","withIn":"invoice"}]}"""
+                )
+            )
+        );
+        Assert.False(
+            SchemaOf(AgentTools.CreateVerdictTool(ExecutorStepKind.Act).Tool)
+                .IsValid(Input($$"""{"status":"passed","summary":"done","verify":{{verify}}}"""))
+        );
+    }
+
+    [Fact]
     public void Keeps_the_first_verdict_a_later_complete_step_in_the_same_turn_cannot_turn_a_failure_into_a_pass()
     {
         var conclusion = AgentTools.CreateVerdictTool();

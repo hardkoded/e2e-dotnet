@@ -55,12 +55,15 @@ public abstract class FailuresAfterACheckoutReplay
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var (scripted, calls) = ContextAgentTests.Scripted();
+        var checkedScripted = OverlapExecutors.WithVerify(scripted, context =>
+            context.Step.Instruction == "checkout" ? [OverlapExecutors.PaidCheck()] : null
+        );
         var brain = new TestExecutor("scripted", async (context, token) =>
         {
             var instruction = context.Step.Instruction;
             if (instruction == "checkout")
             {
-                return await scripted.RunStepAsync(context, token);
+                return await checkedScripted.RunStepAsync(context, token);
             }
 
             if (order == "overlapping" && instruction == first)
@@ -76,7 +79,10 @@ public abstract class FailuresAfterACheckoutReplay
 
             return Failed("missing sale");
         });
-        await using var sessions = await new CheckoutSessions().StartAsync(brain);
+        await using var sessions = await new CheckoutSessions().StartAsync(
+            brain,
+            order == "overlapping" ? first : null
+        );
         await sessions.Seed();
         {
             await using var session = await sessions.Open();
@@ -103,7 +109,7 @@ public abstract class FailuresAfterACheckoutReplay
         }
 
         var retained = sessions.Entries;
-        await using var next = await sessions.Open();
+        await using var next = await sessions.BaselineAsync();
         var result = await next.Agent.ActAsync("checkout");
         Assert.Equal(kept ? (1, "self-finalized", 1) : (0, "missed", 2), (retained, result.Cache?.Mode, calls()));
     }

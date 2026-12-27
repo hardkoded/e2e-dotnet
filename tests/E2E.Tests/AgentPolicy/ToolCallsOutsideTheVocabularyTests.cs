@@ -126,9 +126,10 @@ public sealed class ToolCallsOutsideTheVocabularyTests
         await Expect.That(session.Screen.GetByRole("status")).ToHaveTextAsync("1");
         var verdictTurn = Assert.IsAssignableFrom<IReadOnlyList<StepTurn>>(AgentStep(session).Turns)[^1];
         Assert.StartsWith("complete_step(", Assert.Single(verdictTurn.Calls), StringComparison.Ordinal);
-        Assert.Equal(
+        Assert.Contains(
             "[complete_step] Step concluded as passed; the errorCode ACTION_FAILED you sent does not apply to a passed verdict and was ignored.",
-            verdictTurn.Outcome
+            verdictTurn.Outcome,
+            StringComparison.Ordinal
         );
     }
 

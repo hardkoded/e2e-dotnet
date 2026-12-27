@@ -93,7 +93,7 @@ internal static partial class Runner
             plannedAt = DateTimeOffset.UtcNow;
             if (!options.InterruptSignal.IsCancellationRequested && !startupFailed)
             {
-                EmitPlan(options, config.Targets);
+                EmitPlan(options, config.ProjectRoot, config.Targets);
             }
 
             for (var index = 0; index < config.Targets.Count; index++)
@@ -631,7 +631,7 @@ internal static partial class Runner
 
     // Upstream's `plan` and `collected` facts, over its `plannedFiles` and `collectedTests`: every test on every target, one a test's
     // `targets` leaves out included, as filtered.
-    private static void EmitPlan(RunOptions options, IReadOnlyList<TargetConfig> targets)
+    private static void EmitPlan(RunOptions options, string projectRoot, IReadOnlyList<TargetConfig> targets)
     {
         if (!RunEvents.HasSubscribers)
         {
@@ -658,6 +658,9 @@ internal static partial class Runner
                         Kind = test.Saves is null ? TestKind.Test : TestKind.Setup,
                         Title = registered[index].Title,
                         TitlePath = registered[index].TitlePath,
+                        Source = StepProgressWire.SourceOf(
+                            BuildReport.ProjectSource(projectRoot, registered[index].Source, file)
+                        ),
                         SerialId = serial is null ? null : "serial::" + Ids.TestId(file, Registry.GroupTitles(serial)),
                         Disposition = offTarget ? Disposition.Filtered : Disposition.Run,
                         Reason = offTarget ? Selector.OffTargetReason("targets", declared!) : null,

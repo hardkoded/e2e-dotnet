@@ -62,6 +62,7 @@ internal sealed partial class ActContext : StepExecutorContext
     private readonly AttemptScope _scope;
     private readonly ObservationFeed _feed;
     private readonly StepAccounting _budget;
+    private readonly Func<bool>? _verifyOnly;
     private string? _transcript;
     private IReadOnlyList<StepTurn>? _turns;
 
@@ -83,12 +84,15 @@ internal sealed partial class ActContext : StepExecutorContext
         IReadOnlyList<Secret> declared,
         LedgerContext ledger,
         PreparedObservation? start,
-        ReplayedPrefix? prefix
+        ReplayedPrefix? prefix,
+        RecordChecksDelegate? recordChecks = null,
+        Func<bool>? verifyOnly = null
     )
     {
         _scope = scope;
         _feed = feed;
         _budget = budget;
+        _verifyOnly = verifyOnly;
         Step = new ExecutorStep
         {
             Kind = spec.Kind,
@@ -118,6 +122,7 @@ internal sealed partial class ActContext : StepExecutorContext
             TapModifiers = scope.EngineCapabilities.HasFlag(EngineCapabilities.TapModifiers),
         };
         ReplayedPrefix = prefix;
+        RecordChecks = recordChecks;
         Model = agent.Model;
         ProviderOptions = agent.ProviderOptions;
         Ledger = ledger.Text;
@@ -131,6 +136,8 @@ internal sealed partial class ActContext : StepExecutorContext
 
     /// <summary>Bytes of <see cref="StepExecutorContext.Ledger"/>, which the step's metrics keep.</summary>
     public int LedgerBytes { get; }
+
+    protected override bool VerifyOnlyNow() => _verifyOnly?.Invoke() ?? base.VerifyOnlyNow();
 
     public override async Task<ExecutorObservation> ObserveAsync(
         ExecutorObserveOptions? options = null,

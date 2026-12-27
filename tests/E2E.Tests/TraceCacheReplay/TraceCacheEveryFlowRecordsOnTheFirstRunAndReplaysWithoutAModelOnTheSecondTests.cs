@@ -35,7 +35,7 @@ public sealed partial class TraceCacheEveryFlowRecordsOnTheFirstRunAndReplaysWit
         );
     }
 
-    // Upstream's schemaVersion 'trace-1' is the entry's Schema 1 here.
+    // Upstream's schemaVersion 'trace-2' is the entry's Schema 2 here.
     [Fact]
     public void Misses_every_step_on_the_first_run_and_writes_one_entry_per_act_step()
     {
@@ -58,7 +58,7 @@ public sealed partial class TraceCacheEveryFlowRecordsOnTheFirstRunAndReplaysWit
 
         var entries = ReadEntries(runs.Directory);
         Assert.Equal(EntryCount, entries.Count);
-        Assert.All(entries, item => Assert.Equal(1, item.Entry.Schema));
+        Assert.All(entries, item => Assert.Equal(2, item.Entry.Schema));
     }
 
     [Fact]
@@ -85,7 +85,7 @@ public sealed partial class TraceCacheEveryFlowRecordsOnTheFirstRunAndReplaysWit
     }
 
     [Fact]
-    public void Keeps_a_unique_value_as_a_slot_in_the_typed_text_the_percent_encoded_path_and_the_anchors()
+    public void Keeps_a_unique_value_as_a_slot_in_the_typed_text_the_percent_encoded_path_and_the_checks()
     {
         var entry = Assert.Single(EntriesFor(runs.Directory, "creates a company"));
         Assert.Equal(["fill", "tap"], entry.Actions.Select(action => action.Kind));
@@ -93,7 +93,9 @@ public sealed partial class TraceCacheEveryFlowRecordsOnTheFirstRunAndReplaysWit
         Assert.Null(entry.Actions[0].Value);
         Assert.Equal("/companies/new", entry.Route);
         Assert.Equal("/companies/{{param:/name|uri}}", entry.EndRoute);
-        Assert.Contains(entry.Appeared, anchor => anchor is { Role: "heading", Name: "{{param:/name}}" });
+        Assert.Contains(entry.Verify ?? [], check =>
+            check is { Role: "heading", Name: "{{param:/name}}", Check: "visible" }
+        );
         Assert.DoesNotMatch(@"E2E \d+ Company", JsonSerializer.Serialize(entry));
     }
 
@@ -102,25 +104,29 @@ public sealed partial class TraceCacheEveryFlowRecordsOnTheFirstRunAndReplaysWit
     {
         var entry = Assert.Single(EntriesFor(runs.Directory, "searches"));
         Assert.Equal("/search?q={{param:/q|form}}", entry.EndRoute);
-        Assert.Contains(entry.Appeared, anchor => anchor is { Role: "heading", Name: "Results for {{param:/q}}" });
+        Assert.Contains(entry.Verify ?? [], check =>
+            check is { Role: "heading", Name: "Results for {{param:/q}}", Check: "visible" }
+        );
         Assert.DoesNotMatch(@"E2E[ +]\d+[ +]widget", JsonSerializer.Serialize(entry));
     }
 
     [Fact]
-    public void Records_no_anchor_made_of_a_result_count_a_millisecond_timing_or_a_bare_badge_number()
+    public void Records_no_check_made_of_a_result_count_a_millisecond_timing_or_a_bare_badge_number()
     {
         var entry = Assert.Single(EntriesFor(runs.Directory, "searches"));
-        Assert.Contains(entry.Appeared, anchor => anchor is { Role: "status", Name: "Search state", Text: "done" });
-        foreach (var anchor in entry.Appeared)
+        Assert.Contains(entry.Verify ?? [], check =>
+            check is { Role: "status", Name: "Search state", Check: "exact", Expected: "done" }
+        );
+        foreach (var check in entry.Verify ?? [])
         {
-            foreach (var text in new[] { anchor.Name, anchor.Text })
+            foreach (var text in new[] { check.Name, check.Text, check.Expected })
             {
                 if (text is null)
                 {
                     continue;
                 }
 
-                var shown = JsonSerializer.Serialize(anchor);
+                var shown = JsonSerializer.Serialize(check);
                 Assert.False(Results().IsMatch(text), shown);
                 Assert.False(Millis().IsMatch(text), shown);
                 Assert.False(Bare().IsMatch(text), shown);
@@ -132,8 +138,8 @@ public sealed partial class TraceCacheEveryFlowRecordsOnTheFirstRunAndReplaysWit
     public void Records_the_start_path_with_the_minted_id_the_recording_run_opened_a_replay_under_another_id_leaves_the_entry_as_recorded()
     {
         Assert.Equal("/records/1a2b3c4d5e6f", runs.RecordedArchive.Route);
-        Assert.Contains(runs.RecordedArchive.Appeared, anchor =>
-            anchor is { Role: "status", Name: "Record state", Text: "archived" }
+        Assert.Contains(runs.RecordedArchive.Verify ?? [], check =>
+            check is { Role: "status", Name: "Record state", Check: "exact", Expected: "archived" }
         );
         var afterReplay = Assert.Single(EntriesFor(runs.Directory, "archives a record"));
         Assert.Equal(JsonSerializer.Serialize(runs.RecordedArchive), JsonSerializer.Serialize(afterReplay));
@@ -180,11 +186,11 @@ public sealed partial class TraceCacheEveryFlowRecordsOnTheFirstRunAndReplaysWit
     public void Keeps_the_two_entries_of_the_mixed_test_apart_and_re_stages_both_after_the_replay()
     {
         var entries = EntriesFor(runs.Directory, "mixes deterministic and agent steps");
-        var anchors = entries
-            .Select(entry => entry.Appeared.FirstOrDefault(anchor => anchor.Name == "Counter")?.Text)
+        var expected = entries
+            .Select(entry => entry.Verify?.FirstOrDefault(check => check.Name == "Counter")?.Expected)
             .Order(StringComparer.Ordinal)
             .ToList();
-        Assert.Equal(["1", "3"], anchors);
+        Assert.Equal(["1", "3"], expected);
     }
 
     private static List<StepRecord> ActSteps(List<FlowOutcome> outcomes, string title) =>

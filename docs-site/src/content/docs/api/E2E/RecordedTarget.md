@@ -172,21 +172,6 @@ The target descriptor's structural selector, provenance only (see [Selector](/ap
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
-<a id="E2E_RecordedTarget_States_"></a>
-<a id="E2E_RecordedTarget_States"></a>
-
-### States
-
-
-```csharp
-public List<string>? States { get; set; }
-```
-
-
-An anchor's `checked`, `expanded`, `pressed`, and `selected` states that are on. Null for none.
-
-**Value:** [List&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.list-1)
-
 <a id="E2E_RecordedTarget_TestId_"></a>
 <a id="E2E_RecordedTarget_TestId"></a>
 
@@ -231,21 +216,6 @@ other controls too. Replay falls back to those fields once the test id is gone; 
 diverges instead. A target recorded before this field existed lacks it and is matched as it was.
 
 **Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
-
-<a id="E2E_RecordedTarget_Value_"></a>
-<a id="E2E_RecordedTarget_Value"></a>
-
-### Value
-
-
-```csharp
-public string? Value { get; set; }
-```
-
-
-An anchor's value, with secrets redacted. Null for an empty or secure field.
-
-**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 <a id="E2E_RecordedTarget_Within_"></a>
 <a id="E2E_RecordedTarget_Within"></a>

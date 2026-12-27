@@ -7,7 +7,7 @@ sidebar:
 
 import { CardGrid, LinkCard } from '@astrojs/starlight/components';
 
-Agentic end-to-end tests for .NET. Describe a goal in plain language, let an agent drive the app in Chromium, then check the result with locators. A verified agent step is recorded and replays on the next run with no model call.
+Agentic end-to-end tests for .NET. Describe a goal in plain language, let an agent drive the app in Chromium, then check the result with locators. A passing agent step records checks that prove it worked and replays on the next run with no model call.
 
 ```bash
 dotnet add package E2E
@@ -21,7 +21,7 @@ Swapping the package name is not enough for xUnit v3 or TUnit: they need an exec
 <CardGrid>
   <LinkCard title="Quickstart" href={`${import.meta.env.BASE_URL}get-started/`} description="Pick a platform and run a first test." />
   <LinkCard title="Core concepts" href={`${import.meta.env.BASE_URL}get-started/core-concepts/`} description="A test, the config file, and xUnit v3." />
-  <LinkCard title="Caching and self-healing" href={`${import.meta.env.BASE_URL}features/caching/`} description="Replay a verified act, and heal it when the screen changes." />
+  <LinkCard title="Caching and self-healing" href={`${import.meta.env.BASE_URL}features/caching/`} description="Replay a passing agent step with its replay checks, and heal it when the screen changes." />
   <LinkCard title="API reference" href={`${import.meta.env.BASE_URL}api/`} description="Every public type in E2E, E2E.NUnit, and E2E.XUnit.V3." />
   <LinkCard title="Compatibility" href={`${import.meta.env.BASE_URL}compatibility/`} description="How this port differs from the TypeScript e2e framework." />
 </CardGrid>

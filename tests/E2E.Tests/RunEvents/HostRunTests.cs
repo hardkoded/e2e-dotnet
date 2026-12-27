@@ -107,7 +107,8 @@ public sealed class HostRunTests
                     Found("LoginTests", "Signs_in"),
                     Found("Outer+Inner", "Nests", @namespace: "App.Tests"),
                 ],
-                new Dictionary<string, string> { ["App.Tests.CartTests.Is_left_out"] = "did not change" }
+                new Dictionary<string, string> { ["App.Tests.CartTests.Is_left_out"] = "did not change" },
+                AppContext.BaseDirectory
             );
         }
 
@@ -147,7 +148,8 @@ public sealed class HostRunTests
             HostRun.Planned(
                 "web",
                 [Found("CartTests", "Adds_an_item") with { Repeat = 2 }, Found("CartTests", "Removes_an_item")],
-                new Dictionary<string, string>()
+                new Dictionary<string, string>(),
+                AppContext.BaseDirectory
             );
         }
 

@@ -213,7 +213,16 @@ public sealed class FilledSecretsRun : IAsyncLifetime
                 new ExecutorTarget(Find(node => node.Role == "button" && node.Name == "Increment").Id),
                 token
             );
-            return Passed("filled");
+            return Passed(
+                "filled",
+                new ReplayCheck
+                {
+                    Role = "status",
+                    Name = "Counter",
+                    Check = "exact",
+                    Expected = "1",
+                }
+            );
         });
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions

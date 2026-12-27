@@ -28,7 +28,7 @@ public sealed class AppOriginTests
         );
         await session.BeginAsync();
         session.Record(Tap("button", "Save marker"));
-        await session.ConcludeAsync(StepOutcome.Passed);
+        await session.ConcludeAsync(StepOutcome.Passed, null, null, [SavedCheck]);
 
         Assert.Equal("/storage", session.Pending.Entry!.Route);
     }
