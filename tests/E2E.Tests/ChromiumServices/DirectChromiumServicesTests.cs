@@ -570,4 +570,49 @@ public sealed class DirectChromiumServicesTests
         };
         await session.RestoreStateAsync(Snapshot(origin, large), CancellationToken.None);
     }
+
+    // Partial: upstream spies on its CDP session to assert DOM.setFileInputFiles is never sent; Playwright drives CDP in the port.
+    [Fact]
+    public async Task Partial_sends_upload_bytes_to_a_connected_browser_without_exposing_the_local_path()
+    {
+        using var site = await TinySite.StartAsync(
+            """<!DOCTYPE html><html><body><input id="file" type="file"></body></html>"""
+        );
+        await using var remote = await RemoteChrome.LaunchAsync();
+        var directory = Directory.CreateTempSubdirectory("e2e-upload-");
+        try
+        {
+            var file = Path.Combine(directory.FullName, "sample.txt");
+            await File.WriteAllTextAsync(file, "uploaded");
+            await using var session = await new WebEngineAdapter(
+                new WebEngineOptions
+                {
+                    Connect = new WebConnectOptions { CdpEndpoint = _ => Task.FromResult<CdpTarget>(remote.Endpoint) },
+                }
+            ).StartAsync(
+                new EngineStartOptions { BaseUrl = site.Url, ActionTimeout = TimeSpan.FromSeconds(30) },
+                CancellationToken.None
+            );
+            await session.OpenAsync(site.Url, CancellationToken.None);
+            var input = Assert.Single(
+                await session.LocateAsync(
+                    WebLocators.SelectorNode("#file"),
+                    TimeSpan.FromSeconds(5),
+                    CancellationToken.None
+                )
+            );
+            await session.PerformAsync(input, new LocatorAction.SetInputFiles([file]), CancellationToken.None);
+            Assert.Equal(
+                "uploaded",
+                await WebEngineAdapter
+                    .SurfaceOf(session)!
+                    .Page()
+                    .EvaluateAsync<string>("() => document.getElementById('file').files[0].text()")
+            );
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
 }

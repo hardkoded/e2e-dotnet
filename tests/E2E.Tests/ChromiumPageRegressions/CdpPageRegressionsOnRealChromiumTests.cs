@@ -1007,6 +1007,196 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         Assert.Equal(["u", "u", "s", "d"], await own.Page.EvaluateAsync<string[]>("() => globalThis.changed"));
     }
 
+    // Partial: upstream spies on its CDP transport to assert DOM.setFileInputFiles is never sent; Playwright drives CDP in the port.
+    [Fact]
+    public async Task Partial_Carries_the_files_of_a_browser_on_another_machine_in_the_call_never_as_paths()
+    {
+        await using var remote = await RemoteChrome.LaunchAsync();
+        var directory = Directory.CreateTempSubdirectory("e2e-upload-");
+        try
+        {
+            var file = Path.Combine(directory.FullName, "notes.txt");
+            await File.WriteAllTextAsync(file, "carried");
+            await using var own = await TabAsync("/upload", remoteEndpoint: remote.Endpoint);
+            var input = await own.OnlyAsync("#u");
+            await own.PerformAsync(input, new LocatorAction.SetInputFiles([file]));
+            Assert.Equal(
+                ["notes.txt", "text/plain", "carried"],
+                await own.Page.EvaluateAsync<string[]>(
+                    "(async () => { const [file] = document.querySelector('#u').files; return [file.name, file.type, await file.text()]; })()"
+                )
+            );
+            var missing = await Assert.ThrowsAsync<TestException>(() =>
+                own.PerformAsync(input, new LocatorAction.SetInputFiles(["/no/such/file"]))
+            );
+            Assert.Equal("INVALID_ARGUMENT", missing.Code);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    // Upstream's it.each %s is 'on this machine' (false) and 'on another machine' (true).
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Uploads_a_directory_with_its_relative_paths_to_a_browser_though_the_change_handler_stops_the_event(
+        bool remote
+    )
+    {
+        var directory = Directory.CreateTempSubdirectory("e2e-upload-");
+        RemoteChrome? chrome = null;
+        try
+        {
+            chrome = remote ? await RemoteChrome.LaunchAsync() : null;
+            await File.WriteAllTextAsync(Path.Combine(directory.FullName, "team.csv"), "ID");
+            await using var own = await TabAsync("/directory-upload", remoteEndpoint: chrome?.Endpoint);
+            await own.PerformAsync(await own.OnlyAsync("#d"), new LocatorAction.SetInputFiles([directory.FullName]));
+            Assert.Equal(
+                [directory.Name + "/team.csv", "team.csv"],
+                await own.Page.EvaluateAsync<string[]>("() => globalThis.imported")
+            );
+        }
+        finally
+        {
+            if (chrome is not null)
+            {
+                await chrome.DisposeAsync();
+            }
+
+            directory.Delete(recursive: true);
+        }
+    }
+
+    // Upstream's it.each adds the page's action for %s: 'deleted' and 'stubbed'.
+    [Theory]
+    [InlineData("delete Reflect.defineProperty")]
+    [InlineData("Reflect.defineProperty = () => true")]
+    public async Task Uploads_a_directory_with_its_relative_paths_to_a_browser_on_another_machine_after_the_page_deleted_or_stubbed_Reflect_defineProperty(
+        string pageScript
+    )
+    {
+        await using var remote = await RemoteChrome.LaunchAsync();
+        var directory = Directory.CreateTempSubdirectory("e2e-upload-");
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(directory.FullName, "team.csv"), "ID");
+            await using var own = await TabAsync("/directory-upload", remoteEndpoint: remote.Endpoint);
+            await own.Page.EvaluateAsync("() => { " + pageScript + "; }");
+            await own.PerformAsync(await own.OnlyAsync("#d"), new LocatorAction.SetInputFiles([directory.FullName]));
+            Assert.Equal(
+                [directory.Name + "/team.csv", "team.csv"],
+                await own.Page.EvaluateAsync<string[]>("() => globalThis.imported")
+            );
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    // Upstream's it.each rows, here by the moment each change makes: another file before the relative paths are set, another file
+    // before the events fire, and the input cleared before the events fire.
+    [Theory]
+    [InlineData("before-swap", "before relative paths were set", "b.csv|")]
+    [InlineData("after-swap", "before events were dispatched", "b.csv|")]
+    [InlineData("after-clear", "before events were dispatched", "")]
+    public async Task Fails_a_directory_upload_without_a_path_or_events_when_the_page_changes_it(
+        string change,
+        string reason,
+        string left
+    )
+    {
+        await using var remote = await RemoteChrome.LaunchAsync();
+        var directory = Directory.CreateTempSubdirectory("e2e-upload-");
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(directory.FullName, "a.csv"), "ID");
+            await using var own = await TabAsync("/directory-upload", remoteEndpoint: remote.Endpoint);
+            await own.Page.EvaluateAsync(
+                """
+                (change) => {
+                  const input = document.querySelector('#d');
+                  globalThis.fired = [];
+                  for (const type of ['input', 'change']) {
+                    document.addEventListener(type, (event) => { if (event.target === input) fired.push(type); }, true);
+                  }
+                  const swap = () => {
+                    const transfer = new DataTransfer();
+                    transfer.items.add(new File(['ID'], 'b.csv', { type: 'text/csv' }));
+                    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'files').set.call(input, transfer.files);
+                  };
+                  if (change === 'before-swap') {
+                    const getter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'files').get;
+                    let swapped = false;
+                    Object.defineProperty(input, 'files', {
+                      configurable: true,
+                      get() {
+                        if (!swapped) { swapped = true; swap(); }
+                        return getter.call(this);
+                      },
+                    });
+                  } else {
+                    const define = Reflect.defineProperty;
+                    Reflect.defineProperty = (target, property, descriptor) => {
+                      const done = define(target, property, descriptor);
+                      if (property === 'webkitRelativePath') {
+                        if (change === 'after-swap') swap();
+                        else input.value = '';
+                      }
+                      return done;
+                    };
+                  }
+                }
+                """,
+                change
+            );
+            var input = await own.OnlyAsync("#d");
+            var error = await Assert.ThrowsAsync<EngineException>(() =>
+                own.PerformAsync(input, new LocatorAction.SetInputFiles([directory.FullName]))
+            );
+            Assert.Equal("NODE_STALE", error.Code);
+            Assert.Contains(reason, error.Message, StringComparison.Ordinal);
+            Assert.Empty(await own.Page.EvaluateAsync<string[]>("() => globalThis.fired"));
+            var remaining = await own.Page.EvaluateAsync<string[]>(
+                "() => [...document.querySelector('#d').files].map((file) => file.name + '|' + file.webkitRelativePath)"
+            );
+            Assert.Equal(left == "" ? [] : [left], remaining);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Refuses_a_file_past_the_remote_upload_limit_by_its_size_before_reading_it()
+    {
+        await using var remote = await RemoteChrome.LaunchAsync();
+        var directory = Directory.CreateTempSubdirectory("e2e-upload-");
+        try
+        {
+            var file = Path.Combine(directory.FullName, "huge.bin");
+            await using (var stream = new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.ReadWrite))
+            {
+                stream.SetLength(3L * 1024 * 1024 * 1024);
+            }
+
+            await using var own = await TabAsync("/upload", remoteEndpoint: remote.Endpoint);
+            var input = await own.OnlyAsync("#u");
+            var error = await Assert.ThrowsAsync<TestException>(() =>
+                own.PerformAsync(input, new LocatorAction.SetInputFiles([file]))
+            );
+            Assert.Equal("INVALID_ARGUMENT", error.Code);
+            Assert.Contains("larger than the 50 MB", error.Message, StringComparison.Ordinal);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     [Fact]
     public async Task Partial_Resolves_reload_and_back_to_a_page_that_loads_and_then_fails_its_own_script_redirect()
     {
@@ -2580,7 +2770,7 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
     private static LocatorExpression ByRole(string role, string name) =>
         LocatorExpression.ForRole(role, TextMatch.FromString(name), new RoleOptions());
 
-    private static async Task<Tab> TabAsync(string path, bool touchscreen = false)
+    private static async Task<Tab> TabAsync(string path, bool touchscreen = false, string? remoteEndpoint = null)
     {
         var site = await TinySite.StartAsync(
             context =>
@@ -2603,12 +2793,22 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         IEngineSession? session = null;
         try
         {
+            var target = site.Url + path.TrimStart('/');
+            var options = new WebEngineOptions
+            {
+                Headless = true,
+                Touchscreen = touchscreen,
+                Connect = remoteEndpoint is null
+                    ? null
+                    : new WebConnectOptions { CdpEndpoint = _ => Task.FromResult<CdpTarget>(remoteEndpoint) },
+            };
             // The navigation that can fail runs once the session is owned here.
-            session = await WebSemanticsTests.OpenAsync(
-                "about:blank",
-                new WebEngineOptions { Headless = true, Touchscreen = touchscreen }
-            );
-            await session.OpenAsync(site.Url + path.TrimStart('/'), CancellationToken.None);
+            session = await WebSemanticsTests.OpenAsync(remoteEndpoint is null ? "about:blank" : target, options);
+            if (remoteEndpoint is null)
+            {
+                await session.OpenAsync(target, CancellationToken.None);
+            }
+
             return new Tab(site, session, WebEngineAdapter.SurfaceOf(session)!.Page());
         }
         catch
@@ -2952,6 +3152,10 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
             <!doctype html><body><div id="card" style="margin:180px 300px;width:380px;line-height:24px;transform:perspective(600px) rotateY(45deg) rotateZ(-10deg)" onclick="this.dataset.hit = event.target.textContent">
                 <div>Boarding pass</div><div>Seoul to Paris</div><div>Flight 52</div><div>Terminal 1</div><div>Gate 18</div><div>Seat 24A</div><div>Group 2</div><div>Boarding 09:00</div><div>Departure 09:30</div>
               </div></body>
+            """,
+        ["/upload"] = """<!doctype html><body><input id="u" type="file"></body>""",
+        ["/directory-upload"] = """
+            <!doctype html><body><input id="d" type="file" webkitdirectory onchange="event.stopImmediatePropagation(); globalThis.imported = [this.files[0].webkitRelativePath, this.files[0].name]"></body>
             """,
         ["/model-classes"] = """
             <!doctype html><body><input id="u" type="file"><select id="s"><option>Choose</option><option>Monday</option></select><input id="d" type="date"><script>

@@ -149,6 +149,59 @@ public sealed class CdpPageRegressionsOnRealChromiumTests(ChromiumPage chromium)
         }
     }
 
+    // .NET-only: the issue's own case, a remote browser's path upload on a page whose built-in names break Playwright's upload (#4632).
+    [Fact]
+    public async Task Uploads_file_and_folder_paths_to_a_remote_browser_on_a_page_that_declares_built_in_class_names()
+    {
+        await using var remote = await RemoteChrome.LaunchAsync();
+        var folder = Directory.CreateTempSubdirectory("e2e-builtins-");
+        try
+        {
+            var file = Path.Combine(folder.FullName, "a.txt");
+            await File.WriteAllTextAsync(file, "a");
+            using var site = await TinySite.StartAsync(
+                "<!DOCTYPE html><html><head></head><body>" + PageClasses + BuiltInControls + "</body></html>"
+            );
+            await using var session = await E2ESession.StartAsync(
+                new E2ESessionOptions
+                {
+                    EngineHandle = EngineHandleAdapter.ToHandle(
+                        new WebEngineAdapter(
+                            new WebEngineOptions
+                            {
+                                Headless = true,
+                                Connect = new WebConnectOptions
+                                {
+                                    CdpEndpoint = _ => Task.FromResult<CdpTarget>(remote.Endpoint),
+                                },
+                            }
+                        )
+                    ),
+                    Model = new ScriptedModel(_ => throw new InvalidOperationException("no model call expected")),
+                    BaseUrl = site.Url,
+                    TestTitle = "web > built-in class names > remote upload",
+                    ActionTimeout = TimeSpan.FromSeconds(10),
+                    AssertionTimeout = TimeSpan.FromSeconds(10),
+                }
+            );
+            await session.Screen.NavigateAsync("/");
+            await session.Screen.GetByLabel("One").SetInputFilesAsync(file);
+            await session.Screen.GetByLabel("Folder").SetInputFilesAsync(folder.FullName);
+            const string Read =
+                "[...document.querySelectorAll('input[type=file]')].map((input) => input.files[0] ? [input.files[0].name, input.files[0].webkitRelativePath, input.files[0].size].join('|') : '').join(';')";
+            Assert.Equal($"a.txt||1;;a.txt|{folder.Name}/a.txt|1", await session.Web().EvaluateAsync<string>(Read));
+            Assert.Equal(
+                [folder.Name + "/a.txt", "a.txt"],
+                (await session.Web().EvaluateAsync<string[]>("globalThis.imported"))!
+            );
+            session.Complete(null);
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
     private const string BuiltInControls = """
         <label><input type="checkbox">Agree</label>
         <div draggable="true" style="width:80px;height:40px">Card</div>
@@ -156,7 +209,7 @@ public sealed class CdpPageRegressionsOnRealChromiumTests(ChromiumPage chromium)
         <div style="width:80px;height:40px" onpointerdown="this.textContent='Held'">Slider</div>
         <input type="file" aria-label="One">
         <label for="labelled">Labelled</label><input type="file" id="labelled">
-        <input type="file" webkitdirectory aria-label="Folder">
+        <input type="file" webkitdirectory aria-label="Folder" onchange="event.stopImmediatePropagation(); globalThis.imported = [this.files[0].webkitRelativePath, this.files[0].name]">
         <iframe srcdoc="<script>const s = document.createElement('script'); s.textContent = 'class Object {} class Symbol {}'; document.head.append(s);</script><label><input type='checkbox'>Inner</label>"></iframe>
         """;
 

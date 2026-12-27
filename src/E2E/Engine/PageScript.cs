@@ -2414,18 +2414,92 @@ internal static class PageScript
         }
         """;
 
-    // Sets a file input to files carried as contents, then fires what a picker fires (upstream's setFiles, node-ops.ts).
+    // Sets a file input to files carried as contents, then fires what a picker fires unless the caller stamps relative paths
+    // first (upstream's setFiles, node-ops.ts). With fireEvents false it answers the files' metadata for SET_RELATIVE_PATHS and
+    // leaves the pending selection for FireInputEvents.
     public const string SetFiles = """
-        (input, files) => {
+        (input, { files, fireEvents = true }) => {
           if (!input.isConnected) throw new Error("Node is detached: it is no longer in the document");
+          if (files.length > 1 && !input.multiple && !input.webkitdirectory) throw new Error("Non-multiple file input can only accept single file");
+          const weakMap = (name) => {
+            const key = Symbol.for(name);
+            const known = globalThis[key];
+            if (known !== undefined) return known;
+            const created = new WeakMap();
+            globalThis[key] = created;
+            return created;
+          };
+          const pendingUploads = () => weakMap("e2e.pendingUploadFiles");
+          const retainedUploads = () => weakMap("e2e.retainedUploadFiles");
           const transfer = new DataTransfer();
+          const attached = [];
+          const stamped = [];
           for (const file of files) {
             const bytes = Uint8Array.from(atob(file.base64), (character) => character.charCodeAt(0));
-            transfer.items.add(new File([bytes], file.name, { type: file.mimeType }));
+            const entry = new File([bytes], file.name, {
+              type: file.mimeType,
+              ...(file.lastModified === undefined ? {} : { lastModified: file.lastModified }),
+            });
+            if (fireEvents && file.relativePath !== undefined) {
+              Object.defineProperty(entry, "webkitRelativePath", { value: file.relativePath, enumerable: true, configurable: true });
+              stamped.push(entry);
+            }
+            transfer.items.add(entry);
+            attached.push({ name: entry.name, size: entry.size, type: entry.type, lastModified: entry.lastModified, relativePath: file.relativePath ?? "" });
           }
-          input.files = transfer.files;
+          const selection = transfer.files;
+          input.files = selection;
+          if (!fireEvents) {
+            pendingUploads().set(input, { files: selection, length: selection.length });
+            return attached;
+          }
+          if (stamped.length > 0) retainedUploads().set(selection, stamped).set(input, selection);
           input.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
           input.dispatchEvent(new Event("change", { bubbles: true }));
+          return undefined;
+        }
+        """;
+
+    // Fires what a picker fires for a selection SetFiles left pending, answering false when the input changed since (upstream's
+    // fireInputEvents, node-ops.ts).
+    public const string FireInputEvents = """
+        (input) => {
+          const key = Symbol.for("e2e.pendingUploadFiles");
+          const pending = globalThis[key];
+          try {
+            if (!input.isConnected) throw new Error("Node is detached before action: it is no longer in the document");
+            const expected = pending?.get(input);
+            if (expected === undefined || input.files !== expected.files || expected.files.length !== expected.length) return false;
+            input.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+            input.dispatchEvent(new Event("change", { bubbles: true }));
+            return true;
+          } finally {
+            pending?.delete(input);
+          }
+        }
+        """;
+
+    // Stamps each file's relative path where the page reads it, in the main world, even after the page deleted or stubbed
+    // Reflect.defineProperty (upstream's SET_RELATIVE_PATHS, actions.ts).
+    public const string SetRelativePaths = """
+        (input, expected) => {
+          const files = input.files;
+          if (!files || files.length !== expected.length) return false;
+          for (let i = 0; i < expected.length; i += 1) {
+            const file = files[i];
+            const { name, size, type, lastModified } = expected[i];
+            if (file.name !== name || file.size !== size || file.type !== type || file.lastModified !== lastModified) return false;
+          }
+          for (let i = 0; i < expected.length; i += 1) {
+            const file = files[i];
+            const { relativePath } = expected[i];
+            const descriptor = { __proto__: null, value: relativePath, enumerable: true, configurable: true };
+            try { globalThis.Reflect?.defineProperty?.(file, "webkitRelativePath", descriptor); } catch {}
+            if (file.webkitRelativePath === relativePath) continue;
+            try { globalThis.Object?.defineProperty?.(file, "webkitRelativePath", descriptor); } catch {}
+            if (file.webkitRelativePath !== relativePath) return false;
+          }
+          return true;
         }
         """;
 
