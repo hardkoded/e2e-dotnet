@@ -5064,7 +5064,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             var sent = false;
             try
             {
-                await DispatchPointerActionAsync(point, action, cancellationToken, () => sent = !page.IsClosed)
+                await DispatchPointerActionAsync(point, action, budget, cancellationToken, () => sent = !page.IsClosed)
                     .ConfigureAwait(false);
             }
             catch (Exception ex) when (sent && WebErrors.IsPlaywright(ex) && !cancellationToken.IsCancellationRequested)
@@ -5095,7 +5095,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 case PointerAction.Tap tap:
                     if (tap.Pointer == TapPointer.Mouse)
                     {
-                        await DispatchPointerActionAsync(at, tap, cancellationToken).ConfigureAwait(false);
+                        await DispatchPointerActionAsync(at, tap, budget, cancellationToken).ConfigureAwait(false);
                         return;
                     }
 
@@ -5121,7 +5121,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     await WebTouch.SwipePointAsync(page, at, swipe, budget, DialogOpen).ConfigureAwait(false);
                     break;
                 default:
-                    await DispatchPointerActionAsync(at, action, cancellationToken).ConfigureAwait(false);
+                    await DispatchPointerActionAsync(at, action, budget, cancellationToken).ConfigureAwait(false);
                     break;
             }
         }
@@ -5142,7 +5142,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         {
             var budget = Budget(label, cancellationToken, timeout);
             using var ended = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            var drag = DispatchPointerActionAsync(point, action, ended.Token);
+            var drag = DispatchPointerActionAsync(point, action, budget, ended.Token);
             Exception failure;
             try
             {
@@ -5169,6 +5169,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         private async Task DispatchPointerActionAsync(
             Point at,
             PointerAction action,
+            OperationBudget budget,
             CancellationToken cancellationToken,
             Action? onInputSent = null
         )
@@ -5195,15 +5196,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         .ConfigureAwait(false);
                     break;
                 case PointerAction.LongPress press:
-                    await mouse
-                        .ClickAsync(
-                            x,
-                            y,
-                            new MouseClickOptions
-                            {
-                                Delay = (float)(press.Duration ?? DefaultLongPress).TotalMilliseconds,
-                            }
-                        )
+                    // Upstream's <c>longPress</c>: the press is held here, so on Chromium one cut short is released without a click.
+                    await mouse.MoveAsync(x, y).ConfigureAwait(false);
+                    await PressAsync(Page, new(null, Hold: press.Duration ?? DefaultLongPress), budget)
                         .ConfigureAwait(false);
                     break;
                 case PointerAction.Hover:
@@ -9793,7 +9788,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     }
 
                     if (
-                        !await MoveOverNodeAsync(
+                        await MoveOverNodeAsync(
                                 element,
                                 longClick.Position,
                                 new(null, Hold: press.Duration ?? DefaultLongPress),
@@ -9802,22 +9797,27 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             .ConfigureAwait(false)
                     )
                     {
-                        longClick.Timeout = budget.PlaywrightTimeout;
-                        try
-                        {
-                            await element.ClickAsync(longClick).ConfigureAwait(false);
-                        }
-                        catch (Exception ex)
-                            when (WebErrors.IsPlaywright(ex)
-                                && WebErrors.DispatchedInput(ex)
-                                && PageWorld.IsChromium(Page)
-                            )
-                        {
-                            // Playwright sends no mouseup for a click it gave up on: release it as upstream's <c>holding</c> does.
-                            await ReleaseGivenUpPressAsync(Page).ConfigureAwait(false);
-                            throw;
-                        }
+                        break;
                     }
+
+                    if (PageWorld.IsChromium(Page))
+                    {
+                        // Upstream's <c>longPressNode</c>, not Playwright's click with a delay: that click takes no cancellation
+                        // token, so a cancelled call could still press, hold and click.
+                        var held = await WebTouch
+                            .ActionableTargetAsync(Page, element, budget, enabled: true, scroll: true, () =>
+                                _dialogs.HasOpenDialog
+                            )
+                            .ConfigureAwait(false);
+                        budget.ThrowIfExpired();
+                        await Page.Mouse.MoveAsync((float)held.Point.X, (float)held.Point.Y).ConfigureAwait(false);
+                        await PressAsync(Page, new(null, Hold: press.Duration ?? DefaultLongPress), budget)
+                            .ConfigureAwait(false);
+                        break;
+                    }
+
+                    longClick.Timeout = budget.PlaywrightTimeout;
+                    await element.ClickAsync(longClick).ConfigureAwait(false);
                     break;
                 case LocatorAction.Hover:
                     await HoverElementAsync(element, budget).ConfigureAwait(false);
@@ -12605,15 +12605,16 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     if (press.Hold > TimeSpan.Zero)
                     {
                         // Upstream's <c>longPress</c>: a hold the budget cuts short is released without a click.
-                        var time = TimeSpan.FromTicks(Math.Min(press.Hold.Ticks, budget.PollWindowLeft.Ticks));
                         try
                         {
+                            // Read inside the try: it throws on a cancel, with the button already down.
+                            var time = TimeSpan.FromTicks(Math.Min(press.Hold.Ticks, budget.PollWindowLeft.Ticks));
                             await budget.DelayAsync(time).ConfigureAwait(false);
                             if (time < press.Hold)
                             {
                                 throw new EngineException(
                                     EngineErrorCodes.OperationTimeout,
-                                    "the press was released before its duration: the step's timeout ran out",
+                                    $"the press was released after {Math.Round(time.TotalMilliseconds).ToString(System.Globalization.CultureInfo.InvariantCulture)}ms of {Math.Round(press.Hold.TotalMilliseconds).ToString(System.Globalization.CultureInfo.InvariantCulture)}ms: the step's timeout ran out",
                                     retryable: false
                                 );
                             }
