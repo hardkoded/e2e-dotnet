@@ -728,6 +728,8 @@ internal static class PageScript
           const op = args.op;
           const doc = element.ownerDocument;
           const view = doc.defaultView ?? window;
+          // The frame's constructors, as kept before its page could replace them (window.Element = 1). .NET-only, see OwnBuiltins.
+          const realm = view.{{OwnBuiltins.KeptKey}} ?? view;
           const closedRoots = args.closedRootsKey ? globalThis[Symbol.for(args.closedRootsKey)] : undefined;
           const rawActive = () => document.activeElement;
           const shadowOf = (el) => el.shadowRoot ?? closedRoots?.get(el) ?? null;
@@ -763,8 +765,8 @@ internal static class PageScript
             return contentArea(el, (rect) => rect.x < width && rect.y < height && rect.x + rect.width > 0 && rect.y + rect.height > 0) ?? contentArea(el, () => true);
           };
           const childNodesOf = (container) => {
-            const assigned = container instanceof view.HTMLSlotElement ? container.assignedNodes() : [];
-            return assigned.length > 0 ? assigned : Array.from(Reflect.get(view.Node.prototype, "childNodes", container));
+            const assigned = container instanceof realm.HTMLSlotElement ? container.assignedNodes() : [];
+            return assigned.length > 0 ? assigned : Array.from(Reflect.get(realm.Node.prototype, "childNodes", container));
           };
           // Upstream's firstRenderedContent: the first element with a box or text drawn under `root`, through shadow roots and slots.
           const firstRenderedContent = (root) => {
@@ -778,7 +780,7 @@ internal static class PageScript
                   if (box !== null) return { kind: "text", box };
                   continue;
                 }
-                if (!(child instanceof view.Element)) continue;
+                if (!(child instanceof realm.Element)) continue;
                 const style = view.getComputedStyle(child);
                 if (style.display === "none") continue;
                 const hasArea = firstArea(child.getClientRects()) !== null;
@@ -861,7 +863,7 @@ internal static class PageScript
             if (style.display === "contents") {
               const container = shadowOf(el) ?? el;
               for (const child of childNodesOf(container)) {
-                if (child instanceof view.Element && visible(child)) return true;
+                if (child instanceof realm.Element && visible(child)) return true;
                 if (child.nodeType !== 3 || style.visibility !== "visible") continue;
                 const range = doc.createRange();
                 range.selectNode(child);
@@ -1068,7 +1070,7 @@ internal static class PageScript
                 if (visualBox === "content-box") return outset - padding;
                 return outset;
               };
-              const { offsetWidth, offsetHeight } = parent instanceof view.HTMLElement ? parent : { offsetWidth: 0, offsetHeight: 0 };
+              const { offsetWidth, offsetHeight } = parent instanceof realm.HTMLElement ? parent : { offsetWidth: 0, offsetHeight: 0 };
               const span = (low, size, offset, client, clientLow, overflow, edges, snap) => {
                 const [borderLow = 0, borderHigh = 0, paddingLow = 0, paddingHigh = 0] = edges.map(px);
                 const scale = transform === "scaled" && offset > 0 ? size / (offset * zoom) : 1;
@@ -1130,8 +1132,8 @@ internal static class PageScript
           };
           const scrollScale = (at, bounds) => {
             const zoom = cssZoomOf(at);
-            const x = bounds !== null && at instanceof view.HTMLElement && at.offsetWidth > 0 ? (bounds.right - bounds.left) / at.offsetWidth : zoom;
-            const y = bounds !== null && at instanceof view.HTMLElement && at.offsetHeight > 0 ? (bounds.bottom - bounds.top) / at.offsetHeight : zoom;
+            const x = bounds !== null && at instanceof realm.HTMLElement && at.offsetWidth > 0 ? (bounds.right - bounds.left) / at.offsetWidth : zoom;
+            const y = bounds !== null && at instanceof realm.HTMLElement && at.offsetHeight > 0 ? (bounds.bottom - bounds.top) / at.offsetHeight : zoom;
             return { x: x > 0 ? x : 1, y: y > 0 ? y : 1 };
           };
           const nativeTimers = () => Reflect.get(view, "__pwClock")?.builtins ?? view;
@@ -1209,10 +1211,10 @@ internal static class PageScript
           let scrolled = false;
           // An element's own scroll methods may be the app's, so every scroll goes through Element.prototype, as upstream's raw and
           // isolated-world calls do.
-          const scrollBy = (at, options) => view.Element.prototype.scrollBy.call(at, options);
-          const scrollTo = (at, options) => view.Element.prototype.scrollTo.call(at, options);
+          const scrollBy = (at, options) => realm.Element.prototype.scrollBy.call(at, options);
+          const scrollTo = (at, options) => realm.Element.prototype.scrollTo.call(at, options);
           const scroll = (target, block, before = rectOf(target), inline = block, container = "all") => {
-            view.Element.prototype.scrollIntoView.call(target, { block, inline, behavior: "instant", container });
+            realm.Element.prototype.scrollIntoView.call(target, { block, inline, behavior: "instant", container });
             const after = rectOf(target);
             scrolled = before.left !== after.left || before.top !== after.top;
           };
@@ -1225,7 +1227,7 @@ internal static class PageScript
               if (block === "end") return pos + size - high;
               return pos + size / 2 - (low + (high - low) / 2);
             };
-            const isViewportFixed = (el) => !(el instanceof view.HTMLElement) || el.offsetParent === null;
+            const isViewportFixed = (el) => !(el instanceof realm.HTMLElement) || el.offsetParent === null;
             const anchorStyle = view.getComputedStyle(anchor);
             if (anchorStyle.display !== "contents" && anchorStyle.position === "fixed" && isViewportFixed(anchor)) return;
             for (let at = parentOf(anchor); at !== null; at = parentOf(at)) {
@@ -1286,7 +1288,7 @@ internal static class PageScript
             const target = laidOut(subject);
             if (target.getClientRects().length === 0) return;
             const rect = rectOf(target);
-            const native = view.Element.prototype.scrollIntoViewIfNeeded;
+            const native = realm.Element.prototype.scrollIntoViewIfNeeded;
             if (typeof native === "function" && !scrollsSmoothly(target)) {
               native.call(target, true);
               const after = rectOf(target);
@@ -1308,7 +1310,7 @@ internal static class PageScript
             scroll(target, block, rect, inline, "nearest");
             for (const [at, style] of clippingAncestors(target)) {
               if (at === root) break;
-              if (!(at instanceof view.HTMLElement) || at.offsetWidth === 0 || at.offsetHeight === 0) continue;
+              if (!(at instanceof realm.HTMLElement) || at.offsetWidth === 0 || at.offsetHeight === 0) continue;
               const outer = rectOf(at);
               const shown = rectOf(target);
               const scaleX = outer.width / at.offsetWidth;
@@ -2084,10 +2086,10 @@ internal static class PageScript
           const replacedTags = new Set(['img', 'video', 'audio', 'canvas', 'iframe', 'embed', 'object', 'input', 'textarea', 'select', 'button', 'meter', 'progress']);
           const contentArea = (el, keep) => {
             const own = () => firstArea(Array.from(el.getClientRects()).filter(keep));
-            if (!(el instanceof view.HTMLElement) || replacedTags.has(el.tagName.toLowerCase()) || view.getComputedStyle(el).display !== 'inline') return own();
+            if (!(el instanceof realm.HTMLElement) || replacedTags.has(el.tagName.toLowerCase()) || view.getComputedStyle(el).display !== 'inline') return own();
             const visit = (container) => {
-              const assigned = container instanceof view.HTMLSlotElement ? container.assignedNodes() : [];
-              const nodes = assigned.length > 0 ? assigned : Array.from(Reflect.get(view.Node.prototype, 'childNodes', container));
+              const assigned = container instanceof realm.HTMLSlotElement ? container.assignedNodes() : [];
+              const nodes = assigned.length > 0 ? assigned : Array.from(Reflect.get(realm.Node.prototype, 'childNodes', container));
               for (const child of nodes) {
                 if (child.nodeType === 3) {
                   const parent = child.assignedSlot ?? child.parentElement;
@@ -2098,7 +2100,7 @@ internal static class PageScript
                   if (box !== null) return box;
                   continue;
                 }
-                if (!(child instanceof view.Element)) continue;
+                if (!(child instanceof realm.Element)) continue;
                 const style = view.getComputedStyle(child);
                 if (style.display === 'none' || style.float !== 'none' || style.position === 'absolute' || style.position === 'fixed') continue;
                 const box = style.display === 'contents' || style.visibility !== 'visible' ? visit(shadowOf(child) ?? child) : contentArea(child, keep);
@@ -2116,6 +2118,8 @@ internal static class PageScript
     public const string FirstContentPoint = $$"""
         (element) => {
           const view = element.ownerDocument.defaultView;
+          // The frame's constructors, as kept before its page could replace them (window.Element = 1). .NET-only, see OwnBuiltins.
+          const realm = view.{{OwnBuiltins.KeptKey}} ?? view;
           const shadowOf = (el) => el.shadowRoot;
           const ownStyle = view.getComputedStyle(element);
           if (ownStyle.display !== 'inline') return null;
