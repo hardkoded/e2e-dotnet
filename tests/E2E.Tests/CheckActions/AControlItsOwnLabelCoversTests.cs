@@ -86,7 +86,7 @@ public abstract class AControlItsOwnLabelCoversTests(bool locator)
     }
 
     [Fact]
-    public Task Still_refuses_a_radio_whose_label_covers_it_from_outside_the_label_box() =>
+    public Task Checks_a_radio_that_its_label_covers_from_outside_the_label_box() =>
         RunAsync(
             """
             <label style="display:inline-block;width:60px;height:20px">Pick<input type="radio" id="r" data-testid="r"
@@ -97,13 +97,11 @@ public abstract class AControlItsOwnLabelCoversTests(bool locator)
             {
                 foreach (var verb in new[] { "check", "tap" })
                 {
-                    var failure = await control.PerformAsync("r", verb);
-                    Assert.Equal("NOT_ACTIONABLE", failure?.Code);
-                    Assert.Contains("intercepts pointer events", failure?.Message);
-                    Assert.False(await control.IsCheckedAsync("r"));
+                    Assert.Null(await control.PerformAsync("r", verb));
+                    Assert.True(await control.IsCheckedAsync("r"));
+                    await control.EvaluateAsync("() => (document.getElementById('r').checked = false, '')");
                 }
-            },
-            RefusalTimeout
+            }
         );
 
     [Fact]
@@ -120,7 +118,7 @@ public abstract class AControlItsOwnLabelCoversTests(bool locator)
                 {
                     var failure = await control.PerformAsync("install", verb);
                     Assert.Equal("NOT_ACTIONABLE", failure?.Code);
-                    Assert.Contains("intercepts pointer events", failure?.Message);
+                    Assert.Contains("another element (a) would receive the click", failure?.Message);
                     Assert.False(await control.IsCheckedAsync("install"));
                     Assert.DoesNotContain("#went", await control.EvaluateAsync("() => location.href"));
                 }
@@ -261,7 +259,7 @@ public sealed class AControlItsOwnLabelCoversThroughTheElementTargetTests()
                 {
                     var failure = await control.PerformAsync("install", verb);
                     Assert.Equal("NOT_ACTIONABLE", failure?.Code);
-                    Assert.Contains("not enabled", failure?.Message);
+                    Assert.Contains("it is disabled", failure?.Message);
                     Assert.False(await control.IsCheckedAsync("install"));
                 }
             },

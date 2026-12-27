@@ -123,7 +123,7 @@ public sealed class APopupTabACheckboxClosesTests : IAsyncLifetime
             var shown = await OpenAsync(session, "Open disabled");
             var error = await FailureAsync(() => box(shown).CheckAsync());
             Assert.Equal("ACTION_FAILED", error.Code);
-            Assert.Contains("element is not enabled", error.Message, StringComparison.Ordinal);
+            Assert.Contains("it is disabled", error.Message, StringComparison.Ordinal);
         }
     }
 

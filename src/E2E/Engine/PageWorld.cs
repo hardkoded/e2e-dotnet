@@ -514,6 +514,44 @@ internal sealed class PageWorld
             : await frame.EvaluateAsync<T>(script, arg).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// The quads the browser draws the element with, a list of four x/y corner pairs each, from <c>DOM.getContentQuads</c> (upstream's
+    /// <c>contentQuads</c>, <c>page.ts</c>): for a main-frame element on Chromium, where they are in page coordinates. Null otherwise.
+    /// </summary>
+    public static async Task<JsonElement?> ContentQuadsAsync(IElementHandle element)
+    {
+        if (
+            !s_refs.TryGetValue(element, out var elementRef)
+            || !UsesEngineWorld(elementRef.Frame.Page)
+            || elementRef.Frame.ParentFrame is not null
+        )
+        {
+            return null;
+        }
+
+        var world = elementRef.World;
+        var target = await world.TargetForAsync(elementRef.Frame).ConfigureAwait(false);
+        var objectId = await world.EngineObjectIdAsync(elementRef).ConfigureAwait(false);
+        var answer = await target
+            .Session.SendAsync("DOM.getContentQuads", new Dictionary<string, object> { ["objectId"] = objectId })
+            .ConfigureAwait(false);
+        return answer?.GetProperty("quads");
+    }
+
+    /// <summary>Whether the frame runs in another renderer than its parent (upstream compares the two frames' CDP sessions). Chromium only.</summary>
+    public static async Task<bool> IsOutOfProcessAsync(IFrame frame)
+    {
+        if (frame.ParentFrame is not { } parent || !UsesEngineWorld(frame.Page))
+        {
+            return false;
+        }
+
+        var world = For(frame.Page);
+        var own = await world.TargetForAsync(frame).ConfigureAwait(false);
+        var above = await world.TargetForAsync(parent).ConfigureAwait(false);
+        return !ReferenceEquals(own.Session, above.Session);
+    }
+
     /// <summary>Runs an element script in its engine world; on Chromium a handle the bridge tracks runs there, untracked handles fall back to Playwright.</summary>
     public static async Task<T> ElementEvaluateAsync<T>(IElementHandle element, string script, object? arg = null)
     {

@@ -4395,7 +4395,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             Point? released = null;
             try
             {
-                await Page.Mouse.DownAsync().ConfigureAwait(false);
+                await PressInputs.Of(Page).SendAsync(1, () => Page.Mouse.DownAsync()).ConfigureAwait(false);
                 pressed = true;
                 // Upstream's dragTo checks whether an HTML5 drag starts before it moves to the target. A pointer drag ends at the target
                 // point found before the first move, so a target that move shifts (a column resize) is still dropped on; an HTML5 drag
@@ -4550,7 +4550,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 await StopDragWatchAsync(dragFrames).ConfigureAwait(false);
             }
 
-            await Page.Mouse.UpAsync().ConfigureAwait(false);
+            await PressInputs.Of(Page).SendAsync(1, () => Page.Mouse.UpAsync()).ConfigureAwait(false);
             if (released is { } at)
             {
                 // Upstream moves once more after an HTML5 drop: the browser sends no mouse move of its own, so what re-rendered under the
@@ -4693,13 +4693,13 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             if (await IsDragActiveAsync(frames).ConfigureAwait(false))
             {
                 await page.Keyboard.PressAsync("Escape").ConfigureAwait(false);
-                await page.Mouse.UpAsync().ConfigureAwait(false);
+                await PressInputs.Of(page).SendAsync(1, () => page.Mouse.UpAsync()).ConfigureAwait(false);
                 return;
             }
 
             if (!PageWorld.IsChromium(page))
             {
-                await page.Mouse.UpAsync().ConfigureAwait(false);
+                await PressInputs.Of(page).SendAsync(1, () => page.Mouse.UpAsync()).ConfigureAwait(false);
                 return;
             }
 
@@ -4729,7 +4729,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
             // Playwright still holds the button: move the pointer off the page where the browser released it, then lift it so the next action starts clean.
             await page.Mouse.MoveAsync(-1, -1).ConfigureAwait(false);
-            await page.Mouse.UpAsync().ConfigureAwait(false);
+            await PressInputs.Of(page).SendAsync(1, () => page.Mouse.UpAsync()).ConfigureAwait(false);
         }
 
         private sealed record DropTarget(
@@ -5133,6 +5133,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         )
         {
             var mouse = Page.Mouse;
+            var presses = PressInputs.Of(Page);
             var x = (float)at.X;
             var y = (float)at.Y;
             if (action is not PointerAction.Swipe)
@@ -5143,27 +5144,24 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             switch (action)
             {
                 case PointerAction.Tap:
-                    await mouse.ClickAsync(x, y).ConfigureAwait(false);
+                    await presses.SendAsync(2, () => mouse.ClickAsync(x, y)).ConfigureAwait(false);
                     break;
                 case PointerAction.DoubleTap:
-                    await mouse.DblClickAsync(x, y).ConfigureAwait(false);
+                    await presses.SendAsync(4, () => mouse.DblClickAsync(x, y)).ConfigureAwait(false);
                     break;
                 case PointerAction.SecondaryTap:
-                    await mouse
-                        .ClickAsync(x, y, new MouseClickOptions { Button = MouseButton.Right })
+                    await presses
+                        .SendAsync(2, () =>
+                            mouse.ClickAsync(x, y, new MouseClickOptions { Button = MouseButton.Right })
+                        )
                         .ConfigureAwait(false);
                     break;
                 case PointerAction.LongPress press:
-                    await mouse
-                        .ClickAsync(
-                            x,
-                            y,
-                            new MouseClickOptions
-                            {
-                                Delay = (float)(press.Duration ?? DefaultLongPress).TotalMilliseconds,
-                            }
-                        )
-                        .ConfigureAwait(false);
+                    var held = new MouseClickOptions
+                    {
+                        Delay = (float)(press.Duration ?? DefaultLongPress).TotalMilliseconds,
+                    };
+                    await presses.SendAsync(2, () => mouse.ClickAsync(x, y, held)).ConfigureAwait(false);
                     break;
                 case PointerAction.Hover:
                     await mouse.MoveAsync(x, y).ConfigureAwait(false);
@@ -8189,12 +8187,20 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
         public Task MouseDownAsync(CancellationToken cancellationToken) =>
             GuardAsync("mouse.down", cancellationToken, () =>
-                InputAsync(() => Page.Mouse.DownAsync(), "mouse.down", cancellationToken)
+                InputAsync(
+                    () => PressInputs.Of(Page).SendAsync(1, () => Page.Mouse.DownAsync()),
+                    "mouse.down",
+                    cancellationToken
+                )
             );
 
         public Task MouseUpAsync(CancellationToken cancellationToken) =>
             GuardAsync("mouse.up", cancellationToken, () =>
-                InputAsync(() => Page.Mouse.UpAsync(), "mouse.up", cancellationToken)
+                InputAsync(
+                    () => PressInputs.Of(Page).SendAsync(1, () => Page.Mouse.UpAsync()),
+                    "mouse.up",
+                    cancellationToken
+                )
             );
 
         /// <summary>Opens a clean context at the current viewport. Its first page opens on the first navigation.</summary>
@@ -9601,7 +9607,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     }
 
                     if (
-                        !await ClickNodeAsync(element, dblClick.Position, new(dblClick.Modifiers, Count: 2), budget)
+                        !await ClickNodeAsync(element, null, new(dblClick.Modifiers, Count: 2), budget)
                             .ConfigureAwait(false)
                     )
                     {
@@ -9639,12 +9645,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     }
 
                     if (
-                        !await ClickNodeAsync(
-                                element,
-                                multiClick.Position,
-                                new(multiClick.Modifiers, Count: (int)multi.Count),
-                                budget
-                            )
+                        !await ClickNodeAsync(element, null, new(multiClick.Modifiers, Count: (int)multi.Count), budget)
                             .ConfigureAwait(false)
                     )
                     {
@@ -9666,12 +9667,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     }
 
                     if (
-                        !await ClickNodeAsync(
-                                element,
-                                secondaryClick.Position,
-                                new(secondaryClick.Modifiers, MouseButton.Right),
-                                budget
-                            )
+                        !await ClickNodeAsync(element, null, new(secondaryClick.Modifiers, MouseButton.Right), budget)
                             .ConfigureAwait(false)
                     )
                     {
@@ -11842,15 +11838,15 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// <summary>
         /// Clicks a control with Playwright's actionability checks, through its own label when <c>PageScript.PickStandIn</c> names one
         /// (upstream's <c>clickControl</c>, <c>actions.ts</c>). The checks then run on the label, so anything else on top, such as a modal,
-        /// still fails <c>NOT_ACTIONABLE</c>. The choice is read again until the control or a label renders, within the deadline. With
-        /// <paramref name="trial"/>, it waits for the checks alone and clicks nothing.
+        /// still fails <c>NOT_ACTIONABLE</c>. The choice is read again until the control or a label renders, within the deadline.
+        /// <paramref name="skip"/> is read once the pressed element is actionable: true presses nothing (upstream's <c>skip</c>).
         /// </summary>
         private async Task ClickControlAsync(
             IElementHandle element,
             string verb,
             OperationBudget budget,
             IEnumerable<KeyboardModifier>? modifiers,
-            bool trial = false
+            Func<Task<bool>>? skip = null
         )
         {
             IElementHandle? label = null;
@@ -11901,11 +11897,11 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 {
                     Timeout = budget.PlaywrightTimeout,
                     Modifiers = modifiers,
-                    Trial = trial,
                 };
+                Position? ownPosition = null;
                 if (contentPoint is { ValueKind: System.Text.Json.JsonValueKind.Object } position)
                 {
-                    options.Position = new Position
+                    options.Position = ownPosition = new Position
                     {
                         X = (float)position.GetProperty("x").GetDouble(),
                         Y = (float)position.GetProperty("y").GetDouble(),
@@ -11917,10 +11913,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     options.Force = subframePosition.Force;
                 }
 
-                if (
-                    !trial
-                    && await ClickNodeAsync(element, options.Position, new(modifiers), budget).ConfigureAwait(false)
-                )
+                if (await ClickNodeAsync(element, ownPosition, new(modifiers), budget, skip).ConfigureAwait(false))
                 {
                     return;
                 }
@@ -11940,7 +11933,6 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 {
                     Timeout = budget.PlaywrightTimeout,
                     Modifiers = modifiers,
-                    Trial = trial,
                 };
                 if (point is { ValueKind: System.Text.Json.JsonValueKind.Object } position)
                 {
@@ -11951,10 +11943,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     };
                 }
 
-                if (
-                    !trial
-                    && await ClickNodeAsync(label, options.Position, new(modifiers), budget).ConfigureAwait(false)
-                )
+                if (await ClickNodeAsync(label, options.Position, new(modifiers), budget, skip).ConfigureAwait(false))
                 {
                     return;
                 }
@@ -12119,77 +12108,141 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         }
 
         /// <summary>
-        /// Presses an element itself where Playwright's click would not do (upstream's <c>clickNode</c>): after
-        /// <see cref="MoveOverNodeAsync"/>, or, for an element that lies over a child frame, under upstream's press guard. A press that the
-        /// pointer's arrival sends into the frame is not seen by the element's document, so Playwright's own click would press again.
-        /// Here upstream's checks run without input, one forced click follows, and it is pressed again only when the guard kept all of
-        /// its input from the app. False, with nothing pressed, for every other element: its Playwright click presses it. The frame
-        /// gate is .NET-only: upstream's CDP engine guards every click.
+        /// Presses an element itself (upstream's <c>clickNode</c>): after <see cref="MoveOverNodeAsync"/>, or else with the mouse at the
+        /// point upstream's actionability check finds, under upstream's press guard. A press the guard kept from the app is made again;
+        /// one that may have reached it is not. False, with nothing pressed, only for a page whose built-ins defeat the guard: its
+        /// Playwright click presses it.
         /// </summary>
         private async Task<bool> ClickNodeAsync(
             IElementHandle element,
             Position? position,
             MousePress press,
-            OperationBudget budget
+            OperationBudget budget,
+            Func<Task<bool>>? skip = null
         )
         {
+            if (skip is not null)
+            {
+                await WebTouch
+                    .ActionableTargetAsync(
+                        Page,
+                        element,
+                        budget,
+                        enabled: true,
+                        scroll: true,
+                        () => _dialogs.HasOpenDialog,
+                        followFrame: true
+                    )
+                    .ConfigureAwait(false);
+                if (await skip().ConfigureAwait(false))
+                {
+                    return true;
+                }
+            }
+
             if (await MoveOverNodeAsync(element, position, press, budget).ConfigureAwait(false))
             {
                 return true;
             }
 
-            var frame = await PageWorld.OwnerFrameAsync(element).ConfigureAwait(false);
-            budget.ThrowIfExpired();
-            if (frame is null || !await LiesOverFrameAsync(element, frame).ConfigureAwait(false))
+            // .NET-only: a frame whose points the port cannot place on the page is pressed by Playwright, which can.
+            if (!await WebTouch.MapsToPageAsync(Page, element, budget).ConfigureAwait(false))
             {
                 return false;
             }
 
-            var options = new ElementHandleClickOptions
+            var page = Page;
+            var held = new List<string>();
+            try
             {
-                Button = press.Button,
-                ClickCount = press.Count,
-                Modifiers = press.Modifiers,
-                Force = true,
-            };
-            var inputs = 2 * press.Count;
-            while (true)
-            {
-                // Upstream's <c>actionableTarget</c>, which sends no input: Playwright's trial click would send the press into the frame.
-                var target = await WebTouch
-                    .ActionableTargetAsync(Page, element, budget, enabled: true, scroll: true, () =>
-                        _dialogs.HasOpenDialog
-                    )
-                    .ConfigureAwait(false);
-                if (await element.BoundingBoxAsync().ConfigureAwait(false) is not { } box)
+                foreach (var modifier in press.Modifiers ?? [])
                 {
-                    return false;
+                    // The node is checked before the modifiers go down, so a page that enables it while one is held does not get the press.
+                    if (held.Count == 0)
+                    {
+                        await WebTouch
+                            .ActionableTargetAsync(Page, element, budget, enabled: true, scroll: true, () =>
+                                _dialogs.HasOpenDialog
+                            )
+                            .ConfigureAwait(false);
+                    }
+
+                    held.Add(modifier.ToString());
+                    await budget.WithinAsync(Page.Keyboard.DownAsync(held[^1])).ConfigureAwait(false);
                 }
 
-                var border = await PageWorld
-                    .ElementEvaluateAsync<JsonElement>(element, PageScript.BorderWidth)
-                    .ConfigureAwait(false);
-                var borderLeft = border.GetProperty("left").GetDouble();
-                var borderTop = border.GetProperty("top").GetDouble();
-
-                // Playwright measures a position from the padding box.
-                options.Position = position
-                    ?? new Position
-                    {
-                        X = (float)(target.Point.X - box.X - borderLeft),
-                        Y = (float)(target.Point.Y - box.Y - borderTop),
-                    };
-
+                return await GuardedClickAsync(element, position, press, budget, skip).ConfigureAwait(false);
+            }
+            finally
+            {
                 try
                 {
-                    // With no position, the press is at the actionable point, which is known in the element's own frame.
-                    await GuardPressAsync(
-                            element,
-                            position is null ? target.Local : null,
-                            borderLeft + options.Position.X,
-                            borderTop + options.Position.Y
-                        )
-                        .ConfigureAwait(false);
+                    await Task.WhenAll(held.Select(key => page.Keyboard.UpAsync(key))).ConfigureAwait(false);
+                }
+                catch (PlaywrightException) when (page.IsClosed)
+                {
+                    // The press closed its page, which holds no key anymore.
+                }
+            }
+        }
+
+        /// <summary>The loop of <see cref="ClickNodeAsync"/>, with the modifiers held (upstream's <c>run</c> in <c>clickNode</c>).</summary>
+        private async Task<bool> GuardedClickAsync(
+            IElementHandle element,
+            Position? position,
+            MousePress press,
+            OperationBudget budget,
+            Func<Task<bool>>? skip
+        )
+        {
+            var page = Page;
+            var presses = PressInputs.Of(page);
+            var inputs = 2 * press.Count;
+            var misses = 0;
+            while (true)
+            {
+                // .NET-only: the port's calls are slower than upstream's DevTools ones, so a page that reacts to the scroll that
+                // found the element (turns off pointer events) can do so before every press. A growing pause lets it finish.
+                if (misses > 0)
+                {
+                    await WebTouch.CoveredPauseAsync(misses, budget).ConfigureAwait(false);
+                }
+
+                // A caller's own position, or a `skip` to read first, is pressed after its own guard call.
+                var target = await WebTouch
+                    .ActionableTargetAsync(
+                        page,
+                        element,
+                        budget,
+                        enabled: true,
+                        scroll: true,
+                        () => _dialogs.HasOpenDialog,
+                        followFrame: true,
+                        // A `skip` to read first is pressed after its own guard call.
+                        guard: skip is null,
+                        position: position
+                    )
+                    .ConfigureAwait(false);
+
+                // Upstream reads `skip` again after each new look: the app can have changed the state between two presses.
+                if (misses > 0 && skip is not null && await skip().ConfigureAwait(false))
+                {
+                    return true;
+                }
+
+                if (target.Framed)
+                {
+                    await MoveOntoAsync(element, target.Point, budget).ConfigureAwait(false);
+                }
+
+                var settledBefore = presses.Settled;
+                string? missed;
+                try
+                {
+                    // The point is known in the element's own frame.
+                    missed = target.Guarded
+                        ? ""
+                        : await budget.WithinAsync(GuardPressAsync(element, target.Local)).ConfigureAwait(false);
                 }
                 catch (PlaywrightException ex) when (WebErrors.IsPageUtilityFailure(ex))
                 {
@@ -12197,24 +12250,59 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     return false;
                 }
 
+                // Upstream's missedUnderPointer: nothing is sent to an element that moved or was covered since it was found.
+                if (missed is { Length: > 0 })
+                {
+                    ThrowIfOutOfTime(
+                        "the element moved, was covered, or stopped taking the action as the pointer reached it: "
+                            + missed,
+                        budget
+                    );
+                    misses++;
+                    continue;
+                }
+
                 PressVerdict verdict;
-                System.TimeoutException? timeout = null;
+                EngineException? timeout = null;
                 try
                 {
                     budget.ThrowIfExpired();
-                    options.Timeout = budget.PlaywrightTimeout;
-                    await element.ClickAsync(options).ConfigureAwait(false);
+                    await WebTouch
+                        .AfterActionAsync(
+                            page,
+                            budget,
+                            () => _dialogs.HasOpenDialog,
+                            // The lead ahead of the deadline, as Playwright's own timeout has: the guard's verdict is still read and
+                            // answers, not the deadline around the whole action.
+                            () =>
+                                presses
+                                    .ClickAsync(page, target.Point, press.Button, press.Count)
+                                    .WaitAsync(
+                                        TimeSpan.FromMilliseconds(budget.PlaywrightTimeout),
+                                        budget.CancellationToken
+                                    )
+                        )
+                        .ConfigureAwait(false);
+                }
+                catch (PlaywrightException) when (page.IsClosed)
+                {
+                    // The press was sent and closed its page: it was taken, as a press that took its document away is.
                 }
                 catch (System.TimeoutException ex)
                 {
-                    timeout = ex;
+                    timeout = new EngineException(
+                        EngineErrorCodes.OperationTimeout,
+                        "the press timed out before the page answered",
+                        retryable: false,
+                        ex
+                    );
                 }
                 finally
                 {
                     verdict = await PressGuardedAsync(element).ConfigureAwait(false);
                 }
 
-                var mayHaveLanded = verdict.Blocked < inputs;
+                var mayHaveLanded = verdict.Blocked < inputs || presses.Sent - settledBefore != inputs;
                 if (timeout is not null && (verdict.Ok || mayHaveLanded))
                 {
                     ExceptionDispatchInfo.Throw(timeout);
@@ -12225,7 +12313,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     return true;
                 }
 
-                var missed =
+                missed =
                     "the element moved, was covered, or stopped taking the action as the pointer pressed it: "
                     + verdict.Reason;
                 if (mayHaveLanded)
@@ -12237,64 +12325,126 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     );
                 }
 
-                if (timeout is not null || budget.PollWindowLeft <= TimeSpan.Zero)
+                if (timeout is not null)
                 {
-                    throw new EngineException(
-                        EngineErrorCodes.NotActionable,
-                        "the element cannot take the action: " + missed,
-                        retryable: false
-                    );
+                    throw CannotTakeTheAction(missed);
                 }
+
+                ThrowIfOutOfTime(missed, budget);
+                misses++;
             }
         }
 
-        /// <summary>Whether a child frame's element shares some of the element's box, so a press could end up in that frame. .NET-only.</summary>
-        [SlopwatchSuppress("SW003", "A frame that went away while it was read cannot take the press")]
-        private static async Task<bool> LiesOverFrameAsync(IElementHandle element, IFrame frame)
+        /// <summary>
+        /// Moves the pointer onto an element of a frame another renderer draws until that frame gets the moves (upstream's
+        /// <c>moveOnto</c> and <c>parentCaughtMove</c>): a browser still drawing the frame sends the pointer to its parent, where a press
+        /// would land unseen by the guard.
+        /// </summary>
+        private async Task MoveOntoAsync(IElementHandle element, Point point, OperationBudget budget)
         {
-            if (frame.ChildFrames.Count == 0 || await element.BoundingBoxAsync().ConfigureAwait(false) is not { } box)
+            var frame = await PageWorld.OwnerFrameAsync(element).ConfigureAwait(false);
+            while (frame is not null && await ParentCaughtMoveAsync(frame, point, budget).ConfigureAwait(false))
             {
-                return false;
-            }
-
-            foreach (var child in frame.ChildFrames)
-            {
-                try
+                if (budget.PollWindowLeft < TimeSpan.FromMilliseconds(2 * WebTouch.FrameMs))
                 {
-                    var owner = await child.FrameElementAsync().ConfigureAwait(false);
+                    throw CannotTakeTheAction("the browser does not send the pointer to its frame yet");
+                }
+
+                await budget.DelayAsync(TimeSpan.FromMilliseconds(WebTouch.FrameMs)).ConfigureAwait(false);
+            }
+        }
+
+        /// <summary>Whether a move to <paramref name="point"/> reached a parent document's frame element instead of the frame it holds.</summary>
+        private static async Task<bool> ParentCaughtMoveAsync(IFrame frame, Point point, OperationBudget budget)
+        {
+            var watches = new List<IJSHandle>();
+            try
+            {
+                for (var child = frame; child.ParentFrame is not null; child = child.ParentFrame)
+                {
+                    if (!await PageWorld.IsOutOfProcessAsync(child).ConfigureAwait(false))
+                    {
+                        continue;
+                    }
+
+                    var owner = await PageWorld.FrameElementAsync(child).ConfigureAwait(false);
                     try
                     {
-                        if (
-                            await owner.BoundingBoxAsync().ConfigureAwait(false) is { } under
-                            && under.X < box.X + box.Width
-                            && box.X < under.X + under.Width
-                            && under.Y < box.Y + box.Height
-                            && box.Y < under.Y + under.Height
-                        )
-                        {
-                            return true;
-                        }
+                        watches.Add(
+                            await budget
+                                .WithinAsync(
+                                    PageWorld.ElementEvaluateJsHandleAsync(
+                                        owner,
+                                        OwnBuiltins.WithOwnBuiltins(WatchFrameMoves)
+                                    )
+                                )
+                                .ConfigureAwait(false)
+                        );
                     }
                     finally
                     {
                         WebSupport.DisposeQuietly(owner);
                     }
                 }
-                catch (PlaywrightException)
+
+                if (watches.Count == 0)
                 {
-                    // The frame went away while it was read: a press cannot end up in it.
+                    return false;
+                }
+
+                await budget
+                    .WithinAsync(frame.Page.Mouse.MoveAsync((float)point.X, (float)point.Y))
+                    .ConfigureAwait(false);
+                var caught = false;
+                foreach (var watch in watches)
+                {
+                    caught |= await budget
+                        .WithinAsync(watch.EvaluateAsync<bool>("(watch) => watch.stop()"))
+                        .ConfigureAwait(false);
+                }
+
+                return caught;
+            }
+            finally
+            {
+                foreach (var watch in watches)
+                {
+                    WebSupport.DisposeQuietly(watch);
                 }
             }
+        }
 
-            return false;
+        private const string WatchFrameMoves = """
+            (frame) => {
+              const types = ['pointerover', 'pointermove'];
+              const watch = { reached: false, stop: () => {
+                for (const type of types) frame.removeEventListener(type, record, true);
+                return watch.reached;
+              } };
+              const record = (event) => { if (event.isTrusted) watch.reached = true; };
+              for (const type of types) frame.addEventListener(type, record, true);
+              return watch;
+            }
+            """;
+
+        private static EngineException CannotTakeTheAction(string missed) =>
+            new(EngineErrorCodes.NotActionable, "the element cannot take the action: " + missed, retryable: false);
+
+        private static void ThrowIfOutOfTime(string missed, OperationBudget budget)
+        {
+            if (budget.PollWindowLeft <= TimeSpan.Zero)
+            {
+                throw CannotTakeTheAction(missed);
+            }
         }
 
         /// <summary>
-        /// Starts the watch on the element's document that judges its next press (upstream's <c>guardPress</c>). The press point is
-        /// <paramref name="point"/> in the element's frame, or else measured from the element's border box.
+        /// Starts the watch on the element's document that judges its next press (upstream's <c>guardPress</c>). With
+        /// <paramref name="point"/>, in the element's frame, the element is first checked to take a press there still (upstream's
+        /// <c>checkPressable</c>): the reason it does not is returned and no watch starts. Empty once the watch runs.
         /// </summary>
-        private static Task<bool> GuardPressAsync(IElementHandle element, Point? point, double dx, double dy) =>
-            PageWorld.ElementEvaluateAsync<bool>(
+        private static Task<string?> GuardPressAsync(IElementHandle element, Point? point) =>
+            PageWorld.ElementEvaluateAsync<string?>(
                 element,
                 PageScript.TouchProbe,
                 new
@@ -12303,10 +12453,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     closedRootsKey = DocumentScripts.ClosedShadowRootsKey,
                     x = point?.X,
                     y = point?.Y,
-                    dx,
-                    dy,
                 }
-            )!;
+            );
 
         /// <summary>
         /// The verdict of <see cref="GuardPressAsync"/>'s watch, which is stopped (upstream's <c>pressGuarded</c>). A press that took
@@ -12340,7 +12488,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     verdict.GetProperty("blocked").GetInt32()
                 );
             }
-            catch (PlaywrightException)
+            // The press took its document away (upstream's <c>.catch</c> counts any failed read as taken).
+            catch (Exception ex)
+                when (ex is PlaywrightException or EngineException { Code: EngineErrorCodes.NodeStale })
             {
                 return new PressVerdict(true, "", 0);
             }
@@ -12448,6 +12598,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         private static async Task PressAsync(IPage page, MousePress press, OperationBudget budget)
         {
             var held = new List<string>();
+            var presses = PressInputs.Of(page);
             try
             {
                 foreach (var modifier in press.Modifiers ?? [])
@@ -12459,9 +12610,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 for (var click = 1; click <= press.Count; click++)
                 {
                     budget.ThrowIfExpired();
-                    await page
-                        .Mouse.DownAsync(new MouseDownOptions { Button = press.Button, ClickCount = click })
-                        .ConfigureAwait(false);
+                    var down = new MouseDownOptions { Button = press.Button, ClickCount = click };
+                    await presses.SendAsync(1, () => page.Mouse.DownAsync(down)).ConfigureAwait(false);
                     try
                     {
                         if (press.Hold > TimeSpan.Zero)
@@ -12472,9 +12622,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     finally
                     {
                         // A button left down would turn the next move into a drag.
-                        await page
-                            .Mouse.UpAsync(new MouseUpOptions { Button = press.Button, ClickCount = click })
-                            .ConfigureAwait(false);
+                        var up = new MouseUpOptions { Button = press.Button, ClickCount = click };
+                        await presses.SendAsync(1, () => page.Mouse.UpAsync(up)).ConfigureAwait(false);
                     }
                 }
             }
@@ -12610,25 +12759,6 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 }
 
                 RefuseNativeRadioUncheck();
-                if (_options.Touchscreen != true)
-                {
-                    // The app can set the state while the control waits to become actionable, as a settings page that enables a box once it
-                    // loaded the saved value does: a click then would reverse it. A trial click waits as the click does.
-                    await ClickControlAsync(element, verb, budget, null, trial: true).ConfigureAwait(false);
-
-                    // The app can point a label at another control while the click waits, so the reads follow the one it names now.
-                    var named = await CheckControlAsync(element, verb).ConfigureAwait(false);
-                    WebSupport.DisposeQuietly(control);
-                    control = named;
-                    (var now, radio) = await ReadAsync().ConfigureAwait(false);
-                    if (now == @checked)
-                    {
-                        return;
-                    }
-
-                    RefuseNativeRadioUncheck();
-                }
-
                 var frame = await PageWorld.OwnerFrameAsync(element).ConfigureAwait(false)
                     ?? throw new EngineException(
                         EngineErrorCodes.InvalidState,
@@ -12666,8 +12796,6 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     );
                 }
 
-                await WatchControlAsync().ConfigureAwait(false);
-
                 var hint =
                     radio == "aria" ? "; a radio usually clears only when another radio in its group is selected" : "";
                 EngineException Unchanged(string detail = "") =>
@@ -12701,31 +12829,32 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
                 try
                 {
+                    // The app can set the state while the control waits to become actionable, as a settings page that enables a box
+                    // once it loaded the saved value does: a press then would reverse it. A label may name another control by then too.
+                    async Task<bool> AlreadyAsync()
+                    {
+                        var named = await CheckControlAsync(element, verb).ConfigureAwait(false);
+                        WebSupport.DisposeQuietly(control);
+                        control = named;
+                        (var now, radio) = await ReadAsync().ConfigureAwait(false);
+                        if (now != @checked)
+                        {
+                            RefuseNativeRadioUncheck();
+                        }
+
+                        await WatchControlAsync().ConfigureAwait(false);
+                        return now == @checked;
+                    }
+
                     if (_options.Touchscreen == true)
                     {
                         await WebTouch
-                            .TapNodeAsync(
-                                Page,
-                                element,
-                                1,
-                                null,
-                                budget,
-                                () => _dialogs.HasOpenDialog,
-                                async () =>
-                                {
-                                    // As after the trial click above: a label may name another control by the time it is actionable.
-                                    var named = await CheckControlAsync(element, verb).ConfigureAwait(false);
-                                    WebSupport.DisposeQuietly(control);
-                                    control = named;
-                                    await WatchControlAsync().ConfigureAwait(false);
-                                    return (await ReadAsync().ConfigureAwait(false)).Checked == @checked;
-                                }
-                            )
+                            .TapNodeAsync(Page, element, 1, null, budget, () => _dialogs.HasOpenDialog, AlreadyAsync)
                             .ConfigureAwait(false);
                     }
                     else
                     {
-                        await ClickControlAsync(element, verb, budget, null).ConfigureAwait(false);
+                        await ClickControlAsync(element, verb, budget, null, AlreadyAsync).ConfigureAwait(false);
                     }
                 }
                 catch (Exception ex) when (WebErrors.IsPlaywright(ex) && WebErrors.DispatchedInput(ex))

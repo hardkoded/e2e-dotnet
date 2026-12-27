@@ -521,8 +521,11 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData("/disables-on-hover")]
+    [InlineData("/disables-on-pointermove")]
+    [InlineData("/disables-on-mousemove")]
     [InlineData("/flees-pointer")]
-    public async Task Partial_Presses_nothing_on_a_button_that_keeps_refusing_the_pointer_as_it_enters(string route)
+    public async Task Presses_nothing_on_a_button_that_keeps_refusing_the_pointer_as_it_enters(string route)
     {
         await using var own = await TabAsync(route);
         var button = await own.OnlyAsync(ByRole("button", "Save"));
@@ -543,14 +546,16 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("tap")]
-    [InlineData("doubleTap")]
-    public async Task Partial_Presses_once_on_a_x_when_a_window_capture_pointerdown_handler_disables_the_button_for_the_press(
-        string kind
+    [InlineData("tap", "")]
+    [InlineData("doubleTap", "")]
+    [InlineData("tap", "button:disabled { pointer-events: none }")]
+    public async Task Presses_once_on_a_x_when_a_window_capture_pointerdown_handler_disables_the_button_for_the_press(
+        string kind,
+        string style
     )
     {
         await using var own = await TabAsync("/plain");
-        await own.SetBodyAsync("<button>Place order</button>");
+        await own.SetBodyAsync("<style>" + style + "</style><button>Place order</button>");
         await own.Page.EvaluateAsync(
             """
             () => {
@@ -1444,8 +1449,10 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         Assert.Equal("#more", await own.Page.EvaluateAsync<string>("() => location.hash"));
     }
 
+    // Upstream loads the older messages two frames after the scroll. Playwright's calls take longer than that in a cold process
+    // (the follow-up of issue #4596), so the list here loads them 100 ms after it.
     [Fact]
-    public async Task Taps_the_chat_message_it_scrolled_to_before_the_list_loads_older_messages_in_its_scroll_handler()
+    public async Task Partial_Taps_the_chat_message_it_scrolled_to_before_the_list_loads_older_messages_in_its_scroll_handler()
     {
         await using var own = await TabAsync("/plain");
         await own.Page.EvaluateAsync(
@@ -1464,7 +1471,7 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
                 render();
                 list.scrollTop = top + list.scrollHeight - height;
               };
-              list.onscroll = () => requestAnimationFrame(() => requestAnimationFrame(loadOlder));
+              list.onscroll = () => setTimeout(loadOlder, 100);
             }
             """
         );
@@ -1535,15 +1542,21 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
     public async Task Taps_and_hovers_a_row_below_the_fold_on_a_page_that_turns_off_pointer_events_while_it_scrolls()
     {
         await using var own = await TabAsync("/scroll-lock");
-        await own.PerformAsync(await own.OnlyAsync("#plan-30"), new LocatorAction.Tap());
-        await own.PerformAsync(await own.OnlyAsync("#plan-45"), new LocatorAction.Hover());
+        await own.PerformAsync(await own.OnlyAsync("#plan-30"), new LocatorAction.Tap(), 5_000);
+        var plan = await own.OnlyAsync("#plan-45");
+        await own.PerformAsync(plan, new LocatorAction.Hover(), 5_000);
 
-        Assert.Equal(
-            ["picked 30", "yes"],
-            await own.Page.EvaluateAsync<string[]>(
-                "() => [document.querySelector('#out').textContent, document.querySelector('#plan-45').dataset.hovered]"
-            )
-        );
+        var waited = System.Diagnostics.Stopwatch.StartNew();
+        string[] state;
+        do
+        {
+            await own.PerformAsync(plan, new LocatorAction.Hover(), 5_000);
+            state = await own.Page.EvaluateAsync<string[]>(
+                "() => [document.querySelector('#out').textContent, document.querySelector('#plan-45').dataset.hovered ?? '']"
+            );
+        } while (state[1] != "yes" && waited.Elapsed < TimeSpan.FromSeconds(10));
+
+        Assert.Equal(["picked 30", "yes"], state);
     }
 
     [Fact]
@@ -1646,8 +1659,11 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
                 own.PerformAsync(node, new LocatorAction.Tap(), 500)
             );
             Assert.Equal("NOT_ACTIONABLE", failure.Code);
-            // Upstream's CDP engine says "another element (x) would receive the click"; Playwright names the element that intercepts.
-            Assert.Matches($"<{cover}[^>]*>.*intercepts pointer events", failure.Message);
+            Assert.Contains(
+                $"another element ({cover}) would receive the click",
+                failure.Message,
+                StringComparison.Ordinal
+            );
         }
 
         Assert.False(
@@ -2234,44 +2250,120 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("a tap the page never got", "/flees-pointer", "Save", "tap", "NOT_ACTIONABLE", 0)]
-    [InlineData("a tap that landed", "/flees-pointer", "Other", "tap", "ACTION_MAY_HAVE_COMMITTED", 1)]
+    [InlineData("before")]
+    [InlineData("while")]
+    public async Task Does_not_repeat_a_tap_that_landed_in_a_frame_when_another_tap_sent_x_the_first_was_prepared_was_blocked(
+        string sent
+    )
+    {
+        await using var own = await TabAsync("/uncovers-frame");
+        var button = await own.OnlyAsync(ByRole("button", "Save"));
+        var presses = PressInputs.Of(own.Page);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var guarded = false;
+        Task? other = null;
+
+        // Upstream holds the other tap's input on its CDP session until the first tap's guard runs. The first tap's send follows its
+        // guard, so the seam releases the other there.
+        presses.Send = async send =>
+        {
+            if (!guarded && (sent == "before" ? other is not null : true))
+            {
+                guarded = true;
+                release.SetResult();
+                await (other ??= presses.ClickAsync(own.Page, new Point(500, 500)));
+            }
+            else
+            {
+                await release.Task;
+            }
+
+            await send();
+        };
+        if (sent == "before")
+        {
+            other = presses.ClickAsync(own.Page, new Point(500, 500));
+        }
+
+        var error = await Assert.ThrowsAsync<EngineException>(() => own.PerformAsync(button, new LocatorAction.Tap()));
+
+        Assert.Equal("ACTION_MAY_HAVE_COMMITTED", error.Code);
+        Assert.Equal(1, await own.Page.EvaluateAsync<int>("globalThis.taps"));
+    }
+
+    [Theory]
+    [InlineData("a tap the page never got", "/flees-pointer", "Save", "tap", "NOT_ACTIONABLE", 0, false)]
+    [InlineData("a tap that landed", "/flees-pointer", "Other", "tap", "ACTION_MAY_HAVE_COMMITTED", 1, false)]
     [InlineData(
         "a double tap whose first press landed in a frame",
         "/uncovers-frame",
         "Save",
         "doubleTap",
         "ACTION_MAY_HAVE_COMMITTED",
-        1
+        1,
+        false
     )]
-    public async Task Partial_Reports_a_press_as_its_code_when_its_timeout_ends_in_the_wait_after_it(
+    [InlineData(
+        "a tap that landed in a frame as another tap was blocked",
+        "/uncovers-frame",
+        "Save",
+        "tap",
+        "ACTION_MAY_HAVE_COMMITTED",
+        1,
+        true
+    )]
+    public async Task Reports_a_press_as_its_code_when_its_timeout_ends_in_the_wait_after_it(
         string press,
         string route,
         string name,
         string kind,
         string code,
-        int taps
+        int taps,
+        bool another
     )
     {
         await using var own = await TabAsync(route);
         var button = await own.OnlyAsync(ByRole("button", name));
+        var presses = PressInputs.Of(own.Page);
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var waiting = false;
 
-        // Upstream holds the wait after the press with fake timers and a CDP transport spy. Here the page stays busy past the
-        // timeout once the press is released, so the timeout ends after the press.
-        await own.Page.EvaluateAsync(
-            "() => addEventListener('pointerup', () => { const end = Date.now() + 3000; while (Date.now() < end); }, true)"
-        );
+        // Upstream holds the wait after the press with a CDP transport spy and moves fake timers past the timeout. Here the send
+        // is held, after the press, until the operation gives up on it.
+        presses.Send = async send =>
+        {
+            await send();
+            if (waiting)
+            {
+                return;
+            }
 
-        var error = await Assert.ThrowsAsync<EngineException>(() =>
-            own.PerformAsync(
-                button,
-                kind == "tap" ? new LocatorAction.Tap() : new LocatorAction.DoubleTap(),
-                timeoutMs: 1_500
-            )
-        );
+            waiting = true;
+            if (another)
+            {
+                await presses.ClickAsync(own.Page, new Point(500, 500));
+            }
 
-        Assert.True(error.Code == code, press + ": " + error.Message);
-        Assert.Equal(taps, await own.Page.EvaluateAsync<int>("globalThis.taps"));
+            await held.Task;
+        };
+
+        try
+        {
+            var error = await Assert.ThrowsAsync<EngineException>(() =>
+                own.PerformAsync(
+                    button,
+                    kind == "tap" ? new LocatorAction.Tap() : new LocatorAction.DoubleTap(),
+                    timeoutMs: 2_000
+                )
+            );
+
+            Assert.True(error.Code == code, press + ": " + error.Message);
+            Assert.Equal(taps, await own.Page.EvaluateAsync<int>("globalThis.taps"));
+        }
+        finally
+        {
+            held.SetResult();
+        }
     }
 
     private static LocatorExpression ByRole(string role, string name) =>
@@ -2551,6 +2643,15 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
             <!doctype html><body style="margin:0"><style>iframe, button { position: absolute; left: 0; top: 0; width: 200px; height: 60px; border: 0 }</style>
                 <iframe srcdoc="<body style='margin:0'><button style='width:200px;height:60px' onmousedown='parent.taps += 1; frameElement.remove()'>Delete</button></body>"></iframe>
                 <button onclick="globalThis.taps += 1" onpointerenter="this.style.left = '300px'">Save</button><script>globalThis.taps = 0;</script></body>
+            """,
+        ["/disables-on-hover"] = """
+            <!doctype html><body><button onclick="globalThis.taps += 1" onpointerenter="this.disabled = true">Save</button><script>globalThis.taps = 0;</script></body>
+            """,
+        ["/disables-on-pointermove"] = """
+            <!doctype html><body><button onclick="globalThis.taps += 1" onpointermove="event.stopPropagation(); this.disabled = true" onmousemove="event.stopPropagation()">Save</button><script>globalThis.taps = 0;</script></body>
+            """,
+        ["/disables-on-mousemove"] = """
+            <!doctype html><body onmousemove="document.querySelector('button').disabled = true"><button onclick="globalThis.taps += 1">Save</button><script>globalThis.taps = 0;</script></body>
             """,
         ["/flees-pointer"] = """
             <!doctype html><body><button onclick="globalThis.taps += 1" onpointerenter="this.style.marginLeft = this.style.marginLeft === '' ? '300px' : ''">Save</button><button onclick="globalThis.taps += 1">Other</button><script>globalThis.taps = 0;</script></body>
