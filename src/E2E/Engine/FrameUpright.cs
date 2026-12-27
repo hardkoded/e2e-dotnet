@@ -118,7 +118,13 @@ internal static class FrameUpright
         try
         {
             await budget
-                .WithinAsync(element.EvaluateAsync("(el, marker) => el.setAttribute(marker, '')", marker))
+                .WithinAsync(
+                    PageWorld.ElementEvaluateAsync<object?>(
+                        element,
+                        "(el, marker) => el.setAttribute(marker, '')",
+                        marker
+                    )
+                )
                 .ConfigureAwait(false);
             return await FindMarkedAsync(session, marker, budget).ConfigureAwait(false);
         }
@@ -126,12 +132,12 @@ internal static class FrameUpright
         {
             try
             {
-                await element
-                    .EvaluateAsync("(el, marker) => el.removeAttribute(marker)", marker)
+                await PageWorld
+                    .ElementEvaluateAsync<object?>(element, "(el, marker) => el.removeAttribute(marker)", marker)
                     .WaitAsync(CleanupBound)
                     .ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is PlaywrightException or TimeoutException)
+            catch (Exception ex) when (ex is PlaywrightException or TimeoutException or EngineException)
             {
                 // The element went away with its document, or the page no longer answers.
             }
