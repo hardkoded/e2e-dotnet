@@ -15,10 +15,36 @@ namespace E2E.Tests.TraceReplay;
 /// </summary>
 public sealed class ReplayThroughTheActTests
 {
+    // A passed verdict with the checks the harness records for a replay to verify.
+    private static ModelResponse Done(string summary, params object[] verify) =>
+        verify.Length == 0
+            ? ModelResponses.Done("passed", summary)
+            : ModelResponses.Call(
+                E2E.VerdictTool.Name,
+                new
+                {
+                    status = "passed",
+                    summary,
+                    verify,
+                }
+            );
+
+    private static object StatusExact(string expected) =>
+        new
+        {
+            role = "status",
+            check = "exact",
+            expected,
+        };
+
     [Fact]
     public async Task Partial_Reads_the_start_capture_for_the_first_look_instead_of_observing_the_same_screen_again()
     {
-        var looks = await RecordThenReplayAsync(TapWorld, ModelResponses.Tap("button", "Upgrade"));
+        var looks = await RecordThenReplayAsync(
+            TapWorld,
+            [StatusExact("Taps 1")],
+            ModelResponses.Tap("button", "Upgrade")
+        );
         Assert.Equal([SettleMode.HeldStill, SettleMode.Raw], looks);
     }
 
@@ -28,6 +54,7 @@ public sealed class ReplayThroughTheActTests
         var tap = ModelResponses.Tap("button", "Upgrade");
         var looks = await RecordThenReplayAsync(
             TapWorld,
+            [StatusExact("Taps 4")],
             _ => tap,
             _ => ModelResponses.Fill("textbox", "Email", "a@b.c"),
             _ => tap,
@@ -77,6 +104,7 @@ public sealed class ReplayThroughTheActTests
     {
         var looks = await RecordThenReplayAsync(
             ScrollWorld,
+            [StatusExact("Scrolled 3")],
             ModelResponses.Call(
                 "scroll",
                 new
@@ -133,13 +161,12 @@ public sealed class ReplayThroughTheActTests
         var recorded = await ActAsync(
             World(list: true),
             directory,
-            new ScriptedModel(_ => next < steps.Length ? steps[next++] : ModelResponses.Done("passed", "Done."))
+            new ScriptedModel(_ => next < steps.Length ? steps[next++] : Done("Done.", StatusExact("Scrolled 2")))
         );
         Assert.Equal("missed", recorded.Mode);
         var scroll = Assert.Single(ScrollTests.ReadEntry(directory).Actions);
         Assert.Equal((2, 1.0), (scroll.Times, scroll.Spans));
-        // The recording keeps how long the app took to show its end state after the last action, plus the margin a replay waits.
-        Assert.InRange(ScrollTests.ReadEntry(directory).EndWaitMs ?? -1, 10_000, 15_000);
+        Assert.Single(ScrollTests.ReadEntry(directory).Verify!);
 
         // The list is gone from the page, but it covered the screen: the viewport takes its scrolls.
         var replayed = await ActAsync(
@@ -155,6 +182,7 @@ public sealed class ReplayThroughTheActTests
     {
         var looks = await RecordThenReplayAsync(
             ScrollWorld,
+            [StatusExact("Scrolled 4")],
             ModelResponses.Call("scroll", new { direction = "down", times = 4 })
         );
 
@@ -175,23 +203,27 @@ public sealed class ReplayThroughTheActTests
         DocumentWorld world,
         string directory,
         Func<TestContext, Task>? check,
+        object[] verify,
         params ModelResponse[] steps
     )
     {
         var next = 0;
-        var model = new ScriptedModel(_ =>
-            next < steps.Length ? steps[next++] : ModelResponses.Done("passed", "Done.")
-        );
+        var model = new ScriptedModel(_ => next < steps.Length ? steps[next++] : Done("Done.", verify));
         return StepAsync(world, new FileStepCache(directory), "/home", check, model);
     }
 
-    private static async Task<string> RecordAsync(Func<DocumentWorld> world, params ModelResponse[] steps)
+    private static async Task<string> RecordAsync(
+        Func<DocumentWorld> world,
+        object[] verify,
+        params ModelResponse[] steps
+    )
     {
         var directory = CoreTests.TempCache();
         var recorded = await ReplayStepAsync(
             world(),
             directory,
             ctx => Expect.That(ctx.Screen.GetByRole("status")).ToBeVisibleAsync(),
+            verify,
             steps
         );
         Assert.Null(recorded.Error);
@@ -207,7 +239,7 @@ public sealed class ReplayThroughTheActTests
                 {
                     var status = page.Status("Idle");
                     page.Button("Upgrade", () => status.Name = status.Text = "Upgraded " + ++tapped);
-                }), ModelResponses.Tap("button", "Upgrade"));
+                }), [StatusExact("Upgraded 1")], ModelResponses.Tap("button", "Upgrade"));
         tapped = 0;
         var twins = new DocumentWorld().Map("/home", page =>
         {
@@ -216,7 +248,7 @@ public sealed class ReplayThroughTheActTests
             page.Button("Upgrade", () => tapped++);
         });
 
-        var replay = await ReplayStepAsync(twins, directory, null, ModelResponses.Done("passed", "Done."));
+        var replay = await ReplayStepAsync(twins, directory, null, [], Done("Done."));
 
         Assert.Equal(
             ("missed", "target-ambiguous", 0),
@@ -242,9 +274,9 @@ public sealed class ReplayThroughTheActTests
                     status.Name = status.Text = "Upgraded";
                 });
             });
-        var directory = await RecordAsync(World, ModelResponses.Tap("button", "Upgrade"));
+        var directory = await RecordAsync(World, [StatusExact("Upgraded")], ModelResponses.Tap("button", "Upgrade"));
         failing = true;
-        var model = new ScriptedModel(_ => ModelResponses.Done("passed", "Done."));
+        var model = new ScriptedModel(_ => Done("Done."));
 
         var replay = await StepAsync(World(), new FileStepCache(directory), "/home", null, model);
 
@@ -276,10 +308,10 @@ public sealed class ReplayThroughTheActTests
                         status.Name = status.Text = "Upgraded";
                     });
                 });
-        var directory = await RecordAsync(World, NavigateThenUpgrade);
+        var directory = await RecordAsync(World, [StatusExact("Upgraded")], NavigateThenUpgrade);
         failing = true;
 
-        var replay = await ReplayStepAsync(World(), directory, null, ModelResponses.Done("passed", "Done."));
+        var replay = await ReplayStepAsync(World(), directory, null, [], Done("Done."));
 
         Assert.Null(replay.Error);
         Assert.Equal(
@@ -312,9 +344,9 @@ public sealed class ReplayThroughTheActTests
                         status.Name = status.Text = "Upgraded";
                     });
                 });
-        var directory = await RecordAsync(World, NavigateThenUpgrade);
+        var directory = await RecordAsync(World, [StatusExact("Upgraded")], NavigateThenUpgrade);
         uncertain = true;
-        var model = new ScriptedModel(_ => ModelResponses.Done("passed", "Done."));
+        var model = new ScriptedModel(_ => Done("Done."));
 
         var replay = await StepAsync(World(), new FileStepCache(directory), "/home", null, model);
 
@@ -357,10 +389,16 @@ public sealed class ReplayThroughTheActTests
                         status.Name = status.Text = "Upgraded";
                     });
                 });
-        var directory = await RecordAsync(World, NavigateThenUpgrade);
+        var directory = await RecordAsync(World, [StatusExact("Upgraded")], NavigateThenUpgrade);
         exhausted = true;
 
-        var replay = await ReplayStepAsync(World(), directory, null, ModelResponses.Done("passed", "Done."));
+        var replay = await ReplayStepAsync(
+            World(),
+            directory,
+            null,
+            [StatusExact("Upgraded")],
+            Done("Done.", StatusExact("Upgraded"))
+        );
 
         Assert.Equal("STEP_BUDGET_EXHAUSTED", Assert.IsType<AgentException>(replay.Error).Code);
     }
@@ -382,6 +420,7 @@ public sealed class ReplayThroughTheActTests
                         }
                     );
                 }),
+            [StatusExact("Scrolled 1")],
             ModelResponses.Call(
                 "scroll",
                 new
@@ -400,7 +439,7 @@ public sealed class ReplayThroughTheActTests
             page.OnScroll = _ => viewportScrolls++;
         });
 
-        var replay = await ReplayStepAsync(without, directory, null, ModelResponses.Done("passed", "Done."));
+        var replay = await ReplayStepAsync(without, directory, null, [], Done("Done."));
 
         Assert.Equal(
             ("missed", "target-not-found", 0),
@@ -415,7 +454,16 @@ public sealed class ReplayThroughTheActTests
         new(request =>
             string.Join('\n', request.Messages.Select(message => message.Content))
                 .Contains("Typed into", StringComparison.Ordinal)
-                ? ModelResponses.Done("passed", "filled")
+                ? Done(
+                    "filled",
+                    new
+                    {
+                        role = "textbox",
+                        name = "Email",
+                        check = "value",
+                        expected = email,
+                    }
+                )
                 : ModelResponses.Fill("textbox", "Email", email)
         );
 
@@ -488,7 +536,7 @@ public sealed class ReplayThroughTheActTests
             ScrollTests.Sequence(
                 ModelResponses.Call("scroll_to", scroll),
                 ModelResponses.Tap("button", "Row 12"),
-                ModelResponses.Done("passed", "opened")
+                Done("opened", StatusExact("Opened Row 12"))
             ),
             directory
         );
@@ -537,11 +585,14 @@ public sealed class ReplayThroughTheActTests
     /// <summary>Records the steps live on a fresh cache, then replays them, and returns the replaying act's looks.</summary>
     private static Task<IReadOnlyList<SettleMode>> RecordThenReplayAsync(
         Func<DocumentWorld> world,
+        object[] verify,
         params ModelResponse[] steps
-    ) => RecordThenReplayAsync(world, [.. steps.Select(step => (Func<ModelRequest, ModelResponse>)(_ => step))]);
+    ) =>
+        RecordThenReplayAsync(world, verify, [.. steps.Select(step => (Func<ModelRequest, ModelResponse>)(_ => step))]);
 
     private static async Task<IReadOnlyList<SettleMode>> RecordThenReplayAsync(
         Func<DocumentWorld> world,
+        object[] verify,
         params Func<ModelRequest, ModelResponse>[] steps
     )
     {
@@ -550,9 +601,7 @@ public sealed class ReplayThroughTheActTests
         var recorded = await ActAsync(
             world(),
             directory,
-            new ScriptedModel(request =>
-                next < steps.Length ? steps[next++](request) : ModelResponses.Done("passed", "Done.")
-            )
+            new ScriptedModel(request => next < steps.Length ? steps[next++](request) : Done("Done.", verify))
         );
         Assert.Equal("missed", recorded.Mode);
 

@@ -353,6 +353,12 @@ public sealed partial class Agent
         {
             // An act is cacheable unless its executor opted out. An assert must not change the app, so its recording would be empty.
             var actCache = _scope.ActCache();
+            if (spec.Kind == ExecutorStepKind.Act && actCache is { } offCache && executor.Cache == ExecutorCache.Off)
+            {
+                // The previous act's key still chains into this one, so changing an earlier prompt invalidates later recordings.
+                offCache.ClaimKey(instruction, spec.Params, _scope.IdentityOf(agent));
+            }
+
             if (spec.Kind == ExecutorStepKind.Act && executor.Cache != ExecutorCache.Off && actCache is { } cache)
             {
                 var claimed = cache.ClaimKey(instruction, spec.Params, _scope.IdentityOf(agent));
@@ -385,8 +391,12 @@ public sealed partial class Agent
                         Inputs = new StepInputs(templates, _scope.Redactor.Redact(instruction), inputParams),
                         Recorder = budget.Recorder,
                         AppOrigin = _scope.AppOrigin,
+                        AssertionTimeout = _scope.AssertionTimeout,
+                        GetSettledAlerts = () => cache.SettledAlerts,
+                        SetSettledAlerts = alerts => cache.SettledAlerts = alerts,
                     }
                 );
+                budget.Trace = session;
                 budget.TraceRecording = cache.Mode == CacheMode.ReadWrite;
                 budget.ToolCalled = session.NoteToolCall;
                 if (cache.Staged is { } staged)
@@ -468,7 +478,9 @@ public sealed partial class Agent
                 declared,
                 ledger,
                 prefix is not null && recorder.RecordedCount > 0 ? null : start,
-                prefix
+                prefix,
+                session is { Recording: true } ? session.RecordChecks : null,
+                session is null ? null : () => session.VerifyOnly
             );
             StepVerdict verdict;
             try
@@ -482,7 +494,12 @@ public sealed partial class Agent
                 throw SettleThrown(ToAgentException(ex, budget), budget, executor, spec.Kind);
             }
 
-            verdict = ValidateVerdict(verdict, executor.Name, text => _scope.Redactor.Redact(text));
+            verdict = ValidateVerdict(
+                verdict,
+                executor.Name,
+                text => _scope.Redactor.Redact(text),
+                [.. templates.Select(template => template.Value)]
+            );
 
             // Evidence for an assert is taken after the verdict, on a pass and on a failure alike.
             var kept =
@@ -513,7 +530,9 @@ public sealed partial class Agent
             {
                 // A read the verdict did not wait for still ran before it: the recording ends at its gap.
                 dispatcher.CutToolCalls();
-                await session.ConcludeAsync(StepOutcome.Passed, summary, agent.Model?.Name).ConfigureAwait(false);
+                await session
+                    .ConcludeAsync(StepOutcome.Passed, summary, agent.Model?.Name, verdict.Verify)
+                    .ConfigureAwait(false);
             }
 
             return new ActResult
@@ -525,12 +544,23 @@ public sealed partial class Agent
             };
         }
         catch (Exception ex)
-            when (budget.HardStop is { } hardStop
-                && (ex is OperationCanceledException || (ex is EngineException { Code: EngineErrorCodes.Cancelled }))
-            )
         {
-            // The clock or a cancel ended the step while it looked at the screen or replayed a recording.
-            throw AsAssertionError(hardStop, spec.Kind);
+            if (session is not null)
+            {
+                var concluded = ex is OperationCanceledException && budget.HardStop is { } cancelled ? cancelled : ex;
+                await session.ConcludeAsync(StepTraceSession.FailedStepOutcome(concluded)).ConfigureAwait(false);
+            }
+
+            if (
+                budget.HardStop is { } hardStop
+                && (ex is OperationCanceledException || ex is EngineException { Code: EngineErrorCodes.Cancelled })
+            )
+            {
+                // The clock or a cancel ended the step while it looked at the screen or replayed a recording.
+                throw AsAssertionError(hardStop, spec.Kind);
+            }
+
+            throw;
         }
         finally
         {
@@ -755,8 +785,13 @@ public sealed partial class Agent
                 cause
             );
 
-    /// <summary>Upstream's <c>validateVerdict</c>: closes the verdict grammar, so an executor cannot invent a status or a code. The summary is redacted here, before it is cut to its limit.</summary>
-    internal static StepVerdict ValidateVerdict(StepVerdict verdict, string executorName, Func<string, string> redact)
+    /// <summary>Upstream's <c>validateVerdict</c>: closes the verdict grammar, so an executor cannot invent a status or a code. The summary is redacted here, before it is cut to its limit. Replay checks are redacted and validated the same way; a check that fails validation is dropped, never failing the verdict.</summary>
+    internal static StepVerdict ValidateVerdict(
+        StepVerdict verdict,
+        string executorName,
+        Func<string, string> redact,
+        IReadOnlyList<string>? exempt = null
+    )
     {
         static AgentException Invalid(string executorName, string issue) =>
             new("MODEL_OUTPUT_INVALID", "executor \"" + executorName + "\" returned an invalid verdict: " + issue);
@@ -797,7 +832,33 @@ public sealed partial class Agent
 
         // Redacted before the cut: half a value is no longer a match.
         var summary = redact(verdict.Summary.Trim());
-        return verdict with { Summary = summary.Length > MaxSummaryChars ? summary[..MaxSummaryChars] : summary };
+        IReadOnlyList<ReplayCheck>? verify = null;
+        if (verdict.Status == StepVerdictStatus.Passed && verdict.Verify is { } proposed)
+        {
+            var redacted = proposed
+                .Select(check =>
+                    check with
+                    {
+                        TestId = check.TestId is null ? null : redact(check.TestId),
+                        Role = check.Role is null ? null : redact(check.Role),
+                        Name = check.Name is null ? null : redact(check.Name),
+                        Text = check.Text is null ? null : redact(check.Text),
+                        WithinTestId = check.WithinTestId is null ? null : redact(check.WithinTestId),
+                        WithinLabel = check.WithinLabel is null ? null : redact(check.WithinLabel),
+                        BeforeLabel = check.BeforeLabel is null ? null : redact(check.BeforeLabel),
+                        Check = redact(check.Check),
+                        Expected = check.Expected is null ? null : redact(check.Expected),
+                    }
+                )
+                .ToList();
+            verify = Checks.ReadChecks(redacted, new ReadChecksOptions(Exempt: exempt));
+        }
+
+        return verdict with
+        {
+            Summary = summary.Length > MaxSummaryChars ? summary[..MaxSummaryChars] : summary,
+            Verify = verify,
+        };
     }
 
     /// <summary>

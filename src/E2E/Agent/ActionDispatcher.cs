@@ -324,7 +324,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                 await TargetedAsync(node, new LocatorAction.Fill(value, false), token).ConfigureAwait(false);
                 var action = Target(node, "fill", PlacementOf(node));
                 action.Param = param;
-                await CommitTypedAsync(action, value, node.InputPurpose).ConfigureAwait(false);
+                await CommitTypedAsync(action, value, node.InputPurpose, node).ConfigureAwait(false);
             },
             cancellationToken
         );
@@ -410,7 +410,16 @@ internal sealed partial class ActionDispatcher : IExecutorActions
             {
                 var node = Resolve(target);
                 await TargetedAsync(node, new LocatorAction.Press(key), token).ConfigureAwait(false);
-                await CommitAsync("press", node, key: key).ConfigureAwait(false);
+                if (SingleCodePoint(key))
+                {
+                    var action = Target(node, "press", PlacementOf(node));
+                    action.Key = key;
+                    await CommitTypedAsync(action, key, node.InputPurpose, node).ConfigureAwait(false);
+                }
+                else
+                {
+                    await CommitAsync("press", node, key: key).ConfigureAwait(false);
+                }
             },
             cancellationToken
         );
@@ -454,6 +463,10 @@ internal sealed partial class ActionDispatcher : IExecutorActions
         );
     }
 
+    // Upstream's recordTrace: a press of one character is typed input that a step may have read off the screen or a code field.
+    private static bool SingleCodePoint(string key) =>
+        key.Length == 1 || (key.Length == 2 && char.IsSurrogatePair(key, 0));
+
     // Upstream's pressKey: one key to whatever holds focus.
     public Task PressKeyAsync(string key, CancellationToken cancellationToken = default)
     {
@@ -474,7 +487,16 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                         _accounting.ActionOperation(OperationContext.Agent, _scope.ActionTimeout, token)
                     )
                     .ConfigureAwait(false);
-                await CommitAsync(new RecordedAction { Kind = "pressKey", Key = key }).ConfigureAwait(false);
+                var action = new RecordedAction { Kind = "pressKey", Key = key };
+                if (SingleCodePoint(key))
+                {
+                    await CommitTypedAsync(action, key, _feed.OneTimeCodeShown ? "one-time-code" : null)
+                        .ConfigureAwait(false);
+                }
+                else
+                {
+                    await CommitAsync(action).ConfigureAwait(false);
+                }
             },
             cancellationToken
         );
@@ -606,22 +628,17 @@ internal sealed partial class ActionDispatcher : IExecutorActions
             async token =>
             {
                 var (paged, spans, screens) = await PageUntilAsync(text, direction, list, token).ConfigureAwait(false);
-                var recorded = paged is null ? null : Target(paged, "scrollUntil");
-                await CommitAsync(
-                        new RecordedAction
-                        {
-                            Kind = "scrollUntil",
-                            Role = recorded?.Role,
-                            Name = recorded?.Name,
-                            TestId = recorded?.TestId,
-                            TargetText = recorded?.Text,
-                            Direction = DirectionName(direction),
-                            Text = text,
-                            Spans = spans,
-                            Screens = screens,
-                        }
-                    )
-                    .ConfigureAwait(false);
+                var target = paged is null ? null : Target(paged, "scrollUntil", PlacementOf(paged));
+                var action = target is null
+                    ? new RecordedAction { Kind = "scrollUntil" }
+                    : TraceRecorder.ActionOf("scrollUntil", TraceRecorder.TargetOf(target));
+                action.Described = target?.Described;
+                action.TargetText = target?.Text;
+                action.Direction = DirectionName(direction);
+                action.Text = text;
+                action.Spans = spans;
+                action.Screens = screens;
+                await CommitAsync(action).ConfigureAwait(false);
             },
             cancellationToken
         );
@@ -655,7 +672,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                     {
                         // Each later repeat reads a settled screen first, and pages the list as that screen shows it.
                         ArmAfter(actions[^1], replaying: _accounting.ReplayingTrace);
-                        await _feed.ObserveAsync(SettleMode.HeldStill, "page", token).ConfigureAwait(false);
+                        await LookInActionAsync(SettleMode.HeldStill, "page", null, token).ConfigureAwait(false);
                     }
 
                     // A list that filled the screen and left the tree scrolls as the viewport does (scroll-target.ts).
@@ -859,6 +876,8 @@ internal sealed partial class ActionDispatcher : IExecutorActions
         AssertAllowed(name);
         _accounting.Reserve();
         await BeforeAsync().ConfigureAwait(false);
+        AssertAllowed(name);
+        _accounting.Trace?.BeforeDispatch();
         // The call runs under the step's own token as well as the caller's, so a step that ends stops an action in flight.
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(_accounting.Token, cancellationToken);
         var actions = _accounting.Recorder.Actions;
@@ -888,19 +907,55 @@ internal sealed partial class ActionDispatcher : IExecutorActions
         {
             throw;
         }
-        catch (EngineException cause)
+        catch (Exception cause)
         {
-            // Upstream's instrumentPhase maps an engine failure onto the agent codes before the executor reads it
-            // (agent/error.ts's toAgentError through classifyError's translateEngineError): a non-retryable
-            // NODE_STALE reaches the executor as LOCATOR_NOT_FOUND with the engine error as its cause. The
-            // relocation loop inside the action still read the raw engine error. No suffix, as classifyError adds none.
-            throw ErrorSerializer.TranslateEngineError(cause);
+            if (HasUnconfirmedCode(cause))
+            {
+                _accounting.Trace?.MarkUnconfirmedAction();
+            }
+
+            if (cause is EngineException engine)
+            {
+                // Upstream's instrumentPhase maps an engine failure onto the agent codes before the executor reads it
+                // (agent/error.ts's toAgentError through classifyError's translateEngineError): a non-retryable
+                // NODE_STALE reaches the executor as LOCATOR_NOT_FOUND with the engine error as its cause. The
+                // relocation loop inside the action still read the raw engine error. No suffix, as classifyError adds none.
+                throw ErrorSerializer.TranslateEngineError(engine);
+            }
+
+            throw;
         }
+    }
+
+    private static bool HasUnconfirmedCode(Exception error)
+    {
+        Exception? current = error;
+        for (var depth = 0; depth < 16 && current is not null; depth++, current = current.InnerException)
+        {
+            if (
+                current is E2EException
+                {
+                    Code: EngineErrorCodes.ActionMayHaveCommitted or EngineErrorCodes.EngineFailure
+                }
+            )
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Upstream's <c>assertAllowed</c>: assertions may move the viewport but cannot interact with application state.</summary>
     internal void AssertAllowed(string name)
     {
+        if (_accounting.Trace?.VerifyOnly == true)
+        {
+            throw _accounting.Fatalize(
+                new AgentException("POLICY_DENIED", "replay verification cannot perform " + name, blocked: true)
+            );
+        }
+
         if (_readOnly && !AssertionActions.Contains(name))
         {
             throw _accounting.Fatalize(
@@ -971,7 +1026,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
         // Anything else is read until it holds. A screen that still matches the one before the swipe is not done holding
         // after two polls: a list that appends when it reaches the end does so after that, and those polls would call the
         // list ended. It is re-read for the held-still beat.
-        var observation = await _feed.ObserveAsync(SettleMode.Raw, "page", null, token).ConfigureAwait(false);
+        var observation = await LookInActionAsync(SettleMode.Raw, "page", null, token).ConfigureAwait(false);
         _feed.MarkActing();
         for (; ; )
         {
@@ -1018,8 +1073,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                         )
                         {
                             stale += 1;
-                            observation = await _feed
-                                .ObserveAsync(SettleMode.Raw, "page", null, token)
+                            observation = await LookInActionAsync(SettleMode.Raw, "page", null, token)
                                 .ConfigureAwait(false);
                             continue;
                         }
@@ -1030,8 +1084,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                         }
 
                         intoViewGaveUp = true;
-                        observation = await _feed
-                            .ObserveAsync(SettleMode.Raw, "page", null, token)
+                        observation = await LookInActionAsync(SettleMode.Raw, "page", null, token)
                             .ConfigureAwait(false);
                         // The step may have ended or been cancelled during the look.
                         _accounting.Checkpoint();
@@ -1045,7 +1098,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
 
                     // Browsers scroll an off-edge row into view, but a device leaves a row alone when it can't find a scroll container
                     // for it. Re-read the row and page once more if it's still past the edge.
-                    observation = await _feed.ObserveAsync(SettleMode.Raw, "page", null, token).ConfigureAwait(false);
+                    observation = await LookInActionAsync(SettleMode.Raw, "page", null, token).ConfigureAwait(false);
                     var again = ReadFound(observation);
                     if (again is not null && IsInViewport(again.Rect, observation.Viewport))
                     {
@@ -1123,7 +1176,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
         bool StillThere(SessionObservation seen) =>
             previous is not null && !seen.IsPixelsOnly() && !Reading.PageMoved(previous, Reading.ReadPage(seen));
 
-        var observation = await _feed.ObserveAsync(SettleMode.HeldStill, "page", Landed, token).ConfigureAwait(false);
+        var observation = await LookInActionAsync(SettleMode.HeldStill, "page", Landed, token).ConfigureAwait(false);
 
         // The beat starts when that look returns. The look can itself spend a second on a shape that never settles, and that
         // second is not the wait for a list that appends after the screen has held.
@@ -1137,9 +1190,22 @@ internal sealed partial class ActionDispatcher : IExecutorActions
             }
 
             await Task.Delay(pause, token).ConfigureAwait(false);
-            observation = await _feed.ObserveAsync(SettleMode.Raw, "page", null, token).ConfigureAwait(false);
+            observation = await LookInActionAsync(SettleMode.Raw, "page", null, token).ConfigureAwait(false);
         }
 
+        return observation;
+    }
+
+    // Upstream's lookInAction: a look an action takes while it pages or scrolls, recorded as seen in the action for the replay session.
+    private async Task<SessionObservation> LookInActionAsync(
+        SettleMode mode,
+        string? name,
+        Func<SessionObservation, bool>? settledWhen,
+        CancellationToken token
+    )
+    {
+        var observation = await _feed.ObserveAsync(mode, name, settledWhen, token).ConfigureAwait(false);
+        _accounting.Trace?.ObservedInAction();
         return observation;
     }
 
@@ -1210,12 +1276,19 @@ internal sealed partial class ActionDispatcher : IExecutorActions
 
     private void RecordScroll(ScrollDirection direction, SemanticNode? list, TraceViewport? viewport)
     {
-        var scroll = list is null ? new RecordedAction { Kind = "scroll" } : Target(list, "scroll");
+        var scroll = list is null ? new RecordedAction { Kind = "scroll" } : Target(list, "scroll", PlacementOf(list));
         scroll.Direction = DirectionName(direction);
         // How much of the screen the list covered decides, on replay, whether a list that cannot be re-found scrolls as the viewport.
         scroll.Spans = SpansOf(list, viewport);
         _typedRun.Clear();
-        _accounting.Recorder.RecordScroll(scroll);
+        if (_accounting.ReplayingTrace || _accounting.Trace is null)
+        {
+            _accounting.Recorder.RecordScroll(scroll);
+        }
+        else
+        {
+            _accounting.Trace.Record(scroll, list);
+        }
     }
 
     // The node as the target an action names it by, not yet recorded.
@@ -1266,38 +1339,52 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     private Task CommitAsync(string kind, SemanticNode node, string? value = null, string? key = null)
     {
         var placement = PlacementOf(node);
-        return ArmAndNotifyAsync(
-            _accounting.Recorder.Record(
-                kind,
-                node,
-                value,
-                key,
-                placement.Within,
-                placement.Position,
-                placement.TwinsWithoutTestId,
-                placement.CountedOnEarlierLook,
-                placement.IdScope
-            ),
-            node: node
+        var action = _accounting.Recorder.Prepare(
+            kind,
+            node,
+            value,
+            key,
+            placement.Within,
+            placement.Position,
+            placement.TwinsWithoutTestId,
+            placement.CountedOnEarlierLook,
+            placement.IdScope
         );
+        return ArmAndNotifyAsync(RecordWithTrace(action, node), node: node);
     }
 
-    private Task CommitAsync(RecordedAction action) => ArmAndNotifyAsync(_accounting.Recorder.Record(action));
+    private Task CommitAsync(RecordedAction action) => ArmAndNotifyAsync(RecordWithTrace(action));
 
     private Task CommitAsync(string kind, PlacedPoint point, TraceViewport viewport) =>
-        ArmAndNotifyAsync(_accounting.Recorder.Record(kind, point, viewport));
+        ArmAndNotifyAsync(RecordWithTrace(_accounting.Recorder.PreparePoint(kind, point, viewport)));
 
     private Task CommitAsync(string kind, PlacedPoint from, PlacedPoint to, TraceViewport viewport) =>
-        ArmAndNotifyAsync(_accounting.Recorder.Record(from, to, viewport, kind));
+        ArmAndNotifyAsync(RecordWithTrace(_accounting.Recorder.PrepareDrag(from, to, viewport, kind)));
+
+    // Upstream's commit: a live action goes through the step's cache session (which adds its path, alert digest and row taps), or
+    // straight to the recorder when the step has no session or is replaying the entry's own actions.
+    private RecordedAction RecordWithTrace(RecordedAction action, SemanticNode? node = null) =>
+        _accounting.ReplayingTrace || _accounting.Trace is null
+            ? _accounting.Recorder.Record(action)
+            : _accounting.Trace.Record(action, node);
 
     // Upstream's recordTrace for a typed value: one the step read off the screen (its tree, or a screenshot it was shown) or reckoned
     // from the date is this run's data, not the flow's. It is recorded as a gap so replay hands over before it rather than typing a
     // value the app may not issue again. A replay commits through the replay host, so a value a replay types is the recording's own
     // data and stays: an app that kept the last run's value shows it on the first screen, and no model chose it.
-    private Task CommitTypedAsync(RecordedAction action, string value, string? inputPurpose = null)
+    private Task CommitTypedAsync(
+        RecordedAction action,
+        string value,
+        string? inputPurpose = null,
+        SemanticNode? node = null
+    )
     {
-        // A fresh input is recorded by its pointer alone.
-        action.Value = action.Param is null ? value : null;
+        // A fresh input is recorded by its pointer alone. A press key keeps its key; only a fill or typeText stores the value.
+        if (action.Kind is "fill" or "typeText")
+        {
+            action.Value = action.Param is null ? value : null;
+        }
+
         var index = _accounting.Recorder.RecordedCount;
         if (
             Derived.DerivedReason(
@@ -1317,7 +1404,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
             return ArmAndNotifyAsync(action, typed: true);
         }
 
-        var recorded = _accounting.Recorder.Record(action);
+        var recorded = RecordWithTrace(action, node);
         JoinTyped(index, value);
         return ArmAndNotifyAsync(recorded, typed: true);
     }
@@ -1468,6 +1555,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
         await InvokeHookAsync("onAction", async () =>
             {
                 await _feed.ObserveAsync(look, _accounting.Token).ConfigureAwait(false);
+                _accounting.Trace?.ObservedAfterAction();
                 await hook(build(_accounting.Used, _scope.Redactor.Redact))
                     .WaitAsync(_accounting.Token)
                     .ConfigureAwait(false);
@@ -1506,6 +1594,8 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                 AssertAllowed("tool");
                 _accounting.Reserve();
                 await BeforeToolAsync().ConfigureAwait(false);
+                AssertAllowed("tool");
+                _typedRun.Clear();
             }
 
             var tracing = !_accounting.ReplayingTrace && _accounting.TraceRecording;
@@ -1900,6 +1990,7 @@ internal sealed partial class ActionDispatcher : IExecutorActions
 
                 node = relocated.Node;
                 observation = relocated.Observation;
+                _accounting.Trace?.BeforeDispatch();
             }
         }
     }

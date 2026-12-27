@@ -47,6 +47,36 @@ public sealed class CacheModelProvenanceTests
             }
         );
 
+    /// <summary>The two-tap counter model, with the counter's check that records its replay (upstream's <c>counterModel</c>).</summary>
+    private static ScriptedModel CounterModel() =>
+        new(request =>
+        {
+            var replayed = TwoTapCounter.Replayed(request.Messages[0].Content!);
+            var tapped = request.Messages.Count(message =>
+                message.Role == "tool" && message.Content!.Contains("Tapped", StringComparison.Ordinal)
+            );
+            return replayed + tapped >= 2
+                ? ModelResponses.Call(
+                    "complete_step",
+                    new
+                    {
+                        status = "passed",
+                        summary = "The counter shows 2.",
+                        verify = new[]
+                        {
+                            new
+                            {
+                                role = "status",
+                                name = "Counter",
+                                check = "exact",
+                                expected = "2",
+                            },
+                        },
+                    }
+                )
+                : ModelResponses.Tap("button", "Increment");
+        });
+
     private static async Task<StepRecord> RunAsync(E2ESession session)
     {
         await session.Screen.NavigateAsync("/");
@@ -91,7 +121,7 @@ public sealed class CacheModelProvenanceTests
         {
             var recorded = await RunProject.RunExistingAsync(
                 project,
-                RunOptions(model: new NamedModel(TwoTapCounter.Model(), Source))
+                RunOptions(model: new NamedModel(CounterModel(), Source))
             );
             Assert.Equal(0, recorded.ExitCode);
 
@@ -128,7 +158,7 @@ public sealed class CacheModelProvenanceTests
     public async Task Partial_Reports_recording_attribution_without_changing_replay(string mode)
     {
         var directory = TwoTapCounter.NewDirectory();
-        await using (var recording = await StartAsync(directory, new NamedModel(TwoTapCounter.Model(), Source)))
+        await using (var recording = await StartAsync(directory, new NamedModel(CounterModel(), Source)))
         {
             await RunAsync(recording);
         }
@@ -155,7 +185,7 @@ public sealed class CacheModelProvenanceTests
         }
 
         var before = await File.ReadAllTextAsync(file);
-        var replay = TwoTapCounter.Model();
+        var replay = CounterModel();
         using var report = new ReportDirectory();
         StepRecord step;
         await using (
@@ -205,8 +235,8 @@ public sealed class CacheModelProvenanceTests
             context.Budgets.RecordModelCall(
                 configured ? new ExecutorModelCall { Provider = "decision-provider", ModelId = "decision-model" } : null
             );
-            return Passed("the counter shows 2");
-        }) { Version = "1", Model = configured ? new NamedModel(TwoTapCounter.Model(), "fake-loop/text-model") : null };
+            return Passed("the counter shows 2", StatusExact("Counter", "2"));
+        }) { Version = "1", Model = configured ? new NamedModel(CounterModel(), "fake-loop/text-model") : null };
         using var recordedReport = new ReportDirectory();
         await using (var recording = await StartAsync(directory, executor: executor, report: recordedReport))
         {

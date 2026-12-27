@@ -144,8 +144,31 @@ public sealed partial class AgentActToolsTests
             var results = call.ToolResults!;
             return results.Count == 0 ? ModelResponses.Call("next_ticket", new { })
                 : results.Count == 1 ? ModelResponses.Fill("textbox", "Focus target", Ticket().Match(results[0]).Value)
-                : ModelResponses.Done("passed", "typed the ticket");
+                : TypedTicket(string.Join(' ', results));
         });
+
+        static ModelResponse TypedTicket(string screen)
+        {
+            var ticket = Ticket().Match(screen).Value;
+            return ModelResponses.Call(
+                "complete_step",
+                new
+                {
+                    status = "passed",
+                    summary = "typed the ticket",
+                    verify = new[]
+                    {
+                        new
+                        {
+                            role = "textbox",
+                            name = "Focus target",
+                            check = "value",
+                            expected = ticket,
+                        },
+                    },
+                }
+            );
+        }
 
         async Task<ActResult> RunAsync()
         {
@@ -239,7 +262,24 @@ public sealed partial class AgentActToolsTests
             return results.Count == 0 ? ModelResponses.Call("next_ticket", new { })
                 : results.Count == 1 ? ModelResponses.Call("observe", new { })
                 : results.Count == 2 ? ModelResponses.Fill("textbox", "Focus target", Ticket().Match(results[0]).Value)
-                : ModelResponses.Done("passed", "typed the ticket");
+                : ModelResponses.Call(
+                    "complete_step",
+                    new
+                    {
+                        status = "passed",
+                        summary = "typed the ticket",
+                        verify = new[]
+                        {
+                            new
+                            {
+                                role = "textbox",
+                                name = "Focus target",
+                                check = "value",
+                                expected = Ticket().Match(string.Join(' ', results)).Value,
+                            },
+                        },
+                    }
+                );
         });
 
         async Task<ActResult> RunAsync()
@@ -294,7 +334,24 @@ public sealed partial class AgentActToolsTests
         var loop = new FakeLoopModel(call =>
             call.ToolResults!.Count == 0 ? ModelResponses.Call("list_rows", new { })
             : call.ToolResults.Count == 1 ? ModelResponses.Fill("textbox", "Focus target", "Jane Merchant")
-            : ModelResponses.Done("passed", "typed a name")
+            : ModelResponses.Call(
+                "complete_step",
+                new
+                {
+                    status = "passed",
+                    summary = "typed a name",
+                    verify = new[]
+                    {
+                        new
+                        {
+                            role = "textbox",
+                            name = "Focus target",
+                            check = "value",
+                            expected = "Jane Merchant",
+                        },
+                    },
+                }
+            )
         );
 
         async Task<ActResult> RunAsync()

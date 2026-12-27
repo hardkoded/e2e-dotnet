@@ -94,7 +94,7 @@ internal static partial class FailureText
         [CacheWrite.Kept] = "recording kept",
         [CacheWrite.Unconfirmed] = "recording not saved: no check passed after this step",
         [CacheWrite.Evicted] = "recording deleted: its replay ended in a failure or a repair, or no check confirmed it",
-        [CacheWrite.NoChange] = "nothing recorded: the step changed nothing a replay could check",
+        [CacheWrite.NoChange] = "nothing recorded: no check proved a fresh outcome",
         [CacheWrite.NotWritten] = "recording not saved: the cache store did not write it",
     };
 

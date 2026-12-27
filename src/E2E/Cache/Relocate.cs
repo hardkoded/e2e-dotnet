@@ -38,6 +38,19 @@ internal abstract record RelocationResult
         : RelocationResult;
 }
 
+/// <summary>Upstream's result of <c>resultLocator</c>: the fields of a locator a replay check finds its element by (.NET-only shape).</summary>
+internal sealed record ResultLocatorDescriptor(
+    string? TestId = null,
+    string? Role = null,
+    string? Name = null,
+    string? Text = null,
+    string? WithinTestId = null,
+    string? WithinLabel = null
+);
+
+/// <summary>Upstream's <c>locateResult</c> answer: the result's locator, or why no stable locator can be built (.NET-only result type).</summary>
+internal readonly record struct ResultLocation(ResultLocatorDescriptor? Locator, string? Rejection = null);
+
 /// <summary>The fields of a descriptor a tier compares. Upstream's <c>DescriptorField</c>, which names them by key.</summary>
 internal enum DescriptorField
 {
@@ -589,6 +602,105 @@ internal static class Relocate
             && TestIdShape(id) is null
             ? id
             : null;
+    }
+
+    /// <summary>Upstream's <c>resultLocator</c>: the locator of a result check, or null when no stable locator can be built.</summary>
+    public static ResultLocatorDescriptor? ResultLocator(
+        SemanticNode node,
+        string check,
+        PreparedObservation observation,
+        Redactor redactor
+    )
+    {
+        var located = LocateResult(node, check, observation, redactor);
+        return located.Rejection is null ? located.Locator : null;
+    }
+
+    /// <summary>
+    /// Upstream's <c>locateResult</c>: the locator of a result check, or why a replay cannot find it again. A fixed reason, never echoing
+    /// screen text.
+    /// </summary>
+    public static ResultLocation LocateResult(
+        SemanticNode node,
+        string check,
+        PreparedObservation observation,
+        Redactor redactor
+    )
+    {
+        ArgumentNullException.ThrowIfNull(node);
+        ArgumentNullException.ThrowIfNull(observation);
+        node = NodeOf(observation, node.Ref.Id) ?? node;
+        var idScope = RecordingIdScope(node, null, observation, redactor);
+        if (idScope is { IsAmbiguous: true })
+        {
+            return new ResultLocation(
+                null,
+                "names a node that shares its test ID with another node on the screen, so a replay cannot tell them apart"
+            );
+        }
+
+        var testId = StableId(node, redactor);
+        var within = idScope?.WithinTestId;
+        if (string.IsNullOrEmpty(within))
+        {
+            var parents = Project(observation, redactor).Parents;
+            var row = ContainerLabel.EnclosingRow(node, parents);
+            if (row is not null)
+            {
+                within = StableId(row, redactor);
+                if (within is null)
+                {
+                    return new ResultLocation(
+                        null,
+                        "names a node inside a row, list item or article that has no stable test ID, so a replay cannot tell it from the others"
+                    );
+                }
+            }
+        }
+
+        var parent = string.IsNullOrEmpty(within)
+            ? null
+            : observation.Nodes.Values.FirstOrDefault(candidate => candidate.TestId == within);
+        var withinLabel = parent is not null ? ContainerLabel.ResultScopeLabel(parent, node.Ref.Id, redactor) : null;
+        var needsLabel =
+            check == "visible"
+            && (
+                !string.IsNullOrEmpty(node.Name)
+                || !string.IsNullOrEmpty(node.Text)
+                || !string.IsNullOrEmpty(node.Value)
+            );
+        ResultLocatorDescriptor Scoped(
+            string? role = null,
+            string? name = null,
+            string? text = null,
+            string? id = null
+        ) =>
+            new(
+                TestId: id,
+                Role: role,
+                Name: name,
+                Text: text,
+                WithinTestId: string.IsNullOrEmpty(within) ? null : within,
+                WithinLabel: withinLabel
+            );
+        if (testId is not null && idScope is not null && !needsLabel)
+        {
+            return new ResultLocation(Scoped(id: testId));
+        }
+
+        if (!string.IsNullOrEmpty(node.Role) && !string.IsNullOrEmpty(node.Name) && check != "pattern")
+        {
+            return new ResultLocation(Scoped(role: node.Role, name: node.Name));
+        }
+
+        if (!string.IsNullOrEmpty(node.Text) && check != "pattern")
+        {
+            return new ResultLocation(Scoped(text: node.Text));
+        }
+
+        return !string.IsNullOrEmpty(node.Role)
+            ? new ResultLocation(Scoped(role: node.Role))
+            : new ResultLocation(null, "names a node with no stable test ID, role or fixed text to find it by");
     }
 
     // Upstream's showsMessage: whether the node, outside any dialog below it, shows the message.

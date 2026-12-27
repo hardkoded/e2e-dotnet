@@ -24,8 +24,7 @@ public sealed class CacheStrictAndAStepWhoseKeyChangedUnderItsRecordingTests
         {
             Schema = FileStepCache.SchemaVersion,
             Actions = [Navigate("/customers")],
-            Appeared = [],
-            Gone = [],
+            Verify = [SavedCheck],
         };
         entry.SetStep(ExampleStep);
         change?.Invoke(entry);
@@ -42,7 +41,7 @@ public sealed class CacheStrictAndAStepWhoseKeyChangedUnderItsRecordingTests
 
         Assert.Equal("REPLAY_STALE", error.Code);
         Assert.Contains(
-            "holds it under another cache key (" + OldKey + ".json)",
+            "holds it under another cache key (key " + OldKey + ")",
             error.Message,
             StringComparison.Ordinal
         );
@@ -168,7 +167,7 @@ public sealed class CacheStrictAndAStepWhoseKeyChangedUnderItsRecordingTests
                         entry.Test = "tests/example > other";
                         break;
                     case "target":
-                        entry.Engine = "ios";
+                        entry.TargetId = "ios";
                         break;
                 }
             }),

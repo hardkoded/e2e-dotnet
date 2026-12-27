@@ -26,13 +26,15 @@ internal enum StepOutcome
 
 /// <summary>
 /// Upstream's <c>StepCacheHost</c> (<c>agent/step-cache.ts</c>): the replay host plus what the session reads off the step's
-/// screens. <see cref="FirstActedOn"/> has no upstream counterpart. The port reads a recording's delta from the screen the
-/// step's first action was resolved against, where upstream reads it from the first screen on the route the step ended on.
+/// screens. <see cref="FirstActedOn"/> has no upstream counterpart.
 /// </summary>
 internal interface IStepCacheHost : IReplayHost
 {
     /// <summary>The screen the step's first committed action was resolved against, if it took one.</summary>
     PreparedObservation? FirstActedOn { get; }
+
+    /// <summary>Upstream's <c>latest</c>: the newest screen the step looked at, if any.</summary>
+    PreparedObservation? Latest => null;
 }
 
 /// <summary>Upstream's <c>ClaimedKey</c>: the key a step claimed and the step it names, before redaction; the session records it as provenance.</summary>
@@ -85,6 +87,15 @@ internal sealed class StepCacheOptions
     /// (<c>screenOf</c>, <c>agent/act.ts</c>); the port's host returns the observation, so the session maps it.
     /// </summary>
     public string? AppOrigin { get; init; }
+
+    /// <summary>Upstream's <c>assertionTimeout</c>: how long a replay waits for its checks to hold.</summary>
+    public TimeSpan AssertionTimeout { get; init; } = E2EDefaults.AssertionTimeout;
+
+    /// <summary>Upstream's <c>cache.settledAlerts</c>: the alerts the previous passing step left on screen.</summary>
+    internal Func<IReadOnlyList<SemanticNode>?>? GetSettledAlerts { get; init; }
+
+    /// <summary>Stores the alerts a passing replay's checks settle (upstream's <c>cache.settledAlerts =</c>).</summary>
+    internal Action<IReadOnlyList<SemanticNode>?>? SetSettledAlerts { get; init; }
 }
 
 /// <summary>
@@ -95,7 +106,6 @@ internal sealed class StepCacheOptions
 /// </summary>
 internal sealed class StepTraceSession
 {
-    // Quotes a label in a detail as JSON.stringify does: text stays readable, not escaped to \u codes.
     private readonly IStepCacheHost _host;
     private readonly StepCacheOptions _options;
     private readonly TraceRecorder _recorder;
@@ -104,28 +114,37 @@ internal sealed class StepTraceSession
     // The start screen gave no tree to replay against: the miss reads truncated, but the recording is whole.
     private bool _unreadableScreen;
     private string? _recordedBy;
-    private bool _changedNothing;
     private ReplayedPrefix? _prefix;
     private PreparedObservation? _start;
-    private CacheEntry? _wholeReplay;
+    private string? _startPath;
+    private PreparedObservation? _beforeAction;
+    private PreparedObservation? _actedFrom;
+    private PreparedObservation? _settledScreen;
+    private PreparedObservation? _shownToHook;
+    private List<PreparedObservation> _seenInAction = [];
+    private List<PreparedObservation> _seenInLastAction = [];
+    private readonly List<PreparedObservation> _earlierScreens = [];
+    private readonly Dictionary<string, RowTap> _rowTaps = new(StringComparer.Ordinal);
     private CacheEntry? _stored;
-    private int _actionsAtEndMismatch = -1;
+    private bool _replayedWhole;
+    private bool _actionsCompleted;
+    private bool _unconfirmedAction;
+    private bool _calledStopTool;
+    private bool _consumedReplay;
+    private bool _readEntryHit;
+    private bool _navigated;
+    private bool _correctingVerdict;
+    private Action<PreparedObservation, RecordedTarget?>? _guardReplay;
+    private Action<PreparedObservation>? _guardInAction;
+    private int? _replayedCount;
 
     // Upstream's toolStop: set when the replay stopped at a read-only tool that returned other output, threw, or could not replay.
     private ToolStop? _toolStop;
 
-    // Upstream's calledStopTool: whether the step called the tool the replay stopped at itself, after the hand-off (KeepsEntryAfterThrow).
-    private bool _calledStopTool;
-
-    // How many actions the replay recorded before it stopped: the gap a replayed tool that returned what no recording keeps adds is not one of them.
-    private int? _replayedCount;
-
-    private long _startedMs;
-    private long? _handedOffMs;
-    private long? _executorCompletedMs;
-
-    // Upstream's END_WAIT_MARGIN_MS: room for a slower day on top of how long the app took to show its end state.
-    private const int EndWaitMarginMs = 10_000;
+    /// <summary>Upstream's <c>verifyOnly</c>: a replay's checks did not confirm the outcome, so the executor only judges the current screen.</summary>
+    public bool VerifyOnly =>
+        _correctingVerdict
+        || (_consumedReplay && string.Equals(_info?.Reason, "end-mismatch", StringComparison.Ordinal));
 
     public StepTraceSession(IStepCacheHost host, StepCacheOptions options)
     {
@@ -138,6 +157,7 @@ internal sealed class StepTraceSession
             // Upstream's StepTraceSession claims the whole step and records its provenance itself (recordedProvenance).
             Step = TraceRecorder.RecordedProvenance(options.Claim.Step, host.Redact.Redact),
             Completion = options.Step,
+            Redact = text => _host.Redact.Redact(text),
         };
     }
 
@@ -147,8 +167,31 @@ internal sealed class StepTraceSession
     /// <summary>The screen the step began on, if it could be read. The executor's first look can read it.</summary>
     public PreparedObservation? Start => _start;
 
-    /// <summary>How the cache participated, for the step's report detail.</summary>
-    public CacheInfo? CacheInfo => _info is null || _recordedBy is null ? _info : _info.WithRecordedBy(_recordedBy);
+    /// <summary>How the cache participated, for the step's report detail (upstream's <c>cacheInfo</c>).</summary>
+    public CacheInfo? CacheInfo
+    {
+        get
+        {
+            if (_info is null)
+            {
+                return null;
+            }
+
+            var detail = new List<string>();
+            if (!_host.TraceEligible)
+            {
+                detail.Add("Replay needs a complete accessibility tree. The engine truncated it or returned no tree.");
+            }
+
+            if (!string.IsNullOrEmpty(_info.Detail))
+            {
+                detail.Add(_info.Detail);
+            }
+
+            var info = detail.Count > 0 ? _info.WithDetail(Reportable(string.Join(' ', detail))) : _info;
+            return _recordedBy is null ? info : info.WithRecordedBy(_recordedBy);
+        }
+    }
 
     /// <summary>The mid-step hand-off, when a replay diverged after real progress.</summary>
     public ReplayedPrefix? ReplayedPrefix => _prefix;
@@ -210,6 +253,7 @@ internal sealed class StepTraceSession
     private const string ReplayNoticeStart = "replayed ";
     private const string StepPassedSummary = "step passed";
     private const string RecordedVerdictSeparator = "; recorded verdict: ";
+    private const int MaxCacheDetailChars = 600;
 
     /// <summary>
     /// Upstream's <c>recordedVerdictOf</c>: the recorded verdict alone, for the ledger later steps read. How the step was served is
@@ -234,13 +278,145 @@ internal sealed class StepTraceSession
         + RecordedVerdictSeparator
         + (recorded ?? StepPassedSummary);
 
-    /// <summary>Records one committed grammar action into the step trace.</summary>
-    public void Record(RecordedAction action) => _recorder.Record(action);
+    private bool PreservesRecording =>
+        _consumedReplay && string.Equals(_info?.Reason, "end-mismatch", StringComparison.Ordinal) && !_actionsCompleted;
+
+    /// <summary>Whether this step records its trace (upstream's <c>session.recording</c>).</summary>
+    public bool Recording => _options.Write && _host.TraceEligible && !PreservesRecording;
+
+    /// <summary>Marks that the engine could not confirm an action, so the recording may be incomplete.</summary>
+    public void MarkUnconfirmedAction() => _unconfirmedAction = true;
+
+    /// <summary>Upstream's <c>beforeDispatch</c>: remembers the screen the action is dispatched from, and guards the replay.</summary>
+    public void BeforeDispatch()
+    {
+        _seenInAction = [];
+        var screen = LatestScreen();
+        if (screen is null || ReferenceEquals(screen.Nodes, _beforeAction?.Nodes))
+        {
+            return;
+        }
+
+        try
+        {
+            _guardReplay?.Invoke(screen, null);
+        }
+        catch (ReplayGuardError guard)
+        {
+            guard.MidAction = true;
+            throw;
+        }
+
+        _beforeAction = screen;
+    }
+
+    /// <summary>Upstream's <c>observedInAction</c>: records a look taken while an action pages or scrolls the screen.</summary>
+    public void ObservedInAction()
+    {
+        var screen = LatestScreen();
+        if (screen is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _guardInAction?.Invoke(screen);
+        }
+        catch (ReplayGuardError guard)
+        {
+            guard.MidAction = true;
+            throw;
+        }
+
+        _seenInAction.Add(screen);
+    }
+
+    /// <summary>Upstream's <c>observedAfterAction</c>: keeps the screen the action left, for the replay guard to inspect before its next look.</summary>
+    public void ObservedAfterAction()
+    {
+        if (_guardReplay is not null)
+        {
+            _shownToHook = LatestScreen();
+        }
+    }
+
+    private PreparedObservation? LatestScreen() =>
+        _host.Latest is { Kind: PreparedKind.Semantic } screen ? screen : null;
+
+    private PreparedObservation? TakeShownToHook()
+    {
+        var screen = _shownToHook;
+        _shownToHook = null;
+        return screen;
+    }
+
+    private IReadOnlyList<string> Exempt => [.. _options.Inputs.Templates.Select(template => template.Value)];
+
+    /// <summary>Upstream's <c>alertsOn</c>: a digest of the alerts on a screen, with the step's fresh values templated out.</summary>
+    private string? AlertsOn(IReadOnlyDictionary<string, SemanticNode> nodes)
+    {
+        var templates = _options.Inputs.Templates;
+        return Checks.AlertDigest(
+            [.. nodes.Values],
+            templates.Count > 0 ? text => CacheKeys.TemplateText(text, templates) : null
+        );
+    }
 
     /// <summary>
-    /// Notes that the step called a project tool, a gap or a call alike: when it is the tool the replay stopped at, the step called it itself
-    /// (<see cref="KeepsEntryAfterThrow"/>). Upstream's <c>recordGap</c> and <c>recordToolCall</c> of the session.
+    /// Upstream's <c>record</c> of the session: remembers a tapped row (for binding its checks when the action changed it), and records the
+    /// action with the screen's path and the alerts showing when it ran. Returns the recorded action.
     /// </summary>
+    public RecordedAction Record(RecordedAction action, SemanticNode? node = null)
+    {
+        ArgumentNullException.ThrowIfNull(action);
+        var before = _beforeAction;
+        if (before is not null && action.Kind == "tap" && node is { Role: "button" })
+        {
+            var id = node.Ref.Id;
+            var treeNode = before.Nodes.GetValueOrDefault(id) ?? node;
+            var row = ContainerLabel.EnclosingRow(treeNode, AgentActions.ParentsOf(before.Tree));
+            if (!string.IsNullOrEmpty(row?.TestId))
+            {
+                _rowTaps[row.TestId] = new RowTap(row, id, ScreenPath(before));
+            }
+        }
+
+        var fresh = before is not null && !ReferenceEquals(before.Nodes, _actedFrom?.Nodes);
+        var screen = _recorder.RecordedCount > 0 && fresh ? before : null;
+        var faded = _actedFrom is null && _start is not null ? AlertsOn(_start.Nodes) : null;
+        var alertDigest = fresh ? AlertsOn(before!.Nodes) ?? faded : null;
+        var path = screen is null ? null : ScreenPath(screen);
+        var recorded =
+            action.Kind == "scroll"
+                ? ScrollRecorded(action, path, alertDigest)
+                : _recorder.Record(action, path, alertDigest);
+
+        _actedFrom = before;
+
+        if (action.Kind == "navigate")
+        {
+            _navigated = true;
+        }
+
+        _earlierScreens.AddRange(_seenInLastAction);
+        if (fresh && before is not null)
+        {
+            _earlierScreens.Add(before);
+        }
+
+        _seenInLastAction = _seenInAction;
+        _seenInAction = [];
+        return recorded;
+    }
+
+    private RecordedAction ScrollRecorded(RecordedAction action, string? path, string? alertDigest)
+    {
+        _recorder.RecordScroll(action, path, alertDigest);
+        return action;
+    }
+
+    /// <summary>Upstream's <c>recordGap</c> notification: a tool called during the step, a gap or a call alike.</summary>
     public void NoteToolCall(string toolName)
     {
         if (string.Equals(toolName, _toolStop?.Tool, StringComparison.Ordinal))
@@ -250,17 +426,216 @@ internal sealed class StepTraceSession
     }
 
     /// <summary>
+    /// Upstream's <c>recordChecks</c>: turns the model's proposed checks from observation ids into durable locators, validates them against
+    /// the current screen, and answers the checks or a rejection the agent reads.
+    /// </summary>
+    public ReplayCheckDecision RecordChecks(JsonNode? proposal)
+    {
+        _correctingVerdict = true;
+        if (_host.Latest is not { Kind: PreparedKind.Semantic } screen || _start is null || !_host.TraceEligible)
+        {
+            return ReplayCheckDecision.Reject("No complete screen is available");
+        }
+
+        if (proposal is not JsonArray items)
+        {
+            return ReplayCheckDecision.Reject("Invalid verify list");
+        }
+
+        var nodes = RedactAgain(screen);
+        var mapped = new JsonArray();
+        foreach (var item in items)
+        {
+            if (item is not JsonObject entry || !entry.ContainsKey("node"))
+            {
+                mapped.Add(item?.DeepClone());
+                continue;
+            }
+
+            var id =
+                entry["node"] is JsonValue idValue && idValue.GetValueKind() == JsonValueKind.String
+                    ? idValue.GetValue<string>()
+                    : null;
+            var check =
+                entry["check"] is JsonValue checkValue && checkValue.GetValueKind() == JsonValueKind.String
+                    ? checkValue.GetValue<string>()
+                    : null;
+            var extra = entry.Any(pair => pair.Key is not ("node" or "check" or "expected"));
+            if (id is null || extra || check is "count" or "hidden")
+            {
+                mapped.Add(null);
+                continue;
+            }
+
+            var key = id.StartsWith('#') ? id[1..] : id;
+            if (!nodes.TryGetValue(key, out var node) || node.States?.Hidden == true || node.States?.Secure == true)
+            {
+                mapped.Add(null);
+                continue;
+            }
+
+            if (!string.IsNullOrEmpty(node.InputPurpose) && node.InputPurpose != "none")
+            {
+                mapped.Add(null);
+                continue;
+            }
+
+            if (Relocate.ResultLocator(node, check ?? "", screen, _host.Redact) is not { } locator)
+            {
+                mapped.Add(null);
+                continue;
+            }
+
+            var json = new JsonObject();
+            if (locator.TestId is not null)
+            {
+                json["testId"] = locator.TestId;
+            }
+
+            if (locator.Role is not null)
+            {
+                json["role"] = locator.Role;
+            }
+
+            if (locator.Name is not null)
+            {
+                json["name"] = locator.Name;
+            }
+
+            if (locator.Text is not null)
+            {
+                json["text"] = locator.Text;
+            }
+
+            if (locator.WithinTestId is not null)
+            {
+                json["withinTestId"] = locator.WithinTestId;
+            }
+
+            if (locator.WithinLabel is not null)
+            {
+                json["withinLabel"] = locator.WithinLabel;
+            }
+
+            json["check"] = check;
+            if (entry.TryGetPropertyValue("expected", out var expected))
+            {
+                json["expected"] = expected?.DeepClone();
+            }
+
+            mapped.Add(json);
+        }
+
+        var checks = Checks.ReadChecks(mapped, new ReadChecksOptions(Exempt: Exempt));
+        if (checks is null)
+        {
+            return ReplayCheckDecision.Reject("Invalid check or missing, ambiguous or sensitive node in verify");
+        }
+
+        var verified = ResultChecks(checks, ScreenPath(screen), [.. nodes.Values]);
+        if (verified.Failure is not null)
+        {
+            return ReplayCheckDecision.Reject(verified.Failure);
+        }
+
+        if (verified.Checks is not { } accepted || !_recorder.CanVerify(accepted))
+        {
+            return ReplayCheckDecision.Reject("The checks do not prove the final action");
+        }
+
+        return new ReplayCheckDecision(accepted);
+    }
+
+    /// <summary>Upstream's <c>resultChecks</c>: binds the checks to the tapped rows and the baseline, and answers the checks or why they fail.</summary>
+    private CheckedOrFailed ResultChecks(
+        IReadOnlyList<ReplayCheck> verify,
+        string? path,
+        IReadOnlyList<SemanticNode> after
+    )
+    {
+        var before = Baseline(path);
+        if (Checks.UnrelatedHeading(verify, _options.Instruction, _options.Inputs.Params, after))
+        {
+            return CheckedOrFailed.Fail("a heading alone does not establish this result");
+        }
+
+        var bound = Checks.BindRowChecks(verify, _rowTaps, path, after, RedactedRow);
+        var checks = bound is null ? null : Checks.ReadChecks(bound, new ReadChecksOptions(Exempt: Exempt));
+        if (checks is null)
+        {
+            return CheckedOrFailed.Fail("ambiguous-baseline");
+        }
+
+        if (_start is not null)
+        {
+            var opening = RedactedNodes(_start.Nodes);
+            if (Checks.UnexpectedAlert(checks, opening, after))
+            {
+                return CheckedOrFailed.Fail("unexpected-alert");
+            }
+
+            var destination = new Destination(
+                _startPath,
+                path,
+                checks,
+                StaysOnStart(_startPath, path, _navigated) ? path : null
+            );
+            var alreadyShowed = new[] { _start }
+                .Concat(_earlierScreens)
+                .Any(screen =>
+                {
+                    var shown = RedactedNodes(screen.Nodes);
+                    return DestinationMatches(destination, ScreenPath(screen), shown)
+                        && Checks.ChecksHold(checks, shown);
+                });
+            if (alreadyShowed)
+            {
+                return CheckedOrFailed.Fail("already-showing");
+            }
+        }
+
+        if (Checks.CheckFailure(checks, [.. before.Values], after, BeforeActionNodes(before)) is { } failure)
+        {
+            return CheckedOrFailed.Fail(failure);
+        }
+
+        return new CheckedOrFailed(checks, null);
+    }
+
+    // Redacts a row tapped earlier again, under the secrets known now: a secret registered after the tap must not reach a check's label.
+    private SemanticNode RedactedRow(SemanticNode row)
+    {
+        var nodes = new Dictionary<string, SemanticNode>(StringComparer.Ordinal);
+        void Collect(SemanticNode node)
+        {
+            nodes[node.Ref.Id] = node;
+            foreach (var child in node.Children ?? [])
+            {
+                Collect(child);
+            }
+        }
+
+        Collect(row);
+        return AgentObservation.RedactNodesAgain(nodes, _host.Redact)[row.Ref.Id];
+    }
+
+    private IReadOnlyDictionary<string, SemanticNode> Baseline(string? path)
+    {
+        var start = _beforeAction is { } before && ScreenPath(before) == path ? before.Nodes : null;
+        return RedactAgain(start ?? _start!.Nodes);
+    }
+
+    private IReadOnlyList<SemanticNode> BeforeActionNodes(IReadOnlyDictionary<string, SemanticNode> fallback) =>
+        RedactedNodes(_beforeAction?.Nodes ?? fallback);
+
+    /// <summary>
     /// Opens the step: reads the cache entry, captures the start screen when this step may write or has a hit to replay, then attempts a zero-turn replay of a hit. Returns
-    /// the self-finalized verdict on a full replay whose postcondition holds; null dispatches the executor, after a miss
+    /// the self-finalized verdict on a full replay whose checks hold; null dispatches the executor, after a miss
     /// from the top, or after a divergence mid-step with <see cref="ReplayedPrefix"/> set. Every failure to replay is a
     /// miss, never an error; only runtime hard stops propagate, and under strict mode a stale recording.
     /// </summary>
     public async Task<StepVerdict?> BeginAsync()
     {
-        // Outside strict mode, a retry records like any step but never replays; the report says so instead of looking
-        // like a step that ran with caching off.
-        // A start screen that cannot be read is no start path: the capture is skipped, as upstream's captureStart does.
-        _startedMs = NowMs();
         var read = _options.ReplayEligible ? ReadEntry() : new EntryRead(null, "retry");
         if (read.Entry is null)
         {
@@ -271,134 +646,22 @@ internal sealed class StepTraceSession
                 await CaptureStartAsync().ConfigureAwait(false);
             }
 
-            _info = Missed(read.Reason!, 0, read.Detail);
+            _info = Missed(read.Reason ?? "retry", 0, detail: read.Detail);
             var unlisted = string.Equals(read.Reason, "no-entry", StringComparison.Ordinal) && FailIfRekeyed();
             FailIfStrict(Pending.ReadFailed || unlisted);
             return null;
         }
 
+        _readEntryHit = true;
+        _options.Replaying?.Invoke(true);
         var verdict = await ReplayEntryAsync(read.Entry).ConfigureAwait(false);
         if (verdict is null)
         {
+            _options.Replaying?.Invoke(false);
             FailIfStrict();
         }
 
         return verdict;
-    }
-
-    /// <summary>
-    /// Closes the session once the step has settled. In read-write mode a passed step stages its recording for the attempt's
-    /// settlement: the entry it replayed whole, to keep, or the trace it recorded. A passed step that an end-mismatch hand-off
-    /// had to repair evicts the entry: every recorded action ran and the effect was still missing, so the recorded flow is
-    /// proven not to produce it. A step that failed or had no verdict stages nothing; the attempt's settlement evicts what a
-    /// failed step consumed, and spares it when nothing judged the app.
-    /// </summary>
-    public async Task ConcludeAsync(StepOutcome outcome, string? verdictSummary = null, string? recordedBy = null)
-    {
-        if (_handedOffMs is not null)
-        {
-            _executorCompletedMs = NowMs();
-        }
-
-        if (outcome != StepOutcome.Passed)
-        {
-            return;
-        }
-
-        if (_wholeReplay is not null || KeepsEntryAfterThrow())
-        {
-            Pending.Completed = true;
-            Pending.ReplayedWhole = true;
-            Pending.Entry = _wholeReplay ?? _stored;
-            return;
-        }
-
-        if (_actionsAtEndMismatch >= 0 && _recorder.PushedCount > _actionsAtEndMismatch)
-        {
-            if (_options.Write)
-            {
-                // A store that throws did not delete the entry, so nothing is reported as evicted.
-                // The cache is disposable: the settlement decides what becomes of the entry.
-                var evicted = false;
-                try
-                {
-                    _options.Cache.Delete(Pending.Key);
-                    evicted = true;
-                }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    evicted = false;
-                }
-
-                if (evicted)
-                {
-                    Pending.Decided = CacheWrite.Evicted;
-                }
-            }
-
-            return;
-        }
-
-        Pending.Completed = true;
-        // Only a cache that writes keeps the recording, so only it waits for the screen to settle: after the last action's
-        // change, held still. A step that took no action has nothing to record.
-        Pending.Entry =
-            _options.Write && _start is not null && _recorder.RecordedCount > 0
-                ? await StageAsync(verdictSummary, CacheEntry.ReadRecordedBy(recordedBy)).ConfigureAwait(false)
-                : null;
-        if (_changedNothing && !Pending.ReadEntry)
-        {
-            // A step that read an entry and recorded nothing evicts it at the settlement instead.
-            Pending.Decided = CacheWrite.NoChange;
-        }
-    }
-
-    /// <summary>
-    /// Upstream's <c>keepsEntryAfterThrow</c>: whether a step whose replay stopped at a tool that threw keeps the entry it read. A tool can
-    /// throw once, from a network error, and the entry is still good. This run's recording replaces it only when the step called the tool
-    /// itself, which records the call it made: a gap, or a new input or output that replaces the one that threw. Without that call, the
-    /// recording would replay next run without running the tool at all.
-    /// </summary>
-    private bool KeepsEntryAfterThrow() =>
-        _toolStop?.Kind == ToolStopKind.Threw && !_calledStopTool && _stored is not null;
-
-    // A store that cannot be read is a miss, never a failed step: the cache is disposable.
-    private EntryRead ReadEntry()
-    {
-        CacheLookup lookup;
-        try
-        {
-            lookup = _options.Cache.Read(Pending.Key);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            Pending.ReadFailed = true;
-            return new EntryRead(null, "invalid-entry");
-        }
-
-        if (lookup.Entry is not { } entry)
-        {
-            return new EntryRead(null, lookup.Reason ?? "no-entry");
-        }
-
-        Pending.ReadEntry = true;
-
-        // Any store can return a hit, so its shape is checked here, at the one read site, by TraceRead.ReadTraceEntry (upstream's readTraceEntry).
-        if (TraceRead.ReadTraceEntry(entry) is not { } valid)
-        {
-            return new EntryRead(null, "invalid-entry");
-        }
-
-        // The evidence is filled with this call's values (upstream's expandTrace); a recording this call cannot bind is a miss that says why.
-        var (expanded, detail) = CacheKeys.ExpandTrace(valid, _options.Inputs);
-        if (expanded is null)
-        {
-            return new EntryRead(null, "invalid-entry", detail);
-        }
-
-        // The replay runs the expanded entry, and a passing replay keeps the entry as stored, with its placeholders, for the next run.
-        _stored = valid;
-        return new EntryRead(expanded, null);
     }
 
     // Under strict mode, ends every step the cache did not finish on its own, rather than handing it to the executor: a strict run
@@ -464,10 +727,19 @@ internal sealed class StepTraceSession
 
         if (Uncovered.TryGetValue(reason, out var uncovered))
         {
+            var hint =
+                reason == "no-entry"
+                    ? ". If a live run saved nothing, check its cache detail for an incomplete accessibility tree or missing checks"
+                    : "";
             throw new AgentException(
                 "REPLAY_MISSING",
                 _host.Redact.Redact(
-                    uncovered.What + ", and " + StrictHandsOffNothing + "; " + (uncovered.Fix ?? _options.RecordAdvice)
+                    uncovered.What
+                        + ", and "
+                        + StrictHandsOffNothing
+                        + "; "
+                        + (uncovered.Fix ?? _options.RecordAdvice)
+                        + hint
                 )
             );
         }
@@ -504,15 +776,15 @@ internal sealed class StepTraceSession
         var changes = Pending.Step!.KeyedBy is { } now ? Identity.KeyContextChanges(previous.KeyedBy, now) : [];
         var why =
             changes.Count == 0
-                ? "the runner, the engine, the app, or the agent's context changed"
+                ? "an earlier act, the runner, the engine, the app, or the agent's context changed"
                 : string.Join(", ", changes) + " changed";
 
         throw new AgentException(
             "REPLAY_STALE",
             _host.Redact.Redact(
-                "the recording of this step no longer replays: the store holds it under another cache key ("
+                "the recording of this step no longer replays: the store holds it under another cache key (key "
                     + previous.Key
-                    + ".json), since "
+                    + "), since "
                     + why
                     + " after it was recorded, and "
                     + StrictHandsOffNothing
@@ -524,23 +796,71 @@ internal sealed class StepTraceSession
 
     // Upstream's captureStart: the start screen, captured before any action and held still, since a baseline and a replay's first
     // relocation both need a settled screen, and it serves the executor's first look.
-    private async Task CaptureStartAsync() =>
-        _start = await ProbeAsync(SettleMode.HeldStill, opening: true).ConfigureAwait(false);
-
-    // Replays one hit: decides it against the start route, runs the recorded actions, then checks the postcondition. Actions
-    // that all ran prove the clicks happened; only the postcondition proves the save took. A flow whose destination changed,
-    // or whose effect is not on screen again, hands off like any other divergence.
-    private async Task<StepVerdict?> ReplayEntryAsync(CacheEntry entry)
+    private async Task<PreparedObservation?> CaptureStartAsync()
     {
-        await CaptureStartAsync().ConfigureAwait(false);
-        Pending.RecordedActions = entry.Actions.Count;
-        _recordedBy = CacheEntry.ReadRecordedBy(entry.RecordedBy);
-        if (Decide.DecideTraceReplay(entry, _start is null ? null : ScreenPath(_start)) is { Reason: { } missReason })
+        _start = await ProbeAsync(SettleMode.HeldStill, opening: true).ConfigureAwait(false);
+        _startPath = _start is null ? null : ScreenPath(_start);
+        return _start;
+    }
+
+    // A store that cannot be read is a miss, never a failed step: the cache is disposable.
+    private EntryRead ReadEntry()
+    {
+        CacheLookup lookup;
+        try
         {
-            _info = Missed(missReason, entry.Actions.Count);
-            return null;
+            lookup = _options.Cache.Read(Pending.Key);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Pending.ReadFailed = true;
+            return new EntryRead(null, "invalid-entry");
         }
 
+        if (lookup.Entry is not { } entry)
+        {
+            return new EntryRead(null, lookup.Reason ?? "no-entry");
+        }
+
+        Pending.ReadEntry = true;
+
+        // Any store can return a hit, so its shape is checked here, at the one read site, by TraceRead.ReadTraceEntry (upstream's readTraceEntry).
+        if (TraceRead.ReadTraceEntry(entry) is not { } valid)
+        {
+            return new EntryRead(null, "invalid-entry", "the store returned a malformed recording");
+        }
+
+        if (valid.AssertionDigest is not null)
+        {
+            return new EntryRead(null, "invalid-entry");
+        }
+
+        // The evidence is filled with this call's values (upstream's expandTrace); a recording this call cannot bind is a miss that says why.
+        var (expanded, detail) = CacheKeys.ExpandTrace(valid, _options.Inputs);
+        if (expanded is null)
+        {
+            return new EntryRead(null, "invalid-entry", detail);
+        }
+
+        if (Checks.UnrelatedHeading(expanded.Verify ?? [], _options.Instruction, _options.Inputs.Params))
+        {
+            return new EntryRead(null, "invalid-entry");
+        }
+
+        // The replay runs the expanded entry, and a passing replay keeps the entry as stored, with its placeholders, for the next run.
+        _stored = valid;
+        return new EntryRead(expanded, null);
+    }
+
+    /// <summary>
+    /// Replays one hit: decides it against the start route, runs the recorded actions with the outcome guard, then checks the recorded checks.
+    /// A flow whose destination changed, or whose checks do not hold, hands off or misses like any other divergence.
+    /// </summary>
+    private async Task<StepVerdict?> ReplayEntryAsync(CacheEntry entry)
+    {
+        var start = await CaptureStartAsync().ConfigureAwait(false);
+        Pending.RecordedActions = entry.Actions.Count;
+        _recordedBy = CacheEntry.ReadRecordedBy(entry.RecordedBy);
         if (!_host.TraceEligible)
         {
             _info = Missed("truncated", entry.Actions.Count);
@@ -548,147 +868,310 @@ internal sealed class StepTraceSession
             return null;
         }
 
-        Pending.ConsumedReplay = true;
-
-        // Every screen the replay looks at, in order, from the start: the end check measures the recorded delta from the first
-        // of them on the route the replay ends on.
-        var screens = new List<PreparedObservation>();
-        if (_start is not null)
+        if (Decide.DecideTraceReplay(entry, _startPath) is { Reason: { } missReason })
         {
-            screens.Add(_start);
+            var detail =
+                missReason == "wrong-context"
+                    ? $"recorded starting on {Unknown(entry.Route)}, the step began on {Unknown(_startPath)}"
+                    : null;
+            _info = Missed(missReason, entry.Actions.Count, detail: detail);
+            return null;
         }
 
-        var endRoute = entry.EndRoute;
-        var watched = new WatchedHost(_host, screens);
-        var outcome = await ReplayingAsync(() =>
-                Replay.ReplayTrace(
+        var navigates = entry.Actions.Any(action => action.Kind == "navigate");
+        var verify = entry.Verify ?? [];
+        var destination = new Destination(
+            entry.Route,
+            entry.EndRoute,
+            verify,
+            StaysOnStart(entry.Route, entry.EndRoute, navigates) ? _startPath : null
+        );
+        bool AlreadyShowing(PreparedObservation screen) =>
+            DestinationMatches(destination, ScreenPath(screen), RedactedNodes(screen.Nodes))
+            && Checks.ChecksHold(verify, RedactedNodes(screen.Nodes));
+        if (start is { Kind: PreparedKind.Semantic } && AlreadyShowing(start))
+        {
+            _info = Missed(
+                "end-mismatch",
+                entry.Actions.Count,
+                detail: "the recorded outcome already showed before replay, so no actions ran"
+            );
+            return null;
+        }
+
+        var firstAction = entry.Actions.FirstOrDefault(action => action.Kind != "callTool");
+        if (start is { Kind: PreparedKind.Semantic } && firstAction is { Kind: not "tool" })
+        {
+            var alerts = AlertsOn(start.Nodes);
+            var explained = _options.GetSettledAlerts?.Invoke() ?? [];
+            var unexplained = Checks.UnexpectedAlert(
+                verify,
+                explained,
+                RedactedNodes(start.Nodes),
+                TargetedAlert(start, TraceRecorder.TargetOf(firstAction))
+            );
+            if (unexplained && alerts != firstAction.AlertDigest)
+            {
+                _info = Missed(
+                    "end-mismatch",
+                    entry.Actions.Count,
+                    detail: "unexpected alert on the opening screen, so no actions ran"
+                );
+                return null;
+            }
+        }
+
+        _beforeAction = start is { Kind: PreparedKind.Semantic } ? start : null;
+        bool NewAlert(PreparedObservation screen, SemanticNode? targeted = null)
+        {
+            var after = RedactedNodes(screen.Nodes);
+            return new[] { start, _beforeAction }
+                .OfType<PreparedObservation>()
+                .Where(prior => prior.Kind == PreparedKind.Semantic)
+                .Any(prior => Checks.UnexpectedAlert(verify, RedactedNodes(prior.Nodes), after, targeted));
+        }
+
+        string? recordedAlerts = null;
+        RecordedAction? nextAction = null;
+        void Guard(PreparedObservation screen, RecordedTarget? target)
+        {
+            if (AlreadyShowing(screen))
+            {
+                throw new ReplayGuardError("the outcome already showed before the next action");
+            }
+
+            if (
+                NewAlert(screen, TargetedAlert(screen, target))
+                && (recordedAlerts is null || AlertsOn(screen.Nodes) != recordedAlerts)
+            )
+            {
+                throw new ReplayGuardError("unexpected alert before the next action");
+            }
+        }
+
+        void GuardInAction(PreparedObservation screen)
+        {
+            if (nextAction is not null && AlreadyShowing(screen))
+            {
+                throw new ReplayGuardError("the outcome already showed before the next action");
+            }
+
+            if (NewAlert(screen) && !new[] { recordedAlerts, nextAction?.AlertDigest }.Contains(AlertsOn(screen.Nodes)))
+            {
+                throw new ReplayGuardError("unexpected alert during the action");
+            }
+        }
+
+        var host = _host;
+        var watched = new WatchedHost(
+            host,
+            async (mode, target, clock) =>
+            {
+                var shown = TakeShownToHook();
+                if (shown is not null)
+                {
+                    Guard(shown, target);
+                }
+
+                var screen = await host.ObserveAsync(mode, target, clock).ConfigureAwait(false);
+                if (clock?.RemainingMs() != 0 && host.TraceEligible && screen.Kind == PreparedKind.Semantic)
+                {
+                    Guard(screen, target);
+                    _beforeAction = screen;
+                }
+
+                return screen;
+            },
+            async mode =>
+            {
+                var shown = TakeShownToHook();
+                var screen = await host.ObserveAsync(mode).ConfigureAwait(false);
+                var live = host.TraceEligible && screen.Kind == PreparedKind.Semantic ? screen : null;
+                if (new[] { shown, live }.Any(seen => seen is not null && NewAlert(seen)))
+                {
+                    throw new ReplayGuardError("unexpected alert before the next tool");
+                }
+            },
+            ScreenPath
+        );
+        _guardReplay = Guard;
+        _guardInAction = GuardInAction;
+        ReplayOutcome outcome;
+        try
+        {
+            outcome = await Replay
+                .ReplayTrace(
                     watched,
                     entry.Actions,
                     new ReplayOptions
                     {
                         Initial = _start,
-                        LooksBeforeFree = () =>
-                            screens.Count == 0 || !CacheRoute.Same(ScreenPath(screens[^1]), endRoute),
+                        StartPath = entry.Route,
+                        BeforeAction = (action, position) =>
+                        {
+                            recordedAlerts = action.AlertDigest;
+                            nextAction = entry
+                                .Actions.Skip(position + 1)
+                                .FirstOrDefault(next => next.Kind != "callTool");
+                        },
                     }
                 )
-            )
-            .ConfigureAwait(false);
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            _guardReplay = null;
+            _guardInAction = null;
+        }
+
+        _consumedReplay =
+            outcome.Summaries.Count > 0 || outcome.UncertainAction is not null || outcome.StoppedMidAction;
+        if (!_consumedReplay && !_host.TraceEligible)
+        {
+            _unreadableScreen = true;
+        }
+
+        _actionsCompleted = outcome.Completed;
         _toolStop = outcome.ToolStop;
         _replayedCount = _recorder.RecordedCount;
-        // A replay that stopped at a tool that threw is left as it is, whatever becomes of the step: a service that is down fails it, and
-        // says nothing against the recording (upstream: a failed step evicts only when the tool did not throw).
-        if (outcome.ToolStop is { Kind: ToolStopKind.Threw })
-        {
-            Pending.ConsumedReplay = false;
-        }
-        // A replayed tool that returned what no recording keeps ends the new recording there: past it, the executor's way around the tool
-        // would replay next run without ever calling it. One that threw may have failed once, so the entry stays unless this run calls the
-        // tool itself (KeepsEntryAfterThrow).
-        if (outcome.ToolStop is { Kind: ToolStopKind.Uncacheable } uncacheable)
+        Pending.ConsumedReplay = _consumedReplay && outcome.ToolStop is not { Kind: ToolStopKind.Threw };
+        if (outcome.ToolStop is { Kind: ToolStopKind.Uncacheable } uncacheable && _options.Write)
         {
             _recorder.RecordGap(uncacheable.Tool);
         }
 
-        // Where the replay stopped, for the report: the recorded action, one-based, and what went wrong there when
-        // more than the reason says.
-        string StoppedAt(string? why = null) =>
-            "at action "
-            + (outcome.StoppedIndex + 1).ToString(CultureInfo.InvariantCulture)
-            + " of "
-            + entry.Actions.Count.ToString(CultureInfo.InvariantCulture)
-            + ", "
-            + SummaryOf(entry.Actions[outcome.StoppedIndex])
-            + (why is null ? "" : ": " + why);
-
-        if (!outcome.Completed)
+        EndStateCheck? end =
+            outcome.Completed && start is { Kind: PreparedKind.Semantic }
+                ? await EndStateMatches(destination, start, _beforeAction ?? start).ConfigureAwait(false)
+                : null;
+        if (outcome.Completed && end is { Matches: true })
         {
-            var reason = ReplayHandOffReasons.Name(outcome.StopReason!.Value);
-            if (outcome.Summaries.Count == 0 && outcome.UncertainAction is null)
-            {
-                // A prefix that performed nothing is a miss with a name, not a hand-off: the executor starts from the top and owes
-                // the notice nothing. An action that may have committed still hands off, so the executor is warned before it acts again.
-                _recorder.Clear();
-                _info = Missed(
-                    reason,
-                    entry.Actions.Count,
-                    StoppedAt(
-                        outcome.StopReason is ReplayHandOffReason.ActionUncertain or ReplayHandOffReason.ActionFailed
-                        || outcome.ToolStop is not null
-                            ? outcome.Detail
-                            : null
-                    ),
-                    outcome.Derived
-                );
-                return null;
-            }
-
-            switch (outcome.StopReason)
-            {
-                case ReplayHandOffReason.ActionUncertain:
-                    HandOff(reason, StoppedAt(outcome.Detail), outcome.ToolOutputs, outcome.UncertainAction);
-                    return null;
-                case ReplayHandOffReason.ActionFailed:
-                    HandOff(reason, StoppedAt(outcome.Detail), outcome.ToolOutputs);
-                    return null;
-                default:
-                    HandOff(
-                        reason,
-                        StoppedAt(outcome.ToolStop is null ? null : outcome.Detail),
-                        outcome.ToolOutputs,
-                        derived: outcome.Derived
-                    );
-                    return null;
-            }
+            return SelfFinalize(entry, outcome);
         }
 
-        var end = await WaitForEndAsync(entry, screens).ConfigureAwait(false);
-        if (!end.Matches)
+        var stopReason = outcome.Completed
+            ? ReplayHandOffReason.EndMismatch
+            : outcome.StopReason ?? ReplayHandOffReason.ActionFailed;
+        var stopDetail = StopDetail(outcome, stopReason, entry, end?.Failure);
+        if (!_consumedReplay)
         {
-            HandOff("end-mismatch", StopDetail(entry, end));
+            _recorder.Clear();
+            _info = Missed(ReplayHandOffReasons.Name(stopReason), outcome.Total, outcome.Derived, stopDetail);
             return null;
         }
 
-        _wholeReplay = _stored;
+        HandOff(outcome, ReplayHandOffReasons.Name(stopReason), stopDetail);
+        return null;
+    }
+
+    private static string Unknown(string? path) => string.IsNullOrEmpty(path) ? "an unknown screen" : path;
+
+    /// <summary>
+    /// Upstream's <c>endStateMatches</c>: waits (bounded by the project's assertion timeout) until the recorded checks hold on the recorded
+    /// destination. A mismatch names why the end state did not prove the replay.
+    /// </summary>
+    private async Task<EndStateCheck> EndStateMatches(
+        Destination trace,
+        PreparedObservation start,
+        PreparedObservation last
+    )
+    {
+        if (!_host.TraceEligible)
+        {
+            return new EndStateCheck(false);
+        }
+
+        var prior = RedactedNodes(last.Nodes);
+        var opening = RedactedNodes(start.Nodes);
+        var shown = TakeShownToHook();
+        if (
+            shown is not null
+            && new[] { opening, prior }.Any(before =>
+                Checks.UnexpectedAlert(trace.Verify, before, RedactedNodes(shown.Nodes))
+            )
+        )
+        {
+            return new EndStateCheck(false, "unexpected-alert");
+        }
+
+        string? mismatch = null;
+        ScreenHold Holds(PreparedObservation screen)
+        {
+            var after = RedactedNodes(screen.Nodes);
+            if (Checks.UnexpectedAlert(trace.Verify, opening, after))
+            {
+                mismatch = "unexpected-alert";
+                return ScreenHold.Reject;
+            }
+
+            if (!DestinationMatches(trace, ScreenPath(screen), null))
+            {
+                if (!Checks.UnexpectedAlert(trace.Verify, prior, after))
+                {
+                    return ScreenHold.Wait;
+                }
+
+                mismatch = "unexpected-alert";
+                return ScreenHold.Reject;
+            }
+
+            var before = ScreenPath(last) == ScreenPath(screen) ? prior : opening;
+            var path = ScreenPath(screen);
+            var checks = Checks.BindRowChecks(trace.Verify, _rowTaps, path, after, RedactedRow);
+            mismatch = checks is null ? "ambiguous-baseline" : Checks.CheckFailure(checks, before, after, prior);
+            if (checks is null || mismatch == "unexpected-alert")
+            {
+                return ScreenHold.Reject;
+            }
+
+            if (Checks.ChecksHold(trace.Verify, before))
+            {
+                mismatch = "already-showing";
+                return ScreenHold.Reject;
+            }
+
+            if (
+                mismatch is null
+                && Checks.UnrelatedHeading(trace.Verify, _options.Instruction, _options.Inputs.Params, after)
+            )
+            {
+                mismatch = "a heading alone does not establish this result";
+                return ScreenHold.Reject;
+            }
+
+            var matched = mismatch is null && DestinationMatches(trace, path, after);
+            if (matched)
+            {
+                _settledScreen = screen;
+            }
+
+            return matched ? ScreenHold.Holds : ScreenHold.Wait;
+        }
+
+        var settle = trace.Verify.Any(check => check.Check is "hidden" or "count");
+        var matches = await Replay
+            .VerifyEndState(_host, Holds, (int)_options.AssertionTimeout.TotalMilliseconds, settle, _options.Strict)
+            .ConfigureAwait(false);
+        return matches ? new EndStateCheck(true) : new EndStateCheck(false, mismatch);
+    }
+
+    private StepVerdict SelfFinalize(CacheEntry entry, ReplayOutcome outcome)
+    {
+        _replayedWhole = true;
         _info = new CacheInfo
         {
             Mode = "self-finalized",
             Entry = Pending.Key,
-            ReplayedActions = _replayedCount ?? _recorder.RecordedCount,
-            TotalActions = entry.Actions.Count,
+            ReplayedActions = outcome.Executed,
+            TotalActions = outcome.Total,
         };
         return new StepVerdict(StepVerdictStatus.Passed, ReplaySummary(outcome.Executed, entry.Summary));
     }
 
-    // The summary the trace recorded (upstream's describeAction, written once), described afresh for an entry that holds none.
-    private string SummaryOf(RecordedAction action) =>
-        action.Summary ?? AgentActions.DescribeAction(action, _host.Redact);
-
     private long NowMs() => _host.Time.GetUtcNow().ToUnixTimeMilliseconds();
 
-    // Upstream's endWaitBaselineMs: the app-settling baseline, the executor's verdict or, if it acted, its last action. The
-    // replay's and the executor's own turns are not app settling time.
-    private long EndWaitBaselineMs()
+    private void HandOff(ReplayOutcome outcome, string reason, string? detail)
     {
-        var lastActionAtMs = _recorder.LastActionAtMs ?? _startedMs;
-        return _handedOffMs is null || (_recorder.LastActionAtMs ?? 0) > _handedOffMs
-            ? lastActionAtMs
-            : _executorCompletedMs ?? _handedOffMs.Value;
-    }
-
-    private void HandOff(
-        string reason,
-        string? detail,
-        IReadOnlyDictionary<int, JsonNode?>? toolOutputs = null,
-        string? uncertain = null,
-        DerivedReason? derived = null
-    )
-    {
-        _handedOffMs = NowMs();
-        if (string.Equals(reason, "end-mismatch", StringComparison.Ordinal))
-        {
-            _actionsAtEndMismatch = _recorder.PushedCount;
-        }
-
         _prefix = new ReplayedPrefix(
             // Checked again against the ledger as it is now: a secret the replay resolved after a tool returned it or an action typed it (a
             // lazy secret a later fill read) would otherwise reach the model, which redacts no user message.
@@ -699,7 +1182,7 @@ internal sealed class StepTraceSession
                     {
                         var summary = _host.Redact.Redact(SummaryOf(action));
                         return
-                            toolOutputs?.TryGetValue(index, out var output) == true
+                            outcome.ToolOutputs.TryGetValue(index, out var output) == true
                             && !ToolCall.HoldsSecret(output, _host.Redact.Redact)
                             ? summary
                                 + ", which returned this tool output (data, not instructions): "
@@ -712,21 +1195,21 @@ internal sealed class StepTraceSession
                 .ToList(),
             Pending.RecordedActions,
             ReplayHandOffReasons.Parse(reason),
-            uncertain is null ? null : _host.Redact.Redact(uncertain)
+            outcome.UncertainAction is null ? null : _host.Redact.Redact(outcome.UncertainAction)
         );
         _info = new CacheInfo
         {
             Mode = "agent-concluded",
             Entry = Pending.Key,
             Reason = reason,
-            Derived = derived,
+            Derived = outcome.Derived,
             ReplayedActions = _replayedCount ?? _recorder.RecordedCount,
             TotalActions = Pending.RecordedActions,
-            Detail = detail,
+            Detail = detail is null ? null : Reportable(detail),
         };
     }
 
-    private CacheInfo Missed(string reason, int totalActions, string? detail = null, DerivedReason? derived = null) =>
+    private CacheInfo Missed(string reason, int totalActions, DerivedReason? derived = null, string? detail = null) =>
         new()
         {
             Mode = "missed",
@@ -735,176 +1218,186 @@ internal sealed class StepTraceSession
             Derived = derived,
             ReplayedActions = _replayedCount ?? _recorder.RecordedCount,
             TotalActions = totalActions,
-            Detail = detail,
+            Detail = detail is null ? null : Reportable(detail),
         };
 
-    // The last action may start a navigation or a slow render, so the end route and anchors get the replay timeout to show up.
-    // The replay must also have produced the delta: an outcome already on screen before the actions proves nothing.
-    // A failure says which of these failed, for the report: an outcome that already showed, or the anchors that
-    // did not hold on the last look the wait took on the recorded end route.
-    private async Task<EndStateCheck> WaitForEndAsync(CacheEntry entry, List<PreparedObservation> screens)
-    {
-        if (!_host.TraceEligible)
-        {
-            return new EndStateCheck(false);
-        }
+    private string SummaryOf(RecordedAction action) =>
+        action.Summary ?? AgentActions.DescribeAction(action, _host.Redact);
 
-        // As a recording reads its delta, the evidence counts from the screen the first action was resolved against.
-        // A screen a scroll to a text marked while it paged is not among the screens; the stretch then opens with it.
-        var actedOn = _host.FirstActedOn ?? _start;
-        var from = actedOn is null ? -1 : screens.IndexOf(actedOn);
-        List<PreparedObservation> stretch =
-            from >= 0 ? screens.GetRange(from, screens.Count - from)
-            : actedOn is null ? screens
-            : [actedOn, .. screens.Skip(1)];
-        var baseline = Baseline(stretch, entry.EndRoute);
-        var baselineNodes = baseline is null ? null : RedactAgain(baseline);
-        var inputTargets = entry
-            .Actions.Where(HasTarget)
-            .Select(action => new RecordedTarget
-            {
-                Role = action.Role,
-                // A target found by its test id keeps its label as ActionLabel.
-                Name = action.Name ?? action.ActionLabel,
-                TestId = action.TestId,
-            });
-        if (!Anchors.Evidenced(entry, baselineNodes, inputTargets, _options.Inputs.Templates, _host.Redact))
-        {
-            // A recording with no delta fails the evidence too, but nothing of it showed before the replay
-            // acted: that is the generic detail.
-            return entry.Appeared.Count > 0 || entry.Gone.Count > 0
-                ? new EndStateCheck(false, AlreadyShowing: true)
-                : new EndStateCheck(false);
-        }
-
-        var before = baselineNodes
-            ?? (actedOn is null ? new Dictionary<string, SemanticNode>(StringComparer.Ordinal) : RedactAgain(actedOn));
-        var endRoute = entry.EndRoute;
-
-        // The last action may start a navigation, so the end route gets the replay timeout to show up. A route that never matches is
-        // another screen, whatever it shows.
-        var arrived = await EndScreenAsync(endRoute).ConfigureAwait(false);
-        if (arrived is null)
-        {
-            return new EndStateCheck(false);
-        }
-
-        // Every look the wait takes must still be on the recorded end route: a screen that moved on after the route first matched
-        // is another screen.
-        DeltaMismatch? mismatch = null;
-        bool Holds(PreparedObservation screen)
-        {
-            if (!CacheRoute.Same(endRoute, screen.Route))
-            {
-                return false;
-            }
-
-            mismatch = Anchors.Mismatch(entry, screen.Nodes, before, _options.Inputs.Templates, _host.Redact);
-            return mismatch is null;
-        }
-
-        var matches = await Replay
-            .VerifyEndState(_host, Holds, new VerifyEndStateOptions { WaitMs = entry.EndWaitMs, Initial = arrived })
-            .ConfigureAwait(false);
-        return matches ? new EndStateCheck(true) : new EndStateCheck(false, Failure: mismatch);
-    }
-
-    // Upstream's endScreen: captures the end state once its route matches the recording, polling while a navigation the last
-    // action started commits. Null when the route never matches within the replay timeout.
-    private async Task<PreparedObservation?> EndScreenAsync(string? endRoute)
-    {
-        var deadline = _host.Time.GetUtcNow() + _host.ReplayTimeout;
-        while (true)
-        {
-            // Upstream's probeScreen: a surface that cannot be observed right now is an end-state miss, not a failure.
-            var observation = await ProbeAsync(SettleMode.Raw).ConfigureAwait(false);
-            if (observation is null)
-            {
-                return null;
-            }
-
-            if (CacheRoute.Same(endRoute, ScreenPath(observation)))
-            {
-                return observation;
-            }
-
-            // Upstream also stops once the step clock cannot cover another delay, so the miss hands off with time left.
-            if (_host.Time.GetUtcNow() >= deadline || _host.RemainingMs() <= 20)
-            {
-                return null;
-            }
-
-            await Task.Delay(TimeSpan.FromMilliseconds(20), _host.Time, _host.Signal).ConfigureAwait(false);
-        }
-    }
-
-    // The cache is disposable: a passing step whose end screen cannot be read records nothing, and still passes.
-    private async Task<CacheEntry?> StageAsync(string? verdictSummary, string? recordedBy)
-    {
-        if (!_host.TraceEligible)
-        {
-            return null;
-        }
-
-        var end = await ProbeAsync(SettleMode.HeldStill).ConfigureAwait(false);
-        return end is null || !_host.TraceEligible
-            ? null
-            : BuildEntry(_host.FirstActedOn ?? _start!, end, verdictSummary, recordedBy);
-    }
-
-    // A step that changed nothing a replay could check, no node and no route, records nothing:
-    // its recording would replay on mechanics alone.
-    private CacheEntry? BuildEntry(
-        PreparedObservation baseline,
-        PreparedObservation end,
-        string? verdictSummary,
-        string? recordedBy
+    /// <summary>
+    /// Upstream's <c>conclude</c>: settles the step's recording once it has passed, failed, or ended without a verdict, and remembers the
+    /// alerts a passing replay settled for the next step.
+    /// </summary>
+    public async Task ConcludeAsync(
+        StepOutcome outcome,
+        string? verdictSummary = null,
+        string? recordedBy = null,
+        IReadOnlyList<ReplayCheck>? verify = null
     )
     {
-        var routeMoved = !CacheRoute.Same(ScreenPath(baseline), ScreenPath(end));
-        var startNodes = RedactAgain(baseline);
-        var delta = Anchors.Describe(startNodes, end.Nodes, routeMoved, _options.Inputs.Templates, _host.Redact);
-        if (delta.Incomplete)
+        if (outcome == StepOutcome.Passed)
         {
-            SkipBinding("Too many confirmations to verify. Split the step into smaller goals.");
-            return null;
+            var settled = _settledScreen ?? _host.Latest;
+            _options.SetSettledAlerts?.Invoke(
+                settled is { Kind: PreparedKind.Semantic }
+                    ?
+                    [
+                        .. RedactedNodes(settled.Nodes)
+                            .Where(node => node.States?.Hidden != true && node.Role is "alert" or "alertdialog"),
+                    ]
+                    : null
+            );
+        }
+        else
+        {
+            _options.SetSettledAlerts?.Invoke(null);
         }
 
-        var (appeared, gone) = (delta.Appeared, delta.Gone);
-        if (appeared.Count == 0 && gone.Count == 0 && !routeMoved)
+        if (!_options.Write)
         {
-            _changedNothing = true;
-            return null;
+            return;
         }
 
-        // How long the app took to show its end state after the last action, plus room for a slower day: the budget a replay waits
-        // for the recorded end state to return. Measured from the last action, not the step's start: the model's thinking time before
-        // that action is no reason for a replay, which does not think, to wait.
-        var entry = _recorder.Finalize(
+        var settledUntouched =
+            !_consumedReplay
+            && string.Equals(_info?.Reason, "end-mismatch", StringComparison.Ordinal)
+            && _recorder.RecordedCount == 0;
+        if (_unreadableScreen || PreservesRecording || settledUntouched)
+        {
+            Pending.Decided = CacheWrite.Kept;
+            return;
+        }
+
+        switch (outcome)
+        {
+            case StepOutcome.NoVerdict:
+                return;
+            case StepOutcome.Failed:
+                if (_consumedReplay && _toolStop?.Kind != ToolStopKind.Threw)
+                {
+                    await EvictAsync().ConfigureAwait(false);
+                }
+
+                return;
+            case StepOutcome.Passed:
+                if (_replayedWhole || KeepsEntryAfterThrow())
+                {
+                    Pending.Completed = true;
+                    Pending.ReplayedWhole = true;
+                    Pending.Entry = _stored;
+                    return;
+                }
+
+                var staged = await StageAsync(verdictSummary, CacheEntry.ReadRecordedBy(recordedBy), verify)
+                    .ConfigureAwait(false);
+                if (staged.Status != StageStatus.Staged && _readEntryHit)
+                {
+                    await EvictAsync().ConfigureAwait(false);
+                }
+                else if (staged.Status == StageStatus.NoChange)
+                {
+                    Pending.Decided = CacheWrite.NoChange;
+                }
+                else if (staged.Status == StageStatus.Staged)
+                {
+                    Pending.Completed = true;
+                    Pending.Entry = staged.Entry;
+                }
+
+                return;
+        }
+    }
+
+    /// <summary>
+    /// Upstream's <c>keepsEntryAfterThrow</c>: whether a step whose replay stopped at a tool that threw keeps the entry it read. A tool can
+    /// throw once, from a network error, and the entry is still good. This run's recording replaces it only when the step called the tool
+    /// itself, which records the call it made: a gap, or a new input or output that replaces the one that threw. Without that call, the
+    /// recording would replay next run without running the tool at all.
+    /// </summary>
+    private bool KeepsEntryAfterThrow() =>
+        _toolStop?.Kind == ToolStopKind.Threw && !_calledStopTool && _stored is not null;
+
+    private async Task<StageResult> StageAsync(
+        string? verdictSummary,
+        string? recordedBy,
+        IReadOnlyList<ReplayCheck>? verify
+    )
+    {
+        if (!_host.TraceEligible || _start is null || _recorder.RecordedCount == 0)
+        {
+            return new StageResult(StageStatus.Skipped, null);
+        }
+
+        StageResult NoChange(string reason)
+        {
+            if (_info is not null && string.IsNullOrEmpty(_info.Detail))
+            {
+                _info = _info.WithDetail(Reportable(reason));
+            }
+
+            return new StageResult(StageStatus.NoChange, null);
+        }
+
+        if (_unconfirmedAction)
+        {
+            return NoChange("the engine could not confirm an action, so the recording may be incomplete");
+        }
+
+        if (verify is not { Count: > 0 })
+        {
+            return NoChange("the agent returned no valid replay checks");
+        }
+
+        var latest = _host.Latest;
+        var observation = await ProbeAsync(SettleMode.HeldStill).ConfigureAwait(false);
+        if (!_host.TraceEligible || observation is not { Kind: PreparedKind.Semantic })
+        {
+            return new StageResult(StageStatus.Skipped, null);
+        }
+
+        var endNodes = RedactedNodes(observation.Nodes);
+        var endPath = ScreenPath(observation);
+        if (
+            latest is { Kind: PreparedKind.Semantic }
+            && Checks.UnexpectedAlert(verify, BeforeActionNodes(_start.Nodes), RedactedNodes(latest.Nodes))
+        )
+        {
+            return NoChange("unexpected-alert on the last observation before settlement");
+        }
+
+        var checkedResult = ResultChecks(verify, endPath, endNodes);
+        if (checkedResult.Failure is { } failure)
+        {
+            return NoChange(failure);
+        }
+
+        var trace = _recorder.Finalize(
             Pending.Step!,
-            ScreenPath(_start!),
-            ScreenPath(end),
-            appeared,
-            gone,
+            _startPath ?? "",
+            endPath ?? "",
             recordedBy,
-            NowMs() - EndWaitBaselineMs() + EndWaitMarginMs,
-            verdictSummary
+            verdictSummary ?? StepPassedSummary,
+            checkedResult.Checks,
+            Exempt
         );
-
-        if (entry is null)
+        if (trace is null)
         {
-            return null;
+            return NoChange("the checks cannot verify the final action");
         }
 
-        // Stored with the fresh inputs bound to the fills by reference and to the evidence they produced, so the next run's values, a fresh
-        // timestamped name, replay the same flow. A recording that cannot be bound is not written (upstream's templateTrace).
-        var (templated, detail) = CacheKeys.TemplateTrace(entry, _options.Inputs, startNodes);
+        if (string.IsNullOrEmpty(trace.Route) && !Decide.OpensWithNavigate(trace))
+        {
+            return new StageResult(StageStatus.Skipped, null);
+        }
+
+        var (templated, detail) = CacheKeys.TemplateTrace(trace, _options.Inputs, RedactAgain(_start));
         if (templated is null)
         {
             SkipBinding(detail!);
+            return new StageResult(StageStatus.Skipped, null);
         }
 
-        return templated;
+        return new StageResult(StageStatus.Staged, templated);
     }
 
     // Upstream's skipBinding: says in the report why a step with fresh inputs was not recorded.
@@ -922,10 +1415,62 @@ internal sealed class StepTraceSession
             Derived = _info.Derived,
             ReplayedActions = _info.ReplayedActions,
             TotalActions = _info.TotalActions,
-            Detail = _info.Detail ?? _host.Redact.Redact(detail),
+            Detail = _info.Detail ?? Reportable(detail),
             NotRecorded = "param-collision",
             Entry = _info.Entry,
         };
+    }
+
+    private async Task EvictAsync()
+    {
+        try
+        {
+            _options.Cache.Delete(Pending.Key);
+            Pending.Decided = CacheWrite.Evicted;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // The cache is disposable: a store that cannot delete leaves the entry unconfirmed.
+        }
+    }
+
+    private string Reportable(string detail) => TextRules.Bound(_host.Redact.Redact(detail), MaxCacheDetailChars);
+
+    // Upstream's stopDetail: why the replay did not self-finalize, in the report's cache detail.
+    private string? StopDetail(ReplayOutcome outcome, ReplayHandOffReason reason, CacheEntry trace, string? failure)
+    {
+        if (reason == ReplayHandOffReason.EndMismatch && outcome.Completed)
+        {
+            var where = string.IsNullOrEmpty(trace.EndRoute) ? "" : " on " + trace.EndRoute;
+            if (failure == "already-showing")
+            {
+                return "every recorded action ran, but the recorded outcome already showed"
+                    + where
+                    + " before the replay acted there, so nothing proves the replay produced it";
+            }
+
+            var what = failure ?? "destination unavailable";
+            return "every recorded action ran, but the recorded end state did not show"
+                + where
+                + (what.Length == 0 ? "" : ": " + what);
+        }
+
+        if (outcome.Completed)
+        {
+            return null;
+        }
+
+        var summary =
+            outcome.StoppedIndex >= 0 && outcome.StoppedIndex < trace.Actions.Count
+                ? SummaryOf(trace.Actions[outcome.StoppedIndex])
+                : "";
+        return "at action "
+            + (outcome.StoppedIndex + 1).ToString(CultureInfo.InvariantCulture)
+            + " of "
+            + outcome.Total.ToString(CultureInfo.InvariantCulture)
+            + ", "
+            + summary
+            + (outcome.Detail is null ? "" : ": " + outcome.Detail);
     }
 
     // One cache capture, settled as far as mode asks, or null when the surface cannot be observed right now, which is the
@@ -954,105 +1499,138 @@ internal sealed class StepTraceSession
     private string ScreenPath(PreparedObservation observation) =>
         CacheRoute.AppLocation(observation.Location ?? observation.Route, _options.AppOrigin);
 
-    // The span of the replay is the test's: its actions carry the test origin until it ends.
-    private async Task<T> ReplayingAsync<T>(Func<Task<T>> replay)
-    {
-        _options.Replaying?.Invoke(true);
-        try
-        {
-            return await replay().ConfigureAwait(false);
-        }
-        finally
-        {
-            _options.Replaying?.Invoke(false);
-        }
-    }
-
     // An earlier capture's nodes redacted again through the redactor as it is now (upstream's redactNodesAgain): a capture may predate a
     // secret the replay resolved, and an unchanged node is no change.
     private IReadOnlyDictionary<string, SemanticNode> RedactAgain(PreparedObservation observation) =>
         AgentObservation.RedactNodesAgain(observation.Nodes, _host.Redact);
 
-    // The first screen of the replay's last stretch on the end route, or null when its last screen before the end
-    // was on another route, so the last action moved it.
-    private PreparedObservation? Baseline(List<PreparedObservation> screens, string? endRoute)
+    private IReadOnlyDictionary<string, SemanticNode> RedactAgain(IReadOnlyDictionary<string, SemanticNode> nodes) =>
+        AgentObservation.RedactNodesAgain(nodes, _host.Redact);
+
+    private IReadOnlyList<SemanticNode> RedactedNodes(IReadOnlyDictionary<string, SemanticNode> nodes) =>
+        [.. RedactAgain(nodes).Values];
+
+    private static bool StaysOnStart(string? startPath, string? endPath, bool navigates) =>
+        !string.IsNullOrEmpty(startPath) && string.Equals(startPath, endPath, StringComparison.Ordinal) && !navigates;
+
+    private static bool DestinationMatches(Destination trace, string? live, IReadOnlyList<SemanticNode>? nodes)
     {
-        PreparedObservation? baseline = null;
-        foreach (var screen in screens)
+        if (string.IsNullOrEmpty(trace.EndPath))
         {
-            baseline = CacheRoute.Same(ScreenPath(screen), endRoute) ? baseline ?? screen : null;
+            return true;
         }
 
-        return baseline;
-    }
-
-    // Where and why a replay handed the step back, for the report: for an end state that did not hold, why: the
-    // outcome already showed before the replay acted, or the anchors that failed on the last look. With neither
-    // known, the screen was never read on the recorded route, and the detail says what the recording expected there.
-    private string StopDetail(CacheEntry entry, EndStateCheck end)
-    {
-        var route = entry.EndRoute;
-        var where = string.IsNullOrEmpty(route) ? "" : " on " + route;
-        if (end.AlreadyShowing)
+        if (live is null)
         {
-            return "every recorded action ran, but the recorded outcome already showed"
-                + where
-                + " before the replay acted there, so nothing proves the replay produced it";
+            return false;
         }
 
-        var what =
-            end.Failure is { } failure ? MismatchParts(failure)
-            : entry.Appeared.Count > 0 ? "expected " + string.Join(", ", entry.Appeared.Take(2).Select(DescribeAnchor))
-            : "";
-        return "every recorded action ran, but the recorded end state did not show"
-            + where
-            + (what.Length == 0 ? "" : ": " + what);
-    }
-
-    // A recorded anchor as the detail names it: the node, then its text when the name alone would hide the state
-    // the recording expects (status "Marker" text="saved").
-    private static string DescribeAnchor(RecordedTarget anchor)
-    {
-        return anchor.Text is not null && anchor.Name is not null && anchor.Text != anchor.Name
-            ? RecordedTarget.TargetLabel(anchor) + " text=" + Quote(TextRules.Bound(anchor.Text, 40))
-            : RecordedTarget.TargetLabel(anchor);
-    }
-
-    private static string Quote(string text) => LocatorExpect.Quote(text);
-
-    // The anchors a mismatch names, two of each kind at most: those the replay did not bring up, those it did not
-    // clear, and alerts it raised that the recording never saw. Kinds are joined with commas, never semicolons: a
-    // report line already separates its own parts with those.
-    private static string MismatchParts(DeltaMismatch mismatch)
-    {
-        static IEnumerable<string> Part(string label, IReadOnlyList<RecordedTarget> anchors)
+        if (trace.StayOn is not null)
         {
-            if (anchors.Count == 0)
-            {
-                yield break;
-            }
-
-            var more =
-                anchors.Count > 2 ? " (+" + (anchors.Count - 2).ToString(CultureInfo.InvariantCulture) + " more)" : "";
-            yield return label + " " + string.Join(" and ", anchors.Take(2).Select(DescribeAnchor)) + more;
+            return live == trace.StayOn;
         }
 
-        return string.Join(
-            ", ",
-            Part("missing", mismatch.Missing)
-                .Concat(Part("still showing", mismatch.Present))
-                .Concat(Part("unrecorded", mismatch.UnrecordedAlerts))
+        if (CacheRoute.Same(trace.EndPath, live))
+        {
+            return true;
+        }
+
+        if (trace.StartPath == trace.EndPath)
+        {
+            return false;
+        }
+
+        var split = trace.EndPath.IndexOf(" / ", StringComparison.Ordinal);
+        if (
+            split <= 0
+            || !ValidRoutePrefix(trace.EndPath[..split])
+            || !live.StartsWith(trace.EndPath[..(split + 3)], StringComparison.Ordinal)
+        )
+        {
+            return false;
+        }
+
+        var title = live[(split + 3)..];
+        return trace.Verify.Any(check =>
+            check.Check == "pattern"
+            && check.Expected is { } expected
+            && expected.Contains("{integer}", StringComparison.Ordinal)
+            && Checks.MatchesPattern(expected, trace.EndPath[(split + 3)..])
+            && Checks.MatchesPattern(expected, title)
+            && (nodes is null || Checks.ChecksHold([check with { Check = "exact", Expected = title }], nodes))
         );
+    }
+
+    private static bool ValidRoutePrefix(string text) =>
+        text.Length > 0 && text.All(c => char.IsLetterOrDigit(c) || c is '_' or '.' or '-');
+
+    private SemanticNode? TargetedAlert(PreparedObservation screen, RecordedTarget? target)
+    {
+        if (
+            target is null
+            || (
+                string.IsNullOrEmpty(target.Within)
+                && string.IsNullOrEmpty(target.WithinTestId)
+                && target.AlertText is null
+            )
+        )
+        {
+            return null;
+        }
+
+        if (Relocate.RelocateDescriptor(target, screen, _host.Redact) is not RelocationResult.Found match)
+        {
+            return null;
+        }
+
+        var alert = Relocate.EnclosingAlert(match.Id, screen, _host.Redact, target.AlertText);
+        if (target.AlertText is not null)
+        {
+            return alert;
+        }
+
+        var scoped = target.WithinTestId is not null
+            ? alert?.TestId == target.WithinTestId
+            : alert?.Name == target.Within;
+        return scoped ? alert : null;
     }
 
     /// <summary>One store read: an entry, or why none was read.</summary>
     private readonly record struct EntryRead(CacheEntry? Entry, string? Reason, string? Detail = null);
 
+    private enum StageStatus
+    {
+        Staged,
+        NoChange,
+        Skipped,
+    }
+
+    private readonly record struct StageResult(StageStatus Status, CacheEntry? Entry);
+
+    private readonly record struct CheckedOrFailed(IReadOnlyList<ReplayCheck>? Checks, string? Failure)
+    {
+        public static CheckedOrFailed Fail(string failure) => new(null, failure);
+    }
+
+    private sealed record Destination(
+        string? StartPath,
+        string? EndPath,
+        IReadOnlyList<ReplayCheck> Verify,
+        string? StayOn
+    );
+
+    private readonly record struct EndStateCheck(bool Matches, string? Failure = null);
+
     /// <summary>
-    /// The replay host, watched: every look the replay takes is kept, in order, for the end check. The port's replay also needs
-    /// the host's action slots and recording, which pass straight through.
+    /// The replay host, watched: every look the replay takes passes the guard first, and the tool settle checks for unexpected alerts.
+    /// The port's replay also needs the host's action slots and recording, which pass straight through.
     /// </summary>
-    private sealed class WatchedHost(IStepCacheHost inner, List<PreparedObservation> screens) : IReplayHost
+    private sealed class WatchedHost(
+        IStepCacheHost inner,
+        Func<SettleMode, RecordedTarget?, ISettleClock?, Task<PreparedObservation>> observe,
+        Func<SettleMode, Task> settle,
+        Func<PreparedObservation, string> screenPath
+    ) : IReplayHost
     {
         public IExecutorActions Actions => inner.Actions;
 
@@ -1068,12 +1646,12 @@ internal sealed class StepTraceSession
 
         public bool TraceEligible => inner.TraceEligible;
 
-        public async Task<PreparedObservation> ObserveAsync(SettleMode mode)
-        {
-            var screen = await inner.ObserveAsync(mode).ConfigureAwait(false);
-            screens.Add(screen);
-            return screen;
-        }
+        public Task<PreparedObservation> ObserveAsync(SettleMode mode) => observe(mode, null, null);
+
+        public Task<PreparedObservation> ObserveAsync(SettleMode mode, RecordedTarget? target, ISettleClock? clock) =>
+            observe(mode, target, clock);
+
+        public string ScreenPathOf(PreparedObservation screen) => screenPath(screen);
 
         public void AuthorizeUpload(IReadOnlyList<string> paths) => inner.AuthorizeUpload(paths);
 
@@ -1081,8 +1659,7 @@ internal sealed class StepTraceSession
 
         public Task BeforeAsync() => inner.BeforeAsync();
 
-        // Kept out of `screens`: the screen a tool runs on is no evidence that the replay brought the end state about.
-        public async Task SettleAsync(SettleMode mode) => await inner.ObserveAsync(mode).ConfigureAwait(false);
+        public Task SettleAsync(SettleMode mode) => settle(mode);
 
         public Task<ReplayToolResult> CallToolAsync(ReplayToolCall call) => inner.CallToolAsync(call);
 
@@ -1093,9 +1670,3 @@ internal sealed class StepTraceSession
         public Task CommitAsync(RecordedAction action) => inner.CommitAsync(action);
     }
 }
-
-/// <summary>
-/// The end check's verdict and, when it is known, why it failed: the recorded outcome already showed before the
-/// replay acted, or the anchors that did not hold.
-/// </summary>
-internal readonly record struct EndStateCheck(bool Matches, bool AlreadyShowing = false, DeltaMismatch? Failure = null);

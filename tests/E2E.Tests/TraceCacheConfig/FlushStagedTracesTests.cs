@@ -16,12 +16,12 @@ public sealed class FlushStagedTracesTests
     private static readonly string KeyB = new('b', 64);
 
     [Fact]
-    public void Writes_only_what_a_later_verification_step_confirmed_even_when_the_attempt_passed()
+    public void Writes_only_the_acts_the_settlement_confirmed_and_evicts_an_unconfirmed_trailing_one()
     {
         var store = new MemoryCache();
         store.Write(KeyB, Trace("stale trailing flow"));
 
-        // A trailing act nothing asserted on: the attempt passing is not a check.
+        // Flush writes only acts the settlement marked verified; an unverified trailing act is withheld and evicted.
         E2ESession.Flush(
             store,
             [Recorded(KeyA, "one", verified: true), Recorded(KeyB, "two", verified: false)],
@@ -39,6 +39,108 @@ public sealed class FlushStagedTracesTests
         E2ESession.Flush(store, [Recorded(KeyA, "unchecked", verified: false)], preserve: false);
 
         Assert.Empty(store.Entries);
+    }
+
+    /// <summary>
+    /// Upstream's <c>passed</c> of <c>AttemptSettlement</c>: a passed attempt confirms every completed step, even when no check ran
+    /// after it, and each staged kind settles as upstream does (<c>write</c> saved, <c>keep</c> kept).
+    /// </summary>
+    [Fact]
+    public void Confirms_completed_steps_when_the_attempt_passed_and_keeps_or_evicts_by_staged_kind()
+    {
+        var store = new MemoryCache();
+        store.Write(KeyB, Trace("replayed flow"));
+        var context = new AgentCacheContext(CacheMode.ReadWrite, store, ReplayEligible: true, Strict: null)
+        {
+            Staged =
+            [
+                new PendingAct
+                {
+                    Key = KeyA,
+                    Completed = true,
+                    Entry = Trace("confirmed by the passed attempt"),
+                    Completion = new TraceStep
+                    {
+                        Index = 1,
+                        FirstCheck = 2,
+                        CompletionOrder = 1,
+                    },
+                },
+                new PendingAct
+                {
+                    Key = KeyB,
+                    Completed = true,
+                    ReadEntry = true,
+                    ConsumedReplay = true,
+                    ReplayedWhole = true,
+                    Entry = store.Read(KeyB).Entry,
+                    Step = Step(),
+                    Completion = new TraceStep
+                    {
+                        Index = 3,
+                        FirstCheck = 4,
+                        CompletionOrder = 3,
+                    },
+                },
+            ],
+        };
+
+        var writes = CacheContexts.SettleStagedTraces(
+            context,
+            new AttemptSettlement(LastVerifiedStepIndex: -1, ImplicatesUnconfirmed: true, Survived: [], Passed: true)
+        );
+
+        Assert.True(store.Entries.ContainsKey(KeyA));
+        Assert.True(store.Entries.ContainsKey(KeyB));
+        Assert.Equal(CacheWrite.Saved, writes[1]);
+        Assert.Equal(CacheWrite.Kept, writes[3]);
+    }
+
+    /// <summary>An unconfirmed completed step is withheld as <c>unconfirmed</c> and a kept entry is evicted when the failure implicates it.</summary>
+    [Fact]
+    public void Withholds_unconfirmed_completed_steps_and_evicts_a_kept_entry_when_the_failure_implicates_them()
+    {
+        var store = new MemoryCache();
+        store.Write(KeyB, Trace("replayed flow"));
+        var context = new AgentCacheContext(CacheMode.ReadWrite, store, ReplayEligible: true, Strict: null)
+        {
+            Staged =
+            [
+                new PendingAct
+                {
+                    Key = KeyA,
+                    Completed = true,
+                    Entry = Trace("unconfirmed write"),
+                    Completion = new TraceStep { Index = 1, CompletionOrder = 1 },
+                },
+                new PendingAct
+                {
+                    Key = KeyB,
+                    Completed = true,
+                    ReadEntry = true,
+                    ConsumedReplay = true,
+                    ReplayedWhole = true,
+                    Entry = store.Read(KeyB).Entry,
+                    Step = Step(),
+                    Completion = new TraceStep
+                    {
+                        Index = 3,
+                        FirstCheck = 4,
+                        CompletionOrder = 3,
+                    },
+                },
+            ],
+        };
+
+        var writes = CacheContexts.SettleStagedTraces(
+            context,
+            new AttemptSettlement(LastVerifiedStepIndex: 0, ImplicatesUnconfirmed: true, Survived: [], Passed: false)
+        );
+
+        Assert.False(store.Entries.ContainsKey(KeyA));
+        Assert.False(store.Entries.ContainsKey(KeyB));
+        Assert.Equal(CacheWrite.Unconfirmed, writes[1]);
+        Assert.Equal(CacheWrite.Evicted, writes[3]);
     }
 
     [Fact]
@@ -272,6 +374,29 @@ public sealed class FlushStagedTracesTests
     }
 
     [Fact]
+    public void Invalidates_later_acts_when_an_earlier_prompt_or_parameter_changes()
+    {
+        static string Payment(string instruction, int quantity)
+        {
+            var context = Fresh();
+            var agent = new ResolvedAgent { Name = "buyer" };
+            context.ClaimKey(
+                instruction,
+                new Dictionary<string, object?> { ["quantity"] = quantity },
+                agent,
+                out _,
+                out _
+            );
+            context.ClaimKey("open cart", null, agent, out _, out _);
+            return context.ClaimKey("pay", null, agent, out _, out _);
+        }
+
+        Assert.Equal(Payment("add mugs", 3), Payment("add mugs", 3));
+        Assert.NotEqual(Payment("add mugs", 3), Payment("add mugs", 4));
+        Assert.NotEqual(Payment("add mugs", 3), Payment("add books", 3));
+    }
+
+    [Fact]
     public void Claims_a_key_per_agent_and_per_agent_context_so_one_agent_never_replays_anothers_recording()
     {
         var buyer = Claim(Fresh(), "buyer", null);
@@ -281,10 +406,18 @@ public sealed class FlushStagedTracesTests
         Assert.Equal(3, new HashSet<string> { buyer, admin, monthly }.Count);
         Assert.Equal(buyer, Claim(Fresh(), "buyer", null));
 
-        // Another agent calling the same instruction first does not renumber this agent's occurrence.
+        // The previous act's key chains into this one, so an earlier prompt or parameter change invalidates it.
         var shared = Fresh();
         Claim(shared, "admin", null);
-        Assert.Equal(buyer, Claim(shared, "buyer", null));
+        var following = shared.ClaimKey(
+            "approve the order",
+            null,
+            new ResolvedAgent { Name = "buyer" },
+            out var followingCallIndex,
+            out _
+        );
+        Assert.Equal(0, followingCallIndex);
+        Assert.NotEqual(buyer, following);
     }
 
     [Fact]
@@ -315,6 +448,7 @@ public sealed class FlushStagedTracesTests
         entry.Route = "/";
         entry.EndRoute = "/customers";
         entry.Actions = [new RecordedAction { Kind = "navigate", Url = "/customers" }];
+        entry.Verify = [new ReplayCheck { Text = "Done", Check = "visible" }];
         return entry;
     }
 

@@ -11,6 +11,22 @@ namespace E2E.Tests.TraceCacheStale;
 /// <summary>Upstream's <c>describe('cached action on a stale node')</c> of <c>tests/integration/trace-cache-stale.test.ts</c>.</summary>
 public sealed class CachedActionOnAStaleNodeTests
 {
+    private static StepVerdict Moved() =>
+        new(
+            StepVerdictStatus.Passed,
+            "moved",
+            Verify:
+            [
+                new ReplayCheck
+                {
+                    Role = "status",
+                    Name = "Result",
+                    Check = "exact",
+                    Expected = "Moved",
+                },
+            ]
+        );
+
     private sealed class ScriptedNode
     {
         public required string Id { get; set; }
@@ -181,7 +197,7 @@ public sealed class CachedActionOnAStaleNodeTests
                 status.Text = "Moved";
             }
 
-            return new StepVerdict(StepVerdictStatus.Passed, "moved");
+            return Moved();
         });
         Task<ReportStep> Run(string? change = null, bool strictCache = false)
         {
@@ -286,7 +302,7 @@ public sealed class CachedActionOnAStaleNodeTests
                 status.Text = "Moved";
             }
 
-            return new StepVerdict(StepVerdictStatus.Passed, "moved");
+            return Moved();
         });
         Task<ReportStep> Replay(string placeholder, bool strictCache)
         {
@@ -392,7 +408,7 @@ public sealed class CachedActionOnAStaleNodeTests
             calls++;
             await context.ObserveAsync();
             await context.Actions.DragAsync(new ExecutorTarget("card"), new ExecutorTarget("slot-0"));
-            return new StepVerdict(StepVerdictStatus.Passed, "moved");
+            return Moved();
         });
 
         try

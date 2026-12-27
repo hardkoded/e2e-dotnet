@@ -153,11 +153,11 @@ Text downloads are redacted only when they are UTF-8 without NUL bytes; other fi
 - End every test that runs an agent goal with a verifying check: a locator
   matcher (`Expect.That(locator)`, which reads at 0, 20, and 50 ms, then every
   100 ms from its start), an engine matcher
-  (`Expect.That(Browser).ToHaveURLAsync`), or `Agent.AssertAsync`. A passing
-  one confirms only the `ActAsync` calls that finished before the check
-  started, across all clients in the test, so they can be recorded and
-  replayed without model calls (await concurrent actions before the final
-  check), and so do `locator.WaitForAsync`,
+  (`Expect.That(Browser).ToHaveURLAsync`), or `Agent.AssertAsync`. Each
+  passing `ActAsync` records its own replay checks; a passing check keeps the
+  recordings of the `ActAsync` calls that finished before it started, across
+  all clients in the test, when a later step fails (await concurrent actions
+  before the final check), and so do `locator.WaitForAsync`,
   `WebScreenMembers.WaitForURLAsync`, `WebContext.WaitForURLAsync`, and `Agent.WaitForAsync`. Reads,
   `Expect.Poll`, and plain-value checks confirm nothing (topic `agent`,
   "The replay cache").
@@ -498,9 +498,10 @@ Grow a test that spans several screens one screen at a time when you have
 not checked its steps live: write up to the next screen you have not seen
 pass, end it with a temporary check of that screen, run it, then replace
 the check with the next part. The finished test keeps only its outcome
-checks, in the assert block. An `ActAsync` that a later check confirmed
-replays from the cache with no model call, and the cache keeps those entries
-when a later line fails, so each run pays model calls only for its new part.
+checks, in the assert block. An `ActAsync` whose replay checks passed
+replays from the cache with no model call; a later passing wait or check keeps
+its recording when a later line fails, so each run pays model calls only for
+its new part.
 That holds for a first attempt with a read-write cache: a retry never replays,
 and in CI the cache is read-only by default, so grow the test outside CI and
 without an NUnit `[Retry]` (cache modes: topic `running`). Keep the title and

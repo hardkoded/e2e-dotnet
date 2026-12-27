@@ -2,12 +2,14 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Engine;
+
 namespace E2E.Tests.TraceCacheReplay;
 
 /// <summary>
 /// .NET-only: the port has no runner, so the two-targets and repeat-each describes of upstream's
 /// <c>trace-cache-replay.test.ts</c> run one test body per session over a shared cache directory. Each body is the
-/// billing flow's one act step, in the session <see cref="ConfigTests.StartAsync"/> opens.
+/// billing flow's one act step.
 /// </summary>
 internal static class TraceCacheReplayHarness
 {
@@ -15,13 +17,51 @@ internal static class TraceCacheReplayHarness
     public static async Task<(ActResult Result, int ModelCalls)> RunTargetAsync(string directory, string? target)
     {
         var calls = 0;
-        await using var session = await ConfigTests.StartAsync(
-            directory,
-            CacheMode.ReadWrite,
-            strict: false,
-            "Upgrade to Pro",
-            () => calls++,
-            targetName: target
+        var model = new ScriptedModel(request =>
+        {
+            var text = string.Join('\n', request.Messages.Select(message => message.Content));
+            if (text.Contains("Decide whether the instruction is true", StringComparison.Ordinal))
+            {
+                return text.Contains("Prorated", StringComparison.Ordinal)
+                    ? ModelResponses.Done("passed", "The invoice is prorated.")
+                    : ModelResponses.Done("failed", "No prorated amount.", "ASSERTION_FAILED");
+            }
+
+            calls++;
+            return text.Contains("Tapped", StringComparison.Ordinal)
+                ? ModelResponses.Call(
+                    E2E.VerdictTool.Name,
+                    new
+                    {
+                        status = "passed",
+                        summary = "Upgraded to Pro.",
+                        verify = new object[]
+                        {
+                            new
+                            {
+                                role = "status",
+                                name = "Pro",
+                                check = "visible",
+                            },
+                        },
+                    }
+                )
+                : ModelResponses.Tap("button", "Upgrade to Pro");
+        });
+        await using var session = await E2ESession.StartAsync(
+            new E2ESessionOptions
+            {
+                Definition = E2E.Engine.DocumentEngine.Create(BillingWorld.Create("Upgrade to Pro")),
+                Model = model,
+                BaseUrl = "https://billing.test",
+                Cache = new FileStepCache(directory),
+                CacheEnabled = true,
+                CacheMode = CacheMode.ReadWrite,
+                TestTitle = "billing > upgrades",
+                TargetName = target,
+                ActionTimeout = TimeSpan.FromMilliseconds(300),
+                ReplayTimeout = TimeSpan.FromMilliseconds(300),
+            }
         );
         await session.Screen.NavigateAsync("/settings/billing");
         var result = await session.Agent.ActAsync("upgrade the workspace to the Pro plan");

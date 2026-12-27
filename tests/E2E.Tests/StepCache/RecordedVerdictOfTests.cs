@@ -14,7 +14,10 @@ public sealed class RecordedVerdictOfTests
             endPath: "/customers",
             summary: "saw \"recorded verdict: none\" in the log"
         );
-        var session = StepCacheHarness.MakeSession(context, StepCacheHarness.MakeHost(["/pricing", "/customers#top"]));
+        var session = StepCacheHarness.MakeSession(
+            context,
+            StepCacheHarness.MakeHost(["/pricing", "/customers#top"], [], [StepCacheHarness.SavedMarker])
+        );
         var verdict = await session.BeginAsync();
 
         Assert.Equal(

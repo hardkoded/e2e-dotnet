@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Engine;
 using E2E.Internal;
 
 namespace E2E;
@@ -39,6 +40,9 @@ internal sealed record AgentCacheContext(
 
     /// <summary>Upstream's <c>staged</c>: the acts this context's agent ran, which settle when the context's session ends. Null when the attempt settles them.</summary>
     public List<PendingAct>? Staged { get; init; }
+
+    /// <summary>Upstream's <c>settledAlerts</c>: the alerts on screen when the step's replay passed, so a replay's own alert does not stop the next step.</summary>
+    public IReadOnlyList<SemanticNode>? SettledAlerts { get; set; }
 }
 
 /// <summary>What <see cref="AgentCacheContext.ClaimKey"/> claimed: the key's hash, the zero-based repeat of its signature, and the parts of the key outside the step.</summary>
@@ -54,10 +58,14 @@ internal sealed record ClaimedTraceKey(string Key, int CallIndex, TraceKeyContex
 /// Failures the attempt went on after, which only a program without a test around it does: each settles the entries it found unconfirmed as that
 /// failure does, whatever passed later. Steps completed after it are judged by the checks that follow them.
 /// </param>
+/// <param name="Passed">
+/// Whether the attempt itself passed: then every completed step is confirmed, even when no check ran after it (upstream's <c>passed</c>).
+/// </param>
 internal sealed record AttemptSettlement(
     int LastVerifiedStepIndex,
     bool ImplicatesUnconfirmed,
-    IReadOnlyList<SurvivedFailure> Survived
+    IReadOnlyList<SurvivedFailure> Survived,
+    bool Passed = false
 );
 
 /// <summary>One failed step an attempt went on after, and the staged entries it found unconfirmed. Upstream's <c>SurvivedFailure</c> (<c>cache/context.ts</c>).</summary>
@@ -85,6 +93,9 @@ internal sealed class TraceStep
 
     /// <summary>Order among completed agent steps, or <see cref="int.MaxValue"/> until the step passes.</summary>
     public int CompletionOrder { get; set; } = int.MaxValue;
+
+    /// <summary>Upstream's <c>reportWriteFailure</c>: reports why the settlement could not write the step's recording.</summary>
+    public Action<string>? ReportWriteFailure { get; init; }
 }
 
 /// <summary>Upstream's <c>cache/context.ts</c>: the per-attempt cache context. .NET-only name: <c>Context</c> would collide with <c>E2ESession.Context</c>.</summary>
@@ -113,7 +124,8 @@ internal static class CacheContexts
         }
 
         var strict = cache.Strict;
-        var mode = strict ? CacheMode.ReadOnly : cache.Mode ?? CacheMode.ReadWrite;
+        var mode =
+            strict || cache.Store is { Writable: false } ? CacheMode.ReadOnly : cache.Mode ?? CacheMode.ReadWrite;
         var store = cache.Store
             ?? new FileStepCache(cache.Directory, FileStepCache.MaxCacheWireBytes, mode == CacheMode.ReadWrite);
         return new AgentCacheContext(
@@ -160,6 +172,7 @@ internal static class CacheContexts
         var project = Identity.ProjectIdentity(projectId);
         var indexers = new Dictionary<string, Func<TraceCallSignature, int>>(StringComparer.Ordinal);
         var gate = new Lock();
+        string? previousKey = null;
         return (instruction, parameters, agent) =>
         {
             var signature = Identity.TraceCallSignature(Identity.ActKind, instruction, CacheKeys.Project(parameters));
@@ -183,9 +196,12 @@ internal static class CacheContexts
                         agent,
                         CacheKeys.ReplayPolicyVersion,
                         actor
-                    )
+                    ),
+                    previousKey
                 );
-                return new ClaimedTraceKey(Identity.TraceCacheKeyHash(key), callIndex, Identity.KeyContext(key));
+                var keyHash = Identity.TraceCacheKeyHash(key);
+                previousKey = keyHash;
+                return new ClaimedTraceKey(keyHash, callIndex, Identity.KeyContext(key));
             }
         };
     }
@@ -239,7 +255,8 @@ internal static class CacheContexts
                 failure is null
                 && act.Completion is { } completed
                 && Stands(act) is not null
-                && completed.FirstCheck <= settlement.LastVerifiedStepIndex;
+                && completed.FirstCheck != int.MaxValue
+                && (settlement.Passed || completed.FirstCheck <= settlement.LastVerifiedStepIndex);
         }
 
         var writes = E2ESession.Flush(context.Store, acts, act =>

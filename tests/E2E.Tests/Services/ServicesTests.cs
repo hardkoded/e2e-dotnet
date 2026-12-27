@@ -819,11 +819,27 @@ public sealed class ServicesTests
                 0 => ModelResponses.Tap("button", "Start"),
                 1 => ModelResponses.Call("read_inbox", new { }),
                 2 => ModelResponses.Tap("button", "Finish"),
-                _ => ModelResponses.Done(
-                    "passed",
-                    call.ToolResults!.Any(result => result.Contains("from the call", StringComparison.Ordinal))
-                        ? "from the call"
-                        : "nothing read"
+                _ => ModelResponses.Call(
+                    "complete_step",
+                    new
+                    {
+                        status = "passed",
+                        summary = call.ToolResults!.Any(result =>
+                            result.Contains("from the call", StringComparison.Ordinal)
+                        )
+                            ? "from the call"
+                            : "nothing read",
+                        verify = new[]
+                        {
+                            new
+                            {
+                                role = "status",
+                                name = "Progress",
+                                check = "exact",
+                                expected = "Done",
+                            },
+                        },
+                    }
                 ),
             };
         });
@@ -928,14 +944,28 @@ public sealed class ServicesTests
                 return ModelResponses.Tap("button", "Finish");
             }
 
-            return ModelResponses.Done(
-                "passed",
-                call.ToolResults?.FirstOrDefault(result =>
-                    result.StartsWith("code", StringComparison.Ordinal)
-                    || result.StartsWith("ada", StringComparison.Ordinal)
-                    || result.StartsWith("note", StringComparison.Ordinal)
-                )
-                    ?? "nothing read"
+            return ModelResponses.Call(
+                "complete_step",
+                new
+                {
+                    status = "passed",
+                    summary = call.ToolResults?.FirstOrDefault(result =>
+                        result.StartsWith("code", StringComparison.Ordinal)
+                        || result.StartsWith("ada", StringComparison.Ordinal)
+                        || result.StartsWith("note", StringComparison.Ordinal)
+                    )
+                        ?? "nothing read",
+                    verify = new[]
+                    {
+                        new
+                        {
+                            role = "status",
+                            name = "Progress",
+                            check = "exact",
+                            expected = "Done",
+                        },
+                    },
+                }
             );
         });
         AgentToolFactory readInbox = services =>
@@ -1061,7 +1091,24 @@ public sealed class ServicesTests
                 1 => ModelResponses.Call("read_code", new { address = "ada@test" }),
                 2 => ModelResponses.Fill("textbox", "Code", read.Length == 0 ? "no code" : read),
                 3 => ModelResponses.Tap("button", "Verify"),
-                _ => ModelResponses.Done("passed", $"signed in with {code}"),
+                _ => ModelResponses.Call(
+                    "complete_step",
+                    new
+                    {
+                        status = "passed",
+                        summary = $"signed in with {code}",
+                        verify = new[]
+                        {
+                            new
+                            {
+                                role = "status",
+                                name = "Status",
+                                check = "exact",
+                                expected = "Verified",
+                            },
+                        },
+                    }
+                ),
             };
         });
         AgentToolFactory readCode = services =>
@@ -1195,7 +1242,24 @@ public sealed class ServicesTests
             {
                 return (call.ToolResults?.Count ?? 0) == 0
                     ? ModelResponses.Tap("button", "Continue")
-                    : ModelResponses.Done("passed", "done");
+                    : ModelResponses.Call(
+                        "complete_step",
+                        new
+                        {
+                            status = "passed",
+                            summary = "done",
+                            verify = new[]
+                            {
+                                new
+                                {
+                                    role = "status",
+                                    name = "Progress",
+                                    check = "exact",
+                                    expected = "Done",
+                                },
+                            },
+                        }
+                    );
             }
 
             ModelResponse[] turns =
@@ -1213,7 +1277,26 @@ public sealed class ServicesTests
                 ModelResponses.Tap("button", "Go"),
             ];
             var turn = call.ToolResults?.Count ?? 0;
-            return turn < turns.Length ? turns[turn] : ModelResponses.Done("passed", "done");
+            return turn < turns.Length
+                ? turns[turn]
+                : ModelResponses.Call(
+                    "complete_step",
+                    new
+                    {
+                        status = "passed",
+                        summary = "done",
+                        verify = new[]
+                        {
+                            new
+                            {
+                                role = "status",
+                                name = "Progress",
+                                check = "exact",
+                                expected = "Done",
+                            },
+                        },
+                    }
+                );
         });
         // The second run renames the button, so the replayed tap misses and the step is handed off.
         DocumentWorld World() => new DocumentWorld().Map("/", page =>
@@ -1242,7 +1325,10 @@ public sealed class ServicesTests
                     })],
                 Config = """{ "cache": { "mode": "read-write" } }""",
                 // Resolved only when the step fills it, after the tool returned it.
-                SecretProviders = new Dictionary<string, SecretProvider> { ["pin"] = _ => Task.FromResult(pin) },
+                SecretProviders = new Dictionary<string, SecretProvider>
+                {
+                    ["pin"] = _ => Task.FromResult(run == 1 && typesNote ? "initial-pin-000" : pin),
+                },
                 Agents = new Dictionary<string, AgentOptions>
                 {
                     ["default"] = new AgentOptions

@@ -18,12 +18,15 @@ internal sealed class CheckoutSessions : IAsyncDisposable
 
     private readonly string _dir = Directory.CreateTempSubdirectory("e2e-trace-cache-overlap-").FullName;
     private Context? _host;
+    private string? _preceding;
+    private bool _priming;
 
     public string CacheDir => Path.Combine(_dir, "cache");
 
     /// <summary>Opens the host the sessions launch from; call it once, before <see cref="Open"/>.</summary>
-    public async Task<CheckoutSessions> StartAsync(IStepExecutor executor)
+    public async Task<CheckoutSessions> StartAsync(IStepExecutor executor, string? preceding = null)
     {
+        _preceding = preceding;
         _host = await Launch.LaunchAsync(
             DocumentEngine.Create(ContextAgentTests.Shop()),
             new LaunchOptions
@@ -33,7 +36,10 @@ internal sealed class CheckoutSessions : IAsyncDisposable
                 Env = new Dictionary<string, string?>(),
                 Agents = new Dictionary<string, AgentOptions>
                 {
-                    ["default"] = new AgentOptions { Executor = executor },
+                    ["default"] = new AgentOptions
+                    {
+                        Executor = OverlapExecutors.WithPriming(executor, () => _priming),
+                    },
                 },
                 Cache = new CacheConfig { Mode = CacheMode.ReadWrite, Directory = CacheDir },
             }
@@ -62,9 +68,29 @@ internal sealed class CheckoutSessions : IAsyncDisposable
         return session;
     }
 
+    /// <summary>Upstream's <c>baseline</c>: opens a session and runs the preceding step first, when one is set.</summary>
+    public async Task<Context> BaselineAsync()
+    {
+        var session = await Open();
+        if (_preceding is not null)
+        {
+            _priming = true;
+            try
+            {
+                await session.Agent.ActAsync(_preceding);
+            }
+            finally
+            {
+                _priming = false;
+            }
+        }
+
+        return session;
+    }
+
     public async Task Seed()
     {
-        await using var session = await Open();
+        await using var session = await BaselineAsync();
         await session.Agent.ActAsync("checkout");
         await session.Screen.GetByRole("status", "Paid").WaitForAsync();
     }

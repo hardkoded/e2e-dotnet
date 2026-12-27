@@ -1233,4 +1233,73 @@ public sealed class CoreTests : IAsyncLifetime
         Assert.True(await OpenTimeout(bounded, launched) <= TimeSpan.FromSeconds(5));
         await launched.CloseAsync();
     }
+
+    [Fact]
+    public async Task Only_records_the_passing_checkout_when_a_standalone_test_unexpectedly_passes()
+    {
+        var project = RunProject.CreateProject();
+        try
+        {
+            var cacheDir = Path.Combine(project.Dir, ".e2e", "cache");
+            static async Task Checkout(E2ESession session)
+            {
+                await session.Screen.NavigateAsync("/");
+                await session.Agent.ActAsync("checkout with the coupon");
+            }
+
+            async Task<RunOutcome> Run(InMemoryTest test) =>
+                await RunProject.RunExistingAsync(
+                    project,
+                    new RunProjectOptions
+                    {
+                        Tests = [test],
+                        EngineDefinition = DocumentEngine.Create(ContextAgentTests.Shop()),
+                        Config =
+                            """{ "actionTimeout": 300, "assertionTimeout": 300, "cache": { "mode": "read-write" } }""",
+                        BaseUrl = "https://fixture.test",
+                        Agents = new Dictionary<string, AgentOptions>
+                        {
+                            ["default"] = new AgentOptions { Executor = ContextAgentTests.Scripted().Brain },
+                        },
+                    }
+                );
+
+            var unexpected = await Run(
+                new InMemoryTest("unexpected checkout", Checkout) { ExpectedFailure = "planted bug" }
+            );
+            var unexpectedResult = RunProject.ResultByTitle(unexpected, "unexpected checkout");
+            Assert.Equal(E2E.Reports.ResultStatus.Failed, unexpectedResult.Status);
+            Assert.Equal("UNEXPECTED_PASS", unexpectedResult.Attempts[0].Error?.Code);
+
+            var expected = await Run(new InMemoryTest("expected failure checkout", async session =>
+                {
+                    await Checkout(session);
+                    await session
+                        .Screen.GetByRole("button", "Missing")
+                        .WaitForAsync(new LocatorWaitForOptions { Timeout = TimeSpan.FromMilliseconds(100) });
+                }) { ExpectedFailure = "planted bug" });
+            var expectedResult = RunProject.ResultByTitle(expected, "expected failure checkout");
+            Assert.Equal(E2E.Reports.ResultStatus.Passed, expectedResult.Status);
+            Assert.Null(expectedResult.Attempts[0].Error);
+            Assert.Equal("LOCATOR_NOT_FOUND", expectedResult.Attempts[0].ExpectedFailure?.Error?.Code);
+
+            var ordinary = await Run(new InMemoryTest("ordinary checkout", Checkout));
+            Assert.Equal(
+                E2E.Reports.ResultStatus.Passed,
+                RunProject.ResultByTitle(ordinary, "ordinary checkout").Status
+            );
+
+            var file = Assert.Single(
+                Directory.Exists(cacheDir)
+                    ? Directory.EnumerateFiles(cacheDir, "*.json", SearchOption.AllDirectories)
+                    : []
+            );
+            var entry = new FileStepCache(cacheDir).Read(Path.GetFileNameWithoutExtension(file)).Entry!;
+            Assert.Contains("ordinary checkout", entry.Test, StringComparison.Ordinal);
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
 }

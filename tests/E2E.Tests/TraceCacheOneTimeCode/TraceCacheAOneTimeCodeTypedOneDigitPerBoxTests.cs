@@ -27,6 +27,21 @@ public sealed class TraceCacheAOneTimeCodeTypedOneDigitPerBoxTests
         public bool SawIncorrect { get; set; }
     }
 
+    private static StepVerdict PassedTyped() =>
+        new(
+            StepVerdictStatus.Passed,
+            "typed the code",
+            Verify:
+            [
+                new ReplayCheck
+                {
+                    Role = "status",
+                    Check = "exact",
+                    Expected = "Code verified",
+                },
+            ]
+        );
+
     // Reads the code off the page and types it one digit per box, as a model does. No model.
     private static TestExecutor CodeExecutor(CodeRecord record) => new("code-executor", async (context, token) =>
         {
@@ -50,7 +65,7 @@ public sealed class TraceCacheAOneTimeCodeTypedOneDigitPerBoxTests
 
             observation = await context.ObserveAsync(cancellationToken: token);
             return observation.Text.Contains("Code verified", StringComparison.Ordinal)
-                ? Passed("typed the code")
+                ? PassedTyped()
                 : Failed("the code was not accepted");
         }) { Version = "test" };
 

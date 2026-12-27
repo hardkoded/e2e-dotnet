@@ -552,7 +552,25 @@ public sealed class ConfigTests
 
                     onAct();
                     return text.Contains("Tapped", StringComparison.Ordinal)
-                        ? ModelResponses.Done("passed", "Upgraded to Pro.")
+                        ? request.System.Contains("Return verify", StringComparison.Ordinal)
+                            ? ModelResponses.Call(
+                                VerdictTool.Name,
+                                new
+                                {
+                                    status = "passed",
+                                    summary = "Upgraded to Pro.",
+                                    verify = new[]
+                                    {
+                                        new
+                                        {
+                                            role = "status",
+                                            name = "Pro",
+                                            check = "visible",
+                                        },
+                                    },
+                                }
+                            )
+                            : ModelResponses.Done("passed", "Upgraded to Pro.")
                         : ModelResponses.Tap("button", button);
                 }),
                 BaseUrl = "https://billing.test",

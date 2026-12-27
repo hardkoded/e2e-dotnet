@@ -26,7 +26,15 @@ public sealed class TraceCacheAChangedScreenHandsTheStepToTheAgentWhichReRecords
                 page.Textbox("Name");
                 page.Button(renamed ? "Save company" : "Save", () => status.Hidden = false);
             }),
-        renamed => ["fill Name", renamed ? "Save company" : "Save"]
+        renamed => ["fill Name", renamed ? "Save company" : "Save"],
+        [
+            new
+            {
+                role = "status",
+                name = "Company",
+                check = "visible",
+            },
+        ]
     );
 
     private static readonly Flow Archives = new(
@@ -38,7 +46,15 @@ public sealed class TraceCacheAChangedScreenHandsTheStepToTheAgentWhichReRecords
             new DocumentWorld()
                 .Map("/records/1a2b3c4d5e6f", page => Archivable(page))
                 .Map("/drafts/1a2b3c4d5e6f", page => Archivable(page)),
-        _ => ["Archive"]
+        _ => ["Archive"],
+        [
+            new
+            {
+                role = "status",
+                name = "Archived",
+                check = "visible",
+            },
+        ]
     );
 
     private static readonly Flow Retires = new(
@@ -51,7 +67,15 @@ public sealed class TraceCacheAChangedScreenHandsTheStepToTheAgentWhichReRecords
                 var status = page.Status("Retired", hidden: true);
                 page.Button(renamed ? "Remove" : "Retire", () => status.Hidden = false);
             }),
-        renamed => [renamed ? "Remove" : "Retire"]
+        renamed => [renamed ? "Remove" : "Retire"],
+        [
+            new
+            {
+                role = "status",
+                name = "Retired",
+                check = "visible",
+            },
+        ]
     );
 
     [Fact]
@@ -184,7 +208,15 @@ public sealed class TraceCacheAChangedScreenHandsTheStepToTheAgentWhichReRecords
             var next = done + TwoTapCounter.Replayed(request.Messages[0].Content!);
             if (next >= steps.Length)
             {
-                return ModelResponses.Done("passed", flow.Title + " done");
+                return ModelResponses.Call(
+                    E2E.VerdictTool.Name,
+                    new
+                    {
+                        status = "passed",
+                        summary = flow.Title + " done",
+                        verify = flow.Verify,
+                    }
+                );
             }
 
             return steps[next].StartsWith("fill ", StringComparison.Ordinal)
@@ -229,7 +261,8 @@ public sealed class TraceCacheAChangedScreenHandsTheStepToTheAgentWhichReRecords
         string RecordRoute,
         string ReplayRoute,
         Func<bool, DocumentWorld> World,
-        Func<bool, string[]> Steps
+        Func<bool, string[]> Steps,
+        object[] Verify
     );
 
     private sealed record Run(ActResult? Result, Exception? Error, int ModelCalls, ScriptedModel Model);

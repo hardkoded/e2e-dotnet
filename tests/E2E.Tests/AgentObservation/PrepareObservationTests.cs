@@ -415,9 +415,8 @@ public sealed class PrepareObservationTests
         var prepared = Prepare(new Observation { Route = "/", Roots = [tree] }, redactor);
         Assert.Equal("say <secret:phrase> now", prepared.Nodes["n2"].Name);
         Assert.Equal("<secret:phrase>", prepared.Nodes["n2"].TestId);
-        // The anchors read the redacted nodes, as upstream's describeDelta reads the node index.
-        var anchors = Anchors.Describe(new Dictionary<string, SemanticNode>(), prepared.Nodes, false).Appeared;
-        Assert.DoesNotContain("horse", Json(anchors), StringComparison.Ordinal);
+        // The prepared nodes hold the redacted text, as upstream's prepared.nodes.values() do.
+        Assert.DoesNotContain("horse", Json(prepared.Nodes.Values), StringComparison.Ordinal);
     }
 
     // upstream's toEqual(tree.children[..]) of a node nothing redacted: every field the node carries reads as it was.

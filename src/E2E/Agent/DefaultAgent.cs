@@ -74,6 +74,12 @@ public static class DefaultAgent
         + "- Each scroll result contains a fresh observation. When screenshots are shown, each result includes fresh pixels too.\n"
         + "- Conclude passed when the collected evidence establishes the assertion, failed with errorCode ASSERTION_FAILED when it contradicts the assertion, and failed with errorCode ASSERTION_INCONCLUSIVE when the available evidence or remaining budget cannot establish an answer.";
 
+    /// <summary>Upstream's <c>VERIFY_ONLY_RULES</c>: the rules of a step whose replay's checks did not confirm its outcome, judged without acting.</summary>
+    private const string VerifyOnlyRules =
+        "Verify only: this step's actions may already have run, and the runner could not confirm their outcome. "
+        + "Do not act: no tap, type, press, scroll, navigation, or tool that changes anything; only observe and screenshot are offered. "
+        + "Judge from the current screen alone whether it shows the outcome the step asks for: call complete_step with passed when it does, and failed when it does not or when you cannot tell.";
+
     /// <summary>
     /// Builds the built-in step executor: the model loop with the grammar tools of the target's engine and the project
     /// tools. It drives the step's own context, so it runs only where the runtime builds one, as a step's executor or inside a
@@ -203,7 +209,7 @@ public static class DefaultAgent
 
     // Upstream's formatReplayedPrefix: the mid-step hand-off notice. The agent continues from live state; redoing a replayed
     // action would double-commit a mutation.
-    private static string FormatReplayedPrefix(ReplayedPrefix prefix)
+    private static string FormatReplayedPrefix(ReplayedPrefix prefix, bool verifyOnly)
     {
         var lines = new List<string>();
         if (prefix.ReplayedActions.Count > 0)
@@ -222,7 +228,9 @@ public static class DefaultAgent
         if (prefix.StopReason == ReplayHandOffReason.EndMismatch)
         {
             lines.Add(
-                "Every recorded action ran, but the screen does not show the recorded end state. Check whether the step actually took effect before doing anything — the recorded flow may have silently failed to commit."
+                prefix.ReplayedActions.Count < prefix.TotalActions
+                    ? "Replay stopped before another action because the outcome was already visible or an alert appeared. Do not assume the remaining actions ran."
+                    : "Every recorded action ran, but the screen does not show the recorded end state. Check whether the step took effect."
             );
         }
 
@@ -234,9 +242,9 @@ public static class DefaultAgent
         }
 
         lines.Add(
-            prefix.ReplayedActions.Count == 0
-                ? "Continue the step from the CURRENT screen state shown below."
-                : "Continue the step from the CURRENT screen state shown below — do NOT redo the actions above."
+            verifyOnly ? "Judge the CURRENT screen state shown below without acting."
+            : prefix.ReplayedActions.Count == 0 ? "Continue the step from the CURRENT screen state shown below."
+            : "Continue the step from the CURRENT screen state shown below — do NOT redo the actions above."
         );
         return string.Join('\n', lines);
     }
@@ -255,24 +263,40 @@ public static class DefaultAgent
         }
 
         // An assertion has no replay behind it, no secrets to fill, and no prior steps to continue from.
-        if (!asserting && InputParamsLine(context) is { } inputs)
+        var verifyOnly = context.VerifyOnly;
+        if (!asserting && !verifyOnly && InputParamsLine(context) is { } inputs)
         {
             builder.Append(inputs).Append("\n\n");
         }
 
-        if (!asserting && SecretsLine(context) is { } secrets)
+        if (!asserting && !verifyOnly && SecretsLine(context) is { } secrets)
         {
             builder.Append(secrets).Append("\n\n");
         }
 
+        if (!asserting && verifyOnly)
+        {
+            builder.Append(VerifyOnlyRules).Append("\n\n");
+            if (context.ReplayedPrefix is null)
+            {
+                builder.Append(
+                    "No action ran in this step. Fail if the goal requires a new action or a fresh result.\n\n"
+                );
+            }
+        }
+
         if (!asserting && context.ReplayedPrefix is { } prefix)
         {
-            builder.Append(FormatReplayedPrefix(prefix)).Append("\n\n");
+            builder.Append(FormatReplayedPrefix(prefix, verifyOnly)).Append("\n\n");
         }
 
         var parameters = host.Params;
         builder
-            .Append(asserting ? "Judge whether this assertion holds: " : "Goal: ")
+            .Append(
+                asserting ? "Judge whether this assertion holds: "
+                : verifyOnly ? "Judge, without acting, whether this test step took effect: "
+                : "Goal: "
+            )
             .Append(Interpolate(context.Step.Instruction, parameters))
             .Append('\n');
         if (parameters is { Count: > 0 })

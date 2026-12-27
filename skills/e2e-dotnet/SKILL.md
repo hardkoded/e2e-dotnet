@@ -8,7 +8,8 @@ description: Writes, runs, and debugs end-to-end tests for web apps with the .NE
 An `E2ETest` opens the app in Chromium. `Agent.ActAsync` drives one goal with
 a model; `Agent.AssertAsync`, `Agent.WaitForAsync`, and `Agent.ExtractAsync`
 judge the screen. `Screen`, `App`, `WebContext`, and `Expect` make exact
-interactions and checks without a model. A verified agent step is recorded
+interactions and checks without a model. A passing agent step records its
+replay checks and replays without a model call when they hold.
 
 ## Start here: pick the reference for the job
 
@@ -295,16 +296,17 @@ of either cancels the other, is a run error, and no test runs.
 - **List mutations:** add two items, act on the second shown, check the first.
 - **Agent flows and replay:** default to `Agent.ActAsync` for UI actions (data
   in `Params`, `Values.Unique(...)` for fresh field inputs and plain values
-  for choices and targets) and end every test
-  that runs a goal with a verifying matcher or `Agent.AssertAsync`: a passing
-  one confirms the acts that finished before it started, across all clients,
-  for the replay cache (await concurrent `ActAsync` calls before the final
-  check; reads, `Expect.Poll`,
-  and plain-value checks confirm nothing). Split `ActAsync` only for a needed
-  screen state, the `MaxSteps` or `MaxModelCalls` budget, or a step boundary
-  (topic `agent`). On mobile, a replayed `scroll_to({ text })` caps a repeat
-  screen swipe's transition wait at 500 ms once a complete screen read shows a
-  new page of content (topic `mobile`).
+  for choices and targets). A passing `ActAsync` records up to six replay
+  checks that prove the step worked; end every test that runs a goal with a
+  verifying matcher or `Agent.AssertAsync` on the outcome the test guarantees,
+  such as a single payment: a passing one after the act keeps its recording
+  when a later step fails, across all clients (await concurrent `ActAsync`
+  calls before the final check; reads, `Expect.Poll`, and plain-value checks
+  confirm nothing). Split `ActAsync` only for a needed screen state, the
+  `MaxSteps` or `MaxModelCalls` budget, or a step boundary (topic `agent`). On
+  mobile, a replayed `scroll_to({ text })` caps a repeat screen swipe's
+  transition wait at 500 ms once a complete screen read shows a new page of
+  content (topic `mobile`).
 - **Secrets:** never in test code. Declare them under `secrets` or
   `credentials` (in a program, `LaunchOptions.Secrets`, where a `null` entry reads `E2E_SECRET_<NAME>`, or `SecretProviders` for a value computed at fill time, read with `context.Secrets.Get(name)`) and hand `Secrets.Get(name)` or `Credentials.User(name)` only
   to `FillAsync` or `ActOptions.Params`.
