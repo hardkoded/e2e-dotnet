@@ -259,7 +259,7 @@ internal sealed partial class DesktopSurface
     /// surface stays taken until the close settles, so an <see cref="Open"/> before then is refused (<c>UNSUPPORTED_CAPABILITY</c>), whether
     /// the close succeeds or fails. Upstream's <c>close</c>.
     /// </summary>
-    public async Task CloseAsync(CancellationToken signal, int timeoutMs)
+    public async Task CloseAsync(CancellationToken signal, int timeoutMs, CancellationToken timeoutSignal = default)
     {
         // Counted before the handle is let go, so an open on another thread never sees neither.
         Interlocked.Increment(ref _closing);
@@ -268,8 +268,8 @@ internal sealed partial class DesktopSurface
             _handle = null;
             _copied = null;
             Forget();
-            await ReleaseClipboardAsync(signal, timeoutMs).ConfigureAwait(false);
-            await _appProcess.QuitAsync(signal, timeoutMs).ConfigureAwait(false);
+            await ReleaseClipboardAsync(signal, timeoutMs, timeoutSignal).ConfigureAwait(false);
+            await _appProcess.QuitAsync(signal, timeoutMs, timeoutSignal).ConfigureAwait(false);
         }
         finally
         {
@@ -278,13 +278,13 @@ internal sealed partial class DesktopSurface
     }
 
     /// <summary>Upstream's <c>dispose</c>.</summary>
-    public async Task DisposeAsync(CancellationToken signal, int timeoutMs)
+    public async Task DisposeAsync(CancellationToken signal, int timeoutMs, CancellationToken timeoutSignal = default)
     {
         var quit = false;
         try
         {
-            await ReleaseClipboardAsync(signal, timeoutMs).ConfigureAwait(false);
-            await _appProcess.QuitAsync(signal, timeoutMs).ConfigureAwait(false);
+            await ReleaseClipboardAsync(signal, timeoutMs, timeoutSignal).ConfigureAwait(false);
+            await _appProcess.QuitAsync(signal, timeoutMs, timeoutSignal).ConfigureAwait(false);
             quit = true;
         }
         finally
@@ -304,7 +304,11 @@ internal sealed partial class DesktopSurface
     /// clipboard content. It takes at most half the cleanup's time: the driver waits for another session's Copy or Cut to end first, and the
     /// quit after it must keep time to stop the app. Upstream's <c>releaseClipboard</c>.
     /// </summary>
-    private async Task ReleaseClipboardAsync(CancellationToken signal, int timeoutMs)
+    private async Task ReleaseClipboardAsync(
+        CancellationToken signal,
+        int timeoutMs,
+        CancellationToken timeoutSignal = default
+    )
     {
         var driver = _driver;
         if (driver is null || _clipboardHolder is not { } holder)
@@ -322,6 +326,7 @@ internal sealed partial class DesktopSurface
                         Label = "restore the clipboard",
                         Input = false,
                         Signal = signal,
+                        TimeoutSignal = timeoutSignal,
                         TimeoutMs = timeoutMs / 2,
                     }
                 )
@@ -539,6 +544,7 @@ internal sealed partial class DesktopSurface
                         Label = $"reopen {app}",
                         Input = true,
                         Signal = operation.Signal,
+                        TimeoutSignal = operation.TimeoutSignal,
                         TimeoutMs = operation.TimeoutMs,
                         // A cut-off reopen whose `open` has not run yet sends the app nothing.
                         OnCutOff = () => _driver?.CancelInput(inputId),
@@ -618,7 +624,9 @@ internal sealed partial class DesktopSurface
                     new DesktopOperation(
                         operation.Origin,
                         (int)Math.Min(Math.Ceiling(timeout.TotalMilliseconds), int.MaxValue),
-                        operation.Signal
+                        operation.Signal,
+                        null,
+                        operation.TimeoutSignal
                     )
                 )
                 .ConfigureAwait(false);
@@ -761,6 +769,7 @@ internal sealed partial class DesktopSurface
                         Label = "close window",
                         Input = true,
                         Signal = operation.Signal,
+                        TimeoutSignal = operation.TimeoutSignal,
                         TimeoutMs = operation.TimeoutMs,
                         OnCutOff = () => _driver?.CancelInput(inputId),
                     }
@@ -815,10 +824,14 @@ internal sealed partial class DesktopSurface
 
     /// <summary><c>desktop.closeApp()</c>: the app quit, as at the end of every test. Upstream's <c>closeApp</c>.</summary>
     public Task CloseAppAsync(DesktopOperation operation) =>
-        _appProcess.QuitLaunchedAsync(operation.Signal, operation.TimeoutMs, () =>
-            Unsupported(
-                $"{_appProcess.AppName ?? "the app"} is a copy the user started, which the session attached to; the engine never quits it. Ask the user to quit it"
-            )
+        _appProcess.QuitLaunchedAsync(
+            operation.Signal,
+            operation.TimeoutMs,
+            () =>
+                Unsupported(
+                    $"{_appProcess.AppName ?? "the app"} is a copy the user started, which the session attached to; the engine never quits it. Ask the user to quit it"
+                ),
+            operation.TimeoutSignal
         );
 
     /// <summary>Every binding of the screen before: after a launch or a quit, none names a control that still exists.</summary>

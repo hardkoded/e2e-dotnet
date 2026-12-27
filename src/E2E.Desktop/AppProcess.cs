@@ -174,7 +174,13 @@ internal sealed class AppProcess(IAppProcessHost host)
     {
         var driver = _host.RequireDriver();
         // A failed launch that left no process is nothing to clean up before a new one.
-        await QuitNowAsync(operation.Signal, operation.TimeoutMs, reportMissing: false).ConfigureAwait(false);
+        await QuitNowAsync(
+                operation.Signal,
+                operation.TimeoutMs,
+                reportMissing: false,
+                timeoutSignal: operation.TimeoutSignal
+            )
+            .ConfigureAwait(false);
         if (operation.TimeoutMs <= 0)
         {
             throw new EngineException(
@@ -231,6 +237,7 @@ internal sealed class AppProcess(IAppProcessHost host)
                         Label = $"launch {target.Label}",
                         Input = true,
                         Signal = operation.Signal,
+                        TimeoutSignal = operation.TimeoutSignal,
                         TimeoutMs = operation.TimeoutMs,
                         OnCutOff = () => driver.CancelInput(inputId),
                     }
@@ -266,7 +273,13 @@ internal sealed class AppProcess(IAppProcessHost host)
     public async Task<RunningCopy?> AttachAsync(LaunchTarget target, DesktopOperation operation)
     {
         var driver = _host.RequireDriver();
-        await QuitNowAsync(operation.Signal, operation.TimeoutMs, reportMissing: false).ConfigureAwait(false);
+        await QuitNowAsync(
+                operation.Signal,
+                operation.TimeoutMs,
+                reportMissing: false,
+                timeoutSignal: operation.TimeoutSignal
+            )
+            .ConfigureAwait(false);
         // The quit takes time too: a lookup with no budget left could still answer, and attach after the open gave up.
         if (operation.TimeoutMs <= 0)
         {
@@ -289,6 +302,7 @@ internal sealed class AppProcess(IAppProcessHost host)
                         Label = $"look for a running copy of {target.Label}",
                         Input = false,
                         Signal = operation.Signal,
+                        TimeoutSignal = operation.TimeoutSignal,
                         TimeoutMs = operation.TimeoutMs,
                     }
                 )
@@ -335,7 +349,12 @@ internal sealed class AppProcess(IAppProcessHost host)
     /// <paramref name="refusal"/>. Decided in the queue, so an attach still running when the call came cannot turn the quit into a quiet detach.
     /// Upstream's <c>quitLaunched</c>.
     /// </summary>
-    public Task QuitLaunchedAsync(CancellationToken signal, int timeoutMs, Func<Exception> refusal) =>
+    public Task QuitLaunchedAsync(
+        CancellationToken signal,
+        int timeoutMs,
+        Func<Exception> refusal,
+        CancellationToken timeoutSignal = default
+    ) =>
         Serially(async () =>
         {
             if (Attached)
@@ -343,7 +362,7 @@ internal sealed class AppProcess(IAppProcessHost host)
                 throw refusal();
             }
 
-            await QuitNowAsync(signal, timeoutMs).ConfigureAwait(false);
+            await QuitNowAsync(signal, timeoutMs, timeoutSignal: timeoutSignal).ConfigureAwait(false);
             return 0;
         });
 
@@ -457,10 +476,10 @@ internal sealed class AppProcess(IAppProcessHost host)
     }
 
     /// <summary><see cref="QuitNowAsync"/> once no other launch or quit of this surface is running.</summary>
-    public Task QuitAsync(CancellationToken signal, int timeoutMs) =>
+    public Task QuitAsync(CancellationToken signal, int timeoutMs, CancellationToken timeoutSignal = default) =>
         Serially(async () =>
         {
-            await QuitNowAsync(signal, timeoutMs).ConfigureAwait(false);
+            await QuitNowAsync(signal, timeoutMs, timeoutSignal: timeoutSignal).ConfigureAwait(false);
             return 0;
         });
 
@@ -471,7 +490,12 @@ internal sealed class AppProcess(IAppProcessHost host)
     /// known to be gone, the engine keeps it as its own, so a quit that failed is tried again. A failed launch that turns out to have left no
     /// process is reported, so the user can look for a copy by hand, unless <paramref name="reportMissing"/> is false, as before a new launch.
     /// </summary>
-    private async Task QuitNowAsync(CancellationToken signal, int timeoutMs, bool reportMissing = true)
+    private async Task QuitNowAsync(
+        CancellationToken signal,
+        int timeoutMs,
+        bool reportMissing = true,
+        CancellationToken timeoutSignal = default
+    )
     {
         var deadline = LaunchOwnership.Now() + timeoutMs;
         var pending = _pending;
@@ -482,10 +506,10 @@ internal sealed class AppProcess(IAppProcessHost host)
             var (timedOut, settled) = await SettleWithinAsync(pending.Settled, wait, signal).ConfigureAwait(false);
             if (signal.IsCancellationRequested)
             {
-                throw new EngineException(
-                    "CANCELLED",
-                    $"looking for the process a launch of {pending.Target} started was cancelled",
-                    retryable: false
+                throw DesktopDriverCalls.AbortError(
+                    signal,
+                    timeoutSignal,
+                    $"looking for the process a launch of {pending.Target} started"
                 );
             }
 
@@ -535,7 +559,8 @@ internal sealed class AppProcess(IAppProcessHost host)
                             Math.Min(deadline - ExitWaitMs, whole),
                             whole,
                             signal,
-                            pending.Target
+                            pending.Target,
+                            timeoutSignal
                         )
                         .ConfigureAwait(false)
                 )
@@ -544,7 +569,7 @@ internal sealed class AppProcess(IAppProcessHost host)
                 }
             }
 
-            if (!await LaunchOwnership.KilledAsync([.. owned], deadline, signal).ConfigureAwait(false))
+            if (!await LaunchOwnership.KilledAsync([.. owned], deadline, signal, timeoutSignal).ConfigureAwait(false))
             {
                 throw new EngineException(
                     "ENGINE_FAILURE",
@@ -627,7 +652,7 @@ internal sealed class AppProcess(IAppProcessHost host)
             }
         }
 
-        if (!await LaunchOwnership.KilledAsync(ownedNow, deadline, signal).ConfigureAwait(false))
+        if (!await LaunchOwnership.KilledAsync(ownedNow, deadline, signal, timeoutSignal).ConfigureAwait(false))
         {
             throw new EngineException(
                 "ENGINE_FAILURE",
@@ -662,7 +687,7 @@ internal sealed class AppProcess(IAppProcessHost host)
 
     /// <summary>
     /// The processes carrying a launch's token, looked for until one appears or <paramref name="until"/> passes; none when none did through the whole
-    /// wait, which ends at <paramref name="whole"/>. A cancel throws <c>CANCELLED</c>, and a scan that failed or a wait cut short of
+    /// wait, which ends at <paramref name="whole"/>. A cancel throws <c>CANCELLED</c> (or <c>OPERATION_TIMEOUT</c> when the budget ran out), and a scan that failed or a wait cut short of
     /// <paramref name="whole"/> <c>ENGINE_FAILURE</c>, so the launch stays pending.
     /// </summary>
     private async Task<IReadOnlyList<int>> LateCarriersAsync(
@@ -670,7 +695,8 @@ internal sealed class AppProcess(IAppProcessHost host)
         long until,
         long whole,
         CancellationToken signal,
-        string target
+        string target,
+        CancellationToken timeoutSignal = default
     )
     {
         // None found is a finding only after a whole wait of scans that answered: a cancel, a scan that failed, or a wait the budget cut short
@@ -692,10 +718,10 @@ internal sealed class AppProcess(IAppProcessHost host)
 
         if (signal.IsCancellationRequested)
         {
-            throw new EngineException(
-                "CANCELLED",
-                $"looking for the process a launch of {target} started was cancelled",
-                retryable: false
+            throw DesktopDriverCalls.AbortError(
+                signal,
+                timeoutSignal,
+                $"looking for the process a launch of {target} started"
             );
         }
 

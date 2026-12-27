@@ -178,6 +178,7 @@ internal sealed partial class DesktopSurface
                                 Label = "press",
                                 Input = false,
                                 Signal = operation.Signal,
+                                TimeoutSignal = operation.TimeoutSignal,
                                 TimeoutMs = operation.TimeoutMs,
                             }
                         )
@@ -355,6 +356,7 @@ internal sealed partial class DesktopSurface
                     Label = action,
                     Input = true,
                     Signal = operation.Signal,
+                    TimeoutSignal = operation.TimeoutSignal,
                     TimeoutMs = operation.TimeoutMs,
                     OnCutOff = () => _driver?.CancelInput(inputId),
                 }
@@ -629,6 +631,7 @@ internal sealed partial class DesktopSurface
                         Label = kind,
                         Input = true,
                         Signal = operation.Signal,
+                        TimeoutSignal = operation.TimeoutSignal,
                         TimeoutMs = operation.TimeoutMs,
                         OnCutOff = () => _driver?.CancelInput(inputId),
                     }
@@ -844,6 +847,7 @@ internal sealed partial class DesktopSurface
                         Label = "focus window",
                         Input = true,
                         Signal = operation.Signal,
+                        TimeoutSignal = operation.TimeoutSignal,
                         TimeoutMs = operation.TimeoutMs,
                         OnCutOff = () => _driver?.CancelInput(focusId),
                     }
@@ -953,6 +957,7 @@ internal sealed partial class DesktopSurface
                         Label = label,
                         Input = true,
                         Signal = operation.Signal,
+                        TimeoutSignal = operation.TimeoutSignal,
                         TimeoutMs = operation.TimeoutMs,
                         OnCutOff = () => _driver?.CancelInput(inputId),
                     }
@@ -1095,6 +1100,7 @@ internal sealed partial class DesktopSurface
                             Label = "screenshot",
                             Input = false,
                             Signal = operation.Signal,
+                            TimeoutSignal = operation.TimeoutSignal,
                             TimeoutMs = operation.TimeoutMs,
                         }
                     )
@@ -1183,7 +1189,7 @@ internal sealed partial class DesktopSurface
             // Masking runs off the event loop; a capture cancelled meanwhile is not returned.
             if (operation.Signal.IsCancellationRequested)
             {
-                throw new EngineException("CANCELLED", "screenshot was cancelled", retryable: false);
+                throw DesktopDriverCalls.AbortError(operation.Signal, operation.TimeoutSignal, "screenshot");
             }
 
             return (new EngineScreenshot(data!, scale, rects.Count), rects.Count);
