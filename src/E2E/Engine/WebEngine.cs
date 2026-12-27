@@ -5795,6 +5795,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 if (response is null && popped is not null)
                 {
                     var moved = await MovedWithinOrAwayAsync(
+                            page,
                             popped,
                             () => navigated,
                             () => requested,
@@ -5901,7 +5902,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 {
                     if (
                         await budget
-                            .WithinAsync(popped.EvaluateAsync<bool>("state => state.popped"))
+                            .WithinAsync(PageWorld.HandleEvaluateAsync<bool>(popped, page, "state => state.popped"))
                             .ConfigureAwait(false)
                     )
                     {
@@ -5959,6 +5960,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// move is still loading. A page's own fragment change also fires <c>popstate</c>, so one made during the call hides a missing entry.
         /// </summary>
         private static async Task<bool> MovedWithinOrAwayAsync(
+            IPage page,
             IJSHandle popped,
             Func<bool> navigated,
             Func<bool> requested,
@@ -5973,7 +5975,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 {
                     if (
                         await budget
-                            .WithinAsync(popped.EvaluateAsync<bool>("state => state.popped"))
+                            .WithinAsync(PageWorld.HandleEvaluateAsync<bool>(popped, page, "state => state.popped"))
                             .ConfigureAwait(false)
                     )
                     {
@@ -9434,15 +9436,15 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 return false;
             }
 
-            // A plain evaluate where it can reach the document: Playwright's selector engines do not run in a main world whose built-ins
-            // the page replaced.
-            if (frames.Count == 0)
+            // A plain evaluate, not a locator's: Playwright's injected script does not start in a main world whose built-ins the page
+            // replaced.
+            // A frame the page remounts takes a new IFrame and utility world: resolve it again until the budget runs out.
+            while (true)
             {
-                // A frame the page remounts takes a new IFrame and utility world: resolve it again until the budget runs out.
-                while (true)
+                budget.ThrowIfExpired();
+                var targetFrame = frame;
+                try
                 {
-                    budget.ThrowIfExpired();
-                    var targetFrame = frame;
                     if (targetFrame is null || targetFrame.IsDetached)
                     {
                         targetFrame =
@@ -9453,42 +9455,31 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
                     if (targetFrame is not null && !targetFrame.IsDetached)
                     {
-                        try
-                        {
-                            return await budget
-                                .WithinAsync(
-                                    PageWorld.FrameEvaluateAsync<bool>(
-                                        targetFrame,
-                                        ReadSelector.HasClosedShadowRootsFrameFunction
-                                    )
+                        return await budget
+                            .WithinAsync(
+                                PageWorld.FrameEvaluateAsync<bool>(
+                                    targetFrame,
+                                    ReadSelector.HasClosedShadowRootsFrameFunction
                                 )
-                                .ConfigureAwait(false);
-                        }
-                        catch (Exception ex)
-                            when (ex is PlaywrightException or EngineException
-                                && ex is not EngineException { Code: EngineErrorCodes.OperationTimeout }
                             )
-                        {
-                            if (Page.IsClosed)
-                            {
-                                throw;
-                            }
-
-                            // The frame went away under the read; wait for the frame that replaces it.
-                        }
+                            .ConfigureAwait(false);
+                    }
+                }
+                catch (Exception ex)
+                    when (ex is PlaywrightException or EngineException
+                        && ex is not EngineException { Code: EngineErrorCodes.OperationTimeout }
+                    )
+                {
+                    if (Page.IsClosed)
+                    {
+                        throw;
                     }
 
-                    await budget.DelayAsync(TimeSpan.FromMilliseconds(20)).ConfigureAwait(false);
+                    // The frame went away under the read; wait for the frame that replaces it.
                 }
-            }
 
-            return await budget
-                .WithinAsync(
-                    WebLocators
-                        .DocumentElement(Page, frames)
-                        .EvaluateAllAsync<bool>(ReadSelector.HasClosedShadowRootsFunction)
-                )
-                .ConfigureAwait(false);
+                await budget.DelayAsync(TimeSpan.FromMilliseconds(20)).ConfigureAwait(false);
+            }
         }
 
         /// <summary>
@@ -10361,7 +10352,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 // The metadata is data and the elements are handles: reading them apart keeps a property handle from outliving the result.
                 var sent = await budget
                     .WithinAsync(
-                        result.EvaluateAsync<System.Text.Json.JsonElement>(
+                        PageWorld.HandleEvaluateAsync<System.Text.Json.JsonElement>(
+                            result,
+                            frame.Page,
                             ReadNode.TransferDocumentMetadataFunction,
                             Transfer.PrefersBase64Transfer(_options.BrowserName)
                         )
@@ -10613,6 +10606,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
             else
             {
+                // First, so it keeps the browser's own built-ins: the reader runs in the main world here.
+                await context.AddInitScriptAsync(OwnBuiltins.KeepBuiltinsInitScript).ConfigureAwait(false);
                 foreach (var script in DocumentScripts.ReaderInitScripts)
                 {
                     await context.AddInitScriptAsync(script).ConfigureAwait(false);
@@ -12082,10 +12077,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 await PageWorld
                     .ElementEvaluateAsync<object?>(
                         element,
-                        // Wrapped for Firefox and WebKit, where this runs in the page's own world.
-                        OwnBuiltins.WithOwnBuiltins(
-                            "(element) => Element.prototype.scrollIntoView.call(element, { block: 'nearest', inline: 'nearest', behavior: 'instant' })"
-                        )
+                        "(element) => Element.prototype.scrollIntoView.call(element, { block: 'nearest', inline: 'nearest', behavior: 'instant' })"
                     )
                     .ConfigureAwait(false);
                 await WatchPointerAsync(element, frame, position, watches).ConfigureAwait(false);
@@ -12101,7 +12093,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 }
 
                 // A layer that is there before the pointer arrives is the press's own check's to wait for and report.
-                if ((await HitTestAsync(watches).ConfigureAwait(false)).Covered)
+                if ((await HitTestAsync(watches, frame.Page).ConfigureAwait(false)).Covered)
                 {
                     return false;
                 }
@@ -12125,7 +12117,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 // With no layer, the press is Playwright's, unless the pointer's arrival disabled the element: it takes the press it had accepted,
                 // as upstream's <c>moveOverNode</c> then presses without reading its state again.
                 if (
-                    !await ConfirmUnderPointerAsync(watches, budget).ConfigureAwait(false)
+                    !await ConfirmUnderPointerAsync(watches, frame.Page, budget).ConfigureAwait(false)
                     && await element.IsEnabledAsync().ConfigureAwait(false)
                 )
                 {
@@ -12138,7 +12130,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     hovered is null
                     || now is null
                     || (now.X, now.Y, now.Width, now.Height) != (hovered.X, hovered.Y, hovered.Width, hovered.Height)
-                    || (await HitTestAsync(watches).ConfigureAwait(false)).Covered
+                    || (await HitTestAsync(watches, frame.Page).ConfigureAwait(false)).Covered
                     || !await PageWorld
                         .ElementEvaluateAsync<bool>(
                             element,
@@ -12451,9 +12443,13 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// Whether a parent document drew a layer over the point as the pointer moved there, once it is gone (upstream's
         /// <c>confirmUnderPointer</c>). False for a point no layer covered. A layer that stays fails the press when the operation's time ends.
         /// </summary>
-        private static async Task<bool> ConfirmUnderPointerAsync(List<IJSHandle> watches, OperationBudget budget)
+        private static async Task<bool> ConfirmUnderPointerAsync(
+            List<IJSHandle> watches,
+            IPage page,
+            OperationBudget budget
+        )
         {
-            var (shown, covered) = await HitTestAsync(watches).ConfigureAwait(false);
+            var (shown, covered) = await HitTestAsync(watches, page).ConfigureAwait(false);
             while (covered)
             {
                 if (budget.PollWindowLeft <= TimeSpan.Zero)
@@ -12466,7 +12462,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 }
 
                 await budget.DelayAsync(TimeSpan.FromMilliseconds(WebTouch.FrameMs)).ConfigureAwait(false);
-                (_, covered) = await HitTestAsync(watches).ConfigureAwait(false);
+                (_, covered) = await HitTestAsync(watches, page).ConfigureAwait(false);
             }
 
             return shown;
@@ -12498,20 +12494,18 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             await PageWorld
                                 .ElementEvaluateJsHandleAsync(
                                     owner,
-                                    OwnBuiltins.WithOwnBuiltins(
-                                        """
-                                        (frame, at) => {
-                                          const covered = () => {
-                                            const rect = frame.getBoundingClientRect();
-                                            const hit = frame.getRootNode().elementFromPoint(rect.left + at.x * rect.width, rect.top + at.y * rect.height);
-                                            return hit !== null && hit !== frame;
-                                          };
-                                          const watch = { shown: false, covered, observer: new MutationObserver(() => { watch.shown ||= covered(); }) };
-                                          watch.observer.observe(frame.getRootNode(), { subtree: true, childList: true, attributes: true });
-                                          return watch;
-                                        }
-                                        """
-                                    ),
+                                    """
+                                    (frame, at) => {
+                                      const covered = () => {
+                                        const rect = frame.getBoundingClientRect();
+                                        const hit = frame.getRootNode().elementFromPoint(rect.left + at.x * rect.width, rect.top + at.y * rect.height);
+                                        return hit !== null && hit !== frame;
+                                      };
+                                      const watch = { shown: false, covered, observer: new MutationObserver(() => { watch.shown ||= covered(); }) };
+                                      watch.observer.observe(frame.getRootNode(), { subtree: true, childList: true, attributes: true });
+                                      return watch;
+                                    }
+                                    """,
                                     new { x = (x - drawn.X) / drawn.Width, y = (y - drawn.Y) / drawn.Height }
                                 )
                                 .ConfigureAwait(false)
@@ -12525,14 +12519,16 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
         }
 
-        private static async Task<(bool Shown, bool Covered)> HitTestAsync(List<IJSHandle> watches)
+        private static async Task<(bool Shown, bool Covered)> HitTestAsync(List<IJSHandle> watches, IPage page)
         {
             var shown = false;
             var covered = false;
             foreach (var watch in watches)
             {
-                var state = await watch
-                    .EvaluateAsync<bool[]>(
+                var state = await PageWorld
+                    .HandleEvaluateAsync<bool[]>(
+                        watch,
+                        page,
                         "(watch) => { const now = watch.covered(); watch.shown ||= now; return [watch.shown, now]; }"
                     )
                     .ConfigureAwait(false);
@@ -12766,7 +12762,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             Math.Max(1, budget.Left.TotalMilliseconds)
                         )
                         .ConfigureAwait(false);
-                    var reading = ReadReportAsync(watch);
+                    var reading = ReadReportAsync(watch, page);
                     report = reading;
                     _ = reading.ContinueWith(
                         _ => settled |= reading == report,
@@ -12944,12 +12940,12 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         }
 
         /// <summary>The state the watch reports, or null when its box never changed in time, was not a native box, or the page is gone (upstream's <c>report</c>).</summary>
-        private static async Task<bool?> ReadReportAsync(IJSHandle watch)
+        private static async Task<bool?> ReadReportAsync(IJSHandle watch, IPage page)
         {
             try
             {
-                return await watch
-                    .EvaluateAsync<bool?>("(entry) => (entry === null ? null : entry.promise)")
+                return await PageWorld
+                    .HandleEvaluateAsync<bool?>(watch, page, "(entry) => (entry === null ? null : entry.promise)")
                     .ConfigureAwait(false);
             }
             catch (Exception ex) when (WebErrors.IsPlaywright(ex))

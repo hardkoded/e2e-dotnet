@@ -884,13 +884,9 @@ internal static partial class ReadSelector
             """;
 
     /// <summary>
-    /// Whether the document of the element it is evaluated on recorded a closed shadow root that the utility world cannot search: one
-    /// recorded without <see cref="DocumentScripts.ClosedShadowRootsBridgeInitScript"/>, as in a document older than that script. .NET-only.
+    /// Whether the document it is evaluated in recorded a closed shadow root that the utility world cannot search: one recorded without
+    /// <see cref="DocumentScripts.ClosedShadowRootsBridgeInitScript"/>, as in a document older than that script. .NET-only.
     /// </summary>
-    public static readonly string HasClosedShadowRootsFunction =
-        $$"""(elements) => elements.length > 0 && {{UnbridgedClosedShadowRoots}}""";
-
-    /// <summary>The same check for a frame's main world, with no element argument (the CDP fallback of e2e-inc/e2e#3818). .NET-only.</summary>
     public static readonly string HasClosedShadowRootsFrameFunction = $$"""() => {{UnbridgedClosedShadowRoots}}""";
 
     /// <summary>

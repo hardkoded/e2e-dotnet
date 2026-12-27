@@ -37,7 +37,7 @@ public sealed class WebBrowserTests
 
     /// <summary>
     /// Partial: upstream also reads the <c>e2e-browser</c> build's raw CDP (<c>surfaceOf</c>), which Playwright's Firefox and WebKit do not
-    /// speak, and replaces <c>window.Map</c> before its locators, which Playwright's main-world scripts do not survive (issue #4588).
+    /// speak.
     /// </summary>
     [Theory]
     [InlineData(BrowserName.Firefox)]
@@ -103,6 +103,7 @@ public sealed class WebBrowserTests
               document.body.innerHTML = '<select multiple><option>Open</option><optgroup hidden><option>Closed</option></optgroup></select>';
               const host = document.body.appendChild(document.createElement('div'));
               host.attachShadow({ mode: 'closed' }).innerHTML = '<button>Inside</button>';
+              window.Map = 1;
             }
             """
         );
