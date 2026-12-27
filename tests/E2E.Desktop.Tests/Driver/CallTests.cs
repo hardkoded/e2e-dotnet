@@ -15,13 +15,15 @@ public sealed class CallTests
         bool input,
         int timeoutMs,
         CancellationToken signal = default,
-        Action? onCutOff = null
+        Action? onCutOff = null,
+        CancellationToken timeoutSignal = default
     ) =>
         new()
         {
             Label = label,
             Input = input,
             Signal = signal,
+            TimeoutSignal = timeoutSignal,
             TimeoutMs = timeoutMs,
             OnCutOff = onCutOff,
         };
@@ -111,6 +113,44 @@ public sealed class CallTests
         );
         Assert.Equal("CANCELLED", after.Code);
         Assert.False(started);
+    }
+
+    [Fact]
+    public async Task Reports_the_calls_timeout_abort_as_a_timeout_never_a_cancel_and_an_input_it_cut_off_as_possibly_committed()
+    {
+        using var timedOut = TimedOut();
+        var input = await Assert.ThrowsAsync<EngineException>(() =>
+            DesktopDriverCalls.CallAsync(
+                () => Later(Envelope<Nothing>.Success(Nothing.Value), 2_000),
+                Options("click", true, 5_000, timedOut.Token, timeoutSignal: timedOut.Token)
+            )
+        );
+        Assert.Equal("ACTION_MAY_HAVE_COMMITTED", input.Code);
+        using var readTimedOut = TimedOut();
+        var read = await Assert.ThrowsAsync<EngineException>(() =>
+            DesktopDriverCalls.CallAsync(
+                () => Later(Envelope<Nothing>.Success(Nothing.Value), 2_000),
+                Options("read", false, 5_000, readTimedOut.Token, timeoutSignal: readTimedOut.Token)
+            )
+        );
+        Assert.Equal("OPERATION_TIMEOUT", read.Code);
+        using var spent = new CancellationTokenSource();
+        await spent.CancelAsync();
+        var preAborted = await Assert.ThrowsAsync<EngineException>(() =>
+            DesktopDriverCalls.CallAsync(
+                () => Later(Envelope<Nothing>.Success(Nothing.Value), 10),
+                Options("click", true, 5_000, spent.Token, timeoutSignal: spent.Token)
+            )
+        );
+        Assert.Equal("OPERATION_TIMEOUT", preAborted.Code);
+    }
+
+    /// <summary>A call's signal that aborts after 50 ms because its budget ran out: upstream's <c>timedOut</c>.</summary>
+    private static CancellationTokenSource TimedOut()
+    {
+        var source = new CancellationTokenSource();
+        source.CancelAfter(50);
+        return source;
     }
 
     [Fact]

@@ -444,6 +444,9 @@ internal sealed record StepProgress
     /// <summary>End.</summary>
     public string? Explanation { get; init; }
 
+    /// <summary>Start: where the test called the step, as its record has it; null when the call site is not in the project.</summary>
+    public SourceLocation? Source { get; init; }
+
     /// <summary>Event.</summary>
     public StepEvent? Event { get; init; }
 

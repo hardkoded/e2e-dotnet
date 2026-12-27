@@ -211,6 +211,7 @@ internal sealed partial class DesktopSurface
                             Label = "snapshot",
                             Input = false,
                             Signal = operation.Signal,
+                            TimeoutSignal = operation.TimeoutSignal,
                             TimeoutMs = operation.TimeoutMs,
                         }
                     )
@@ -261,6 +262,7 @@ internal sealed partial class DesktopSurface
                 Label = "status items",
                 Input = false,
                 Signal = operation.Signal,
+                TimeoutSignal = operation.TimeoutSignal,
                 TimeoutMs = operation.TimeoutMs,
             };
             RawSnapshot? raw;
@@ -379,6 +381,7 @@ internal sealed partial class DesktopSurface
                         Label = "list windows",
                         Input = false,
                         Signal = operation.Signal,
+                        TimeoutSignal = operation.TimeoutSignal,
                         TimeoutMs = operation.TimeoutMs,
                     }
                 )

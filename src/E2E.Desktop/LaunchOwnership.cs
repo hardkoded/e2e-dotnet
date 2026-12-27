@@ -574,15 +574,16 @@ internal static partial class LaunchOwnership
     /// Kills each process and waits until all of them exited; false when one still runs at <paramref name="until"/>. A quit cancelled, or out of
     /// time, before the kill sends none: the caller gave the app up as running, and keeps it to quit again. Upstream's <c>killed</c>.
     /// </summary>
-    public static async Task<bool> KilledAsync(IReadOnlyCollection<int> pids, long until, CancellationToken signal)
+    public static async Task<bool> KilledAsync(
+        IReadOnlyCollection<int> pids,
+        long until,
+        CancellationToken signal,
+        CancellationToken timeoutSignal = default
+    )
     {
         if (pids.Count > 0 && signal.IsCancellationRequested)
         {
-            throw new EngineException(
-                "CANCELLED",
-                "quitting the app was cancelled before it was killed",
-                retryable: false
-            );
+            throw DesktopDriverCalls.AbortError(signal, timeoutSignal, "quitting the app before it was killed");
         }
 
         if (pids.Count > 0 && Now() >= until)

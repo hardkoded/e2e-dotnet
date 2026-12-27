@@ -129,8 +129,9 @@ public abstract class SurfaceTestBase : IAsyncLifetime
         OperationOrigin origin = OperationOrigin.Test,
         int timeoutMs = 10_000,
         CancellationToken signal = default,
-        string? screen = null
-    ) => new(origin, timeoutMs, signal, screen);
+        string? screen = null,
+        CancellationToken timeoutSignal = default
+    ) => new(origin, timeoutMs, signal, screen, timeoutSignal);
 
     internal static Answer Ok(object? data) => Answer.Of(data);
 

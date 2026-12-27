@@ -365,6 +365,33 @@ public sealed class DesktopSurfaceLaunchingTests : SurfaceTestBase
         Assert.True(await Gone(late));
     }
 
+    /// <summary>
+    /// .NET-only (no upstream <c>it</c>): upstream tells a budget that ran out from a caller's cancel by the abort reason of the call's signal. The port
+    /// carries that in <see cref="DesktopOperation.TimeoutSignal"/>, which a quit settling a pending launch must read as a timeout, not a cancel (#4528).
+    /// </summary>
+    [Fact]
+    public async Task Keeps_a_launch_pending_when_the_quit_is_cut_off_by_its_budget_so_the_next_quit_still_finds_it()
+    {
+        var (surface, fake) = await Initialized(
+            new Scenario
+            {
+                ["launch"] =
+                [
+                    Failure("TIMEOUT", "delivered_unverified", "no new process carries the token", Kind("unclaimed")),
+                ],
+            }
+        );
+        await Rejects(surface.OpenAppAsync(Operation(), restart: true), "ACTION_MAY_HAVE_COMMITTED");
+        var token = Last<LaunchRequest>(fake, "launch")!.Token;
+        using var spent = new CancellationTokenSource();
+        await spent.CancelAsync();
+        await Rejects(surface.CloseAsync(spent.Token, 5_000, spent.Token), "OPERATION_TIMEOUT");
+        var late = StandIn();
+        fake.Carriers[late] = token;
+        await surface.CloseAsync(CancellationToken.None, 5_000);
+        Assert.True(await Gone(late));
+    }
+
     [Fact]
     public async Task Never_kills_a_process_that_has_the_apps_id_when_its_start_cannot_be_read_and_it_carries_no_token()
     {

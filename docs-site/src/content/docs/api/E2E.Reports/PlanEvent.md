@@ -60,6 +60,7 @@ From here the run executes, so the list reporter's clock starts with it. `Files`
 
 
 ```csharp
+[JsonConverter(typeof(PlannedFilesJsonConverter))]
 public IReadOnlyList<(string File, string Target, int Tests)> Files { get; init; }
 ```
 

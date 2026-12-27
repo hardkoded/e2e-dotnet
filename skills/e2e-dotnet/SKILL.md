@@ -297,7 +297,9 @@ targets run on one engine object, and its worker shuts down after its tests.
   check; reads, `Expect.Poll`,
   and plain-value checks confirm nothing). Split `ActAsync` only for a needed
   screen state, the `MaxSteps` or `MaxModelCalls` budget, or a step boundary
-  (topic `agent`).
+  (topic `agent`). On mobile, a replayed `scroll_to({ text })` caps a repeat
+  screen swipe's transition wait at 500 ms once a complete screen read shows a
+  new page of content (topic `mobile`).
 - **Secrets:** never in test code. Declare them under `secrets` or
   `credentials` (in a program, `LaunchOptions.Secrets`, where a `null` entry reads `E2E_SECRET_<NAME>`, or `SecretProviders` for a value computed at fill time, read with `context.Secrets.Get(name)`) and hand `Secrets.Get(name)` or `Credentials.User(name)` only
   to `FillAsync` or `ActOptions.Params`.

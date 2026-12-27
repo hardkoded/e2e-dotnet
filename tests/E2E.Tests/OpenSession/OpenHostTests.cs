@@ -40,6 +40,70 @@ public sealed class OpenHostTests : IDisposable
     }
 
     [Fact]
+    public async Task Refuses_an_exploration_while_a_host_is_open()
+    {
+        var release = PublicOwnership.ReserveHostedRun();
+        try
+        {
+            var busy = await Assert.ThrowsAsync<ConfigurationException>(() =>
+                global::E2E.Explore.ExploreAsync(new ExploreOptions())
+            );
+            Assert.Equal("RUNNER_BUSY", busy.Code);
+            Assert.Equal("a hosted runner is still open; close it before starting a suite", busy.Message);
+        }
+        finally
+        {
+            release();
+        }
+    }
+
+    [Fact]
+    public async Task Refuses_a_host_opening_while_a_suite_owns_the_process()
+    {
+        var release = PublicOwnership.ReserveSuiteRun();
+        try
+        {
+            var busy = await Assert.ThrowsAsync<ConfigurationException>(() => E2EHost.OpenAsync());
+            Assert.Equal("RUNNER_BUSY", busy.Code);
+            Assert.Equal("a suite is running; await it before opening a host", busy.Message);
+        }
+        finally
+        {
+            release();
+        }
+
+        PublicOwnership.ReserveSuiteRun()();
+    }
+
+    [Fact]
+    public async Task Refuses_an_exploration_from_a_running_attempt_or_suite_hook()
+    {
+        Attempts.Reserve();
+        using (Attempts.PublishAttempt(new PublishedAttempt { AttemptId = "attempt" }))
+        {
+            var attempt = await Assert.ThrowsAsync<ConfigurationException>(() =>
+                global::E2E.Explore.ExploreAsync(new ExploreOptions())
+            );
+            Assert.Equal("an attempt is still running; await it before starting a suite", attempt.Message);
+        }
+
+        using var budget = new AttemptBudget(new CancellationTokenSource());
+        var hook = new global::E2E.Internal.RunningSuiteHook(
+            "a beforeAll hook",
+            budget,
+            TimeSpan.FromSeconds(1),
+            new PassOptions()
+        );
+        await global::E2E.Internal.TestTimeout.InSuiteHookAsync(hook, async () =>
+        {
+            var busy = await Assert.ThrowsAsync<ConfigurationException>(() =>
+                global::E2E.Explore.ExploreAsync(new ExploreOptions())
+            );
+            Assert.Equal("a suite hook is still running; await it before starting a suite", busy.Message);
+        });
+    }
+
+    [Fact]
     public async Task Redacts_the_config_secrets_from_an_opening_failure_and_keeps_a_cancel_a_cancel()
     {
         const string value = "s3cr3t-token-value";

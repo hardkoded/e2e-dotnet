@@ -180,6 +180,8 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
                 AdoptSession(open);
                 HandOverAttempt();
                 var memberMethod = TestMethodOf(details);
+                // A member that sets [Platforms] or [Targets] is refused, though it starts no session of its own.
+                _ = TargetOptionsOf(memberMethod);
                 open.StartSerialMember(
                     CacheTitle(context),
                     details.MethodName,
@@ -195,6 +197,12 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
         // A test registered with [Fixme] that the run fixture did not collect (an [Explicit] fixture runs alone) is reported here, and skips before its session starts.
         if (TestMethodOf(details)?.GetCustomAttribute<FixmeAttribute>(true) is { } fixme)
         {
+            // Upstream's standing: platforms and targets are judged before a skip.
+            if (TestMethodOf(details) is { } method && OffTargetWithoutSession(method) is { } offTarget)
+            {
+                await SkipOffTargetAsync(offTarget, details, cancellationToken).ConfigureAwait(false);
+            }
+
             var discovered = RunSelection
                 .Discover([GetType()], GetType().Assembly, includeExplicit: true)
                 .FirstOrDefault(test => test.Fixme && test.Title == details.MethodName);
@@ -225,6 +233,10 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
             await started.ConfigureAwait(false);
             await RequireAppErrorsForSessionAsync().ConfigureAwait(false);
         }
+        catch (OffTargetException offTarget)
+        {
+            await SkipOffTargetAsync(offTarget, details, cancellationToken).ConfigureAwait(false);
+        }
         catch (SetupFailedException failure)
         {
             // The setup test that saves the session this test restores failed: the test is reported skipped, as upstream's scheduler does.
@@ -250,6 +262,8 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
             }
         }
     }
+
+    internal override bool IsSerialLayer(Type layer) => layer.IsDefined(typeof(SerialAttribute), true);
 
     internal override bool InSerialGroup => IsSerial;
 
@@ -289,6 +303,33 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
 
     // TUnit's own skip: Skip.Test (upstream's isRuntimeSkip).
     internal override bool IsRuntimeSkip(Exception thrown) => thrown.GetType().Name == "SkipTestException";
+
+    // A test its [Platforms] or [Targets] keep off this target is reported, and skips before its session starts.
+    private async Task SkipOffTargetAsync(
+        OffTargetException offTarget,
+        TestDetails details,
+        CancellationToken cancellationToken
+    )
+    {
+        var discovered = RunSelection
+            .Discover([GetType()], GetType().Assembly, includeExplicit: true)
+            .FirstOrDefault(test => test.Title == details.MethodName);
+        if (discovered is not null)
+        {
+            await HostTestFilters
+                .ReportOffTargetAsync(
+                    Config,
+                    discovered,
+                    offTarget,
+                    DeclaredTarget,
+                    ResultsDirectory,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
+
+        Skip.Test(offTarget.Skip.Reason);
+    }
 
     private async Task SkipSetupFailedAsync(
         SetupFailedException failure,

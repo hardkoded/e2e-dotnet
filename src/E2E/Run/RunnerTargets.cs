@@ -215,6 +215,14 @@ internal static partial class Runner
             finishCodes.Add(ErrorSerializer.ExitCodeForCategory(traceFailure.Category));
         }
 
+        var (reportPath, reportFailure) = ReportFile.Written(resultsRoot, Redactor.For(config.AllSecrets).Redact);
+        if (reportFailure is not null)
+        {
+            RunEvents.Emit(new RunErrorEvent(EventWire.Error(reportFailure)));
+            runErrors.Add(reportFailure);
+            finishCodes.Add(ErrorSerializer.ExitCodeForCategory(reportFailure.Category));
+        }
+
         var (reportStatus, exitCode) = ReportStatusOf(results, interrupted);
         var statuses = outcomes.Select(entry => entry.Outcome.Status).ToList();
         if (interrupted || statuses.Contains(RunStatus.Interrupted))
@@ -279,6 +287,7 @@ internal static partial class Runner
                 RunErrors = runErrors,
                 Limits = first.Run.Limits,
                 Redact = Redactor.For(config.AllSecrets).Redact,
+                Git = first.Run.Git,
                 Ci = first.Run.Ci,
             }
         );
@@ -288,6 +297,7 @@ internal static partial class Runner
             Document = wire,
             Model = report,
             Failures = failed,
+            ReportPath = reportPath,
         };
     }
 
@@ -479,6 +489,7 @@ internal static partial class Runner
                 {
                     Status = outcome.Model!.Run.Status ?? ReportRunStatus.Error,
                     ExitCode = outcome.ExitCode,
+                    ReportPath = outcome.ReportPath,
                 }
             );
         }

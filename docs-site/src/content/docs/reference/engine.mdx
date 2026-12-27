@@ -471,7 +471,7 @@ When a `swipe` or `scrollIntoView` runs out of time before sending any input, th
 
 When `ScrollUntilVisibleAsync` or the agent's `scroll_to({ text })` calls `scrollIntoView`, it caps `OperationContext.Timeout` at 10 seconds. If that call throws one of those timeout errors or `NOT_ACTIONABLE`, the search reads the target again and succeeds if it still reads as visible. `scroll_to({ target })` uses the normal action timeout. Both call `scrollIntoView` after finding the target, even if it matched on the first read. Leave a node alone when it is already fully in view: the web engine scrolls only when part of the node lies outside the viewport, and the mobile engine drags a node toward its container's middle only when an edge cuts it off.
 
-Only repeat viewport swipes inside `Screen.ScrollUntilVisibleAsync` set `Continuation`, so engines can shorten the wait between swipes. `SwipeAsync` is the screen form, and an engine that does not override it drops the hint. The first swipe, standalone swipes, and agent replay leave it `false`.
+Engines can shorten the wait before a swipe with `Continuation` set. `Screen.ScrollUntilVisibleAsync` sets it on repeat viewport swipes. A replayed `scroll_to({ text })` can also set it after a complete screen read shows a new page of content. The first swipe, standalone swipes, and swipes on a specific list leave it `false`. `SwipeAsync` is the screen form, and an engine that does not override it drops the hint.
 
 ```csharp
 public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) => action switch

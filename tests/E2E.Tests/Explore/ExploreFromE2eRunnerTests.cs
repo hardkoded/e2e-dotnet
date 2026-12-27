@@ -13,6 +13,7 @@ using Explorer = E2E.Explore;
 namespace E2E.Tests.Explore;
 
 /// <summary>Ported from the <c>explore from e2e/runner</c> describe of upstream's <c>explore.test.ts</c>.</summary>
+[Collection(ExploreCollection.Name)]
 public sealed class ExploreFromE2eRunnerTests
 {
     private static ExploreModel WarningModel()
@@ -116,7 +117,7 @@ public sealed class ExploreFromE2eRunnerTests
         Assert.Equal(RunStatus.Passed, next.Status);
     }
 
-    // Upstream also rejects a public run started while an exploration runs; the port has no public run, so no reservation (#4520).
+    // Upstream's overlapping call is a public run; the port has none, so it is a second exploration.
     [Fact]
     public async Task Partial_Rejects_options_out_of_range_before_anything_starts_and_shares_the_public_run_reservation()
     {
@@ -128,6 +129,21 @@ public sealed class ExploreFromE2eRunnerTests
             Explorer.ExploreAsync(Options(TempRoot(), WarningModel().Model, null, target: "missing"))
         );
         Assert.Equal("UNKNOWN_TARGET", unknown.Code);
+
+        Task<ExploreOutcome>? overlap = null;
+        var outcome = await Explorer.ExploreAsync(
+            Options(TempRoot(), WarningModel().Model, null, maxSteps: 1, onEvent: runEvent =>
+            {
+                if (runEvent.Fact is RunStartedEvent)
+                {
+                    overlap = Explorer.ExploreAsync(Options(TempRoot(), WarningModel().Model, null));
+                }
+            })
+        );
+        Assert.Equal(0, outcome.ExitCode);
+        var busy = await Assert.ThrowsAsync<ConfigurationException>(() => overlap!);
+        Assert.Equal("RUNNER_BUSY", busy.Code);
+        Assert.Equal("a public run is already in progress; await it before starting another", busy.Message);
     }
 
     [Fact]

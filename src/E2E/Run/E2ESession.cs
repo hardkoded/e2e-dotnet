@@ -3893,6 +3893,15 @@ public sealed record E2ESessionOptions
     internal bool EmitRunEvents { get; init; } = true;
 
     /// <summary>
+    /// The test the run's events name, when the run that registered it says so (upstream's <c>pair.test</c>); null names it from the file and
+    /// title. The run then tells a serial member's result itself, after its group.
+    /// </summary>
+    internal E2E.Reports.TestIdentity? EventIdentity { get; init; }
+
+    /// <summary>The serial group of <see cref="EventIdentity"/> (upstream's <c>pair.test.serialId</c>); null for a test outside one.</summary>
+    internal string? EventSerialId { get; init; }
+
+    /// <summary>
     /// Whether the session runs a serial group's members, which share it. Its <c>test-started</c> then carries the group's <c>SerialId</c>, and each later member
     /// starts through <see cref="E2ESession.StartSerialMember"/>. .NET-only: upstream's scheduler tells each member's start itself.
     /// </summary>

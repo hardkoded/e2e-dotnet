@@ -609,6 +609,10 @@ Locators still find inert content, and `ToBeVisibleAsync` still passes, as in Pl
   `CredentialOrigins`, and turn the browser HTTP cache off. `BasicAuth` answers
   a `401` from the same origins, and turns the cache off too. `Locale` and an `accept-language` header
   together are `INVALID_CONFIG`.
+- When a redirect changes a POST to a GET, the browser may strip body headers
+  such as `Content-Type`, `Content-Encoding`, `Content-Language`, and
+  `Content-Location`, even ones you set in `Headers` or with `ContinueAsync`.
+  On Chromium, a web worker's cross-origin redirect keeps them instead.
 - The engine cannot set the window scale of a Chromium it connects to. A window
   at another scale than `DeviceScaleFactor` (default `1`) can make actions inside
   nested cross-site iframes miss their target, so start that Chromium with

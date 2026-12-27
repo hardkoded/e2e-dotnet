@@ -96,15 +96,17 @@ internal static class LaunchWait
         {
             if (operation.Signal.IsCancellationRequested)
             {
-                // The call's own budget ending it is a timeout (upstream's `callAborted`), the caller stopping it a cancel.
-                throw Timing.CallAborted(operation.Signal, operation.TimeoutSignal, $"opening {app}").Code
-                == EngineErrorCodes.OperationTimeout
-                    ? new EngineException(
-                        EngineErrorCodes.OperationTimeout,
-                        $"opening {app} timed out",
+                // The call's own budget ending it is a timeout (upstream's `isTimeoutReason`), the caller stopping it a cancel.
+                if (!operation.TimeoutSignal.IsCancellationRequested)
+                {
+                    throw new EngineException(
+                        EngineErrorCodes.Cancelled,
+                        $"opening {app} was cancelled",
                         retryable: false
-                    )
-                    : new EngineException(EngineErrorCodes.Cancelled, $"opening {app} was cancelled", retryable: false);
+                    );
+                }
+
+                break;
             }
 
             ProjectedScreen? screen = null;
@@ -221,8 +223,8 @@ internal static class LaunchWait
                 .ConfigureAwait(false);
         }
 
-        // The open's own budget ran out first: that is a timeout, not a window that cannot be read.
-        if (budgetBound)
+        // The open's own budget ran out first, or its call's budget ended it: that is a timeout, not a window that cannot be read.
+        if (budgetBound || operation.Signal.IsCancellationRequested)
         {
             throw new EngineException(
                 EngineErrorCodes.OperationTimeout,

@@ -47,7 +47,8 @@ A session is `E2ESession`, with `RunId`, `AttemptId`, `Target`, `ArtifactsDir`,
 `OpenSessionOptions`: `Name` (required; untrusted text, never a raw path),
 `Timeout` (counted from open; default the config's `timeout`; zero, negative,
 or infinite is `INVALID_CONFIG`), `Agent`, and `OnStep`, which gets each
-`E2E.Reports.StepProgress` as the step runs and must not block or throw.
+`E2E.Reports.StepProgress` as the step runs and must not block or throw. Its
+`Start` progress has `Source`, the line of the project that called the step.
 
 The token you pass to `OpenAsync` cancels provisioning, initialization, and every
 session's operations; `CloseAsync` still releases. A cancel during provisioning

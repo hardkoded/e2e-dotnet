@@ -41,6 +41,14 @@ public sealed class LeftOutFixture : E2ETest
     public void Is_left_out() { }
 }
 
+/// <summary>A fixture kept off the default web target; the test calls its setup by hand.</summary>
+[Platforms("ios")]
+public sealed class OffTargetFixture : E2ETest
+{
+    [Fact(Explicit = true)]
+    public void Is_off_target() { }
+}
+
 /// <summary>
 /// .NET-only (upstream collects tests by running test files): finding the tests of an assembly by reflection, and the test that skips itself
 /// when the filters left it out.
@@ -169,6 +177,22 @@ public sealed class RunSelectionTests
         {
             E2E.XUnit.V3.RunSelection.Set(new Dictionary<string, string>());
         }
+    }
+
+    [Fact]
+    public async Task Ends_a_test_its_platforms_keep_off_the_target_as_skipped_before_its_session_starts()
+    {
+        string? reason = null;
+        try
+        {
+            await new OffTargetFixture().InitializeAsync();
+        }
+        catch (InvalidOperationException ex)
+        {
+            reason = ex.Message;
+        }
+
+        Assert.Equal("$XunitDynamicSkip$test declares platforms [ios]", reason);
     }
 
     private sealed class LeaveOutJudged(string root, string? changedSince) : E2ERunFixture

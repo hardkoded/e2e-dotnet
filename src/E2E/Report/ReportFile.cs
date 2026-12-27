@@ -79,6 +79,9 @@ internal static class ReportFile
         /// <summary>The file on disk lacks the last change to the run: its write failed or has not finished.</summary>
         public bool Behind { get; set; }
 
+        /// <summary>Why the last write of the document failed; null when it succeeded.</summary>
+        public string? WriteFailure { get; set; }
+
         /// <summary>The trace page written for each test that kept one, by result id, as a path from the project root (<see cref="FinishedRun.Traces"/>).</summary>
         public Dictionary<string, string> Traces { get; } = new(StringComparer.Ordinal);
 
@@ -96,6 +99,9 @@ internal static class ReportFile
         /// takes its place, since a fixture can run on a target of another name than the config's.
         /// </summary>
         public string? Placeholder { get; set; }
+
+        /// <summary>The ids of the targets only an off-target skip has named, which the first session on each describes.</summary>
+        public HashSet<string> Undescribed { get; } = new(StringComparer.Ordinal);
 
         /// <summary>What each test filter decided (<c>run.filters</c>), in order.</summary>
         public IReadOnlyList<ReportFilter> Filters { get; set; } = [];
@@ -282,6 +288,16 @@ internal static class ReportFile
             }
 
             ReplacePlaceholder(state, report.Run.Targets[0]);
+            // A session describes the engine of a target an off-target skip had only named.
+            foreach (var target in report.Run.Targets.Where(target => state.Undescribed.Remove(target.Id)))
+            {
+                var at = state.Targets.FindIndex(known => known.Id == target.Id);
+                if (at >= 0)
+                {
+                    state.Targets[at] = target with { Index = state.Targets[at].Index };
+                }
+            }
+
             foreach (
                 var target in report.Run.Targets.Where(target =>
                     state.Targets.TrueForAll(known => known.Id != target.Id)
@@ -413,15 +429,36 @@ internal static class ReportFile
         await state.Write.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (state.Targets.Count == 0)
+            // A test its platforms or targets keep off a target names that target, of which there may be several; no session may describe it.
+            var offTarget = selection.Results.Where(result => Records.IsOffTarget(result.Skip?.Cause)).ToList();
+            if (offTarget.Count > 0 && state.Targets.TrueForAll(known => known.Id != target.Id))
             {
-                state.Targets.Add(target);
-                state.Placeholder = target.Id;
+                state.Targets.Add(target with { Index = state.Targets.Count });
+                state.Undescribed.Add(target.Id);
             }
 
-            // A session has described the target already: the tests left out ran on it.
-            var named = state.Placeholder is null ? state.Targets[0] : target;
-            foreach (var result in selection.Results)
+            foreach (var result in offTarget)
+            {
+                state.Results[result.Id] = new Entry(result with { TargetId = target.Id });
+            }
+
+            // A session has described the target already: the tests the filters left out ran on it.
+            var described = state.Targets.Find(known =>
+                known.Id != state.Placeholder && !state.Undescribed.Contains(known.Id)
+            );
+            var named = described ?? target;
+            if (described is null && (offTarget.Count == 0 || selection.Results.Count > offTarget.Count))
+            {
+                if (state.Targets.TrueForAll(known => known.Id != target.Id))
+                {
+                    state.Targets.Insert(0, target);
+                }
+
+                state.Placeholder = target.Id;
+                state.Undescribed.Remove(target.Id);
+            }
+
+            foreach (var result in selection.Results.Except(offTarget))
             {
                 state.Results[result.Id] = new Entry(result with { TargetId = named.Id, Platform = named.Platform });
             }
@@ -592,7 +629,17 @@ internal static class ReportFile
             wire["run"]!["carried"] = previous.Carried(carried);
         }
 
-        await WriteReport.WriteJsonReportAsync(PathFor(resultsRoot), wire, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await WriteReport.WriteJsonReportAsync(PathFor(resultsRoot), wire, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            state.WriteFailure = ex.Message;
+            throw;
+        }
+
+        state.WriteFailure = null;
         state.Behind = false;
     }
 
@@ -620,6 +667,34 @@ internal static class ReportFile
                 Errors = [],
             },
         };
+
+    /// <summary>
+    /// What became of the <c>report.json</c> of the run whose results go to <paramref name="resultsRoot"/> (upstream's <c>writeCanonicalReport</c>,
+    /// <c>run/runner.ts</c>; here each session has written it already): its path, or the run error of a last write that failed, with
+    /// <paramref name="redact"/> applied. Both are null when no session wrote one.
+    /// </summary>
+    public static (string? Path, ReportError? Failure) Written(string resultsRoot, Func<string, string> redact)
+    {
+        resultsRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(resultsRoot));
+        RunState? state;
+        lock (Gate)
+        {
+            Runs.TryGetValue(resultsRoot, out state);
+        }
+
+        if (state is null)
+        {
+            return (null, null);
+        }
+
+        if (state.WriteFailure is not { } reason)
+        {
+            return (state.Behind ? null : PathFor(resultsRoot), null);
+        }
+
+        var message = redact("the canonical report could not be written: " + reason);
+        return (null, new ReportError("REPORT_WRITE_FAILED", message, "report") { Category = "infrastructure" });
+    }
 
     /// <summary>
     /// The document of the run whose results go to <paramref name="resultsRoot"/>, read back from <c>report.json</c>, that file's path, and

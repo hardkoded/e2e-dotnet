@@ -68,6 +68,7 @@ These reject first, as the matching `e2e explore` flags do. Recognize them with 
 | Code | When |
 | --- | --- |
 | `INVALID_CONFIG` | `Goal`, `MaxSteps`, or `Timeout` is out of range, or `Agent` names no configured agent. |
+| `RUNNER_BUSY` | Another exploration is running or a [hosted runner](#hosted-sessions) is open in this process, or the call comes from a running test or suite hook. Await it, or close the host, before you explore. |
 | `UNKNOWN_TARGET` | `Target` names no configured target. |
 | `MODEL_UNAVAILABLE` | The agent has no model. |
 | `INVALID_CHANGED_SINCE` | `ChangedSince` is empty, starts with `-`, or names a ref git can't measure a change from. |
@@ -133,6 +134,7 @@ Only one hosted attempt may be opening, live, or closing per host. Await `sessio
 | Throws | When |
 | --- | --- |
 | `WORKER_PROTOCOL` | An overlapping hosted attempt, or a call on a closed host. |
+| `RUNNER_BUSY` | `OpenAsync` while an exploration is running. Await it before you open a host. |
 | `ENGINE_FAILURE` | A cleanup failed, or a launch was cut off while the engine still opened it, so the host opens no other session. |
 
 #### `host.OpenSessionAsync`
@@ -165,7 +167,7 @@ var session = await host.OpenSessionAsync(new OpenSessionOptions
 - `Timeout` is the deadline for the session's operations, positive and finite, counted from when the session starts opening. It also cuts a session launch that runs past it, but it does not bound host provisioning, and it does not close the session.
 - The `CancellationToken` argument cancels opening or live fixture calls. The host's token also applies. Provisioning happens in `OpenAsync`, so only the host's token cancels it. A cancel then waits for provisioning to settle, up to `cleanupTimeout`; provisioning still running then keeps the engine busy until it settles.
 - `Agent` is the agent the session's `Agent` uses when a call names none. Omitted, it is the config's selected agent: `default`, unless the config was loaded with `E2E_AGENT` naming others, and then the first name it lists. Declaration order in the config file never selects it.
-- `OnStep` receives live `StepProgress`, the same feed reporters receive. It must not block or throw. Its `Phase` is `Start`, `Event`, `Activity`, `Replay`, or `End`. An `End` progress carries `Status`, `DurationMs`, `ModelCalls`, the replay cache's `Cache` for an `Agent.ActAsync` step (a `StepProgressCache` with its `Mode` and `Reason`; null when the cache was not consulted), and a redacted `Error` when the step failed.
+- `OnStep` receives live `StepProgress`, the same feed reporters receive. It must not block or throw. Its `Phase` is `Start`, `Event`, `Activity`, `Replay`, or `End`. A `Start` progress carries `Source`, the line of the project that called the step, or null when none did. An `End` progress carries `Status`, `DurationMs`, `ModelCalls`, the replay cache's `Cache` for an `Agent.ActAsync` step (a `StepProgressCache` with its `Mode` and `Reason`; null when the cache was not consulted), and a redacted `Error` when the step failed.
 
 | Throws | When |
 | --- | --- |
@@ -239,7 +241,7 @@ A hosted session has no test body, so its steps decide the verdict. With no time
 
 At close, e2e writes `trace.md` to the test's directory (`<results>/<test>`, beside the attempt's directory) through the same redacted formatting reports use. A hosted session writes its trace, not `report.json`, into its own directory, `<results>/host/<segment>`, which is its attempt's directory too. For your runner's reporting, use `OnStep`, `Steps()`, `Report()`, and `CloseAsync()`'s failures. Your runner's test-body failures are not passed to e2e.
 
-The attempt's directory is `<results>/host/<segment>`, and `trace.md` is in it; read `TracePath` for its location. Differences from upstream: the segment is `host-<title words>-<digest>`, or `host-session-<digest>` when a secret is a provider, so a provider's value never reaches a path; the digest covers the session's own id, so two sessions with one name never share a directory; `RUNNER_BUSY` is not raised, since the port has no suite runner. See [Compatibility](/compatibility/#hosted-sessions).
+The attempt's directory is `<results>/host/<segment>`, and `trace.md` is in it; read `TracePath` for its location. Differences from upstream: the segment is `host-<title words>-<digest>`, or `host-session-<digest>` when a secret is a provider, so a provider's value never reaches a path; the digest covers the session's own id, so two sessions with one name never share a directory; the port has no suite runner, so `RUNNER_BUSY` refuses a host only while an exploration runs. See [Compatibility](/compatibility/#hosted-sessions).
 
 ## Types
 

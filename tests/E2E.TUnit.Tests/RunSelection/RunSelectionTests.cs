@@ -72,6 +72,14 @@ public sealed class LeftOutFixture : E2E.TUnit.E2ETest
     public void Is_left_out() { }
 }
 
+/// <summary>A fixture kept off the default web target: its test skips before its session starts.</summary>
+[Platforms("ios")]
+public sealed class OffTargetFixture : E2E.TUnit.E2ETest
+{
+    [Test, Explicit]
+    public void Is_off_target() => Console.Out.WriteLine("body-ran");
+}
+
 /// <summary>
 /// .NET-only (upstream collects tests by running test files): finding the tests of an assembly by reflection, and the test that skips itself
 /// when the filters left it out. The tests change the process's list of left-out tests, so they run one at a time.
@@ -220,6 +228,15 @@ public sealed class RunSelectionTests
         var (results, output) = await NestedSessionRun.RunAsync(typeof(LeftOutByTheFiltersFixture));
 
         await Assert.That(results["Is_left_out"].Result).IsEqualTo("Skipped");
+        await Assert.That(output).DoesNotContain("body-ran");
+    }
+
+    [Test]
+    public async Task TUnit_skips_a_test_its_platforms_keep_off_the_target_without_running_its_body()
+    {
+        var (results, output) = await NestedSessionRun.RunAsync(typeof(OffTargetFixture));
+
+        await Assert.That(results["Is_off_target"].Result).IsEqualTo("Skipped");
         await Assert.That(output).DoesNotContain("body-ran");
     }
 

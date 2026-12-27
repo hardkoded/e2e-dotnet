@@ -127,7 +127,8 @@ public sealed class E2EHost : IAsyncDisposable
     /// <summary>
     /// Opens the worker-scoped owner of preparation, app processes, and engine initialization. A cancelled <paramref name="cancellationToken"/> cancels
     /// provisioning, initialization, and every session's operations; close still releases resources. Upstream's <c>openHost</c>, which is a
-    /// free function: C# has none, so the type it returns owns it.
+    /// free function: C# has none, so the type it returns owns it. While an <see cref="Explore.ExploreAsync"/> runs in the process, it throws a
+    /// <see cref="ConfigurationException"/> <c>RUNNER_BUSY</c>.
     /// </summary>
     public static Task<E2EHost> OpenAsync(
         OpenHostOptions? options = null,
