@@ -13,8 +13,7 @@ using static E2E.Tests.AgentAct.ExecutorKit;
 namespace E2E.Tests.RunEvents;
 
 /// <summary>
-/// Upstream's <c>describe('run events')</c>, over the port's in-memory run and a document page with upstream's counter. Not ported: "lists a
-/// repeated test once, with how many times it runs", since the port has no <c>--repeat-each</c> (#4605).
+/// Upstream's <c>describe('run events')</c>, over the port's in-memory run and a document page with upstream's counter.
 /// </summary>
 [Collection(nameof(ConsoleCollection))]
 public sealed class RunEventsTests(RunEventsTests.Lifecycle lifecycle) : IClassFixture<RunEventsTests.Lifecycle>
@@ -78,6 +77,45 @@ public sealed class RunEventsTests(RunEventsTests.Lifecycle lifecycle) : IClassF
         );
         Assert.All(started, progress => Assert.Equal("RunEvents/RunEventsTests.cs", progress.Source!.File));
         Assert.Equal(3, started.Count);
+    }
+
+    [Fact]
+    public async Task Lists_a_repeated_test_once_with_how_many_times_it_runs()
+    {
+        var output = Path.Combine(lifecycle.Root, "bin", "run-events", Guid.NewGuid().ToString("n"));
+        try
+        {
+            using var capture = new NoticeCapture();
+            var again = await RunProject.RunExistingAsync(
+                new FixtureProject(lifecycle.Root),
+                new RunProjectOptions
+                {
+                    Output = output,
+                    Tests = Lifecycle.Suite(),
+                    EngineDefinition = DocumentEngine.Create(CounterPage.World()),
+                    Config = """{ "cache": { "mode": "off" } }""",
+                    Agents = new Dictionary<string, AgentOptions>
+                    {
+                        ["default"] = new AgentOptions { Executor = Lifecycle.OneTapExecutor() },
+                    },
+                    RepeatEach = 2,
+                }
+            );
+            Assert.Equal(0, again.ExitCode);
+            var facts = capture.Events.Select(each => each.Fact).ToList();
+            var collected = Assert.Single(facts.OfType<CollectedEvent>());
+            Assert.Equal((2, 2), (collected.Total, collected.RepeatEach));
+            Assert.Equal([(SuiteFile, "web", 2)], collected.Files);
+            Assert.Single(collected.Tests);
+            Assert.Equal(2, facts.OfType<TestStartedEvent>().Count());
+        }
+        finally
+        {
+            if (Directory.Exists(output))
+            {
+                Directory.Delete(output, recursive: true);
+            }
+        }
     }
 
     [Fact]
@@ -178,6 +216,8 @@ public sealed class RunEventsTests(RunEventsTests.Lifecycle lifecycle) : IClassF
     {
         private FixtureProject? _output;
 
+        public string Root { get; private set; } = "";
+
         public IReadOnlyList<RunEvent> Events { get; private set; } = [];
 
         internal RunOutcome Outcome { get; private set; } = null!;
@@ -185,20 +225,15 @@ public sealed class RunEventsTests(RunEventsTests.Lifecycle lifecycle) : IClassF
         public async Task InitializeAsync()
         {
             // The project root is this test project, so the steps' call sites are in it; the run writes under bin.
-            var root = Path.GetDirectoryName(SourceDirectory())!;
-            _output = new FixtureProject(Path.Combine(root, "bin", "run-events", Guid.NewGuid().ToString("n")));
+            Root = Path.GetDirectoryName(SourceDirectory())!;
+            _output = new FixtureProject(Path.Combine(Root, "bin", "run-events", Guid.NewGuid().ToString("n")));
             using var capture = new NoticeCapture();
             Outcome = await RunProject.RunExistingAsync(
-                new FixtureProject(root),
+                new FixtureProject(Root),
                 new RunProjectOptions
                 {
                     Output = _output.Dir,
-                    Tests = [new InMemoryTest("increments once", async session =>
-                        {
-                            await session.App.OpenAsync();
-                            await session.Agent.ActAsync("increment the counter");
-                            await Expect.That(session.Screen.GetByRole("status")).ToHaveTextAsync("1");
-                        })],
+                    Tests = Suite(),
                     EngineDefinition = DocumentEngine.Create(CounterPage.World()),
                     Config = """{ "cache": { "mode": "off" } }""",
                     Agents = new Dictionary<string, AgentOptions>
@@ -210,6 +245,13 @@ public sealed class RunEventsTests(RunEventsTests.Lifecycle lifecycle) : IClassF
             Events = capture.Events;
         }
 
+        internal static IReadOnlyList<InMemoryTest> Suite() => [new InMemoryTest("increments once", async session =>
+                {
+                    await session.App.OpenAsync();
+                    await session.Agent.ActAsync("increment the counter");
+                    await Expect.That(session.Screen.GetByRole("status")).ToHaveTextAsync("1");
+                })];
+
         public Task DisposeAsync()
         {
             _output?.Cleanup();
@@ -218,7 +260,7 @@ public sealed class RunEventsTests(RunEventsTests.Lifecycle lifecycle) : IClassF
 
         private static string SourceDirectory([CallerFilePath] string file = "") => Path.GetDirectoryName(file)!;
 
-        private static TestExecutor OneTapExecutor() => new("one-tap-executor", async (context, _) =>
+        internal static TestExecutor OneTapExecutor() => new("one-tap-executor", async (context, _) =>
             {
                 var observation = await context.ObserveAsync();
                 await context.Actions.TapAsync(TargetFor(observation.Text, "button \"Increment\""));
