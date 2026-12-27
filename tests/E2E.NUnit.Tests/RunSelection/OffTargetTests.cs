@@ -70,9 +70,9 @@ public sealed class OffTargetTests
     }
 
     [Test]
-    public void Plans_each_test_on_its_fixtures_target_and_leaves_off_target_ones_out()
+    public async Task Plans_each_test_on_its_fixtures_target_and_leaves_off_target_ones_out()
     {
-        var discovered = Placed(typeof(SecondTargetFixture));
+        var discovered = await Placed(typeof(SecondTargetFixture));
         var plans = new List<PlanEvent>();
         var collected = new List<CollectedEvent>();
         using var listening = E2E.RunEvents.Subscribe(new RunEventSubscriber("off-target plan", runEvent =>
@@ -103,7 +103,7 @@ public sealed class OffTargetTests
     [Test]
     public async Task Selects_each_test_on_its_fixtures_target_alone()
     {
-        var discovered = Placed(typeof(SecondTargetFixture));
+        var discovered = await Placed(typeof(SecondTargetFixture));
 
         var selection = await HostTestFilters.ExcludeAsync(
             OffTargetResults.Config,
@@ -119,6 +119,38 @@ public sealed class OffTargetTests
     }
 
     [Test]
+    public async Task Refuses_a_consumer_whose_setup_fixture_runs_on_another_target()
+    {
+        var discovered = await Placed(typeof(SecondTargetFixture));
+        var setup = discovered[0] with
+        {
+            Key = "setup",
+            TypeName = "SignInSetup",
+            Title = "Signs_in",
+            Saves = ["signed in"],
+            Scope = null,
+            Target = OffTargetResults.Config.Targets[0],
+        };
+        var consumer = discovered.Single(each => each.Title == nameof(SecondTargetFixture.Runs_here)) with
+        {
+            Scope = new TestTargetOptions { Sessions = ["signed in"] },
+        };
+
+        var refused = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            HostTestFilters.ExcludeAsync(
+                OffTargetResults.Config,
+                [],
+                null,
+                [setup, consumer],
+                _ => { },
+                CancellationToken.None
+            )
+        );
+
+        Assert.That(refused!.Message, Does.Contain("whose fixture runs on target \"web\""));
+    }
+
+    [Test]
     public void Reports_a_fixme_test_on_its_fixtures_target()
     {
         var verdict = NestedRun.Run(nameof(SecondTargetFixture.Fixme_here));
@@ -130,8 +162,9 @@ public sealed class OffTargetTests
     [Test]
     public async Task Reports_a_failed_setup_on_the_fixtures_target()
     {
-        var test = Placed(typeof(SecondTargetFixture))
-            .Single(each => each.Title == nameof(SecondTargetFixture.Runs_here));
+        var test = (await Placed(typeof(SecondTargetFixture))).Single(each =>
+            each.Title == nameof(SecondTargetFixture.Runs_here)
+        );
 
         await HostTestFilters.ReportSetupFailedAsync(
             OffTargetResults.Config,
@@ -145,8 +178,8 @@ public sealed class OffTargetTests
         AssertReportedOnSecondTarget(nameof(SecondTargetFixture.Runs_here), "setup-failed");
     }
 
-    private static IReadOnlyList<DiscoveredTest> Placed(Type fixture) =>
-        E2EFixture.Place(
+    private static Task<IReadOnlyList<DiscoveredTest>> Placed(Type fixture) =>
+        E2EFixture.PlaceAsync(
             E2E.NUnit.RunSelection.Discover([fixture], fixture.Assembly, includeExplicit: true),
             OffTargetResults.Config
         );

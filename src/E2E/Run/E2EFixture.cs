@@ -2,7 +2,6 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Runtime.CompilerServices;
 using E2E.Engine;
 using E2E.Internal;
 using E2E.Reports;
@@ -399,68 +398,96 @@ public abstract class E2EFixture
     /// <summary>
     /// Each test with the target its fixture runs it on, and why its <c>[Platforms]</c> or <c>[Targets]</c> keep it off that one (upstream's
     /// collection pairs a test with its targets, and <c>select</c> leaves an off-target pair out of the plan). Only a config with several
-    /// targets, or a test that names platforms or targets, needs the fixture to be asked. A fixture that cannot be asked, such as one that
-    /// takes its target from a constructor argument, is left unplaced, and its tests are judged as they start. .NET-only.
+    /// targets, or a test that names platforms or targets, needs the fixture to be asked, and each class is built once for that. A class whose
+    /// constructor takes anything but interfaces (which get null), or that cannot answer, leaves its tests unplaced: they are planned on
+    /// the default target and judged again as they start. .NET-only.
     /// </summary>
-    internal static IReadOnlyList<DiscoveredTest> Place(IReadOnlyList<DiscoveredTest> discovered, E2EConfig config)
+    internal static async Task<IReadOnlyList<DiscoveredTest>> PlaceAsync(
+        IReadOnlyList<DiscoveredTest> discovered,
+        E2EConfig config
+    )
     {
         ArgumentNullException.ThrowIfNull(discovered);
         ArgumentNullException.ThrowIfNull(config);
-        return
-        [
-            .. discovered.Select(test =>
-                test is { Fixture: { } fixture, Method: { } method }
+        var placed = discovered.ToArray();
+        var asked = Enumerable
+            .Range(0, placed.Length)
+            .Where(index =>
+                placed[index] is { Fixture: not null, Method: not null } test
                 && (config.Targets.Count > 1 || test.Scope is { Platforms: not null } or { Targets: not null })
-                    ? Ask(fixture, instance =>
-                        test with
-                        {
-                            Target = instance.DeclaredTarget,
-                            OffTarget = instance.OffTargetWithoutSession(method)?.Skip,
-                        }
-                    ) ?? test
-                    : test
-            ),
-        ];
-    }
-
-    // An instance whose constructor never ran answers without a test class's set-up running twice; one that answers from its fields needs the constructor.
-    private static DiscoveredTest? Ask(Type fixture, Func<E2EFixture, DiscoveredTest> question)
-    {
-        Func<object?>[] instances =
-        [
-            () => RuntimeHelpers.GetUninitializedObject(fixture),
-            () => fixture.GetConstructor(Type.EmptyTypes)?.Invoke(null),
-        ];
-        for (var index = 0; index < instances.Length; index++)
+            )
+            .GroupBy(index => placed[index].Fixture!);
+        foreach (var tests in asked)
         {
-            try
+            if (Build(tests.Key) is not { } fixture)
             {
-                var instance = instances[index]();
-                try
-                {
-                    if (instance is E2EFixture asked)
-                    {
-                        return question(asked);
-                    }
-                }
-                finally
-                {
-                    // Only what a constructor built is there to dispose.
-                    if (index > 0)
-                    {
-                        (instance as IDisposable)?.Dispose();
-                    }
-                }
+                continue;
             }
-#pragma warning disable CA1031 // The plan is an estimate: a fixture's code that throws must not stop the run, and its test reports the failure.
-            catch (Exception ex) when (ex is not OperationCanceledException)
-#pragma warning restore CA1031
+
+            foreach (var index in tests)
             {
-                // The next way to make one may answer.
+                placed[index] = Ask(fixture, placed[index]);
             }
+
+            await DisposeAsync(fixture).ConfigureAwait(false);
         }
 
-        return null;
+        return placed;
+    }
+
+    // Null arguments for interfaces (xUnit's ITestOutputHelper): a value or a class a target is chosen from would answer wrong, not fail.
+    private static E2EFixture? Build(Type fixture)
+    {
+        var constructor = fixture
+            .GetConstructors()
+            .Where(each => each.GetParameters().All(parameter => parameter.ParameterType.IsInterface))
+            .MinBy(each => each.GetParameters().Length);
+        try
+        {
+            return constructor?.Invoke(new object?[constructor.GetParameters().Length]) as E2EFixture;
+        }
+#pragma warning disable CA1031 // The plan is an estimate: a fixture's code that throws must not stop the run, and its test reports the failure.
+        catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+            return null;
+        }
+    }
+
+    private static DiscoveredTest Ask(E2EFixture fixture, DiscoveredTest test)
+    {
+        try
+        {
+            var target = fixture.DeclaredTarget;
+            return test with { Target = target, OffTarget = fixture.OffTargetWithoutSession(test.Method!)?.Skip };
+        }
+#pragma warning disable CA1031 // As above: a bad option is the test's own error.
+        catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+            return test;
+        }
+    }
+
+    private static async Task DisposeAsync(E2EFixture fixture)
+    {
+        try
+        {
+            if (fixture is IAsyncDisposable asyncDisposable)
+            {
+                await asyncDisposable.DisposeAsync().ConfigureAwait(false);
+            }
+            else if (fixture is IDisposable disposable)
+            {
+                disposable.Dispose();
+            }
+        }
+#pragma warning disable CA1031 // As above: a fixture that never ran a test must not stop the run as it goes.
+        catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+            Console.Error.WriteLine($"e2e: could not dispose {fixture.GetType().Name} after planning: {ex.Message}");
+        }
     }
 
     /// <summary>Whether <paramref name="layer"/> is a serial group of this adapter.</summary>

@@ -27,7 +27,7 @@ namespace E2E;
 /// <param name="FailError">Why the test's <c>fail</c> marks are refused at collection (a bad value, or a mark on, inside, or around a serial group); null when they are fine.</param>
 /// <param name="Saves">The sessions the test saves when it is a setup test (<see cref="ISessionSetup"/>); null for an ordinary test (upstream's <c>kind: 'setup'</c> and <c>sessions</c>).</param>
 /// <param name="Session">The saved session the test restores (<see cref="E2ESessionAttribute"/>; upstream's <c>session</c> option); null starts clean.</param>
-/// <param name="Fixture">The test class, from which <see cref="E2EFixture.Place"/> reads where the test runs.</param>
+/// <param name="Fixture">The test class, from which <see cref="E2EFixture.PlaceAsync"/> reads where the test runs.</param>
 /// <param name="Method">The test method, of <paramref name="Fixture"/>.</param>
 /// <param name="Target">The target the test's fixture runs on; null until placed, or when the run has no need to tell (one target, no <c>[Platforms]</c> or <c>[Targets]</c>).</param>
 /// <param name="OffTarget">Why the test's <c>[Platforms]</c> or <c>[Targets]</c> keep it off <paramref name="Target"/>; null when it runs on it.</param>
@@ -231,8 +231,17 @@ internal static class HostTestFilters
 
         var excluded = new Dictionary<string, string>(StringComparer.Ordinal);
         var results = new List<ReportResult>();
+        // An unplaced setup test has a pair per target, and is left out only when none of them runs it.
+        var running = filtered
+            .Selection.Pairs.Where(pair => pair.Disposition == Disposition.Run)
+            .Select(pair => pair.Test.Id)
+            .ToHashSet(StringComparer.Ordinal);
         // A [Fixme] test is reported from collection too (upstream's nonRunResult: skipped, selected, no attempt), so no session starts for it.
-        foreach (var pair in filtered.Selection.Pairs.Where(pair => pair.Skip is { Cause: "filtered" or "fixme" }))
+        foreach (
+            var pair in filtered.Selection.Pairs.Where(pair =>
+                pair.Skip is { Cause: "filtered" or "fixme" } && !running.Contains(pair.Test.Id)
+            )
+        )
         {
             if (excluded.TryAdd(keys[pair.Test.Id], pair.Skip!.Reason))
             {
@@ -295,7 +304,7 @@ internal static class HostTestFilters
         IReadOnlyList<DiscoveredTest> discovered
     )
     {
-        if (config.Targets.Count == 1 && discovered.All(test => test.Target is null))
+        if (discovered.Count == 0 || config.Targets.Count == 1 && discovered.All(test => test.Target is null))
         {
             return null;
         }

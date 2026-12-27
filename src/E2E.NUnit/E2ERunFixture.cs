@@ -81,7 +81,9 @@ public abstract class E2ERunFixture
         try
         {
             await HostRun.StartedAsync(config).ConfigureAwait(false);
-            var discovered = HostRun.Collect(() => E2EFixture.Place(RunSelection.Discover(GetType().Assembly), config));
+            var discovered = await E2EFixture
+                .PlaceAsync(HostRun.Collect(() => RunSelection.Discover(GetType().Assembly)), config)
+                .ConfigureAwait(false);
             IReadOnlyDictionary<string, string> excluded = new Dictionary<string, string>(StringComparer.Ordinal);
             var changedSince = HostTestFilters.ResolveChangedSince(ChangedSince);
             var lastFailed = HostTestFilters.ResolveLastFailed(LastFailed);

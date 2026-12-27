@@ -757,6 +757,10 @@ internal static class Selector
         IReadOnlyList<UncollectedFile> uncollected
     )
     {
+        var setupPairs = pairs
+            .Where(pair => pair.Test.Kind == TestKind.Setup)
+            .Select(pair => $"{pair.Target.Name}::{pair.Test.Id}")
+            .ToHashSet(StringComparer.Ordinal);
         // Each needed setup, by target and producer, with the sessions a selected test consumes from it.
         var neededSetups = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         foreach (var pair in pairs)
@@ -793,6 +797,15 @@ internal static class Selector
             }
 
             var key = $"{pair.Target.Name}::{producer.Id}";
+            if (!setupPairs.Contains(key))
+            {
+                // Upstream says which `tests` glob to add; here the setup test's fixture names another target.
+                throw new ConfigurationException(
+                    "COLLECTION_ERROR",
+                    $"test \"{string.Join(" > ", pair.Test.TitlePath)}\" in {pair.Test.File} consumes session \"{session}\" on target \"{pair.Target.Name}\", but its setup test \"{string.Join(" > ", producer.TitlePath)}\" is in {producer.File}, whose fixture runs on target \"{producer.FixtureTarget}\"; run that setup test on target \"{pair.Target.Name}\""
+                );
+            }
+
             if (!neededSetups.TryGetValue(key, out var consumed))
             {
                 neededSetups[key] = consumed = new HashSet<string>(StringComparer.Ordinal);
