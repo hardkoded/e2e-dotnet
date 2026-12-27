@@ -65,6 +65,7 @@ internal sealed class SelfSignedServer : IDisposable
         }
     }
 
+    [SlopwatchSuppress("SW003", "A client that does not trust the certificate ends the handshake, which is the point")]
     private async Task HandshakeAsync(TcpClient client)
     {
         using (client)

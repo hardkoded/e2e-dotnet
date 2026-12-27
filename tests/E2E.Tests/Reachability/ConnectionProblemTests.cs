@@ -63,6 +63,7 @@ public sealed class ConnectionProblemTests
     }
 
     [Fact]
+    [SlopwatchSuppress("SW003", "A reset closes the connection as an end of stream does, so either one passes")]
     public async Task Drops_a_handshake_that_never_ends_once_the_call_is_aborted()
     {
         using var server = Listen();
