@@ -246,7 +246,15 @@ public sealed class TapModifiersInTheGrammarToolsTests
         );
         recorder.Record("tap", save);
         var store = new FileStepCache(CoreTests.TempCache());
-        store.Write(StepCacheHarness.Key, recorder.Finalize(StepCacheHarness.ExampleStep, "/", "/", [], [])!);
+        store.Write(
+            StepCacheHarness.Key,
+            recorder.Finalize(
+                StepCacheHarness.ExampleStep,
+                "/",
+                "/",
+                verify: [new ReplayCheck { Text = "Saved", Check = "visible" }]
+            )!
+        );
 
         var entry = Assert.IsType<CacheEntry>(store.Read(StepCacheHarness.Key).Entry);
 
@@ -265,8 +273,7 @@ public sealed class TapModifiersInTheGrammarToolsTests
             {
                 Schema = FileStepCache.SchemaVersion,
                 Actions = [action],
-                Appeared = [],
-                Gone = [],
+                Verify = [new ReplayCheck { Text = "Saved", Check = "visible" }],
             };
             var session = StepCacheHarness.MakeSession(
                 StepCacheHarness.FakeContext(() => new CacheLookup { Entry = entry }),

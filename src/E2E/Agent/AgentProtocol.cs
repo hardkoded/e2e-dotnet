@@ -20,8 +20,15 @@ internal enum JudgmentVerdict
     Inconclusive,
 }
 
+/// <summary>Upstream's judgment <c>verify</c> pick: an observed node and the property of it a recorded assertion checks.</summary>
+internal sealed record JudgmentPick(string Node, string Check);
+
 /// <summary>An <c>agent-judgment-2</c> response that passed <see cref="AgentProtocol.ValidateJudgmentResponse"/> (upstream's <c>JudgmentResponse</c>).</summary>
-internal sealed record JudgmentResponse(JudgmentVerdict Verdict, string Explanation)
+internal sealed record JudgmentResponse(
+    JudgmentVerdict Verdict,
+    string Explanation,
+    IReadOnlyList<JudgmentPick>? Verify = null
+)
 {
     public const string ProtocolVersion = "agent-judgment-2";
 }
@@ -64,12 +71,13 @@ internal static class AgentProtocol
 
     private static readonly string[] JudgmentVerdicts = ["holds", "fails", "inconclusive"];
 
+    private static readonly string[] AssertProperties = ["exact", "checked", "unchecked"];
+
     /// <summary>
-    /// The provider schema of a judgment. The explanation comes before the verdict on purpose: providers that emit structured
-    /// output in schema order then make the model reason before it decides, and a verdict written first was seen to contradict
-    /// the reasoning that followed it.
+    /// The provider schema of a live judgment: the explanation comes before the verdict on purpose, so providers that emit structured
+    /// output in schema order make the model reason before it decides.
     /// </summary>
-    public static JsonElement JudgmentSchema { get; } =
+    public static JsonElement LiveJudgmentSchema { get; } =
         JsonSerializer.SerializeToElement(
             new JsonObject
             {
@@ -84,6 +92,62 @@ internal static class AgentProtocol
                         ["enum"] = new JsonArray(JudgmentResponse.ProtocolVersion),
                     },
                     ["explanation"] = new JsonObject { ["type"] = "string", ["maxLength"] = ExplanationMaxLength },
+                    ["verdict"] = new JsonObject
+                    {
+                        ["type"] = "string",
+                        ["enum"] = new JsonArray([
+                            .. JudgmentVerdicts.Select(verdict => (JsonNode)JsonValue.Create(verdict)!),
+                        ]),
+                    },
+                },
+            }
+        );
+
+    /// <summary>
+    /// Upstream's <c>JUDGMENT_SCHEMA</c>: the provider schema of a judgment that records checks, with a required <c>verify</c> array.
+    /// </summary>
+    public static JsonElement JudgmentSchema { get; } =
+        JsonSerializer.SerializeToElement(
+            new JsonObject
+            {
+                ["type"] = "object",
+                ["additionalProperties"] = false,
+                ["required"] = new JsonArray("protocolVersion", "explanation", "verdict", "verify"),
+                ["properties"] = new JsonObject
+                {
+                    ["protocolVersion"] = new JsonObject
+                    {
+                        ["type"] = "string",
+                        ["enum"] = new JsonArray(JudgmentResponse.ProtocolVersion),
+                    },
+                    ["explanation"] = new JsonObject { ["type"] = "string", ["maxLength"] = ExplanationMaxLength },
+                    ["verify"] = new JsonObject
+                    {
+                        ["type"] = "array",
+                        ["maxItems"] = 6,
+                        ["items"] = new JsonObject
+                        {
+                            ["type"] = "object",
+                            ["additionalProperties"] = false,
+                            ["required"] = new JsonArray("node", "check"),
+                            ["properties"] = new JsonObject
+                            {
+                                ["node"] = new JsonObject
+                                {
+                                    ["type"] = "string",
+                                    ["minLength"] = 1,
+                                    ["maxLength"] = 240,
+                                },
+                                ["check"] = new JsonObject
+                                {
+                                    ["type"] = "string",
+                                    ["enum"] = new JsonArray([
+                                        .. AssertProperties.Select(name => (JsonNode)JsonValue.Create(name)!),
+                                    ]),
+                                },
+                            },
+                        },
+                    },
                     ["verdict"] = new JsonObject
                     {
                         ["type"] = "string",
@@ -237,7 +301,7 @@ internal static class AgentProtocol
 
     public static ProtocolValidation<JudgmentResponse> ValidateJudgmentResponse(JsonNode? value)
     {
-        var record = AsClosedRecord(value, ["protocolVersion", "verdict", "explanation"]);
+        var record = AsClosedRecord(value, ["protocolVersion", "verdict", "explanation", "verify"]);
         if (record is null)
         {
             return ProtocolValidation<JudgmentResponse>.Fail("response is not an agent-judgment-2 object");
@@ -254,6 +318,40 @@ internal static class AgentProtocol
             return ProtocolValidation<JudgmentResponse>.Fail("unknown protocolVersion");
         }
 
+        IReadOnlyList<JudgmentPick>? picks = null;
+        if (record.TryGetPropertyValue("verify", out var verify))
+        {
+            if (verify is not JsonArray array || array.Count > 6)
+            {
+                return ProtocolValidation<JudgmentResponse>.Fail(
+                    "verify must list up to six observed nodes and their properties"
+                );
+            }
+
+            var read = new List<JudgmentPick>();
+            foreach (var item in array)
+            {
+                var pick = AsClosedRecord(item, ["node", "check"]);
+                var node =
+                    pick?["node"] is JsonValue nodeValue && nodeValue.TryGetValue<string>(out var id) ? id : null;
+                if (
+                    pick is null
+                    || string.IsNullOrEmpty(node)
+                    || node.EnumerateRunes().Count() > 240
+                    || !AssertProperties.Contains(StringOf(pick["check"]), StringComparer.Ordinal)
+                )
+                {
+                    return ProtocolValidation<JudgmentResponse>.Fail(
+                        "verify must list up to six observed nodes and their properties"
+                    );
+                }
+
+                read.Add(new JudgmentPick(node, StringOf(pick["check"])!));
+            }
+
+            picks = read;
+        }
+
         var index = Array.IndexOf(JudgmentVerdicts, StringOf(record["verdict"]));
         if (index < 0)
         {
@@ -268,7 +366,9 @@ internal static class AgentProtocol
             return ProtocolValidation<JudgmentResponse>.Fail("explanation must be a bounded string");
         }
 
-        return ProtocolValidation<JudgmentResponse>.Success(new JudgmentResponse((JudgmentVerdict)index, explanation));
+        return ProtocolValidation<JudgmentResponse>.Success(
+            new JudgmentResponse((JudgmentVerdict)index, explanation, picks)
+        );
     }
 
     private static IEnumerable<KeyValuePair<string, JsonNode?>> Members(JsonNode? node) =>

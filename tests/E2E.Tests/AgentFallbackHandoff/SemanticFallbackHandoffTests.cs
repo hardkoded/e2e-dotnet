@@ -467,6 +467,15 @@ public sealed class SemanticFallbackHandoffTests
                 Agent = "default",
                 ParamsDigest = CacheKeys.ParamsDigest(null),
                 CallIndex = 0,
+                Verify =
+                [
+                    new ReplayCheck
+                    {
+                        Role = "status",
+                        Name = "Saved",
+                        Check = "visible",
+                    },
+                ],
                 Actions = [.. Recorded],
             };
     }

@@ -419,15 +419,19 @@ needs with `ElectronOptions.Env`. `app.url`, `app.bundleId`, and
 
 `App.OpenAsync()` launches the app on an empty user-data directory of the
 attempt's own; `App.RestartAsync()` keeps the data, `Context.Storage.ClearAsync()`
-empties it and leaves the app closed until the next `App.OpenAsync()`. An Electron target's context is a `WindowContext`, and the engine adds the members below as `ElectronContextMembers` (`E2E.Electron`), read with `context.Members<ElectronContextMembers>()` and held by `ElectronTest` as `ElectronContext` (each a `context.<method>` step); they leave out the window calls and `Locator`, which `ScreensAsync`, `WaitForScreenAsync` and `screen.Members<ElectronScreenMembers>().Locator` replace, and `context.Metadata` is an `ElectronMetadata` (`Version`, `Chromium`). A desktop target's context is a `WindowContext` with no engine members, and its `Metadata` is a `DesktopMetadata` (`DriverVersion`): quit the app with `App.CloseAsync()` and send keys with `Screen.Keyboard`. `ElectronContext` holds `UserDataDir`,
-`EvaluateAsync` (main-process JavaScript), `WaitForDownloadAsync`, `OnDialogAsync`,
-`Keyboard`, `Menu`, `Mouse`, and `WaitForUrlAsync`;
-`ElectronContext.Expect` has `ToHaveUrlAsync`, `ToHaveTitleAsync`, and
-`ToHaveClassAsync`. `App.OpenAsync(new ElectronAppOpenOptions { LaunchArguments, Env, Cwd })` adds arguments, variables, and a directory of the test's own to one launch (a running app refuses them without `Restart`; the next launch uses the target's defaults). With `ElectronTest`, `Screen` and `App` stay on the first window, and the agent sees windows as tabs. The engine also names each window as a screen
+empties it and leaves the app closed until the next `App.OpenAsync()`. An Electron target's context is a `WindowContext`. The engine adds members where upstream has them:
+
+- `App.Members<ElectronApp>()` (`ElectronApp` on `ElectronTest`): `UserDataDir`, `EvaluateAsync` (main-process JavaScript), and `Menu`.
+- `ElectronContext` (`context.Members<ElectronContextMembers>()`): `WaitForDownloadAsync` and `OnDialogAsync`.
+- `screen.Members<ElectronScreenMembers>()`: `UrlAsync`, `WaitForUrlAsync`, `Locator`, `EvaluateAsync`, `ReloadAsync`, and `Mouse`, on that screen's window.
+- `(ElectronKeyboard)screen.Keyboard`: `PressAsync` (with `new ElectronPressOptions { Native = true }` for a macOS menu accelerator), `DownAsync`, `UpAsync`, `TypeAsync`, `InsertTextAsync`.
+- `Expect.Of<IElectronExpectation>(screen.Members<ElectronScreenMembers>())`: `ToHaveUrlAsync`, `ToHaveTitleAsync`, and `ToHaveClassAsync`, upstream's `expect(screen)`.
+
+`context.Metadata` is an `ElectronMetadata` (`Version`, `Chromium`). A desktop target's context is a `WindowContext` with no engine members, and its `Metadata` is a `DesktopMetadata` (`DriverVersion`): quit the app with `App.CloseAsync()` and send keys with `Screen.Keyboard`. `App.OpenAsync(new ElectronAppOpenOptions { LaunchArguments, Env, Cwd })` adds arguments, variables, and a directory of the test's own to one launch (a running app refuses them without `Restart`; the next launch uses the target's defaults). With `ElectronTest`, `Screen` and `App` stay on the first window, and the agent sees windows as tabs. The engine also names each window as a screen
 (`first` for the one that loaded) in a call that reads or acts on it without
 making it active; `Screen`
-stays on the first window while the context's calls and the agent follow the
-active one; a screen per window in a test is `((WindowContext)Context.Context!).ScreensAsync()`, and `screen.Members<ElectronScreenMembers>()` reads its `UrlAsync`, `Locator`, and `EvaluateAsync`. `FullPage` screenshots work, as on the web.
+stays on the first window while the agent follows the
+active one; a screen per window in a test is `((WindowContext)Context.Context!).ScreensAsync()`, and `screen.Members<ElectronScreenMembers>()` reads that window's members. `FullPage` screenshots work, as on the web.
 
 Full reference: docs/get-started/electron.mdx and docs/reference/electron.mdx.
 

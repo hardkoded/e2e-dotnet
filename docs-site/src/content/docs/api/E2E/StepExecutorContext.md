@@ -130,6 +130,22 @@ The agent's provider options, keyed by provider. The built-in executor sends the
 
 **Value:** [IReadOnlyDictionary&lt;string, JsonElement&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 
+<a id="E2E_StepExecutorContext_RecordChecks_"></a>
+<a id="E2E_StepExecutorContext_RecordChecks"></a>
+
+### RecordChecks
+
+
+```csharp
+public RecordChecksDelegate? RecordChecks { get; init; }
+```
+
+
+When recording, turns the model's observations into durable replay checks. A rejection names what to fix, so the agent can
+correct it. Null when the step is not recorded.
+
+**Value:** [RecordChecksDelegate](/api/E2E/RecordChecksDelegate/)
+
 <a id="E2E_StepExecutorContext_ReplayedPrefix_"></a>
 <a id="E2E_StepExecutorContext_ReplayedPrefix"></a>
 
@@ -172,6 +188,23 @@ public required ExecutorTargetInfo Target { get; init; }
 The target this step runs on.
 
 **Value:** [ExecutorTargetInfo](/api/E2E/ExecutorTargetInfo/)
+
+<a id="E2E_StepExecutorContext_VerifyOnly_"></a>
+<a id="E2E_StepExecutorContext_VerifyOnly"></a>
+
+### VerifyOnly
+
+
+```csharp
+public bool VerifyOnly { get; init; }
+```
+
+
+True when a cached replay already ran this step's actions and its checks did not confirm the outcome, or when a recording step's
+verify proposal was rejected: the executor judges, without acting, whether the step's outcome holds on the current screen. The
+harness refuses every mutating action of such a step.
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
 ## Methods
 
@@ -264,3 +297,18 @@ executor that renders its own view of the screen asks for exactly what it uses.
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task&lt;ExecutorObservation&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_StepExecutorContext_VerifyOnlyNow_"></a>
+<a id="E2E_StepExecutorContext_VerifyOnlyNow"></a>
+
+### VerifyOnlyNow()
+
+
+```csharp
+protected virtual bool VerifyOnlyNow()
+```
+
+
+The live answer of [VerifyOnly](#E2E_StepExecutorContext_VerifyOnly): a cache session may begin rejecting actions after the context was built.
+
+**Returns:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)

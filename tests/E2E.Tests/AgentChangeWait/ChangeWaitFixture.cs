@@ -21,7 +21,7 @@ internal static class ChangeWaitFixture
         Name = "Save",
     };
 
-    /// <summary>Replays <paramref name="actions"/> followed by <paramref name="save"/> and verifies the Done anchor.</summary>
+    /// <summary>Replays <paramref name="actions"/> followed by <paramref name="save"/> and verifies the Done check.</summary>
     public static async Task ReplayAndSaveAsync(
         IEngine engine,
         IReadOnlyList<RecordedAction> actions,
@@ -33,7 +33,7 @@ internal static class ChangeWaitFixture
             Route = LateRenderingEngine.EditorRoute,
             EndRoute = LateRenderingEngine.EditorRoute,
             Actions = [.. actions, save ?? SaveTap],
-            Appeared = [new RecordedTarget { Role = "status", Text = "Done" }],
+            Verify = [new ReplayCheck { Text = "Done", Check = "visible" }],
             Summary = "done",
             RecordedBy = "test",
         };

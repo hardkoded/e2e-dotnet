@@ -106,6 +106,9 @@ internal sealed partial class StepRecorder : IStepReport
     // The steps staged recordings are tracked by, until each step passes (upstream's ActiveStep.completion).
     private readonly Dictionary<string, TraceStep> _completions = [];
 
+    // The running steps that check state (upstream's ActiveStep.verifies): their end progress says so, so a failure implies the recordings before it.
+    private readonly HashSet<string> _verifies = [];
+
     // Where the steps of this recorder count when a test's record counts them (a made context's), or null when this recorder is the report.
     private readonly IStepReport? _report;
 
@@ -251,7 +254,25 @@ internal sealed partial class StepRecorder : IStepReport
         {
             if (!_completions.TryGetValue(record.Id, out var step))
             {
-                step = new TraceStep { Index = record.Index };
+                step = new TraceStep
+                {
+                    Index = record.Index,
+                    ReportWriteFailure = detail =>
+                    {
+                        if (record.Cache is not { } cache)
+                        {
+                            return;
+                        }
+
+                        var message = RedactText(detail);
+                        var punctuated = message.EndsWith('.') ? message[..^1] : message;
+                        record.Cache = cache.WithDetail(
+                            cache.Detail is null
+                                ? TextRules.Bound(message, 600)
+                                : TextRules.Bound(punctuated + ". " + cache.Detail, 600)
+                        );
+                    },
+                };
                 _completions[record.Id] = step;
             }
 
@@ -1153,6 +1174,11 @@ internal sealed partial class StepRecorder : IStepReport
             _running.Add(record.Id);
             _owners[record.Id] = Owner;
             _stacks[record.Id] = stack;
+            if (options.Verifies)
+            {
+                _verifies.Add(record.Id);
+            }
+
             _cutsOnClose[record.Id] = new TaskCompletionSource<Exception>(
                 TaskCreationOptions.RunContinuationsAsynchronously
             );
@@ -2806,7 +2832,14 @@ internal sealed partial class StepRecorder : IStepReport
         }
     }
 
-    private void PublishEnd(StepRecord record) =>
+    private void PublishEnd(StepRecord record)
+    {
+        bool verifies;
+        lock (_gate)
+        {
+            verifies = _verifies.Remove(record.Id);
+        }
+
         Publish(
             record,
             new StepProgress
@@ -2816,6 +2849,7 @@ internal sealed partial class StepRecorder : IStepReport
                 Kind = record.Kind,
                 Label = record.Label,
                 Status = record.Status,
+                Verifies = verifies,
                 DurationMs = record.DurationMs,
                 ModelCalls = record.Events.Count(item => item.Kind == StepEventKind.Model),
                 Cache = record.Cache is { } cache ? new StepProgressCache(cache.Mode, cache.Reason) : null,
@@ -2823,6 +2857,7 @@ internal sealed partial class StepRecorder : IStepReport
                 Explanation = record.Explanation,
             }
         );
+    }
 
     // Publishes a phase with the owning record's identity, including nested and finishing steps.
     private void Publish(StepRecord record, StepProgress fact)

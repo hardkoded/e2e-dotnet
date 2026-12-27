@@ -23,7 +23,7 @@ namespace E2E;
 /// </summary>
 public sealed class CacheEntry
 {
-    public int Schema { get; set; } = 1;
+    public int Schema { get; set; } = 2;
 
     /// <summary>The test title. A secret value in it is masked.</summary>
     public string? Test { get; set; }
@@ -62,6 +62,12 @@ public sealed class CacheEntry
     public string? IdentityDigest { get; set; }
 
     /// <summary>
+    /// Upstream's <c>recordedFor.callDigest</c> of a <c>RecordingSource</c>: one lookup digest naming the call, for a store that keeps only
+    /// the human labels. Null on an entry recorded with the full provenance.
+    /// </summary>
+    public string? CallDigest { get; set; }
+
+    /// <summary>
     /// The configured model that recorded the step, as <see cref="IAgentModel.Name"/> spells it (provider and model id together).
     /// Null on an entry recorded before it was stored, or by an agent with no configured model. It never keys the entry.
     /// </summary>
@@ -86,26 +92,18 @@ public sealed class CacheEntry
 
     public string? EndRoute { get; set; }
 
+    /// <summary>
+    /// Upstream's <c>assertionDigest</c> of an assertion recording: a check-only assertion must see the same evidence the judge evaluated.
+    /// Null on an action recording.
+    /// </summary>
+    public string? AssertionDigest { get; set; }
+
+    /// <summary>
+    /// Upstream's <c>verify</c>: the checks that must all pass before a complete replay can finish. Null on an entry recorded before checks.
+    /// </summary>
+    public List<ReplayCheck>? Verify { get; set; }
+
     public List<RecordedAction> Actions { get; set; } = [];
-
-    /// <summary>Nodes on screen when the step passed and not when it began (<see cref="Anchors"/>).</summary>
-    public List<RecordedTarget> Appeared { get; set; } = [];
-
-    /// <summary>Nodes on screen when the step began and gone when it passed.</summary>
-    public List<RecordedTarget> Gone { get; set; } = [];
-
-    /// <summary>
-    /// Upstream's <c>endWaitMs</c>: how long the recorded run took from its last action to its passing verdict, plus a margin. A replay
-    /// waits up to this long for the recorded end state to show: the recorded run waited for its effect too (a report that takes half a
-    /// minute), and the click alone proves nothing. Null on an entry recorded before it was stored.
-    /// </summary>
-    public int? EndWaitMs { get; set; }
-
-    /// <summary>
-    /// Whether <see cref="EndWaitMs"/> is well formed: absent, or between zero and <see cref="Trace.MaxTraceEndWaitMs"/>. Upstream's
-    /// <c>readTrace</c>, which makes a malformed entry a miss.
-    /// </summary>
-    internal bool HasValidEndWait() => EndWaitMs is null or >= 0 and <= Trace.MaxTraceEndWaitMs;
 
     /// <summary>
     /// Upstream's <c>truncated</c>: the recording is withheld from replay because it cannot be stored faithfully: it passed the action cap
@@ -115,21 +113,15 @@ public sealed class CacheEntry
     public bool? Truncated { get; set; }
 
     /// <summary>
-    /// Whether the entry is within the caps a recording keeps: at most <see cref="Trace.MaxTraceActions"/> actions, locations within
-    /// <see cref="Trace.MaxTraceInputChars"/>, and at most <see cref="Trace.MaxTraceAnchors"/> anchors on each side of the delta, each a well
-    /// formed descriptor (<see cref="RecordedTarget.HasValidDescriptor"/>). Upstream's <c>readActionTrace</c> and <c>readAnchors</c>, which make an
-    /// entry over a cap a miss.
+    /// Whether the entry is within the caps a recording keeps: at most <see cref="Trace.MaxTraceActions"/> actions and locations within
+    /// <see cref="Trace.MaxTraceInputChars"/>. Upstream's <c>readActionTrace</c>, which makes an entry over a cap a miss.
     /// </summary>
     internal bool HasValidCaps() =>
         Actions.Count <= Trace.MaxTraceActions
         && Summary is not { Length: > Trace.MaxTraceSummaryChars }
         && Route is not { Length: > Trace.MaxTraceInputChars }
         && EndRoute is not { Length: > Trace.MaxTraceInputChars }
-        && Appeared.Count <= Trace.MaxTraceAnchors
-        && Gone.Count
-            <= (Actions.Any(action => action?.Param is not null) ? Trace.MaxBoundGoneAnchors : Trace.MaxTraceAnchors)
-        && Appeared.All(anchor => anchor.HasValidDescriptor())
-        && Gone.All(anchor => anchor.HasValidDescriptor());
+        && (AssertionDigest is null || IsOptionalDigest(AssertionDigest));
 
     private const int MaxRecordedByChars = 300;
 
@@ -144,6 +136,7 @@ public sealed class CacheEntry
         && IsDescriptor(Actor)
         && IsOptionalDigest(ParamsDigest)
         && IsOptionalDigest(IdentityDigest)
+        && IsOptionalDigest(CallDigest)
         && CallIndex is null or >= 0;
 
     // Upstream's isOptionalDigest: absent, or a lowercase SHA-256 hex digest.
@@ -175,6 +168,7 @@ public sealed class CacheEntry
         Agent = step.Agent;
         Actor = step.Actor;
         IdentityDigest = step.IdentityDigest;
+        CallDigest = step.CallDigest;
         KeyedBy = step.KeyedBy;
     }
 }
@@ -200,6 +194,12 @@ internal sealed class OptionalTextConverter : JsonConverter<string>
 public sealed class RecordedAction
 {
     public string Kind { get; set; } = "";
+
+    /// <summary>Upstream's <c>onPath</c>: the exact location observed after navigation within the step, before dispatch.</summary>
+    public string? OnPath { get; set; }
+
+    /// <summary>Upstream's <c>alertDigest</c>: the digest of the alerts on screen when the action was recorded.</summary>
+    public string? AlertDigest { get; set; }
 
     /// <summary>
     /// Upstream's <c>summary</c> of a recorded action (<c>AgentActions.DescribeAction</c>): redacted, bounded prose, <c>tap button "Approve"</c>,
@@ -316,6 +316,22 @@ public sealed class RecordedAction
     /// on the gap a fill recorded in place of its value. A replay stops at the gap whatever its rule, which only names the hand-off.
     /// </summary>
     public DerivedReason? Derived { get; set; }
+
+    /// <summary>
+    /// Whether <see cref="OnPath"/> and <see cref="AlertDigest"/> are well formed: a tool action holds neither, and elsewhere the path is a
+    /// non-empty input within <see cref="Trace.MaxTraceInputChars"/> and the digest is a lowercase SHA-256. Upstream's <c>readActionTrace</c>,
+    /// which makes a malformed action a miss.
+    /// </summary>
+    internal bool HasValidTraceFields() =>
+        (OnPath is null || (Kind is not ("tool" or "callTool") && OnPath.Length is > 0 and <= Trace.MaxTraceInputChars))
+        && (
+            AlertDigest is null
+            || (
+                Kind is not ("tool" or "callTool")
+                && AlertDigest.Length == 64
+                && AlertDigest.All(char.IsAsciiHexDigitLower)
+            )
+        );
 
     /// <summary>
     /// Whether the keyboard fields are well formed: a <c>typeText</c> holds a bounded <see cref="Value"/> and <see cref="Replace"/>, a
@@ -677,9 +693,6 @@ public sealed class RecordedTarget
     /// <summary>An anchor's input purpose, such as <c>password</c>. Null for <c>none</c>.</summary>
     public string? InputPurpose { get; set; }
 
-    /// <summary>An anchor's value, with secrets redacted. Null for an empty or secure field.</summary>
-    public string? Value { get; set; }
-
     /// <summary>Upstream's <c>position</c>: where the target stood among the controls its own description matched. See <see cref="RecordedAction.Position"/>.</summary>
     public TracePosition? Position { get; set; }
 
@@ -696,13 +709,10 @@ public sealed class RecordedTarget
     /// </summary>
     public bool? CountedOnEarlierLook { get; set; }
 
-    /// <summary>An anchor's <c>checked</c>, <c>expanded</c>, <c>pressed</c>, and <c>selected</c> states that are on. Null for none.</summary>
-    public List<string>? States { get; set; }
-
     /// <summary>
     /// Whether the descriptor is one a replay can re-find: a text field names the node (an empty one names nothing), no text field is over
-    /// <see cref="Trace.MaxTraceDescriptorChars"/>, and <see cref="Position"/> and <see cref="States"/> are well formed. Upstream's
-    /// <c>readDescriptor</c>, which makes a target with no field, or with a field over its budget, a miss.
+    /// <see cref="Trace.MaxTraceDescriptorChars"/>, and <see cref="Position"/> is well formed. Upstream's <c>readDescriptor</c>, which makes a
+    /// target with no field, or with a field over its budget, a miss.
     /// </summary>
     internal bool HasValidDescriptor() =>
         TextFields.Any(field => !string.IsNullOrEmpty(field))
@@ -710,8 +720,7 @@ public sealed class RecordedTarget
         && Selector is not { Length: > Trace.MaxTraceDescriptorChars }
         && (Position?.IsValid() ?? true)
         && HasValidActionLabel()
-        && HasValidFlags()
-        && HasValidStates();
+        && HasValidFlags();
 
     /// <summary>
     /// Whether the placement flags are well formed. Upstream's <c>readDescriptor</c>: <see cref="TwinsWithoutTestId"/> is <c>true</c> and rides on a
@@ -738,25 +747,12 @@ public sealed class RecordedTarget
             Text,
             Placeholder,
             InputPurpose,
-            Value,
         ];
 
     // Upstream's readDescriptor: only a hand-written pattern varies the trailing counter, and never beside a literal label.
     private bool HasValidActionLabel() =>
         ActionLabelPattern is null
         || (ActionLabel is null && ActionLabelPattern.EndsWith(" ({integer})", StringComparison.Ordinal));
-
-    /// <summary>
-    /// Whether <see cref="States"/> is well formed: absent, or a non-empty list of <see cref="Trace.TraceAnchorStates"/>, each once, in sorted order, as
-    /// the anchors write them. Upstream's <c>readStates</c>, which makes an anchor with any other states a miss.
-    /// </summary>
-    internal bool HasValidStates() =>
-        States is null
-        || (
-            States.Count > 0
-            && States.All(state => state is not null && Trace.TraceAnchorStates.Contains(state))
-            && States.Zip(States.Skip(1)).All(pair => string.CompareOrdinal(pair.First, pair.Second) < 0)
-        );
 
     /// <summary>A shallow copy of this node, which the trace template rewrites.</summary>
     internal RecordedTarget Copy() => (RecordedTarget)MemberwiseClone();
@@ -799,7 +795,7 @@ public interface IStepCache
 /// <summary>JSON files in a directory, one per cache key. An entry over the byte cap is ignored on read and not written.</summary>
 public sealed class FileStepCache : IStepCache
 {
-    public const int SchemaVersion = 1;
+    public const int SchemaVersion = 2;
 
     /// <summary>Hard wire ceiling on one entry, on both the read and the write path (upstream's <c>MAX_CACHE_WIRE_BYTES</c>).</summary>
     public const int MaxCacheWireBytes = 1_048_576;
@@ -939,7 +935,7 @@ public sealed class FileStepCache : IStepCache
     internal (string Key, TraceKeyContext? KeyedBy)? UnderAnotherKey(string key, CacheEntry step, out bool unlisted)
     {
         unlisted = false;
-        var stepKey = StepKey(step);
+        var stepKey = Identity.CallDigest(step);
         if (stepKey is null)
         {
             return null;
@@ -983,9 +979,12 @@ public sealed class FileStepCache : IStepCache
                 continue;
             }
 
-            // An entry with no actions, and a truncated one, never replays under any key, so neither is ever the reason a step is stale.
+            // An entry with no actions, a truncated one, and an assertion recording never replay as an act under any key, so none is ever
+            // the reason a step is stale.
             var entry = TryRead(key);
-            var stepKey = entry is { Actions.Count: > 0, Truncated: not true } ? StepKey(entry) : null;
+            var stepKey = entry is { Actions.Count: > 0, Truncated: not true, AssertionDigest: null }
+                ? Identity.CallDigest(entry)
+                : null;
             if (stepKey is not null)
             {
                 if (!recordings.TryGetValue(stepKey, out var keys))
@@ -1011,35 +1010,6 @@ public sealed class FileStepCache : IStepCache
         {
             return null;
         }
-    }
-
-    private static string? StepKey(CacheEntry step)
-    {
-        if (
-            step.Test is null
-            || step.Instruction is null
-            || step.Engine is null
-            || step.ParamsDigest is null
-            || step.CallIndex is null
-            || step.Agent is null
-        )
-        {
-            return null;
-        }
-
-        return JsonSerializer.Serialize(
-            new object?[]
-            {
-                step.Test,
-                step.Engine,
-                step.Instruction,
-                step.ParamsDigest,
-                step.CallIndex.Value,
-                step.Agent,
-                step.IdentityDigest,
-                step.Actor,
-            }
-        );
     }
 
     // Upstream's KEY_HASH: a bare lowercase SHA-256 digest.

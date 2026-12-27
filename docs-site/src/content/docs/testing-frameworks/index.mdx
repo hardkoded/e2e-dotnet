@@ -41,7 +41,7 @@ Every project references `E2E` and the adapter of its framework. The mobile and 
 | Your setup | Your `[SetUp]` runs after the base class's | Override `InitializeAsync` and call the base first | Your `[Before(Test)]` runs after the session starts |
 | Your cleanup | Your `[TearDown]` runs before the base class's | Override `DisposeAsync` and call the base last, in a `finally` | Your `[After(Test)]` runs before the commit |
 
-In all three, a pass or a skip records the verified steps, a failure evicts the unverified ones, and a cancelled test leaves the cache alone. A check in your cleanup after a failure verifies nothing, so it never lets a step be recorded.
+In all three, a pass or a skip records the completed steps whose replay checks passed, a failure evicts the unconfirmed ones, and a cancelled test leaves the cache alone. A check in your cleanup after a failure verifies nothing, so it never lets a step be recorded.
 
 ## What differs
 

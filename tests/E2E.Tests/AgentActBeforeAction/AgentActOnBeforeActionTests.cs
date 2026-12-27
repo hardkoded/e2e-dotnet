@@ -12,7 +12,7 @@ namespace E2E.Tests.AgentActBeforeAction;
 /// <summary>
 /// Upstream's <c>describe('agent.act onBeforeAction')</c> of <c>agent-act-before-action.test.ts</c>: the hook runs before each action on
 /// the screen it starts on, for model-chosen and replayed actions alike, through the built-in loop; a throw from it fails the step before
-/// the action runs; and a verification inside it never confirms the step it runs in. Upstream's hook takes a screenshot with
+/// the action runs; and a recording is confirmed by the checks the step records, never by an assertion inside the observer. Upstream's hook takes a screenshot with
 /// <c>screen.screenshot</c>, which the document engine (the counter page here, where upstream runs a real browser on its fixture app) keeps
 /// none of, so each hook records the label it would have given the screenshot in a list. The tests that use the built-in loop script
 /// its model. Two tests are <c>Partial_</c>: the first does not check that each hook step holds one screenshot artifact, and the last
@@ -24,6 +24,41 @@ public sealed class AgentActOnBeforeActionTests
     private const string Title = "captures before incrementing";
 
     private static string Label(BeforeActionEvent e) => $"before {e.Index} {e.Source.ToString().ToLowerInvariant()}";
+
+    /// <summary>Upstream's <c>twoTaps</c>: taps Increment twice, then concludes with the counter's check unless <paramref name="withChecks"/> is false.</summary>
+    private static ScriptedModel TwoTaps(bool withChecks = true)
+    {
+        return new ScriptedModel(request =>
+        {
+            var replayed = TwoTapCounter.Replayed(request.Messages[0].Content!);
+            var tapped = request.Messages.Count(message =>
+                message.Role == "tool" && message.Content!.Contains("Tapped", StringComparison.Ordinal)
+            );
+            if (replayed + tapped < 2)
+            {
+                return ModelResponses.Tap("button", "Increment");
+            }
+
+            object arguments = withChecks
+                ? new
+                {
+                    status = "passed",
+                    summary = "The counter shows 2.",
+                    verify = new[]
+                    {
+                        new
+                        {
+                            role = "status",
+                            name = "Counter",
+                            check = "exact",
+                            expected = "2",
+                        },
+                    },
+                }
+                : new { status = "passed", summary = "The counter shows 2." };
+            return ModelResponses.Call("complete_step", arguments);
+        });
+    }
 
     private static Task<E2ESession> StartAsync(
         string directory,
@@ -87,7 +122,7 @@ public sealed class AgentActOnBeforeActionTests
     public async Task Partial_Captures_the_starting_screens_in_the_built_in_loop_and_verified_replay_with_no_after_images()
     {
         var directory = TwoTapCounter.NewDirectory();
-        var model = TwoTapCounter.Model();
+        var model = TwoTaps();
         var recorded = new List<string>();
         await using (var session = await StartAsync(directory, model))
         {
@@ -113,7 +148,7 @@ public sealed class AgentActOnBeforeActionTests
     [Fact]
     public async Task Stops_before_mutation_when_the_observer_throws()
     {
-        await using var session = await StartAsync(TwoTapCounter.NewDirectory(), TwoTapCounter.Model());
+        await using var session = await StartAsync(TwoTapCounter.NewDirectory(), TwoTaps());
         await session.Screen.NavigateAsync("/");
         AgentException? failure = null;
         try
@@ -144,7 +179,7 @@ public sealed class AgentActOnBeforeActionTests
     public async Task Preserves_a_verified_recording_when_a_replay_observer_fails_before_dispatch()
     {
         var directory = TwoTapCounter.NewDirectory();
-        var model = TwoTapCounter.Model();
+        var model = TwoTaps();
         await using (var session = await StartAsync(directory, model))
         {
             await RunSuiteAsync(session, []);
@@ -171,10 +206,10 @@ public sealed class AgentActOnBeforeActionTests
     }
 
     [Fact]
-    public async Task Does_not_confirm_a_recording_through_checks_inside_the_observer()
+    public async Task Does_not_substitute_observer_assertions_for_missing_replay_checks()
     {
         var directory = TwoTapCounter.NewDirectory();
-        await using (var session = await StartAsync(directory, TwoTapCounter.Model()))
+        await using (var session = await StartAsync(directory, TwoTaps(false)))
         {
             await RunSuiteAsync(session, [], confirm: false);
             session.Complete();

@@ -355,20 +355,12 @@ public sealed class EngineExtensionMembersTests
         );
     }
 
+    /// <summary>.NET-only: the null check of <c>checkExtension</c>; the hook shapes upstream checks are C# types.</summary>
     [Fact]
-    public void Refuses_an_extension_whose_alias_is_not_a_deprecated_fixture()
+    public void Refuses_an_extension_that_is_no_object()
     {
-        var good = new EngineExtension { Aliases = new Dictionary<string, object> { ["browser"] = new object() } };
+        var good = new EngineExtension();
         Assert.Same(good, EngineResults.CheckExtension(good, "fake"));
-
-        var unknown = Assert.Throws<EngineException>(() =>
-            EngineResults.CheckExtension(
-                new EngineExtension { Aliases = new Dictionary<string, object> { ["gadget"] = new object() } },
-                "fake"
-            )
-        );
-        Assert.Equal("ENGINE_FAILURE", unknown.Code);
-        Assert.Contains("aliases.gadget is not a deprecated fixture", unknown.Message, StringComparison.Ordinal);
         Assert.Equal(
             "ENGINE_FAILURE",
             Assert.Throws<EngineException>(() => EngineResults.CheckExtension(null, "fake")).Code

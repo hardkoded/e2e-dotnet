@@ -67,21 +67,21 @@ public sealed class FullPageTests : TestbedTest
         await App.OpenAsync(new ElectronAppOpenOptions { LaunchArguments = ["--force-device-scale-factor=1"] });
 
         async Task Load(string url) =>
-            await ElectronContext.EvaluateAsync(
+            await ElectronApp.EvaluateAsync(
                 "({ BrowserWindow }, address) => BrowserWindow.getAllWindows()[0]?.loadURL(address)",
                 url
             );
 
         // The reference is the same page with each element in the mask's colour, at its top.
         await Load(Page("Reference", "#ff00ff", "#ff00ff", scrolled: false));
-        await ElectronContext.Expect.ToHaveTitleAsync("Reference");
+        await ExpectScreen(Screen).ToHaveTitleAsync("Reference");
 
         _stored = StoredOf(_name);
         Directory.CreateDirectory(Path.GetDirectoryName(_stored)!);
         File.Copy(await Screen.ScreenshotAsync(new AppScreenshotOptions { FullPage = true }), _stored, true);
 
         await Load(Page("Scrolled", "rgb(0, 0, 255)", "rgb(0, 128, 0)", scrolled: true));
-        await ElectronContext.Expect.ToHaveTitleAsync("Scrolled");
+        await ExpectScreen(Screen).ToHaveTitleAsync("Scrolled");
         await Expect.That(Screen.GetByTestId("near")).Not.ToBeInViewportAsync();
 
         // Scrolled, each element's box is 600 pixels above its place in the page: a mask placed by that box alone misses.

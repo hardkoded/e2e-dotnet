@@ -22,9 +22,8 @@ namespace E2E.Cache;
 /// summary never poisons the trace. The port keeps the recorded actions in the order they ran for <see cref="Finalize"/>.
 /// </summary>
 /// <param name="redactor">The step's redactor, read at each record: a secret the step resolves late masks what it recorded after.</param>
-/// <param name="time">The clock <see cref="LastActionAtMs"/> reads. No upstream counterpart: upstream reads <c>Date.now()</c>.</param>
 /// <param name="maxActions">Upstream's <c>maxActions</c> option: the action cap, at most <see cref="Trace.MaxTraceActions"/>.</param>
-internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time = null, int? maxActions = null)
+internal sealed class TraceRecorder(Func<Redactor> redactor, int? maxActions = null)
 {
     private static readonly JsonSerializerOptions IdentityJson = new()
     {
@@ -34,11 +33,13 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
     private readonly List<RecordedAction> _actions = [];
     private readonly int _maxActions = Math.Min(maxActions ?? Trace.MaxTraceActions, Trace.MaxTraceActions);
     private bool _truncated;
-    private readonly TimeProvider _time = time ?? TimeProvider.System;
-    private long? _lastActionAtMs;
 
     // A read-only tool call that ends records itself beside an action or a mutating call (the tool loop starts a turn's calls together), so every write to the trace takes this lock.
     private readonly object _gate = new();
+
+    /// <summary>Upstream's <c>canVerify</c>: whether the trace can replay with checks: it is truncated or ends at a gap, or the checks prove its last action.</summary>
+    public bool CanVerify(IReadOnlyList<ReplayCheck> checks) =>
+        _truncated || EndsAtGap || Checks.CanVerify(checks, _actions);
 
     /// <summary>Number of actions recorded so far, gaps included.</summary>
     public int RecordedCount => _actions.Count;
@@ -50,14 +51,11 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
     /// </summary>
     public int PushedCount { get; private set; }
 
-    /// <summary>When the last action or gap was recorded, in Unix milliseconds; null before the first.</summary>
-    public long? LastActionAtMs => _lastActionAtMs;
-
     /// <summary>The recorded actions in order. No upstream equivalent: upstream hands them over only in <see cref="Finalize"/>.</summary>
     public IReadOnlyList<RecordedAction> Actions => _actions;
 
-    /// <summary>Records one committed grammar action on <paramref name="node"/>, described now. Returns the action as recorded.</summary>
-    public RecordedAction Record(
+    /// <summary>Describes one committed grammar action on <paramref name="node"/>, ready to record: the session adds its path and alert digest before recording.</summary>
+    public RecordedAction Prepare(
         string kind,
         SemanticNode node,
         string? value = null,
@@ -75,32 +73,48 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
         action.Value = value;
         action.Key = key;
         action.Described = described;
-        return Record(action);
+        return action;
+    }
+
+    /// <summary>Records one committed grammar action on <paramref name="node"/>, described now. Returns the action as recorded.</summary>
+    public RecordedAction Record(
+        string kind,
+        SemanticNode node,
+        string? value = null,
+        string? key = null,
+        string? within = null,
+        TracePosition? position = null,
+        bool twinsWithoutTestId = false,
+        bool countedOnEarlierLook = false,
+        IdScope? idScope = null
+    ) => Record(Prepare(kind, node, value, key, within, position, twinsWithoutTestId, countedOnEarlierLook, idScope));
+
+    /// <summary>Describes one committed <c>tapAt</c> or <c>hoverAt</c>, ready to record.</summary>
+    public RecordedAction PreparePoint(string kind, PlacedPoint point, TraceViewport viewport)
+    {
+        ArgumentNullException.ThrowIfNull(point);
+        ArgumentNullException.ThrowIfNull(viewport);
+        Poison(point.Within, point.IdScope);
+        var action = new RecordedAction
+        {
+            Kind = kind,
+            Point = point.Point,
+            Viewport = viewport,
+            Under = WithinOf(point),
+        };
+        action.Described = DescribePlaced(point);
+        return action;
     }
 
     /// <summary>
     /// Records one committed <c>tapAt</c> or <c>hoverAt</c> (upstream's <c>record</c> of a point action): the point and the viewport it was placed in,
     /// and, when a node with a durable descriptor contained it, its place inside that node's box. Returns the action as recorded.
     /// </summary>
-    public RecordedAction Record(string kind, PlacedPoint point, TraceViewport viewport)
-    {
-        ArgumentNullException.ThrowIfNull(point);
-        ArgumentNullException.ThrowIfNull(viewport);
-        Poison(point.Within, point.IdScope);
-        return Record(
-            new RecordedAction
-            {
-                Kind = kind,
-                Point = point.Point,
-                Viewport = viewport,
-                Under = WithinOf(point),
-            },
-            DescribePlaced(point)
-        );
-    }
+    public RecordedAction Record(string kind, PlacedPoint point, TraceViewport viewport) =>
+        Record(PreparePoint(kind, point, viewport));
 
-    /// <summary>Records one committed <c>dragAt</c> or <c>swipeAt</c> (upstream's <c>record</c> of either): both points with the viewport, each placed inside its node.</summary>
-    public RecordedAction Record(PlacedPoint from, PlacedPoint to, TraceViewport viewport, string kind = "dragAt")
+    /// <summary>Describes one committed <c>dragAt</c> or <c>swipeAt</c>, ready to record.</summary>
+    public RecordedAction PrepareDrag(PlacedPoint from, PlacedPoint to, TraceViewport viewport, string kind = "dragAt")
     {
         ArgumentNullException.ThrowIfNull(from);
         ArgumentNullException.ThrowIfNull(to);
@@ -108,18 +122,21 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
         Poison(from.Within, from.IdScope);
         Poison(to.Within, to.IdScope);
         // A swipe keeps its path from wherever its start lands, so only the start is placed inside a node.
-        return Record(
-            new RecordedAction
-            {
-                Kind = kind,
-                Viewport = viewport,
-                From = new RecordedPointEnd { Point = from.Point, Under = WithinOf(from) },
-                To = new RecordedPointEnd { Point = to.Point, Under = kind == "swipeAt" ? null : WithinOf(to) },
-            },
-            DescribePlaced(from),
-            DescribePlaced(to)
-        );
+        var action = new RecordedAction
+        {
+            Kind = kind,
+            Viewport = viewport,
+            From = new RecordedPointEnd { Point = from.Point, Under = WithinOf(from) },
+            To = new RecordedPointEnd { Point = to.Point, Under = kind == "swipeAt" ? null : WithinOf(to) },
+        };
+        action.Described = DescribePlaced(from);
+        action.DescribedDestination = DescribePlaced(to);
+        return action;
     }
+
+    /// <summary>Records one committed <c>dragAt</c> or <c>swipeAt</c> (upstream's <c>record</c> of either): both points with the viewport, each placed inside its node.</summary>
+    public RecordedAction Record(PlacedPoint from, PlacedPoint to, TraceViewport viewport, string kind = "dragAt") =>
+        Record(PrepareDrag(from, to, viewport, kind));
 
     /// <summary>
     /// Poisons the trace when a target acted on in this placement cannot be recorded for a replay (upstream's <c>unsafeTarget</c> in
@@ -242,19 +259,17 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
             CountedOnEarlierLook = target.CountedOnEarlierLook,
         };
 
-    /// <summary>Records one committed grammar action as given, replayed ones included. Returns it.</summary>
-    public RecordedAction Record(RecordedAction action) => Record(action, null, null);
-
-    /// <summary>Records <paramref name="action"/>; <paramref name="target"/> and <paramref name="destination"/> are the point targets its summary reads (see <see cref="AgentActions.DescribeAction"/>).</summary>
-    private RecordedAction Record(RecordedAction action, RecordedTarget? target, RecordedTarget? destination = null)
+    /// <summary>Records one committed grammar action as given, replayed ones included. Returns it. <paramref name="path"/> and
+    /// <paramref name="alertDigest"/> are the location and alert digest the session recorded with it (upstream's <c>record</c>).</summary>
+    public RecordedAction Record(RecordedAction action, string? path = null, string? alertDigest = null)
     {
         lock (_gate)
         {
-            return RecordLocked(action, target, destination);
+            return RecordLocked(action, path, alertDigest);
         }
     }
 
-    private RecordedAction RecordLocked(RecordedAction action, RecordedTarget? target, RecordedTarget? destination)
+    private RecordedAction RecordLocked(RecordedAction action, string? path, string? alertDigest)
     {
         ArgumentNullException.ThrowIfNull(action);
 
@@ -263,29 +278,36 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
         if (EndsAtGap)
         {
             PushedCount++;
-            _lastActionAtMs = _time.GetUtcNow().ToUnixTimeMilliseconds();
             return action;
         }
 
-        var recorded = Stored(action, target, destination);
+        var recorded = Stored(action);
+        var onPath = TracePath(path);
+        if (onPath is not null)
+        {
+            recorded.OnPath = onPath;
+        }
+
+        if (!string.IsNullOrEmpty(alertDigest))
+        {
+            recorded.AlertDigest = alertDigest;
+        }
+
         Push(recorded);
-        _lastActionAtMs = _time.GetUtcNow().ToUnixTimeMilliseconds();
         return recorded;
     }
+
+    private string? TracePath(string? path) => string.IsNullOrEmpty(path) ? null : Verbatim(path);
 
     /// <summary>
     /// Upstream's <c>toRecorded</c>: the stored variant of one action. A targeted commit whose node yields no descriptor a replay could re-find
     /// it by (none at all, or an unnamed twin with no named row to tell it apart) cannot replay, so the trace stays honest by poisoning instead
     /// of guessing; and a replay input is kept by <see cref="Verbatim"/>. A secret fill holds its marker, a name, and is not an input.
     /// </summary>
-    private RecordedAction Stored(
-        RecordedAction action,
-        RecordedTarget? target = null,
-        RecordedTarget? destination = null
-    )
+    private RecordedAction Stored(RecordedAction action)
     {
         var stored = action.Copy();
-        stored.Summary = Summarized(action, target, destination);
+        stored.Summary = Summarized(action);
         if (TargetedKinds.Contains(action.Kind))
         {
             Require(TargetOf(action));
@@ -326,10 +348,10 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
     /// The summary an action is stored with: the one it brought (a replayed action holds the entry's own, templated), else the one
     /// <see cref="AgentActions.DescribeAction"/> reads off it. Either way it is redacted and bounded again, so no text reaches the entry unredacted.
     /// </summary>
-    private string Summarized(RecordedAction action, RecordedTarget? target, RecordedTarget? destination)
+    private string Summarized(RecordedAction action)
     {
         var current = redactor();
-        var summary = action.Summary ?? AgentActions.DescribeAction(action, current, target, destination);
+        var summary = action.Summary ?? AgentActions.DescribeAction(action, current);
         // Redacted again as a whole: a secret resolved after the node was described still masks the descriptor text the prose holds.
         return TextRules.Bound(current.Redact(summary), Trace.MaxTraceSummaryChars);
     }
@@ -429,21 +451,40 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
     /// that ran several times, so it folds into it. Upstream folds in its <c>push</c>; the port folds only live scrolls, since a
     /// replay commits the entry's own actions, which are already folded.
     /// </summary>
-    public void RecordScroll(RecordedAction scroll)
+    public void RecordScroll(RecordedAction scroll, string? path = null, string? alertDigest = null)
     {
         lock (_gate)
         {
-            RecordScrollLocked(scroll);
+            RecordScrollLocked(scroll, path, alertDigest);
         }
     }
 
-    private void RecordScrollLocked(RecordedAction scroll)
+    private void RecordScrollLocked(RecordedAction scroll, string? path, string? alertDigest)
     {
         ArgumentNullException.ThrowIfNull(scroll);
+        if (EndsAtGap)
+        {
+            PushedCount++;
+            return;
+        }
+
+        var onPath = TracePath(path);
+        if (onPath is not null)
+        {
+            scroll.OnPath = onPath;
+        }
+
+        if (!string.IsNullOrEmpty(alertDigest))
+        {
+            scroll.AlertDigest = alertDigest;
+        }
+
         if (
             _actions.Count > 0
             && _actions[^1] is { Kind: "scroll" } last
             && string.Equals(last.Direction, scroll.Direction, StringComparison.Ordinal)
+            && string.Equals(last.OnPath, scroll.OnPath, StringComparison.Ordinal)
+            && string.Equals(last.AlertDigest, scroll.AlertDigest, StringComparison.Ordinal)
             && SameTarget(last, scroll)
         )
         {
@@ -452,13 +493,11 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
             PushedCount++;
             last.Times = (last.Times ?? 1) + 1;
             last.Spans = last.Spans is { } previous && scroll.Spans is { } current ? Math.Min(previous, current) : null;
-            _lastActionAtMs = _time.GetUtcNow().ToUnixTimeMilliseconds();
             return;
         }
 
-        scroll.Summary = Summarized(scroll, null, null);
+        scroll.Summary = Summarized(scroll);
         Push(scroll);
-        _lastActionAtMs = _time.GetUtcNow().ToUnixTimeMilliseconds();
     }
 
     /// <summary>
@@ -600,7 +639,6 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
         _actions.Clear();
         PushedCount = 0;
         _truncated = false;
-        _lastActionAtMs = null;
     }
 
     /// <summary>
@@ -638,20 +676,19 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
 
     /// <summary>
     /// Concludes recording into the entry of <paramref name="step"/>, or null when nothing was recorded: a step that committed no
-    /// actions has no flow worth replaying. The texts are recorded raw, as the step saw them, and the caller templates the finished entry with
-    /// <see cref="CacheKeys.TemplateTrace"/>. The routes are replay preconditions, so they follow the input rule (upstream's <c>anchorPath</c>): a
-    /// route the redactor alters carried a secret (a token in a query string), and one too long to keep whole cannot be compared, so either marks
-    /// the trace non-replayable rather than storing it bent.
+    /// actions has no flow worth replaying, or the checks do not verify its last action. The texts are recorded raw, as the step saw them,
+    /// and the caller templates the finished entry with <see cref="CacheKeys.TemplateTrace"/>. The routes are replay preconditions, so they follow
+    /// the input rule (upstream's <c>anchorPath</c>): a route the redactor alters carried a secret (a token in a query string), and one too long
+    /// to keep whole cannot be compared, so either marks the trace non-replayable rather than storing it bent.
     /// </summary>
     public CacheEntry? Finalize(
         CacheEntry step,
         string route,
         string endRoute,
-        List<RecordedTarget> appeared,
-        List<RecordedTarget> gone,
         string? recordedBy = null,
-        long? endWaitMs = null,
-        string? summary = null
+        string? summary = null,
+        IReadOnlyList<ReplayCheck>? verify = null,
+        IReadOnlyList<string>? exempt = null
     )
     {
         ArgumentNullException.ThrowIfNull(step);
@@ -665,18 +702,53 @@ internal sealed class TraceRecorder(Func<Redactor> redactor, TimeProvider? time 
         entry.RecordedBy = CacheEntry.ReadRecordedBy(recordedBy is null ? null : redactor().Redact(recordedBy));
         // Upstream's conclusion.summary: the recorded run's verdict, redacted and bounded, "step passed" when blank. A verdict can quote
         // what a project tool returned, which may differ on the run that replays it, so a trace that called one stores the generic summary.
-        // A gap needs no check: a trace with one never replays whole.
-        var calledTool = _actions.Any(action => action.Kind == "callTool");
-        var verdict = TextRules.Bound(redactor().Redact(calledTool ? "" : summary ?? ""), Trace.MaxTraceSummaryChars);
+        // A gap or a truncated trace needs no summary either, and neither does one that looks like a credential.
+        var calledTool = _actions.Any(action => action.Kind is "callTool" or "tool");
+        var omitSummary = calledTool || _truncated || Checks.ResemblesCredential(summary ?? "");
+        var verdict = omitSummary ? "" : TextRules.Bound(redactor().Redact(summary ?? ""), Trace.MaxTraceSummaryChars);
         entry.Summary = string.IsNullOrWhiteSpace(verdict) ? "step passed" : verdict;
         entry.Route = AnchorPath(route);
-        entry.EndRoute = AnchorPath(endRoute);
+        entry.EndRoute = EndsAtGap ? null : AnchorPath(endRoute);
         entry.Actions = [.. _actions];
-        entry.Appeared = appeared;
-        entry.Gone = gone;
-        entry.EndWaitMs = endWaitMs is { } wait ? (int)Math.Min(Trace.MaxTraceEndWaitMs, Math.Max(0, wait)) : null;
+        var prefix = _truncated || EndsAtGap;
+        var checks = prefix ? [] : Checks.ReadChecks(verify, new ReadChecksOptions(Exempt: exempt));
+        if (checks is null || !CanVerify(checks))
+        {
+            return null;
+        }
+
+        if (checks.Any(check => CheckFields(check).Any(value => redactor().Redact(value) != value)))
+        {
+            return null;
+        }
+
+        entry.Verify = checks;
         entry.Truncated = _truncated ? true : null;
         return entry;
+    }
+
+    private static IEnumerable<string> CheckFields(ReplayCheck check)
+    {
+        foreach (
+            var value in new[]
+            {
+                check.TestId,
+                check.Role,
+                check.Name,
+                check.Text,
+                check.WithinTestId,
+                check.WithinLabel,
+                check.BeforeLabel,
+                check.Check,
+                check.Expected,
+            }
+        )
+        {
+            if (value is not null)
+            {
+                yield return value;
+            }
+        }
     }
 
     private string AnchorPath(string value) => value.Length == 0 ? value : Verbatim(value);

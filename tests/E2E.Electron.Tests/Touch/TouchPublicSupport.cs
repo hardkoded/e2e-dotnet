@@ -30,9 +30,9 @@ internal sealed class TouchPublicApp : IAsyncDisposable
 
     public Core.Screen Screen => Context.Screen;
 
-    public ElectronKeyboard Keyboard => Electron.Keyboard;
+    public ElectronKeyboard Keyboard => (ElectronKeyboard)Screen.Keyboard;
 
-    public ElectronMouse Mouse => Electron.Mouse;
+    public ElectronMouse Mouse => Screen.Members<ElectronScreenMembers>().Mouse;
 
     public string Directory { get; }
 
@@ -46,9 +46,9 @@ internal sealed class TouchPublicApp : IAsyncDisposable
     /// <summary>The window's CSS locator.</summary>
     public Core.Locator Locator(string selector) => Screen.Members<ElectronScreenMembers>().Locator(selector);
 
-    /// <summary>A main-process function, through the electron fixture.</summary>
+    /// <summary>A main-process function, as <c>app.evaluate</c>.</summary>
     public Task<object?> MainEvaluateAsync(string function, object? arg = null) =>
-        Electron.EvaluateAsync(function, arg);
+        Context.App.Members<ElectronApp>().EvaluateAsync(function, arg);
 
     public Task<Func<Task>> OnDialogAsync(Func<Dialog, Task> handler) => Electron.OnDialogAsync(handler);
 

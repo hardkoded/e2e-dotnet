@@ -58,7 +58,7 @@ public sealed class TraceRecorderTests
     }
 
     internal static CacheEntry? Finalize(Recorder recorder, string route = "/settings") =>
-        recorder.Finalize(Step, route, route, [], []);
+        recorder.Finalize(Step, route, route, verify: [new ReplayCheck { Text = "Saved", Check = "visible" }]);
 
     /// <summary>The entry as JSON, the form the store holds and a patch breaks a field of (upstream's <c>JSON.parse(JSON.stringify(buildTraceEntry(trace)))</c>).</summary>
     internal static JsonNode Stored(CacheEntry entry) => JsonSerializer.SerializeToNode(entry, JsonDefaults.Options)!;
@@ -130,6 +130,73 @@ public sealed class TraceRecorderTests
         );
         Assert.Equal("[data-testid=\"upgrade-cta\"]", entry.Actions[1].Selector);
         Assert.Null(entry.Actions[2].Selector);
+        Assert.Equal(
+            "step passed",
+            recorder
+                .Finalize(
+                    Step,
+                    "/settings",
+                    "/settings",
+                    summary: "Generated aB3!kQ9#xZ2$mN7%",
+                    verify: [new ReplayCheck { Text = "Saved", Check = "visible" }]
+                )
+                ?.Summary
+        );
+    }
+
+    /// <summary>Port of upstream's "keeps numbered locator IDs but refuses credentials in results and known secrets in IDs".</summary>
+    [Fact]
+    public void Keeps_numbered_locator_IDs_but_refuses_credentials_in_results_and_known_secrets_in_IDs()
+    {
+        var recorder = MakeRecorder(Secret.Create("token", "secret-locator"));
+        recorder.Record("tap", UpgradeButton);
+        var result = new ReplayCheck
+        {
+            TestId = "step1Item2Status",
+            WithinTestId = "order1Section2",
+            Check = "exact",
+            Expected = "Saved",
+        };
+
+        var entry = recorder.Finalize(Step, "/settings", "/settings", verify: [result]);
+        Assert.Equal([result], entry?.Verify);
+        Assert.Null(
+            recorder.Finalize(Step, "/settings", "/settings", verify: [result with { Expected = "Xk7q-R2p_Lm9Tz4w" }])
+        );
+        Assert.Null(
+            recorder.Finalize(Step, "/settings", "/settings", verify: [result with { TestId = "secret-locator" }])
+        );
+    }
+
+    /// <summary>Port of upstream's "checks a cleared field through a trailing read-only call without crediting a submit".</summary>
+    [Fact]
+    public void Checks_a_cleared_field_through_a_trailing_read_only_call_without_crediting_a_submit()
+    {
+        var recorder = MakeRecorder();
+        var node = new SemanticNode(new NodeRef("search", "r1"), Role: "textbox", Name: "Search");
+        ReplayCheck[] verify =
+        [
+            new()
+            {
+                Role = "textbox",
+                Name = "Search",
+                Check = "value",
+                Expected = "",
+            },
+        ];
+        var lookup = new CompletedToolCall("lookup", new JsonObject(), System.Text.Json.Nodes.JsonValue.Create("ok"));
+        recorder.Record("fill", node, value: "");
+        recorder.RecordToolCall("lookup", lookup);
+
+        var trace = recorder.Finalize(Step, "/settings", "/settings", verify: verify);
+
+        Assert.NotNull(trace);
+        var read = TraceRead.ReadTraceEntry(Stored(trace));
+        Assert.NotNull(read);
+        Assert.Equal(verify, read.Verify);
+        recorder.Record("tap", UpgradeButton);
+        recorder.RecordToolCall("lookup", lookup);
+        Assert.Null(recorder.Finalize(Step, "/settings", "/settings", verify: verify));
     }
 
     /// <summary>Upstream's "always finalizes into a trace the reader accepts": the round trip reads through <see cref="TraceRead.ReadTraceEntry(CacheEntry?)"/>.</summary>
@@ -156,7 +223,13 @@ public sealed class TraceRecorderTests
             new SemanticNode(new NodeRef("n42", ""), Role: "button", Name: "Greeting hunter2", TestId: "upgrade-cta")
         );
 
-        var entry = recorder.Finalize(Step, "/settings", "/settings", [], [], recordedBy: "example/hunter2")!;
+        var entry = recorder.Finalize(
+            Step,
+            "/settings",
+            "/settings",
+            recordedBy: "example/hunter2",
+            verify: [new ReplayCheck { Text = "Saved", Check = "visible" }]
+        )!;
 
         var serialized = JsonSerializer.Serialize(entry, Relaxed);
         Assert.DoesNotContain("hunter2", serialized, StringComparison.Ordinal);
@@ -218,8 +291,21 @@ public sealed class TraceRecorderTests
         var recorder = MakeRecorder();
         recorder.Record("tap", UpgradeButton);
 
-        var atLimit = recorder.Finalize(Step, "/settings", "/settings", [], [], recordedBy: new string('x', 300));
-        var oversized = recorder.Finalize(Step, "/settings", "/settings", [], [], recordedBy: new string('x', 301));
+        ReplayCheck[] verify = [new() { Text = "Saved", Check = "visible" }];
+        var atLimit = recorder.Finalize(
+            Step,
+            "/settings",
+            "/settings",
+            recordedBy: new string('x', 300),
+            verify: verify
+        );
+        var oversized = recorder.Finalize(
+            Step,
+            "/settings",
+            "/settings",
+            recordedBy: new string('x', 301),
+            verify: verify
+        );
 
         Assert.Equal(new string('x', 300), atLimit?.RecordedBy);
         Assert.NotNull(oversized);
@@ -235,7 +321,17 @@ public sealed class TraceRecorderTests
         var recorder = MakeRecorder();
         recorder.Record("tap", UpgradeButton);
 
-        Assert.Null(recorder.Finalize(Step, "/settings", "/settings", [], [], recordedBy: recordedBy)?.RecordedBy);
+        Assert.Null(
+            recorder
+                .Finalize(
+                    Step,
+                    "/settings",
+                    "/settings",
+                    recordedBy: recordedBy,
+                    verify: [new ReplayCheck { Text = "Saved", Check = "visible" }]
+                )
+                ?.RecordedBy
+        );
     }
 
     [Fact]
@@ -444,6 +540,8 @@ public sealed class TraceRecorderTests
             ("tool", "seed_cart", "tool seed_cart"),
             (entry.Actions[1].Kind, entry.Actions[1].Text, entry.Actions[1].Summary)
         );
+        // A trace ending at a gap keeps an empty verify list: the checks cannot prove its last action.
+        Assert.Empty(entry.Verify!);
     }
 
     [Fact]
@@ -526,7 +624,12 @@ public sealed class TraceRecorderTests
 
         var located = MakeRecorder(Secret.Create("pw", "hunter2", "password"));
         located.Record("tap", UpgradeButton);
-        var path = located.Finalize(Step, "/pay?token=hunter2", "/settings", [], []);
+        var path = located.Finalize(
+            Step,
+            "/pay?token=hunter2",
+            "/settings",
+            verify: [new ReplayCheck { Text = "Saved", Check = "visible" }]
+        );
         Assert.True(path?.Truncated);
         Assert.DoesNotContain("hunter2", JsonSerializer.Serialize(path, Relaxed), StringComparison.Ordinal);
     }

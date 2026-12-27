@@ -311,6 +311,9 @@ internal sealed class StepAccounting(int maxActions, int maxModelCalls, string a
     /// <summary>Whether the step records its trace, so its tool calls need the checks a recording takes (upstream's <c>trace.recording</c>).</summary>
     public bool TraceRecording { get; set; }
 
+    /// <summary>The step's cache session (upstream's <c>options.trace()</c>): the action dispatcher reaches its recording hooks through it.</summary>
+    internal StepTraceSession? Trace { get; set; }
+
     /// <summary>Tells the cache session a project tool was called, a gap or a call alike (upstream's <c>calledStopTool</c> in <c>StepTraceSession.recordGap</c> and <c>recordToolCall</c>).</summary>
     public Action<string>? ToolCalled { get; set; }
 

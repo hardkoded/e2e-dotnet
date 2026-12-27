@@ -74,20 +74,37 @@ Name of the configured agent the step ran with. A secret value in it is masked.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
-<a id="E2E_CacheEntry_Appeared_"></a>
-<a id="E2E_CacheEntry_Appeared"></a>
+<a id="E2E_CacheEntry_AssertionDigest_"></a>
+<a id="E2E_CacheEntry_AssertionDigest"></a>
 
-### Appeared
+### AssertionDigest
 
 
 ```csharp
-public List<RecordedTarget> Appeared { get; set; }
+public string? AssertionDigest { get; set; }
 ```
 
 
-Nodes on screen when the step passed and not when it began (`Anchors`).
+Upstream's `assertionDigest` of an assertion recording: a check-only assertion must see the same evidence the judge evaluated.
+Null on an action recording.
 
-**Value:** [List&lt;RecordedTarget&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.list-1)
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_CacheEntry_CallDigest_"></a>
+<a id="E2E_CacheEntry_CallDigest"></a>
+
+### CallDigest
+
+
+```csharp
+public string? CallDigest { get; set; }
+```
+
+
+Upstream's `recordedFor.callDigest` of a `RecordingSource`: one lookup digest naming the call, for a store that keeps only
+the human labels. Null on an entry recorded with the full provenance.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 <a id="E2E_CacheEntry_CallIndex_"></a>
 <a id="E2E_CacheEntry_CallIndex"></a>
@@ -117,23 +134,6 @@ public string? EndRoute { get; set; }
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
-<a id="E2E_CacheEntry_EndWaitMs_"></a>
-<a id="E2E_CacheEntry_EndWaitMs"></a>
-
-### EndWaitMs
-
-
-```csharp
-public int? EndWaitMs { get; set; }
-```
-
-
-Upstream's `endWaitMs`: how long the recorded run took from its last action to its passing verdict, plus a margin. A replay
-waits up to this long for the recorded end state to show: the recorded run waited for its effect too (a report that takes half a
-minute), and the click alone proves nothing. Null on an entry recorded before it was stored.
-
-**Value:** [int?](https://learn.microsoft.com/dotnet/api/system.int32)
-
 <a id="E2E_CacheEntry_Engine_"></a>
 <a id="E2E_CacheEntry_Engine"></a>
 
@@ -148,21 +148,6 @@ public string? Engine { get; set; }
 The engine platform the step ran on. Null on an entry recorded before it was stored.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
-
-<a id="E2E_CacheEntry_Gone_"></a>
-<a id="E2E_CacheEntry_Gone"></a>
-
-### Gone
-
-
-```csharp
-public List<RecordedTarget> Gone { get; set; }
-```
-
-
-Nodes on screen when the step began and gone when it passed.
-
-**Value:** [List&lt;RecordedTarget&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.list-1)
 
 <a id="E2E_CacheEntry_IdentityDigest_"></a>
 <a id="E2E_CacheEntry_IdentityDigest"></a>
@@ -333,3 +318,18 @@ Upstream's `truncated`: the recording is withheld from replay because it cannot 
 descriptor a replay could re-find it by. It still documents what happened; a replay never takes it (`decideTraceReplay`). Null when whole.
 
 **Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
+
+<a id="E2E_CacheEntry_Verify_"></a>
+<a id="E2E_CacheEntry_Verify"></a>
+
+### Verify
+
+
+```csharp
+public List<ReplayCheck>? Verify { get; set; }
+```
+
+
+Upstream's `verify`: the checks that must all pass before a complete replay can finish. Null on an entry recorded before checks.
+
+**Value:** [List&lt;ReplayCheck&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.list-1)
