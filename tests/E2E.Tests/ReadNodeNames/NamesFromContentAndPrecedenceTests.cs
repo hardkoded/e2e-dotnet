@@ -77,6 +77,52 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
     }
 
     [Fact]
+    public async Task Leaves_the_alt_text_and_labels_of_the_parts_a_native_select_does_not_draw_out_of_an_options_name()
+    {
+        await chromium.Page.SetContentAsync(
+            $$"""
+            <table><tr data-testid="row"><td>Language</td><td><select aria-label="Language">
+              <option data-testid="img"><img src="{{Pixel}}" alt="Germany flag"> Deutsch</option>
+              <option data-testid="svg"><svg role="img" aria-label="France flag" width="9" height="9"></svg> Français</option>
+              <option data-testid="svg-title"><svg width="9" height="9"><title>Spain flag</title></svg> Español</option>
+              <option data-testid="titled"><i title="Italy flag"></i> Italiano</option>
+              <option data-testid="span">Nederlands <span>NL</span></option>
+              <option data-testid="contents"><span style="display: contents"><img src="{{Pixel}}" alt="Austria flag"></span> Österreich</option>
+            </select></td></tr></table>
+            <select size="5"><option data-testid="listbox"><img src="{{Pixel}}" alt="Japan flag"> 日本語</option></select>
+            <style>.custom, .custom::picker(select) { appearance: base-select }</style>
+            <select class="custom" aria-label="Region"><option data-testid="drawn"><span style="display: contents"><img src="{{Pixel}}" alt="Swiss flag"></span> Schweiz</option></select>
+            """
+        );
+        await chromium.Page.Locator(".custom").ClickAsync();
+        await chromium.Page.WaitForFunctionAsync("() => document.querySelector('.custom').matches(':open')");
+        var byTestId = await CaptureByTestIdAsync();
+        var cases = new (string TestId, string Role, string Name)[]
+        {
+            ("img", "option", "Deutsch"),
+            ("svg", "option", "Français"),
+            ("svg-title", "option", "Español"),
+            ("titled", "option", "Italiano"),
+            ("listbox", "option", "日本語"),
+            ("contents", "option", "Österreich"),
+            ("drawn", "option", "Swiss flag Schweiz"),
+            ("row", "row", "Language Deutsch"),
+        };
+        foreach (var (testId, role, name) in cases)
+        {
+            Assert.True(
+                byTestId.TryGetValue(testId, out var node) && node.Role == role && node.Name == name,
+                $"{testId}: {node?.Role} \"{node?.Name}\""
+            );
+            Assert.Equal([testId], await LocatedTestIdsAsync(role, name));
+        }
+        Assert.True(
+            byTestId["span"].Role == "option" && byTestId["span"].Name == "Nederlands NL",
+            byTestId["span"].Name
+        );
+    }
+
+    [Fact]
     public async Task Keeps_an_embedded_controls_value_out_of_the_getByLabel_match_and_a_secure_fields_value_out_of_every_name()
     {
         await chromium.Page.SetContentAsync(
@@ -267,6 +313,7 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
             <button data-testid="cycle"><span id="c1" aria-labelledby="c2">A</span><span id="c2" aria-labelledby="c1">B</span></button>
             <button id="ancestor" data-testid="ancestor-reference"><span aria-labelledby="ancestor">A</span>B</button>
             <button id="me" aria-labelledby="me" data-testid="self-reference">Self</button>
+            <button data-testid="descendant-self-reference"><span id="act" aria-labelledby="act p1">Download</span></button>
             <button aria-labelledby="r1" data-testid="nested-reference">x</button>
             <span id="r1"><span aria-labelledby="r2">Ref text</span></span><span id="r2">Nested</span>
             """,
@@ -279,6 +326,7 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
                 ("cycle", "button", "B"),
                 ("ancestor-reference", "button", "AB"),
                 ("self-reference", "button", "Self"),
+                ("descendant-self-reference", "button", "Download One"),
                 ("nested-reference", "button", "Ref text"),
             ]
         );
@@ -416,6 +464,15 @@ public sealed class NamesFromContentAndPrecedenceTests(ChromiumPage chromium) : 
                 new PageGetByRoleOptions { Name = name, Exact = true }
             )
             .GetAttributeAsync("data-testid");
+
+    // The test ids of every element Playwright's role selector resolves for this role and exact name.
+    private Task<string[]> LocatedTestIdsAsync(string role, string name) =>
+        chromium
+            .Page.GetByRole(
+                Enum.Parse<AriaRole>(role, ignoreCase: true),
+                new PageGetByRoleOptions { Name = name, Exact = true }
+            )
+            .EvaluateAllAsync<string[]>("elements => elements.map(element => element.getAttribute('data-testid'))");
 
     private async Task<Dictionary<string, ReadNode>> CaptureByTestIdAsync() =>
         (await chromium.CaptureAsync()).Where(node => node.TestId is not null).ToDictionary(node => node.TestId!);

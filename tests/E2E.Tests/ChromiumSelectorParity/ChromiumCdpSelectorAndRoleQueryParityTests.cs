@@ -171,6 +171,49 @@ public sealed class ChromiumCdpSelectorAndRoleQueryParityTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Names_a_table_with_an_empty_caption_by_that_caption_not_its_title()
+    {
+        await SetContentAsync(
+            """
+            <table title="Unified patch" data-testid="patch"><caption></caption><tr><th scope="row">7</th><td>await backoff(attempt)</td></tr></table>
+            <table title="Split patch" data-testid="nocap"><tr><th scope="row">8</th><td>return retry()</td></tr></table>
+            <table title="Folded patch" data-testid="folded"><caption hidden></caption><tr><th scope="row">9</th><td>throw error</td></tr></table>
+            """
+        );
+        Assert.Empty(await LocateNodesAsync(ByRole("table", "Unified patch")));
+        Assert.Equal(
+            [("nocap", "Split patch")],
+            (await LocateNodesAsync(ByRole("table", "Split patch"))).Select(node => (node.TestId!, node.Name!))
+        );
+        Assert.Equal(
+            [("folded", "Folded patch")],
+            (await LocateNodesAsync(ByRole("table", "Folded patch"))).Select(node => (node.TestId!, node.Name!))
+        );
+        Assert.Equal(
+            [""],
+            (await LocateNodesAsync(RawSelector("[data-testid=\"patch\"]"))).Select(node => node.Name ?? "")
+        );
+        await ExpectSameAsPlaywrightAsync("role=table[name=\"Unified patch\"s]", []);
+    }
+
+    [Fact]
+    public async Task Aligns_raw_role_names_that_hold_a_nested_element_listing_itself_in_aria_labelledby()
+    {
+        await SetContentAsync(
+            """
+            <span id="file">Report</span>
+            <ul role="menu"><li role="menuitem" data-testid="dl"><a id="action" href="/report" aria-labelledby="action file">Download</a></li><li role="menuitem" data-testid="img"><img id="icon" alt="Download" aria-labelledby="icon file"></li></ul>
+            """
+        );
+        Assert.Equal(
+            [("dl", "Download Report"), ("img", "Download Report")],
+            (await LocateNodesAsync(ByRole("menuitem"))).Select(node => (node.TestId!, node.Name!))
+        );
+        await ExpectSameAsPlaywrightAsync("role=menuitem[name=\"Download Report\"s]", ["dl", "img"]);
+        await ExpectSameAsPlaywrightAsync("role=menuitem[name=\"Report\"s]", []);
+    }
+
+    [Fact]
     public async Task Aligns_raw_role_names_that_hold_a_presentational_icon_whose_alt_and_title_add_nothing()
     {
         await SetContentAsync(

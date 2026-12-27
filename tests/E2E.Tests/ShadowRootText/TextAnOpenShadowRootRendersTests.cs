@@ -11,7 +11,7 @@ namespace E2E.Tests.ShadowRootText;
 [Collection(BrowserCollection.Name)]
 public sealed class TextAnOpenShadowRootRendersTests : IAsyncLifetime
 {
-    private const string Page = """
+    internal const string Page = """
           <cart-total data-testid="total"></cart-total>
           <ul><li data-testid="row">Shipping <shipping-cost></shipping-cost></li></ul>
           <card-frame data-testid="card"><span>Slotted</span></card-frame>
@@ -21,6 +21,11 @@ public sealed class TextAnOpenShadowRootRendersTests : IAsyncLifetime
           <p data-testid="flagged">Urgent<svg style="display: block" width="9" height="9"></svg>High <shipping-cost></shipping-cost></p>
           <p data-testid="wrapped" style="width: 60px"><a>Terms</a> <a>Policy</a> <shipping-cost></shipping-cost></p>
           <p data-testid="tight">Save<x-gap style="display: inline-block"><i></i></x-gap>All</p>
+          <label data-testid="plan">Plan<select><option>Standard</option></select> <shipping-cost></shipping-cost></label>
+          <label data-testid="empty-plan">Plan<select></select>ned <shipping-cost></shipping-cost></label>
+          <label data-testid="plain-plan">Plan<select><option>Standard</option></select></label>
+          <label data-testid="hidden-plan">Plan<select style="visibility: hidden"><option>Standard</option></select> <shipping-cost></shipping-cost></label>
+          <label data-testid="hidden-plain-plan">Plan<select style="visibility: hidden"><option>Standard</option></select></label>
           <button data-testid="save" style="text-transform: uppercase">Save<br>all <x-icon></x-icon></button>
           <article data-testid="schedule">From<span style="display: inline-block"><b style="display: block">Kyoto</b><time style="display: block">09:00</time></span>JST <x-icon></x-icon></article>
           <section data-testid="rent"><span style="display: table-cell">$1800</span>/mo <x-icon></x-icon></section>
@@ -128,6 +133,9 @@ public sealed class TextAnOpenShadowRootRendersTests : IAsyncLifetime
         Assert.Equal(["Urgent High $4.00"], await TextsAsync(ByTestId("flagged")));
         Assert.Equal(["SaveAll"], await TextsAsync(ByTestId("tight")));
         Assert.Equal(["Terms Policy $4.00"], await TextsAsync(ByTestId("wrapped")));
+        Assert.Equal(["Plan Standard $4.00"], await TextsAsync(ByTestId("plan")));
+        Assert.Equal(["Planned $4.00"], await TextsAsync(ByTestId("empty-plan")));
+        Assert.Equal(["Plan $4.00"], await TextsAsync(ByTestId("hidden-plan")));
     }
 
     [Fact]
