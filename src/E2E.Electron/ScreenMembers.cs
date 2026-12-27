@@ -46,7 +46,7 @@ public sealed class ElectronScreenMembers
     /// <summary>Pointer input to this window, in viewport CSS pixels. Upstream's <c>mouse</c>.</summary>
     public ElectronMouse Mouse { get; }
 
-    /// <summary>The window's page's current URL. Rejects with <c>ACTION_FAILED</c> once the window has closed, and on <c>screen</c> while the app has no open window or is not running, as <c>title()</c> does. Upstream's <c>url()</c>.</summary>
+    /// <summary>The window's page's current URL. Rejects with <c>ACTION_FAILED</c> once the window has closed, and on <c>screen</c> while the app has no open window; an app that is not running is <c>APP_NOT_OPEN</c>. Upstream's <c>url()</c>.</summary>
     public Task<string> UrlAsync(CancellationToken cancellationToken = default) => _url(cancellationToken);
 
     /// <summary>
@@ -87,8 +87,10 @@ public sealed class ElectronScreenMembers
     {
         var run = step.Step<CancellationToken, string>(new EngineStepOptions { Name = "screen.url" }, (call, token) =>
             ElectronExtension.RunAsync(call, token, operation =>
-                Task.FromResult(surface.ScreenWindow(operation.Screen).Page.Url())
-            )
+            {
+                operation.Signal.ThrowIfCancellationRequested();
+                return Task.FromResult(surface.ScreenWindow(operation.Screen).Page.Url());
+            })
         );
         return cancellationToken => run(cancellationToken);
     }

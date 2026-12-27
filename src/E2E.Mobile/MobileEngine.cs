@@ -37,7 +37,7 @@ public static class MobileEngine
     /// Creates one agent-device engine: one device per worker; a test launches the pinned app with <c>app.open()</c>. Upstream's
     /// <c>mobile(options)</c>. Core opens it through <c>Prepare</c>, which binds one device per worker slot and hands each worker its
     /// <see cref="MobileResource"/>, and <c>Start</c>, whose <c>EngineWorker.Open</c> returns one attempt's <c>EngineSessionHandle</c>. Its
-    /// <c>Extend</c> adds the device members on <c>context</c> the metadata naming the device, the app's
+    /// <c>Extend</c> adds the device members on <c>context</c>, the metadata naming the device, the app's
     /// builds, the screen's viewport and selector, and the keyboard's <c>IsShownAsync</c>. A device keeps permissions, keychain, and installed apps
     /// from one attempt to the next. Contract v2 has no manifest <c>selectsDevice</c>, <c>grantsAllPermissions</c>, <c>isolation</c>, or
     /// <c>workers</c> fact: <c>Prepare</c> reports the workers it bound and their limit, the pool reads <c>E2E_DEVICE</c> itself, and the app's

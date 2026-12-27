@@ -13,8 +13,8 @@ namespace ElectronTestbed.E2ETests.SignIn;
 [Trait("TestCategory", "Electron")]
 public sealed class WindowsTests : TestbedTest
 {
-    // Partial: upstream's it also drives `electron.windows()`, `electron.window()` and `electron.waitForWindow()`, which stay on the deprecated
-    // `electron` fixture only and are not ported: the same window through the context's screens is what this test checks.
+    // Partial: leaves out the invalid matchers the C# types refuse (`null`, a number, a non-string title or URL) and the `RegExp` of another
+    // realm, which .NET does not have.
     [Fact]
     public async Task Partial_Drives_a_second_window_the_app_opens()
     {
@@ -23,7 +23,8 @@ public sealed class WindowsTests : TestbedTest
             Screen.GetByRole("button", "Open settings").TapAsync()
         );
         Assert.Equal("Settings", await settings.TitleAsync());
-        Assert.True(await settings.IsActiveAsync());
+        Assert.False(await settings.IsActiveAsync());
+        await settings.ActivateAsync();
         var settingsScreen = await ScreenContext.WaitForScreenAsync(new ScreenMatcher { Title = "Settings" });
         Assert.Same(
             settingsScreen,
@@ -44,7 +45,31 @@ public sealed class WindowsTests : TestbedTest
         await main.ActivateAsync();
         Assert.False(await settings.IsActiveAsync());
         await Expect.That(Screen.GetByTestId("status")).ToHaveTextAsync("Not signed in");
+        var missing = await RefusedAsync(() =>
+            ScreenContext.WaitForScreenAsync(
+                new ScreenMatcher { Title = "Preferences" },
+                new ActionOptions { Timeout = TimeSpan.FromSeconds(1) }
+            )
+        );
+        Assert.Contains(
+            "no screen with title \"Preferences\" was open in time; open: \"Sign In\", \"Settings\"",
+            missing.Message,
+            StringComparison.Ordinal
+        );
+        var none = await RefusedAsync(() =>
+            ScreenContext.WaitForScreenAsync(
+                () => Task.CompletedTask,
+                new ActionOptions { Timeout = TimeSpan.FromMilliseconds(500) }
+            )
+        );
+        Assert.Equal("ACTION_FAILED", none.Code);
+        Assert.Contains("no new screen was open in time", none.Message, StringComparison.Ordinal);
         Assert.Equal("1", Json(await ElectronApp.EvaluateAsync("() => globalThis.testbedState.settingsOpened")));
+        var failed = new InvalidOperationException("trigger failed");
+        var reason = await Assert.ThrowsAnyAsync<Exception>(() =>
+            ScreenContext.WaitForScreenAsync(() => Task.FromException(failed))
+        );
+        Assert.Same(failed, reason);
         Assert.True(await main.IsActiveAsync());
     }
 
@@ -61,7 +86,7 @@ public sealed class WindowsTests : TestbedTest
             }
             """
         );
-        var untitled = (await ScreenContext.ScreensAsync(new ScreenMatcher { Title = "Inspector" }))[0];
+        var untitled = await ScreenContext.WaitForScreenAsync(new ScreenMatcher { Title = "Inspector" });
         Assert.Equal("Inspector", await untitled.TitleAsync());
         Assert.Equal("Sign In", await (await ScreenContext.ScreensAsync())[0].TitleAsync());
     }

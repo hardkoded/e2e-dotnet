@@ -151,7 +151,7 @@ internal sealed partial class ElectronSurface
     /// <summary>The project root, which a test's relative paths resolve against. Upstream's <c>root</c>.</summary>
     public string Root => _projectRoot;
 
-    /// <summary>Whether the shown window's renderer crashed: a wait on the window ends with that, where a closing window is waited through. Upstream's <c>shownCrashed</c>.</summary>
+    /// <summary>Whether the renderer of the screen's window crashed: a wait on the window ends with that, where a closing window is waited through. Upstream's <c>screenCrashed</c>.</summary>
     public bool ScreenCrashed(string? screen) =>
         _windows.Resolve(screen) is CallWindow.Found found && _windows.IsCrashed(found.Window);
 
@@ -965,7 +965,7 @@ internal sealed partial class ElectronSurface
             : ScreenWindow(screen);
     }
 
-    /// <summary><c>the shown window</c>: the window a call that names none goes to. Upstream's <c>shownWindow</c>.</summary>
+    /// <summary>The shown window: the window a call that names none goes to. Upstream's <c>shownWindow</c>.</summary>
     public AppWindow ShownWindow()
     {
         if (!_app.Running)

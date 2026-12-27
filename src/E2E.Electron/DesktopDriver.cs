@@ -147,7 +147,7 @@ internal static class DesktopDriverCalls
     /// <summary>
     /// Why the driver refused a native press to an app in the background, told with what an Electron test can do about it: the
     /// driver's own text names the desktop engine's options, which an Electron target has none of. Upstream's
-    /// <c>backgroundRefusal</c>, with <c>app.evaluate</c> for <c>app.evaluate</c>.
+    /// <c>backgroundRefusal</c>.
     /// </summary>
     private static string BackgroundRefusal(object? menuItem)
     {
