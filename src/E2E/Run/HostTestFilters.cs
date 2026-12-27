@@ -31,6 +31,7 @@ namespace E2E;
 /// <param name="Method">The test method, of <paramref name="Fixture"/>.</param>
 /// <param name="Target">The target the test's fixture runs on; null until placed, or when the run has no need to tell (one target, no <c>[Platforms]</c> or <c>[Targets]</c>).</param>
 /// <param name="OffTarget">Why the test's <c>[Platforms]</c> or <c>[Targets]</c> keep it off <paramref name="Target"/>; null when it runs on it.</param>
+/// <param name="Repeat">How many times the test runs, from the framework's repeat attribute (NUnit <c>[Repeat(n)]</c>, TUnit <c>[Repeat(n)]</c>); 1 when it runs once (.NET-only: upstream's <c>--repeat-each</c> through the test framework).</param>
 internal sealed record DiscoveredTest(
     string Key,
     string Namespace,
@@ -46,6 +47,7 @@ internal sealed record DiscoveredTest(
     IReadOnlyList<string>? Saves = null,
     string? Session = null,
     int Retries = 0,
+    int Repeat = 1,
     Type? Fixture = null,
     MethodInfo? Method = null,
     TargetConfig? Target = null,

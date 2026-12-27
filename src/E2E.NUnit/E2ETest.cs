@@ -280,13 +280,15 @@ public abstract partial class E2ETest : E2EFixture
             return SkipFixmeWithoutSessionAsync(method, fixme);
         }
 
+        var (attempt, repeat) = ProgressOf(current);
         var started = StartSessionAsync(
             CacheTitle(current.Test),
-            AttemptOf(current),
+            attempt,
             KeepSoftFailure,
             HasFailed,
             current.CancellationToken,
-            method
+            method,
+            repeat
         );
         return SkipWhenSetupFailedAsync(started, method, current.CancellationToken);
     }
@@ -844,19 +846,20 @@ public abstract partial class E2ETest : E2EFixture
     internal override bool IsRuntimeSkip(Exception thrown) =>
         thrown is global::NUnit.Framework.IgnoreException or global::NUnit.Framework.InconclusiveException;
 
-    // NUnit counts both [Retry] and [Repeat] in CurrentRepeatCount. Only a retry is a later attempt.
-    private int AttemptOf(global::NUnit.Framework.TestContext current)
+    // NUnit counts both [Retry] and [Repeat] in CurrentRepeatCount. A retry is a later attempt; a [Repeat] iteration is a later repeat of a first
+    // attempt, and a test with both attributes keeps its retry numbering, as the ported cache rule says each [Repeat] iteration is a first attempt.
+    private (int Attempt, int Repeat) ProgressOf(global::NUnit.Framework.TestContext current)
     {
         var name = current.Test.MethodName;
-        var retried =
-            name is not null
-            && GetType()
+        var matching = name is null
+            ? []
+            : GetType()
                 .GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static)
-                .Any(method =>
-                    string.Equals(method.Name, name, StringComparison.Ordinal)
-                    && method.IsDefined(typeof(RetryAttribute), true)
-                );
-        return retried ? current.CurrentRepeatCount + 1 : 1;
+                .Where(method => string.Equals(method.Name, name, StringComparison.Ordinal))
+                .ToList();
+        var retried = matching.Any(method => method.IsDefined(typeof(RetryAttribute), true));
+        var repeated = matching.Any(method => method.IsDefined(typeof(RepeatAttribute), true));
+        return (retried ? current.CurrentRepeatCount + 1 : 1, repeated && !retried ? current.CurrentRepeatCount : 0);
     }
 
     // A derived [TearDown] runs before this fixture's teardown, after the result of the test body is known.

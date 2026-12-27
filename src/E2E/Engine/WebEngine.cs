@@ -2614,21 +2614,25 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                             {
                                                 await budget
                                                     .WithinAsync(
-                                                        Page.GotoAsync(
-                                                            resolved,
-                                                            new PageGotoOptions
-                                                            {
-                                                                // Upstream's navigationEvent: app.open and screen.navigate default to
-                                                                // DOMContentLoaded, so a stalled image does not hold them.
-                                                                WaitUntil = waitUntil switch
+                                                        NavigationError.RaiseAsync(
+                                                            Page.GotoAsync(
+                                                                resolved,
+                                                                new PageGotoOptions
                                                                 {
-                                                                    GotoWaitUntil.Load => WaitUntilState.Load,
-                                                                    GotoWaitUntil.NetworkIdle =>
-                                                                        WaitUntilState.NetworkIdle,
-                                                                    _ => WaitUntilState.DOMContentLoaded,
-                                                                },
-                                                                Timeout = budget.PlaywrightTimeout,
-                                                            }
+                                                                    // Upstream's navigationEvent: app.open and screen.navigate default to
+                                                                    // DOMContentLoaded, so a stalled image does not hold them.
+                                                                    WaitUntil = waitUntil switch
+                                                                    {
+                                                                        GotoWaitUntil.Load => WaitUntilState.Load,
+                                                                        GotoWaitUntil.NetworkIdle =>
+                                                                            WaitUntilState.NetworkIdle,
+                                                                        _ => WaitUntilState.DOMContentLoaded,
+                                                                    },
+                                                                    Timeout = budget.PlaywrightTimeout,
+                                                                }
+                                                            ),
+                                                            resolved,
+                                                            budget
                                                         )
                                                     )
                                                     .ConfigureAwait(false);
@@ -5728,19 +5732,27 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
                 Task<IResponse?> navigation =
                     delta < 0
-                        ? Page.GoBackAsync(
-                            new PageGoBackOptions
-                            {
-                                WaitUntil = WaitUntilState.Load,
-                                Timeout = budget.FullPlaywrightTimeout,
-                            }
+                        ? NavigationError.RaiseAsync(
+                            Page.GoBackAsync(
+                                new PageGoBackOptions
+                                {
+                                    WaitUntil = WaitUntilState.Load,
+                                    Timeout = budget.FullPlaywrightTimeout,
+                                }
+                            ),
+                            Page.Url,
+                            budget
                         )
-                        : Page.GoForwardAsync(
-                            new PageGoForwardOptions
-                            {
-                                WaitUntil = WaitUntilState.Load,
-                                Timeout = budget.FullPlaywrightTimeout,
-                            }
+                        : NavigationError.RaiseAsync(
+                            Page.GoForwardAsync(
+                                new PageGoForwardOptions
+                                {
+                                    WaitUntil = WaitUntilState.Load,
+                                    Timeout = budget.FullPlaywrightTimeout,
+                                }
+                            ),
+                            Page.Url,
+                            budget
                         );
                 var response = await budget.WithinAsync(navigation).ConfigureAwait(false);
                 if (response is null && popped is not null)
@@ -5992,13 +6004,17 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                 await SettlePendingErrorAsync(Page, budget, cancellationToken).ConfigureAwait(false);
                                 await budget
                                     .WithinAsync(
-                                        Page.GotoAsync(
+                                        NavigationError.RaiseAsync(
+                                            Page.GotoAsync(
+                                                url,
+                                                new PageGotoOptions
+                                                {
+                                                    WaitUntil = until,
+                                                    Timeout = budget.PlaywrightTimeout,
+                                                }
+                                            ),
                                             url,
-                                            new PageGotoOptions
-                                            {
-                                                WaitUntil = until,
-                                                Timeout = budget.PlaywrightTimeout,
-                                            }
+                                            budget
                                         )
                                     )
                                     .ConfigureAwait(false);
@@ -6049,12 +6065,16 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             {
                                 await budget
                                     .WithinAsync(
-                                        page.ReloadAsync(
-                                            new PageReloadOptions
-                                            {
-                                                WaitUntil = WaitUntilState.Load,
-                                                Timeout = budget.FullPlaywrightTimeout,
-                                            }
+                                        NavigationError.RaiseAsync(
+                                            page.ReloadAsync(
+                                                new PageReloadOptions
+                                                {
+                                                    WaitUntil = WaitUntilState.Load,
+                                                    Timeout = budget.FullPlaywrightTimeout,
+                                                }
+                                            ),
+                                            page.Url,
+                                            budget
                                         )
                                     )
                                     .ConfigureAwait(false);

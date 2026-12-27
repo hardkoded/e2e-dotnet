@@ -856,6 +856,33 @@ internal static class Selector
         return result;
     }
 
+    /// <summary>
+    /// Runs every runnable ordinary pair <paramref name="times"/> times, adjacent and numbered from 0; a setup or a pair that does not run is
+    /// left once (upstream's <c>repeatEach</c>, <c>collect/select.ts</c>).
+    /// </summary>
+    public static Selection RepeatEach(Selection selection, int times)
+    {
+        ArgumentNullException.ThrowIfNull(selection);
+        if (times <= 1)
+        {
+            return selection;
+        }
+
+        List<TestTargetPair> Expand(IReadOnlyList<TestTargetPair> pairs) =>
+            [
+                .. pairs.SelectMany(pair =>
+                    pair.Disposition != Disposition.Run || pair.Test.Kind != TestKind.Test
+                        ? [pair]
+                        : Enumerable.Range(0, times).Select(repeat => pair with { Repeat = repeat })
+                ),
+            ];
+
+        return new Selection(
+            Expand(selection.Pairs),
+            [.. selection.PerTarget.Select(entry => new TargetSelection(entry.Target, Expand(entry.Pairs)))]
+        );
+    }
+
     /// <summary>The kinds of app a target declares, which <c>requires</c> filters on beside the engine's capabilities: <c>browser</c> for an app at a URL, <c>native-app</c> for an installed app or a build a device launches (upstream's <c>appKinds</c>).</summary>
     private static List<string> AppKinds(ResolvedTarget target)
     {

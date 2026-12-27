@@ -365,6 +365,12 @@ of either cancels the other, is a run error, and no test runs.
   it. Fix the server (set its `Log`) and run again.
 - **Uncaught errors in `e2e explore`:** an uncaught exception or unobserved task exception in the CLI's process, such as one an engine leaves, is `UNCAUGHT_ERROR`: the exploration stops, services shut down, and it exits 3.
 - **Signals in `e2e explore` and `e2e doctor`:** the first Ctrl-C, `SIGTERM`, or closed terminal interrupts (exit 130), a second Ctrl-C or `SIGTERM` cuts the teardown of services short, and a third exits at once. A stopped run or exploration waits at most `cleanupTimeout` for an engine that is still preparing, then reports `CLEANUP_TIMEOUT` and releases what it prepares late. An interrupted `e2e explore` that had started prints `interrupted`, its run errors, and the summary. In `e2e explore`, teardown failures (a failed engine finish or service stop) are still `cleanup` run errors in `report.json`.
+- **Failed navigations (web):** a navigation the browser fails (go to, reload,
+  back, forward) is `ACTION_FAILED` with `navigation failed: ...`. When Firefox
+  or WebKit fails to open the app, e2e asks the address: nothing answering is
+  `APP_UNREACHABLE`, and an untrusted certificate is `ACTION_FAILED` ending in
+  its code, such as `DEPTH_ZERO_SELF_SIGNED_CERT`. With `Connect` or a provider
+  browser the address is not asked.
 - **Unreachable apps:** when a navigation fails with `APP_UNREACHABLE`, the error message's hint says, for an app a service serves, to check that the service still serves it and to set `Log` on its `server()`; for a fixed `app.url`, to start the app there, point `app.url` at where it runs, or serve it from a `server()` service.
 - **Run facts:** `report.json` names the checkout in `run.git` and the CI run
   in `run.ci` (`provider`, `runId`, `attempt`, `job`, `url`, `pullRequest`).

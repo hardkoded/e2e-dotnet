@@ -62,6 +62,50 @@ public sealed class SessionEventsTests : IDisposable
     }
 
     [Fact]
+    public async Task Tells_a_repeated_tests_start_steps_and_result_with_its_repeat()
+    {
+        var events = new List<RunEvent>();
+        using var listening = E2E.RunEvents.Subscribe(new RunEventSubscriber("test", events.Add));
+
+        await using (var repeated = await _kit.StartAsync(Title, repeat: 2))
+        {
+            await repeated.Screen.NavigateAsync("/");
+            repeated.Complete();
+        }
+
+        var facts = events.Select(runEvent => runEvent.Fact).ToList();
+        var testId = E2E.Internal.Ids.TestId(File, [Title]);
+        Assert.Equal(
+            new TestStartedEvent(testId, "default", 2, Title, File, null, "document"),
+            Assert.IsType<TestStartedEvent>(facts[0])
+        );
+        Assert.Equal(
+            new AttemptStartedEvent(testId, "default", 2, "document", 0),
+            Assert.IsType<AttemptStartedEvent>(facts[1])
+        );
+        Assert.All(facts[2..^2], fact =>
+            Assert.Equal(
+                new StepProgressEvent(
+                    testId,
+                    "default",
+                    2,
+                    "document",
+                    Assert.IsType<StepProgressEvent>(fact).Progress
+                ),
+                fact
+            )
+        );
+        var attemptFinished = Assert.IsType<AttemptFinishedEvent>(facts[^2]);
+        Assert.Equal(
+            (testId, "default", 2, "document"),
+            (attemptFinished.TestId, attemptFinished.Agent, attemptFinished.Repeat, attemptFinished.Target)
+        );
+        var finished = Assert.IsType<TestFinishedEvent>(facts[^1]).Result;
+        Assert.Equal(2, finished.Repeat);
+        Assert.Equal(AttemptReport.ResultId(File, Title, repeat: 2), finished.ResultId);
+    }
+
+    [Fact]
     public async Task Tells_a_start_for_each_member_of_a_serial_group_with_the_groups_id()
     {
         var starts = new List<TestStartedEvent>();

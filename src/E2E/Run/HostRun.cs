@@ -255,16 +255,25 @@ internal sealed class HostRun : IDisposable
     {
         ArgumentNullException.ThrowIfNull(discovered);
         ArgumentNullException.ThrowIfNull(excluded);
-        var files = discovered
+        static int RepeatsOf(DiscoveredTest test) =>
+            test.Saves is null && test.SkipReason is null && !test.Fixme ? Math.Max(1, test.Repeat) : 1;
+        var counted = discovered
             .Where(test =>
                 (test.SkipReason is null || test.Fixme) && test.OffTarget is null && !excluded.ContainsKey(test.Key)
             )
-            .GroupBy(test => (File: FileOf(test), Target: test.Target?.Name ?? target))
-            .Select(group => (group.Key.File, group.Key.Target, Tests: group.Count()))
             .ToList();
+        var files = counted
+            .GroupBy(test => (File: FileOf(test), Target: test.Target?.Name ?? target))
+            .Select(group => (group.Key.File, group.Key.Target, Tests: group.Sum(RepeatsOf)))
+            .ToList();
+        var repeatEach = counted
+            .Where(test => test.Saves is null && test.SkipReason is null && !test.Fixme)
+            .Select(RepeatsOf)
+            .DefaultIfEmpty(1)
+            .Max();
         var total = files.Sum(file => file.Tests);
         RunEvents.Emit(new PlanEvent(total, files));
-        RunEvents.Emit(new CollectedEvent(total, files, 1, CollectedOf(target, discovered, excluded)));
+        RunEvents.Emit(new CollectedEvent(total, files, repeatEach, CollectedOf(target, discovered, excluded)));
     }
 
     // Upstream's `collectedTests`, from what reflection found.
@@ -315,7 +324,12 @@ internal sealed class HostRun : IDisposable
             .Where(test =>
                 test.SkipReason is null && !test.Fixme && test.OffTarget is null && !excluded.ContainsKey(test.Key)
             )
-            .Select(test => ((test.Target ?? fallback).Trace.Mode, (test.Target ?? fallback).Video.Mode, test.Retries))
+            .SelectMany(test =>
+                Enumerable.Repeat(
+                    ((test.Target ?? fallback).Trace.Mode, (test.Target ?? fallback).Video.Mode, test.Retries),
+                    test.Saves is null ? Math.Max(1, test.Repeat) : 1
+                )
+            )
             .ToList();
         foreach (var message in RecordingNotices.Of(pairs, framework: true))
         {

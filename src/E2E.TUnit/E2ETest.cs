@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
 using System.Reflection;
 using TUnit.Core;
 using TUnit.Core.Enums;
@@ -48,6 +49,19 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
                 )
                 + ")"
             : name;
+    }
+
+    // TUnit numbers each repeat case as the last dot-separated segment of its test id (and marks an inherited method after it).
+    private static int RepeatIndexOf(TUnitContext context)
+    {
+        var id = context.Metadata.TestDetails.TestId;
+        var tail = id[(id.LastIndexOf('.') + 1)..];
+        if (tail.IndexOf("_inherited", StringComparison.Ordinal) is var inherited and >= 0)
+        {
+            tail = tail[..inherited];
+        }
+
+        return int.TryParse(tail, NumberStyles.None, CultureInfo.InvariantCulture, out var repeat) ? repeat : 0;
     }
 
     /// <summary>
@@ -222,7 +236,8 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
             null,
             () => LooksBeforeTeardownExecutor.OutcomeOf(context) is { Failure: not null },
             cancellationToken,
-            TestMethodOf(details)
+            TestMethodOf(details),
+            RepeatIndexOf(context)
         );
 
         // StartSessionAsync reserved the slot a host the test body launches finds its attempt through, in this hook's flow; TUnit hands the body only
