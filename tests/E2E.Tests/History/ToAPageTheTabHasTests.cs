@@ -8,7 +8,7 @@ using static E2E.Tests.History.HistoryMoves;
 
 namespace E2E.Tests.History;
 
-/// <summary><c>describe('to a page the tab has')</c>, inside <c>describe('history moves')</c> of upstream's <c>history.test.ts</c>, on Chromium; the slow-document test on each browser the port drives.</summary>
+/// <summary><c>describe('to a page the tab has')</c>, inside <c>describe('history moves')</c> of upstream's <c>history.test.ts</c>, on Chromium, and on Firefox and WebKit where the port moves the history through Playwright. Firefox keeps no <c>about:blank</c> behind the first page of a new tab.</summary>
 [Collection(BrowserCollection.Name)]
 public sealed class ToAPageTheTabHasTests
 {
@@ -40,19 +40,19 @@ public sealed class ToAPageTheTabHasTests
             }
         );
 
-    [Fact]
-    public Task Back_from_the_first_page_a_fresh_tab_loads_goes_to_the_about_blank_it_started_on() =>
-        WithAttemptAsync(
-            async (app, browser, _) =>
-            {
-                var url = app.Url.TrimEnd('/');
-                await browser.GotoAsync("/");
-                await browser.BackAsync();
-                Assert.Equal("about:blank", await browser.UrlAsync());
-                await browser.ForwardAsync();
-                Assert.Equal(url + "/", await browser.UrlAsync());
-            }
-        );
+    [Theory]
+    [InlineData(BrowserName.Chromium)]
+    [InlineData(BrowserName.Webkit)]
+    public Task Back_from_the_first_page_a_fresh_tab_loads_goes_to_the_about_blank_it_started_on(BrowserName name) =>
+        WithAttemptAsync(name, async (app, browser, _) =>
+        {
+            var url = app.Url.TrimEnd('/');
+            await browser.GotoAsync("/");
+            await browser.BackAsync();
+            Assert.Equal("about:blank", await browser.UrlAsync());
+            await browser.ForwardAsync();
+            Assert.Equal(url + "/", await browser.UrlAsync());
+        });
 
     [Fact]
     public Task Back_and_forward_land_on_the_previous_and_next_document() =>
@@ -269,36 +269,37 @@ public sealed class ToAPageTheTabHasTests
             Assert.Equal(url + "/form", await browser.UrlAsync());
         });
 
-    [Fact]
-    public Task Forward_supersedes_a_pending_slow_navigation() =>
-        WithAttemptAsync(
-            async (app, browser, _) =>
+    [Theory]
+    [InlineData(BrowserName.Chromium)]
+    [InlineData(BrowserName.Firefox)]
+    [InlineData(BrowserName.Webkit)]
+    public Task Forward_supersedes_a_pending_slow_navigation(BrowserName name) =>
+        WithAttemptAsync(name, async (app, browser, _) =>
+        {
+            var url = app.Url.TrimEnd('/');
+            await browser.GotoAsync("/");
+            await browser.GotoAsync("/form");
+            await browser.BackAsync();
+            var arrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            await browser.RouteAsync("**/slow", async route =>
             {
-                var url = app.Url.TrimEnd('/');
-                await browser.GotoAsync("/");
-                await browser.GotoAsync("/form");
-                await browser.BackAsync();
-                var arrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                await browser.RouteAsync("**/slow", async route =>
-                {
-                    arrived.TrySetResult();
-                    await released.Task;
-                    await route.ContinueAsync();
-                });
-                try
-                {
-                    await InPageAsync(browser, "location.href = '/slow'");
-                    await arrived.Task.WaitAsync(TimeSpan.FromSeconds(10));
-                    await browser.ForwardAsync();
-                    Assert.Equal(url + "/form", await PollAsync(() => browser.UrlAsync(), url + "/form"));
-                }
-                finally
-                {
-                    released.TrySetResult();
-                }
+                arrived.TrySetResult();
+                await released.Task;
+                await route.ContinueAsync();
+            });
+            try
+            {
+                await InPageAsync(browser, "location.href = '/slow'");
+                await arrived.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                await browser.ForwardAsync();
+                Assert.Equal(url + "/form", await PollAsync(() => browser.UrlAsync(), url + "/form"));
             }
-        );
+            finally
+            {
+                released.TrySetResult();
+            }
+        });
 
     [Fact]
     public Task Back_with_a_budget_too_small_to_finish_fails_with_OPERATION_TIMEOUT() =>
@@ -320,47 +321,55 @@ public sealed class ToAPageTheTabHasTests
             }
         );
 
-    [Fact]
-    public Task Back_and_forward_to_an_entry_that_now_answers_204_or_a_download_fail_at_once_and_stay() =>
-        WithAttemptAsync(
-            async (app, browser, session) =>
-            {
-                var url = app.Url.TrimEnd('/');
-                await browser.GotoAsync("/values");
-                await browser.GotoAsync("/form");
-                await browser.GotoAsync("/login");
-                await browser.BackAsync();
-                await browser.RouteAsync("**/values", route =>
-                    route.FulfillAsync(new RouteFulfillResponse { Status = 204 })
-                );
-                await browser.RouteAsync("**/login", route => route.FulfillAsync(
-                        new RouteFulfillResponse
+    [Theory]
+    [InlineData(BrowserName.Chromium)]
+    [InlineData(BrowserName.Firefox)]
+    [InlineData(BrowserName.Webkit)]
+    public Task Back_and_forward_to_an_entry_that_now_answers_204_or_a_download_fail_at_once_and_stay(
+        BrowserName name
+    ) => WithAttemptAsync(name, async (app, browser, session) =>
+        {
+            var url = app.Url.TrimEnd('/');
+            await browser.GotoAsync("/values");
+            await browser.GotoAsync("/form");
+            await browser.GotoAsync("/login");
+            await browser.BackAsync();
+            await browser.RouteAsync("**/values", route =>
+                route.FulfillAsync(new RouteFulfillResponse { Status = 204 })
+            );
+            await browser.RouteAsync("**/login", route => route.FulfillAsync(
+                    new RouteFulfillResponse
+                    {
+                        Headers = new Dictionary<string, string>
                         {
-                            Headers = new Dictionary<string, string>
-                            {
-                                ["content-disposition"] = "attachment; filename=\"login.csv\"",
-                            },
-                            Body = "a,b",
-                        }
-                    ));
-                var back = await FailureOfAsync(() =>
-                    session.BackAsync(
-                        OperationContext.Test with
-                        {
-                            Timeout = TimeSpan.FromSeconds(10),
+                            ["content-disposition"] = "attachment; filename=\"login.csv\"",
                         },
-                        CancellationToken.None
-                    )
-                );
-                Assert.Equal("ACTION_FAILED", back.Code);
-                Assert.Contains("net::ERR_ABORTED", back.Message, StringComparison.Ordinal);
-                Assert.Equal(url + "/form", await browser.UrlAsync());
-                var forward = await FailureOfAsync(() => browser.ForwardAsync());
-                Assert.Equal("ACTION_FAILED", forward.Code);
-                Assert.Contains("net::ERR_ABORTED", forward.Message, StringComparison.Ordinal);
+                        Body = "a,b",
+                    }
+                ));
+            var back = await FailureOfAsync(() =>
+                session.BackAsync(
+                    OperationContext.Test with
+                    {
+                        Timeout = TimeSpan.FromSeconds(10),
+                    },
+                    CancellationToken.None
+                )
+            );
+            Assert.Equal("ACTION_FAILED", back.Code);
+            Assert.Contains("net::ERR_ABORTED", back.Message, StringComparison.Ordinal);
+            Assert.Equal(url + "/form", await browser.UrlAsync());
+            if (name != BrowserName.Chromium)
+            {
+                // Firefox and WebKit leave their history position on the entry that failed: move it back to the shown page's.
+                await browser.ForwardAsync();
                 Assert.Equal(url + "/form", await browser.UrlAsync());
             }
-        );
+            var forward = await FailureOfAsync(() => browser.ForwardAsync());
+            Assert.Equal("ACTION_FAILED", forward.Code);
+            Assert.Contains("net::ERR_ABORTED", forward.Message, StringComparison.Ordinal);
+            Assert.Equal(url + "/form", await browser.UrlAsync());
+        });
 
     [Fact]
     public Task Back_reaches_a_pushState_entry_after_an_iframe_navigation_shifted_joint_history() =>

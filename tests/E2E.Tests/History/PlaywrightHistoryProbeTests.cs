@@ -37,4 +37,56 @@ public sealed class PlaywrightHistoryProbeTests
             Assert.Equal("Slow form", await PollAsync(() => browser.TitleAsync(), "Slow form"));
             Assert.Equal(url + "/form", await browser.UrlAsync());
         });
+
+    [Theory]
+    [InlineData(BrowserName.Firefox, false)]
+    [InlineData(BrowserName.Firefox, true)]
+    [InlineData(BrowserName.Webkit, false)]
+    [InlineData(BrowserName.Webkit, true)]
+    public Task A_move_that_supersedes_a_pending_navigation_fails_when_its_target_gets_no_document(
+        BrowserName name,
+        bool download
+    ) => WithAttemptAsync(name, async (app, browser, _) =>
+        {
+            var url = app.Url.TrimEnd('/');
+            await browser.GotoAsync("/");
+            await browser.GotoAsync("/form");
+            await browser.BackAsync();
+            var arrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            await browser.RouteAsync("**/slow", async route =>
+            {
+                arrived.TrySetResult();
+                await released.Task;
+                await route.ContinueAsync();
+            });
+            await AnswerWithNoDocumentAsync(browser, "**/form", download);
+            try
+            {
+                await InPageAsync(browser, "location.href = '/slow'");
+                await arrived.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                var error = await FailureOfAsync(() => browser.ForwardAsync());
+                Assert.Equal("ACTION_FAILED", error.Code);
+                Assert.Contains("net::ERR_ABORTED", error.Message, StringComparison.Ordinal);
+                Assert.Equal(url + "/", await browser.UrlAsync());
+            }
+            finally
+            {
+                released.TrySetResult();
+            }
+        });
+
+    private static Task AnswerWithNoDocumentAsync(Browser browser, string pattern, bool download) =>
+        browser.RouteAsync(pattern, route => route.FulfillAsync(
+                download
+                    ? new RouteFulfillResponse
+                    {
+                        Headers = new Dictionary<string, string>
+                        {
+                            ["content-disposition"] = "attachment; filename=\"file.csv\"",
+                        },
+                        Body = "a,b",
+                    }
+                    : new RouteFulfillResponse { Status = 204 }
+            ));
 }
