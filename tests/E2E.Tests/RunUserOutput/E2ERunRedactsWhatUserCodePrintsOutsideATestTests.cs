@@ -18,36 +18,60 @@ namespace E2E.Tests.RunUserOutput;
 public sealed class E2ERunRedactsWhatUserCodePrintsOutsideATestTests
 {
     /// <summary>
-    /// Partial: the in-memory run loads no config code and does not redact what a reporter prints, so this checks what the run itself writes
-    /// before any session opened: a configured secret never reaches an <c>output</c> event.
+    /// Partial: the in-memory run loads no config code and does not redact what a reporter prints. An agent tool factory stands for the
+    /// config's code: it runs before any session opens, so only the run's configured secrets can redact what it prints.
     /// </summary>
     [Fact]
-    public void Partial_Redacts_the_config_a_collected_test_file_and_a_reporter_on_stdout_and_stderr()
+    public async Task Partial_Redacts_the_config_a_collected_test_file_and_a_reporter_on_stdout_and_stderr()
     {
-        const string Token = "startup-token-5678";
+        const string Token = "factory-token-9012";
+        var project = RunProject.CreateProject();
         var (standard, error) = (Console.Out, Console.Error);
-        using var written = new StringWriter();
+        await using var written = new StringWriter();
         Console.SetOut(written);
         Console.SetError(written);
         try
         {
             using var listening = new NoticeCapture();
-            using (OutputCapture.CaptureOutput("web", [E2E.Secret.Create("apiToken", Token)]))
-            {
-                Console.Write($"test file top level: {Token}\n");
-                Console.Error.Write($"and on stderr: {Token}\n");
-            }
 
-            var said = listening.Events.Select(each => each.Fact).OfType<E2E.Reports.OutputEvent>().ToList();
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    Tests = [new InMemoryTest("never runs", _ => Task.CompletedTask)],
+                    Agents = new Dictionary<string, AgentOptions>
+                    {
+                        ["default"] = new AgentOptions
+                        {
+                            ToolFactories = new Dictionary<string, AgentToolFactory>
+                            {
+                                ["say"] = _ =>
+                                {
+                                    Console.Write($"factory: {Token}\n");
+                                    Console.Error.Write($"and on stderr: {Token}\n");
+                                    throw new InvalidOperationException("no tool");
+                                },
+                            },
+                        },
+                    },
+                    Config = """{ "secrets": { "apiToken": "factory-token-9012" } }""",
+                    EngineDefinition = DocumentEngine.Create(CounterPage.World()),
+                }
+            );
+
+            var events = listening.Events.Select(each => each.Fact).ToList();
+            Assert.NotEqual(0, outcome.ExitCode);
+            Assert.DoesNotContain(events, fact => fact is E2E.Reports.TestStartedEvent);
             Assert.Equal(
-                ["test file top level: <secret:apiToken>\n", "and on stderr: <secret:apiToken>\n"],
-                said.Select(each => each.Text)
+                ["factory: <secret:apiToken>\n", "and on stderr: <secret:apiToken>\n"],
+                events.OfType<E2E.Reports.OutputEvent>().Select(said => said.Text)
             );
         }
         finally
         {
             Console.SetOut(standard);
             Console.SetError(error);
+            project.Cleanup();
         }
     }
 
