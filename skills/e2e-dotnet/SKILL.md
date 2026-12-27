@@ -271,7 +271,8 @@ of either cancels the other, is a run error, and no test runs.
   a tab opened to a URL with `target="_blank"` or `window.open(url)` has no
   entry behind it. A move to an entry that answers `204 No Content` or a
   download fails with `net::ERR_ABORTED` and stays; Firefox and WebKit then
-  count the next move from that entry.
+  count the next move from that entry, and on WebKit a forward to the shown
+  page reloads it.
 - **Window size over CDP:** on a headless Chromium attached over CDP,
   `outerWidth` and `outerHeight` match the viewport. The page's `resize` event
   can still read the larger framed `outerHeight` Playwright sets first; the
