@@ -282,7 +282,7 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
 
     internal override bool InSerialGroup => IsSerial;
 
-    private bool IsSerial => GetType().IsDefined(typeof(SerialAttribute), true);
+    private bool IsSerial => !BuiltToPlan && GetType().IsDefined(typeof(SerialAttribute), true);
 
     // The members of a serial class are its facts: xUnit builds a theory's rows when it runs, so the group could not tell when the last one is done.
     private static int SerialMembersOf(Type type) =>
@@ -427,7 +427,14 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
         if (discovered is not null)
         {
             await HostTestFilters
-                .ReportSetupFailedAsync(Config, discovered, failure, ResultsDirectory, cancellationToken)
+                .ReportSetupFailedAsync(
+                    Config,
+                    discovered,
+                    failure,
+                    DeclaredTarget,
+                    ResultsDirectory,
+                    cancellationToken
+                )
                 .ConfigureAwait(false);
         }
 
@@ -480,7 +487,7 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
         if (discovered is not null)
         {
             await HostTestFilters
-                .ReportFixmeAsync(Config, discovered, ResultsDirectory, cancellationToken)
+                .ReportFixmeAsync(Config, discovered, DeclaredTarget, ResultsDirectory, cancellationToken)
                 .ConfigureAwait(false);
         }
 

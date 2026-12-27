@@ -27,6 +27,10 @@ namespace E2E;
 /// <param name="FailError">Why the test's <c>fail</c> marks are refused at collection (a bad value, or a mark on, inside, or around a serial group); null when they are fine.</param>
 /// <param name="Saves">The sessions the test saves when it is a setup test (<see cref="ISessionSetup"/>); null for an ordinary test (upstream's <c>kind: 'setup'</c> and <c>sessions</c>).</param>
 /// <param name="Session">The saved session the test restores (<see cref="E2ESessionAttribute"/>; upstream's <c>session</c> option); null starts clean.</param>
+/// <param name="Fixture">The test class, from which <see cref="E2EFixture.PlaceAsync"/> reads where the test runs.</param>
+/// <param name="Method">The test method, of <paramref name="Fixture"/>.</param>
+/// <param name="Target">The target the test's fixture runs on; null until placed, or when the run has no need to tell (one target, no <c>[Platforms]</c> or <c>[Targets]</c>).</param>
+/// <param name="OffTarget">Why the test's <c>[Platforms]</c> or <c>[Targets]</c> keep it off <paramref name="Target"/>; null when it runs on it.</param>
 /// <param name="Source">The line that declares the test (upstream's <c>source</c>); null when the framework and the symbols name none.</param>
 /// <param name="Repeat">How many times the test runs, from the framework's repeat attribute (NUnit <c>[Repeat(n)]</c>, TUnit <c>[Repeat(n)]</c>); 1 when it runs once (.NET-only: upstream's <c>--repeat-each</c> through the test framework).</param>
 internal sealed record DiscoveredTest(
@@ -45,7 +49,11 @@ internal sealed record DiscoveredTest(
     string? Session = null,
     int Retries = 0,
     SourceLocation? Source = null,
-    int Repeat = 1
+    int Repeat = 1,
+    Type? Fixture = null,
+    MethodInfo? Method = null,
+    TargetConfig? Target = null,
+    SkipInfo? OffTarget = null
 )
 {
     /// <summary>Whether the test, or a fixture around it, carries <c>[Only]</c>.</summary>
@@ -68,6 +76,7 @@ internal sealed record DiscoveredTest(
 /// <param name="Pairs">The pairs the filters left selected, which say what session each test starts from and which setup saves it, for the <c>--since-last-run</c> record (upstream's <c>selectedPairs</c>).</param>
 /// <param name="CollectedIds">The id of every test the host found (upstream's <c>rerunCollection.testIds</c>), which the <c>--since-last-run</c> record keeps its tests to.</param>
 /// <param name="Keys">The <see cref="DiscoveredTest.Key"/> of each test in <paramref name="Pairs"/>, by its id.</param>
+/// <param name="Targets">The targets the fixtures of the tests run on, which the results name; null when the tests were not placed, and the results ran on whatever target the run's first session describes.</param>
 internal sealed record HostSelection(
     IReadOnlyDictionary<string, string> Excluded,
     IReadOnlyList<ReportResult> Results,
@@ -80,7 +89,8 @@ internal sealed record HostSelection(
     SinceLastRun? SinceLastRun = null,
     IReadOnlyList<TestTargetPair>? Pairs = null,
     IReadOnlySet<string>? CollectedIds = null,
-    IReadOnlyDictionary<string, string>? Keys = null
+    IReadOnlyDictionary<string, string>? Keys = null,
+    IReadOnlyList<TargetConfig>? Targets = null
 );
 
 /// <summary>
@@ -158,7 +168,8 @@ internal static class HostTestFilters
         ArgumentNullException.ThrowIfNull(notice);
         // Refused before anything runs, as upstream's `validateRunOptions` does.
         var since = TestFilters.ChangeBase(changedSince, sinceLastRun);
-        var resolved = Resolve(config, filters);
+        var targets = PlacedTargets(config, discovered);
+        var resolved = Resolve(config, filters, targets: targets);
 
         // Each line also goes to the run's events (upstream's runner emits the filter's notices as `notice` events with target `filter`).
         void Say(RunNotice said)
@@ -174,7 +185,8 @@ internal static class HostTestFilters
             files,
             config.AllSecrets.Select(secret => (secret.Name, secret.Value)).ToList(),
             out var keys,
-            [.. config.Targets.Select(target => target.Name)]
+            [.. config.Targets.Select(target => target.Name)],
+            targets is { Count: > 1 }
         );
 
         // The previous run's report is read where this run will write its own, before anything replaces it; no report is NO_LAST_RUN.
@@ -223,12 +235,21 @@ internal static class HostTestFilters
 
         var excluded = new Dictionary<string, string>(StringComparer.Ordinal);
         var results = new List<ReportResult>();
+        // An unplaced setup test has a pair per target, and is left out only when none of them runs it.
+        var running = filtered
+            .Selection.Pairs.Where(pair => pair.Disposition == Disposition.Run)
+            .Select(pair => pair.Test.Id)
+            .ToHashSet(StringComparer.Ordinal);
         // A [Fixme] test is reported from collection too (upstream's nonRunResult: skipped, selected, no attempt), so no session starts for it.
-        foreach (var pair in filtered.Selection.Pairs.Where(pair => pair.Skip is { Cause: "filtered" or "fixme" }))
+        foreach (
+            var pair in filtered.Selection.Pairs.Where(pair =>
+                pair.Skip is { Cause: "filtered" or "fixme" } && !running.Contains(pair.Test.Id)
+            )
+        )
         {
             if (excluded.TryAdd(keys[pair.Test.Id], pair.Skip!.Reason))
             {
-                results.Add(LeftOutResult(pair.Test, resolved.Targets[0], pair.Skip, config.ProjectRoot));
+                results.Add(LeftOutResult(pair.Test, pair.Target, pair.Skip, config.ProjectRoot));
             }
         }
 
@@ -260,8 +281,47 @@ internal static class HostTestFilters
             filtered.SinceLastRun,
             filtered.Selection.Pairs,
             new HashSet<string>(collection.Tests.Select(test => test.Id), StringComparer.Ordinal),
-            keys
+            keys,
+            targets
         );
+    }
+
+    /// <summary>
+    /// The target of a test no fixture placed: the run's <see cref="E2EConfig.Target"/>, else the first one declared, so a run whose fixtures
+    /// each name their own of several targets needs no <c>E2E_TARGET</c>.
+    /// </summary>
+    internal static TargetConfig DefaultTarget(E2EConfig config)
+    {
+        try
+        {
+            return config.Target;
+        }
+        catch (ConfigurationException refused) when (refused.Code == "TARGET_REQUIRED")
+        {
+            return config.Targets[0];
+        }
+    }
+
+    // The targets the tests run on, by name. Null, for the run's own target alone, when the config declares one target, or when the tests come
+    // from no framework class (the in-memory run). A test whose class could not be placed may run on any target, so it takes them all, the default first.
+    private static IReadOnlyList<TargetConfig>? PlacedTargets(
+        E2EConfig config,
+        IReadOnlyList<DiscoveredTest> discovered
+    )
+    {
+        var unplaced = discovered.Any(test => test is { Fixture: not null, Target: null });
+        if (discovered.All(test => test.Target is null) && (config.Targets.Count == 1 || !unplaced))
+        {
+            return null;
+        }
+
+        var placed = discovered.Where(test => test.Target is not null).Select(test => test.Target!);
+        if (unplaced)
+        {
+            placed = [DefaultTarget(config), .. placed, .. config.Targets];
+        }
+
+        return [.. placed.DistinctBy(target => target.Name)];
     }
 
     /// <summary>
@@ -271,13 +331,23 @@ internal static class HostTestFilters
     public static async Task ReportFixmeAsync(
         E2EConfig config,
         DiscoveredTest test,
+        TargetConfig runsOn,
         string? resultsRoot,
         CancellationToken cancellationToken
     )
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(test);
-        var selection = await ExcludeAsync(config, [], null, [test], _ => { }, cancellationToken).ConfigureAwait(false);
+        ArgumentNullException.ThrowIfNull(runsOn);
+        var selection = await ExcludeAsync(
+                config,
+                [],
+                null,
+                [test with { Target = runsOn }],
+                _ => { },
+                cancellationToken
+            )
+            .ConfigureAwait(false);
         await WriteReportAsync(config, selection, cancellationToken, resultsRoot).ConfigureAwait(false);
     }
 
@@ -289,6 +359,7 @@ internal static class HostTestFilters
         E2EConfig config,
         DiscoveredTest test,
         SetupFailedException failure,
+        TargetConfig runsOn,
         string? resultsRoot,
         CancellationToken cancellationToken
     )
@@ -296,6 +367,7 @@ internal static class HostTestFilters
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(test);
         ArgumentNullException.ThrowIfNull(failure);
+        ArgumentNullException.ThrowIfNull(runsOn);
         var collection = Collect(
             [test],
             [],
@@ -304,11 +376,17 @@ internal static class HostTestFilters
         );
         var result = LeftOutResult(
             collection.Tests[0],
-            Resolve(config, []).Targets[0],
+            Resolve(config, [], target: runsOn).Targets[0],
             Units.SetupFailedSkip(failure.Session, failure.SetupTestId),
             config.ProjectRoot
         );
-        var selection = new HostSelection(new Dictionary<string, string>(StringComparer.Ordinal), [result], [], null);
+        var selection = new HostSelection(
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            [result],
+            [],
+            null,
+            Targets: [runsOn]
+        );
         await WriteReportAsync(config, selection, cancellationToken, resultsRoot).ConfigureAwait(false);
     }
 
@@ -419,22 +497,25 @@ internal static class HostTestFilters
 
         try
         {
-            var declared = runsOn ?? config.Target;
-            var target = new ReportTarget(
-                declared.Name,
-                0,
-                declared.Platform,
-                BuildReport.DescribeTarget(null),
-                Redactor.For(config.AllSecrets).Redact(TargetApps.DeclaredAppIdentity(declared, config.ProjectRoot))
-            );
+            ReportTarget Describe(TargetConfig declared) =>
+                new(
+                    declared.Name,
+                    0,
+                    declared.Platform,
+                    BuildReport.DescribeTarget(null),
+                    Redactor.For(config.AllSecrets).Redact(TargetApps.DeclaredAppIdentity(declared, config.ProjectRoot))
+                );
+            var placed = selection.Targets?.Select(Describe).ToList();
+            var target = placed?[0] ?? Describe(runsOn ?? DefaultTarget(config));
             await ReportFile
                 .WriteLeftOutAsync(
                     selection,
                     target,
                     config.ProjectRoot,
                     resultsRoot ?? OutputLayout.Of(config.Output).Results,
-                    Resolve(config, [], target: runsOn),
-                    cancellationToken
+                    Resolve(config, [], target: runsOn ?? DefaultTarget(config), targets: selection.Targets),
+                    cancellationToken,
+                    placed
                 )
                 .ConfigureAwait(false);
         }
@@ -446,15 +527,21 @@ internal static class HostTestFilters
         }
     }
 
-    /// <summary>A one-target <see cref="ResolvedConfig"/> from the loaded config (.NET-only: the port has no resolver). <paramref name="agents"/> are the agents built in code, which the digest takes in place of the file's <c>agents</c>; <paramref name="target"/> is the one a session runs on, where the config declares several (default <see cref="E2EConfig.Target"/>).</summary>
+    /// <summary>A one-target <see cref="ResolvedConfig"/> from the loaded config (.NET-only: the port has no resolver). <paramref name="agents"/> are the agents built in code, which the digest takes in place of the file's <c>agents</c>; <paramref name="target"/> is the one a session runs on, where the config declares several (default <see cref="E2EConfig.Target"/>); <paramref name="targets"/> are the several a run's fixtures run on, which win over it.</summary>
     internal static ResolvedConfig Resolve(
         E2EConfig config,
         IReadOnlyList<ITestFilter> filters,
         IReadOnlyDictionary<string, AgentOptions>? agents = null,
-        TargetConfig? target = null
+        TargetConfig? target = null,
+        IReadOnlyList<TargetConfig>? targets = null
     )
     {
-        ResolvedTarget[] targets = [ResolvedConfig.ResolveTarget(target ?? config.Target, config.ProjectRoot)];
+        ResolvedTarget[] resolved =
+        [
+            .. (targets ?? [target ?? config.Target]).Select(each =>
+                ResolvedConfig.ResolveTarget(each, config.ProjectRoot)
+            ),
+        ];
 
         // Upstream's resolve checks every target's engine secrets at load, so a typo fails before a run starts, even in a target the run does not use.
         ResolvedConfig.CheckEngineSecrets(
@@ -480,7 +567,7 @@ internal static class HostTestFilters
             Ci = config.Ci,
             ToPass = config.ToPass,
             ToHaveScreenshot = config.ToHaveScreenshot,
-            Targets = targets,
+            Targets = resolved,
             Filters = ResolvedConfig.ResolveTestFilters(filters),
             ConfigDigest = ResolvedConfig.ComputeConfigDigest(config, agents),
             AllSecrets = [.. config.AllSecrets.Select(secret => (secret.Name, secret.Value))],
@@ -514,7 +601,8 @@ internal static class HostTestFilters
         IReadOnlyList<string> sourceFiles,
         IReadOnlyList<(string Name, string Value)> secrets,
         out Dictionary<string, string> keys,
-        IReadOnlyList<string>? targetNames = null
+        IReadOnlyList<string>? targetNames = null,
+        bool unknownTargets = false
     )
     {
         keys = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -565,6 +653,8 @@ internal static class HostTestFilters
                 new CollectedTest
                 {
                     Kind = test.Saves is null ? TestKind.Test : TestKind.Setup,
+                    FixtureTarget = test.Target?.Name,
+                    TargetUnknown = unknownTargets && test.Target is null,
                     Sessions = test.Saves ?? [],
                     Title = test.Title,
                     TitlePath = [test.TypeName, test.Title],
