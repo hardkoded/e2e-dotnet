@@ -11733,19 +11733,92 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             return text;
         }
 
+        /// <summary>The most one upload carries to a browser on another machine (upstream's <c>MAX_REMOTE_UPLOAD_BYTES</c>, <c>actions.ts</c>).</summary>
+        private const long MaxRemoteUploadBytes = 50L * 1024 * 1024;
+
+        /// <summary>One file carried into the page by content, with the metadata a path carries (upstream's <c>FilePayload</c> of <c>actions.ts</c>).</summary>
+        private sealed record UploadFile(
+            string Name,
+            string MimeType,
+            byte[] Buffer,
+            long? LastModified = null,
+            string? RelativePath = null
+        );
+
         /// <summary>
         /// Attaches files to a file input, or to a control that opens a native file chooser when clicked, such as a button over a
         /// hidden input (upstream's <c>uploadFiles</c>, <c>actions.ts</c>). A file input, or a node inside a <c>&lt;label&gt;</c> for
         /// one, takes the files directly, as Playwright retargets a label to its control. Anything else is clicked with the chooser
         /// already awaited, and fails <c>NOT_ACTIONABLE</c> if no chooser opens. Every step shares the operation's deadline, and a
         /// cancelled operation sets no files, even when its chooser opens after the cancel. A path that does not exist or sits
-        /// under a directory the runner cannot search fails <c>INVALID_ARGUMENT</c> before anything is clicked.
+        /// under a directory the runner cannot search fails <c>INVALID_ARGUMENT</c> before anything is clicked. A path for a browser
+        /// on another machine is read here and carried to the page by content (upstream's <c>readForRemote</c>).
         /// </summary>
-        private Task UploadFilesAsync(IElementHandle element, IReadOnlyList<string> paths, OperationBudget budget)
+        private async Task UploadFilesAsync(IElementHandle element, IReadOnlyList<string> paths, OperationBudget budget)
         {
-            foreach (var file in paths)
+            var (resolved, directory) = ResolveUploadPaths(paths);
+            var remote = _options.Connect is not null || _options.Browser is not null;
+            var carried =
+                remote && resolved.Count > 0
+                    ? await ReadForRemoteAsync(resolved, directory, budget.CancellationToken).ConfigureAwait(false)
+                    : null;
+            var payloads = carried is not null && !directory ? ToPlaywrightPayloads(carried) : null;
+            await UploadAsync(
+                    element,
+                    budget,
+                    options =>
+                        payloads is not null
+                            ? element.SetInputFilesAsync(payloads, options)
+                            : element.SetInputFilesAsync(resolved, options),
+                    (chooser, options) =>
+                        payloads is not null
+                            ? chooser.SetFilesAsync(payloads, options)
+                            : chooser.SetFilesAsync(resolved, options),
+                    () => AttachAsync(element, resolved, directory, carried, budget),
+                    preferAttach: carried is not null
+                )
+                .ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// <see cref="UploadFilesAsync(IElementHandle, IReadOnlyList{string}, OperationBudget)"/> for in-memory files: upstream's one <c>uploadFiles</c>
+        /// takes <c>string[] | payload[]</c>, and C# needs an overload for each. An empty MIME type takes upstream's <c>uploadMimeTypeForName</c>.
+        /// </summary>
+        private async Task UploadFilesAsync(
+            IElementHandle element,
+            IReadOnlyList<FilePayload> files,
+            OperationBudget budget
+        )
+        {
+            var uploaded = files
+                .Select(file => new UploadFile(
+                    file.Name,
+                    string.IsNullOrEmpty(file.MimeType)
+                        ? WebMime.UploadMimeTypeForName(file.Name) ?? "application/octet-stream"
+                        : file.MimeType,
+                    file.Buffer
+                ))
+                .ToList();
+            var payloads = ToPlaywrightPayloads(uploaded);
+            await UploadAsync(
+                    element,
+                    budget,
+                    options => element.SetInputFilesAsync(payloads, options),
+                    (chooser, options) => chooser.SetFilesAsync(payloads, options),
+                    () => AttachAsync(element, null, false, uploaded, budget)
+                )
+                .ConfigureAwait(false);
+        }
+
+        // Upstream's resolvePaths: the absolute paths, with their one directory or their files.
+        private static (IReadOnlyList<string> Paths, bool Directory) ResolveUploadPaths(IReadOnlyList<string> paths)
+        {
+            var directories = 0;
+            var resolved = new List<string>(paths.Count);
+            foreach (var path in paths)
             {
-                if (WebSupport.StatPath(file, out _) is { } failure)
+                var absolute = ResolveUploadPath(path);
+                if (WebSupport.StatPath(absolute, out var isFile) is { } failure)
                 {
                     throw new TestException(
                         "INVALID_ARGUMENT",
@@ -11754,24 +11827,150 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         failure
                     );
                 }
+
+                if (!isFile)
+                {
+                    directories++;
+                }
+
+                resolved.Add(absolute);
             }
 
-            return UploadAsync(
-                element,
-                budget,
-                options => element.SetInputFilesAsync(paths, options),
-                (chooser, options) => chooser.SetFilesAsync(paths, options),
-                () => AttachAsync(element, paths, null, budget)
-            );
+            if (directories > 1)
+            {
+                throw new TestException("INVALID_ARGUMENT", "setInputFiles: Multiple directories are not supported");
+            }
+
+            if (directories == 1 && resolved.Count > 1)
+            {
+                throw new TestException(
+                    "INVALID_ARGUMENT",
+                    "setInputFiles: File paths must be all files or a single directory"
+                );
+            }
+
+            return (resolved, directories == 1);
         }
 
-        /// <summary>
-        /// <see cref="UploadFilesAsync(IElementHandle, IReadOnlyList{string}, OperationBudget)"/> for in-memory files: upstream's one <c>uploadFiles</c>
-        /// takes <c>string[] | payload[]</c>, and C# needs an overload for each.
-        /// </summary>
-        private Task UploadFilesAsync(IElementHandle element, IReadOnlyList<FilePayload> files, OperationBudget budget)
+        private static string ResolveUploadPath(string path)
         {
-            var payloads = files
+            try
+            {
+                return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+            }
+            catch (Exception cause) when (cause is ArgumentException or NotSupportedException or PathTooLongException)
+            {
+                throw new TestException(
+                    "INVALID_ARGUMENT",
+                    "setInputFiles path does not exist or is under a directory the runner cannot search: "
+                        + cause.Message,
+                    cause
+                );
+            }
+        }
+
+        // Upstream's collectDirectoryFiles: every file under the directory, in name order, with its path from the root's own name.
+        private static List<(string File, string? RelativePath)> CollectDirectoryFiles(string rootDir)
+        {
+            var rootName = Path.GetFileName(Path.TrimEndingDirectorySeparator(rootDir));
+            var files = new List<(string File, string? RelativePath)>();
+            void Walk(string directory, string prefix)
+            {
+                var entries = new DirectoryInfo(directory)
+                    .EnumerateFileSystemInfos(
+                        "*",
+                        new EnumerationOptions
+                        {
+                            RecurseSubdirectories = false,
+                            IgnoreInaccessible = false,
+                            AttributesToSkip = 0,
+                        }
+                    )
+                    .OrderBy(entry => entry.Name, StringComparer.CurrentCulture);
+                foreach (var entry in entries)
+                {
+                    var full = Path.Combine(directory, entry.Name);
+                    var relative = prefix + "/" + entry.Name;
+                    var isLink = entry.LinkTarget is not null;
+                    if (!isLink && entry is DirectoryInfo)
+                    {
+                        Walk(full, relative);
+                    }
+                    else if (!isLink || entry.ResolveLinkTarget(returnFinalTarget: true) is FileInfo)
+                    {
+                        files.Add((full, relative));
+                    }
+                }
+            }
+
+            Walk(rootDir, rootName);
+            return files;
+        }
+
+        // Upstream's readForRemote: the contents and metadata one upload carries to a browser on another machine, within 50 MiB.
+        private static async Task<IReadOnlyList<UploadFile>> ReadForRemoteAsync(
+            IReadOnlyList<string> paths,
+            bool directory,
+            CancellationToken cancellationToken
+        )
+        {
+            var entries = directory
+                ? CollectDirectoryFiles(paths[0])
+                : paths.Select(file => (File: file, RelativePath: (string?)null)).ToList();
+            var bytes = 0L;
+            var carried = new List<UploadFile>(entries.Count);
+            TestException TooLarge() =>
+                new(
+                    "INVALID_ARGUMENT",
+                    $"setInputFiles: the files are larger than the {MaxRemoteUploadBytes / (1024 * 1024)} MB one upload carries to a browser on another machine"
+                );
+            foreach (var (file, relativePath) in entries)
+            {
+                byte[] content;
+                long lastModified;
+                try
+                {
+                    var info = new FileInfo(file);
+                    var size = info.Length;
+                    if (bytes + size > MaxRemoteUploadBytes)
+                    {
+                        throw TooLarge();
+                    }
+
+                    lastModified = new DateTimeOffset(info.LastWriteTimeUtc).ToUnixTimeMilliseconds();
+                    content = await File.ReadAllBytesAsync(file, cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception cause) when (cause is not (E2EException or OperationCanceledException))
+                {
+                    throw new TestException(
+                        "INVALID_ARGUMENT",
+                        $"setInputFiles could not read {file}: {cause.Message}",
+                        cause
+                    );
+                }
+
+                bytes += content.Length;
+                if (bytes > MaxRemoteUploadBytes)
+                {
+                    throw TooLarge();
+                }
+
+                carried.Add(
+                    new UploadFile(
+                        Path.GetFileName(file),
+                        WebMime.MimeTypeForPath(file) ?? "",
+                        content,
+                        lastModified,
+                        relativePath
+                    )
+                );
+            }
+
+            return carried;
+        }
+
+        private static List<Microsoft.Playwright.FilePayload> ToPlaywrightPayloads(IReadOnlyList<UploadFile> files) =>
+            files
                 .Select(file => new Microsoft.Playwright.FilePayload
                 {
                     Name = file.Name,
@@ -11779,24 +11978,36 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     Buffer = file.Buffer,
                 })
                 .ToList();
-            return UploadAsync(
-                element,
-                budget,
-                options => element.SetInputFilesAsync(payloads, options),
-                (chooser, options) => chooser.SetFilesAsync(payloads, options),
-                () => AttachAsync(element, null, payloads, budget)
-            );
+
+        private static object[] ToScriptFiles(IReadOnlyList<UploadFile> files)
+        {
+            var script = new object[files.Count];
+            for (var index = 0; index < files.Count; index++)
+            {
+                var file = files[index];
+                script[index] = new
+                {
+                    name = file.Name,
+                    mimeType = file.MimeType,
+                    base64 = Convert.ToBase64String(file.Buffer),
+                    lastModified = file.LastModified,
+                    relativePath = file.RelativePath,
+                };
+            }
+
+            return script;
         }
 
         /// <summary>
         /// Sets a file input from the engine world (upstream's <c>attach</c>, <c>actions.ts</c>), for a page whose built-in names break
-        /// Playwright's own upload. Answers false, with nothing set, where the port has no way to: outside Chromium's engine world, and for
-        /// paths given to a browser on another machine, which cannot read them.
+        /// Playwright's own upload, and for a path a browser on another machine cannot read. Answers false, with nothing set, where the
+        /// port has no way to: outside Chromium's engine world.
         /// </summary>
         private async Task<bool> AttachAsync(
             IElementHandle element,
             IReadOnlyList<string>? paths,
-            IReadOnlyList<Microsoft.Playwright.FilePayload>? payloads,
+            bool directory,
+            IReadOnlyList<UploadFile>? files,
             OperationBudget budget
         )
         {
@@ -11804,13 +12015,6 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             {
                 return false;
             }
-
-            if (paths is { Count: > 0 } && (_options.Connect is not null || _options.Browser is not null))
-            {
-                return false;
-            }
-
-            var directory = paths is { Count: > 0 } && Directory.Exists(paths[0]);
 
             using var input = new ShownElement(
                 await PageWorld.ElementEvaluateHandleAsync(element, PageScript.FileInputOf).ConfigureAwait(false)
@@ -11820,12 +12024,12 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         retryable: true
                     )
             );
-            var count = paths?.Count ?? payloads!.Count;
+            var count = paths?.Count ?? files!.Count;
             budget.ThrowIfExpired();
             if (count == 0)
             {
-                await PageWorld
-                    .ElementEvaluateAsync<object?>(input.Element, PageScript.ClearFiles)
+                await budget
+                    .WithinAsync(PageWorld.ElementEvaluateAsync<object?>(input.Element, PageScript.ClearFiles))
                     .ConfigureAwait(false);
                 return true;
             }
@@ -11858,25 +12062,69 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 );
             }
 
-            if (paths is not null)
+            if (files is null)
+            {
+                await budget
+                    .WithinAsync(PageWorld.SetFileInputFilesAsync(input.Element, paths!, directory))
+                    .ConfigureAwait(false);
+                return true;
+            }
+
+            var scriptFiles = ToScriptFiles(files);
+            var inDirectory = files.Any(file => file.RelativePath is not null);
+            if (!inDirectory)
             {
                 await budget
                     .WithinAsync(
-                        PageWorld.SetFileInputFilesAsync(input.Element, [.. paths.Select(Path.GetFullPath)], directory)
+                        PageWorld.ElementEvaluateAsync<JsonElement?>(
+                            input.Element,
+                            PageScript.SetFiles,
+                            new { files = scriptFiles, fireEvents = true }
+                        )
                     )
                     .ConfigureAwait(false);
                 return true;
             }
 
-            var files = payloads!.Select(file => new
-            {
-                name = file.Name,
-                mimeType = file.MimeType,
-                base64 = Convert.ToBase64String(file.Buffer),
-            });
-            await PageWorld
-                .ElementEvaluateAsync<object?>(input.Element, PageScript.SetFiles, files.ToList())
+            var attached = await budget
+                .WithinAsync(
+                    PageWorld.ElementEvaluateAsync<JsonElement?>(
+                        input.Element,
+                        PageScript.SetFiles,
+                        new { files = scriptFiles, fireEvents = false }
+                    )
+                )
                 .ConfigureAwait(false);
+            var stamped = await budget
+                .WithinAsync(
+                    PageWorld.ElementEvaluateMainWorldRawAsync<bool>(
+                        input.Element,
+                        PageScript.SetRelativePaths,
+                        attached
+                    )
+                )
+                .ConfigureAwait(false);
+            if (!stamped)
+            {
+                throw new EngineException(
+                    EngineErrorCodes.NodeStale,
+                    "the file input selection changed before relative paths were set",
+                    retryable: true
+                );
+            }
+
+            var fired = await budget
+                .WithinAsync(PageWorld.ElementEvaluateAsync<bool>(input.Element, PageScript.FireInputEvents))
+                .ConfigureAwait(false);
+            if (!fired)
+            {
+                throw new EngineException(
+                    EngineErrorCodes.NodeStale,
+                    "the file input selection changed before events were dispatched",
+                    retryable: true
+                );
+            }
+
             return true;
         }
 
@@ -11885,12 +12133,18 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             OperationBudget budget,
             Func<ElementHandleSetInputFilesOptions, Task> setOnInput,
             Func<IFileChooser, FileChooserSetFilesOptions, Task> setOnChooser,
-            Func<Task<bool>> attach
+            Func<Task<bool>> attach,
+            bool preferAttach = false
         )
         {
             if (await PageWorld.ElementEvaluateAsync<bool>(element, PageScript.IsFileInput).ConfigureAwait(false))
             {
                 budget.ThrowIfExpired();
+                if (preferAttach && await attach().ConfigureAwait(false))
+                {
+                    return;
+                }
+
                 try
                 {
                     await setOnInput(new ElementHandleSetInputFilesOptions { Timeout = budget.PlaywrightTimeout })
