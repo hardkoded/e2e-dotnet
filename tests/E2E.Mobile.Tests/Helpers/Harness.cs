@@ -315,6 +315,37 @@ internal sealed class FakeClock : TimeProvider
         }
     }
 
+    /// <summary>
+    /// Once <paramref name="stalled"/> says the device has the command it never answers, fires the code's wait on it, so that
+    /// <paramref name="pending"/> ends with that wait and not with the call's budget, a manual timer made before the call started and
+    /// the only other one pending. Time does not move before, so a loaded runner cannot spend the budget before the code waits.
+    /// Upstream's fake timers fire in that order.
+    /// </summary>
+    public async Task FireWaitOn(Task stalled, Task pending, CancellationToken cancellationToken = default)
+    {
+        using var give = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        give.CancelAfter(TimeSpan.FromSeconds(30));
+        await Task.WhenAny(stalled, pending).WaitAsync(give.Token);
+        while (!pending.IsCompleted)
+        {
+            long? next = null;
+            lock (_timers)
+            {
+                if (_timers.Count > 1)
+                {
+                    next = _timers.Min(timer => timer.DueAt) - Interlocked.Read(ref _spent);
+                }
+            }
+
+            if (next is { } ticks)
+            {
+                Spend(TimeSpan.FromTicks(ticks));
+            }
+
+            await Task.Delay(1, give.Token);
+        }
+    }
+
     private readonly List<ManualTimer> _timers = [];
 
     private void Fire()

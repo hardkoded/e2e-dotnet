@@ -2243,33 +2243,51 @@ public sealed class LifecycleTests
         var h = Harness.Create();
         h.Clock.ManualTimers = true;
 
+        // The fake answers without a hop, so a read it answers leaves no wait behind for the clock to fire.
+        h.Fake.Immediate = true;
+
         // Stalled first capture outlasts app.open({ timeout: 350 }).
-        h.Fake.RespondAsync(DeviceMethods.CaptureSnapshot, (_, _) => new TaskCompletionSource<JsonNode?>().Task);
+        var stalledRead = new TaskCompletionSource();
+        h.Fake.RespondAsync(DeviceMethods.CaptureSnapshot, (_, _) =>
+        {
+            stalledRead.TrySetResult();
+            return new TaskCompletionSource<JsonNode?>().Task;
+        });
         var session = await h.Boot();
-        using var firstTimeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(350), h.Clock);
-        var stalled = session.RestartAsync(
-            new OperationContext(OperationOrigin.Test)
-            {
-                Signal = firstTimeout.Token,
-                TimeoutSignal = firstTimeout.Token,
-                Timeout = TimeSpan.FromMilliseconds(350),
-            },
-            firstTimeout.Token
-        );
-        await h.Clock.SpendUntil(stalled, TimeSpan.FromMilliseconds(20));
-        var first = await Assert.ThrowsAsync<EngineException>(() => stalled);
-        Assert.Equal("ENGINE_FAILURE", first.Code);
-        Assert.Contains(
-            "launched the app, but its screen could not be read before the timeout",
-            first.Message,
-            StringComparison.Ordinal
-        );
+        using (var firstTimeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(350), h.Clock))
+        {
+            var stalled = session.RestartAsync(
+                new OperationContext(OperationOrigin.Test)
+                {
+                    Signal = firstTimeout.Token,
+                    TimeoutSignal = firstTimeout.Token,
+                    Timeout = TimeSpan.FromMilliseconds(350),
+                },
+                firstTimeout.Token
+            );
+            await h.Clock.FireWaitOn(stalledRead.Task, stalled);
+            var first = await Assert.ThrowsAsync<EngineException>(() => stalled);
+            Assert.Equal("ENGINE_FAILURE", first.Code);
+            Assert.Contains(
+                "launched the app, but its screen could not be read before the timeout",
+                first.Message,
+                StringComparison.Ordinal
+            );
+        }
 
         // Transient error followed by a slow retry reports the startup error before the deadline signal aborts.
         var retryCalls = 0;
+        var stuckRead = new TaskCompletionSource();
         h.Fake.RespondAsync(DeviceMethods.CaptureSnapshot, (_, _) =>
-            ++retryCalls == 1 ? throw NotRunning() : new TaskCompletionSource<JsonNode?>().Task
-        );
+        {
+            if (++retryCalls == 1)
+            {
+                throw NotRunning();
+            }
+
+            stuckRead.TrySetResult();
+            return new TaskCompletionSource<JsonNode?>().Task;
+        });
         using var retryTimeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(350), h.Clock);
         var stuck = session.RestartAsync(
             new OperationContext(OperationOrigin.Test)
@@ -2280,7 +2298,7 @@ public sealed class LifecycleTests
             },
             retryTimeout.Token
         );
-        await h.Clock.SpendUntil(stuck, TimeSpan.FromMilliseconds(20));
+        await h.Clock.FireWaitOn(stuckRead.Task, stuck);
         var second = await Assert.ThrowsAsync<EngineException>(() => stuck);
         Assert.Equal("ENGINE_FAILURE", second.Code);
         Assert.Contains("launched the app, but its screen stayed unreadable", second.Message, StringComparison.Ordinal);
