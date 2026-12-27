@@ -1988,7 +1988,7 @@ internal static class WebTouch
     {
         args["op"] = op;
         args["closedRootsKey"] = DocumentScripts.ClosedShadowRootsKey;
-        return budget.WithinAsync(element.EvaluateAsync<T>(PageScript.TouchProbe, args));
+        return budget.WithinAsync(PageWorld.ElementEvaluateAsync<T>(element, PageScript.TouchProbe, args));
     }
 
     internal static async Task<ActionableTarget> DropTargetAsync(

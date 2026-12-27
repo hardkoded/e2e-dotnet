@@ -2213,6 +2213,55 @@ internal static class PageScript
         }
         """;
 
+    // The file input an upload sets: the node itself, else the control of the label around it.
+    public const string FileInputOf = """
+        (node) => node instanceof HTMLInputElement ? node : (node.closest("label")?.control ?? null)
+        """;
+
+    // What a file input takes (upstream's fileInputKind, node-ops.ts).
+    public const string FileInputKind = """
+        (input) => ({ directory: input.webkitdirectory === true, multiple: input.multiple === true })
+        """;
+
+    // Empties a file input and fires what a picker fires (upstream's clearFiles, node-ops.ts).
+    public const string ClearFiles = """
+        (input) => {
+          if (!input.isConnected) throw new Error("Node is detached: it is no longer in the document");
+          input.files = new DataTransfer().files;
+          input.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+          input.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        """;
+
+    // Sets a file input to files carried as contents, then fires what a picker fires (upstream's setFiles, node-ops.ts).
+    public const string SetFiles = """
+        (input, files) => {
+          if (!input.isConnected) throw new Error("Node is detached: it is no longer in the document");
+          const transfer = new DataTransfer();
+          for (const file of files) {
+            const bytes = Uint8Array.from(atob(file.base64), (character) => character.charCodeAt(0));
+            transfer.items.add(new File([bytes], file.name, { type: file.mimeType }));
+          }
+          input.files = transfer.files;
+          input.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+          input.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        """;
+
+    // Resolves at the event a file input fires once a directory set on it was listed.
+    public const string WatchFileInput = """
+        (input) => {
+          const events = ["input", "change", "cancel"];
+          let stop = () => {};
+          const promise = new Promise((resolve) => {
+            const done = () => { stop(); resolve(true); };
+            stop = () => { for (const type of events) input.removeEventListener(type, done, true); };
+            for (const type of events) input.addEventListener(type, done, true);
+          });
+          return { promise, stop };
+        }
+        """;
+
     // Removes focus from the node and answers whether it is still attached (upstream's blur dispatch in actions.ts). The prototype's blur
     // is called on the node, so an override on the instance is bypassed; an override on the prototype still applies in the page world.
     public const string Blur = """
@@ -2352,9 +2401,9 @@ internal static class PageScript
         (el) => el[Symbol.for("e2e.observation.ref")] ?? null
         """;
 
-    // Whether each element is a frame, the only element a frame locator can enter. An element gone since the count lists nothing.
-    public const string AreFrameElements = """
-        (els) => els.map((el) => el.tagName === "IFRAME" || el.tagName === "FRAME")
+    // Whether an element is a frame, the only element a frame locator can enter.
+    public const string IsFrameElement = """
+        (el) => el.tagName === "IFRAME" || el.tagName === "FRAME"
         """;
 
     // The selector of one iframe (upstream's frameSelectorOf over read-semantics.ts pathTo): an anchored path where something

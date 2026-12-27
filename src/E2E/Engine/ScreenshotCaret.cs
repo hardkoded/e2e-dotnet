@@ -101,7 +101,7 @@ internal static class ScreenshotCaret
     /// </summary>
     private static async Task<IJSHandle?> AdoptInFrameAsync(IFrame frame)
     {
-        var work = frame.EvaluateHandleAsync(HideCaret);
+        var work = PageWorld.EvaluateHandleAsync(frame, HideCaret);
         var undo = await InFrameAsync(work).ConfigureAwait(false);
         if (undo is not null)
         {

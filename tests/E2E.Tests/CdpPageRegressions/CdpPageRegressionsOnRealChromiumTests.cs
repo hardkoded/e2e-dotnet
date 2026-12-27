@@ -96,6 +96,70 @@ public sealed class CdpPageRegressionsOnRealChromiumTests(ChromiumPage chromium)
             );
         });
 
+    // .NET-only: Playwright for .NET's own handle evaluation runs in the page's main world, which these classes break (issue #4559), so
+    // every action and assertion that reads an element runs through the engine world. Upstream drives CDP, so it has no such call sites.
+    [Fact]
+    public async Task Checks_drags_uploads_and_reads_frames_on_a_page_that_declares_built_in_class_names()
+    {
+        var folder = Directory.CreateTempSubdirectory("e2e-builtins-");
+        try
+        {
+            var file = Path.Combine(folder.FullName, "a.txt");
+            await File.WriteAllTextAsync(file, "a");
+            await RunWithScreenAsync(
+                PageClasses + BuiltInControls,
+                async session =>
+                {
+                    var screen = session.Screen;
+                    var box = screen.GetByRole("checkbox", "Agree");
+                    await box.CheckAsync();
+                    await Expect.That(box).ToBeCheckedAsync();
+                    await box.UncheckAsync();
+                    await Expect.That(box).Not.ToBeCheckedAsync();
+                    await Expect.That(box).ToBeInViewportAsync();
+
+                    await screen.GetByText("Card").DragToAsync(screen.GetByText("Zone"));
+                    await Expect.That(screen.GetByText("Dropped")).ToBeVisibleAsync();
+                    await screen.GetByText("Slider").DragToAsync(screen.GetByText("Dropped"));
+                    await Expect.That(screen.GetByText("Held")).ToBeVisibleAsync();
+
+                    await screen.GetByLabel("One").SetInputFilesAsync(file);
+                    await screen.GetByText("Labelled").SetInputFilesAsync(new FilePayload("b.txt", "text/plain", [98]));
+                    await screen.GetByLabel("Folder").SetInputFilesAsync(folder.FullName);
+                    const string Names =
+                        "[...document.querySelectorAll('input[type=file]')].map((i) => i.files[0]?.name).join()";
+                    Assert.Equal("a.txt,b.txt,a.txt", await session.Web().EvaluateAsync<string>(Names));
+                    await screen.GetByLabel("One").SetInputFilesAsync([]);
+                    Assert.Equal(",b.txt,a.txt", await session.Web().EvaluateAsync<string>(Names));
+                    var several = await Assert.ThrowsAsync<TestException>(() =>
+                        screen.GetByLabel("One").SetInputFilesAsync([file, file])
+                    );
+                    Assert.Equal("INVALID_ARGUMENT", several.Code);
+
+                    var frame = session.Web().FrameLocator("iframe");
+                    await frame.GetByRole("checkbox", "Inner").CheckAsync();
+                    await Expect.That(frame.GetByRole("checkbox", "Inner")).ToBeCheckedAsync();
+                },
+                TimeSpan.FromSeconds(10)
+            );
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
+
+    private const string BuiltInControls = """
+        <label><input type="checkbox">Agree</label>
+        <div draggable="true" style="width:80px;height:40px">Card</div>
+        <div style="width:200px;height:60px" ondragover="event.preventDefault()" ondrop="this.textContent='Dropped'">Zone</div>
+        <div style="width:80px;height:40px" onpointerdown="this.textContent='Held'">Slider</div>
+        <input type="file" aria-label="One">
+        <label for="labelled">Labelled</label><input type="file" id="labelled">
+        <input type="file" webkitdirectory aria-label="Folder">
+        <iframe srcdoc="<script>const s = document.createElement('script'); s.textContent = 'class Object {} class Symbol {}'; document.head.append(s);</script><label><input type='checkbox'>Inner</label>"></iframe>
+        """;
+
     // .NET-only: observed refs, masked observation pixels and the element bridge are covered directly through the engine session.
     [Fact]
     public async Task Captures_masked_pixels_and_taps_an_observed_ref_on_a_page_that_declares_built_in_class_names()
