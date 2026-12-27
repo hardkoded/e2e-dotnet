@@ -2333,22 +2333,9 @@ public sealed class E2ESession : IAsyncDisposable
             }
         }
 
-        if (abandoned is not null || _cancelsOnClose is not null)
+        if (abandoned is not null || _cancelsOnClose is not null || _hostedClose is not null)
         {
-            // The work the test left running stops with the session, as upstream's close cancels the operations it still holds.
-            try
-            {
-                await _budget.CancelCurrentAsync().ConfigureAwait(false);
-            }
-            catch (ObjectDisposedException)
-            {
-                // The session was released already.
-            }
-        }
-
-        if (_hostedClose is not null && abandoned is null && _cancelsOnClose is null)
-        {
-            // A standalone close cancels the operations it still holds (upstream's close). CancelCurrentAsync tolerates a released session.
+            // The work left running stops with the session, as upstream's close cancels the operations it still holds. A released session is tolerated.
             await _budget.CancelCurrentAsync().ConfigureAwait(false);
         }
 
