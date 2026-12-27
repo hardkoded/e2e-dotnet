@@ -21,6 +21,7 @@ namespace E2E.Tests.Explore;
 /// <see cref="Explorer.ExploreAsync"/> returns where upstream's read the run's report. The tests of <c>--session</c>
 /// (runs only the setup, attaches a screenshot to the findings of a session whose setup filled a secret, an agentic setup, an unknown session) are not ported: the port has no saved sessions.
 /// </summary>
+[Collection(ExploreCollection.Name)]
 public sealed class E2eExploreTests
 {
     private static ExploreModel Model(Func<string, PlanReply> plan, Func<LoopCall, ModelResponse> loop) =>

@@ -14,6 +14,7 @@ namespace E2E.Tests.Explore;
 /// <c>test-finished</c> of its one test, as upstream's run does. Upstream's list reporter tests feed the reporter such a stream by hand (see
 /// <c>ExploreRunsTests</c> in <c>E2E.Cli.Tests</c>); no upstream <c>it</c> covers the emitter, since upstream's runner owns it.
 /// </summary>
+[Collection(ExploreCollection.Name)]
 public sealed class ExploreRunEventsTests
 {
     [Fact]

@@ -14,6 +14,7 @@ namespace E2E.Tests.ReportConfigDigest;
 /// runner, whose <c>buildReport</c> takes the resolved config; the port's <see cref="Explorer.ExploreAsync"/> opens its own session, which
 /// takes the config in <c>E2ESessionOptions.Config</c>.
 /// </summary>
+[Collection(Explore.ExploreCollection.Name)]
 public sealed class ExploreReportConfigDigestTests
 {
     [Fact]

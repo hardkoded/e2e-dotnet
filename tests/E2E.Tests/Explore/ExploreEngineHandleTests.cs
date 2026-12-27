@@ -14,6 +14,7 @@ namespace E2E.Tests.Explore;
 /// hold a handle, so every upstream explore test runs one; the port's explore tests hand an <see cref="IEngine"/> over
 /// <see cref="ExploreOptions.Engine"/>, and this one checks that a handle target is driven as it is.
 /// </summary>
+[Collection(ExploreCollection.Name)]
 public sealed class ExploreEngineHandleTests
 {
     [Fact]

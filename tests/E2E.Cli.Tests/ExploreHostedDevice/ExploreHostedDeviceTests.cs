@@ -14,6 +14,7 @@ namespace E2E.Cli.Tests.ExploreHostedDevice;
 /// that counts what it leased and what came back. The host's own close and finish are tested in <c>OpenHostLifecycleTests</c> and
 /// <c>EngineTargetsTests</c> of <c>E2E.Tests</c>; these test that the exploration uses it. No test reaches Limrun or a DevFlow agent.
 /// </summary>
+[Collection(ExploreEnvironment.Name)]
 public sealed class ExploreHostedDeviceTests : IDisposable
 {
     private const string Config =
