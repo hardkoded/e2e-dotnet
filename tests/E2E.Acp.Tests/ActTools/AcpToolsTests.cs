@@ -134,6 +134,7 @@ public sealed class AcpToolsTests : IDisposable
             var corrected = new HandedContext(context);
             slot.Active = ActiveOf(corrected);
             corrected.Verifying = true;
+            var used = context.Budgets.ActionsUsed();
             foreach (
                 var (name, args) in new (string, object)[]
                 {
@@ -147,6 +148,8 @@ public sealed class AcpToolsTests : IDisposable
                 Assert.Contains("only verifies", scrolled.Text, StringComparison.Ordinal);
             }
 
+            // A scroll that reached the dispatcher would have taken an action slot.
+            Assert.Equal(used, context.Budgets.ActionsUsed());
             Assert.Null(slot.Active.Halted);
             Assert.Contains("button \"Add\"", (await Run("observe", new { })).Text, StringComparison.Ordinal);
 

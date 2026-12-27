@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using E2E.Engine;
@@ -331,9 +332,6 @@ public static partial class Elements
     [GeneratedRegex(@"\s+", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 2000)]
     private static partial Regex Whitespace();
 
-    [GeneratedRegex(@"\p{L}", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 2000)]
-    private static partial Regex Letter();
-
     /// <summary>Upstream's <c>actionSpace</c>. Builds the element table and bound targets from the newest observation.</summary>
     public static ActionSpace ActionSpace(StepExecutorContext ctx, SpaceObservation observation, bool canType)
     {
@@ -381,7 +379,8 @@ public static partial class Elements
                 return;
             }
 
-            if (Letter().IsMatch(label) && label.Length <= MaxShownResultLength)
+            // Upstream's /\p{L}/u: a letter outside the BMP is two chars, so read runes.
+            if (label.EnumerateRunes().Any(Rune.IsLetter) && label.Length <= MaxShownResultLength)
             {
                 shown.TryAdd(label, node.Id);
             }

@@ -27,6 +27,7 @@ internal static class StepTools
 
     private const string StepEnded = "The step has ended. Wait for the next instruction.";
 
+    /// <summary>Upstream's <c>VERIFY_WHEN_RECORDED</c>, named apart from <see cref="VerifyWhenRecorded"/>.</summary>
     private const string VerifyWhenRecordedLead =
         "Leave out unless the step's message says the step is recorded for replay: any other step ignores it. On a recorded step:";
 
