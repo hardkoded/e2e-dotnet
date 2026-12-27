@@ -125,15 +125,16 @@ public sealed partial class WebEngineAdapter
                 }
             }
 
-            void MarkPending()
+            // Subscribed before the navigation runs, so its error page is counted.
+            var documents =
+                page is not null && _options.BrowserName == BrowserName.Chromium ? ErrorDocumentsOf(page) : null;
+
+            // An aborted navigation commits no error page, so there is none to wait for (upstream's pendingErrorNavigation).
+            void MarkPending(Exception failure)
             {
-                if (
-                    page is not null
-                    && _options.BrowserName == BrowserName.Chromium
-                    && _pendingErrorPages.TryAdd(page, true)
-                )
+                if (documents is not null && !WebErrors.IsAborted(failure))
                 {
-                    page.Close += (_, _) => _pendingErrorPages.TryRemove(page, out _);
+                    _pendingErrorPages[page!] = documents.BeforeCommit;
                 }
             }
 
@@ -212,7 +213,7 @@ public sealed partial class WebEngineAdapter
                     && cause is not (E2EException or System.TimeoutException or OperationCanceledException)
                 )
             {
-                ClearPending();
+                MarkPending(cause);
                 throw new TestException(
                     "ACTION_FAILED",
                     $"navigation failed: a route aborted the request for {url}: {WebErrors.Message(cause)}",
@@ -224,7 +225,7 @@ public sealed partial class WebEngineAdapter
                     && NavigatedOffline(page)
                 )
             {
-                MarkPending();
+                MarkPending(cause);
                 throw new TestException(
                     "ACTION_FAILED",
                     $"navigation failed: the browser is offline (context.setNetwork('offline')): {WebErrors.Message(cause)}",
@@ -249,18 +250,18 @@ public sealed partial class WebEngineAdapter
                 )
             {
                 // Nothing answered at the app URL: the app is down, not a test failure (upstream's APP_UNREACHABLE of navigating).
-                MarkPending();
+                MarkPending(cause);
                 throw new EngineException(EngineErrorCodes.AppUnreachable, unreachable, retryable: false, cause);
             }
             catch (NavigationError cause)
             {
-                MarkPending();
+                MarkPending(cause);
                 throw await NavigationFailureAsync(cause, openPage, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception cause)
                 when (cause is not (E2EException or System.TimeoutException or OperationCanceledException))
             {
-                MarkPending();
+                MarkPending(cause);
                 throw;
             }
             finally
