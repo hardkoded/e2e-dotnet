@@ -899,6 +899,79 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Presses_nothing_on_the_source_of_a_drag_whose_drop_target_stays_covered()
+    {
+        await using var own = await TabAsync("/blocked-drop");
+        var source = await own.OnlyAsync("#card");
+        var target = await own.OnlyAsync("#lane");
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            own.PerformAsync(source, new LocatorAction.DragTo(target.Ref), 900)
+        );
+
+        Assert.Equal("NOT_ACTIONABLE", failure.Code);
+        Assert.Empty(await own.Page.EvaluateAsync<string[]>("() => globalThis.sourceEvents"));
+        Assert.Equal(0, await own.PressedButtonsAsync());
+    }
+
+    [Fact]
+    public async Task Drops_on_a_target_that_pressing_the_source_shows_but_moves_nothing_to_show_one_that_only_the_drags_start_shows()
+    {
+        await using var own = await TabAsync("/drop-shows-on-press");
+        await own.DragAsync("#card", "#archive");
+        Assert.Equal(
+            "Soup",
+            await own.Page.EvaluateAsync<string>("() => document.querySelector('#archive').textContent")
+        );
+
+        await own.NavigateAsync("/drop-shows-on-dragstart");
+        var card = await own.OnlyAsync("#card");
+        var archive = await own.OnlyAsync("#archive");
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            own.PerformAsync(card, new LocatorAction.DragTo(archive.Ref), 900)
+        );
+
+        Assert.Equal("ACTION_MAY_HAVE_COMMITTED", failure.Code);
+        Assert.Equal(0, await own.PressedButtonsAsync());
+        Assert.True(await own.Page.EvaluateAsync<bool>("() => document.querySelector('#archive').hidden"));
+    }
+
+    [Fact]
+    public async Task Drags_a_source_marked_aria_disabled_since_a_drag_does_not_need_its_source_enabled()
+    {
+        await using var own = await TabAsync("/locked-card");
+        await own.DragAsync("#card", "#done");
+
+        Assert.Equal(
+            "Locked",
+            await own.Page.EvaluateAsync<string>("() => document.querySelector('#done').textContent")
+        );
+    }
+
+    [Fact]
+    public async Task Releases_a_given_up_press_without_a_click_a_drag_whose_press_covers_the_drop_target_or_a_long_press_cut_short()
+    {
+        await using var own = await TabAsync("/drop-locks-on-press");
+        var source = await own.OnlyAsync("#card");
+        var target = await own.OnlyAsync("#lane");
+        var dragFailure = await Assert.ThrowsAsync<EngineException>(() =>
+            own.PerformAsync(source, new LocatorAction.DragTo(target.Ref), 900)
+        );
+
+        Assert.Equal("ACTION_MAY_HAVE_COMMITTED", dragFailure.Code);
+        Assert.Equal(0, await own.PressedButtonsAsync());
+        Assert.Equal(["mousedown"], await own.Page.EvaluateAsync<string[]>("() => globalThis.sourceEvents"));
+
+        await own.Page.EvaluateAsync("() => { globalThis.sourceEvents = []; }");
+        var pressFailure = await Assert.ThrowsAsync<EngineException>(() =>
+            own.PerformAsync(source, new LocatorAction.LongPress(TimeSpan.FromSeconds(5)), 900)
+        );
+
+        Assert.Equal("ACTION_MAY_HAVE_COMMITTED", pressFailure.Code);
+        Assert.Equal(0, await own.PressedButtonsAsync());
+        Assert.Equal(["mousedown"], await own.Page.EvaluateAsync<string[]>("() => globalThis.sourceEvents"));
+    }
+
+    [Fact]
     public async Task Ends_a_drag_whose_drop_failed_through_the_target_when_the_source_left_the_document()
     {
         await using var own = await TabAsync("/drag-loses-both");
@@ -2745,6 +2818,32 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
                 ? answer.Deserialize<T>(E2E.Internal.JsonDefaults.Options)
                 : default;
 
+        /// <summary>
+        /// The mouse buttons the page sees held on the next move: 0 once every press was released (upstream reads <c>mouse.pressed()</c>).
+        /// </summary>
+        public async Task<int> PressedButtonsAsync()
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            var held = await ReadPressedButtonsAsync();
+            while (held != 0 && DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(50);
+                held = await ReadPressedButtonsAsync();
+            }
+
+            return held;
+        }
+
+        private async Task<int> ReadPressedButtonsAsync()
+        {
+            await Page.EvaluateAsync(
+                "() => { globalThis.heldButtons = -1; addEventListener('mousemove', (event) => { globalThis.heldButtons = event.buttons; }, { capture: true, once: true }); }"
+            );
+            await Page.Mouse.MoveAsync(5, 5);
+            await Page.WaitForFunctionAsync("() => globalThis.heldButtons >= 0");
+            return await Page.EvaluateAsync<int>("() => globalThis.heldButtons");
+        }
+
         public Task NavigateAsync(string path) => Page.GotoAsync(Site.Url + path.TrimStart('/'));
 
         public async Task WaitForUrlAsync(string suffix)
@@ -2794,6 +2893,53 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
     {
         ["/plain"] = """
             <!doctype html><body><p>Plain</p></body>
+            """,
+        ["/blocked-drop"] = """
+            <!doctype html><body><style>#card, #lane, #lock { position: absolute; top: 60px; width: 120px; height: 60px } #lane, #lock { left: 300px } #lock { background: #ffed96 }</style>
+                <button id="card" draggable="true" ondragstart="event.dataTransfer.setData('text/plain', 'dispatch')">Open dispatch</button><div id="lane">Assigned</div><div id="lock">Lane locked</div><script>
+                globalThis.sourceEvents = [];
+                for (const type of ['mousedown', 'mouseup', 'click']) document.querySelector('#card').addEventListener(type, () => globalThis.sourceEvents.push(type));
+              </script></body>
+            """,
+        ["/drop-locks-on-press"] = """
+            <!doctype html><body><style>#card, #lane, #lock { position: absolute; top: 60px; width: 120px; height: 60px } #lane, #lock { left: 300px } #lock { background: #ffed96 }</style>
+                <button id="card" draggable="true" ondragstart="event.dataTransfer.setData('text/plain', 'dispatch')">Open dispatch</button><div id="lane">Assigned</div><div id="lock" hidden>Lane locked</div><script>
+                globalThis.sourceEvents = [];
+                const card = document.querySelector('#card');
+                card.addEventListener('pointerdown', () => { document.querySelector('#lock').hidden = false; });
+                for (const type of ['mousedown', 'mouseup', 'click']) card.addEventListener(type, () => globalThis.sourceEvents.push(type));
+              </script></body>
+            """,
+        ["/drop-shows-on-press"] = """
+            <!doctype html><body><style>#card, #archive { position: absolute; top: 60px; width: 120px; height: 60px } #archive { left: 300px }</style>
+                <div id="card" draggable="true">Soup</div><div id="archive" hidden>Archive</div><script>
+                const archive = document.querySelector('#archive');
+                const card = document.querySelector('#card');
+                card.addEventListener('pointerdown', () => { archive.hidden = false; });
+                card.addEventListener('dragstart', (event) => event.dataTransfer.setData('text/plain', 'Soup'));
+                archive.addEventListener('dragover', (event) => event.preventDefault());
+                archive.addEventListener('drop', (event) => { event.preventDefault(); archive.textContent = event.dataTransfer.getData('text/plain'); });
+              </script></body>
+            """,
+        ["/drop-shows-on-dragstart"] = """
+            <!doctype html><body><style>#card, #archive { position: absolute; top: 60px; width: 120px; height: 60px } #archive { left: 300px }</style>
+                <div id="card" draggable="true">Soup</div><div id="archive" hidden>Archive</div><script>
+                const archive = document.querySelector('#archive');
+                const card = document.querySelector('#card');
+                card.addEventListener('dragstart', () => { archive.hidden = false; });
+                card.addEventListener('dragstart', (event) => event.dataTransfer.setData('text/plain', 'Soup'));
+                archive.addEventListener('dragover', (event) => event.preventDefault());
+                archive.addEventListener('drop', (event) => { event.preventDefault(); archive.textContent = event.dataTransfer.getData('text/plain'); });
+              </script></body>
+            """,
+        ["/locked-card"] = """
+            <!doctype html><body><style>#card, #done { position: absolute; top: 60px; width: 120px; height: 60px } #done { left: 300px }</style>
+                <div id="card" role="button" aria-disabled="true" draggable="true">Locked</div><div id="done">Done</div><script>
+                const done = document.querySelector('#done');
+                document.querySelector('#card').addEventListener('dragstart', (event) => event.dataTransfer.setData('text/plain', 'Locked'));
+                done.addEventListener('dragover', (event) => event.preventDefault());
+                done.addEventListener('drop', (event) => { event.preventDefault(); done.textContent = event.dataTransfer.getData('text/plain'); });
+              </script></body>
             """,
         ["/drag-loses-both"] = """
             <!doctype html><body><div id="src" draggable="true" style="width:60px;height:30px;background:#ccc">Drag</div><div id="dst" ondragover="event.preventDefault()" style="width:60px;height:30px;background:#eee">Drop</div><script>
