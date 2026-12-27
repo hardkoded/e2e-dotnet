@@ -74,6 +74,7 @@ public sealed class ModelRefusalTests
         session.Complete(error);
 
         Assert.Equal("MODEL_REFUSED", error.Code);
+        Assert.Equal("test", ErrorSerializer.Classify(error).Category);
         Assert.Equal("the model scripted refused the request (refusal)", error.Message);
         Assert.Equal(1, model.CallCount);
     }

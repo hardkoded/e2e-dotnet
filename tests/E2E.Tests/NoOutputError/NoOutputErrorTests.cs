@@ -84,6 +84,7 @@ public sealed class NoOutputErrorTests
         );
 
         Assert.Equal("MODEL_PROVIDER_FAILED", error.Code);
+        Assert.Equal("infrastructure", ErrorSerializer.Classify(error).Category);
         Assert.Contains("error finish (raw finish reason: error)", error.Message, StringComparison.Ordinal);
     }
 
@@ -95,6 +96,7 @@ public sealed class NoOutputErrorTests
         );
 
         Assert.Equal("MODEL_REFUSED", error.Code);
+        Assert.Equal("test", ErrorSerializer.Classify(error).Category);
     }
 
     [Fact]
@@ -155,6 +157,7 @@ public sealed class NoOutputErrorTests
         );
 
         Assert.Equal("MODEL_PROVIDER_FAILED", error.Code);
+        Assert.Equal("infrastructure", ErrorSerializer.Classify(error).Category);
         Assert.Contains("error finish (raw finish reason: error)", error.Message, StringComparison.Ordinal);
     }
 
