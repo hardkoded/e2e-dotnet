@@ -13,6 +13,20 @@ public sealed class VisionTests
 {
     private static readonly string[] Both = ["choice", "score"];
 
+    private static (ScriptedChoiceModel Model, List<EvalRequest> Requests) TypesAt() =>
+        ScriptedDecision(
+            (id, keys, call) =>
+                id switch
+                {
+                    "operation" => new ScriptedAnswer(call == 0 ? "type_at" : "done"),
+                    "verdict" => new ScriptedAnswer("holds"),
+                    "x" => new ScriptedAnswer("2", Score: 2.5),
+                    "y" => new ScriptedAnswer("3", Score: 3),
+                    _ => new ScriptedAnswer(keys.FirstOrDefault() ?? ""),
+                },
+            Both
+        );
+
     [Fact]
     public async Task With_vision_asks_for_pixels_sends_the_screenshot_and_taps_the_point_two_score_questions_locate()
     {
@@ -63,18 +77,7 @@ public sealed class VisionTests
     [Fact]
     public async Task Types_into_a_drawn_field_one_text_ask_names_it_and_its_value_the_locator_finds_it_a_tap_focuses_it()
     {
-        var (model, requests) = ScriptedDecision(
-            (id, keys, call) =>
-                id switch
-                {
-                    "operation" => new ScriptedAnswer(call == 0 ? "type_at" : "done"),
-                    "verdict" => new ScriptedAnswer("holds"),
-                    "x" => new ScriptedAnswer("2", Score: 2.5),
-                    "y" => new ScriptedAnswer("3", Score: 3),
-                    _ => new ScriptedAnswer(keys.FirstOrDefault() ?? ""),
-                },
-            Both
-        );
+        var (model, requests) = TypesAt();
         var text = ScriptedOutputs([
             new Dictionary<string, object?> { ["target"] = "the Name field", ["text"] = "Ada" },
         ]);
@@ -96,6 +99,25 @@ public sealed class VisionTests
         Assert.Equal("Ada", Assert.Single(fixture.Actions.Of("typeText"))[0]);
         Assert.Single(text.Requests);
         Assert.Equal("type into the Name field at (240, 263)", fixture.Turns[0].Calls[0]);
+    }
+
+    [Fact]
+    public async Task Types_a_drawn_field_value_without_the_full_stop_that_ends_the_instruction()
+    {
+        var text = ScriptedOutputs([
+            new Dictionary<string, object?> { ["target"] = "the Name field", ["text"] = "Ada." },
+        ]);
+        var fixture = Context(
+            new FixtureOptions
+            {
+                Tree = Buttons,
+                Observation = WithPixels(Undecodable),
+                Model = text,
+                Instruction = "Sign the form as Ada.",
+            }
+        );
+        await Run(Build(TypesAt().Model, text), fixture);
+        Assert.Equal("Ada", Assert.Single(fixture.Actions.Of("typeText"))[0]);
     }
 
     [Fact]

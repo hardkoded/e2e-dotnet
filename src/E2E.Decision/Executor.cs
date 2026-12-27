@@ -608,14 +608,15 @@ internal sealed class DecisionStep
                     return new Next { Skip = target.Description, Because = "no value for this field" };
                 }
 
+                var text = Text.WithoutSentenceStop(_ctx.Step, answer.Text);
                 return Prepare(
                     new DecisionAction
                     {
                         Operation = operation,
                         Target = target,
-                        Text = answer.Text,
+                        Text = text,
                     },
-                    answer.Text
+                    text
                 );
             }
 
@@ -758,6 +759,7 @@ internal sealed class DecisionStep
 
         var point = found.Point!.Value;
         var label = "type into " + named.Target + " at (" + Whole(point.X) + ", " + Whole(point.Y) + ")";
+        var text = Text.WithoutSentenceStop(_ctx.Step, named.Text!);
         return new Next
         {
             Prepared = new Prepared(
@@ -765,12 +767,12 @@ internal sealed class DecisionStep
                 {
                     Operation = Operation.TypeAt,
                     Point = point,
-                    Text = named.Text,
+                    Text = text,
                 },
                 label,
                 label,
                 null,
-                named.Text
+                text
             ),
         };
     }

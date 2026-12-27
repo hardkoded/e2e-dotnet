@@ -12,15 +12,29 @@ public sealed class ParseValidatedTests
 {
     private static ProtocolValidation<JsonNode?> Any(JsonNode? value) => ProtocolValidation<JsonNode?>.Success(value);
 
-    private static JsonNode? Parse(string text) => ModelAdapter.ParseValidated<JsonNode?>(Any, text);
+    private static ProtocolValidation<JsonNode?> Parse(string text) =>
+        ModelAdapter.ParseValidated<JsonNode?>(Any, text);
+
+    private static void AssertReads(string json, string text)
+    {
+        var result = Parse(text);
+        Assert.True(result.Ok);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(json), result.Value));
+    }
+
+    private static void AssertRefuses(string text)
+    {
+        var result = Parse(text);
+        Assert.False(result.Ok);
+        Assert.Equal("response text is not a single JSON value", result.Issue);
+    }
 
     [Fact]
     public void Reads_a_bare_value_a_fenced_one_and_one_fenced_as_json()
     {
-        var expected = JsonNode.Parse("{\"total\": 3}");
-        Assert.True(JsonNode.DeepEquals(expected, Parse(" {\"total\": 3} ")));
-        Assert.True(JsonNode.DeepEquals(expected, Parse("```\n{\"total\": 3}\n```")));
-        Assert.True(JsonNode.DeepEquals(expected, Parse("```json\n{\"total\": 3}\n```")));
+        AssertReads("{\"total\": 3}", " {\"total\": 3} ");
+        AssertReads("{\"total\": 3}", "```\n{\"total\": 3}\n```");
+        AssertReads("{\"total\": 3}", "```json\n{\"total\": 3}\n```");
     }
 
     [Theory]
@@ -34,7 +48,7 @@ public sealed class ParseValidatedTests
     public void Reads_a_fence_tagged(string name, string text)
     {
         Assert.NotNull(name);
-        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("{\"total\": 3}"), Parse(text)));
+        AssertReads("{\"total\": 3}", text);
     }
 
     [Theory]
@@ -47,17 +61,14 @@ public sealed class ParseValidatedTests
     public void Refuses_a_fence_tagged(string name, string text)
     {
         Assert.NotNull(name);
-        var error = Assert.Throws<AgentException>(() => Parse(text));
-        Assert.Equal("MODEL_OUTPUT_INVALID", error.Code);
+        AssertRefuses(text);
     }
 
     [Fact]
     public void Refuses_an_unclosed_fence_before_a_long_whitespace_run_without_backtracking_over_it()
     {
         var started = Stopwatch.StartNew();
-        var error = Assert.Throws<AgentException>(() => Parse("```" + new string(' ', 300_000) + "x"));
-        Assert.Equal("MODEL_OUTPUT_INVALID", error.Code);
-        Assert.StartsWith("```", error.RawText, StringComparison.Ordinal);
+        AssertRefuses("```" + new string(' ', 300_000) + "x");
         Assert.True(started.Elapsed < TimeSpan.FromSeconds(1));
     }
 }
