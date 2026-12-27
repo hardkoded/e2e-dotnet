@@ -1941,7 +1941,7 @@ public sealed class ServicesTests
     }
 
     [Fact]
-    public async Task Partial_Reports_a_failed_release_of_what_an_interrupted_engine_prepares_after_the_cleanup_budget()
+    public async Task Reports_a_failed_release_of_what_an_interrupted_engine_prepares_after_the_cleanup_budget()
     {
         AbandonedWork.Reset();
         Assert.False(AbandonedWork.LeftWorkBehind);
@@ -1963,9 +1963,7 @@ public sealed class ServicesTests
             {
                 if (runEvent.Fact is SetupEvent { State: SetupState.Finished, Step: ServiceSetupStep })
                 {
-                    // The port stops a service at once when its start is cancelled, and this event is told before the start returned
-                    // (upstream's runner keeps it until its teardown): the interrupt follows once the start is done.
-                    interrupt.CancelAfter(TimeSpan.FromMilliseconds(500));
+                    interrupt.Cancel();
                 }
 
                 if (

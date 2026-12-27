@@ -178,6 +178,16 @@ internal static class Standalone
                 }
             )
             .ConfigureAwait(false);
+        return await OpenAttemptOnAsync(host, options, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Opens the attempt on the prepared <paramref name="host"/>, which closes with it, and closes it when the open fails.</summary>
+    internal static async Task<StandaloneAttempt> OpenAttemptOnAsync(
+        StandaloneHost host,
+        E2ESessionOptions options,
+        CancellationToken cancellationToken
+    )
+    {
         try
         {
             var attempt = await host.OpenAttemptAsync(options, cancellationToken).ConfigureAwait(false);

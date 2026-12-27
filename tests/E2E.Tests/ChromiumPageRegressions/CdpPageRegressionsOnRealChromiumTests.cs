@@ -774,6 +774,81 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Drops_nothing_on_a_cover_the_drags_first_move_put_over_the_frame_of_the_target()
+    {
+        await using var own = await TabAsync("/frame-covered-on-dragenter");
+        await own.Page.FrameLocator("#f").Locator("#dinner").WaitForAsync();
+        var source = await own.OnlyAsync("#src");
+        var target = await own.OnlyAsync(WebLocators.FrameNode("#f", WebLocators.SelectorNode("#dinner")));
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            own.PerformAsync(source, new LocatorAction.DragTo(target.Ref), 1_500)
+        );
+
+        Assert.Equal("ACTION_MAY_HAVE_COMMITTED", failure.Code);
+        Assert.Null(
+            await own.Page.EvaluateAsync<string?>("() => document.querySelector('#scrim').dataset.dropped ?? null")
+        );
+        var inner = Assert.Single(own.Page.Frames, frame => frame != own.Page.MainFrame);
+        Assert.Equal(
+            ["Lunch", "Dinner"],
+            await inner.EvaluateAsync<string[]>(
+                "() => [...document.querySelectorAll('div')].map((slot) => slot.textContent)"
+            )
+        );
+    }
+
+    [Fact]
+    public async Task Ends_a_drag_whose_drop_failed_through_the_target_when_the_source_left_the_document()
+    {
+        await using var own = await TabAsync("/drag-loses-both");
+        var source = await own.OnlyAsync("#src");
+        var target = await own.OnlyAsync("#dst");
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            own.PerformAsync(source, new LocatorAction.DragTo(target.Ref), 1_500)
+        );
+
+        Assert.Equal("ACTION_MAY_HAVE_COMMITTED", failure.Code);
+        await own.Page.WaitForFunctionAsync("() => globalThis.ended === 1");
+    }
+
+    [Fact]
+    public async Task Cancels_an_HTML_drag_on_Escape_so_the_release_drops_nothing_and_types_Escape_once_no_drag_is_held()
+    {
+        await using var own = await TabAsync("/drag-escape");
+        await own.Page.Mouse.MoveAsync(30, 30);
+        await own.Page.Mouse.DownAsync();
+        await own.Page.Mouse.MoveAsync(30, 110);
+        await own.Page.Mouse.MoveAsync(40, 110);
+        await own.Page.Keyboard.PressAsync("Escape");
+        await own.Page.WaitForFunctionAsync("() => globalThis.events.length > 0");
+        Assert.Equal(["dragend"], await own.EvaluateAsync<string[]>("() => globalThis.events") ?? []);
+        await own.Page.Mouse.UpAsync();
+        await own.Page.Keyboard.PressAsync("Escape");
+        Assert.Equal(["dragend", "Escape"], await own.EvaluateAsync<string[]>("() => globalThis.events") ?? []);
+    }
+
+    /// <summary>
+    /// .NET-only: upstream's failed-drag tests check what an HTML5 drag did not drop through a cover that showed after its dragenter, where
+    /// Playwright sends no drop without a move onto the cover. This puts the drop target under the first move and fails after it, as a
+    /// Playwright drop on the pressed source would otherwise commit the drag.
+    /// </summary>
+    [Fact]
+    public async Task Cancels_an_active_HTML5_drag_when_dragTo_fails_after_the_press_so_nothing_drops()
+    {
+        await using var own = await TabAsync("/drag-source-drop-on-failure");
+        var source = await own.OnlyAsync("#src");
+        var target = await own.OnlyAsync("#dst");
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            own.PerformAsync(source, new LocatorAction.DragTo(target.Ref), 1_500)
+        );
+
+        Assert.Equal("ACTION_MAY_HAVE_COMMITTED", failure.Code);
+        Assert.Null(
+            await own.Page.EvaluateAsync<string?>("() => document.querySelector('#src').dataset.dropped ?? null")
+        );
+    }
+
+    [Fact]
     public async Task Taps_a_card_button_before_the_overlay_that_the_card_mounts_in_the_next_script_after_the_pointer_enters()
     {
         await using var own = await TabAsync("/deferred-overlay");
@@ -2229,6 +2304,41 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
     {
         ["/plain"] = """
             <!doctype html><body><p>Plain</p></body>
+            """,
+        ["/drag-loses-both"] = """
+            <!doctype html><body><div id="src" draggable="true" style="width:60px;height:30px;background:#ccc">Drag</div><div id="dst" ondragover="event.preventDefault()" style="width:60px;height:30px;background:#eee">Drop</div><script>
+                globalThis.ended = 0;
+                const src = document.querySelector('#src');
+                src.addEventListener('dragend', () => { globalThis.ended += 1; });
+                src.addEventListener('dragstart', () => { src.remove(); document.querySelector('#dst').style.display = 'none'; });
+              </script></body>
+            """,
+        ["/drag-escape"] = """
+            <!doctype html><body style="margin:0"><style>div { width: 200px; height: 80px }</style><div id="clip" draggable="true">Clip</div><div id="track">Timeline</div><script>
+                globalThis.events = [];
+                const clip = document.querySelector('#clip');
+                const track = document.querySelector('#track');
+                clip.addEventListener('dragstart', (event) => event.dataTransfer.setData('text/plain', 'clip'));
+                clip.addEventListener('dragend', () => globalThis.events.push('dragend'));
+                track.addEventListener('dragover', (event) => event.preventDefault());
+                track.addEventListener('drop', (event) => { event.preventDefault(); globalThis.events.push('drop'); });
+                addEventListener('keydown', (event) => globalThis.events.push(event.key));
+              </script></body>
+            """,
+        ["/drag-source-drop-on-failure"] = """
+            <!doctype html><body style="margin:0"><div id="src" draggable="true" style="width:140px;height:60px;background:#ccc" ondragover="event.preventDefault()" ondrop="event.preventDefault(); this.dataset.dropped = 'yes'">Pasta</div><div id="dst" style="width:140px;height:60px;background:#eee" ondragover="event.preventDefault()">Drop</div><script>
+                const src = document.querySelector('#src');
+                const dst = document.querySelector('#dst');
+                src.addEventListener('dragstart', (event) => { event.dataTransfer.setData('text/plain', 'Pasta'); dst.remove(); });
+              </script></body>
+            """,
+        ["/frame-covered-on-dragenter"] = """
+            <!doctype html><body style="margin:0"><div id="src" draggable="true" style="width:100px;padding:20px">Pasta</div>
+                <iframe id="f" style="position:absolute;left:300px;top:20px;border:0;width:180px;height:200px" srcdoc="<body style='margin:0' ondragover='event.preventDefault()' ondrop=&quot;event.preventDefault(); event.target.textContent = event.dataTransfer.getData('text/plain')&quot;><div id='lunch' style='height:100px'>Lunch</div><div id='dinner' style='height:100px'>Dinner</div></body>"></iframe>
+                <div id="scrim" hidden style="position:fixed;inset:0;background:#0003" ondragover="event.preventDefault()" ondrop="event.preventDefault(); this.dataset.dropped = 'yes'">Drop to upload</div><script>
+                document.querySelector('#src').addEventListener('dragstart', (event) => event.dataTransfer.setData('text/plain', 'Pasta'));
+                document.addEventListener('dragenter', () => { document.querySelector('#scrim').hidden = false; });
+              </script></body>
             """,
         ["/frame-shifts-on-hover"] = """
             <!doctype html><body style="margin:0"><style>#row { display: flex; justify-content: flex-end; width: 400px } #reveal { display: none; width: 120px; height: 60px } #row:hover #reveal { display: block }</style>

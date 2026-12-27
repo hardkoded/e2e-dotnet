@@ -358,11 +358,10 @@ internal sealed record RunOptions
     internal PreparedEngines? SharedPrepared { get; init; }
 
     /// <summary>
-    /// A multi-target run's holds on the services its targets started, so a service starts once per run and serves every target that needs
-    /// it (upstream's one <c>startServices</c> in <c>runner.ts</c>). The multi-target run releases them after its last target. Null for a
-    /// run of one target, whose services stop with it.
+    /// The start of a multi-target run's services or engines failed: this target's run starts and runs nothing (upstream's <c>runner.ts</c>
+    /// returns once its <c>startup</c> controller aborted).
     /// </summary>
-    internal List<IAppProcesses>? SharedServices { get; init; }
+    internal bool StartupFailed { get; init; }
 
     /// <summary>The host reservations of a multi-target run, whose fixed ids are what <see cref="SharedPrepared"/> reserved.</summary>
     internal HostReservations? SharedReservations { get; init; }
@@ -595,7 +594,7 @@ internal static partial class Runner
         // Upstream's `startedAt`, taken as the plan is said: the engines are prepared by then.
         DateTimeOffset? plannedAt = null;
         // Upstream's `recordFailure(cause, 'launch')`: an engine could not be prepared, so no test runs.
-        var launchFailed = false;
+        var launchFailed = options.StartupFailed;
         var exitCodes = new List<int>();
         var errors = new List<Exception>();
         var prepared = options.SharedPrepared ?? new PreparedEngines();
@@ -848,9 +847,15 @@ internal static partial class Runner
             E2EException? factoryFailure = null;
             // Upstream's `startup` controller: a failure of the services or of an engine cancels the other's start.
             using var startup = CancellationTokenSource.CreateLinkedTokenSource(signal);
+            ServiceValues? started = null;
             async Task StartRunServicesAsync()
             {
-                if (targetHasTests && options.Tests.Tests.Count > 0 && !interrupt.IsCancellationRequested)
+                if (
+                    !options.StartupFailed
+                    && targetHasTests
+                    && options.Tests.Tests.Count > 0
+                    && !interrupt.IsCancellationRequested
+                )
                 {
                     try
                     {
@@ -866,50 +871,13 @@ internal static partial class Runner
                                     options.ForceSignal,
                                     options.ServiceEnv,
                                     // Upstream's `startFailed`: the engines are cancelled at once, not after the other services settled.
-                                    _ => startup.CancelAsync()
+                                    _ => startup.CancelAsync(),
+                                    keepStartedOnInterrupt: true,
+                                    checkAgentTools: false
                                 )
                                 .ConfigureAwait(false)
                             : ServiceValues.Empty;
-                        if (
-                            options.SharedServices is { } shared
-                            && activeTargets.Length > 0
-                            && targetFailures.For(targetName) is null
-                        )
-                        {
-                            var firstHold = shared.Count == 0;
-                            shared.Add(
-                                await RunApps
-                                    .HoldServicesAsync(
-                                        config,
-                                        activeTargets,
-                                        startup.Token,
-                                        targetFailures.ServiceFailed,
-                                        options.ForceSignal,
-                                        options.ServiceEnv
-                                    )
-                                    .ConfigureAwait(false)
-                            );
-                            if (firstHold)
-                            {
-                                await HoldOptInServicesAsync(options, config, shared, targetFailures, startup.Token)
-                                    .ConfigureAwait(false);
-                            }
-                        }
-
-                        var mergedAgents = config.Agents.ToDictionary(
-                            pair => pair.Key,
-                            pair => pair.Value.CreateOptions(),
-                            StringComparer.Ordinal
-                        );
-                        foreach (var pair in options.Agents ?? new Dictionary<string, AgentOptions>())
-                        {
-                            mergedAgents[pair.Key] = pair.Value;
-                        }
-
-                        foreach (var view in RunApps.ViewsOf(config, activeTargets, services))
-                        {
-                            ResolvedAgent.CheckAgentTools(mergedAgents, view);
-                        }
+                        started = services;
                     }
                     catch (Exception) when (launchFailed && !signal.IsCancellationRequested)
                     {
@@ -984,6 +952,32 @@ internal static partial class Runner
 
             var startingServices = StartRunServicesAsync();
             await Task.WhenAll(startingServices, ProvisionRunEnginesAsync()).ConfigureAwait(false);
+
+            // Once services and engines are up (upstream's `checkAgentTools` in `runner.ts`).
+            if (started is { } ready && factoryFailure is null && !launchFailed && !interrupted)
+            {
+                try
+                {
+                    var mergedAgents = config.Agents.ToDictionary(
+                        pair => pair.Key,
+                        pair => pair.Value.CreateOptions(),
+                        StringComparer.Ordinal
+                    );
+                    foreach (var pair in options.Agents ?? new Dictionary<string, AgentOptions>())
+                    {
+                        mergedAgents[pair.Key] = pair.Value;
+                    }
+
+                    foreach (var view in RunApps.ViewsOf(config, activeTargets, ready))
+                    {
+                        ResolvedAgent.CheckAgentTools(mergedAgents, view);
+                    }
+                }
+                catch (E2EException ex)
+                {
+                    factoryFailure = ex;
+                }
+            }
 
             if (factoryFailure is not null)
             {
