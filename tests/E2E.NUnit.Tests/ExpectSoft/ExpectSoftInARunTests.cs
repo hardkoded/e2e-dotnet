@@ -101,6 +101,7 @@ public sealed class ExpectSoftInARunTests
 
         Assert.That(result.ResultState.Status, Is.EqualTo(TestStatus.Failed));
         Assert.That(result.Message, Does.Contain("toHaveText failed").And.Contain("expected: text \"the count\""));
+        Assert.That(SoftSuiteFixture.StatusInTearDown, Is.EqualTo(TestStatus.Failed));
 
         await using var outcome = await NestedRun.OpenAsync(
             typeof(SoftSuiteFixture),

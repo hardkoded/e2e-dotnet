@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using NUnit.Framework;
+using NUnit.Framework.Interfaces;
 
 namespace E2E.NUnit.Tests.ExpectSoft;
 
@@ -31,6 +32,12 @@ public sealed class SoftSuiteFixture : E2ETest
     {
         await Screen.NavigateAsync("/browser");
     }
+
+    public static TestStatus? StatusInTearDown;
+
+    [TearDown]
+    public void RecordStatus() =>
+        StatusInTearDown = global::NUnit.Framework.TestContext.CurrentContext.Result.Outcome.Status;
 
     [Test]
     public async Task Soft_failures_let_the_body_run_on()

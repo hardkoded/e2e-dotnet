@@ -792,19 +792,22 @@ public abstract partial class E2ETest : E2EFixture
         return true;
     }
 
-    // NUnit's Assert.Pass passes the test whatever it recorded before. A kept Expect.Soft failure fails it (upstream's soft.close), with the
+    // NUnit's Assert.Pass passes the test whatever it recorded before (passed: it is being thrown, and NUnit has not set the result yet). A kept Expect.Soft failure fails it (upstream's soft.close), with the
     // result NUnit gives a body that returns after one. A RecordSoftFailure override that records no assertion keeps its own verdict.
-    private void FailPassedAfterSoftFailure()
+    internal bool FailPassedAfterSoftFailure(bool passed = false)
     {
         var result = TestExecutionContext.CurrentContext.CurrentResult;
         if (
-            result.ResultState.Status is TestStatus.Passed or TestStatus.Warning
-            && !_softFailures.IsEmpty
-            && result.AssertionResults.Any(assertion => assertion.Status == AssertionStatus.Failed)
+            !(passed || result.ResultState.Status is TestStatus.Passed or TestStatus.Warning)
+            || _softFailures.IsEmpty
+            || !result.AssertionResults.Any(assertion => assertion.Status == AssertionStatus.Failed)
         )
         {
-            result.RecordTestCompletion();
+            return false;
         }
+
+        result.RecordTestCompletion();
+        return true;
     }
 
     // A failure outranks a skip, and the report keeps the skip beside it, as for Fixme (upstream's execute.ts keeps the runtime skip on a failed attempt).
