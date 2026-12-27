@@ -9001,9 +9001,16 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         )
         {
             var frames = WebLocators.FrameSelectors(expression);
-            // On the engine world every document is read there; a plain evaluate where it can reach the document, as Playwright's selector
-            // engines do not run in a main world whose built-ins the page replaced.
-            if (PageWorld.UsesEngineWorld(Page) || frames.Count == 0)
+            if (PageWorld.UsesEngineWorld(Page))
+            {
+                // On Chromium the engine's isolated reader keeps the document's closed roots in the same world the selector engines and
+                // the reads run in, fed from the main-world hook: no closed root is out of their reach (e2e-inc/e2e#3954).
+                return false;
+            }
+
+            // A plain evaluate where it can reach the document: Playwright's selector engines do not run in a main world whose built-ins
+            // the page replaced.
+            if (frames.Count == 0)
             {
                 // A frame the page remounts takes a new IFrame and utility world: resolve it again until the budget runs out.
                 while (true)

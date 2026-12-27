@@ -1466,6 +1466,18 @@ internal sealed class PageWorld
 
         var target = await TargetForAsync(element.Frame).ConfigureAwait(false);
         var utilityObject = await UtilityObjectIdAsync(element, target).ConfigureAwait(false);
+        if (UsesEngineWorld(element.Frame.Page))
+        {
+            // Playwright's utility world is the engine world on Chromium, so the object resolved from the stash is already in the
+            // execution context the engine calls use: no need to round-trip it through DOM.describeNode and DOM.resolveNode.
+            var utilityContext = await UtilityContextIdAsync(element.Frame, target).ConfigureAwait(false);
+            element.EngineLease?.Release();
+            element.EngineObjectId = utilityObject;
+            element.EngineContextId = utilityContext;
+            element.EngineLease = new EngineObjectLease(target.Session, utilityObject);
+            return utilityObject;
+        }
+
         JsonElement? described;
         try
         {
