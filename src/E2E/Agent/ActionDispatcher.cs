@@ -1427,11 +1427,13 @@ internal sealed partial class ActionDispatcher : IExecutorActions
     }
 
     // Upstream's keyboardIsHidden: a semantic capture that measured the keyboard hidden, is complete, and is not transitional.
-    private static bool KeyboardIsHidden(SessionObservation? seen) =>
+    // Upstream checks the prepared capture, whose truncated flag includes the observation byte-budget cut; the port settles raw
+    // looks, so it reads the prepared capture the feed keeps for the look.
+    private bool KeyboardIsHidden(SessionObservation? seen) =>
         seen is not null
         && string.Equals(seen.Kind, "semantic", StringComparison.Ordinal)
         && seen.KeyboardVisible == false
-        && !seen.Truncated
+        && !_feed.PreparedOf(seen).Truncated
         && !AgentObservation.IsTransitional(seen);
 
     /// <summary>
