@@ -69,7 +69,7 @@ The body of one target. Upstream's `Engine`, without the members that belong to 
 | `StartAsync(options, cancellationToken)` | `Task<IEngineSession>` | `init` and `startAttempt` |
 | `IPreparableEngine.PrepareAsync`, `FinishAsync` | [hooks](#prepare-and-finish) | `prepare`, `finish` |
 | `IDoctorEngine.DoctorAsync` | [hook](#doctor) | `doctor` |
-| [`ReplayProfile()`](#replayprofile) | `JsonObject?`. Defaults to `null` | `replayProfile` |
+| [`ReplayProfile()`](#replayprofile) | `JsonObject?`. Defaults to the launch overrides | `replayProfile` |
 
 `Name` is what the report records in `run.targets[].engine` and what the replay cache keys on. `Version` is recorded in reports and sessions: a saved session never restores across engine versions, and a cached trace replays across them and re-finds its nodes.
 
@@ -313,7 +313,9 @@ public Task<IReadOnlyList<EngineDoctorCheck>> DoctorAsync(EngineDoctorInfo info,
 
 #### ReplayProfile
 
-Use `IEngine.ReplayProfile()` (`Engine<T>.ReplayProfile`, `EngineSpec.ReplayProfile`) to identify settings that change what the agent sees. Return a `JsonObject` containing only non-secret values after applying the engine defaults, or `null` for the default settings. The replay cache folds the profile into the app identity its entries key on, so a recording made with one profile never serves another. `WebEngineAdapter` includes the browser, viewport, locale, timezone, and `Touchscreen` when they differ from the defaults, and `ColorScheme` and `ReducedMotion` when they are set; `ElectronEngine` includes `Touchscreen` when it is on. This hook only affects agent replay. It doesn't restrict storage transfer. The port has no per-launch overrides, so the hook takes none.
+Use `IEngine.ReplayProfile()` (`Engine<T>.ReplayProfile`, `EngineSpec.ReplayProfile`) to identify settings that change what the agent sees. Return a `JsonObject` containing only non-secret values after applying the engine defaults, or `null` for the default settings. The replay cache folds the profile into the app identity its entries key on, so a recording made with one profile never serves another. `WebEngineAdapter` includes the browser, viewport, locale, timezone, and `Touchscreen` when they differ from the defaults, and `ColorScheme` and `ReducedMotion` when they are set; `ElectronEngine` includes `Touchscreen` when it is on. This hook only affects agent replay. It doesn't restrict storage transfer.
+
+The hook takes the launch's own overrides (`ContextOptions.Overrides`). An engine that declares no replay profile keys its recordings on those overrides, so launches with different overrides don't share recordings. A declared hook still returns the effective settings, factory ones included, when an override doesn't change what the agent sees: leave only that override out of the profile, and return `null` only when the effective settings are the default. The mobile engine always returns `null`, because a device doesn't change what the agent sees.
 
 #### StartAsync
 
