@@ -795,11 +795,15 @@ public abstract class E2EFixture
             : Sessions.TargetIdentity(TargetName, declared.Platform, handle, resolvedApp);
         // Replay cache entries key on the identity with the engine's replay profile folded in; sessions and storage on the bare target's.
         var identity = sessionIdentity.AppIdentity;
-        var replayIdentity = (
-            definition is not null ? Sessions.ReplayIdentity(TargetName, declared.Platform, definition, resolvedApp)
-            : handle is null ? Sessions.ReplayIdentity(TargetName, declared.Platform, engine!, resolvedApp)
-            : Sessions.ReplayIdentity(TargetName, declared.Platform, handle, resolvedApp)
-        ).AppIdentity;
+        string ReplayAppIdentityOf(object? overrides) =>
+            (
+                definition is not null
+                    ? Sessions.ReplayIdentity(TargetName, declared.Platform, definition, resolvedApp, overrides)
+                : handle is null
+                    ? Sessions.ReplayIdentity(TargetName, declared.Platform, engine!, resolvedApp, overrides)
+                : Sessions.ReplayIdentity(TargetName, declared.Platform, handle, resolvedApp, overrides)
+            ).AppIdentity;
+        var replayIdentity = ReplayAppIdentityOf(null);
 
         // A test that restores a session, or a setup test that saves some, works with the run's store.
         var (restore, saves, consumed) = SessionNames(testMethod);
@@ -953,6 +957,7 @@ public abstract class E2EFixture
                         AppIdentity = identity,
                         TargetAppIdentity = appIdentity,
                         ReplayAppIdentity = replayIdentity,
+                        ReplayAppIdentityOf = ReplayAppIdentityOf,
                         Sessions = sessions,
                         ResolveTarget = ResolveSessionTarget,
                         ReserveHost = Reservations.Reserve,

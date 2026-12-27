@@ -76,6 +76,8 @@ public static class MobileEngine
                 runtime.Pool.LaunchDevice(info.Overrides);
                 Validate(app, info, runtime.Options.Platform);
             },
+            // A device picks where the app runs, not what the agent sees, so launches on different devices share recordings.
+            ReplayProfile = _ => null,
             Doctor = info => runtime.DoctorAsync(info, info.Signal),
             Prepare = options => MobileWorker.PrepareAsync(runtime, options),
             Start = options => MobileWorker.StartAsync(runtime, options),
