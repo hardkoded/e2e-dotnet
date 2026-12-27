@@ -35,6 +35,7 @@ public sealed class AgentToolPackTests
         Assert.All(MobileTools.Create(ios, android).Values, tool => Assert.Equal(["ios", "android"], tool.Platforms));
         var foreign = Assert.Throws<EngineException>(() => MobileTools.Create(ForeignEngine()));
         Assert.Equal("INVALID_STATE", foreign.Code);
+        Assert.Contains("use MobileEngine.Create and MobileTools from the E2E.Mobile namespace", foreign.Message);
     }
 
     [Fact]
