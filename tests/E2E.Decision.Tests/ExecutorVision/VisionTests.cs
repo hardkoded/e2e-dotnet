@@ -220,6 +220,31 @@ public sealed class VisionTests
     }
 
     [Fact]
+    public async Task Honors_an_assert_vision_false_over_the_executor_default_vision()
+    {
+        var (model, requests) = ScriptedDecision((_, _, _) => new ScriptedAnswer("holds"));
+        var fixture = Context(
+            new FixtureOptions
+            {
+                Kind = ExecutorStepKind.Assert,
+                Tree = Buttons,
+                Observation = o => o with { Pixels = WhitePixels(), Path = "/checkout?step=2" },
+                Vision = VisionMode.Off,
+            }
+        );
+
+        var verdict = await Run(Build(model, vision: true), fixture);
+
+        Assert.Equal(StepVerdictStatus.Passed, verdict.Status);
+        var look = Assert.Single(fixture.Looks);
+        Assert.True(look.Tree);
+        Assert.False(look.Pixels);
+        var request = Assert.Single(requests);
+        Assert.Empty(request.Files);
+        Assert.Equal("/checkout?step=2", Prop(request.State, "page", "path").GetString());
+    }
+
+    [Fact]
     public async Task Sends_the_location_beside_the_tree_for_an_assert_with_vision_true()
     {
         var (model, requests) = ScriptedDecision((_, _, _) => new ScriptedAnswer("holds"));

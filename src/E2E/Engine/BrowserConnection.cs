@@ -208,12 +208,16 @@ internal sealed class BrowserConnection(
     )
     {
         var isolated = browser == BrowserName.Chromium;
-        foreach (var (name, source) in SelectorEngines.All)
+        foreach (var (name, source, contentScript) in SelectorEngines.All)
         {
             await playwright
                 .Selectors.RegisterAsync(
                     name,
-                    new SelectorsRegisterOptions { Script = "(" + source + ")()", ContentScript = isolated }
+                    new SelectorsRegisterOptions
+                    {
+                        Script = "(" + source + ")()",
+                        ContentScript = isolated || contentScript,
+                    }
                 )
                 .ConfigureAwait(false);
         }

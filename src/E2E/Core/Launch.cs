@@ -318,7 +318,7 @@ public static class Launch
 
         options ??= new LaunchOptions();
         CheckTimeout(options);
-        ContextOptionChecks.CheckOverrides("launch", options.Overrides);
+        options = options with { Overrides = ContextOptionChecks.CheckOverrides("launch", options.Overrides) };
 
         var linkedSignal = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, options.Signal);
         var signal = linkedSignal.Token;

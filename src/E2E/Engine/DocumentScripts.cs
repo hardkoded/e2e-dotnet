@@ -51,6 +51,78 @@ internal static class DocumentScripts
         """;
 
     /// <summary>
+    /// The private event channel <see cref="ClosedShadowRootsBridgeInitScript"/> uses to tell Playwright's utility world, which
+    /// holds the selector engines, about closed shadow roots. .NET-only: upstream's isolated world has its own copy of the record
+    /// (e2e-inc/e2e#3954), and Playwright's utility world cannot read the main world's.
+    /// </summary>
+    public static readonly string ClosedShadowRootsBridgeChannel = Guid.NewGuid().ToString();
+
+    /// <summary>
+    /// The symbol <see cref="ClosedShadowRootsBridgeInitScript"/> defines in the page's main world: whether this process's closed-root
+    /// bridge is installed. It names the channel, so a document bridged to another process's channel reads as unbridged. Its value is
+    /// only <c>true</c>. .NET-only.
+    /// </summary>
+    public static readonly string ClosedShadowRootsBridgeKey =
+        "e2e.closedRootsBridge:" + ClosedShadowRootsBridgeChannel;
+
+    /// <summary>
+    /// Init script that passes each closed shadow root the page attaches to Playwright's utility world (where the selector engines
+    /// run), through an event on <c>performance</c> whose <c>relatedTarget</c> is the root. The channel is unguessable so no page
+    /// listens in. The hook keeps a weak reference to each root and replays them all whenever a utility world dispatches
+    /// <c>:hooked</c>, so a world made after a root was attached, as by a reconnect, gets it too. Upstream's isolated-world hook
+    /// (<c>ISOLATED_READER_SCRIPTS</c>) passes its closed roots the same way. .NET-only.
+    /// </summary>
+    public static readonly string ClosedShadowRootsBridgeInitScript = $$"""
+        ((channel) => {
+          const bridgeKey = Symbol.for("{{ClosedShadowRootsBridgeKey}}");
+          if (bridgeKey in globalThis) return;
+          Object.defineProperty(globalThis, bridgeKey, { value: true, enumerable: false, configurable: false, writable: false });
+          const { performance, FocusEvent, EventTarget, ShadowRoot, Reflect, WeakRef } = globalThis;
+          const { apply } = Reflect;
+          const { getOwnPropertyDescriptor } = Object;
+          const { dispatchEvent, addEventListener } = EventTarget.prototype;
+          const { deref } = WeakRef.prototype;
+          const modeOf = getOwnPropertyDescriptor(ShadowRoot.prototype, "mode").get;
+          let first;
+          let last;
+          const tell = (node) => {
+            const event = new FocusEvent(channel + ":closed-root", { __proto__: null, relatedTarget: node });
+            try { apply(dispatchEvent, performance, [event]); } catch {}
+          };
+          const replay = () => {
+            let previous;
+            for (let entry = first; entry !== undefined; entry = entry.next) {
+              const root = apply(deref, entry.ref, []);
+              if (root !== undefined) {
+                tell(root);
+                previous = entry;
+                continue;
+              }
+              if (previous === undefined) first = entry.next;
+              else previous.next = entry.next;
+              if (last === entry) last = previous;
+            }
+          };
+          const announce = (root) => {
+            const entry = { __proto__: null, ref: new WeakRef(root), next: undefined };
+            if (first === undefined) first = entry;
+            else last.next = entry;
+            last = entry;
+            tell(root);
+          };
+          apply(addEventListener, performance, [channel + ":hooked", replay]);
+          const attachShadow = Element.prototype.attachShadow;
+          Element.prototype.attachShadow = function (init) {
+            const root = apply(attachShadow, this, arguments);
+            let mode;
+            try { mode = apply(modeOf, root, []); } catch { mode = root.mode; }
+            if (mode === "closed") announce(root);
+            return root;
+          };
+        })({{System.Text.Json.JsonSerializer.Serialize(ClosedShadowRootsBridgeChannel)}});
+        """;
+
+    /// <summary>
     /// The window property <see cref="SecureFieldInitScript"/> defines, and the in-page reader calls. The reader repeats the literal,
     /// as it cannot import this constant.
     /// </summary>
@@ -173,7 +245,7 @@ internal static class DocumentScripts
 
     /// <summary>Upstream's <c>isolatedReaderScripts(channel)</c>: the receiver, hook and replay of one channel.</summary>
     internal static (string Receiver, string Hook, string Replay) IsolatedReaderForChannel(string channel) =>
-        (ReceiverFor(channel), HookFor(channel), ReplayFor(channel));
+        (ReceiverFor(channel), HookFor(channel, ClosedShadowRootsBridgeChannel), ReplayFor(channel));
 
     private static string ReceiverFor(string channel) =>
         $$"""
@@ -190,8 +262,16 @@ internal static class DocumentScripts
                 return;
               }
               publish({{JsonSerializer.Serialize(IsolatedReaderKey)}}, new Set([channel]));
-              const roots = new WeakMap();
-              Object.defineProperty(roots, 'count', { value: 0, enumerable: false, configurable: false, writable: true });
+              const closedKey = Symbol.for({{JsonSerializer.Serialize(ClosedShadowRootsKey)}});
+              const existing = globalThis[closedKey];
+              const roots = existing !== undefined ? existing : new WeakMap();
+              if (existing === undefined) {
+                Object.defineProperty(roots, 'count', { value: 0, enumerable: false, configurable: false, writable: true });
+              }
+              // This record is the document's own engine-world copy, filled by the main-world hook, not a bridge's receiver.
+              if (!('hooked' in roots)) {
+                Object.defineProperty(roots, 'hooked', { value: true, enumerable: false, configurable: false, writable: false });
+              }
               on(':closed-root', (root) => {
                 if (!(root instanceof ShadowRoot)) return;
                 // A re-announcement from the hook (a recovered page's new isolated world) keeps each root counted once.
@@ -238,7 +318,7 @@ internal static class DocumentScripts
               const hasOnclick = (el) => !performance.dispatchEvent(new FocusEvent(channel + ':onclick', { cancelable: true, relatedTarget: el }));
               const hasCustomFocus = (el) => !performance.dispatchEvent(new FocusEvent(channel + ':custom-focus', { cancelable: true, relatedTarget: el }));
               on(':ready', () => {
-                publish({{JsonSerializer.Serialize(ClosedShadowRootsKey)}}, roots);
+                if (!(closedKey in globalThis)) publish({{JsonSerializer.Serialize(ClosedShadowRootsKey)}}, roots);
                 publish({{JsonSerializer.Serialize(HasOnclickKey)}}, hasOnclick);
                 publish({{JsonSerializer.Serialize(HasCustomFocusKey)}}, hasCustomFocus);
                 if (typeof HTMLDialogElement === 'function' && typeof HTMLDialogElement.prototype.showModal === 'function') {
@@ -257,10 +337,15 @@ internal static class DocumentScripts
     /// </summary>
     public static readonly string IsolatedReaderHook = IsolatedReaderForChannel(IsolatedReaderChannel).Hook;
 
-    private static string HookFor(string channel) =>
+    private static string HookFor(string channel, string bridgeChannel) =>
         $$"""
-            ((channel) => {
+            ((channel, bridgeChannel) => {
               const { performance, FocusEvent, Element, ShadowRoot, HTMLElement, HTMLDialogElement, EventTarget, Event, Reflect, Object } = globalThis;
+              // Main-world marker (.NET-only): an engine Playwright also builds in the main world must not install a record there.
+              const hookKey = Symbol.for('closed-root-hook');
+              if (!(hookKey in globalThis)) {
+                Object.defineProperty(globalThis, hookKey, { value: true, enumerable: false, configurable: false, writable: false });
+              }
               const { apply, getPrototypeOf } = Reflect;
               const { getOwnPropertyDescriptor } = Object;
               const { addEventListener, dispatchEvent } = EventTarget.prototype;
@@ -296,6 +381,12 @@ internal static class DocumentScripts
                 else last.next = missed;
                 last = missed;
               };
+              // Tells a utility-world bridge receiver (a content-script engine built before the receiver) about a closed root.
+              const tellBridge = (root) => {
+                try {
+                  apply(dispatchEvent, performance, [new FocusEvent(bridgeChannel + ':closed-root', { __proto__: null, relatedTarget: root })]);
+                } catch {}
+              };
               apply(addEventListener, performance, [channel + ':hooked', (event) => {
                 apply(preventDefault, event, []);
                 const wasDelivered = delivered;
@@ -310,9 +401,22 @@ internal static class DocumentScripts
                     continue;
                   }
                   announce(':closed-root', root);
+                  tellBridge(root);
                   i += 1;
                 }
                 announce(':ready');
+              }]);
+              apply(addEventListener, performance, [bridgeChannel + ':hooked', (event) => {
+                apply(preventDefault, event, []);
+                for (let i = 0; i < remembered.length; ) {
+                  const root = remembered[i].deref();
+                  if (root === undefined) {
+                    remembered.splice(i, 1);
+                    continue;
+                  }
+                  tellBridge(root);
+                  i += 1;
+                }
               }]);
               apply(addEventListener, performance, [channel + ':onclick', (event) => {
                 const target = apply(relatedTargetOf, event, []);
@@ -339,6 +443,7 @@ internal static class DocumentScripts
                 if (apply(modeOf, root, []) === 'closed') {
                   if (typeof WeakRef === 'function') remembered.push(new WeakRef(root));
                   announce(':closed-root', root);
+                  tellBridge(root);
                 }
                 return root;
               };
@@ -409,7 +514,7 @@ internal static class DocumentScripts
                 };
               }
               announce(':ready');
-            })({{JsonSerializer.Serialize(channel)}});
+            })({{JsonSerializer.Serialize(channel)}}, {{JsonSerializer.Serialize(bridgeChannel)}});
             """;
 
     /// <summary>

@@ -95,10 +95,10 @@ public sealed class NativeStateQueryTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Reads_the_elements_property_when_the_page_deleted_the_prototype_getter()
+    public async Task Reads_the_native_states_when_the_page_deleted_the_prototype_getter()
     {
-        // Deleted before the first query creates the engine: on Chromium the engine world keeps the native getter and reads the real
-        // state past both the page's own lied property and the deleted prototype getter (e2e-inc/e2e#3954).
+        // Deleted in the page's main world before the first query creates the engine; the query runs in Playwright's utility world
+        // (upstream's isolated world), whose prototypes the page did not delete.
         await WebEngineAdapter
             .SurfaceOf(_engine)!
             .Page()

@@ -87,67 +87,76 @@ public sealed class ReadSelectorTests
     }
 
     [Theory]
-    [InlineData("role=form[name=\"Billing details\"]", true)]
-    [InlineData("role=form[name=Billing]", true)]
-    [InlineData("role=form[name=/^Billing/]", true)]
-    [InlineData("internal:role=form[name=\"Billing\" i]", true)]
-    [InlineData("internal:role=form[name=/Billing/iu]", true)]
-    [InlineData("internal:has=\"role=form[name=/Billing/]\"", true)]
-    [InlineData("role=form", false)]
-    [InlineData("role=button[name=Open]", false)]
-    [InlineData("role=form[name]", false)]
-    [InlineData("role=form[name=\"a\"][name=\"b\"]", false)]
-    public void Detects_a_raw_role_form_name_filter(string selector, bool expected)
-    {
-        Assert.Equal(expected, ReadSelector.HasFormName(selector));
-    }
-
-    [Theory]
     [InlineData(
-        "role=form[name=\"Billing details\"]",
-        "role=form >> e2e-form-name={\"value\":\"Billing details\",\"caseSensitive\":true,\"substring\":false}"
+        """role=button[name="Save"]""",
+        """role=button >> e2e-role-name={"role":"button","value":"Save","op":"=","caseSensitive":true,"includeHidden":false}"""
     )]
     [InlineData(
-        "role=form[name=\"Billing\" i]",
-        "role=form >> e2e-form-name={\"value\":\"Billing\",\"caseSensitive\":false,\"substring\":false}"
+        """role=button[name="Save"i]""",
+        """role=button >> e2e-role-name={"role":"button","value":"Save","op":"=","caseSensitive":false,"includeHidden":false}"""
     )]
     [InlineData(
-        "internal:role=form[name=\"Billing\" i]",
-        "internal:role=form >> e2e-form-name={\"value\":\"Billing\",\"caseSensitive\":false,\"substring\":true}"
+        """internal:role=button[name="Save"i]""",
+        """internal:role=button >> e2e-role-name={"role":"button","value":"Save","op":"*=","caseSensitive":false,"includeHidden":false}"""
     )]
     [InlineData(
-        "role=form[name=Billing]",
-        "role=form >> e2e-form-name={\"value\":\"Billing\",\"caseSensitive\":true,\"substring\":false}"
+        """role=button[include-hidden=true][name="Help"]""",
+        """role=button[include-hidden=true] >> e2e-role-name={"role":"button","value":"Help","op":"=","caseSensitive":true,"includeHidden":true}"""
     )]
     [InlineData(
-        "role=form[name=/^Billing/]",
-        "role=form >> e2e-form-name={\"value\":\"^Billing\",\"caseSensitive\":true,\"substring\":false,\"regexFlags\":\"\"}"
+        """role=button[name=/^Save$/i]""",
+        """role=button >> e2e-role-name={"role":"button","patternSource":"^Save$","patternFlags":"i","op":"=","caseSensitive":true,"includeHidden":false}"""
     )]
     [InlineData(
-        "role=form[name=/^[A-Z]\\d+/iu]",
-        "role=form >> e2e-form-name={\"value\":\"^[A-Z]\\\\d+\",\"caseSensitive\":true,\"substring\":false,\"regexFlags\":\"iu\"}"
+        """css=li >> internal:has="role=button[name=\"Save\"]" """,
+        """css=li >> internal:has="role=button >> e2e-role-name={\"role\":\"button\",\"value\":\"Save\",\"op\":\"=\",\"caseSensitive\":true,\"includeHidden\":false}" """
+    )]
+    [InlineData(
+        """role=button[name="role=checkbox[checked=true]"]""",
+        """role=button >> e2e-role-name={"role":"button","value":"role=checkbox[checked=true]","op":"=","caseSensitive":true,"includeHidden":false}"""
+    )]
+    [InlineData(
+        """role=form[name="Billing details"]""",
+        """role=form >> e2e-role-name={"role":"form","value":"Billing details","op":"=","caseSensitive":true,"includeHidden":false}"""
+    )]
+    [InlineData(
+        """role=form[name="Billing" i]""",
+        """role=form >> e2e-role-name={"role":"form","value":"Billing","op":"=","caseSensitive":false,"includeHidden":false}"""
+    )]
+    [InlineData(
+        """internal:role=form[name="Billing" i]""",
+        """internal:role=form >> e2e-role-name={"role":"form","value":"Billing","op":"*=","caseSensitive":false,"includeHidden":false}"""
+    )]
+    [InlineData(
+        """role=form[name=Billing]""",
+        """role=form >> e2e-role-name={"role":"form","value":"Billing","op":"=","caseSensitive":true,"includeHidden":false}"""
+    )]
+    [InlineData(
+        """role=form[name=/^Billing/]""",
+        """role=form >> e2e-role-name={"role":"form","patternSource":"^Billing","patternFlags":"","op":"=","caseSensitive":true,"includeHidden":false}"""
+    )]
+    [InlineData(
+        """role=form[name=/^[A-Z]\d+/iu]""",
+        """role=form >> e2e-role-name={"role":"form","patternSource":"^[A-Z]\\d+","patternFlags":"iu","op":"=","caseSensitive":true,"includeHidden":false}"""
     )]
     [InlineData(
         "internal:has=\"role=form[name=Billing]\"",
-        "internal:has=\"role=form >> e2e-form-name={\\\"value\\\":\\\"Billing\\\",\\\"caseSensitive\\\":true,\\\"substring\\\":false}\""
+        "internal:has=\"role=form >> e2e-role-name={\\\"role\\\":\\\"form\\\",\\\"value\\\":\\\"Billing\\\",\\\"op\\\":\\\"=\\\",\\\"caseSensitive\\\":true,\\\"includeHidden\\\":false}\""
     )]
     [InlineData(
-        "internal:has=\"role=form[name=\\\"Billing details\\\"]\"",
-        "internal:has=\"role=form >> e2e-form-name={\\\"value\\\":\\\"Billing details\\\",\\\"caseSensitive\\\":true,\\\"substring\\\":false}\""
+        """role=form[name^="Billing"]""",
+        """role=form >> e2e-role-name={"role":"form","value":"Billing","op":"^=","caseSensitive":true,"includeHidden":false}"""
     )]
     [InlineData(
-        "role=form[name^=\"Billing\"]",
-        "role=form >> e2e-form-name={\"value\":\"Billing\",\"caseSensitive\":true,\"substring\":false,\"op\":\"^=\"}"
+        """role=form[name~=Billing]""",
+        """role=form >> e2e-role-name={"role":"form","value":"Billing","op":"~=","caseSensitive":true,"includeHidden":false}"""
     )]
-    [InlineData(
-        "role=form[name~=Billing]",
-        "role=form >> e2e-form-name={\"value\":\"Billing\",\"caseSensitive\":true,\"substring\":false,\"op\":\"~=\"}"
-    )]
-    [InlineData("role=form[name^=/Billing/]", "role=form[name^=/Billing/]")]
-    [InlineData("role=form[name]", "role=form[name]")]
-    [InlineData("role=button[name=/Open/]", "role=button[name=/Open/]")]
-    public void Moves_a_raw_role_form_name_filter_to_the_native_form_name_engine(string selector, string expected)
+    [InlineData("""role=form[name^=/Billing/]""", """role=form[name^=/Billing/]""")]
+    [InlineData("""role=form[name=Billing details]""", """role=form[name=Billing details]""")]
+    [InlineData("""role=form[name]""", """role=form[name]""")]
+    [InlineData("""css=input[checked]""", """css=input[checked]""")]
+    public void Moves_a_raw_role_name_filter_to_the_role_name_engine(string selector, string expected)
     {
-        Assert.Equal(expected, ReadSelector.WithFormName(selector));
+        Assert.Equal(expected, ReadSelector.WithRoleName(selector));
     }
 }
