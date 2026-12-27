@@ -129,11 +129,16 @@ internal static class SetupDependencies
         // The run belongs to every dependent, so no one test's token drives it: the setup is bounded by its own timeouts.
         var fixture = (E2EFixture)Activator.CreateInstance(setup.Type)!;
         var passed = false;
+        OffTargetException? offTarget = null;
 #pragma warning disable CA1031 // The setup's failure is reported when the framework runs it; each dependent fails with SESSION_UNAVAILABLE.
         try
         {
             await run(fixture, setup.Method, CancellationToken.None).ConfigureAwait(false);
             passed = true;
+        }
+        catch (OffTargetException ex)
+        {
+            offTarget = ex;
         }
         catch (Exception)
         {
@@ -158,6 +163,16 @@ internal static class SetupDependencies
             passed = false;
         }
 #pragma warning restore CA1031
+
+        // Upstream refuses a setup test a session consumer needs on a target it cannot run on.
+        if (offTarget is not null)
+        {
+            var id = E2E.Internal.Ids.TestId(setup.Type.FullName!, [setup.Method.Name]);
+            throw new ConfigurationException(
+                "COLLECTION_ERROR",
+                $"setup test {id} is required by a session consumer but cannot run on target \"{offTarget.TargetName}\": {offTarget.Skip.Reason}"
+            );
+        }
 
         // Only a setup that saved and cleaned up is skipped later; a failed one runs again when the framework reaches it, so its failure is reported.
         if (passed)

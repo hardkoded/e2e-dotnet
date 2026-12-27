@@ -64,6 +64,8 @@ e2e-dotnet has no `{ serial: true }` groups, and it does not need them. Your tes
 
 `[Targets("chromium")]` and `[Platforms("ios")]` are upstream's `targets` and `platforms` test options. They work the same on NUnit, xUnit v3, and TUnit, on a test method or a class. Other targets skip the test with the cause `target-unavailable` (`platform-unavailable` for a platform). The closest attribute wins: the method, then the class, then an enclosing or base class. With both, the test runs on the targets that match both. Use `[Targets]` when platforms cannot tell two targets apart, such as two browsers or two builds of one app.
 
+Every run applies them, with or without a test filter. A skipped test starts no session, and `report.json` lists it as skipped and not selected. The platform is the one the test's engine reports, so a `DesktopTest` or a `MobileAppTest` matches its own platform.
+
 ```csharp
 [Targets("chromium")]
 public async Task TwoUsers() { /* ... */ }

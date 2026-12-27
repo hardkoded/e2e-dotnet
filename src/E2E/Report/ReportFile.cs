@@ -100,6 +100,9 @@ internal static class ReportFile
         /// </summary>
         public string? Placeholder { get; set; }
 
+        /// <summary>The ids of the targets only an off-target skip has named, which the first session on each describes.</summary>
+        public HashSet<string> Undescribed { get; } = new(StringComparer.Ordinal);
+
         /// <summary>What each test filter decided (<c>run.filters</c>), in order.</summary>
         public IReadOnlyList<ReportFilter> Filters { get; set; } = [];
 
@@ -285,6 +288,16 @@ internal static class ReportFile
             }
 
             ReplacePlaceholder(state, report.Run.Targets[0]);
+            // A session describes the engine of a target an off-target skip had only named.
+            foreach (var target in report.Run.Targets.Where(target => state.Undescribed.Remove(target.Id)))
+            {
+                var at = state.Targets.FindIndex(known => known.Id == target.Id);
+                if (at >= 0)
+                {
+                    state.Targets[at] = target with { Index = state.Targets[at].Index };
+                }
+            }
+
             foreach (
                 var target in report.Run.Targets.Where(target =>
                     state.Targets.TrueForAll(known => known.Id != target.Id)
@@ -416,15 +429,36 @@ internal static class ReportFile
         await state.Write.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (state.Targets.Count == 0)
+            // A test its platforms or targets keep off a target names that target, of which there may be several; no session may describe it.
+            var offTarget = selection.Results.Where(result => Records.IsOffTarget(result.Skip?.Cause)).ToList();
+            if (offTarget.Count > 0 && state.Targets.TrueForAll(known => known.Id != target.Id))
             {
-                state.Targets.Add(target);
-                state.Placeholder = target.Id;
+                state.Targets.Add(target with { Index = state.Targets.Count });
+                state.Undescribed.Add(target.Id);
             }
 
-            // A session has described the target already: the tests left out ran on it.
-            var named = state.Placeholder is null ? state.Targets[0] : target;
-            foreach (var result in selection.Results)
+            foreach (var result in offTarget)
+            {
+                state.Results[result.Id] = new Entry(result with { TargetId = target.Id });
+            }
+
+            // A session has described the target already: the tests the filters left out ran on it.
+            var described = state.Targets.Find(known =>
+                known.Id != state.Placeholder && !state.Undescribed.Contains(known.Id)
+            );
+            var named = described ?? target;
+            if (described is null && (offTarget.Count == 0 || selection.Results.Count > offTarget.Count))
+            {
+                if (state.Targets.TrueForAll(known => known.Id != target.Id))
+                {
+                    state.Targets.Insert(0, target);
+                }
+
+                state.Placeholder = target.Id;
+                state.Undescribed.Remove(target.Id);
+            }
+
+            foreach (var result in selection.Results.Except(offTarget))
             {
                 state.Results[result.Id] = new Entry(result with { TargetId = named.Id, Platform = named.Platform });
             }
