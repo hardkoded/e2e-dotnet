@@ -3476,8 +3476,8 @@ public sealed class E2ESession : IAsyncDisposable
                     // evict stages nothing then.
                     var evicts = !recorded || act.ReplayedWhole;
                     outcome = recorded || act.ReplayedWhole ? CacheWrite.Unconfirmed : null;
-                    cache.Delete(act.Key);
-                    if (evicts)
+                    // A store that keeps the entry, as the file store keeps an edited one, leaves the outcome above.
+                    if (TryDelete(cache, act.Key) && evicts)
                     {
                         outcome = CacheWrite.Evicted;
                     }
@@ -3504,6 +3504,20 @@ public sealed class E2ESession : IAsyncDisposable
         }
 
         return outcomes;
+    }
+
+    // Upstream's `store.delete(...).then(() => true, () => false)` in settleStagedTraces.
+    private static bool TryDelete(IStepCache cache, string key)
+    {
+        try
+        {
+            cache.Delete(key);
+            return true;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return false;
+        }
     }
 
     // A verified whole replay proved which step an entry belongs to when its stored provenance lacks the occurrence fields, or its
@@ -3577,6 +3591,8 @@ public sealed class E2ESession : IAsyncDisposable
         flow.Remove("recordedBy");
         flow.Remove("summary");
         flow.Remove("keyedBy");
+        flow.Remove("keyedByFingerprint");
+        flow.Remove("createdAt");
         foreach (
             var provenance in new[]
             {

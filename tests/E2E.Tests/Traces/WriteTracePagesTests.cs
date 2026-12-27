@@ -66,7 +66,7 @@ public sealed class WriteTracePagesTests : TracePageKit
         var text = await File.ReadAllTextAsync(
             Path.Combine(dir, "checkout-applies-the-coupon-1a2b3c4d5e6f7a8b", "trace.md")
         );
-        Assert.Contains($"(`.e2e/cache/{Entry}.json`)", text, StringComparison.Ordinal);
+        Assert.Contains($"(`.e2e/cache/*.{Entry[..16]}.replay.yaml`)", text, StringComparison.Ordinal);
         Assert.Contains("## Also failed", text, StringComparison.Ordinal);
         Assert.Contains("**ENGINE_FAILURE** in cleanup: the browser closed early", text, StringComparison.Ordinal);
     }
@@ -87,7 +87,7 @@ public sealed class WriteTracePagesTests : TracePageKit
         var text = await File.ReadAllTextAsync(
             Path.Combine(dir, "checkout-applies-the-coupon-1a2b3c4d5e6f7a8b", "trace.md")
         );
-        Assert.Contains($"(`{shared.Replace('\\', '/')}/{Entry}.json`)", text, StringComparison.Ordinal);
+        Assert.Contains($"(`{shared.Replace('\\', '/')}/*.{Entry[..16]}.replay.yaml`)", text, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -26,7 +26,7 @@ internal static class RekeyedCache
             session.Complete();
         }
 
-        var key = Path.GetFileNameWithoutExtension(Directory.GetFiles(directory).Single());
+        var key = RecordingFiles.KeyOf(Directory.GetFiles(directory, RecordingFiles.Pattern).Single());
         return new FileStepCache(directory).Read(key).Entry!;
     }
 
@@ -34,8 +34,8 @@ internal static class RekeyedCache
     public static void Rekey(string directory, Action<CacheEntry> change)
     {
         var cache = new FileStepCache(directory);
-        var key = Path.GetFileNameWithoutExtension(Directory.GetFiles(directory).Single());
-        var entry = cache.Read(key).Entry!;
+        var key = RecordingFiles.KeyOf(Directory.GetFiles(directory, RecordingFiles.Pattern).Single());
+        var entry = RecordingFiles.WithCall(cache.Read(key).Entry!);
         change(entry);
         cache.Write(OldKey, entry);
         cache.Delete(key);

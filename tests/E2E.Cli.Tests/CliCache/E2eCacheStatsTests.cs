@@ -15,8 +15,8 @@ public sealed class E2eCacheStatsTests : IDisposable
     public void Prints_the_directory_the_entry_count_and_the_size()
     {
         _cli.Seed(
-            (new string('a', 64), CacheCli.Trace(null, null, null, 1)),
-            (new string('b', 64), CacheCli.Trace(null, null, null, 1))
+            (new string('a', 64), CacheCli.Trace(null, null, 1)),
+            (new string('b', 64), CacheCli.Trace(null, null, 1))
         );
         _cli.Invoke("stats");
         Assert.Contains("directory  " + _cli.Store, _cli.Stdout, StringComparison.Ordinal);

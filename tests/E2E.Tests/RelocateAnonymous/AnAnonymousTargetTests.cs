@@ -123,7 +123,7 @@ public sealed class AnAnonymousTargetTests
         recorder.Record(
             new RecordedAction
             {
-                Kind = "type",
+                Kind = "fill",
                 Role = "textbox",
                 Value = "x",
                 Position = new TracePosition { Index = 0, Of = 1 },

@@ -254,7 +254,7 @@ public sealed class AgentActOnActionTests
         // The second recorded tap no longer finds its button: the replay taps once and hands the step to the executor, whose tap
         // the hook rejects.
         var cache = new FileStepCache(directory);
-        var key = Path.GetFileNameWithoutExtension(Directory.GetFiles(directory).Single());
+        var key = RecordingFiles.KeyOf(Directory.GetFiles(directory, RecordingFiles.Pattern).Single());
         var entry = cache.Read(key).Entry!;
         Assert.Equal(["tap", "tap"], entry.Actions.Select(action => action.Kind));
         entry.Actions[1].Name = "No Such Button";

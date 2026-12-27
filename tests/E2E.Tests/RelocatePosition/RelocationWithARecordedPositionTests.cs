@@ -120,8 +120,7 @@ public sealed class RelocationWithARecordedPositionTests
         Assert.Equal((1, 3), (stored.Actions[0].Position?.Index, stored.Actions[0].Position?.Of));
         // The unbroken entry replays as a hit, so each rejection below is the position's.
         Assert.NotEqual("invalid-entry", await ReasonAsync(stored));
-        var file = Directory.GetFiles(directory).Single();
-        var document = File.ReadAllText(file);
+        var document = System.Text.Json.JsonSerializer.Serialize(stored, E2E.Internal.JsonDefaults.Options);
         foreach (
             var position in new[]
             {
@@ -135,11 +134,8 @@ public sealed class RelocationWithARecordedPositionTests
         {
             var broken = JsonNode.Parse(document)!;
             broken["actions"]![0]!["position"] = JsonNode.Parse(position);
-            File.WriteAllText(file, broken.ToJsonString());
 
-            var lookup = store.Read(StepCacheHarness.Key);
-
-            Assert.Equal("invalid-entry", lookup.Entry is { } entry ? await ReasonAsync(entry) : lookup.Reason);
+            Assert.Null(TraceRead.ReadTraceEntry(broken));
         }
     }
 

@@ -121,6 +121,22 @@ Zero-based repeat of the step among identical acts in the attempt.
 
 **Value:** [int?](https://learn.microsoft.com/dotnet/api/system.int32)
 
+<a id="E2E_CacheEntry_CreatedAt_"></a>
+<a id="E2E_CacheEntry_CreatedAt"></a>
+
+### CreatedAt
+
+
+```csharp
+public string? CreatedAt { get; set; }
+```
+
+
+Upstream's `createdAt` of a trace entry: when it was recorded, as an RFC 3339 UTC timestamp. The file store sets it on an entry
+that has none.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 <a id="E2E_CacheEntry_EndRoute_"></a>
 <a id="E2E_CacheEntry_EndRoute"></a>
 
@@ -195,6 +211,22 @@ Upstream's `keyedBy`: the parts of the key outside the step itself, as they were
 by a replay: when a step's key no longer finds this entry, comparing it with the run's says what changed. Null on an older entry.
 
 **Value:** [TraceKeyContext](/api/E2E/TraceKeyContext/)
+
+<a id="E2E_CacheEntry_KeyedByFingerprint_"></a>
+<a id="E2E_CacheEntry_KeyedByFingerprint"></a>
+
+### KeyedByFingerprint
+
+
+```csharp
+public string? KeyedByFingerprint { get; set; }
+```
+
+
+The fingerprint form of upstream's `keyedBy`, one 8-character hash per key context field, which is all a recording file keeps.
+Set on an entry read from a file in place of [KeyedBy](#E2E_CacheEntry_KeyedBy).
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 <a id="E2E_CacheEntry_ParamsDigest_"></a>
 <a id="E2E_CacheEntry_ParamsDigest"></a>

@@ -319,7 +319,7 @@ runs with the cache `off` whatever the config says, in CI too: each step calls
 the model, and nothing is recorded or evicted. Use it to evaluate a new model,
 or for the one live run after a test passes. `E2E_CACHE_DIR_OVERRIDE` is
 upstream's `--cache-dir` for one run (.NET-only name; the flag itself is
-`e2e cache --cache-dir`). `e2e cache ls` lists entries, `stats` sums them,
+`e2e cache --cache-dir`). `e2e cache ls` lists the `.replay.yaml` recordings, `stats` sums them,
 `clear` deletes them (files the runner never wrote stay). The modes are `read-write`, `read-only`, and `off`.
 
 ## Exit code details

@@ -33,7 +33,7 @@ Docs and API reference: https://www.hardkoded.com/e2e-dotnet/
 A suite that gates a release must give the same result every time it runs on a commit. E2E for .NET can run that suite with no model call:
 
 - Tests written with exact locators and assertions need no model and no key.
-- An `Agent.ActAsync` step that a later assertion verifies records its actions. Commit the recordings in `.e2e/cache/`; a scaffolded project lists `.e2e/cache/` in `.gitignore`, so remove that line or `git add -f` the recordings.
+- An `Agent.ActAsync` step that a later assertion verifies records its actions. Commit the `*.replay.yaml` recordings in `.e2e/cache/`; a scaffolded project lists `.e2e/cache/` in `.gitignore`, so remove that line or `git add -f` the recordings.
 - With `cache.strict` set, CI replays committed recordings with no model call, and `ActAsync` never calls a model: a step with no recording, an incomplete one, or one that no longer matches the app fails. Without `cache.strict`, a step that no longer matches falls back to the live agent, which calls the model. `E2E_NO_CACHE=1` turns the cache off for that run, even over a config that sets `cache.strict`, so steps run live and call the model.
 - `Expect.That(locator)` calls no model. With the built-in agent, `Agent.AssertAsync`, `Agent.WaitForAsync`, and `Agent.ExtractAsync` call the model on every run.
 

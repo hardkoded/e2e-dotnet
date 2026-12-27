@@ -18,7 +18,7 @@ internal static class BillingSession
 
     internal static string[] Entries(string directory)
     {
-        return Directory.Exists(directory) ? Directory.GetFiles(directory, "*.json") : [];
+        return Directory.Exists(directory) ? Directory.GetFiles(directory, RecordingFiles.Pattern) : [];
     }
 
     internal static async Task UpgradeAsync(E2ESession session)

@@ -169,8 +169,8 @@ public sealed class FilledSecretsRun : IAsyncLifetime
         return
         [
             .. Directory
-                .EnumerateFiles(directory, "*.json", SearchOption.AllDirectories)
-                .Select(file => JsonSerializer.Deserialize<CacheEntry>(File.ReadAllText(file), JsonDefaults.Options)!),
+                .EnumerateFiles(directory, RecordingFiles.Pattern, SearchOption.AllDirectories)
+                .Select(file => RecordingFiles.ReadFile(file)),
         ];
     }
 

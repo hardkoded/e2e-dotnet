@@ -774,7 +774,15 @@ internal static partial class FailureText
         var entry =
             cache.Entry is null || cacheDir is null
                 ? ""
-                : " (" + Code(cacheDir + "/" + cache.Entry + ".json", MaxPathChars) + ")";
+                : " ("
+                    + Code(
+                        cacheDir
+                            + "/*."
+                            + cache.Entry[..Math.Min(RecordingYaml.RecordingNameHashChars, cache.Entry.Length)]
+                            + RecordingYaml.RecordingSuffix,
+                        MaxPathChars
+                    )
+                    + ")";
         return string.Join("; ", parts) + entry;
     }
 

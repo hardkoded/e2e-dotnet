@@ -16,6 +16,12 @@ namespace E2E.Tests.AgentPolicy;
 
 public sealed class ASecretTheObservedScreenShowsTests
 {
+    // JSON unescaped, so a marker's angle brackets read as written.
+    private static readonly JsonSerializerOptions Relaxed = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
     [Fact]
     public async Task Reaches_no_observation_text_executor_tree_cache_entry_or_report_whole_or_as_the_part_a_cut_field_keeps()
     {
@@ -124,11 +130,9 @@ public sealed class ASecretTheObservedScreenShowsTests
         Assert.Equal("self-finalized", results[1].Cache?.Mode);
         Assert.Equal(1, results[1].Actions);
 
-        // Read JSON unescaped, since the cache writes a marker's angle brackets as \u003C and \u003E.
-        var relaxed = new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
         var entries = Directory
-            .GetFiles(directory, "*", SearchOption.AllDirectories)
-            .Select(file => JsonNode.Parse(File.ReadAllText(file))!.ToJsonString(relaxed))
+            .GetFiles(directory, RecordingFiles.Pattern, SearchOption.AllDirectories)
+            .Select(File.ReadAllText)
             .ToList();
         Assert.Single(entries);
         Assert.Contains("reveal the {field} for <secret:probe>", entries[0], StringComparison.Ordinal);
@@ -144,8 +148,8 @@ public sealed class ASecretTheObservedScreenShowsTests
         var written = seen.Concat(entries)
             .Append(File.ReadAllText(Path.Combine(recordedReport.Output, "report.json")))
             .Append(File.ReadAllText(Path.Combine(replayedReport.Output, "report.json")))
-            .Append(JsonSerializer.Serialize(results, relaxed))
-            .Append(JsonSerializer.Serialize(new[] { recorded, replayed }, relaxed));
+            .Append(JsonSerializer.Serialize(results, Relaxed))
+            .Append(JsonSerializer.Serialize(new[] { recorded, replayed }, Relaxed));
         foreach (var fragment in new[] { probe, multiline, collapsed, lead[..12], tail[..8] })
         {
             foreach (var text in written)

@@ -35,12 +35,13 @@ internal sealed class CacheCli : IDisposable
     public void WriteConfig(string json) => File.WriteAllText(Path.Combine(Root, "e2e.config.json"), json);
 
     /// <summary>Upstream's <c>trace(recordedFor, actions)</c>: a recording of <paramref name="actions"/> taps.</summary>
-    public static CacheEntry Trace(string? test, string? target, string? instruction, int actions) =>
+    public static CacheEntry Trace(string? test, string? target, int actions) =>
         new()
         {
             Test = test,
             TargetId = target,
-            Instruction = instruction,
+            Summary = "step passed",
+            Verify = [new ReplayCheck { TestId = "done", Check = "visible" }],
             Actions =
             [
                 .. Enumerable
@@ -54,6 +55,22 @@ internal sealed class CacheCli : IDisposable
                     }),
             ],
         };
+
+    public static string RecordingName(string slug, string keyHash) => slug + "." + keyHash[..16] + ".replay.yaml";
+
+    public string PathOf(string name) => Path.Combine(Store, name);
+
+    /// <summary>Changes the recording as a person editing it would.</summary>
+    public void Edit(string name) =>
+        File.WriteAllText(PathOf(name), File.ReadAllText(PathOf(name)).Replace("testId: done", "testId: confirmed"));
+
+    public string[] Names(string directory) =>
+        [
+            .. Directory
+                .GetFileSystemEntries(directory)
+                .Select(path => Path.GetFileName(path))
+                .Order(StringComparer.Ordinal),
+        ];
 
     public void Seed(params (string KeyHash, CacheEntry Entry)[] entries)
     {

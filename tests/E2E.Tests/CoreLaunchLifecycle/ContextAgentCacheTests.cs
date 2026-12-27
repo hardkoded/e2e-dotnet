@@ -57,7 +57,7 @@ public sealed class ContextAgentCacheTests : IAsyncLifetime
 
     private static string[] Recordings(string cacheDir) =>
         Directory.Exists(cacheDir)
-            ? [.. Directory.EnumerateFiles(cacheDir, "*.json", SearchOption.AllDirectories)]
+            ? [.. Directory.EnumerateFiles(cacheDir, RecordingFiles.Pattern, SearchOption.AllDirectories)]
             : [];
 
     private static async Task<string?> Checkout(Context session, string agent = "default")

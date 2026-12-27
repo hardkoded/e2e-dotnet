@@ -192,7 +192,7 @@ public sealed class FlushStagedTracesTests
         {
             var store = new FileStepCache(directory);
             store.Write(KeyB, Trace("stale trailing flow"));
-            var entryPath = Path.Combine(directory, $"{KeyB}.json");
+            var entryPath = RecordingFiles.FileOf(directory, KeyB);
             var before = File.ReadAllText(entryPath);
             File.SetUnixFileMode(directory, UnixFileMode.UserRead | UnixFileMode.UserExecute);
 

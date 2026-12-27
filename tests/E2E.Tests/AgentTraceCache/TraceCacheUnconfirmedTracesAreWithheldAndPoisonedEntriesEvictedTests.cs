@@ -70,7 +70,7 @@ public sealed class TraceCacheUnconfirmedTracesAreWithheldAndPoisonedEntriesEvic
             });
 
             Assert.Equal(E2E.Reports.CacheWrite.Evicted, TwoTapCounter.ActStep(outcome).Cache?.Write);
-            Assert.Empty(Directory.GetFiles(Path.Combine(project.Dir, ".e2e", "cache")));
+            Assert.Empty(Directory.GetFiles(Path.Combine(project.Dir, ".e2e", "cache"), RecordingFiles.Pattern));
         }
         finally
         {

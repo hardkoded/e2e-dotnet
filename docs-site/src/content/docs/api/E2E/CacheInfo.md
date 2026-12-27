@@ -70,7 +70,7 @@ public string? Entry { get; init; }
 ```
 
 
-The step's cache key, which names its entry file (`<directory>/<entry>.json` in a [FileStepCache](/api/E2E/FileStepCache/)).
+The step's cache key, whose first 16 characters name its recording file (`<directory>/*.<key>.replay.yaml` in a [FileStepCache](/api/E2E/FileStepCache/)).
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
