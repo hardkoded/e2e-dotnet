@@ -613,6 +613,16 @@ internal static class OpenSession
     private static readonly List<(string Name, string Value)> Secrets = [];
     private static readonly HashSet<(string Name, string Value)> Known = [];
     private static Redactor _redactor = Redactor.None;
+    private static Combined? _combined;
+
+    // The process redactor joined with the shared values and provider keys it was built from.
+    private sealed record Combined(
+        Redactor Ledger,
+        int Revision,
+        IReadOnlyList<(string Name, string Value)> Keys,
+        Redactor Redactor
+    );
+
     private static int _errorRedactorInstalled;
 
     /// <summary>
@@ -739,7 +749,10 @@ internal static class OpenSession
     }
 
     /// <summary>Replaces the process's known secret values in <paramref name="text"/>. Upstream's <c>processSecrets.redact</c> (<c>run/secrecy.ts</c>).</summary>
-    internal static string Redact(string text)
+    internal static string Redact(string text) => CurrentRedactor().Redact(text);
+
+    /// <summary>The redactor over what the process knows now, as a stream redacts with it (upstream's <c>processSecrets</c>).</summary>
+    internal static Redactor CurrentRedactor()
     {
         Redactor redactor;
         (string Name, string Value)[] own;
@@ -750,10 +763,33 @@ internal static class OpenSession
         }
 
         // The process ledger redacts what the sessions beside it share too, without holding it.
+        // The revision is read before the values: a share in between then makes the next call build again.
+        var revision = Secrecy.BesideRevision;
         var besides = Secrecy.Beside();
         var keys = Secrecy.ProviderKeys();
-        return besides.Count > 0 || keys.Count > 0
-            ? Redactor.For(own.Concat(besides).Distinct().ToArray(), keys).Redact(text)
-            : redactor.Redact(text);
+        if (besides.Count == 0 && keys.Count == 0)
+        {
+            return redactor;
+        }
+
+        // Kept until a value changes: a stream asks on every write.
+        if (
+            Volatile.Read(ref _combined) is { } built
+            && ReferenceEquals(built.Ledger, redactor)
+            && built.Revision == revision
+            && built.Keys.SequenceEqual(keys)
+        )
+        {
+            return built.Redactor;
+        }
+
+        built = new Combined(
+            redactor,
+            revision,
+            [.. keys],
+            Redactor.For(own.Concat(besides).Distinct().ToArray(), keys)
+        );
+        Volatile.Write(ref _combined, built);
+        return built.Redactor;
     }
 }

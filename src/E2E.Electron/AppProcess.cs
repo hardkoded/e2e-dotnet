@@ -110,7 +110,7 @@ internal sealed partial class AppProcess
     private const int QuotedLineChars = 500;
 
     private const string NoInspector =
-        "the app's main process opened no inspector, so context.evaluate and context.waitForDownload cannot run in it and windows are known by their document titles only: a packaged app built with the EnableNodeCliInspectArguments fuse off ignores --inspect";
+        "the app's main process opened no inspector, so app.evaluate and context.waitForDownload cannot run in it and windows are known by their document titles only: a packaged app built with the EnableNodeCliInspectArguments fuse off ignores --inspect";
 
     private static readonly JsonSerializerOptions s_json = new(JsonSerializerDefaults.Web);
 
@@ -646,7 +646,7 @@ internal sealed partial class AppProcess
             {
                 throw new EngineException(
                     EngineErrorCodes.InvalidState,
-                    "the app quit while context.evaluate ran",
+                    "the app quit while app.evaluate ran",
                     retryable: false,
                     cause
                 );
@@ -658,7 +658,7 @@ internal sealed partial class AppProcess
             }
 
             // Its message is the test's, never read for a pattern.
-            throw new TestException("EVALUATE_FAILED", $"context.evaluate: {cause.Message}", cause);
+            throw new TestException("EVALUATE_FAILED", $"app.evaluate: {cause.Message}", cause);
         }
     }
 

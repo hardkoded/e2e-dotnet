@@ -16,7 +16,7 @@ public sealed class ElectronMenuTests : TestbedTest
     /// <summary>The main process's menu counts.</summary>
     private async Task<int> MenuCountsAsync()
     {
-        var state = await ElectronContext.EvaluateAsync("() => ({ menuCounts: globalThis.testbedState.menuCounts })");
+        var state = await ElectronApp.EvaluateAsync("() => ({ menuCounts: globalThis.testbedState.menuCounts })");
         return ((JsonElement)state!).GetProperty("menuCounts").GetInt32();
     }
 
@@ -38,7 +38,7 @@ public sealed class ElectronMenuTests : TestbedTest
     public async Task Reads_the_menu_bar_with_each_items_state_and_accelerator()
     {
         await App.OpenAsync();
-        var items = await ElectronContext.Menu.ItemsAsync();
+        var items = await ElectronApp.Menu.ItemsAsync();
         foreach (var label in new[] { "Edit", "Testbed", "Window" })
         {
             Assert.Contains(items, item => item.Label == label);
@@ -69,20 +69,20 @@ public sealed class ElectronMenuTests : TestbedTest
     public async Task Clicks_an_item_by_its_path_a_string_or_a_RegExp_per_level_with_the_window_hidden()
     {
         await App.OpenAsync();
-        await ElectronContext.Menu.ClickAsync(["Testbed", "Count"]);
-        await ElectronContext.Menu.ClickAsync([
+        await ElectronApp.Menu.ClickAsync(["Testbed", "Count"]);
+        await ElectronApp.Menu.ClickAsync([
             new Regex("^Test"),
             "Advanced",
             new Regex("twice", RegexOptions.IgnoreCase),
         ]);
         Assert.Equal(3, await MenuCountsAsync());
-        await ElectronContext.Menu.ClickAsync(["Testbed", "Remember Me"]);
+        await ElectronApp.Menu.ClickAsync(["Testbed", "Remember Me"]);
         // Electron updates the mark a moment after the click.
         await Expect
-            .Poll(async () => ItemAt(await ElectronContext.Menu.ItemsAsync(), "Testbed", "Remember Me")?.Checked)
+            .Poll(async () => ItemAt(await ElectronApp.Menu.ItemsAsync(), "Testbed", "Remember Me")?.Checked)
             .ToBeAsync(true);
         var opened = await ScreenContext.WaitForScreenAsync(() =>
-            ElectronContext.Menu.ClickAsync(["Testbed", new Regex("^Open Settings")])
+            ElectronApp.Menu.ClickAsync(["Testbed", new Regex("^Open Settings")])
         );
         Assert.Equal("Settings", await opened.TitleAsync());
     }
@@ -92,33 +92,31 @@ public sealed class ElectronMenuTests : TestbedTest
     {
         await App.OpenAsync();
         var disabled = await RefusedAsync(() =>
-            ElectronContext.Menu.ClickAsync(["Testbed", "Unavailable"], TimeSpan.FromMilliseconds(500))
+            ElectronApp.Menu.ClickAsync(["Testbed", "Unavailable"], TimeSpan.FromMilliseconds(500))
         );
         Assert.Equal("ACTION_FAILED", disabled.Code);
         Assert.Contains("is disabled", disabled.Message, StringComparison.Ordinal);
         var missing = await RefusedAsync(() =>
-            ElectronContext.Menu.ClickAsync(["Testbed", "Nowhere"], TimeSpan.FromMilliseconds(500))
+            ElectronApp.Menu.ClickAsync(["Testbed", "Nowhere"], TimeSpan.FromMilliseconds(500))
         );
         Assert.Equal("ACTION_FAILED", missing.Code);
         Assert.Contains("has no item", missing.Message, StringComparison.Ordinal);
         var hidden = await RefusedAsync(() =>
-            ElectronContext.Menu.ClickAsync(["Testbed", "Hidden"], TimeSpan.FromMilliseconds(500))
+            ElectronApp.Menu.ClickAsync(["Testbed", "Hidden"], TimeSpan.FromMilliseconds(500))
         );
         Assert.Equal("ACTION_FAILED", hidden.Code);
         Assert.Contains("has no item", hidden.Message, StringComparison.Ordinal);
         var submenu = await RefusedAsync(() =>
-            ElectronContext.Menu.ClickAsync(["Testbed", "Advanced"], TimeSpan.FromMilliseconds(500))
+            ElectronApp.Menu.ClickAsync(["Testbed", "Advanced"], TimeSpan.FromMilliseconds(500))
         );
         Assert.Equal("ACTION_FAILED", submenu.Code);
         Assert.Contains("opens a submenu", submenu.Message, StringComparison.Ordinal);
-        var ambiguous = await RefusedAsync(() =>
-            ElectronContext.Menu.ClickAsync(["Testbed", new Regex("Count|Settings")])
-        );
+        var ambiguous = await RefusedAsync(() => ElectronApp.Menu.ClickAsync(["Testbed", new Regex("Count|Settings")]));
         Assert.Equal("INVALID_ARGUMENT", ambiguous.Code);
         Assert.Contains("matches 2 items", ambiguous.Message, StringComparison.Ordinal);
-        Assert.Equal("INVALID_ARGUMENT", (await RefusedAsync(() => ElectronContext.Menu.ClickAsync([]))).Code);
+        Assert.Equal("INVALID_ARGUMENT", (await RefusedAsync(() => ElectronApp.Menu.ClickAsync([]))).Code);
         var holed = new TextMatch[] { "Testbed", null! };
-        Assert.Equal("INVALID_ARGUMENT", (await RefusedAsync(() => ElectronContext.Menu.ClickAsync(holed))).Code);
+        Assert.Equal("INVALID_ARGUMENT", (await RefusedAsync(() => ElectronApp.Menu.ClickAsync(holed))).Code);
         Assert.Equal(0, await MenuCountsAsync());
     }
 }

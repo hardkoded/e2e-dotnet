@@ -350,7 +350,7 @@ internal static class ReportFile
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Console.Error.WriteLine("[e2e] could not write " + FileName + ": " + ex.Message);
+            E2E.OutputCapture.Error.WriteLine("[e2e] could not write " + FileName + ": " + ex.Message);
         }
         finally
         {
@@ -391,7 +391,7 @@ internal static class ReportFile
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // The disk that refused the trace may refuse the report as well.
-            Console.Error.WriteLine("[e2e] could not write " + FileName + ": " + ex.Message);
+            E2E.OutputCapture.Error.WriteLine("[e2e] could not write " + FileName + ": " + ex.Message);
         }
         finally
         {
@@ -736,7 +736,7 @@ internal static class ReportFile
         catch (Exception ex)
 #pragma warning restore CA1031
         {
-            Console.Error.WriteLine("[e2e] could not read " + FileName + ": " + ex.Message);
+            E2E.OutputCapture.Error.WriteLine("[e2e] could not read " + FileName + ": " + ex.Message);
             return (null, null, null);
         }
     }
@@ -798,7 +798,7 @@ internal static class ReportFile
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                Console.Error.WriteLine(
+                E2E.OutputCapture.Error.WriteLine(
                     $"e2e: the report of run {state.RunId} could not be read for the reporters: {ex.Message}"
                 );
             }

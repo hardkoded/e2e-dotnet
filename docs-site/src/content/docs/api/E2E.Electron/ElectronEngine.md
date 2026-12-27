@@ -45,20 +45,6 @@ The version of this engine, as upstream reads its package's.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
-<a id="E2E_Electron_ElectronEngine_FixtureName"></a>
-
-### FixtureName
-
-
-```csharp
-public const string FixtureName = "electron"
-```
-
-
-The name of the fixture the engine contributes, `Electron`. Upstream's `fixtures: { electron }`.
-
-**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
-
 <a id="E2E_Electron_ElectronEngine_Name"></a>
 
 ### Name

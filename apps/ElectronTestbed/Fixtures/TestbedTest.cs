@@ -38,6 +38,16 @@ public abstract class TestbedTest : ElectronTest
         throw new E2EException("INVALID_STATE", "the app has no active window");
     }
 
+    /// <summary>Upstream's <c>expect(screen)</c> on an Electron window.</summary>
+    protected static IElectronExpectation ExpectScreen(Screen screen) =>
+        E2E.Expect.Of<IElectronExpectation>(screen.Members<ElectronScreenMembers>());
+
+    /// <summary>Upstream's <c>screen.keyboard</c> on an Electron window.</summary>
+    protected static ElectronKeyboard KeyboardOf(Screen screen) => (ElectronKeyboard)screen.Keyboard;
+
+    /// <summary>Upstream's <c>screen.mouse</c>.</summary>
+    protected static ElectronMouse MouseOf(Screen screen) => screen.Members<ElectronScreenMembers>().Mouse;
+
     /// <summary>Hides the windows as upstream's <c>electron({ env })</c> does.</summary>
     protected override ElectronOptions CreateElectronOptions() =>
         new()

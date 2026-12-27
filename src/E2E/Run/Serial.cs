@@ -11,7 +11,13 @@ namespace E2E;
 /// <param name="Title">The member's title (its NUnit full name).</param>
 /// <param name="Method">The member's test method, which its test id is made of.</param>
 /// <param name="Member">The member's record in the group's attempt.</param>
-internal sealed record SerialMemberEntry(string Title, string? Method, ReportSerialMember Member);
+/// <param name="Source">The line that declares the member's test; null when the host knows none.</param>
+internal sealed record SerialMemberEntry(
+    string Title,
+    string? Method,
+    ReportSerialMember Member,
+    SourceLocation? Source
+);
 
 /// <summary>
 /// What the tests of one serial class share while the framework builds a fixture instance for each test (.NET-only: xUnit v3 and TUnit; NUnit keeps

@@ -2,10 +2,12 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Electron.Tests.Support;
+
 namespace E2E.Electron.Tests.KeyboardSecrets;
 
 /// <summary>
-/// .NET-only: upstream has no <c>it</c> for the <c>plainText</c> refusal of a secret in <c>electron.ts</c>. The port's keyboard takes
+/// .NET-only: upstream has no <c>it</c> for the refusal of a secret in <c>input-members.ts</c>. The port's keyboard takes
 /// typed strings, so the refusal lives in the <see cref="Secret"/> overloads.
 /// </summary>
 public sealed class ElectronKeyboardSecretTests
@@ -14,10 +16,14 @@ public sealed class ElectronKeyboardSecretTests
 
     private static async Task AssertDeniedAsync(Func<ElectronKeyboard, Task> call, string method)
     {
-        var keyboard = new ElectronKeyboard(null!);
-        var error = await Assert.ThrowsAsync<ConfigurationException>(() => call(keyboard));
+        var keyboard = ElectronKeyboard.Create(
+            TestSteps.Screen().Keyboard,
+            new ElectronSurface(ElectronOptionsResolver.Resolve(null)),
+            new TestSteps(TimeSpan.FromSeconds(5))
+        );
+        var error = await Assert.ThrowsAnyAsync<ConfigurationException>(() => call(keyboard));
         Assert.Equal("POLICY_DENIED", error.Code);
-        Assert.Contains($"context.keyboard.{method} cannot take a secret", error.Message);
+        Assert.Contains($"screen.keyboard.{method} cannot take a secret", error.Message);
         Assert.DoesNotContain("hunter2-secret-value", error.Message);
     }
 

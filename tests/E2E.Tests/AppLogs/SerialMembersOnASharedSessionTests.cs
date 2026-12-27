@@ -86,7 +86,7 @@ public sealed class SerialMembersOnASharedSessionTests
             Assert.Equal(["debug started", "warning opened /one"], first.Logs);
             Assert.Equal(["RangeError: failed /one"], first.Errors);
 
-            session.FinishSerialMember("first", "first", null, false, CancellationToken.None);
+            session.FinishSerialMember("first", "first", null, false, null, CancellationToken.None);
             started!.OnEvent!.Invoke(new EngineEvent.Console(E2E.AppLogLevel.Warning, "between members"));
             started.OnEvent!.Invoke(
                 new EngineEvent.PageError(
@@ -120,7 +120,7 @@ public sealed class SerialMembersOnASharedSessionTests
                     .Select(record => ((E2E.AppLogSource)record.Source, record.Level, record.Text))
                     .ToArray()
             );
-            session.FinishSerialMember("second", "second", null, false, CancellationToken.None);
+            session.FinishSerialMember("second", "second", null, false, null, CancellationToken.None);
         }
         finally
         {

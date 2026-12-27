@@ -48,7 +48,7 @@ e2e-dotnet repo and online at https://www.hardkoded.com/e2e-dotnet/reference/cli
 Pages under `docs/api/` are the generated API reference. Read the page only
 when you need an option, matcher, or flag the reference does not show. Details
 the references leave out live in the docs pages `reference/config` (targets,
-secrets, reporters (a terminal reporter overrides `Reporter.Interactive`; without one the run prints its run errors to stderr), the artifact store), `reference/test-behavior`
+secrets, reporters (a terminal reporter overrides `Reporter.Interactive`; without one the run prints its run errors to stderr; a reporter gets what a test writes to `Console.Out`/`Error` as a redacted `OutputEvent`, and the test framework still gets the text as written), the artifact store), `reference/test-behavior`
 (waits, scrolling, engine failures, URL patterns, expected failures),
 `reference/agent` (instructions, point tools, hooks, custom models, action tools,
 judgments), `features/project-tools`, `features/custom-executors`,
@@ -69,8 +69,8 @@ holds a key until `UpAsync(key)` or a press that names it, `InsertTextAsync(text
 `input` event and no key events, and `new WebTypeOptions { Delay = ... }` on
 `TypeAsync` paces typing on the test's budget (`screen.keyboard.type`). `WebContext.Keyboard`
 (`BrowserKeyboard`) takes Playwright's key names and refuses an unknown key with `INVALID_ARGUMENT` as well. On Electron,
-`ElectronContext.Keyboard.TypeAsync(text, delay)` takes an optional `TimeSpan`
-delay and runs paced typing on the test's timeout.
+`((ElectronKeyboard)Screen.Keyboard).TypeAsync(text, new ElectronTypeOptions { Delay = ... })`
+waits between keys and runs paced typing on the test's timeout.
 `Keyboard.TypeAsync(Secret)` and `PressAsync(Secret)` throw `POLICY_DENIED`: fill a
 secret into a field with `Locator.FillAsync(Secret)`. On the web engine a tap,
 hover, long press, drag or check inside a hidden frame waits for the frame to
@@ -249,11 +249,12 @@ of either cancels the other, is a run error, and no test runs.
 - **Web context:** on a web target `Context.Context` is a `WebContext` (cast it: `var context = (WebContext)session.Context.Context!`), with
   what the browser does flat on it (`GotoAsync`, `CookiesAsync`, `SetCookiesAsync` — a `url` cookie gets the RFC 6265 default path without its final slash; a malformed cookie, or on Chromium `SameSite = "None"` without an effective `Secure`, is `INVALID_ARGUMENT` and sets nothing —, `WaitForDownloadAsync`, `Expect.That(context)`), `Platform` (`"web"`), and
   `Metadata` (`WebMetadata`: browser and version). `E2ETest` has it as `WebContext`
-  (`ElectronTest` and `MobileAppTest` have `ElectronContext` and
+  (`ElectronTest` has `ElectronContext` (dialogs and downloads) and `ElectronApp`
+  (data directory, menu, main process), and `MobileAppTest` has
   `MobileContext`; on `DesktopTest` and `ElectronTest` the context itself is
   `WindowContext`; a desktop target adds no members to it, so use
-  `Screen.Keyboard` and `App.CloseAsync()`). The port has no `Browser`, `Device`,
-  `Electron` or `Desktop` fixture, and no tabs or window calls beside
+  `Screen.Keyboard` and `App.CloseAsync()`). There is no `browser`, `device`,
+  `electron` or `desktop` fixture, and no tabs or window calls beside
   `ScreensAsync` and `WaitForScreenAsync`. Steps are recorded as `context.goto`,
   `context.cookies`, and so on. `WebContext.SetNetworkAsync(WebNetworkState.Offline)`
   takes every tab and service worker offline, and `WebNetworkState.Online`
@@ -270,7 +271,8 @@ of either cancels the other, is a run error, and no test runs.
   a tab opened to a URL with `target="_blank"` or `window.open(url)` has no
   entry behind it. A move to an entry that answers `204 No Content` or a
   download fails with `net::ERR_ABORTED` and stays; Firefox and WebKit then
-  count the next move from that entry.
+  count the next move from that entry, and on WebKit a forward to the shown
+  page reloads it.
 - **Window size over CDP:** on a headless Chromium attached over CDP,
   `outerWidth` and `outerHeight` match the viewport. The page's `resize` event
   can still read the larger framed `outerHeight` Playwright sets first; the

@@ -93,7 +93,7 @@ internal static partial class Runner
             plannedAt = DateTimeOffset.UtcNow;
             if (!options.InterruptSignal.IsCancellationRequested && !startupFailed)
             {
-                EmitPlan(options, config.Targets);
+                EmitPlan(options, config.ProjectRoot, config.Targets);
             }
 
             for (var index = 0; index < config.Targets.Count; index++)
@@ -162,7 +162,9 @@ internal static partial class Runner
                         Env = options.Env ?? PreparedEngines.ProcessEnvironment(),
                         CleanupTimeout = E2EDefaults.CleanupTimeout,
                         Notice = (target, line) =>
-                            Console.Error.WriteLine($"e2e: {target}: {Redactor.For(config.AllSecrets).Redact(line)}"),
+                            E2E.OutputCapture.Error.WriteLine(
+                                $"e2e: {target}: {Redactor.For(config.AllSecrets).Redact(line)}"
+                            ),
                         OnFailure = failure =>
                         {
                             // The targets finish concurrently.
@@ -483,7 +485,7 @@ internal static partial class Runner
                 Env = options.Env ?? PreparedEngines.ProcessEnvironment(),
                 CleanupTimeout = config.CleanupTimeout,
                 Notice = (target, line) =>
-                    Console.Error.WriteLine($"e2e: {target}: {Redactor.For(config.AllSecrets).Redact(line)}"),
+                    E2E.OutputCapture.Error.WriteLine($"e2e: {target}: {Redactor.For(config.AllSecrets).Redact(line)}"),
                 OnFailure = recordFailure,
             };
             _ = settled.ContinueWith(
@@ -526,7 +528,7 @@ internal static partial class Runner
                 Notice = (name, line, level) => HostRun.PrepareNotice(config.AllSecrets, name, line, level),
                 WorkerNotice = (name, line) => HostRun.WorkerNotice(config.AllSecrets, name, line),
                 FinishNotice = (name, line) =>
-                    Console.Error.WriteLine($"e2e: {name}: {Redactor.For(config.AllSecrets).Redact(line)}"),
+                    E2E.OutputCapture.Error.WriteLine($"e2e: {name}: {Redactor.For(config.AllSecrets).Redact(line)}"),
                 ReserveHost = reservations.Reserve,
                 Signal = signal,
             };
@@ -629,7 +631,7 @@ internal static partial class Runner
 
     // Upstream's `plan` and `collected` facts, over its `plannedFiles` and `collectedTests`: every test on every target, one a test's
     // `targets` leaves out included, as filtered.
-    private static void EmitPlan(RunOptions options, IReadOnlyList<TargetConfig> targets)
+    private static void EmitPlan(RunOptions options, string projectRoot, IReadOnlyList<TargetConfig> targets)
     {
         if (!RunEvents.HasSubscribers)
         {
@@ -656,6 +658,9 @@ internal static partial class Runner
                         Kind = test.Saves is null ? TestKind.Test : TestKind.Setup,
                         Title = registered[index].Title,
                         TitlePath = registered[index].TitlePath,
+                        Source = StepProgressWire.SourceOf(
+                            BuildReport.ProjectSource(projectRoot, registered[index].Source, file)
+                        ),
                         SerialId = serial is null ? null : "serial::" + Ids.TestId(file, Registry.GroupTitles(serial)),
                         Disposition = offTarget ? Disposition.Filtered : Disposition.Run,
                         Reason = offTarget ? Selector.OffTargetReason("targets", declared!) : null,

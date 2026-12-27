@@ -40,6 +40,7 @@ internal sealed class ReporterRunKit : IDisposable
         ResolvedConfig? config = null,
         bool serialGroup = false,
         string? method = null,
+        bool offersGuests = false,
         int repeat = 0
     ) =>
         await E2ESession.StartAsync(
@@ -58,6 +59,7 @@ internal sealed class ReporterRunKit : IDisposable
                 Config = config,
                 SerialGroup = serialGroup,
                 TestMethod = method,
+                OffersGuests = offersGuests,
                 Repeat = repeat,
             }
         );
@@ -92,7 +94,8 @@ internal sealed class ReporterRunKit : IDisposable
             HostRun.Planned(
                 "web",
                 [new DiscoveredTest("case", "E2E.Tests.Reporters", "ReporterRun", "shows the submit button", [])],
-                new Dictionary<string, string>()
+                new Dictionary<string, string>(),
+                _output
             );
             await PassAsync(config: config);
             await run.FinishAsync(timeout, force);
