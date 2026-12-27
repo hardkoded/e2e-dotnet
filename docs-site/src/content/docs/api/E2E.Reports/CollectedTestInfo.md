@@ -115,6 +115,21 @@ Set when the test belongs to a serial group.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_Reports_CollectedTestInfo_Source_"></a>
+<a id="E2E_Reports_CollectedTestInfo_Source"></a>
+
+### Source
+
+
+```csharp
+public ReportSource? Source { get; init; }
+```
+
+
+Where the test is declared; null when it recorded none.
+
+**Value:** [ReportSource](/api/E2E.Reports/ReportSource/)
+
 <a id="E2E_Reports_CollectedTestInfo_Tags_"></a>
 <a id="E2E_Reports_CollectedTestInfo_Tags"></a>
 

@@ -119,7 +119,7 @@ public class E2ERunFixture : IAsyncLifetime
             }
 
             HostRun.RunNotices(config, discovered, excluded);
-            HostRun.Planned(config.Target.Name, discovered, excluded);
+            HostRun.Planned(config.Target.Name, discovered, excluded, config.ProjectRoot);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

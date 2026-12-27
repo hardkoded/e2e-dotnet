@@ -65,6 +65,21 @@ public sealed class RunSelectionTests
     }
 
     [Test]
+    public void Finds_the_line_that_declares_a_test()
+    {
+        var found = E2E
+            .NUnit.RunSelection.Discover(typeof(RunSelectionTests).Assembly)
+            .Single(test =>
+                test.Key == $"{typeof(DiscoveredFixture).FullName}.{nameof(DiscoveredFixture.Is_found_by_reflection)}"
+            );
+
+        var lines = File.ReadAllLines(found.Source!.File);
+        var signature = Array.FindIndex(lines, line => line.Contains("void Is_found_by_reflection()"));
+        // NUnit's [Test] records no line, so it is the first line of the body, from the symbols.
+        Assert.That(found.Source.Line, Is.EqualTo(signature + 1));
+    }
+
+    [Test]
     public void Finds_how_often_a_test_is_retried()
     {
         var found = E2E

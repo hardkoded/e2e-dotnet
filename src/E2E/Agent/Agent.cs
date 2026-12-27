@@ -2297,6 +2297,9 @@ internal sealed class AttemptScope : ISecretFillRuntime
     /// <summary>The name of the test's method; see <see cref="E2ESessionOptions.TestMethod"/>.</summary>
     public string? TestMethod { get; init; }
 
+    /// <summary>See <see cref="E2ESessionOptions.TestSource"/>.</summary>
+    public SourceLocation? TestSource { get; init; }
+
     public required string EnginePlatform { get; init; }
 
     /// <summary>The engine's name (upstream's <c>engine.name</c>), which the report and the cache key record. Defaults to the platform.</summary>

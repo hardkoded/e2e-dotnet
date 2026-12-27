@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Internal;
+
 namespace E2E;
 
 /// <summary>Whether a collected test is an ordinary test or a setup test that saves a session (upstream's <c>kind: 'test' | 'setup'</c>, <c>collect/collect.ts</c>).</summary>
@@ -41,7 +43,7 @@ internal sealed class GroupNode(string title)
 /// <summary>
 /// A test as collection names it (upstream's <c>CollectedTest</c>, <c>collect/collect.ts</c>, with its <c>TestIdentity</c> and
 /// <c>RegisteredTest</c>): the identity a report carries, and what selection reads. Not ported: the test body, hooks and fixtures,
-/// <c>source</c>, and the raw <c>options</c> with the <c>group</c> chain they resolve through.
+/// and the raw <c>options</c> with the <c>group</c> chain they resolve through.
 /// </summary>
 internal sealed record CollectedTest
 {
@@ -62,6 +64,9 @@ internal sealed record CollectedTest
 
     /// <summary>Normalized project-root-relative file path with <c>/</c> separators.</summary>
     public required string File { get; init; }
+
+    /// <summary>Where the test is declared, as recorded; null when nothing was.</summary>
+    public SourceLocation? Source { get; init; }
 
     public required string Id { get; init; }
 
