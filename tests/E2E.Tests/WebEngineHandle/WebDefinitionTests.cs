@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
+using E2E.Tests.BrowserProvider;
 
 namespace E2E.Tests.WebEngineHandle;
 
@@ -204,6 +205,82 @@ public sealed class WebDefinitionTests
 
         var refused = await Assert.ThrowsAsync<EngineException>(() => worker.Open(new EngineOpenOptions()));
         Assert.Equal(EngineErrorCodes.InvalidState, refused.Code);
+    }
+
+    [Fact]
+    public async Task Prepare_hands_the_run_environment_to_the_browser_provider()
+    {
+        var cloud = new ToyCloud();
+        var engine = WebEngine.Create(new WebEngineOptions { Browser = cloud });
+        var prepared = await engine.Prepare!(
+            PrepareOptions() with
+            {
+                Env = new Dictionary<string, string?> { ["BROWSER_TOKEN"] = "t" },
+            }
+        );
+        try
+        {
+            var workers = prepared.Workers!;
+            Assert.Equal(
+                [("run", "web", 0, 2), ("run", "web", 1, 2)],
+                workers.Select(worker => (worker.RunId, worker.TargetName, worker.Slot, worker.Slots))
+            );
+            Assert.Equal(["t", "t"], cloud.Acquired.Select(request => request.Env["BROWSER_TOKEN"]));
+        }
+        finally
+        {
+            if (prepared.Dispose is { } dispose)
+            {
+                await dispose(new EngineDisposeOptions());
+            }
+        }
+
+        Assert.Equal(["lease-0", "lease-1"], cloud.ReleasedIds);
+    }
+
+    [Fact]
+    public async Task Launch_passes_its_environment_to_the_web_engine_browser_provider()
+    {
+        var cloud = new ToyCloud();
+        var dialer = new Dialer();
+        await using var context = await Launch.LaunchAsync(
+            WebDefinition.DefineWebEngine(new WebEngineOptions { Headless = true, Browser = cloud }, dialer.Engine),
+            new LaunchOptions
+            {
+                App = new LaunchApp { Url = "http://127.0.0.1:1/" },
+                Env = new Dictionary<string, string?> { ["BROWSER_TOKEN"] = "launch-token" },
+            }
+        );
+
+        Assert.Equal("launch-token", Assert.Single(cloud.Acquired).Env["BROWSER_TOKEN"]);
+    }
+
+    [Fact]
+    public async Task Prepare_reads_the_process_environment_when_the_run_gives_none()
+    {
+        const string variable = "E2E_WEB_DEFINITION_TEST_TOKEN";
+        var previous = Environment.GetEnvironmentVariable(variable);
+        Environment.SetEnvironmentVariable(variable, "from-process");
+        try
+        {
+            var cloud = new ToyCloud();
+            var prepared = await WebEngine.Create(new WebEngineOptions { Browser = cloud }).Prepare!(PrepareOptions());
+            try
+            {
+                Assert.Equal("from-process", cloud.Acquired[0].Env[variable]);
+            }
+            finally
+            {
+                if (prepared.Dispose is { } dispose)
+                {
+                    await dispose(new EngineDisposeOptions());
+                }
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variable, previous);
+        }
     }
 
     [Fact]

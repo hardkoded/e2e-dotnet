@@ -363,6 +363,7 @@ internal sealed class EngineSessions
                         new EngineStartOptions<object>
                         {
                             App = _options.App,
+                            Env = _options.Env ?? _options.Start.Env,
                             ProjectRoot = _options.ProjectRoot,
                             Worker = _options.WorkerData,
                             Headed = _options.Headed,
