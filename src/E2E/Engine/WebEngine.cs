@@ -4710,6 +4710,20 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
         }
 
+        /// <summary><see cref="CancelPressAsync"/> where no drag is watched, best effort: the action's own failure stays the error.</summary>
+        [SlopwatchSuppress(
+            "SW003",
+            "A release after a failed press is best effort: the press's own failure stays the error"
+        )]
+        private static async Task ReleaseGivenUpPressAsync(IPage page)
+        {
+            try
+            {
+                await CancelPressAsync(page, []).ConfigureAwait(false);
+            }
+            catch (Exception releaseFailure) when (WebErrors.IsPlaywright(releaseFailure)) { }
+        }
+
         /// <summary>
         /// Releases a press whose action failed after it, as upstream's <c>holding</c> calls <c>mouse.up({ cancel: true })</c>:
         /// an active HTML5 drag is cancelled (Playwright cancels it on Escape and keeps a page without one from seeing the key), and
@@ -9752,7 +9766,20 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     )
                     {
                         longClick.Timeout = budget.PlaywrightTimeout;
-                        await element.ClickAsync(longClick).ConfigureAwait(false);
+                        try
+                        {
+                            await element.ClickAsync(longClick).ConfigureAwait(false);
+                        }
+                        catch (Exception ex)
+                            when (WebErrors.IsPlaywright(ex)
+                                && WebErrors.DispatchedInput(ex)
+                                && PageWorld.IsChromium(Page)
+                            )
+                        {
+                            // Playwright sends no mouseup for a click it gave up on: release it as upstream's <c>holding</c> does.
+                            await ReleaseGivenUpPressAsync(Page).ConfigureAwait(false);
+                            throw;
+                        }
                     }
                     break;
                 case LocatorAction.Hover:
@@ -12533,20 +12560,32 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     await page
                         .Mouse.DownAsync(new MouseDownOptions { Button = press.Button, ClickCount = click })
                         .ConfigureAwait(false);
-                    try
+                    if (press.Hold > TimeSpan.Zero)
                     {
-                        if (press.Hold > TimeSpan.Zero)
+                        // Upstream's <c>longPress</c>: a hold the budget cuts short is released without a click.
+                        var time = TimeSpan.FromTicks(Math.Min(press.Hold.Ticks, budget.PollWindowLeft.Ticks));
+                        try
                         {
-                            await budget.DelayAsync(press.Hold).ConfigureAwait(false);
+                            await budget.DelayAsync(time).ConfigureAwait(false);
+                            if (time < press.Hold)
+                            {
+                                throw new EngineException(
+                                    EngineErrorCodes.OperationTimeout,
+                                    "the press was released before its duration: the step's timeout ran out",
+                                    retryable: false
+                                );
+                            }
+                        }
+                        catch
+                        {
+                            await ReleaseGivenUpPressAsync(page).ConfigureAwait(false);
+                            throw;
                         }
                     }
-                    finally
-                    {
-                        // A button left down would turn the next move into a drag.
-                        await page
-                            .Mouse.UpAsync(new MouseUpOptions { Button = press.Button, ClickCount = click })
-                            .ConfigureAwait(false);
-                    }
+
+                    await page
+                        .Mouse.UpAsync(new MouseUpOptions { Button = press.Button, ClickCount = click })
+                        .ConfigureAwait(false);
                 }
             }
             finally
