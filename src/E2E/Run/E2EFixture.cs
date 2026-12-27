@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Runtime.CompilerServices;
 using E2E.Engine;
 using E2E.Internal;
 using E2E.Reports;
@@ -394,6 +395,73 @@ public abstract class E2EFixture
     /// <summary>The target this fixture runs on: <see cref="TargetName"/>, which needs overriding when the config declares several.</summary>
     internal TargetConfig DeclaredTarget =>
         SelectTarget.Select(Config.Targets, TargetName, "override E2EFixture.TargetName");
+
+    /// <summary>
+    /// Each test with the target its fixture runs it on, and why its <c>[Platforms]</c> or <c>[Targets]</c> keep it off that one (upstream's
+    /// collection pairs a test with its targets, and <c>select</c> leaves an off-target pair out of the plan). Only a config with several
+    /// targets, or a test that names platforms or targets, needs the fixture to be asked. A fixture that cannot be asked, such as one that
+    /// takes its target from a constructor argument, is left unplaced, and its tests are judged as they start. .NET-only.
+    /// </summary>
+    internal static IReadOnlyList<DiscoveredTest> Place(IReadOnlyList<DiscoveredTest> discovered, E2EConfig config)
+    {
+        ArgumentNullException.ThrowIfNull(discovered);
+        ArgumentNullException.ThrowIfNull(config);
+        return
+        [
+            .. discovered.Select(test =>
+                test is { Fixture: { } fixture, Method: { } method }
+                && (config.Targets.Count > 1 || test.Scope is { Platforms: not null } or { Targets: not null })
+                    ? Ask(fixture, instance =>
+                        test with
+                        {
+                            Target = instance.DeclaredTarget,
+                            OffTarget = instance.OffTargetWithoutSession(method)?.Skip,
+                        }
+                    ) ?? test
+                    : test
+            ),
+        ];
+    }
+
+    // An instance whose constructor never ran answers without a test class's set-up running twice; one that answers from its fields needs the constructor.
+    private static DiscoveredTest? Ask(Type fixture, Func<E2EFixture, DiscoveredTest> question)
+    {
+        Func<object?>[] instances =
+        [
+            () => RuntimeHelpers.GetUninitializedObject(fixture),
+            () => fixture.GetConstructor(Type.EmptyTypes)?.Invoke(null),
+        ];
+        for (var index = 0; index < instances.Length; index++)
+        {
+            try
+            {
+                var instance = instances[index]();
+                try
+                {
+                    if (instance is E2EFixture asked)
+                    {
+                        return question(asked);
+                    }
+                }
+                finally
+                {
+                    // Only what a constructor built is there to dispose.
+                    if (index > 0)
+                    {
+                        (instance as IDisposable)?.Dispose();
+                    }
+                }
+            }
+#pragma warning disable CA1031 // The plan is an estimate: a fixture's code that throws must not stop the run, and its test reports the failure.
+            catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
+            {
+                // The next way to make one may answer.
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>Whether <paramref name="layer"/> is a serial group of this adapter.</summary>
     internal virtual bool IsSerialLayer(Type layer) => false;

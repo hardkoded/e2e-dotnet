@@ -4,6 +4,7 @@
 
 using System.Text.Json.Nodes;
 using E2E.NUnit.Tests.SkipAfterFailure;
+using E2E.Reports;
 using NUnit.Framework.Interfaces;
 
 namespace E2E.NUnit.Tests.RunSelection;
@@ -66,6 +67,99 @@ public sealed class OffTargetTests
             verdict.Message,
             Does.Contain("is required by a session consumer but cannot run on target \"web\"")
         );
+    }
+
+    [Test]
+    public void Plans_each_test_on_its_fixtures_target_and_leaves_off_target_ones_out()
+    {
+        var discovered = Placed(typeof(SecondTargetFixture));
+        var plans = new List<PlanEvent>();
+        var collected = new List<CollectedEvent>();
+        using var listening = E2E.RunEvents.Subscribe(new RunEventSubscriber("off-target plan", runEvent =>
+            {
+                if (runEvent.Fact is PlanEvent plan)
+                {
+                    plans.Add(plan);
+                }
+                else if (runEvent.Fact is CollectedEvent found)
+                {
+                    collected.Add(found);
+                }
+            }));
+
+        HostRun.Planned("web", discovered, new Dictionary<string, string>(StringComparer.Ordinal));
+
+        var file = typeof(SecondTargetFixture).FullName!;
+        var planned = plans.SelectMany(plan => plan.Files).Where(each => each.File == file).ToList();
+        Assert.That(planned.Select(each => (each.Target, each.Tests)), Is.EqualTo(new[] { ("other", 2) }));
+        var keptOff = collected
+            .SelectMany(each => each.Tests)
+            .Single(each => each.File == file && each.Title == nameof(SecondTargetFixture.Kept_off));
+        Assert.That(keptOff.Target, Is.EqualTo("other"));
+        Assert.That(keptOff.Disposition, Is.EqualTo(Disposition.Filtered));
+        Assert.That(keptOff.Reason, Is.EqualTo("test declares targets [web]"));
+    }
+
+    [Test]
+    public async Task Selects_each_test_on_its_fixtures_target_alone()
+    {
+        var discovered = Placed(typeof(SecondTargetFixture));
+
+        var selection = await HostTestFilters.ExcludeAsync(
+            OffTargetResults.Config,
+            [],
+            null,
+            discovered,
+            _ => { },
+            CancellationToken.None
+        );
+
+        Assert.That(selection.Results.Select(result => result.TargetId), Is.EqualTo(new[] { "other" }));
+        Assert.That(selection.Targets!.Select(target => target.Name), Is.EqualTo(new[] { "other" }));
+    }
+
+    [Test]
+    public void Reports_a_fixme_test_on_its_fixtures_target()
+    {
+        var verdict = NestedRun.Run(nameof(SecondTargetFixture.Fixme_here));
+
+        Assert.That(verdict.ResultState.Status, Is.EqualTo(TestStatus.Skipped), verdict.Message);
+        AssertReportedOnSecondTarget(nameof(SecondTargetFixture.Fixme_here), "fixme");
+    }
+
+    [Test]
+    public async Task Reports_a_failed_setup_on_the_fixtures_target()
+    {
+        var test = Placed(typeof(SecondTargetFixture))
+            .Single(each => each.Title == nameof(SecondTargetFixture.Runs_here));
+
+        await HostTestFilters.ReportSetupFailedAsync(
+            OffTargetResults.Config,
+            test,
+            new SetupFailedException("signed in", "signs-in", "the setup failed"),
+            test.Target!,
+            OffTargetResults.Of(typeof(SecondTargetFixture)),
+            CancellationToken.None
+        );
+
+        AssertReportedOnSecondTarget(nameof(SecondTargetFixture.Runs_here), "setup-failed");
+    }
+
+    private static IReadOnlyList<DiscoveredTest> Placed(Type fixture) =>
+        E2EFixture.Place(
+            E2E.NUnit.RunSelection.Discover([fixture], fixture.Assembly, includeExplicit: true),
+            OffTargetResults.Config
+        );
+
+    private static void AssertReportedOnSecondTarget(string test, string cause)
+    {
+        var report = JsonNode.Parse(File.ReadAllText(OffTargetResults.ReportOf(typeof(SecondTargetFixture))))!;
+        E2E.Tests.ReportSchema.AssertValidReport(report);
+        var result = report["run"]!["results"]!
+            .AsArray()
+            .Single(each => ((string)each!["titlePath"]!.AsArray()[^1]!).EndsWith(test, StringComparison.Ordinal))!;
+        Assert.That((string?)result["targetId"], Is.EqualTo("other"));
+        Assert.That((string?)result["skip"]!["cause"], Is.EqualTo(cause));
     }
 
     [Test]

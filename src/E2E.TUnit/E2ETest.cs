@@ -209,7 +209,7 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
             if (discovered is not null)
             {
                 await HostTestFilters
-                    .ReportFixmeAsync(Config, discovered, ResultsDirectory, cancellationToken)
+                    .ReportFixmeAsync(Config, discovered, DeclaredTarget, ResultsDirectory, cancellationToken)
                     .ConfigureAwait(false);
             }
 
@@ -343,7 +343,14 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
         if (discovered is not null)
         {
             await HostTestFilters
-                .ReportSetupFailedAsync(Config, discovered, failure, ResultsDirectory, cancellationToken)
+                .ReportSetupFailedAsync(
+                    Config,
+                    discovered,
+                    failure,
+                    DeclaredTarget,
+                    ResultsDirectory,
+                    cancellationToken
+                )
                 .ConfigureAwait(false);
         }
 

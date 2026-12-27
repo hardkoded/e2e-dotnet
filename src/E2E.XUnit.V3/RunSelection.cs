@@ -153,7 +153,9 @@ internal static class RunSelection
                             around.IsDefined(typeof(SerialAttribute), true)
                         ),
                         Saves: SessionAttributes.Saves(method),
-                        Session: SessionAttributes.Restore(type, method)
+                        Session: SessionAttributes.Restore(type, method),
+                        Fixture: type,
+                        Method: method
                     )
                 );
             }

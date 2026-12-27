@@ -243,7 +243,9 @@ internal sealed class HostRun : IDisposable
     /// What the run is about to execute (<c>plan</c>), once collection and selection are done. Partial: an estimate from the tests found by reflection, which are the
     /// test methods of the assembly, one per method however many cases the framework expands it to. A test the framework ignores, or a filter left out,
     /// is not counted; a test the framework cases expand, or that skips itself while it runs, is counted as the method it is. The file is the
-    /// full name of the test's class, as a session names it (see <see cref="E2ESessionOptions.TestFile"/>).
+    /// full name of the test's class, as a session names it (see <see cref="E2ESessionOptions.TestFile"/>). Each test is planned on its
+    /// fixture's target (<see cref="E2EFixture.Place"/>), else <paramref name="target"/>; one its <c>[Platforms]</c> or <c>[Targets]</c> keep
+    /// off that target is filtered, as upstream's <c>standing</c> has it.
     /// </summary>
     public static void Planned(
         string target,
@@ -254,9 +256,11 @@ internal sealed class HostRun : IDisposable
         ArgumentNullException.ThrowIfNull(discovered);
         ArgumentNullException.ThrowIfNull(excluded);
         var files = discovered
-            .Where(test => (test.SkipReason is null || test.Fixme) && !excluded.ContainsKey(test.Key))
-            .GroupBy(test => FileOf(test), StringComparer.Ordinal)
-            .Select(group => (File: group.Key, Target: target, Tests: group.Count()))
+            .Where(test =>
+                (test.SkipReason is null || test.Fixme) && test.OffTarget is null && !excluded.ContainsKey(test.Key)
+            )
+            .GroupBy(test => (File: FileOf(test), Target: test.Target?.Name ?? target))
+            .Select(group => (group.Key.File, group.Key.Target, Tests: group.Count()))
             .ToList();
         var total = files.Sum(file => file.Tests);
         RunEvents.Emit(new PlanEvent(total, files));
@@ -272,11 +276,11 @@ internal sealed class HostRun : IDisposable
         [
             .. discovered.Select(test =>
             {
-                var filtered = excluded.GetValueOrDefault(test.Key);
+                var filtered = excluded.GetValueOrDefault(test.Key) ?? test.OffTarget?.Reason;
                 return new CollectedTestInfo
                 {
                     TestId = Ids.TestId(FileOf(test), [test.Title]),
-                    Target = target,
+                    Target = test.Target?.Name ?? target,
                     File = FileOf(test),
                     Kind = test.Saves is null ? TestKind.Test : TestKind.Setup,
                     Title = test.Title,
@@ -294,8 +298,8 @@ internal sealed class HostRun : IDisposable
 
     /// <summary>
     /// Upstream's <c>run</c> notices, which its runner says before the plan: a retry mode that will record nothing. A test framework
-    /// owns retries, so the count is of the tests found by reflection that carry no retry attribute of the framework. Upstream's other
-    /// notice, a target with no matching tests, names one target of several that runs none; a test process runs one target, so it never applies.
+    /// owns retries, so the count is of the tests found by reflection that carry no retry attribute of the framework. Not ported: upstream's
+    /// other notice, a target with no matching tests, since a config may declare targets this assembly's fixtures never name.
     /// </summary>
     public static void RunNotices(
         E2EConfig config,
@@ -306,10 +310,12 @@ internal sealed class HostRun : IDisposable
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(discovered);
         ArgumentNullException.ThrowIfNull(excluded);
-        var target = config.Target;
+        var fallback = HostTestFilters.DefaultTarget(config);
         var pairs = discovered
-            .Where(test => test.SkipReason is null && !test.Fixme && !excluded.ContainsKey(test.Key))
-            .Select(test => (target.Trace.Mode, target.Video.Mode, test.Retries))
+            .Where(test =>
+                test.SkipReason is null && !test.Fixme && test.OffTarget is null && !excluded.ContainsKey(test.Key)
+            )
+            .Select(test => ((test.Target ?? fallback).Trace.Mode, (test.Target ?? fallback).Video.Mode, test.Retries))
             .ToList();
         foreach (var message in RecordingNotices.Of(pairs, framework: true))
         {

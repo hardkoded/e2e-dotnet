@@ -252,6 +252,12 @@ internal static class Selector
         {
             foreach (var test in collection.Tests)
             {
+                // Upstream's `membership`: a test is outside a target that does not take it. Here the test's fixture names the one it runs on.
+                if (test.FixtureTarget is { } own && own != target.Name)
+                {
+                    continue;
+                }
+
                 var options = optionsByTest[test.Id];
                 foreach (var agent in options.Agents)
                 {

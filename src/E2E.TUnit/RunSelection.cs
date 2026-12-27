@@ -171,6 +171,8 @@ internal static class RunSelection
                         ),
                         Saves: SessionAttributes.Saves(method),
                         Session: SessionAttributes.Restore(type, method),
+                        Fixture: type,
+                        Method: method,
                         Retries: (
                             method.GetCustomAttribute<RetryAttribute>(true)
                             ?? type.GetCustomAttribute<RetryAttribute>(true)

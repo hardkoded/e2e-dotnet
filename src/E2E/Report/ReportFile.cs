@@ -421,7 +421,8 @@ internal static class ReportFile
         string projectRoot,
         string resultsRoot,
         ResolvedConfig? config = null,
-        CancellationToken cancellationToken = default
+        CancellationToken cancellationToken = default,
+        IReadOnlyList<ReportTarget>? placed = null
     )
     {
         resultsRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(resultsRoot));
@@ -429,6 +430,16 @@ internal static class ReportFile
         await state.Write.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            // Placed results name their own targets, which stay; a session on one of them describes it.
+            foreach (var each in placed ?? [])
+            {
+                if (state.Targets.TrueForAll(known => known.Id != each.Id))
+                {
+                    state.Targets.Add(each with { Index = state.Targets.Count });
+                    state.Undescribed.Add(each.Id);
+                }
+            }
+
             // A test its platforms or targets keep off a target names that target, of which there may be several; no session may describe it.
             var offTarget = selection.Results.Where(result => Records.IsOffTarget(result.Skip?.Cause)).ToList();
             if (offTarget.Count > 0 && state.Targets.TrueForAll(known => known.Id != target.Id))
@@ -447,7 +458,11 @@ internal static class ReportFile
                 known.Id != state.Placeholder && !state.Undescribed.Contains(known.Id)
             );
             var named = described ?? target;
-            if (described is null && (offTarget.Count == 0 || selection.Results.Count > offTarget.Count))
+            if (
+                placed is null
+                && described is null
+                && (offTarget.Count == 0 || selection.Results.Count > offTarget.Count)
+            )
             {
                 if (state.Targets.TrueForAll(known => known.Id != target.Id))
                 {
@@ -460,7 +475,8 @@ internal static class ReportFile
 
             foreach (var result in selection.Results.Except(offTarget))
             {
-                state.Results[result.Id] = new Entry(result with { TargetId = named.Id, Platform = named.Platform });
+                var ran = placed is null ? named : state.Targets.Find(known => known.Id == result.TargetId) ?? named;
+                state.Results[result.Id] = new Entry(result with { TargetId = ran.Id, Platform = ran.Platform });
             }
 
             // A session of the run has passed its own already: that one knows the agents built in code, so it stays.

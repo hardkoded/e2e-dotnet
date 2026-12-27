@@ -176,7 +176,7 @@ public abstract class E2ERunFixture
         try
         {
             await HostRun.StartedAsync(config).ConfigureAwait(false);
-            var discovered = HostRun.Collect(() => RunSelection.Discover(testAssembly));
+            var discovered = HostRun.Collect(() => E2EFixture.Place(RunSelection.Discover(testAssembly), config));
             IReadOnlyDictionary<string, string> excluded = new Dictionary<string, string>(StringComparer.Ordinal);
             var changedSince = HostTestFilters.ResolveChangedSince(ChangedSince);
             var lastFailed = HostTestFilters.ResolveLastFailed(LastFailed);
@@ -212,7 +212,7 @@ public abstract class E2ERunFixture
             }
 
             HostRun.RunNotices(config, discovered, excluded);
-            HostRun.Planned(config.Target.Name, discovered, excluded);
+            HostRun.Planned(HostTestFilters.DefaultTarget(config).Name, discovered, excluded);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

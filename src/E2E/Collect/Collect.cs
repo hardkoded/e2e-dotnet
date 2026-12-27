@@ -65,6 +65,12 @@ internal sealed record CollectedTest
 
     public required string Id { get; init; }
 
+    /// <summary>
+    /// The one target that takes the test, which its framework fixture names; null when every target does. .NET-only: upstream names a file's
+    /// targets with each target's <c>tests</c> globs.
+    /// </summary>
+    public string? FixtureTarget { get; init; }
+
     public string? SerialId { get; init; }
 
     public TestMode Mode { get; init; } = TestMode.Normal;
