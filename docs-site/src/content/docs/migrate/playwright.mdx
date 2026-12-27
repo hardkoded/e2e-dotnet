@@ -176,7 +176,7 @@ Every row works today. For an API that is not here, check [What e2e doesn't have
 | `Keyboard.DownAsync`, `Keyboard.UpAsync` | `WebContext.Keyboard.DownAsync`, `UpAsync`; keys and modifiers stay held until released |
 | `Page.Mouse.ClickAsync(x, y)` | `Screen.TapAtAsync(new Point(x, y))`, viewport coordinates |
 | `Page.Mouse.DblClickAsync(x, y)` | `Screen.DoubleTapAtAsync(new Point(x, y))`, viewport coordinates |
-| `Mouse.MoveAsync`, `DownAsync`, `UpAsync`, `WheelAsync` | `WebContext.Mouse.*` |
+| `Mouse.MoveAsync`, `DownAsync`, `UpAsync`, `WheelAsync` | `WebContext.Mouse.*` on the active tab, or `screen.Members<WebScreenMembers>().Mouse.*` on a screen's own tab |
 | `Page.DragAndDropAsync(source, target, new() { SourcePosition, TargetPosition })` | `source.DragToAsync(target)`, which takes no positions |
 
 ### Assertions
@@ -211,7 +211,7 @@ Every row works today. For an API that is not here, check [What e2e doesn't have
 | --- | --- |
 | `Page.GotoAsync(path)` | `Screen.NavigateAsync(path)`; `WebContext.GotoAsync(url, new GotoOptions { WaitUntil, Timeout })` for the browser options |
 | `Page.GoBackAsync()` | `Screen.BackAsync()`, or `WebContext.BackAsync()` |
-| `Page.GoForwardAsync()`, `Page.ReloadAsync()` | `WebContext.ForwardAsync()`, `WebContext.ReloadAsync()` |
+| `Page.GoForwardAsync()`, `Page.ReloadAsync()` | `WebContext.ForwardAsync()`, `WebContext.ReloadAsync()` on the active tab, or `ForwardAsync()` and `ReloadAsync()` of `screen.Members<WebScreenMembers>()` on a screen's own tab |
 | `Page.Url`, `Page.TitleAsync()` | `await WebContext.UrlAsync()`, `await WebContext.TitleAsync()` |
 | `Page.WaitForURLAsync()` | `WebScreenMembers.WaitForURLAsync()` on the screen (read with `screen.Members<WebScreenMembers>()`, on that tab's own URL) or `WebContext.WaitForURLAsync()` on the active tab. A string is a URL glob, as in Playwright: `*`, `**`, `{a,b}`, and a literal `?`. A relative one resolves against `app.url`, and a string with no wildcard matches that URL exactly. `Expect.That(Browser).ToHaveURLAsync` compares a string exactly and reads no glob |
 | `Page.SetViewportSizeAsync()` | `WebContext.SetViewportAsync()`, before or after the first navigation |

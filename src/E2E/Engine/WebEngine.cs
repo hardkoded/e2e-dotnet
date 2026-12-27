@@ -5370,7 +5370,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         public Task TabPressAsync(string key, OperationContext context, CancellationToken cancellationToken)
         {
             Keys.RequirePlaywrightChord(key, "screen.keyboard.press");
-            return TabKeyAsync(
+            return TabInputAsync(
                 "keyboard.press",
                 budget =>
                 {
@@ -5405,7 +5405,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
         /// <summary>Holds one key on a tab until <see cref="TabUpAsync"/>. Upstream's <c>tabKeyboard.down</c>.</summary>
         public Task TabDownAsync(string key, OperationContext context, CancellationToken cancellationToken) =>
-            TabKeyAsync(
+            TabInputAsync(
                 "keyboard.down",
                 async _ =>
                 {
@@ -5420,7 +5420,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
         /// <summary>Releases a key held on a tab. Upstream's <c>tabKeyboard.up</c>.</summary>
         public Task TabUpAsync(string key, OperationContext context, CancellationToken cancellationToken) =>
-            TabKeyAsync(
+            TabInputAsync(
                 "keyboard.up",
                 async _ =>
                 {
@@ -5434,10 +5434,34 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
         /// <summary>Inserts text on a tab as an input method's commit would: an <c>input</c> event and no key events. Upstream's <c>tabKeyboard.insertText</c>.</summary>
         public Task TabInsertTextAsync(string text, OperationContext context, CancellationToken cancellationToken) =>
-            TabKeyAsync("keyboard.insertText", _ => Page.Keyboard.InsertTextAsync(text), context, cancellationToken);
+            TabInputAsync("keyboard.insertText", _ => Page.Keyboard.InsertTextAsync(text), context, cancellationToken);
 
-        // One keyboard input to a tab, with no observation (upstream's `tabInput`): acted(guard(onTab(send))).
-        private Task TabKeyAsync(
+        /// <summary>Moves a tab's pointer. Upstream's <c>tabMouse.move</c>.</summary>
+        public Task TabMouseMoveAsync(
+            float x,
+            float y,
+            OperationContext context,
+            CancellationToken cancellationToken
+        ) => TabInputAsync("mouse.move", _ => Page.Mouse.MoveAsync(x, y), context, cancellationToken);
+
+        /// <summary>Scrolls a tab's pointer wheel. Upstream's <c>tabMouse.wheel</c>.</summary>
+        public Task TabMouseWheelAsync(
+            float deltaX,
+            float deltaY,
+            OperationContext context,
+            CancellationToken cancellationToken
+        ) => TabInputAsync("mouse.wheel", _ => Page.Mouse.WheelAsync(deltaX, deltaY), context, cancellationToken);
+
+        /// <summary>Presses the primary button on a tab. Upstream's <c>tabMouse.down</c>.</summary>
+        public Task TabMouseDownAsync(OperationContext context, CancellationToken cancellationToken) =>
+            TabInputAsync("mouse.down", _ => Page.Mouse.DownAsync(), context, cancellationToken);
+
+        /// <summary>Releases the primary button on a tab. Upstream's <c>tabMouse.up</c>.</summary>
+        public Task TabMouseUpAsync(OperationContext context, CancellationToken cancellationToken) =>
+            TabInputAsync("mouse.up", _ => Page.Mouse.UpAsync(), context, cancellationToken);
+
+        // One keyboard or pointer input to a tab, with no observation (upstream's `tabInput`): acted(guard(onTab(send))).
+        private Task TabInputAsync(
             string name,
             Func<OperationBudget, Task> send,
             OperationContext context,
@@ -5571,14 +5595,24 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         public Task ResizeAsync(TraceViewport size, OperationContext context, CancellationToken cancellationToken) =>
             ActedAsync(cancellationToken, () => SetViewportAsync(size.Width, size.Height, context, cancellationToken));
 
-        public Task ForwardAsync(CancellationToken cancellationToken) =>
+        public Task ForwardAsync(CancellationToken cancellationToken) => ForwardOnTabAsync(null, cancellationToken);
+
+        /// <summary><see cref="ForwardAsync(CancellationToken)"/> on the tab <paramref name="context"/> names, within its timeout: upstream's <c>screen.forward</c>.</summary>
+        public Task ForwardAsync(OperationContext context, CancellationToken cancellationToken) =>
+            OnTabAsync(
+                context,
+                () => ActedAsync(cancellationToken, () => ForwardOnTabAsync(context.Timeout, cancellationToken)),
+                cancellationToken: cancellationToken
+            );
+
+        private Task ForwardOnTabAsync(TimeSpan? timeout, CancellationToken cancellationToken) =>
             GuardAsync("forward", cancellationToken, async () =>
             {
                 try
                 {
                     await NavigatingAsync(async () =>
                         {
-                            var budget = Budget("forward", cancellationToken);
+                            var budget = Budget("forward", cancellationToken, timeout);
                             await SettlePendingErrorAsync(Page, budget, cancellationToken).ConfigureAwait(false);
                             var target = await HistoryTargetAsync(1, "forward", budget, cancellationToken)
                                 .ConfigureAwait(false);
@@ -5667,12 +5701,14 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var requestUrl = target?.Split('#')[0];
             EventHandler<IFrame>? onNavigated = null;
+            // Captured for the handlers: an event does not carry the call's tab (_scope).
+            var page = Page;
             EventHandler<IRequest>? onRequestFailed = null;
             if (target is not null)
             {
                 onNavigated = (_, frame) =>
                 {
-                    if (ReferenceEquals(frame, Page.MainFrame) && frame.Url == target)
+                    if (ReferenceEquals(frame, page.MainFrame) && frame.Url == target)
                     {
                         reached.TrySetResult();
                     }
@@ -5684,10 +5720,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         failed.TrySetResult();
                     }
                 };
-                Page.FrameNavigated += onNavigated;
-                Page.RequestFailed += onRequestFailed;
+                page.FrameNavigated += onNavigated;
+                page.RequestFailed += onRequestFailed;
             }
-            var page = Page;
+
             var navigated = false;
             var requested = false;
             IJSHandle? popped = null;
@@ -5800,7 +5836,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             {
                 if (onNavigated is not null)
                 {
-                    Page.FrameNavigated -= onNavigated;
+                    page.FrameNavigated -= onNavigated;
                 }
                 if (onRequestFailed is not null)
                 {
@@ -6039,18 +6075,28 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 }
             });
 
+        public Task ReloadAsync(CancellationToken cancellationToken) => ReloadOnTabAsync(null, cancellationToken);
+
+        /// <summary><see cref="ReloadAsync(CancellationToken)"/> on the tab <paramref name="context"/> names, within its timeout: upstream's <c>screen.reload</c>.</summary>
+        public Task ReloadAsync(OperationContext context, CancellationToken cancellationToken) =>
+            OnTabAsync(
+                context,
+                () => ActedAsync(cancellationToken, () => ReloadOnTabAsync(context.Timeout, cancellationToken)),
+                cancellationToken: cancellationToken
+            );
+
         [SlopwatchSuppress(
             "SW003",
             "Documented Chromium error-page reload while offline resolves, as upstream catches and ignores"
         )]
-        public Task ReloadAsync(CancellationToken cancellationToken) =>
+        private Task ReloadOnTabAsync(TimeSpan? timeout, CancellationToken cancellationToken) =>
             GuardAsync("reload", cancellationToken, async () =>
             {
                 try
                 {
                     await NavigatingAsync(async () =>
                         {
-                            var budget = Budget("reload", cancellationToken);
+                            var budget = Budget("reload", cancellationToken, timeout);
                             var page = Page;
                             var pendingError =
                                 _options.BrowserName == BrowserName.Chromium

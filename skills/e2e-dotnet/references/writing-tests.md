@@ -682,7 +682,8 @@ await Expect.That(Screen.GetByRole("status")).ToHaveTextAsync("Paid"); // still 
 - A screen adds `TitleAsync()`, `IsClosedAsync()`, `IsActiveAsync()`,
   `ActivateAsync()`, and `CloseAsync()` to everything `Screen` has.
 - On the web, `screen.Members<WebScreenMembers>()` adds `UrlAsync()`,
-  `WaitForURLAsync(url, timeout)`, `GotoAsync(url)`,
+  `WaitForURLAsync(url, timeout)`, `GotoAsync(url)`, `ReloadAsync()`,
+  `ForwardAsync()`, `Mouse` (`MoveAsync`, `WheelAsync`, `DownAsync`, `UpAsync`),
   `EvaluateAsync<T>(expression, arg)`, `Locator(selector,
   new BrowserLocatorOptions { Within = ... })`, and `FrameLocator(selector)`,
   all on that screen's own tab whichever tab is active;

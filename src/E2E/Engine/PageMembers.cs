@@ -28,6 +28,24 @@ internal interface IPageMembers
         CancellationToken cancellationToken
     );
 
+    /// <summary>Reloads the tab's document.</summary>
+    Task ReloadAsync(OperationContext context, CancellationToken cancellationToken);
+
+    /// <summary>Moves the tab's history forward once.</summary>
+    Task ForwardAsync(OperationContext context, CancellationToken cancellationToken);
+
+    /// <summary>Moves the tab's pointer.</summary>
+    Task TabMouseMoveAsync(float x, float y, OperationContext context, CancellationToken cancellationToken);
+
+    /// <summary>Scrolls the tab's pointer wheel.</summary>
+    Task TabMouseWheelAsync(float deltaX, float deltaY, OperationContext context, CancellationToken cancellationToken);
+
+    /// <summary>Presses the primary button on the tab.</summary>
+    Task TabMouseDownAsync(OperationContext context, CancellationToken cancellationToken);
+
+    /// <summary>Releases the primary button on the tab.</summary>
+    Task TabMouseUpAsync(OperationContext context, CancellationToken cancellationToken);
+
     /// <summary>The tab's URL.</summary>
     Task<string> GetUrlAsync(OperationContext context, CancellationToken cancellationToken);
 
@@ -165,18 +183,24 @@ public class PageMembers
         string label,
         CancellationToken cancellationToken,
         Func<OperationContext, CancellationToken, Task<T>> body,
-        bool verifies = false
+        bool verifies = false,
+        EngineStepBudget? budget = null
     )
     {
         var api = $"{_owner}.{member}";
+        // The engine's work is bounded by `budget`, which the operation carries; a member without one keeps the operation's own.
+        var limit = budget is null ? null : _context.ResolvedBudget(budget);
+        OperationContext Bounded(OperationContext operation) =>
+            limit is { } timeout ? operation with { Timeout = timeout } : operation;
         if (_step is null)
         {
             return _context.RunOperationAsync(
                 StepKind.Resource,
                 api,
                 label,
-                () => InOperationAsync(_context.Operation(), cancellationToken, body),
+                () => InOperationAsync(Bounded(_context.Operation()), cancellationToken, body),
                 verifies ? true : null,
+                // The engine's own budget on the operation ends the call, and names an input that may have reached the page.
                 EngineStepBudget.None
             );
         }
@@ -186,13 +210,13 @@ public class PageMembers
             {
                 Name = api,
                 Label = _ => label,
-                Timeout = _ => EngineStepBudget.None,
+                Timeout = _ => budget ?? EngineStepBudget.None,
                 Verifies = verifies,
             },
             call =>
                 InOperationAsync(
                     // Not `WithSignal`: the step's signal has no registered timeout signal, so the call's own says which cut was a timeout.
-                    _context.Operation() with
+                    Bounded(_context.Operation()) with
                     {
                         Signal = call.Signal,
                         TimeoutSignal = call.TimeoutSignal,
@@ -222,7 +246,8 @@ public class PageMembers
 
 /// <summary>
 /// What each <c>screen</c> of a web target adds to <see cref="PageMembers"/>: <see cref="WaitForURLAsync(string, TimeSpan?, CancellationToken)"/>,
-/// the engine's own queries on it, <see cref="Locator"/> and <see cref="FrameLocator"/>. Read as <c>screen.Members&lt;WebScreenMembers&gt;()</c>.
+/// the tab's history, <see cref="ReloadAsync(ActionOptions?, CancellationToken)"/> and <see cref="ForwardAsync(ActionOptions?, CancellationToken)"/>,
+/// its <see cref="Mouse"/>, and the engine's own queries on it, <see cref="Locator"/> and <see cref="FrameLocator"/>. Read as <c>screen.Members&lt;WebScreenMembers&gt;()</c>.
 /// Upstream's <c>WebScreenMembers</c> (<c>fixtures.ts</c>), whose <c>screenMembers</c> (<c>page-members.ts</c>) builds them.
 /// </summary>
 public sealed class WebScreenMembers : PageMembers
@@ -236,6 +261,61 @@ public sealed class WebScreenMembers : PageMembers
         _pageEngine = engine;
         _fixture = context;
         WebMcp = new WebMcp(engine, this);
+        Mouse = new WebMouse(engine, this);
+    }
+
+    /// <summary>
+    /// Direct pointer input on this tab, independent of agent observations, whether or not it is the active one. Upstream's <c>screen.mouse</c>.
+    /// </summary>
+    public WebMouse Mouse { get; }
+
+    /// <summary>Reloads this tab's document and waits for its <c>load</c> event. The default timeout is the navigation timeout. Upstream's <c>screen.reload</c>.</summary>
+    /// <param name="options">The options of the call: <see cref="ActionOptions.Timeout"/> bounds it.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    public Task ReloadAsync(ActionOptions? options = null, CancellationToken cancellationToken = default) =>
+        HistoryStepAsync("reload", _pageEngine.ReloadAsync, options, cancellationToken);
+
+    /// <inheritdoc cref="ReloadAsync(ActionOptions?, CancellationToken)"/>
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+    public Task ReloadAsync(CancellationToken cancellationToken = default) => ReloadAsync(null, cancellationToken);
+
+    /// <summary>
+    /// Navigates this tab's history forward once. The default timeout is the navigation timeout. A tab with no page to go forward to fails.
+    /// Upstream's <c>screen.forward</c>.
+    /// </summary>
+    /// <param name="options">The options of the call: <see cref="ActionOptions.Timeout"/> bounds it.</param>
+    /// <param name="cancellationToken">Cancels the call.</param>
+    public Task ForwardAsync(ActionOptions? options = null, CancellationToken cancellationToken = default) =>
+        HistoryStepAsync("forward", _pageEngine.ForwardAsync, options, cancellationToken);
+
+    /// <inheritdoc cref="ForwardAsync(ActionOptions?, CancellationToken)"/>
+    [System.Runtime.CompilerServices.OverloadResolutionPriority(1)]
+    public Task ForwardAsync(CancellationToken cancellationToken = default) => ForwardAsync(null, cancellationToken);
+
+    // Upstream's `historyStep`: the call's timeout, else the navigation timeout.
+    private Task HistoryStepAsync(
+        string member,
+        Func<OperationContext, CancellationToken, Task> run,
+        ActionOptions? options,
+        CancellationToken cancellationToken
+    )
+    {
+        if (options is not null)
+        {
+            Time.CheckStepTimeout(options.Timeout, $"screen.{member} option");
+        }
+
+        return RunAsync(
+            member,
+            "",
+            cancellationToken,
+            async (operation, token) =>
+            {
+                await run(operation, token).ConfigureAwait(false);
+                return true;
+            },
+            budget: options?.Timeout is { } timeout ? EngineStepBudget.Of(timeout) : EngineStepBudget.Navigation
+        );
     }
 
     /// <summary>The tools this tab's page registers through WebMCP, listed and called from test code, even when the tab is in the background. Needs a browser with WebMCP: <see cref="WebEngineOptions.WebMcp"/>. Upstream's <c>webMcp</c>.</summary>
@@ -304,6 +384,64 @@ public sealed class WebScreenMembers : PageMembers
     /// <exception cref="TestException"><c>INVALID_LOCATOR</c>: <paramref name="selector"/> is empty.</exception>
     public FrameScreen FrameLocator(string selector) =>
         new(_fixture.Root, [FrameScreen.RequireSelector("screen.frameLocator", selector)]);
+}
+
+/// <summary>
+/// Pointer input on one tab, in CSS pixels, whether or not it is the active one. Read as <c>screen.Members&lt;WebScreenMembers&gt;().Mouse</c>.
+/// A call the page does not answer within the action timeout fails with <c>ACTION_MAY_HAVE_COMMITTED</c>: the input may have reached the page.
+/// Upstream's <c>WebMouse</c> (<c>web/fixtures.ts</c>), built by <c>tabMouse</c> of <c>web/page-members.ts</c>.
+/// </summary>
+public sealed class WebMouse
+{
+    private readonly IPageMembers _engine;
+    private readonly PageMembers _owner;
+
+    internal WebMouse(IPageMembers engine, PageMembers owner)
+    {
+        _engine = engine;
+        _owner = owner;
+    }
+
+    /// <summary>Moves the pointer.</summary>
+    public Task MoveAsync(float x, float y, CancellationToken cancellationToken = default) =>
+        TabInputAsync(
+            "mouse.move",
+            (operation, token) => _engine.TabMouseMoveAsync(x, y, operation, token),
+            cancellationToken
+        );
+
+    /// <summary>Scrolls the pointer wheel.</summary>
+    public Task WheelAsync(float deltaX, float deltaY, CancellationToken cancellationToken = default) =>
+        TabInputAsync(
+            "mouse.wheel",
+            (operation, token) => _engine.TabMouseWheelAsync(deltaX, deltaY, operation, token),
+            cancellationToken
+        );
+
+    /// <summary>Presses the primary pointer button.</summary>
+    public Task DownAsync(CancellationToken cancellationToken = default) =>
+        TabInputAsync("mouse.down", _engine.TabMouseDownAsync, cancellationToken);
+
+    /// <summary>Releases the primary pointer button.</summary>
+    public Task UpAsync(CancellationToken cancellationToken = default) =>
+        TabInputAsync("mouse.up", _engine.TabMouseUpAsync, cancellationToken);
+
+    private Task TabInputAsync(
+        string member,
+        Func<OperationContext, CancellationToken, Task> send,
+        CancellationToken cancellationToken
+    ) =>
+        _owner.RunAsync(
+            member,
+            "",
+            cancellationToken,
+            async (operation, token) =>
+            {
+                await send(operation, token).ConfigureAwait(false);
+                return true;
+            },
+            budget: EngineStepBudget.Action
+        );
 }
 
 /// <summary>Upstream's <c>typeText</c> of <c>web/src/page-members.ts</c>.</summary>

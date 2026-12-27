@@ -175,7 +175,7 @@ public sealed class WebTouchscreenTests : IAsyncLifetime
         var events = await RunTouchAsync("/list", async session =>
         {
             var screen = session.Screen;
-            await session.Web().Mouse.MoveAsync(10, 10);
+            await screen.Members<WebScreenMembers>().Mouse.MoveAsync(10, 10);
             await EvalAsync(screen, "window.mousePoints = []");
             await screen.GetByRole("list").SwipeAsync(new SwipeOptions { Direction = ScrollDirection.Down });
             var read = await EvalAsync<JsonElement>(screen, "[" + ListTop + ", window.scrollY, window.mousePoints]");
