@@ -48,7 +48,8 @@ internal sealed class AppLogStore
     // Calls to listeners not made yet, in the order the entries came, and whether they are being made now.
     private readonly Queue<Action> _deliveries = new();
 
-    // The last replay `Subscribe` started. Each runs after the one before, in the order of the calls, as upstream's microtasks do.
+    // The last replay `Subscribe` started: it completes once its entries were delivered, not only queued. Each runs after the one before,
+    // in the order of the calls, as upstream's microtasks do.
     private Task _replay = Task.CompletedTask;
     private ManualResetEventSlim? _replayGate;
     private volatile bool _ended;
@@ -291,7 +292,7 @@ internal sealed class AppLogStore
         );
     }
 
-    /// <summary>Waits for each <c>Subscribe</c> made so far to replay what its view held, which it does once it has returned. A test seam, as upstream's <c>settle</c>.</summary>
+    /// <summary>Waits for each <c>Subscribe</c> made so far to replay what its view held, which it does once it has returned, and for the entries of the replay to be delivered. A test seam, as upstream's <c>settle</c>.</summary>
     internal Task SettleAsync()
     {
         lock (_gate)
@@ -432,40 +433,60 @@ internal sealed class AppLogStore
                 registration = signal.Register(Unsubscribe);
             }
 
-            // Replayed once `Subscribe` has returned, so a listener may dispose what it returned from the start.
+            // The subscription the caller stores once `Subscribe` returns, built before the replay is scheduled so nothing of the call's
+            // own is left after it but returning.
+            var subscription = new Subscription(Unsubscribe);
+
+            // Replayed once `Subscribe` has returned, so a listener may dispose what it returned from the start. The task completes once
+            // the replay's entries were delivered, not only queued, so `SettleAsync` waits for them even when another thread delivers.
             var held = _replayGate;
-            void Replay()
+            var delivered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            async Task Replay()
             {
                 held?.Wait();
+
+                // .NET-only: C# runs no code after `Subscribe` returns, so the pool task yields once, letting the subscribing thread run
+                // its next instructions (storing the returned subscription) before the first listener call, as upstream's microtask does.
+                Thread.Yield();
                 lock (_gate)
                 {
                     _deliveries.Enqueue(() =>
                     {
-                        replaying = true;
-                        var entries = initial.Concat(early).ToArray();
-                        initial.Clear();
-                        early.Clear();
-                        foreach (var kept in entries)
+                        try
                         {
-                            call(kept);
+                            replaying = true;
+                            var entries = initial.Concat(early).ToArray();
+                            initial.Clear();
+                            early.Clear();
+                            foreach (var kept in entries)
+                            {
+                                call(kept);
+                            }
+                        }
+                        finally
+                        {
+                            delivered.TrySetResult();
                         }
                     });
                 }
 
                 Deliver();
+                await delivered.Task.ConfigureAwait(false);
             }
 
             lock (_gate)
             {
-                _replay = _replay.ContinueWith(
-                    _ => Replay(),
-                    CancellationToken.None,
-                    TaskContinuationOptions.DenyChildAttach,
-                    TaskScheduler.Default
-                );
+                _replay = _replay
+                    .ContinueWith(
+                        _ => Replay(),
+                        CancellationToken.None,
+                        TaskContinuationOptions.DenyChildAttach,
+                        TaskScheduler.Default
+                    )
+                    .Unwrap();
             }
 
-            return new Subscription(Unsubscribe);
+            return subscription;
         }
 
         return new LogStream<T>(Snapshot, Last, Require, Subscribe, 0);

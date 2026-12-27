@@ -137,11 +137,15 @@ public sealed class SubscribeTests
         attempt.Report(Info("two"));
         var seen = new List<string>();
         IDisposable? stop = null;
+        // The replay runs on a pool thread: holding it until `stop` holds what `Subscribe` returned keeps the order of upstream's test.
+        using var release = new ManualResetEventSlim();
+        attempt.Steps.AppLogs.HoldReplays(release);
         stop = attempt.App.Logs.Subscribe(entry =>
         {
             seen.Add(entry.Text);
             stop!.Dispose();
         });
+        release.Set();
         await attempt.Steps.AppLogs.SettleAsync();
         attempt.Report(Info("three"));
         Assert.Equal(["one"], seen);
