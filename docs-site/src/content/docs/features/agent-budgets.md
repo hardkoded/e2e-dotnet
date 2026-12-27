@@ -27,4 +27,4 @@ A judgment ends with `CONTEXT_OVERFLOW`. `ActAsync` shrinks its history once fir
 
 ## Token accounting
 
-A model reports tokens, cache tokens, and cost in `ModelResponse.Usage` (a `ModelCallUsage`). A call with no `Usage`, or with one side of the token counts missing, marks the step's `tokenAccounting` as `adapter-upper-bound`: the totals are an estimate, not what the provider billed.
+A model reports tokens, cache tokens, and cost in `ModelResponse.Usage` (a `ModelCallUsage`). A call with no `Usage`, or with one side of the token counts missing, marks the step's `tokenAccounting` as `adapter-upper-bound`: the totals are an estimate, not what the provider billed. An executor that answers a `WaitForAsync` or `ExtractAsync` question (`AnswerAsync`) without both token counts gets upper-bound counts, marked the same way.

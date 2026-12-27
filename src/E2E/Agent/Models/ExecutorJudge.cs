@@ -284,6 +284,9 @@ internal sealed class ExecutorJudge : IAgentModel
             CacheReadTokens = Counted(answer.CacheReadTokens) ? answer.CacheReadTokens : null,
             CacheWriteTokens = Counted(answer.CacheWriteTokens) ? answer.CacheWriteTokens : null,
             EstimatedCostUsd = answer.EstimatedCostUsd is { } cost && double.IsFinite(cost) && cost >= 0 ? cost : null,
+            Accounting = reported
+                ? E2E.Reports.TokenAccounting.Provider
+                : E2E.Reports.TokenAccounting.AdapterUpperBound,
         };
     }
 
