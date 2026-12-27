@@ -5395,7 +5395,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// Playwright report <c>net::ERR_ABORTED</c> before the target loads: the traversal landed when the target reaches its URL,
         /// and fails when the target is the request that failed.
         /// Without a <paramref name="target"/> (Firefox and WebKit) a move the tab has no entry for fails after Playwright's call, which
-        /// does not say so: it returns no response for that and for a move within the document alike.
+        /// does not say so: it returns no response for that and for a move within the document alike. There a superseded navigation is
+        /// reported in the browser's words and the move is waited for (<see cref="SupersedingMoveAsync"/>), and a target that gets no
+        /// document fails as Chromium's does, with <c>net::ERR_ABORTED</c>.
         /// </summary>
         private async Task TraverseAsync(
             int delta,
@@ -5434,6 +5436,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             IJSHandle? popped = null;
             EventHandler<IFrame>? onMoved = null;
             EventHandler<IRequest>? onRequested = null;
+            EventHandler<IDownload>? onDownload = null;
+            // The documents this move asked for: a failure or download of one of them ends a move that superseded a navigation.
+            var moveRequests = new System.Collections.Concurrent.ConcurrentDictionary<IRequest, bool>();
             try
             {
                 if (target is null)
@@ -5442,8 +5447,30 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     onMoved = (_, frame) => navigated |= ReferenceEquals(frame, page.MainFrame);
                     page.FrameNavigated += onMoved;
                     onRequested = (_, request) =>
-                        requested |= request.IsNavigationRequest && ReferenceEquals(request.Frame, page.MainFrame);
+                    {
+                        if (request.IsNavigationRequest && ReferenceEquals(request.Frame, page.MainFrame))
+                        {
+                            moveRequests[request] = true;
+                            requested = true;
+                        }
+                    };
                     page.Request += onRequested;
+                    onRequestFailed = (_, request) =>
+                    {
+                        if (moveRequests.ContainsKey(request))
+                        {
+                            failed.TrySetResult();
+                        }
+                    };
+                    page.RequestFailed += onRequestFailed;
+                    onDownload = (_, download) =>
+                    {
+                        if (moveRequests.Keys.Any(request => request.Url == download.Url))
+                        {
+                            failed.TrySetResult();
+                        }
+                    };
+                    page.Download += onDownload;
                 }
 
                 Task<IResponse?> navigation =
@@ -5479,16 +5506,22 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     }
                     if (requested)
                     {
-                        await budget
-                            .WithinAsync(
-                                page.WaitForLoadStateAsync(
-                                    LoadState.Load,
-                                    new PageWaitForLoadStateOptions { Timeout = budget.FullPlaywrightTimeout }
-                                )
-                            )
-                            .ConfigureAwait(false);
+                        await LoadedAsync(page, budget).ConfigureAwait(false);
                     }
                 }
+            }
+            catch (Exception ex) when (popped is not null && WebErrors.IsSuperseded(ex))
+            {
+                await SupersedingMoveAsync(popped, failed.Task, budget, cancellationToken).ConfigureAwait(false);
+                if (failed.Task.IsCompleted)
+                {
+                    throw Aborted(ex);
+                }
+                await LoadedAsync(page, budget).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (target is null && WebErrors.IsNavigationWithoutDocument(ex))
+            {
+                throw Aborted(ex);
             }
             catch (Exception ex) when (target is not null && WebErrors.IsAborted(ex))
             {
@@ -5506,7 +5539,11 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 }
                 if (onRequestFailed is not null)
                 {
-                    Page.RequestFailed -= onRequestFailed;
+                    page.RequestFailed -= onRequestFailed;
+                }
+                if (onDownload is not null)
+                {
+                    page.Download -= onDownload;
                 }
                 if (onMoved is not null)
                 {
@@ -5524,6 +5561,52 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         .AsTask()
                         .ContinueWith(static task => task.Exception, TaskScheduler.Default);
                 }
+            }
+        }
+
+        private static Task LoadedAsync(IPage page, OperationBudget budget) =>
+            budget.WithinAsync(
+                page.WaitForLoadStateAsync(
+                    LoadState.Load,
+                    new PageWaitForLoadStateOptions { Timeout = budget.FullPlaywrightTimeout }
+                )
+            );
+
+        // The failure Chromium reports for a history move that got no document, which Firefox and WebKit word their own way.
+        private static PlaywrightException Aborted(Exception cause) =>
+            new("net::ERR_ABORTED: " + WebErrors.Message(cause), cause);
+
+        /// <summary>
+        /// Waits for a history move that Playwright gave up on because it superseded a pending navigation: the move goes on. It landed
+        /// when the probed document got a <c>popstate</c> or is gone, and it failed when <paramref name="failed"/> completes. A frame
+        /// navigation says neither, because the page's own <c>replaceState</c> raises one before the move commits.
+        /// </summary>
+        private static async Task SupersedingMoveAsync(
+            IJSHandle popped,
+            Task failed,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
+        {
+            while (!failed.IsCompleted)
+            {
+                try
+                {
+                    if (
+                        await budget
+                            .WithinAsync(popped.EvaluateAsync<bool>("state => state.popped"))
+                            .ConfigureAwait(false)
+                    )
+                    {
+                        return;
+                    }
+                }
+                catch (PlaywrightException)
+                {
+                    return;
+                }
+
+                await budget.WithinAsync(Task.Delay(20, cancellationToken)).ConfigureAwait(false);
             }
         }
 
@@ -13383,6 +13466,12 @@ internal static partial class WebErrors
     /// <summary>Whether the browser aborted a navigation, as it does when a history traversal supersedes one still pending.</summary>
     public static bool IsAborted(Exception cause) => AbortedPattern().IsMatch(Message(cause));
 
+    /// <summary>
+    /// Whether Firefox or WebKit failed a history move for the navigation it superseded, which they cancel in their own words
+    /// while the move goes on.
+    /// </summary>
+    public static bool IsSuperseded(Exception cause) => SupersededPattern().IsMatch(Message(cause));
+
     /// <summary>Classifies the failure of an input call with no element behind it: a keystroke or a pointer event.</summary>
     public static E2EException ClassifyInput(Exception cause, string label) =>
         InputCutOff(cause, label) ?? Translate(cause, label);
@@ -13687,6 +13776,9 @@ internal static partial class WebErrors
 
     [GeneratedRegex(@"^(?:\w+\.\w+: )?(?:net::ERR_ABORTED\b|NS_BINDING_ABORTED\b)")]
     private static partial Regex AbortedPattern();
+
+    [GeneratedRegex(@"^(?:\w+\.\w+: )?(?:NS_BINDING_CANCELLED_OLD_LOAD\b|Load request cancelled\b)")]
+    private static partial Regex SupersededPattern();
 
     [GeneratedRegex(@"Input of type ""[^""]+"" cannot be filled|Cannot type text into input\[type=number\]")]
     private static partial Regex IncompatibleFillPattern();
