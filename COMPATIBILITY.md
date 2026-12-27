@@ -26,6 +26,7 @@ Names are C# versions of the JavaScript API: `agent.act` is `ActAsync`, `screen.
 | `@e2e-dev/mobile/lease` (`agentDeviceLeases()`) | `E2E.Mobile.Lease`, `AgentDeviceLeases`, in the `E2E.Mobile` package: see [BrowserStack](#browserstack) |
 | `@e2e-dev/decision` | `E2E.Decision`, ported in part: the decision-model abstraction, the decide call, the decision executor, and the decision test filter. See [Upstream packages](#upstream-packages) |
 | `@e2e-dev/smol`, `@e2e-dev/lightpanda` | Not ported: see [Upstream packages](#upstream-packages) |
+| `@e2e-dev/mobile-experimental` | Not ported yet: see [Upstream packages](#upstream-packages) |
 | `@e2e-dev/argent-cloud` (`argent()`, `provider.ts`) | `E2E.Argent.Mobile`, `ArgentDevices`: Argent Cloud hosted iOS simulators on the `IDeviceProvider` seam, through agent-device. macOS and Linux only: see [Argent Cloud](#argent-cloud) |
 | `@e2e-dev/testmu` (`testmu()`, `provider.ts`) | `E2E.TestMu.Mobile`, `TestMuDevices`: TestMu AI hosted devices on the `IDeviceProvider` seam, through agent-device. The package also holds a .NET-only Appium client: see [TestMu mobile](#testmu-mobile) |
 | — | `E2E.Mobile.NUnit`, `E2E.Mobile.XUnit.V3`, and `E2E.Mobile.TUnit`, `MobileAppTest`: a ready base class for a device test. Not in upstream: see [MobileAppTest](#mobileapptest-not-in-upstream) |
@@ -432,6 +433,7 @@ The packages in e2e-inc/e2e at the target commit, and what the port has:
 | `e2e` (`packages/e2e`) | Ported in part | Everything under [Ported](#ported) and the sections after it. The runner, the built-in reporters, `e2e run`, and `e2e upgrade` are not ported; telemetry is deliberately not ported (see [Telemetry](#telemetry)): see [Not ported](#not-ported). The hosted session (`e2e/runner`'s `openHost`) is ported in part: see [Hosted sessions](#hosted-sessions) |
 | `@e2e-dev/web` | Ported | `WebEngine.Create` and `WebEngineAdapter` in `E2E`: see [Web engine](#web-engine) |
 | `@e2e-dev/mobile` | Ported in part | `E2E.Mobile`: see [Mobile snapshot model](#mobile-snapshot-model), [Mobile engine](#mobile-engine), and, for the `/lease` subpath, [BrowserStack](#browserstack) |
+| `@e2e-dev/mobile-experimental` | Not ported yet | An experimental iOS and Android engine whose driver runs in the test process, with no daemon. Upstream added it on 2026-12-26 (`7544198`, e2e-inc/e2e#4274). The port will add it as a separate, opt-in package (`E2E.MobileExperimental`), leaving `E2E.Mobile` on `agent-device`. The work is split into #4646 (engine package and shared driver shell), #4647 (Android), #4648 (iOS simulators), #4649 (iOS devices), and #4650 (apksim) |
 | `@e2e-dev/eas` | Ported | `E2E.Expo`: see [Expo Simulators](#expo-simulators) |
 | `@e2e-dev/limrun` | Ported | `E2E.Limrun`: see [Limrun](#limrun) |
 | `@e2e-dev/browserstack` | Ported | `E2E.BrowserStack`, with the lease helper in `E2E.Mobile`: see [BrowserStack](#browserstack) |

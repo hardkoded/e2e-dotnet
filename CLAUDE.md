@@ -28,6 +28,10 @@ This repo is a .NET port of [e2e-inc/e2e](https://github.com/e2e-inc/e2e). See C
   - If the port lacks a function the upstream test calls, the port test checks only part of it. Rename it, list it as partial in the PR report, and file an issue to extract the function.
   - Example: PR #380 first had a test named like upstream's action-uncertain `it`. It ran through the whole agent, because the port had no `replayTrace`.
 
+## Mobile experimental engine
+
+The port of upstream's `@e2e-dev/mobile-experimental` engine is a separate, opt-in package (`E2E.MobileExperimental`); `E2E.Mobile` stays on `agent-device`. It ports `crates/e2e-mobile-core` as managed C# as `E2E.Desktop` ports `crates/e2e-desktop-napi`: no Rust build, no NAPI binding, and `crates/e2e-mobile-napi` is not ported. The work is split into slices, in this order: engine package and shared driver shell (#4646), Android (#4647), iOS simulators (#4648), iOS devices (#4649), and apksim (#4650). Upstream marks the package experimental; keep that warning in the docs. Skipped in every slice, with no follow-up issue: `crates/e2e-mobile-napi`, and upstream's `e2e init` scan of `e2e.config.ts` for the package (the port has no code configs).
+
 ## No engine package loader
 
 `open_session` runs only the built-in engines and the providers the port ships. Upstream's loader of engine packages named by the agent (`default-engine.ts`) is deliberately not ported: loading a .NET assembly by name runs agent-chosen code with the server's authority (COMPATIBILITY.md, issues #2451 and #2532). Skip the tests that need it, name them in the PR report, and do not open a follow-up issue.
