@@ -159,10 +159,16 @@ public sealed class WebInitScript
                     var member = 0;
                     foreach (var property in value.EnumerateObject())
                     {
-                        var key = System.Text.Json.JsonSerializer.Serialize(property.Name);
+                        // The name as written: System.Text.Json cannot decode one that holds a lone surrogate.
+                        var name = System.Text.Encoding.UTF8.GetString(
+                            System.Runtime.InteropServices.JsonMarshal.GetRawUtf8PropertyName(property)
+                        );
+                        var proto =
+                            !LoneSurrogateJavaScriptEncoder.HoldsLoneSurrogateEscape(name)
+                            && property.NameEquals("__proto__");
                         literal
                             .Append(member++ == 0 ? "" : ",")
-                            .Append(property.Name == "__proto__" ? "[" + key + "]" : key)
+                            .Append(proto ? "[\"" + name + "\"]" : "\"" + name + "\"")
                             .Append(':');
                         Write(property.Value);
                     }

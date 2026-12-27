@@ -207,6 +207,24 @@ public sealed class InitScriptsTests : IDisposable
         });
     }
 
+    // .NET-only: no upstream it. A parsed JsonNode cannot write a lone surrogate by itself.
+    [Fact]
+    public async Task Passes_a_parsed_node_argument_that_holds_a_lone_surrogate()
+    {
+        using var site = await StartSiteAsync();
+        await AttemptAsync(site, null, async session =>
+        {
+            await session
+                .Web()
+                .AddInitScriptAsync(
+                    WebInitScript.FromFunction("(value) => { (window.trail ??= []).push(JSON.stringify(value)); }"),
+                    System.Text.Json.Nodes.JsonNode.Parse("""{"\ud800":"a\ud800"}""")
+                );
+            await session.Screen.NavigateAsync("/");
+            Assert.Equal(["""{"\ud800":"a\ud800"}"""], await SeenAtBootAsync(session));
+        });
+    }
+
     private static Task<TinySite> StartSiteAsync()
     {
         return TinySite.StartAsync(context =>

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using E2E;
 using E2E.Engine;
 
@@ -477,6 +478,7 @@ public sealed class BrowserEvaluateErrorBoundariesTests
                 new[] { "\udc00\ud83d\ude00" },
                 new Dictionary<string, string> { ["k\ud800"] = "v" },
                 new { text = "a\ud800", count = 1 },
+                JsonNode.Parse("""{"k\ud800":["a\ud800"]}""")!,
             ];
             string[] expected =
             [
@@ -485,6 +487,7 @@ public sealed class BrowserEvaluateErrorBoundariesTests
                 "[\"\\udc00\ud83d\ude00\"]",
                 "{\"k\\ud800\":\"v\"}",
                 "{\"text\":\"a\\ud800\",\"count\":1}",
+                """{"k\ud800":["a\ud800"]}""",
             ];
             for (var index = 0; index < arguments.Length; index++)
             {

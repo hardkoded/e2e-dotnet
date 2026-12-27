@@ -181,6 +181,7 @@ internal static class Evaluation
         Converters =
         {
             new LoneSurrogateJsonElementConverter(),
+            new LoneSurrogateJsonNodeConverter(),
             new JavaScriptNumberConverter<double>(),
             new JavaScriptNumberConverter<float>(),
         },

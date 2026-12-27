@@ -28,7 +28,12 @@ internal sealed class Browser
     private static readonly JsonSerializerOptions InitScriptArgumentOptions = new()
     {
         Encoder = LoneSurrogateJavaScriptEncoder.Escaping,
-        Converters = { new SecretRefusal(), new LoneSurrogateJsonElementConverter() },
+        Converters =
+        {
+            new SecretRefusal(),
+            new LoneSurrogateJsonElementConverter(),
+            new LoneSurrogateJsonNodeConverter(),
+        },
     };
 
     private readonly IBrowserSession? _session;

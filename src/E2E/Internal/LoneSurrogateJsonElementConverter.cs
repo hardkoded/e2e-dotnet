@@ -20,8 +20,8 @@ internal sealed class LoneSurrogateJsonElementConverter : JsonConverter<JsonElem
     {
         if (value.ValueKind is not JsonValueKind.Undefined && HoldsSurrogateEscape(value.GetRawText()))
         {
-            // The text comes from a parsed document, so it is valid JSON.
-            writer.WriteRawValue(value.GetRawText(), skipInputValidation: true);
+            // Validated: a document parsed with comments or trailing commas allowed keeps them in its text.
+            writer.WriteRawValue(value.GetRawText());
             return;
         }
 
