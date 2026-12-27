@@ -780,6 +780,9 @@ internal sealed partial class MobileRuntime
                 earlier?.Invoke();
                 return Receipted(result, info);
             }
+
+            // Upstream's `provision`: the local daemon starts before the pool prepares its devices; a leased target prepares through its leases.
+            await EnsureDaemonAsync(cancellationToken).ConfigureAwait(false);
         }
 
         var coordinator = CoordinatorFor(info);
