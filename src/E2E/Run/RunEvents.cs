@@ -71,8 +71,15 @@ internal sealed partial class RunEventEmitter
     public IDisposable Subscribe(RunEventSubscriber subscriber)
     {
         ArgumentNullException.ThrowIfNull(subscriber);
+        var nested = _gate.IsHeldByCurrentThread;
         lock (_gate)
         {
+            // What was posted before it listened is not its own. A sink that subscribes is inside a delivery already.
+            if (!nested)
+            {
+                DeliverPosted();
+            }
+
             _subscribers.Add(subscriber);
         }
 

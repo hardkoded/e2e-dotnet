@@ -36,10 +36,10 @@ public sealed class HostRunTests
     [Fact]
     public async Task Tells_what_a_session_writes_to_the_console_and_leaves_it_with_the_framework()
     {
+        using var kit = new ReporterRunKit();
         var original = Console.Out;
         await using var written = new StringWriter();
         Console.SetOut(written);
-        using var kit = new ReporterRunKit();
         var printing = new PrintingReporter();
         try
         {

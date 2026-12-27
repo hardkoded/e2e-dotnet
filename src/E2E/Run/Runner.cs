@@ -645,7 +645,9 @@ internal static partial class Runner
         );
         var workers = new WorkerFixturePool(workerTarget);
         // What the tests and their hooks write is the run's, told as `output` (upstream's worker captures it while a reporter or viewer listens).
-        using var captured = RunEvents.HasSubscribers ? OutputCapture.CaptureOutput(workerTarget.Name) : null;
+        using var captured = RunEvents.HasSubscribers
+            ? OutputCapture.CaptureOutput(workerTarget.Name, config.AllSecrets)
+            : null;
         string ResultIdOf(InMemoryTest test, string title, int repeat = 0) =>
             AttemptReport.ResultId(
                 test.File ?? options.Tests.File,

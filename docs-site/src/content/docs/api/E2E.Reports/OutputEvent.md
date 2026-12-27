@@ -1,6 +1,6 @@
 ---
 title: "OutputEvent"
-description: "Upstream's output fact: text a test wrote to Out or Error while a reporter listens, redacted, as one write on Target. A secret split across writes is held un..."
+description: "Upstream's output fact: text a test wrote to Out or Error while a reporter listens, redacted, on Target. Text is a chunk of the redacted stream, whose bounda..."
 editUrl: false
 prev: false
 next: false
@@ -20,7 +20,8 @@ public sealed record OutputEvent : RunEventFact, IEquatable<RunEventFact>, IEqua
 
 
 Upstream's `output` fact: text a test wrote to [Out](https://learn.microsoft.com/dotnet/api/system.console.out) or [Error](https://learn.microsoft.com/dotnet/api/system.console.error) while a reporter listens, redacted,
-as one write on `Target`. A secret split across writes is held until it is whole. `Pair` is the test
+on `Target`. `Text` is a chunk of the redacted stream, whose boundaries need not match the writes: what could be
+the start of a secret is held until the next write. `Pair` is the test
 executing at the time, or null for output between tests. The list reporter prints it above its live window. The test framework still gets
 the text as it was written. What is written outside an e2e session in a test framework's process has no target and is not told.
 
@@ -44,7 +45,8 @@ public OutputEvent(string Target, OutputPair? Pair, OutputStream Stream, string 
 
 
 Upstream's `output` fact: text a test wrote to [Out](https://learn.microsoft.com/dotnet/api/system.console.out) or [Error](https://learn.microsoft.com/dotnet/api/system.console.error) while a reporter listens, redacted,
-as one write on `Target`. A secret split across writes is held until it is whole. `Pair` is the test
+on `Target`. `Text` is a chunk of the redacted stream, whose boundaries need not match the writes: what could be
+the start of a secret is held until the next write. `Pair` is the test
 executing at the time, or null for output between tests. The list reporter prints it above its live window. The test framework still gets
 the text as it was written. What is written outside an e2e session in a test framework's process has no target and is not told.
 

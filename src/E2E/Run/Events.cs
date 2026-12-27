@@ -195,7 +195,8 @@ public sealed record OutputPair(string TestId, string Agent, int Repeat);
 
 /// <summary>
 /// Upstream's <c>output</c> fact: text a test wrote to <see cref="Console.Out"/> or <see cref="Console.Error"/> while a reporter listens, redacted,
-/// as one write on <paramref name="Target"/>. A secret split across writes is held until it is whole. <paramref name="Pair"/> is the test
+/// on <paramref name="Target"/>. <paramref name="Text"/> is a chunk of the redacted stream, whose boundaries need not match the writes: what could be
+/// the start of a secret is held until the next write. <paramref name="Pair"/> is the test
 /// executing at the time, or null for output between tests. The list reporter prints it above its live window. The test framework still gets
 /// the text as it was written. What is written outside an e2e session in a test framework's process has no target and is not told.
 /// </summary>

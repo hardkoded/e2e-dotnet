@@ -16,8 +16,8 @@ namespace E2E;
 internal sealed class AttemptOutput(string target, OutputPair pair)
 {
     private readonly Lock _gate = new();
-    private readonly Stream _stdout = new();
-    private readonly Stream _stderr = new();
+    private LedgeredStream? _stdout;
+    private LedgeredStream? _stderr;
     private OutputPair _pair = pair;
     private Func<Redactor> _own = () => Redactor.None;
 
@@ -28,9 +28,9 @@ internal sealed class AttemptOutput(string target, OutputPair pair)
     {
         lock (_gate)
         {
-            var held = Of(stream);
-            held.Own ??= new StreamRedactor(() => Volatile.Read(ref _own)());
-            Post(stream, held.Own.Push(held.Process.Push(text)));
+            ref var held = ref stream == OutputStream.Stdout ? ref _stdout : ref _stderr;
+            held ??= new LedgeredStream(() => Volatile.Read(ref _own)());
+            Post(stream, held.Push(text));
         }
     }
 
@@ -39,8 +39,8 @@ internal sealed class AttemptOutput(string target, OutputPair pair)
     {
         lock (_gate)
         {
-            Flush(OutputStream.Stdout);
-            Flush(OutputStream.Stderr);
+            Post(OutputStream.Stdout, _stdout?.Flush() ?? "");
+            Post(OutputStream.Stderr, _stderr?.Flush() ?? "");
         }
     }
 
@@ -54,17 +54,6 @@ internal sealed class AttemptOutput(string target, OutputPair pair)
         }
     }
 
-    private Stream Of(OutputStream stream) => stream == OutputStream.Stdout ? _stdout : _stderr;
-
-    private void Flush(OutputStream stream)
-    {
-        var held = Of(stream);
-        if (held.Own is { } own)
-        {
-            Post(stream, own.Push(held.Process.Flush()) + own.Flush());
-        }
-    }
-
     private void Post(OutputStream stream, string text)
     {
         if (text.Length > 0)
@@ -72,14 +61,19 @@ internal sealed class AttemptOutput(string target, OutputPair pair)
             RunEvents.Post(new OutputEvent(target, _pair, stream, text));
         }
     }
+}
 
-    // One stream's two ledgers, as the session redacts a line: the process's, then the attempt's own.
-    private sealed class Stream
-    {
-        public StreamRedactor Process { get; } = new(OpenSession.CurrentRedactor);
+/// <summary>
+/// One stream redacted by two ledgers, as a session redacts a line: the process's, then <paramref name="own"/>, the attempt's or the run's.
+/// </summary>
+internal sealed class LedgeredStream(Func<Redactor> own)
+{
+    private readonly StreamRedactor _process = new(OpenSession.CurrentRedactor);
+    private readonly StreamRedactor _own = new(own);
 
-        public StreamRedactor? Own { get; set; }
-    }
+    public string Push(string text) => _own.Push(_process.Push(text));
+
+    public string Flush() => _own.Push(_process.Flush()) + _own.Flush();
 }
 
 /// <summary>
@@ -107,10 +101,10 @@ internal static class OutputCapture
     /// Where the library prints its own lines, past the capture: they are the runner's, not the test's (upstream's runner writes them to the
     /// terminal's own stream).
     /// </summary>
-    public static TextWriter Out => Beneath(_out, Console.Out);
+    public static TextWriter Out => Past(Beneath(_out, Console.Out));
 
     /// <summary><see cref="Out"/> for stderr.</summary>
-    public static TextWriter Error => Beneath(_error, Console.Error);
+    public static TextWriter Error => Past(Beneath(_error, Console.Error));
 
     /// <summary>Captures the console until the result is disposed.</summary>
     public static IDisposable Install()
@@ -136,16 +130,14 @@ internal static class OutputCapture
 
     /// <summary>
     /// Captures the console for a run on <paramref name="target"/> that owns its streams: what is written in the caller's flow from here on is
-    /// the run's, between its tests too. Call it from the method whose flow runs the tests.
+    /// the run's, between its tests too, redacted with <paramref name="secrets"/>, the run's configured ones, which no session may have opened
+    /// yet. Call it from the method whose flow runs the tests.
     /// </summary>
-    public static IDisposable CaptureOutput(string target)
+    public static IDisposable CaptureOutput(string target, IReadOnlyList<Secret> secrets)
     {
         var installation = Install();
-        var run = new Run(
-            target,
-            new StreamRedactor(OpenSession.CurrentRedactor),
-            new StreamRedactor(OpenSession.CurrentRedactor)
-        );
+        var configured = Redactor.For(secrets);
+        var run = new Run(target, new LedgeredStream(() => configured), new LedgeredStream(() => configured));
         Owned.Value = run;
         // Upstream's `runner (printing)` sink (run/reporter-host.ts): with no reporter showing the run, its output is printed on stderr, as the
         // events carry it, redacted across writes.
@@ -203,6 +195,10 @@ internal static class OutputCapture
     }
 
     // `pass` makes the same call on the framework's writer: one that buffers may hand a line on only when it is written as a line.
+    // A writer set over ours may still lead to it, so a line of the library's is passed on all the way.
+    private static TextWriter Past(TextWriter writer) =>
+        Volatile.Read(ref _installed) == 0 ? writer : new PassingWriter(writer);
+
     private static void Write<T>(
         TextWriter theirs,
         OutputStream stream,
@@ -236,6 +232,7 @@ internal static class OutputCapture
 
     private static void Pass<T>(TextWriter writer, T value, Action<TextWriter, T> pass)
     {
+        var passing = _passing;
         _passing = true;
         try
         {
@@ -243,11 +240,11 @@ internal static class OutputCapture
         }
         finally
         {
-            _passing = false;
+            _passing = passing;
         }
     }
 
-    private sealed class Run(string target, StreamRedactor stdout, StreamRedactor stderr)
+    private sealed class Run(string target, LedgeredStream stdout, LedgeredStream stderr)
     {
         private readonly Lock _gate = new();
 
@@ -302,6 +299,20 @@ internal static class OutputCapture
             printing.Dispose();
             installation.Dispose();
         }
+    }
+
+    private sealed class PassingWriter(TextWriter to) : TextWriter(to.FormatProvider)
+    {
+        public override Encoding Encoding => to.Encoding;
+
+        public override void Write(char value) => Pass(to, value, static (writer, said) => writer.Write(said));
+
+        public override void Write(string? value) => Pass(to, value, static (writer, said) => writer.Write(said));
+
+        public override void WriteLine(string? value) =>
+            Pass(to, value, static (writer, said) => writer.WriteLine(said));
+
+        public override void Flush() => to.Flush();
     }
 
     /// <summary>One write of the console is one event, so a line is not told apart from its end.</summary>

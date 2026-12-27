@@ -763,6 +763,8 @@ internal static class OpenSession
         }
 
         // The process ledger redacts what the sessions beside it share too, without holding it.
+        // The revision is read before the values: a share in between then makes the next call build again.
+        var revision = Secrecy.BesideRevision;
         var besides = Secrecy.Beside();
         var keys = Secrecy.ProviderKeys();
         if (besides.Count == 0 && keys.Count == 0)
@@ -771,7 +773,6 @@ internal static class OpenSession
         }
 
         // Kept until a value changes: a stream asks on every write.
-        var revision = Secrecy.BesideRevision;
         if (
             Volatile.Read(ref _combined) is { } built
             && ReferenceEquals(built.Ledger, redactor)

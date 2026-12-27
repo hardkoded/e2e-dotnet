@@ -379,8 +379,9 @@ public override void OnEvent(RunEvent runEvent)
 }
 ```
 
-- An event is one write, which may end mid-line. A write that ends partway
-  through a secret is held until the rest of it, or the end of the attempt.
+- `Text` is a chunk of the redacted stream, whose boundaries need not match the
+  writes: it may end mid-line, and what could be the start of a secret is held
+  until the next write or the end of the attempt.
 - The test framework still gets the text as written, so test results show it as
   before. That copy is not redacted.
 - Only writes made inside a test with an e2e session are told. Writes through
