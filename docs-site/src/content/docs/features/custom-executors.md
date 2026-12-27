@@ -137,6 +137,9 @@ public sealed class TapOnlyTests : E2ETest
   repeat the action. Omit `verify` to finish a successful step without
   recording it. An executor returning a `StepVerdict` directly supplies durable
   `ReplayCheck` locators in `Verify`.
+- `DecisionExecutor` picks one visible text for this check: a status, alert, or
+  log message, a heading, or text of up to 120 characters on an element with a
+  test ID (`ExecutorNode.TestId`).
 - When `context.VerifyOnly` is true, inspect the current screen and return a
   verdict. Do not repeat actions: the runtime refuses every mutating action.
   This happens after a replay's checks did not confirm its outcome after

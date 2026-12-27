@@ -113,6 +113,22 @@ Non-interactive page text from the tree, without node ids, clipped to 6000 chars
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
+<a id="E2E_Decision_ActionSpace_Results_"></a>
+<a id="E2E_Decision_ActionSpace_Results"></a>
+
+### Results
+
+
+```csharp
+public IReadOnlyDictionary<string, (string Node, string Expected)> Results { get; init; }
+```
+
+
+Texts a passed step can be recorded against, keyed by the choice that names each: live regions first, then headings and text on
+elements with a test ID. Empty when the step is not recorded. Upstream's `results`.
+
+**Value:** [IReadOnlyDictionary&lt;string, (string Node, string Expected)&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
+
 <a id="E2E_Decision_ActionSpace_Statuses_"></a>
 <a id="E2E_Decision_ActionSpace_Statuses"></a>
 

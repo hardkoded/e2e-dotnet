@@ -175,6 +175,21 @@ public NodeStates States { get; init; }
 
 **Value:** [NodeStates](/api/E2E.Engine/NodeStates/)
 
+<a id="E2E_ExecutorNode_TestId_"></a>
+<a id="E2E_ExecutorNode_TestId"></a>
+
+### TestId
+
+
+```csharp
+public string? TestId { get; init; }
+```
+
+
+The app's test id for the node, as the listing shows it (`testid="..."`). Upstream's `testId`.
+
+**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
 <a id="E2E_ExecutorNode_Text_"></a>
 <a id="E2E_ExecutorNode_Text"></a>
 

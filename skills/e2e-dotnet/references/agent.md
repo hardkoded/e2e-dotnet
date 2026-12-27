@@ -382,7 +382,9 @@ live.
 - Custom executors see `StepExecutorContext.RecordChecks` when the step can be
   recorded, return `ReplayCheck` values in `StepVerdict.Verify`, and get
   `StepExecutorContext.VerifyOnly` when they may only inspect the screen
-  (docs/features/custom-executors.md).
+  (docs/features/custom-executors.md). The ACP and decision executors do both;
+  `DecisionExecutor` records one visible text, from a status, alert, log,
+  heading, or a node with a test ID (`ExecutorNode.TestId`).
 
 Full reference: docs/features/caching.md.
 

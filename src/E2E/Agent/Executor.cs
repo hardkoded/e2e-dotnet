@@ -407,6 +407,9 @@ public sealed class ExecutorNode
 
     public IReadOnlyDictionary<string, string>? Attributes { get; init; }
 
+    /// <summary>The app's test id for the node, as the listing shows it (<c>testid="..."</c>). Upstream's <c>testId</c>.</summary>
+    public string? TestId { get; init; }
+
     public BoundingBox? Rect { get; init; }
 
     /// <summary>The enclosing nested-document chain as selectors of each boundary node, outermost first. Null for a node in the main document.</summary>
