@@ -601,15 +601,6 @@ internal static class WebTouch
             }
         }
 
-        void OnNavigated(object? sender, IFrame frame)
-        {
-            if (ReferenceEquals(frame, page.MainFrame))
-            {
-                Volatile.Write(ref started, 1);
-                Volatile.Write(ref loaded, 0);
-            }
-        }
-
         void OnLoad(object? sender, IPage loadedPage)
         {
             if (Volatile.Read(ref started) == 1)
@@ -618,8 +609,9 @@ internal static class WebTouch
             }
         }
 
+        // Only a navigation request starts a wait: a same-document navigation (a hash link, pushState) makes none and fires no load, and
+        // upstream's wait ends on its Page.navigatedWithinDocument.
         page.Request += OnRequest;
-        page.FrameNavigated += OnNavigated;
         page.Load += OnLoad;
         try
         {
@@ -654,7 +646,6 @@ internal static class WebTouch
         finally
         {
             page.Request -= OnRequest;
-            page.FrameNavigated -= OnNavigated;
             page.Load -= OnLoad;
         }
     }

@@ -7,9 +7,9 @@ using E2E.Engine;
 namespace E2E.Tests.TraceCacheReplay;
 
 /// <summary>
-/// .NET-only: the port has no runner, so the two-targets and repeat-each describes of upstream's
-/// <c>trace-cache-replay.test.ts</c> run one test body per session over a shared cache directory. Each body is the
-/// billing flow's one act step.
+/// .NET-only: the port has no runner, so the two-targets describes of upstream's <c>trace-cache-replay.test.ts</c> run one
+/// test body per session over a shared cache directory. Each body is the billing flow's one act step, in the session
+/// <see cref="E2ESession.StartAsync(E2ESessionOptions, CancellationToken)"/> opens.
 /// </summary>
 internal static class TraceCacheReplayHarness
 {

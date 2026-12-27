@@ -119,18 +119,46 @@ public sealed class AgentDeviceDaemonStartTests
         Assert.Same(cause, failure);
     }
 
-    [Fact]
-    public async Task Doctor_settles_as_cancelled_when_interrupted_during_the_daemon_start()
+    private static MobilePrepareInfo PrepareInfo() =>
+        new()
+        {
+            RunId = "run-1",
+            TargetName = "ios",
+            ProjectRoot = Harness.ProjectRoot,
+            Slots = 1,
+            Env = new Dictionary<string, string?>(),
+            App = new MobileAppDeclaration { BundleId = "Settings" },
+            Log = _ => { },
+        };
+
+    [Theory]
+    [InlineData("provision")]
+    [InlineData("doctor")]
+    [InlineData("prepare")]
+    public async Task Settles_as_cancelled_when_interrupted_during_the_daemon_start(string step)
     {
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var never = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var engine = Engine(_ =>
         {
-            started.SetResult();
+            started.TrySetResult();
             return never.Task;
         });
         using var controller = new CancellationTokenSource();
-        var pending = engine.DoctorAsync(Info(), controller.Token);
+        var pending = step switch
+        {
+            "provision" => (Task)engine.PrepareAsync(PrepareInfo(), controller.Token),
+            "doctor" => engine.DoctorAsync(Info(), controller.Token),
+            "prepare" => engine.Definition.Start!(
+                new EngineStartOptions<MobileResource>
+                {
+                    ProjectRoot = Harness.ProjectRoot,
+                    Signal = controller.Token,
+                    OnNotice = _ => { },
+                }
+            ),
+            _ => throw new ArgumentOutOfRangeException(nameof(step)),
+        };
         await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await controller.CancelAsync();
         var failure = await Assert.ThrowsAsync<EngineException>(() => pending);

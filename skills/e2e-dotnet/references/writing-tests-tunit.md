@@ -68,7 +68,8 @@ public sealed class BillingTests : E2ETest
   other adapters. The commit waits for TUnit's end-of-test event, because the
   hook's failure is in the test result only then.
 - The first attempt can replay. The attempts of `[Retry]` run live and still
-  record.
+  record. `[Repeat]` runs the test again, and each run's repeat number reaches
+  `report.json` and the run events.
 - The default cache title is the class and method name with every argument
   (`[Arguments]`, a data source) in full, so each row keeps its own replay.
   Override `CacheTitle(TestContext)` to change it.

@@ -30,7 +30,7 @@ internal sealed record ContextHosting(
     IReadOnlyList<string> Sessions,
     EngineSessions Worker,
     IReadOnlyDictionary<string, string?>? Env,
-    Func<string, Func<int, int?>, SessionTargetRuntime?, AgentCacheContext?> Cache,
+    Func<string, Func<int, int?>, SessionTargetRuntime?, object?, AgentCacheContext?> Cache,
     Func<string, SessionTargetRuntime?>? Target = null,
     ReserveHost? ReserveHost = null,
     IReadOnlyDictionary<string, string?>? RunEnvironment = null,
@@ -46,7 +46,7 @@ internal sealed record SessionTargetRuntime(
     EngineAppInfo? HookApp,
     string? AppIdentity,
     string? TargetAppIdentity,
-    CacheTargetIdentity? CacheTarget = null
+    Func<object?, CacheTargetIdentity>? ReplayTarget = null
 )
 {
     /// <summary>The values of the services the target sees (upstream's <c>servicesForTarget</c>).</summary>
@@ -101,10 +101,18 @@ internal sealed record SessionTargetRuntime(
             definition is not null ? Sessions.TargetIdentity(target.Name, target.Platform, definition, resolvedApp)
             : handle is not null ? Sessions.TargetIdentity(target.Name, target.Platform, handle, resolvedApp)
             : Sessions.TargetIdentity(target.Name, target.Platform, engine!, resolvedApp);
-        var replayIdentity =
-            definition is not null ? Sessions.ReplayIdentity(target.Name, target.Platform, definition, resolvedApp)
-            : handle is not null ? Sessions.ReplayIdentity(target.Name, target.Platform, handle, resolvedApp)
-            : Sessions.ReplayIdentity(target.Name, target.Platform, engine!, resolvedApp);
+        // What keys the recordings of a context opened here, with that context's own overrides.
+        CacheTargetIdentity ReplayTarget(object? overrides)
+        {
+            var replay =
+                definition is not null
+                    ? Sessions.ReplayIdentity(target.Name, target.Platform, definition, resolvedApp, overrides)
+                : handle is not null
+                    ? Sessions.ReplayIdentity(target.Name, target.Platform, handle, resolvedApp, overrides)
+                : Sessions.ReplayIdentity(target.Name, target.Platform, engine!, resolvedApp, overrides);
+            return new CacheTargetIdentity(replay.TargetId, replay.Platform, replay.EngineName, replay.AppIdentity);
+        }
+
         return new SessionTargetRuntime(
             served,
             engine,
@@ -113,12 +121,7 @@ internal sealed record SessionTargetRuntime(
             hookApp,
             identity.AppIdentity,
             appIdentity,
-            new CacheTargetIdentity(
-                replayIdentity.TargetId,
-                replayIdentity.Platform,
-                replayIdentity.EngineName,
-                replayIdentity.AppIdentity
-            )
+            ReplayTarget
         )
         {
             Services = services,
@@ -450,7 +453,7 @@ internal sealed class MadeContexts : IContextMaker
                 HookApp = destination.HookApp,
                 AppIdentity = destination.AppIdentity,
                 TargetAppIdentity = destination.TargetAppIdentity,
-                ReplayAppIdentity = destination.CacheTarget?.AppIdentity,
+                ReplayAppIdentity = destination.ReplayTarget?.Invoke(options.Overrides).AppIdentity,
                 // The destination's own services, never the test's: its agent tools and context.Services read these.
                 Services = destination.Services,
             };
@@ -737,7 +740,7 @@ internal sealed class MadeContexts : IContextMaker
             Cache = null,
             CacheEnabled = false,
             CacheMode = CacheMode.Off,
-            AgentCache = _hosting.Cache(key, guest.Placed, destination),
+            AgentCache = _hosting.Cache(key, guest.Placed, destination, overrides),
             SoftFailures = _hosting.Soft,
             // No session deadline of its own: the test's ends it, through the seat's signal.
             TestTimeout = Timeout.InfiniteTimeSpan,

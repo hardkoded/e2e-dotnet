@@ -421,7 +421,7 @@ public Func<object?, JsonObject?>? ReplayProfile { get; init; }
 
 
 Effective non-secret settings that distinguish replays, including factory defaults. Null for the default profile. Upstream's
-`replayProfile`; the port has no per-launch overrides, so it takes none.
+`replayProfile`. It takes the launch's own overrides; left unset, those overrides are the profile.
 
 **Value:** [Func&lt;object, JsonObject&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
 
