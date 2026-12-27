@@ -2,7 +2,9 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections;
 using System.Globalization;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Encodings.Web;
@@ -68,7 +70,7 @@ internal static class Sessions
     /// The identity replay cache entries key on (upstream's <c>replayIdentity</c>): <see cref="TargetIdentity(string, string, IEngine, ResolvedApp)"/>
     /// with the engine's replay profile, the non-secret settings that change what the agent sees, folded into the app identity. A profile partitions
     /// recordings only: a login can still move between profiles on the same app. <paramref name="overrides"/> are the launch's own, which
-    /// the engine folds into its profile.
+    /// the engine folds into its profile; for an engine that declares no replay profile, they are the profile.
     /// </summary>
     public static SessionIdentity ReplayIdentity(
         string targetName,
@@ -76,7 +78,7 @@ internal static class Sessions
         IEngine engine,
         ResolvedApp app,
         object? overrides = null
-    ) => WithProfile(TargetIdentity(targetName, platform, engine, app), engine.ReplayProfile(overrides));
+    ) => WithProfile(TargetIdentity(targetName, platform, engine, app), engine.ReplayProfile, overrides);
 
     /// <summary><see cref="ReplayIdentity(string, string, IEngine, ResolvedApp, object)"/> for an engine handle.</summary>
     public static SessionIdentity ReplayIdentity(
@@ -85,7 +87,7 @@ internal static class Sessions
         EngineHandle engine,
         ResolvedApp app,
         object? overrides = null
-    ) => WithProfile(TargetIdentity(targetName, platform, engine, app), engine.ReplayProfile?.Invoke(overrides));
+    ) => WithProfile(TargetIdentity(targetName, platform, engine, app), engine.ReplayProfile, overrides);
 
     /// <summary><see cref="ReplayIdentity(string, string, IEngine, ResolvedApp, object)"/> for a v2 engine.</summary>
     public static SessionIdentity ReplayIdentity(
@@ -94,7 +96,13 @@ internal static class Sessions
         IEngineDefinition engine,
         ResolvedApp app,
         object? overrides = null
-    ) => WithProfile(TargetIdentity(targetName, platform, engine, app), engine.ReplayProfile?.Invoke(overrides));
+    ) => WithProfile(TargetIdentity(targetName, platform, engine, app), engine.ReplayProfile, overrides);
+
+    /// <summary>
+    /// The replay profile of an engine that declares none: the launch's overrides themselves (the fallback of upstream's
+    /// <c>replayIdentity</c>). .NET-only holder: upstream's overrides are already a plain object, the port's are typed.
+    /// </summary>
+    internal static JsonObject? OverridesProfile(object? overrides) => (JsonObject?)ProfileValue(overrides);
 
     /// <summary>
     /// Whose storage a Blob is: the engine and its version, the platform, and the app's identity, as a string
@@ -106,15 +114,66 @@ internal static class Sessions
             new[] { identity.EngineName, identity.EngineVersion, identity.Platform, identity.AppIdentity }
         );
 
-    private static SessionIdentity WithProfile(SessionIdentity identity, JsonObject? profile) =>
-        profile is null || profile.Count == 0
-            ? identity
-            : identity with
-            {
-                AppIdentity = Ids.CanonicalDigest(
-                    new JsonObject { ["app"] = identity.AppIdentity, ["profile"] = profile.DeepClone() }
-                ),
-            };
+    private static SessionIdentity WithProfile(
+        SessionIdentity identity,
+        Func<object?, JsonObject?>? replayProfile,
+        object? overrides
+    )
+    {
+        try
+        {
+            var profile = replayProfile is null ? OverridesProfile(overrides) : replayProfile(overrides);
+            return profile is null || profile.Count == 0
+                ? identity
+                : identity with
+                {
+                    AppIdentity = Ids.CanonicalDigest(
+                        new JsonObject { ["app"] = identity.AppIdentity, ["profile"] = profile.DeepClone() }
+                    ),
+                };
+        }
+        catch (Exception cause) when (cause is not OperationCanceledException)
+        {
+            throw OpeningRedaction.Sanitize(cause);
+        }
+    }
+
+    // Walks what each value is at run time, as the overrides check does, so a property declared as a base type keeps its own fields. A property
+    // left null is upstream's left-out undefined, so it is dropped; a null dictionary entry is a JSON null and stays.
+    private static JsonNode? ProfileValue(object? value) =>
+        value switch
+        {
+            null => null,
+            JsonNode node => node.DeepClone(),
+            string or bool or Enum or decimal or JsonElement => JsonSerializer.SerializeToNode(value, value.GetType()),
+            _ when value.GetType().IsPrimitive => JsonSerializer.SerializeToNode(value, value.GetType()),
+            IDictionary entries => new JsonObject(
+                entries
+                    .Keys.Cast<object>()
+                    .Select(key =>
+                        KeyValuePair.Create(
+                            Convert.ToString(key, CultureInfo.InvariantCulture)!,
+                            ProfileValue(entries[key])
+                        )
+                    )
+            ),
+            IEnumerable items => new JsonArray([.. items.Cast<object?>().Select(ProfileValue)]),
+            _ => new JsonObject(
+                value
+                    .GetType()
+                    .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                    .Where(property => property.CanRead && property.GetIndexParameters().Length == 0)
+                    .Select(property => (property.Name, Value: property.GetValue(value)))
+                    .Concat(
+                        value
+                            .GetType()
+                            .GetFields(BindingFlags.Public | BindingFlags.Instance)
+                            .Select(field => (field.Name, Value: field.GetValue(value)))
+                    )
+                    .Where(member => member.Value is not null)
+                    .Select(member => KeyValuePair.Create(member.Name, ProfileValue(member.Value)))
+            ),
+        };
 
     private static SessionIdentity TargetIdentity(
         string targetName,

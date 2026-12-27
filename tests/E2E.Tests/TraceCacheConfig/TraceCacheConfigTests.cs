@@ -7,9 +7,8 @@ using E2E.Engine;
 namespace E2E.Tests.TraceCacheConfig;
 
 /// <summary>
-/// The <c>it</c>s outside any <c>describe</c> in <c>packages/e2e/tests/unit/trace-cache-config.test.ts</c> that cover the replay profile.
-/// Both are partial: the port has no per-launch <c>overrides</c>, so the <c>replayIdentity(target, overrides)</c> assertions are not
-/// written, and a profile is a <c>JsonObject</c>, so the "non-JSON replay profile" case cannot be written.
+/// The <c>it</c> outside any <c>describe</c> in <c>packages/e2e/tests/unit/trace-cache-config.test.ts</c> that covers the replay profile. Its
+/// neighbour "rejects non-JSON replay profiles" is not ported: a profile is a <c>JsonObject</c>, so the case cannot be written.
 /// </summary>
 public sealed class TraceCacheConfigTests
 {
@@ -28,7 +27,7 @@ public sealed class TraceCacheConfigTests
     }
 
     [Fact]
-    public void Partial_keys_web_replays_by_effective_settings_and_keeps_saved_storage_independent_of_the_profile()
+    public void Keys_web_replays_by_effective_settings_and_keeps_saved_storage_independent_of_the_profile()
     {
         var (target, app) = Resolve();
         var web = new WebEngineAdapter();
@@ -40,37 +39,44 @@ public sealed class TraceCacheConfigTests
                 TimezoneId = "Europe/Warsaw",
             }
         );
-        string Key(WebEngineAdapter engine) =>
-            Sessions.ReplayIdentity(target.Name, target.Platform, engine, app).AppIdentity;
+        var profile = new WebLaunchOptions
+        {
+            Viewport = new WebViewport(390, 844),
+            Locale = "pl-PL",
+            TimezoneId = "Europe/Warsaw",
+        };
+        string Key(WebEngineAdapter engine, object? overrides = null) =>
+            Sessions.ReplayIdentity(target.Name, target.Platform, engine, app, overrides).AppIdentity;
 
         var key = Key(narrow);
-        Assert.NotEqual(Key(web), key);
-        Assert.Equal(Key(web), Sessions.ReplayIdentity(target.Name, target.Platform, web, app).AppIdentity);
+        Assert.Equal(key, Key(web, profile));
+        Assert.Equal(Key(web), Key(web, new WebLaunchOptions { DedicatedProcess = true }));
+        Assert.Equal(
+            key,
+            Key(
+                new WebEngineAdapter(
+                    new WebEngineOptions
+                    {
+                        Viewport = new WebViewport(390, 844),
+                        Locale = "pl-PL",
+                        TimezoneId = "Europe/Warsaw",
+                        DedicatedProcess = true,
+                    }
+                )
+            )
+        );
+        Assert.Equal(key, Key(narrow, new WebLaunchOptions()));
+        Assert.Equal(Key(web), Key(web, new WebLaunchOptions { Viewport = new WebViewport(1280, 720) }));
         foreach (
             var change in new[]
             {
-                new WebEngineOptions
-                {
-                    Viewport = new WebViewport(1280, 844),
-                    Locale = "pl-PL",
-                    TimezoneId = "Europe/Warsaw",
-                },
-                new WebEngineOptions
-                {
-                    Viewport = new WebViewport(390, 844),
-                    Locale = "de-DE",
-                    TimezoneId = "Europe/Warsaw",
-                },
-                new WebEngineOptions
-                {
-                    Viewport = new WebViewport(390, 844),
-                    Locale = "pl-PL",
-                    TimezoneId = "UTC",
-                },
+                new WebLaunchOptions { Viewport = new WebViewport(1280, 844) },
+                new WebLaunchOptions { Locale = "de-DE" },
+                new WebLaunchOptions { TimezoneId = "UTC" },
             }
         )
         {
-            Assert.NotEqual(key, Key(new WebEngineAdapter(change)));
+            Assert.NotEqual(key, Key(narrow, change));
         }
 
         Assert.Equal(
