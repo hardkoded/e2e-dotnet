@@ -20,7 +20,7 @@ public sealed class WebMouse
 
 
 Pointer input on one tab, in CSS pixels, whether or not it is the active one. Read as `screen.Members<WebScreenMembers>().Mouse`.
-A call the page does not answer within the action timeout fails with `ACTION_MAY_HAVE_COMMITTED`: the input may have reached the page.
+A call the page does not answer within the action timeout fails with `ACTION_FAILED`, and the input may still have reached the page.
 Upstream's `WebMouse` (`web/fixtures.ts`), built by `tabMouse` of `web/page-members.ts`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)

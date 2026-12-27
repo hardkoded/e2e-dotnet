@@ -188,7 +188,8 @@ public class PageMembers
     )
     {
         var api = $"{_owner}.{member}";
-        // The engine's work is bounded by `budget`, which the operation carries; a member without one keeps the operation's own.
+        // The engine's work is bounded by `budget`, which the operation carries; a member without one keeps the operation's own. The step owns no
+        // deadline, so the engine's ends the call, and says of an input that it may have reached the page.
         var limit = budget is null ? null : _context.ResolvedBudget(budget);
         OperationContext Bounded(OperationContext operation) =>
             limit is { } timeout ? operation with { Timeout = timeout } : operation;
@@ -200,7 +201,6 @@ public class PageMembers
                 label,
                 () => InOperationAsync(Bounded(_context.Operation()), cancellationToken, body),
                 verifies ? true : null,
-                // The engine's own budget on the operation ends the call, and names an input that may have reached the page.
                 EngineStepBudget.None
             );
         }
@@ -210,7 +210,7 @@ public class PageMembers
             {
                 Name = api,
                 Label = _ => label,
-                Timeout = _ => budget ?? EngineStepBudget.None,
+                Timeout = _ => EngineStepBudget.None,
                 Verifies = verifies,
             },
             call =>
@@ -388,7 +388,7 @@ public sealed class WebScreenMembers : PageMembers
 
 /// <summary>
 /// Pointer input on one tab, in CSS pixels, whether or not it is the active one. Read as <c>screen.Members&lt;WebScreenMembers&gt;().Mouse</c>.
-/// A call the page does not answer within the action timeout fails with <c>ACTION_MAY_HAVE_COMMITTED</c>: the input may have reached the page.
+/// A call the page does not answer within the action timeout fails with <c>ACTION_FAILED</c>, and the input may still have reached the page.
 /// Upstream's <c>WebMouse</c> (<c>web/fixtures.ts</c>), built by <c>tabMouse</c> of <c>web/page-members.ts</c>.
 /// </summary>
 public sealed class WebMouse

@@ -116,7 +116,7 @@ Persistent recovery does not support `Headers`, `BasicAuth`, `Touchscreen = true
 `Screen.NavigateAsync()` and the first navigation of `App.OpenAsync()` wait for `DOMContentLoaded` by default, so a stalled image does not hold them. `Screen.BackAsync()`, `WebContext.ForwardAsync()`, and `WebContext.ReloadAsync()` wait for `load`, and so do each web screen's own `ReloadAsync()` and `ForwardAsync()` (`screen.Members<WebScreenMembers>()`), which act on that screen's tab whichever tab is active, within the navigation timeout or `ActionOptions.Timeout`, as upstream's `screen.reload` and `screen.forward`:
 
 ```csharp
-var popup = await Context.WaitForScreenAsync();
+var popup = await Context.WaitForScreenAsync(() => Screen.GetByRole("link", "Open the report").TapAsync());
 var members = popup.Members<WebScreenMembers>();
 await members.ReloadAsync();
 await members.ForwardAsync(new ActionOptions { Timeout = TimeSpan.FromSeconds(5) });
