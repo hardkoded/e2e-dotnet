@@ -761,6 +761,14 @@ internal static class Selector
             .Where(pair => pair.Test.Kind == TestKind.Setup)
             .Select(pair => $"{pair.Target.Name}::{pair.Test.Id}")
             .ToHashSet(StringComparer.Ordinal);
+        var runnableSetups = pairs
+            .Where(pair =>
+                pair.Test.Kind == TestKind.Setup
+                && pair.Disposition != Disposition.Skip
+                && !Records.IsOffTarget(pair.Skip?.Cause)
+            )
+            .Select(pair => $"{pair.Target.Name}::{pair.Test.Id}")
+            .ToHashSet(StringComparer.Ordinal);
         // Each needed setup, by target and producer, with the sessions a selected test consumes from it.
         var neededSetups = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
         foreach (var pair in pairs)
@@ -797,6 +805,12 @@ internal static class Selector
             }
 
             var key = $"{pair.Target.Name}::{producer.Id}";
+            // A consumer that may run on another target asks nothing of this one that this one cannot give.
+            if (pair.Test.TargetUnknown && !runnableSetups.Contains(key))
+            {
+                return;
+            }
+
             if (!setupPairs.Contains(key))
             {
                 // Upstream says which `tests` glob to add; here the setup test's fixture names another target.

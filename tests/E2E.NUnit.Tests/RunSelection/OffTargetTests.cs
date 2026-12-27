@@ -151,6 +151,35 @@ public sealed class OffTargetTests
     }
 
     [Test]
+    public async Task Selects_a_test_of_unknown_target_on_every_target()
+    {
+        var discovered = await Placed(typeof(SecondTargetFixture));
+        var runs = discovered.Single(each => each.Title == nameof(SecondTargetFixture.Runs_here));
+        var setup = runs with { Key = "setup", TypeName = "SignInSetup", Title = "Signs_in", Saves = ["signed in"] };
+        var consumer = runs with
+        {
+            Target = null,
+            Scope = new TestTargetOptions { Sessions = ["signed in"] },
+        };
+
+        var selection = await HostTestFilters.ExcludeAsync(
+            OffTargetResults.Config,
+            [],
+            null,
+            [setup, consumer],
+            _ => { },
+            CancellationToken.None
+        );
+
+        Assert.That(selection.Excluded, Is.Empty);
+        Assert.That(selection.Targets!.Select(target => target.Name), Is.EqualTo(new[] { "web", "other" }));
+        Assert.That(
+            selection.Pairs!.Where(pair => pair.Test.Title == runs.Title).Select(pair => pair.Target.Name),
+            Is.EqualTo(new[] { "web", "other" })
+        );
+    }
+
+    [Test]
     public void Reports_a_fixme_test_on_its_fixtures_target()
     {
         var verdict = NestedRun.Run(nameof(SecondTargetFixture.Fixme_here));

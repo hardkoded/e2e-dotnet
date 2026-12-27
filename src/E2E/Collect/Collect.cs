@@ -71,6 +71,12 @@ internal sealed record CollectedTest
     /// </summary>
     public string? FixtureTarget { get; init; }
 
+    /// <summary>
+    /// Whether a framework run of several targets could not tell which one the test's fixture names, so it has a pair on each and none of them
+    /// says it runs there. .NET-only.
+    /// </summary>
+    public bool TargetUnknown { get; init; }
+
     public string? SerialId { get; init; }
 
     public TestMode Mode { get; init; } = TestMode.Normal;

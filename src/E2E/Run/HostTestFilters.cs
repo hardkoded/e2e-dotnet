@@ -182,7 +182,7 @@ internal static class HostTestFilters
             config.AllSecrets.Select(secret => (secret.Name, secret.Value)).ToList(),
             out var keys,
             [.. config.Targets.Select(target => target.Name)],
-            targets is null ? null : DefaultTarget(config).Name
+            targets is { Count: > 1 }
         );
 
         // The previous run's report is read where this run will write its own, before anything replaces it; no report is NO_LAST_RUN.
@@ -298,7 +298,8 @@ internal static class HostTestFilters
         }
     }
 
-    // The targets the tests run on, by name, an unplaced one on the default target; null when none was placed and the config declares only one.
+    // The targets the tests run on, by name; null when none was placed and the config declares only one. A test no fixture placed may run on any
+    // of them, so it takes them all, the default first.
     private static IReadOnlyList<TargetConfig>? PlacedTargets(
         E2EConfig config,
         IReadOnlyList<DiscoveredTest> discovered
@@ -309,8 +310,13 @@ internal static class HostTestFilters
             return null;
         }
 
-        var fallback = DefaultTarget(config);
-        return [.. discovered.Select(test => test.Target ?? fallback).DistinctBy(target => target.Name)];
+        var placed = discovered.Where(test => test.Target is not null).Select(test => test.Target!);
+        if (discovered.Any(test => test.Target is null))
+        {
+            placed = [DefaultTarget(config), .. placed, .. config.Targets];
+        }
+
+        return [.. placed.DistinctBy(target => target.Name)];
     }
 
     /// <summary>
@@ -582,7 +588,7 @@ internal static class HostTestFilters
         IReadOnlyList<(string Name, string Value)> secrets,
         out Dictionary<string, string> keys,
         IReadOnlyList<string>? targetNames = null,
-        string? defaultTarget = null
+        bool unknownTargets = false
     )
     {
         keys = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -633,8 +639,8 @@ internal static class HostTestFilters
                 new CollectedTest
                 {
                     Kind = test.Saves is null ? TestKind.Test : TestKind.Setup,
-                    // An unplaced setup test stays on every target, so a consumer's target always finds it.
-                    FixtureTarget = test.Target?.Name ?? (test.Saves is null ? defaultTarget : null),
+                    FixtureTarget = test.Target?.Name,
+                    TargetUnknown = unknownTargets && test.Target is null,
                     Sessions = test.Saves ?? [],
                     Title = test.Title,
                     TitlePath = [test.TypeName, test.Title],

@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Reflection;
 using E2E.Engine;
 using E2E.Internal;
 using E2E.Reports;
@@ -403,7 +404,7 @@ public abstract class E2EFixture
     /// collection pairs a test with its targets, and <c>select</c> leaves an off-target pair out of the plan). Only a config with several
     /// targets, or a test that names platforms or targets, needs the fixture to be asked, and each class is built once for that. A class whose
     /// constructor takes anything but interfaces (which get null), or that cannot answer, leaves its tests unplaced: they are planned on
-    /// the default target and judged again as they start. .NET-only.
+    /// an unknown target: planned on the default one, selected on every one, and judged again as they start. .NET-only.
     /// </summary>
     internal static async Task<IReadOnlyList<DiscoveredTest>> PlaceAsync(
         IReadOnlyList<DiscoveredTest> discovered,
@@ -453,7 +454,13 @@ public abstract class E2EFixture
             .MinBy(each => each.GetParameters().Length);
         try
         {
-            return constructor?.Invoke(new object?[constructor.GetParameters().Length]) as E2EFixture;
+            // Unwrapped, so a cancellation the constructor throws reaches the filter below as itself.
+            return constructor?.Invoke(
+                    BindingFlags.DoNotWrapExceptions,
+                    null,
+                    new object?[constructor.GetParameters().Length],
+                    null
+                ) as E2EFixture;
         }
 #pragma warning disable CA1031 // The plan is an estimate: a fixture's code that throws must not stop the run, and its test reports the failure.
         catch (Exception ex) when (ex is not OperationCanceledException)
