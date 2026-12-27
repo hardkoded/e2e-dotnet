@@ -150,7 +150,12 @@ internal static class Sessions
             IDictionary entries => new JsonObject(
                 entries
                     .Keys.Cast<object>()
-                    .Select(key => KeyValuePair.Create(key.ToString()!, ProfileValue(entries[key])))
+                    .Select(key =>
+                        KeyValuePair.Create(
+                            Convert.ToString(key, CultureInfo.InvariantCulture)!,
+                            ProfileValue(entries[key])
+                        )
+                    )
             ),
             IEnumerable items => new JsonArray([.. items.Cast<object?>().Select(ProfileValue)]),
             _ => new JsonObject(

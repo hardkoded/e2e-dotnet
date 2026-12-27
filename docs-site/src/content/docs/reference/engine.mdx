@@ -315,7 +315,7 @@ public Task<IReadOnlyList<EngineDoctorCheck>> DoctorAsync(EngineDoctorInfo info,
 
 Use `IEngine.ReplayProfile()` (`Engine<T>.ReplayProfile`, `EngineSpec.ReplayProfile`) to identify settings that change what the agent sees. Return a `JsonObject` containing only non-secret values after applying the engine defaults, or `null` for the default settings. The replay cache folds the profile into the app identity its entries key on, so a recording made with one profile never serves another. `WebEngineAdapter` includes the browser, viewport, locale, timezone, and `Touchscreen` when they differ from the defaults, and `ColorScheme` and `ReducedMotion` when they are set; `ElectronEngine` includes `Touchscreen` when it is on. This hook only affects agent replay. It doesn't restrict storage transfer.
 
-The hook takes the launch's own overrides (`ContextOptions.Overrides`). An engine that declares no replay profile keys its recordings on those overrides, so launches with different overrides don't share recordings. Declare the hook and return `null` when the overrides don't change what the agent sees, as the mobile engine does for its device.
+The hook takes the launch's own overrides (`ContextOptions.Overrides`). An engine that declares no replay profile keys its recordings on those overrides, so launches with different overrides don't share recordings. A declared hook still returns the effective settings, factory ones included, when an override doesn't change what the agent sees: leave only that override out of the profile, and return `null` only when the effective settings are the default. The mobile engine always returns `null`, because a device doesn't change what the agent sees.
 
 #### StartAsync
 
