@@ -1768,11 +1768,12 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             ((WebSession)EngineSession.Unwrap(session)).OpenAppAsync(options, operation, operation.Signal);
 
     /// <summary>
-    /// What this engine adds over an attempt: each screen's <c>screen.Keyboard</c> as a <see cref="WebKeyboard"/>, whose
-    /// <c>TypeAsync</c> takes <see cref="WebTypeOptions.Delay"/> and types paced on the test's budget. Upstream's <c>extend.keyboard</c>.
+    /// What this engine adds over an attempt: <c>goto</c>, <c>url</c>, and <c>evaluate</c> on <c>context</c> and each screen, each screen's
+    /// queries (<see cref="WebScreenMembers"/>), and its <c>screen.Keyboard</c> as a <see cref="WebKeyboard"/>, whose <c>TypeAsync</c> takes
+    /// <see cref="WebTypeOptions.Delay"/> and types paced on the test's budget. Upstream's <c>extend</c> (<c>chromium/surface.ts</c>).
     /// </summary>
     Func<IEngineSession, EngineStepFactory, Screen, EngineExtension>? IEngine.Extend =>
-        (session, _, _) =>
+        (session, step, screen) =>
         {
             var web =
                 EngineSession.Unwrap(session) as WebSession
@@ -1780,8 +1781,13 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     "WORKER_PROTOCOL",
                     "a web engine builds its extension from the web session it started"
                 );
+            // .NET-only: the in-tree path's `ContextMembers` and `ScreenMembers` win over these until the hosts open the v2 handle (#4533).
+            static EngineFixtureContext FixtureOf(Screen root, string? screenId) =>
+                new(root, () => OperationContext.Test with { Timeout = root.Engine.ActionTimeout, Screen = screenId });
             return new EngineExtension
             {
+                Context = new PageMembers(web, FixtureOf(screen, null), "context", step),
+                Screen = (own, info, screenStep) => new WebScreenMembers(web, FixtureOf(own, info.Id), screenStep),
                 Keyboard = (core, _, screenStep) =>
                     WebKeyboard.Create(
                         core,
