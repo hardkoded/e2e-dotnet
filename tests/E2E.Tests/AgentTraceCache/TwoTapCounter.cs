@@ -26,6 +26,36 @@ internal static class TwoTapCounter
         public List<ReplayedPrefix?> Prefixes { get; } = [];
     }
 
+    /// <summary>The check upstream's <c>twoTapExecutor</c> records: the counter status reads exactly 2.</summary>
+    public static ReplayCheck CounterCheck() =>
+        new()
+        {
+            Role = "status",
+            Name = "Counter",
+            Check = "exact",
+            Expected = "2",
+        };
+
+    private static ModelResponse Done() =>
+        ModelResponses.Call(
+            VerdictTool.Name,
+            new
+            {
+                status = "passed",
+                summary = "The counter shows 2.",
+                verify = new object[]
+                {
+                    new
+                    {
+                        role = "status",
+                        name = "Counter",
+                        check = "exact",
+                        expected = "2",
+                    },
+                },
+            }
+        );
+
     /// <summary>
     /// Upstream's <c>twoTapExecutor</c>: taps Increment until the counter reads 2, resuming after any replayed prefix rather than redoing it.
     /// No model.
@@ -51,7 +81,10 @@ internal static class TwoTapCounter
                 observation.Text,
                 "\"Counter\"[^\\n]*(text|value)=\"2\"|status[^\\n]*\"2\""
             )
-                ? ExecutorKit.Passed("the counter shows 2")
+                ? ExecutorKit.Passed("the counter shows 2") with
+                {
+                    Verify = [CounterCheck()],
+                }
                 : ExecutorKit.Failed("the counter did not reach 2");
         }) { Version = "test", Cache = cache };
     }
@@ -90,9 +123,7 @@ internal static class TwoTapCounter
             var tapped = request.Messages.Count(message =>
                 message.Role == "tool" && message.Content!.Contains("Tapped", StringComparison.Ordinal)
             );
-            return replayed + tapped >= 2
-                ? ModelResponses.Done("passed", "The counter shows 2.")
-                : ModelResponses.Tap("button", "Increment");
+            return replayed + tapped >= 2 ? Done() : ModelResponses.Tap("button", "Increment");
         });
     }
 

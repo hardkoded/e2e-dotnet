@@ -12,9 +12,11 @@ namespace ElectronTestbed.E2ETests.Fixture;
 public sealed class TheAppNotRunningTests : TestbedTest
 {
     [Fact]
-    public async Task Has_no_active_window_to_hand_out()
+    public async Task Refuses_screen_reads_before_app_open()
     {
-        var thrown = await Assert.ThrowsAnyAsync<E2EException>(ActiveScreenAsync);
-        Assert.Equal("INVALID_STATE", thrown.Code);
+        var url = await RefusedAsync(() => Screen.Members<ElectronScreenMembers>().UrlAsync());
+        Assert.Equal("APP_NOT_OPEN", url.Code);
+        Assert.Contains("the app is not running: open it with app.open()", url.Message, StringComparison.Ordinal);
+        Assert.Equal("UNSUPPORTED_CAPABILITY", (await RefusedAsync(() => Screen.NavigateAsync("/orders"))).Code);
     }
 }

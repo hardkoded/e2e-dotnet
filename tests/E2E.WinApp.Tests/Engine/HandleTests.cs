@@ -45,7 +45,7 @@ public sealed class HandleTests
     }
 
     [Fact]
-    public async Task Opens_a_handle_that_launches_the_pinned_app_and_declares_the_window_fixture()
+    public async Task Opens_a_handle_that_launches_the_pinned_app_and_adds_the_window_to_context()
     {
         await using var harness = new Harness();
         var engine = WinAppEngine.Create(harness.Engine);
@@ -59,7 +59,6 @@ public sealed class HandleTests
         Assert.Null(handle.Back);
         var extension = handle.Extend!(null!, null!);
         Assert.IsType<Window>(extension.Context);
-        Assert.Contains(WinAppEngine.FixtureName, extension.Aliases!.Keys);
         await handle.Dispose!(Dispose);
         await worker.Dispose(Dispose);
     }

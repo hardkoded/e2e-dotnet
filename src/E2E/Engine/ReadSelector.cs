@@ -48,8 +48,8 @@ internal static partial class ReadSelector
 
     /// <summary>
     /// Whether <paramref name="expression"/> filters on <c>checked</c> or <c>selected</c> with a raw <c>role=</c> selector that Playwright
-    /// can match away from the page's main world, in a part or inside a quoted nested selector body. Such a locator must not end in
-    /// <c>e2e-read</c>: a main-world engine in a chain moves the
+    /// can match away from the page's main world, in a part or inside a quoted nested selector body. Where <c>e2e-read</c> runs in the main
+    /// world (Firefox, WebKit, a plain Playwright Chromium page), such a locator must not end in it: a main-world engine in a chain moves the
     /// whole query there, where Playwright's role selector reads those states through getters the page may define on a control. An
     /// expression that needs a main-world engine anyway, a semantic query, keeps <c>e2e-read</c> and filters those states through
     /// <see cref="NativeStateSelector"/> instead. .NET-only: upstream's Chromium engine matches these selectors itself, through the native
@@ -890,7 +890,8 @@ internal static partial class ReadSelector
     public static readonly string HasClosedShadowRootsFrameFunction = $$"""() => {{UnbridgedClosedShadowRoots}}""";
 
     /// <summary>
-    /// <see cref="ReadElementsFunction"/> for the matches of a utility-world query: null, which sends the locate to the main-world path,
+    /// <see cref="ReadElementsFunction"/> for the matches of a utility-world query where <c>e2e-read</c> runs in the main world (Firefox and
+    /// WebKit; on Chromium it reads in the query itself): null, which sends the locate to the main-world path,
     /// when the page removed a match between the query and this read, or when the document recorded a closed shadow root the utility
     /// world has no bridge to see (an older document). .NET-only.
     /// </summary>
@@ -918,7 +919,8 @@ internal static partial class ReadSelector
     /// The engine behind <c>e2e-read=&lt;json&gt;</c>: each query root is a match of the locator before it, returned as is after the reader's
     /// node read of it is recorded under the body's token. The reader is embedded as source because a selector engine is one self-contained
     /// page function, and built for each query, as upstream calls the reader once per read, so its memo caches never outlive a query. It
-    /// runs in the main world (not as a content script) so the take function, which Playwright evaluates there, finds what it recorded.
+    /// runs in the same world as the take function, so it finds what was recorded: the engine world on Chromium (as a content script), the
+    /// main world elsewhere.
     /// Upstream's <c>READ_SELECTOR_ENGINE_SOURCE</c>.
     /// </summary>
     public static readonly string ReadSelectorEngineSource = $$"""

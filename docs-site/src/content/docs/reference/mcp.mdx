@@ -233,7 +233,7 @@ A failed test opens the session with its failure: the failing line with the code
 - **Test lines.** The test's own steps print no [test line](#test_lines). `test_lines` returns the lines after the test stopped.
 - **Teardown.** The test's `[TearDown]` methods and the final app-error check run at `close_session`, or when the session closes on its own; the contexts the test left open close then. Their failures show as `Cleanup` lines, with `(afterEach)` when they came from the test's teardown, as upstream's standalone test does. A refusal a `[TearDown]` raises (for example `UNSUPPORTED_CAPABILITY` from a context it creates on a silent engine) is cleanup output at `close_session`, not an `open_session` refusal. Fixture-level `[OneTimeTearDown]` and run-level app-command shutdown still run when the test stops rather than at `close_session`; keep anything a `[TearDown]` needs out of fixture-level teardown while inspecting a session.
 - **Rerun.** Build the test project, `close_session`, then `open_session {test}` again. The assembly loads again on every `open_session`, so a rebuilt test runs as it is now.
-- **Replay cache.** The test reads and writes the cache as a run's first attempt. A failure evicts the entries no check confirmed.
+- **Replay cache.** The test reads and writes the cache as a run's first attempt: steps replay, and a new recording is saved once the test body passes. A failure evicts the entries no later check confirmed.
 - **Not part of it.** No test result, report, trace page, or [app log file](/reference/config/#app-log-files).
 - **Several sessions.** Test code in two sessions takes turns: a second `open_session {test}` waits for the one before it.
 

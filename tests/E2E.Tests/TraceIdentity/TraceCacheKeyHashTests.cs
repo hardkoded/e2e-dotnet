@@ -82,7 +82,7 @@ public sealed partial class TraceCacheKeyHashTests
     public void Hashes_a_fixed_key_to_the_same_value_across_releases()
     {
         Assert.Equal(
-            "188b2eac7970db5ddd1a3f5c43c7ec3dc39324f4982f657384e0ef86367cfe60",
+            "49d12c51ea0ec709083b2a97035423129c6820705dc96c233f835c107fe42cc6",
             Identity.TraceCacheKeyHash(Identity.BuildTraceCacheKey(Parts))
         );
         var withParams = Parts with
@@ -96,7 +96,7 @@ public sealed partial class TraceCacheKeyHashTests
             Agent = new CacheAgentIdentity("buyer", null),
         };
         Assert.Equal(
-            "c59a3889ac4fb971f6e0b813d5e137988e42f2cf1f73dd83c23bf01b7b13b062",
+            "bb802eb70348f8e970a9b1205449173dfbeb8d593c0d95a0adeecd05223f0cc4",
             Identity.TraceCacheKeyHash(Identity.BuildTraceCacheKey(withParams))
         );
     }

@@ -6,6 +6,8 @@ using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using E2E.Engine;
+using E2E.Reports;
+using E2E.Tests.AgentAct;
 using static E2E.Tests.CoreTests;
 using static E2E.Tests.ToolLoopPrefix.ToolLoopPrefixHelpers;
 
@@ -71,6 +73,53 @@ public sealed class ToolLoopPrefixOnAnthropicTests
                 StringComparison.Ordinal
             )
         );
+    }
+
+    [Fact]
+    public async Task Drops_signed_thinking_when_a_rejected_replay_check_leaves_only_observation_tools()
+    {
+        var handler = new RecordingHandler(
+            Answer(
+                1,
+                "complete_step",
+                new
+                {
+                    status = "passed",
+                    summary = "done",
+                    verify = new[] { new { node = "n1", check = "exact" } },
+                }
+            )
+        ).Then(HttpStatusCode.OK, Done(2));
+        using var http = new HttpClient(handler);
+        using var model = new AnthropicModel(
+            new AnthropicModelOptions { Model = "claude-opus-5.5", ApiKey = "k" },
+            http
+        );
+        var correcting = false;
+        var context = AgentStepContextFactory.Create(
+            verbs: new HashSet<ExecutorVerb> { ExecutorVerb.Tap },
+            observe: () =>
+                new ExecutorObservation("#n1 button \"Pay\"")
+                {
+                    Revision = "1",
+                    Viewport = new TraceViewport(800, 600),
+                },
+            recordChecks: _ =>
+            {
+                correcting = true;
+                return ReplayCheckDecision.Reject("Payment not observed");
+            },
+            verifyOnly: () => correcting,
+            model: model
+        );
+
+        var verdict = await DefaultAgent.CreateBuiltInAgent().RunStepAsync(context, CancellationToken.None);
+
+        Assert.Equal(StepVerdictStatus.Passed, verdict.Status);
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.Contains("tap", ToolNames(handler.Requests[0]));
+        Assert.DoesNotContain("tap", ToolNames(handler.Requests[1]));
+        Assert.Empty(ReplayedThinking(handler.Requests[1]));
     }
 
     [Fact]

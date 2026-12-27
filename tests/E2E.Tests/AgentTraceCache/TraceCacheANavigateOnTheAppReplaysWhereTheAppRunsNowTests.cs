@@ -59,7 +59,18 @@ public sealed class TraceCacheANavigateOnTheAppReplaysWhereTheAppRunsNowTests
             }
 
             await context.Actions.NavigateAsync(href, token);
-            return Passed($"opened {href}");
+            return Passed($"opened {href}") with
+            {
+                Verify =
+                [
+                    new ReplayCheck
+                    {
+                        Role = "heading",
+                        Name = "About",
+                        Check = "visible",
+                    },
+                ],
+            };
         }) { Version = "test" };
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions

@@ -76,7 +76,28 @@ internal static class ExecutorKit
         });
     }
 
-    public static StepVerdict Passed(string summary) => new(StepVerdictStatus.Passed, summary);
+    /// <summary>A passed verdict, with the replay checks it proposes when recording (upstream's <c>verify</c>).</summary>
+    public static StepVerdict Passed(string summary, params ReplayCheck[] verify) =>
+        new(StepVerdictStatus.Passed, summary, Verify: verify.Length == 0 ? null : verify);
+
+    /// <summary>Upstream's <c>{ role: 'status', name, check, expected }</c> check, the form most tests record.</summary>
+    public static ReplayCheck StatusExact(string name, string expected) =>
+        new()
+        {
+            Role = "status",
+            Name = name,
+            Check = "exact",
+            Expected = expected,
+        };
+
+    /// <summary>Upstream's <c>{ role, name, check: 'visible' }</c> check.</summary>
+    public static ReplayCheck StatusVisible(string name) =>
+        new()
+        {
+            Role = "status",
+            Name = name,
+            Check = "visible",
+        };
 
     public static StepVerdict Failed(string summary, string? code = null) =>
         new(StepVerdictStatus.Failed, summary, code);

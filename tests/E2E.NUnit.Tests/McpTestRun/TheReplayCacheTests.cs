@@ -30,9 +30,31 @@ public sealed class TheReplayCacheTests
             var tapped = request.Messages.Count(message =>
                 message.Role == "tool" && message.Content!.Contains("Tapped", StringComparison.Ordinal)
             );
-            return tapped >= 2
-                ? ModelResponses.Done("passed", "The counter shows 2.")
-                : ModelResponses.Tap("button", "Increment");
+            if (tapped < 2)
+            {
+                return ModelResponses.Tap("button", "Increment");
+            }
+
+            return request.System.Contains("Return verify", StringComparison.Ordinal)
+                ? ModelResponses.Call(
+                    E2E.VerdictTool.Name,
+                    new
+                    {
+                        status = "passed",
+                        summary = "The counter shows 2.",
+                        verify = new object[]
+                        {
+                            new
+                            {
+                                role = "status",
+                                name = "Count",
+                                check = "exact",
+                                expected = "2",
+                            },
+                        },
+                    }
+                )
+                : ModelResponses.Done("passed", "The counter shows 2.");
         });
         var host = E2EConfig
             .Parse("""{ "cache": { "mode": "read-write", "dir": ".e2e/cache" } }""", directory, _ => null)

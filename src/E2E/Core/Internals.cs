@@ -17,12 +17,12 @@ internal sealed class FailureWatch
     /// <summary>The <c>onProgress</c> hook the session's attempt reports its steps to.</summary>
     public void OnProgress(StepProgress progress)
     {
-        // Only an agent step's failure implicates recordings: a program catches a locator's timeout on purpose, to branch.
+        // Only an agent or verifying step's failure implicates recordings: a program catches a locator's timeout on purpose, to branch.
         if (
             progress.Phase != StepProgressPhase.End
-            || progress.Kind != StepKind.Agent
             || progress.Status is null or StepStatus.Passed
             || _steps is null
+            || (progress.Kind is not (StepKind.Agent or StepKind.Assertion) && !progress.Verifies)
         )
         {
             return;
@@ -53,7 +53,7 @@ internal sealed class FailureWatch
     {
         lock (_failures)
         {
-            return new AttemptSettlement(steps.LastVerifiedStepIndex, false, [.. _failures, .. soft]);
+            return new AttemptSettlement(steps.LastVerifiedStepIndex, false, [.. _failures, .. soft], Passed: true);
         }
     }
 }

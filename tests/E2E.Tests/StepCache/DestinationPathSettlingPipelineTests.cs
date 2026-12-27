@@ -19,7 +19,7 @@ public sealed class DestinationPathSettlingPipelineTests
             new FileStepCache(directory),
             "/pricing",
             Saved,
-            Script(ModelResponses.Tap("link", "Create project"))
+            Script(ModelResponses.Tap("link", "Create project"), PassedWith("Done.", SavedCheckSpec))
         );
 
         // The link now stays on the pricing page, so the recorded destination never shows up.

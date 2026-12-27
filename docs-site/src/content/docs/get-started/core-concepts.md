@@ -56,11 +56,11 @@ public async Task Places_an_order_with_a_saved_card()
 }
 ```
 
-- **Wait after setup, assert at the end.** When setup uses `ActAsync`, end setup with a wait for the starting state, and check the final outcome in the assert block. Any later passing wait or check confirms earlier goals for the [replay cache](/features/caching/).
+- **Wait after setup, assert at the end.** When setup uses `ActAsync`, end setup with a wait for the starting state, and check the final outcome in the assert block. If the test fails later, that wait also lets the [replay cache](/features/caching/) keep the setup goals.
 - **Match the UI's wording.** Use the labels and terms that actually appear on screen.
 - **Pass data in `Params`.** For a password, pass a `Secret` so the model never gets its value as text.
 
-`E2ETest` starts a `WebEngineAdapter` session for each `[Test]`. Override `CreateEngineDefinition` with `DocumentEngine.Create(world)` when the test should not open a browser, or override `CreateEngine` with a `WebEngineAdapter` whose `Connect` attaches to a remote Chromium over CDP (see [Recovering a CDP transport](/reference/web/#recovering-a-cdp-transport)), or whose `Browser` leases hosted browsers (see [Hosted browsers](/reference/web/#hosted-browsers)). An `act` that a later `assert`, `waitFor`, or locator `Expect` verifies is recorded. The next run replays those actions with no model calls until the screen no longer matches. See [Self-healing tests](/features/caching/#self-healing-tests). In `read-write` mode, when the test ends, verified acts are written and unverified acts that recorded or replayed are evicted, whether it passed, failed, or was skipped. A model outage leaves existing entries in place, unless a failure on the app implicated them too, and an `E2ETest` run whose cancellation token was cancelled writes and evicts nothing. A `Standalone` attempt that is disposed without completion still writes and evicts, even when its token was cancelled. `read-only` and `cache.strict` never write or evict. `[Retry]` runs the later attempts live, and they still record. Tests that never call the agent need no model. A judgment (`AssertAsync`, `WaitForAsync`, `ExtractAsync`) reads the text snapshot of the screen and where it is: the path on the app, or the whole address off it. The address is evidence only for a claim about the URL or route, and a `WaitForAsync` judges again when the address changes, unless `Vision = VisionMode.Only` withholds the tree. Pass `Vision = VisionMode.On` to show it a masked screenshot too, or `VisionMode.Only` for the screenshot alone, when the answer is in pixels. After a test fills a `Secret`, no pixels reach a model. Screenshots kept as artifacts stay on and mask secure fields only.
+`E2ETest` starts a `WebEngineAdapter` session for each `[Test]`. Override `CreateEngineDefinition` with `DocumentEngine.Create(world)` when the test should not open a browser, or override `CreateEngine` with a `WebEngineAdapter` whose `Connect` attaches to a remote Chromium over CDP (see [Recovering a CDP transport](/reference/web/#recovering-a-cdp-transport)), or whose `Browser` leases hosted browsers (see [Hosted browsers](/reference/web/#hosted-browsers)). An `ActAsync` whose replay checks pass is recorded; a later passing `assert`, `waitFor`, or locator `Expect` keeps its recording when the test fails later. The next run replays those actions and runs the checks with no model calls until the screen no longer matches. See [Self-healing tests](/features/caching/#self-healing-tests). In `read-write` mode, when the test ends, completed acts whose replay checks passed are written when the test passes or a later passing check confirmed them; an act that recorded or replayed but was not confirmed is evicted on a failure. A model outage leaves existing entries in place, unless a failure on the app implicated them too, and an `E2ETest` run whose cancellation token was cancelled writes and evicts nothing. A `Standalone` attempt that is disposed without completion still writes and evicts, even when its token was cancelled. `read-only` and `cache.strict` never write or evict. `[Retry]` runs the later attempts live, and they still record. Tests that never call the agent need no model. A judgment (`AssertAsync`, `WaitForAsync`, `ExtractAsync`) reads the text snapshot of the screen and where it is: the path on the app, or the whole address off it. The address is evidence only for a claim about the URL or route, and a `WaitForAsync` judges again when the address changes, unless `Vision = VisionMode.Only` withholds the tree. Pass `Vision = VisionMode.On` to show it a masked screenshot too, or `VisionMode.Only` for the screenshot alone, when the answer is in pixels. After a test fills a `Secret`, no pixels reach a model. Screenshots kept as artifacts stay on and mask secure fields only.
 
 ### xUnit v3
 
@@ -124,7 +124,7 @@ Every timeout in milliseconds (`timeout`, `launchTimeout`, `actionTimeout`, `exp
 
 `failOnSkippedFailure` (a boolean, false by default) and `maxDuration` (a positive integer of milliseconds, at most `2147483647`, unset by default) are accepted and checked as upstream does: `failOnSkippedFailure must be a boolean`, `maxDuration must be a positive safe integer of milliseconds, got ...`. The port has no runner, so it only carries them (`E2EConfig.FailOnSkippedFailure`, `E2EConfig.MaxDuration`); the test framework decides the exit code and when a run stops. Neither changes the replay cache.
 
-`ignoreSnapshots` (a boolean, false by default; `ignoreSnapshots must be a boolean` otherwise) passes every `Expect.That(...).ToHaveScreenshotAsync()` without comparing, for a machine with no stored screenshots of its own, such as a Mac when CI stores Linux ones. The matcher still checks its arguments, then passes without reading the screen or a stored screenshot, and `.Not` passes too. It writes nothing, with `E2E_UPDATE_SNAPSHOTS=1` too. The step stays in the report, labeled `<subject> vs <name>.png (ignored)`, and it verifies like the pass it stands for, so a replay-cache recording it follows is kept as checked. `E2E_IGNORE_SNAPSHOTS=1` (upstream's `--ignore-snapshots`) turns it on for one run, and no variable turns it off. A fixture can override `IgnoreSnapshots`, and `E2EConfig.IgnoreSnapshots` holds the value. It does not change the replay cache digest. `E2E_SINCE_LAST_RUN=1` (upstream's `--since-last-run`) keeps the passes of such a run apart from those of a run that compares them.
+`ignoreSnapshots` (a boolean, false by default; `ignoreSnapshots must be a boolean` otherwise) passes every `Expect.That(...).ToHaveScreenshotAsync()` without comparing, for a machine with no stored screenshots of its own, such as a Mac when CI stores Linux ones. The matcher still checks its arguments, then passes without reading the screen or a stored screenshot, and `.Not` passes too. It writes nothing, with `E2E_UPDATE_SNAPSHOTS=1` too. The step stays in the report, labeled `<subject> vs <name>.png (ignored)`, and it verifies like the pass it stands for: when a later step fails in the same attempt, an `ActAsync` recording made before the skipped comparison is still saved. `E2E_IGNORE_SNAPSHOTS=1` (upstream's `--ignore-snapshots`) turns it on for one run, and no variable turns it off. A fixture can override `IgnoreSnapshots`, and `E2EConfig.IgnoreSnapshots` holds the value. It does not change the replay cache digest. `E2E_SINCE_LAST_RUN=1` (upstream's `--since-last-run`) keeps the passes of such a run apart from those of a run that compares them.
 
 A device test declares its app on the target, `"targets": [{ "platform": "ios", "app": { "bundleId": "com.example.app", "appPath": "build/App.app" } }]`, and derives from `MobileAppTest` of `E2E.Mobile.NUnit`, `E2E.Mobile.XUnit.V3`, or `E2E.Mobile.TUnit`.
 
@@ -236,8 +236,8 @@ how `Secret` values are kept from a model.
 
 For a complex flow, describe the steps toward one outcome in plain
 English. See [Goals](#goals) for when to
-split the flow into calls and wait for an intermediate state. A verified
-`ActAsync` step is recorded and replays cleanly (see
+split the flow into calls and wait for an intermediate state. A passing
+`ActAsync` step records checks that prove it worked and replays cleanly (see
 [Caching & self-healing](/features/caching/)).
 
 ### When to use agentic assertions?
@@ -307,10 +307,10 @@ or use locators for those actions. An `Expect` after `Agent.ActAsync` catches
 a goal that passed the wrong way.
 
 Model calls add latency, cost, and occasional mistakes. The
-[replay cache](/features/caching/) solves most of that by replaying recorded
-`Agent.ActAsync` actions with zero model calls, while assertions always run
-live. When the UI changes and a recording no longer matches, the agent steps
-in to adapt unless you enable `cache.strict`. See
+[replay cache](/features/caching/) can skip model calls for recorded
+`Agent.ActAsync` actions on an unchanged screen, while assertions still run
+live. When the UI changes and a recording or check no longer matches, the
+agent steps in to adapt unless you enable `cache.strict`. See
 [Self-healing tests](/features/caching/#self-healing-tests).
 
 #

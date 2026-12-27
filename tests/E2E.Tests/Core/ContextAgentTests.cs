@@ -52,7 +52,10 @@ public sealed class ContextAgentTests : IAsyncLifetime
     internal static DocumentWorld Shop() => Shop(null);
 
     /// <summary><see cref="Shop()"/> that tells <paramref name="onAddToCart"/> when the "Add to cart" button is tapped, as the engine runs the tap.</summary>
-    internal static DocumentWorld Shop(Action? onAddToCart) => new DocumentWorld().Map("/", page =>
+    internal static DocumentWorld Shop(Action? onAddToCart) => Shop(onAddToCart, null);
+
+    /// <summary><see cref="Shop()"/> with an echo of <paramref name="echoed"/> on a paragraph, beside a password field.</summary>
+    internal static DocumentWorld Shop(Action? onAddToCart, string? echoed) => new DocumentWorld().Map("/", page =>
         {
             var paid = new DocumentElement
             {
@@ -97,6 +100,18 @@ public sealed class ContextAgentTests : IAsyncLifetime
             );
             page.Roots.Add(cart);
             page.Roots.Add(paid);
+            if (echoed is not null)
+            {
+                page.Roots.Add(
+                    new DocumentElement
+                    {
+                        Role = "textbox",
+                        Name = "Password",
+                        Value = "",
+                    }
+                );
+                page.Roots.Add(new DocumentElement { Role = "paragraph", Text = echoed });
+            }
         });
 
     /// <summary>Upstream's <c>scripted()</c>: a brain that adds to cart, checks the coupon, and pays.</summary>
@@ -110,7 +125,7 @@ public sealed class ContextAgentTests : IAsyncLifetime
             var observation = await context.ObserveAsync();
             await context.Actions.CheckAsync(TargetFor(observation.Text, "checkbox \"Apply coupon SAVE10\""), true);
             await Tap(context, "button \"Pay now\"");
-            return Passed("paid");
+            return Passed("paid", StatusVisible("Paid"));
         });
         return (brain, () => Volatile.Read(ref calls));
     }
@@ -255,6 +270,111 @@ public sealed class ContextAgentTests : IAsyncLifetime
         Assert.Contains("environment changed", stale.Message, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData("assertion", "ASSERTION_FAILED")]
+    [InlineData("locator.waitFor", "LOCATOR_NOT_FOUND")]
+    public async Task Withholds_a_new_recording_when_standalone_api_fails_before_close(string api, string code)
+    {
+        var (brain, _) = Scripted();
+        var cacheDir = Path.Combine(_dir, "cache");
+        var session = await HostOf(DocumentEngine.Create(Shop()), Cached(brain, cacheDir));
+        await session.Screen.NavigateAsync("/");
+        await session.Agent.ActAsync("checkout with the coupon");
+        E2EException failure;
+        if (api == "assertion")
+        {
+            failure = await Assert.ThrowsAnyAsync<E2EException>(() =>
+                Expect
+                    .That(session.Screen.GetByRole("status", "Paid"))
+                    .ToHaveTextAsync("Refunded", timeout: TimeSpan.FromMilliseconds(100))
+            );
+        }
+        else
+        {
+            failure = await Assert.ThrowsAnyAsync<E2EException>(() =>
+                session
+                    .Screen.GetByRole("status", "Refunded")
+                    .WaitForAsync(new LocatorWaitForOptions { Timeout = TimeSpan.FromMilliseconds(100) })
+            );
+        }
+
+        Assert.Equal(code, failure.Code);
+        await session.CloseAsync();
+
+        Assert.Empty(Recordings(cacheDir));
+    }
+
+    [Fact]
+    public async Task Replays_a_read_only_custom_store_without_writing_or_evicting_entries()
+    {
+        var (brain, _) = Scripted();
+        var cacheDir = Path.Combine(_dir, "cache");
+        var original = await HostOf(DocumentEngine.Create(Shop()), Cached(brain, cacheDir));
+        await original.Screen.NavigateAsync("/");
+        await original.Agent.ActAsync("checkout with the coupon");
+        await original.Screen.GetByRole("status", "Paid").WaitForAsync();
+        await original.CloseAsync();
+
+        var store = new ReadOnlySpy(new FileStepCache(cacheDir));
+        var options = new LaunchOptions
+        {
+            Agents = new Dictionary<string, AgentOptions> { ["default"] = new AgentOptions { Executor = brain } },
+            Cache = new CacheConfig { Store = store },
+        };
+        var replay = await HostOf(DocumentEngine.Create(Shop()), options);
+        await replay.Screen.NavigateAsync("/");
+        Assert.Equal("self-finalized", (await replay.Agent.ActAsync("checkout with the coupon")).Cache?.Mode);
+        var missing = await Assert.ThrowsAnyAsync<E2EException>(() =>
+            replay
+                .Screen.GetByRole("status", "Refunded")
+                .WaitForAsync(new LocatorWaitForOptions { Timeout = TimeSpan.FromMilliseconds(100) })
+        );
+        Assert.Equal("LOCATOR_NOT_FOUND", missing.Code);
+        await replay.CloseAsync();
+
+        var fresh = await HostOf(DocumentEngine.Create(Shop()), options);
+        await fresh.Screen.NavigateAsync("/");
+        await fresh.Agent.ActAsync("checkout with the coupon");
+        await fresh.Screen.GetByRole("status", "Paid").WaitForAsync();
+        await fresh.CloseAsync();
+
+        Assert.Equal(0, store.Writes);
+        Assert.Equal(0, store.Deletes);
+        Assert.Single(Recordings(cacheDir));
+    }
+
+    [Fact]
+    public async Task Withholds_a_staged_trace_containing_a_secret_that_resolves_before_flush()
+    {
+        const string value = "spring invoice token";
+        var (brain, _) = Scripted();
+        var executor = new TestExecutor("scripted", async (context, token) =>
+        {
+            var verdict = await brain.RunStepAsync(context, token);
+            return verdict with { Summary = "paid using " + value };
+        });
+        var cacheDir = Path.Combine(_dir, "cache");
+        var options = Cached(executor, cacheDir) with
+        {
+            SecretProviders = new Dictionary<string, SecretProvider>
+            {
+                ["INVOICE_TOKEN"] = _ => Task.FromResult(value),
+            },
+        };
+        var session = await HostOf(DocumentEngine.Create(Shop(null, value)), options);
+        await session.Screen.NavigateAsync("/");
+        var result = await session.Agent.ActAsync("checkout with the coupon");
+        Assert.Contains(value, result.Summary, StringComparison.Ordinal);
+        await session.Screen.GetByLabel("Password").FillAsync(session.Secrets.Get("INVOICE_TOKEN"));
+        var tree = await session.Screen.TreeAsync();
+        Assert.Contains("<secret:INVOICE_TOKEN>", tree, StringComparison.Ordinal);
+        Assert.DoesNotContain(value, tree, StringComparison.Ordinal);
+        await session.Screen.GetByRole("status", "Paid").WaitForAsync();
+        await session.CloseAsync();
+
+        Assert.Empty(Recordings(cacheDir));
+    }
+
     [Fact]
     public async Task Keeps_a_confirmed_recording_when_the_context_closes_after_a_failure_the_program_caught()
     {
@@ -325,7 +445,10 @@ public sealed class ContextAgentTests : IAsyncLifetime
         // A context that closes between a replay and its check leaves the recording alone.
         await Round(
             async (agent, _) =>
-                Assert.Equal("self-finalized", (await agent.ActAsync("checkout with the coupon")).Cache?.Mode)
+            {
+                await Fails(agent);
+                Assert.Equal("self-finalized", (await agent.ActAsync("checkout with the coupon")).Cache?.Mode);
+            }
         );
         Assert.Single(Recordings(cacheDir));
         // So does a replay that a check confirms after a failure.
@@ -374,5 +497,28 @@ public sealed class ContextAgentTests : IAsyncLifetime
         var noModel = await Assert.ThrowsAsync<AgentException>(() => context.Agent.ActAsync("anything"));
         Assert.Equal("MODEL_UNAVAILABLE", noModel.Code);
         await context.CloseAsync();
+    }
+
+    private sealed class ReadOnlySpy(FileStepCache inner) : IStepCache
+    {
+        public bool Writable => false;
+
+        public int Writes { get; private set; }
+
+        public int Deletes { get; private set; }
+
+        public CacheLookup Read(string key) => inner.Read(key);
+
+        public int? Write(string key, CacheEntry entry)
+        {
+            Writes++;
+            return inner.Write(key, entry);
+        }
+
+        public void Delete(string key)
+        {
+            Deletes++;
+            inner.Delete(key);
+        }
     }
 }

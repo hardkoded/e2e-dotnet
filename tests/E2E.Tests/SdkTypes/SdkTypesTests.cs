@@ -84,6 +84,32 @@ public sealed class SdkTypesTests
         Assert.Equal(typeof(string), typeof(AgentTools).GetField(nameof(AgentTools.VerdictRules))!.FieldType);
     }
 
+    // "const recorder = createVerdictTool('act', { checks: executorContext.recordChecks ?? false });
+    // recorder.verdict()?.verify satisfies readonly ReplayCheck[] | undefined; executorContext.verifyOnly satisfies boolean | undefined."
+    [Fact]
+    public void Partial_a_verdict_tool_offers_replay_checks_and_an_executor_knows_when_it_only_verifies()
+    {
+        Assert.True(typeof(VerdictToolOptions).IsPublic);
+        Assert.Equal(
+            typeof(bool),
+            typeof(VerdictToolOptions).GetProperty(nameof(VerdictToolOptions.Checks))!.PropertyType
+        );
+        Assert.Equal(
+            typeof(RecordChecksDelegate),
+            typeof(VerdictToolOptions).GetProperty(nameof(VerdictToolOptions.RecordChecks))!.PropertyType
+        );
+        var recorder = AgentTools.CreateVerdictTool(ExecutorStepKind.Act, new VerdictToolOptions { Checks = true });
+        Assert.IsType<ModelTool>(recorder.Tool);
+        Assert.Equal(
+            typeof(IReadOnlyList<ReplayCheck>),
+            typeof(StepVerdict).GetProperty(nameof(StepVerdict.Verify))!.PropertyType
+        );
+        Assert.Equal(
+            typeof(bool),
+            typeof(StepExecutorContext).GetProperty(nameof(StepExecutorContext.VerifyOnly))!.PropertyType
+        );
+    }
+
     // "A runtime hard stop narrows to the AgentError the step rethrows untouched."
     [Fact]
     public void Partial_a_runtime_hard_stop_is_told_apart_from_a_failure()

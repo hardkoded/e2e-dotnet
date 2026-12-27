@@ -14,15 +14,15 @@ public sealed class AnAppThatQuitsOnItsOwnTests : TestbedTest
     private const string QuitSoon = "({ app: main }) => setTimeout(() => main.quit(), 50)";
 
     [Fact]
-    public async Task Relaunches_with_app_restart_and_ends_the_test_cleanly()
+    public async Task Relaunches_with_app_open_and_ends_the_test_cleanly()
     {
         await App.OpenAsync();
         await Screen.GetByTestId("username").FillAsync("ada");
-        await ElectronContext.EvaluateAsync(QuitSoon);
+        await ElectronApp.EvaluateAsync(QuitSoon);
         await Expect.Poll(async () => (await ScreenContext.ScreensAsync()).Count).ToBeAsync(0);
         await App.RestartAsync();
         await Expect.That(Screen.GetByTestId("status")).ToHaveTextAsync("Not signed in");
-        await ElectronContext.EvaluateAsync(QuitSoon);
+        await ElectronApp.EvaluateAsync(QuitSoon);
         await Expect.Poll(async () => (await ScreenContext.ScreensAsync()).Count).ToBeAsync(0);
     }
 }

@@ -30,13 +30,13 @@ executor's own budget prevented a verdict about the app, and it always carries a
 ## Constructors
 
 <a id="E2E_StepVerdict__ctor_"></a>
-<a id="E2E_StepVerdict__ctor_E2E_StepVerdictStatus_System_String_System_String_"></a>
+<a id="E2E_StepVerdict__ctor_E2E_StepVerdictStatus_System_String_System_String_System_Collections_Generic_IReadOnlyList_E2E_ReplayCheck__"></a>
 
-### StepVerdict(StepVerdictStatus, string, string?)
+### `StepVerdict(StepVerdictStatus, string, string?, IReadOnlyList<ReplayCheck>?)`
 
 
 ```csharp
-public StepVerdict(StepVerdictStatus Status, string Summary, string? ErrorCode = null)
+public StepVerdict(StepVerdictStatus Status, string Summary, string? ErrorCode = null, IReadOnlyList<ReplayCheck>? Verify = null)
 ```
 
 
@@ -51,6 +51,7 @@ executor's own budget prevented a verdict about the app, and it always carries a
 | `Status` | [StepVerdictStatus](/api/E2E/StepVerdictStatus/) | How the step ended. |
 | `Summary` | [string](https://learn.microsoft.com/dotnet/api/system.string) | What happened, in a sentence or two. Never empty. |
 | `ErrorCode` | [string](https://learn.microsoft.com/dotnet/api/system.string) | The agent error code, such as `ASSERTION_FAILED`. A passed verdict carries none. |
+| `Verify` | [IReadOnlyList&lt;ReplayCheck&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1) | Passed `act` verdicts on a step with [RecordChecks](/api/E2E/StepExecutorContext/#E2E_StepExecutorContext_RecordChecks) only: up to six checks of the screen the step ended on, which a cached replay of the step must pass. The harness validates them and caches no replay when they are missing or invalid; the verdict itself stands either way. |
 
 ## Properties
 
@@ -98,3 +99,20 @@ public string Summary { get; init; }
 What happened, in a sentence or two. Never empty.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
+
+<a id="E2E_StepVerdict_Verify_"></a>
+<a id="E2E_StepVerdict_Verify"></a>
+
+### Verify
+
+
+```csharp
+public IReadOnlyList<ReplayCheck>? Verify { get; init; }
+```
+
+
+Passed `act` verdicts on a step with [RecordChecks](/api/E2E/StepExecutorContext/#E2E_StepExecutorContext_RecordChecks) only: up to six checks of the screen the
+step ended on, which a cached replay of the step must pass. The harness validates them and caches no replay when they are missing or
+invalid; the verdict itself stands either way.
+
+**Value:** [IReadOnlyList&lt;ReplayCheck&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)

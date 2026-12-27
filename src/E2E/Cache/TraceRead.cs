@@ -80,13 +80,8 @@ internal static class TraceRead
         if (
             entry is null
             || entry.Schema != FileStepCache.SchemaVersion
-            || entry.Actions is not { Count: > 0 }
-            || entry.Appeared is null
-            || entry.Gone is null
+            || entry.Actions is null
             || HasNull(entry.Actions)
-            || HasNull(entry.Appeared)
-            || HasNull(entry.Gone)
-            || !entry.HasValidEndWait()
             || !entry.HasValidCaps()
             || !entry.HasValidProvenance()
             || !entry.Actions.All(IsValidAction)
@@ -95,9 +90,35 @@ internal static class TraceRead
             return null;
         }
 
+        var assertion = entry.AssertionDigest is not null;
+        if ((entry.Actions.Count == 0) != assertion || (assertion && entry.Truncated is not null))
+        {
+            return null;
+        }
+
+        // Upstream's readChecks on verify: a truncated recording or one ending at a gap may hold an empty list.
+        var last = entry.Actions.Count > 0 ? entry.Actions[^1] : null;
+        var prefix = entry.Truncated == true || last?.Kind == "tool";
+        var verify = prefix && entry.Verify is { Count: 0 } ? new List<ReplayCheck>() : Checks.ReadChecks(entry.Verify);
+        if (verify is null)
+        {
+            return null;
+        }
+
+        if (!assertion && !prefix && !Checks.CanVerify(verify, entry.Actions))
+        {
+            return null;
+        }
+
+        if (assertion && verify.Any(check => check.Check is not ("exact" or "checked" or "unchecked")))
+        {
+            return null;
+        }
+
         // Upstream's readRecordedModel: a blank or oversized attribution is dropped, and the entry still reads.
         var read = entry.Copy();
         read.RecordedBy = CacheEntry.ReadRecordedBy(entry.RecordedBy);
+        read.Verify = verify;
         return read;
     }
 
@@ -107,6 +128,7 @@ internal static class TraceRead
         && (action.Times is null or >= 2)
         && (action.Kind != "scrollUntil" || !string.IsNullOrEmpty(action.Text))
         && (action.Kind != "navigate" || !string.IsNullOrEmpty(action.Url))
+        && action.HasValidTraceFields()
         && action.HasValidInputs()
         && action.HasValidSummary()
         && action.HasValidModifiers()

@@ -2,6 +2,10 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using E2E.Internal;
+using E2E.Tests.AgentAct;
 using static E2E.Tests.AgentAct.CounterPage;
 using static E2E.Tests.AgentActSameTurnVerdict.AgentActSameTurnVerdictHelpers;
 using static E2E.Tests.CoreTests;
@@ -49,6 +53,126 @@ public sealed class AVerdictSentInTheSameTurnAsTheLastActionTests
             model.Requests[0].System,
             StringComparison.Ordinal
         );
+    }
+
+    [Fact]
+    public async Task Rejects_a_wrong_result_and_records_a_corrected_node_check_without_repeating_the_tap()
+    {
+        var directory = TempCache();
+        var turn = 0;
+        var node = "";
+        var model = new ScriptedModel(request =>
+        {
+            turn++;
+            if (turn == 1)
+            {
+                return ModelResponses.Tap("button", "Increment");
+            }
+
+            if (turn == 2)
+            {
+                var last = request.Messages.Last(message => message.Role == "tool").Content ?? "";
+                node = Regex.Match(last, @"#(\S+) status ""Counter""").Groups[1].Value;
+                Assert.NotEmpty(node);
+            }
+
+            var expected = turn == 2 ? "2" : "1";
+            return ModelResponses.Call(
+                "complete_step",
+                new
+                {
+                    status = "passed",
+                    summary = "tapped once",
+                    verify = new[]
+                    {
+                        new
+                        {
+                            node,
+                            check = "exact",
+                            expected,
+                        },
+                    },
+                }
+            );
+        });
+        var attempt = await RunAsync(
+            async ctx =>
+            {
+                await ctx.Screen.NavigateAsync("/");
+                await ctx.Agent.ActAsync("tap Increment once");
+            },
+            FixtureWorld(),
+            model,
+            cacheDirectory: directory,
+            debug: true
+        );
+
+        Assert.Null(attempt.Error);
+        Assert.Equal(3, model.Requests.Count);
+        Assert.Contains(
+            "Rejected: check 1 (exact) failed",
+            model.Requests[2].Messages.Last(message => message.Role == "tool").Content,
+            StringComparison.Ordinal
+        );
+        Assert.Equal(
+            ["complete_step", "observe", "screenshot"],
+            model.Requests[2].Tools.Select(tool => tool.Name).Order(StringComparer.Ordinal)
+        );
+        var file = Assert.Single(BillingSession.Entries(directory));
+        var entry = JsonSerializer.Deserialize<CacheEntry>(File.ReadAllText(file), JsonDefaults.Options)!;
+        var action = Assert.Single(entry.Actions);
+        Assert.Equal("tap", action.Kind);
+        var recorded = Assert.Single(entry.Verify!);
+        Assert.Equal("exact", recorded.Check);
+        Assert.Equal("1", recorded.Expected);
+        Assert.DoesNotContain(
+            "\"node\":",
+            JsonSerializer.Serialize(recorded, JsonDefaults.Options),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public async Task Does_not_cache_a_guessed_result_even_when_the_guess_happens_to_match()
+    {
+        var directory = TempCache();
+        var model = new ScriptedModel(_ =>
+            Batch(
+                ModelResponses.Tap("button", "Increment"),
+                ModelResponses.Call(
+                    "complete_step",
+                    new
+                    {
+                        status = "passed",
+                        summary = "tapped once",
+                        verify = new[]
+                        {
+                            new
+                            {
+                                role = "status",
+                                check = "exact",
+                                expected = "1",
+                            },
+                        },
+                    }
+                )
+            )
+        );
+        var attempt = await RunAsync(
+            async ctx =>
+            {
+                await ctx.Screen.NavigateAsync("/");
+                await ctx.Agent.ActAsync("tap Increment once");
+            },
+            FixtureWorld(),
+            model,
+            cacheDirectory: directory,
+            debug: true
+        );
+
+        Assert.Null(attempt.Error);
+        Assert.Single(model.Requests);
+        Assert.Empty(BillingSession.Entries(directory));
     }
 
     [Fact]

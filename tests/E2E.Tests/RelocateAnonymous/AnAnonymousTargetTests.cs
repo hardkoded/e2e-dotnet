@@ -129,7 +129,15 @@ public sealed class AnAnonymousTargetTests
                 Position = new TracePosition { Index = 0, Of = 1 },
             }
         );
-        store.Write(StepCacheHarness.Key, recorder.Finalize(StepCacheHarness.ExampleStep, "/form", "/form", [], [])!);
+        store.Write(
+            StepCacheHarness.Key,
+            recorder.Finalize(
+                StepCacheHarness.ExampleStep,
+                "/form",
+                "/form",
+                verify: [new ReplayCheck { Text = "Saved", Check = "visible" }]
+            )!
+        );
 
         var action = Assert.IsType<CacheEntry>(store.Read(StepCacheHarness.Key).Entry).Actions[0];
 

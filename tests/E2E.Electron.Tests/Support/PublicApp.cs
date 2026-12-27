@@ -33,8 +33,11 @@ internal sealed class PublicApp : IAsyncDisposable
 
     public WindowScreen Screen => Context.Screen;
 
+    /// <summary>What the Electron engine adds to the app. Upstream's members, flat on <c>app</c>.</summary>
+    public ElectronApp ElectronApp => Context.App.Members<ElectronApp>();
+
     /// <summary>The user-data directory of the app, which every process it starts gets on its command line.</summary>
-    public string UserDataDir => Electron.UserDataDir;
+    public string UserDataDir => ElectronApp.UserDataDir;
 
     /// <summary>Upstream's <c>dataUrl</c>: a URL that shows <paramref name="html"/>.</summary>
     public static string DataUrl(string html) => "data:text/html," + Uri.EscapeDataString(html);
@@ -140,10 +143,10 @@ internal sealed class PublicApp : IAsyncDisposable
         }
     }
 
-    /// <summary>A main-process function, as <c>context.app.evaluate</c>.</summary>
+    /// <summary>A main-process function, as <c>app.evaluate</c>.</summary>
     public async Task<T?> EvaluateAsync<T>(string function, object? arg = null) =>
         JsonSerializer.Deserialize<T>(
-            JsonSerializer.Serialize(await Electron.EvaluateAsync(function, arg).ConfigureAwait(false))
+            JsonSerializer.Serialize(await ElectronApp.EvaluateAsync(function, arg).ConfigureAwait(false))
         );
 
     /// <summary>A function in the page of the active window, as <c>context.screen.evaluate</c>.</summary>

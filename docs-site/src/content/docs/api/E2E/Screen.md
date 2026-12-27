@@ -128,7 +128,8 @@ public Task DoubleTapAtAsync(ScreenPoint point, ActionOptions? options = null, C
 
 Double-taps a viewport point, in CSS pixels or the device's points, with no node behind it. The engine has to declare the
 `doubleTap` pointer action; the web engine sends a primary-button double click. On a device, this sends two presses
-at the point, as `DoubleTapAsync` does on a node; their timing on iOS is in the mobile guide's known device limitations. Upstream's `screen.doubleTapAt`.
+at the point, as `DoubleTapAsync` does on a node; their timing on iOS is in the mobile guide's known device limitations. On iOS
+it refuses a point the soft keyboard covers or may cover, as `TapAtAsync` does. Upstream's `screen.doubleTapAt`.
 
 **Parameters**
 
@@ -792,7 +793,8 @@ public Task TapAtAsync(ScreenPoint point, ActionOptions? options = null, Cancell
 
 
 Taps a viewport point, in CSS pixels or the device's points, with no node behind it. The engine has to declare the `tap` pointer
-action. Upstream's `screen.tapAt`.
+action. On iOS it fails with `ACTION_FAILED` when the soft keyboard covers the point, is moving, or cannot be ruled out,
+and nothing is sent. Upstream's `screen.tapAt`.
 
 **Parameters**
 

@@ -30,7 +30,19 @@ public sealed class TraceCacheANodeOnlyATestIdMintedPerNodeIdentifiesTests
                 await context.Actions.TapAsync(TargetFor(observation.Text, target), token);
             }
 
-            return Passed("tapped");
+            return new E2E.StepVerdict(
+                E2E.StepVerdictStatus.Passed,
+                "tapped",
+                Verify:
+                [
+                    new E2E.ReplayCheck
+                    {
+                        Role = "status",
+                        Name = context.Step.Instruction == "add a node" ? "Node added" : "Node selected",
+                        Check = "visible",
+                    },
+                ]
+            );
         }) { Version = "test" };
 
     private static async Task<ActResult> RunAsync(
@@ -100,7 +112,8 @@ public sealed class TraceCacheANodeOnlyATestIdMintedPerNodeIdentifiesTests
             .Select(file => cache.Read(Path.GetFileNameWithoutExtension(file)).Entry!)
             .ToList();
         var added = entries.Single(entry => entry.Actions.FirstOrDefault() is { Kind: "tap", Name: "Add node" });
-        Assert.Equal(["status|Node added"], added.Appeared.Select(anchor => anchor.Role + "|" + anchor.Name));
+        var verify = Assert.Single(added.Verify!);
+        Assert.Equal(("status", "Node added", "visible"), (verify.Role, verify.Name, verify.Check));
         var selected = entries.Single(entry =>
             entry.Actions.FirstOrDefault() is { Kind: "tap", TestId: { } id }
             && id.StartsWith("rf__node-", StringComparison.Ordinal)

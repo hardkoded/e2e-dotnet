@@ -24,7 +24,12 @@ public sealed class TraceCacheOverlapTests
                 """{ "cache": { "mode": "read-write" }, "actionTimeout": 300, "assertionTimeout": 300, "cleanupTimeout": 2000 }""",
             Agents = new Dictionary<string, AgentOptions>
             {
-                ["default"] = new AgentOptions { Executor = IncrementExecutor.Create(calls) },
+                ["default"] = new AgentOptions
+                {
+                    Executor = OverlapExecutors.WithVerify(IncrementExecutor.Create(calls), _ =>
+                        [OverlapExecutors.CounterCheck()]
+                    ),
+                },
             },
         };
 
@@ -34,7 +39,7 @@ public sealed class TraceCacheOverlapTests
     [InlineData("same client")]
     [InlineData("other client")]
     [InlineData("nested hook")]
-    public async Task Only_saves_completed_acts_when_steps_overlap(string where)
+    public async Task Saves_both_verified_acts_when_steps_overlap(string where)
     {
         var project = RunProject.CreateProject();
         try
@@ -94,7 +99,11 @@ public sealed class TraceCacheOverlapTests
                 var acts = attempt.Steps.Where(step => step.Api == "agent.act").ToList();
                 List<(string? Actor, E2E.Reports.CacheMode? Mode, E2E.Reports.CacheWrite? Write)> expected =
                 [
-                    ("reviewer", E2E.Reports.CacheMode.Missed, E2E.Reports.CacheWrite.Unconfirmed),
+                    (
+                        "reviewer",
+                        replay ? E2E.Reports.CacheMode.SelfFinalized : E2E.Reports.CacheMode.Missed,
+                        replay ? E2E.Reports.CacheWrite.Kept : E2E.Reports.CacheWrite.Saved
+                    ),
                     (
                         null,
                         replay ? E2E.Reports.CacheMode.SelfFinalized : E2E.Reports.CacheMode.Missed,
@@ -102,10 +111,10 @@ public sealed class TraceCacheOverlapTests
                     ),
                 ];
                 Assert.Equal(expected, acts.Select(step => (step.Actor, step.Cache?.Mode, step.Cache?.Write)).ToList());
-                Assert.Single(TraceCacheFlows.ReadEntries(CacheDirectory(project)));
+                Assert.Equal(2, TraceCacheFlows.ReadEntries(CacheDirectory(project)).Count);
             }
 
-            Assert.Equal(3, calls.Count);
+            Assert.Equal(2, calls.Count);
         }
         finally
         {
@@ -114,7 +123,7 @@ public sealed class TraceCacheOverlapTests
     }
 
     [Fact]
-    public async Task Evicts_a_replay_when_the_only_check_runs_inside_the_acting_clients_hook()
+    public async Task Keeps_a_verified_replay_when_the_only_assertion_runs_inside_the_acting_clients_hook()
     {
         var project = RunProject.CreateProject();
         try
@@ -153,10 +162,10 @@ public sealed class TraceCacheOverlapTests
                 );
                 var act = Assert.Single(attempt.Steps, step => step.Api == "agent.act");
                 Assert.Equal(
-                    replay == 1 ? E2E.Reports.CacheWrite.Evicted : E2E.Reports.CacheWrite.Saved,
+                    replay == 1 ? E2E.Reports.CacheWrite.Kept : E2E.Reports.CacheWrite.Saved,
                     act.Cache?.Write
                 );
-                Assert.Equal(replay == 1 ? 0 : 1, TraceCacheFlows.ReadEntries(CacheDirectory(project)).Count);
+                Assert.Single(TraceCacheFlows.ReadEntries(CacheDirectory(project)));
             }
 
             Assert.Equal(1, calls.Count);
@@ -167,9 +176,9 @@ public sealed class TraceCacheOverlapTests
         }
     }
 
-    // .NET-only regression: the primary context's settlement follows the check-start rule (e2e-inc/e2e#3189), as a made context's does.
+    // .NET-only: after e2e-inc/e2e#3477 a passing attempt confirms its completed acts even when a check started while they ran.
     [Fact]
-    public async Task Does_not_confirm_a_primary_act_that_finishes_while_a_check_runs()
+    public async Task Saves_a_primary_act_that_finishes_while_a_check_runs()
     {
         var project = RunProject.CreateProject();
         try
@@ -206,10 +215,10 @@ public sealed class TraceCacheOverlapTests
                 attempt.Error?.Code + ": " + attempt.Error?.Message
             );
             Assert.Equal(
-                E2E.Reports.CacheWrite.Unconfirmed,
+                E2E.Reports.CacheWrite.Saved,
                 Assert.Single(attempt.Steps, step => step.Api == "agent.act").Cache?.Write
             );
-            Assert.Empty(TraceCacheFlows.ReadEntries(CacheDirectory(project)));
+            Assert.Single(TraceCacheFlows.ReadEntries(CacheDirectory(project)));
             Assert.Equal(1, calls.Count);
         }
         finally
@@ -221,8 +230,11 @@ public sealed class TraceCacheOverlapTests
     private static (TestExecutor Brain, Func<int> Calls) Brain(Func<StepExecutorContext, Task<StepVerdict>?> intercept)
     {
         var (scripted, calls) = ContextAgentTests.Scripted();
+        var checkedBrain = OverlapExecutors.WithVerify(scripted, context =>
+            context.Step.Instruction == "checkout" ? [OverlapExecutors.PaidCheck()] : null
+        );
         var brain = new TestExecutor("scripted", (context, token) =>
-            intercept(context) ?? scripted.RunStepAsync(context, token)
+            intercept(context) ?? checkedBrain.RunStepAsync(context, token)
         );
         return (brain, calls);
     }
@@ -250,7 +262,7 @@ public sealed class TraceCacheOverlapTests
                     return Failed("missing sale");
                 })
         );
-        await using var sessions = await new CheckoutSessions().StartAsync(brain);
+        await using var sessions = await new CheckoutSessions().StartAsync(brain, failsFirst ? null : "find sale");
         if (seeded)
         {
             await sessions.Seed();
@@ -299,7 +311,7 @@ public sealed class TraceCacheOverlapTests
 
         Assert.Equal(1, calls());
         var retained = sessions.Entries;
-        await using var next = await sessions.Open();
+        await using var next = await sessions.BaselineAsync();
         var result = await next.Agent.ActAsync("checkout");
         Assert.Equal(failsFirst ? (1, "self-finalized") : (0, "missed"), (retained, result.Cache?.Mode));
     }

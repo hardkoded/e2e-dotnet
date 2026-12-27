@@ -254,6 +254,8 @@ internal static class StrayRejections
             _installed = true;
         }
 
+        // Before the handler below can warn from the finalizer thread.
+        ConsoleLocks.KeepErrorWriter();
         AppDomain.CurrentDomain.FirstChanceException += (_, args) =>
         {
             var id = E2E.Attempts.CurrentAttempt()?.AttemptId;
