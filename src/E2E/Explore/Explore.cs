@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.Json.Nodes;
 using E2E.Engine;
@@ -393,35 +394,84 @@ public static class Explore
             HostRun.Notice(secrets, new RunNotice(new RunNoticeSource(), NoticeLevel.Warning, message));
         }
 
-        // The target's services start before the session opens, and a served app's URL is the service's.
-        AppAcquisition acquisition;
-        try
+        // The target's services start while its engine is prepared, under one startup signal: the first failure of either cancels the
+        // other and is the run's (upstream's `runner.ts`). A served app's URL is the service's, so the session opens once both are done.
+        using var startup = CancellationTokenSource.CreateLinkedTokenSource(runToken);
+        ExceptionDispatchInfo? startFailure = null;
+        async Task<T> StartingAsync<T>(Func<Task<T>> start)
         {
-            acquisition = await RunApps
-                .AcquireAsync(config, target, (line, _) => options.Notice?.Invoke(line), runToken, options.ForceSignal)
-                .ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            await ThrowUncaughtAsync(uncaught, ex, config, cancellationToken).ConfigureAwait(false);
-            throw;
+            try
+            {
+                return await start().ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                if (
+                    !startup.IsCancellationRequested
+                    && Interlocked.CompareExchange(ref startFailure, ExceptionDispatchInfo.Capture(ex), null) is null
+                )
+                {
+                    await startup.CancelAsync().ConfigureAwait(false);
+                }
+
+                throw;
+            }
         }
 
         var startupCleanup = new List<Exception>();
-        var (appTarget, appProcesses) = acquisition;
-        target = appTarget;
-        RunEvents.Emit(new PlanEvent(1, [(ExploreFile, target.Name, 1)]));
+        var targetName = target.Name;
+        var acquiring = StartingAsync(() =>
+            RunApps.AcquireAsync(
+                config,
+                target,
+                (line, _) => options.Notice?.Invoke(line),
+                startup.Token,
+                options.ForceSignal,
+                // Once the engine is up too, below.
+                checkAgentTools: false
+            )
+        );
+        var preparing = StartingAsync(() =>
+            Standalone.OpenWorkerAsync(
+                new StandaloneHostOptions
+                {
+                    Engine = engine,
+                    EngineHandle = handle,
+                    Definition = definition,
+                    TargetName = targetName,
+                    ProjectRoot = Path.GetFullPath(projectRoot),
+                    CleanupTimeout = config.CleanupTimeout,
+                    LaunchTimeout = config.LaunchTimeout,
+                    Notice = (_, line) => HostRun.WorkerNotice(secrets, targetName, line),
+                    CancellationToken = startup.Token,
+                    OnStartupCleanup = startupCleanup.Add,
+                }
+            )
+        );
+        await ((Task)Task.WhenAll(acquiring, preparing)).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+
+        var acquired = acquiring.IsCompletedSuccessfully ? acquiring.Result : null;
+        var host = preparing.IsCompletedSuccessfully ? preparing.Result : null;
+        var opening = false;
         var appFailures = new List<Exception>();
+        Task StopServicesAsync() =>
+            acquired?.Processes.StopAsync(appFailures.Add, options.ForceSignal) ?? Task.CompletedTask;
         var resultsDirectory = OutputLayout.Of(config.ResolveOutput(options.Output)).Results;
+        IAppProcesses appProcesses;
         StandaloneAttempt attempt;
         try
         {
+            startFailure?.Throw();
+            (target, appProcesses) = await acquiring.ConfigureAwait(false);
+            var worker = await preparing.ConfigureAwait(false);
+            RunApps.CheckAgentTools(config, acquired!.Services);
+            RunEvents.Emit(new PlanEvent(1, [(ExploreFile, target.Name, 1)]));
             var sessionOptions = new E2ESessionOptions
             {
                 Engine = engine,
                 EngineHandle = handle,
                 Definition = definition,
-                Services = acquisition.Services,
+                Services = acquired!.Services,
 
                 // The report carries the config's digest as upstream's report does: the agents built in code stand in for the file's, as a fixture's do.
                 Config = HostTestFilters.Resolve(config, [], options.Agents, target),
@@ -470,15 +520,20 @@ public static class Explore
                 AiTrace = options.AiTrace || E2EFixture.IsOn("E2E_AI_TRACE"),
             };
 
-            attempt = await Standalone
-                .OpenAttemptAsync(sessionOptions, runToken, startupCleanup.Add)
-                .ConfigureAwait(false);
+            opening = true;
+            attempt = await Standalone.OpenAttemptOnAsync(worker, sessionOptions, runToken).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
+            // A service or engine that started while the other failed is given back; a host handed to the open closed with it.
+            if (host is not null && !opening)
+            {
+                startupCleanup.AddRange(await host.CloseAsync().ConfigureAwait(false));
+            }
+
             if (startupCleanup.Count > 0 && !runToken.IsCancellationRequested)
             {
-                await appProcesses.StopAsync(appFailures.Add, options.ForceSignal).ConfigureAwait(false);
+                await StopServicesAsync().ConfigureAwait(false);
                 await uncaught.ReleaseAsync().ConfigureAwait(false);
                 throw StandaloneHost.Combine(ex, startupCleanup);
             }
@@ -495,7 +550,7 @@ public static class Explore
             }
 
             // The app this exploration started stops with it, whichever way the open failed.
-            await appProcesses.StopAsync(appFailures.Add, options.ForceSignal).ConfigureAwait(false);
+            await StopServicesAsync().ConfigureAwait(false);
             await ThrowUncaughtAsync(uncaught, ex, config, cancellationToken).ConfigureAwait(false);
             throw;
         }
