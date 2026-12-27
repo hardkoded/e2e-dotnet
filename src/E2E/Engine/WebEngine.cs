@@ -2412,8 +2412,12 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         // Orders network state changes with context publication, so a restore, reset, or reconnect never publishes a context configured before a toggle.
         private readonly SemaphoreSlim _networkGate = new(1, 1);
 
-        // Pages whose latest failed navigation's chrome-error:// commit may still be in flight when the next one starts (upstream's pendingErrorNavigation).
-        private readonly System.Collections.Concurrent.ConcurrentDictionary<IPage, bool> _pendingErrorPages = new();
+        // Pages whose latest failed navigation's chrome-error:// commit may still be in flight when the next one starts, each with the
+        // error pages it had committed before that navigation (upstream's pendingErrorNavigation.beforeCommit).
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<IPage, int> _pendingErrorPages = new();
+
+        // Upstream's `documents` of each page, counting the chrome-error:// ones.
+        private readonly ConditionalWeakTable<IPage, ErrorDocuments> _errorDocuments = new();
 
         // The emulation each page got as it appeared, so the attempt's own page is ready before it shows.
         private readonly System.Runtime.CompilerServices.ConditionalWeakTable<IPage, Task> _emulated = new();
@@ -6132,14 +6136,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         {
                             var budget = Budget("reload", cancellationToken, timeout);
                             var page = Page;
-                            var pendingError =
-                                _options.BrowserName == BrowserName.Chromium
-                                && _pendingErrorPages.TryRemove(page, out _);
-                            var wasErrorPage = pendingError
-                                // Wait briefly for a preceding failed navigation to finish committing chrome-error:// before reading reload state.
-                                ? await WaitForErrorPageCommitAsync(page, budget, cancellationToken)
-                                    .ConfigureAwait(false)
-                                : ShowsErrorPage(page);
+                            // Wait briefly for a preceding failed navigation to finish committing chrome-error:// before reading reload state.
+                            await SettlePendingErrorAsync(page, budget, cancellationToken).ConfigureAwait(false);
+                            var wasErrorPage = ShowsErrorPage(page);
 
                             try
                             {
@@ -6182,45 +6181,62 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         private static bool ShowsErrorPage(IPage page) =>
             page.Url.StartsWith("chrome-error://", StringComparison.Ordinal);
 
-        /// <summary>Waits for a preceding failed navigation on <paramref name="page"/> to commit its Chromium error page before the next navigation starts.</summary>
+        /// <summary>
+        /// Waits up to 500 ms for a preceding failed navigation on <paramref name="page"/> to commit its Chromium error page before the
+        /// next navigation starts, as upstream's <c>reload</c> does. The page may already show an earlier one, so the commits are counted.
+        /// </summary>
         private async Task SettlePendingErrorAsync(
             IPage page,
             OperationBudget budget,
             CancellationToken cancellationToken
         )
         {
-            if (_options.BrowserName == BrowserName.Chromium && _pendingErrorPages.TryRemove(page, out _))
+            if (_options.BrowserName != BrowserName.Chromium)
             {
-                await WaitForErrorPageCommitAsync(page, budget, cancellationToken).ConfigureAwait(false);
+                return;
             }
+
+            var documents = ErrorDocumentsOf(page);
+            if (_pendingErrorPages.TryRemove(page, out var beforeCommit))
+            {
+                var grace = (long)Math.Min(500, Math.Max(0, budget.Left.TotalMilliseconds));
+                var started = Environment.TickCount64;
+                while (documents.Count == beforeCommit && Environment.TickCount64 - started < grace)
+                {
+                    await Task.Delay(10, cancellationToken).ConfigureAwait(false);
+                }
+            }
+
+            documents.BeforeCommit = documents.Count;
         }
 
-        /// <summary>Waits up to 500 ms for a preceding failed navigation to commit its error page, as upstream's <c>reload</c> does; true when it shows the error page.</summary>
-        private static async Task<bool> WaitForErrorPageCommitAsync(
-            IPage page,
-            OperationBudget budget,
-            CancellationToken cancellationToken
-        )
+        /// <summary>The error pages <paramref name="page"/> commits, counted from the first call.</summary>
+        private ErrorDocuments ErrorDocumentsOf(IPage page) => _errorDocuments.GetValue(page, created =>
+            {
+                var documents = new ErrorDocuments();
+                created.FrameNavigated += (_, frame) =>
+                {
+                    if (ReferenceEquals(frame, created.MainFrame) && ShowsErrorPage(created))
+                    {
+                        documents.Count++;
+                    }
+                };
+                created.Close += (_, _) => _pendingErrorPages.TryRemove(created, out _);
+                return documents;
+            });
+
+        private sealed class ErrorDocuments
         {
-            if (ShowsErrorPage(page))
+            private volatile int _count;
+
+            public int Count
             {
-                return true;
+                get => _count;
+                set => _count = value;
             }
 
-            var grace = (long)Math.Min(500, Math.Max(0, budget.Left.TotalMilliseconds));
-            if (grace <= 0)
-            {
-                return false;
-            }
-
-            var started = Environment.TickCount64;
-            while (!ShowsErrorPage(page) && Environment.TickCount64 - started < grace)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                await Task.Delay(10, cancellationToken).ConfigureAwait(false);
-            }
-
-            return ShowsErrorPage(page);
+            // The count when the page's latest navigation started.
+            public int BeforeCommit { get; set; }
         }
 
         public Task RestartAsync(CancellationToken cancellationToken) =>
