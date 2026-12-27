@@ -75,6 +75,25 @@ public sealed class DesktopSurfaceQuittingTests : SurfaceTestBase
         Assert.True(await Gone(fake.Pid));
     }
 
+    /// <summary>
+    /// .NET-only (no upstream <c>it</c>): upstream tells a budget that ran out from a caller's cancel by the abort reason of the call's signal. The port
+    /// carries that in <see cref="DesktopOperation.TimeoutSignal"/>, which a close cut off by its budget must read as a timeout, not a cancel (#4528).
+    /// </summary>
+    [Fact]
+    public async Task Kills_nothing_on_a_context_closeApp_cut_off_by_its_budget_and_quits_the_app_on_the_next_try()
+    {
+        var (surface, fake, _) = await Launched([], new LaunchOptions { Observe = false });
+        using var spent = new CancellationTokenSource();
+        await spent.CancelAsync();
+        await Rejects(
+            surface.CloseAppAsync(Operation(timeoutMs: 5_000, signal: spent.Token, timeoutSignal: spent.Token)),
+            "OPERATION_TIMEOUT"
+        );
+        Assert.False(await Gone(fake.Pid, 300));
+        await surface.CloseAppAsync(Operation(timeoutMs: 5_000));
+        Assert.True(await Gone(fake.Pid));
+    }
+
     [Fact]
     public async Task Refuses_a_key_naming_no_quit_when_the_app_runs_on_with_no_window()
     {

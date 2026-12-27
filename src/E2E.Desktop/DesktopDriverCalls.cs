@@ -70,6 +70,12 @@ internal sealed record DriverCall
 
     public CancellationToken Signal { get; init; }
 
+    /// <summary>
+    /// .NET-only: the token that cancels when <see cref="Signal"/> ended because the budget ran out (upstream tells it by the abort reason of
+    /// <c>signal</c>). Default: never.
+    /// </summary>
+    public CancellationToken TimeoutSignal { get; init; }
+
     /// <summary>The call is given up once this budget is spent, in milliseconds.</summary>
     public required int TimeoutMs { get; init; }
 
@@ -95,7 +101,8 @@ internal sealed record DriverCall
 /// <item><term>any failure of an input that may have been delivered</term><description>ACTION_MAY_HAVE_COMMITTED</description></item>
 /// <item><term>an input still running when the operation's budget ran out</term><description>ACTION_MAY_HAVE_COMMITTED</description></item>
 /// <item><term>a read still running when the operation's budget ran out</term><description>OPERATION_TIMEOUT</description></item>
-/// <item><term>the operation's signal aborted</term><description>CANCELLED</description></item>
+/// <item><term>the operation's signal aborted, its budget ran out</term><description>ACTION_MAY_HAVE_COMMITTED (an input still running), OPERATION_TIMEOUT (a read, or a call before it started)</description></item>
+/// <item><term>the operation's signal aborted otherwise</term><description>CANCELLED</description></item>
 /// <item><term>anything else, <c>PERM_DENIED</c> included</term><description>ENGINE_FAILURE</description></item>
 /// </list>
 /// The driver states delivery on every failure (<c>disposition.delivery</c>), so the line between "refused" and "may have committed" is its own,
@@ -151,7 +158,7 @@ internal static class DesktopDriverCalls
         ArgumentNullException.ThrowIfNull(options);
         if (options.Signal.IsCancellationRequested)
         {
-            throw new EngineException("CANCELLED", $"{options.Label} was cancelled", retryable: false);
+            throw AbortError(options.Signal, options.TimeoutSignal, options.Label);
         }
 
         using var timer = new CancellationTokenSource();
@@ -191,7 +198,7 @@ internal static class DesktopDriverCalls
             options.OnCutOff?.Invoke();
             if (winner == aborted.Task)
             {
-                throw new EngineException("CANCELLED", $"{options.Label} was cancelled", retryable: false);
+                throw AbortError(options.Signal, options.TimeoutSignal, options.Label, options.Input);
             }
 
             throw options.Input
@@ -225,6 +232,34 @@ internal static class DesktopDriverCalls
         }
 
         return outcome.Data!;
+    }
+
+    /// <summary>
+    /// The engine error for a call whose signal aborted: <c>OPERATION_TIMEOUT</c> when its budget ran out (or <c>ACTION_MAY_HAVE_COMMITTED</c>
+    /// once input was sent), <c>CANCELLED</c> otherwise. Upstream's <c>abortError</c>; <paramref name="timeoutSignal"/> is .NET-only, standing for
+    /// the abort reason a <see cref="CancellationToken"/> lacks.
+    /// </summary>
+    public static EngineException AbortError(
+        CancellationToken signal,
+        CancellationToken timeoutSignal,
+        string label,
+        bool sent = false
+    )
+    {
+        if (!(signal.IsCancellationRequested && timeoutSignal.IsCancellationRequested))
+        {
+            return new EngineException("CANCELLED", $"{label} was cancelled", retryable: false);
+        }
+
+        var timeout = new EngineException("OPERATION_TIMEOUT", $"{label} timed out", retryable: false);
+        return sent
+            ? new EngineException(
+                "ACTION_MAY_HAVE_COMMITTED",
+                $"{label} timed out before the driver answered; its input may have reached the app",
+                retryable: false,
+                timeout
+            )
+            : timeout;
     }
 
     /// <summary>
