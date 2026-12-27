@@ -2253,7 +2253,7 @@ public sealed class LifecycleTests
             stalledRead.TrySetResult();
             return new TaskCompletionSource<JsonNode?>().Task;
         });
-        var session = await h.Boot();
+        await using var session = await h.Boot();
         using (var firstTimeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(350), h.Clock))
         {
             var stalled = session.RestartAsync(
