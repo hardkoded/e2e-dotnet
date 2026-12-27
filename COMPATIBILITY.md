@@ -1512,7 +1512,7 @@ The test fixtures (`E2EFixture`) build one engine per test, so they clear `Dispo
 
 ### Why an app did not open on Firefox and WebKit (issue #4589)
 
-- A navigation the browser fails is `ACTION_FAILED` (`navigation failed: ...`), as upstream's `NavigationError` is. `NavigationError` (`Engine/WebSupport.cs`) marks the failures of Playwright's `goto`, `reload`, `back` and `forward`; it was `ENGINE_FAILURE` before.
+- A navigation the browser fails is `ACTION_FAILED` (`navigation failed: ...`), as upstream's `NavigationError` is. Opening the app where nothing answers stays `APP_UNREACHABLE`, and a closed target, a crashed page or a protocol error stays `ENGINE_FAILURE`. `NavigationError` (`Engine/WebSupport.cs`) marks the failures of Playwright's `goto`, `reload`, `back` and `forward`; it was `ENGINE_FAILURE` before.
 - `Engine/Reachability.cs` ports `chromium/reachability.ts`. Upstream asks the address when its engine names a failure only `Navigation failed`. Playwright names Firefox's and WebKit's failures in free text, so opening the app on either asks the address each time, unless the browser is on another machine (`Connect` or a provider). Chromium's `net::` codes need no probe.
 - The probe's codes are Node's, mapped from `SocketError` and the certificate chain. A certificate failure Node names otherwise than these reads `CERT_UNTRUSTED`.
 - Upstream's `logs a failed request ...` waits for `Log.entryAdded` over raw CDP, which Playwright's Firefox and WebKit do not speak; the port waits for the three events.

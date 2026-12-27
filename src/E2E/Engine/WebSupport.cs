@@ -322,13 +322,13 @@ internal sealed record ElementTarget(IElementHandle Element) : ActionTarget;
 /// A navigation the browser failed, such as one to an address nothing listens at (upstream's <c>NavigationError</c> of <c>page.ts</c>). A
 /// <see cref="PlaywrightException"/> with the same message, so the readers of Playwright's words see it as before.
 /// </summary>
-internal sealed class NavigationError(PlaywrightException cause, string url, TimeSpan left)
+internal sealed class NavigationError(PlaywrightException cause, string url, OperationBudget budget)
     : PlaywrightException(cause.Message, cause)
 {
     public string Url { get; } = url;
 
-    /// <summary>What was left of the navigation's timeout when it failed.</summary>
-    public TimeSpan Left { get; } = left;
+    /// <summary>What is left of the navigation's timeout now.</summary>
+    public TimeSpan Left => budget.Left;
 
     /// <summary>
     /// Awaits a navigation Playwright runs, raising its failure as a <see cref="NavigationError"/>. A closed target, a crash, a protocol
@@ -342,7 +342,7 @@ internal sealed class NavigationError(PlaywrightException cause, string url, Tim
         }
         catch (PlaywrightException cause) when (IsNavigationFailure(cause))
         {
-            throw new NavigationError(cause, url, budget.Left);
+            throw new NavigationError(cause, url, budget);
         }
     }
 

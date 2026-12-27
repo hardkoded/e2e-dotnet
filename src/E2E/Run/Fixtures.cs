@@ -169,9 +169,9 @@ public class App
     /// <see cref="Screen.NavigateAsync(string, CancellationToken)"/>. Upstream's <c>app.open</c>.
     /// Throws <c>APP_URL_REQUIRED</c> when the test declares no base URL, and <c>APP_UNREACHABLE</c>, naming the URL, when the network refused
     /// the navigation because nothing answers there (a refused connection, a name that does not resolve, an unreachable host, or a connection
-    /// that timed out); any other failed navigation is <c>ENGINE_FAILURE</c> on a
-    /// device and <c>ACTION_FAILED</c> on the web, where Firefox and WebKit also name what the address answered, such as
-    /// <c>DEPTH_ZERO_SELF_SIGNED_CERT</c>. On a device with no <c>app.bundleId</c>, throws
+    /// that timed out); another navigation the web browser fails, such as for a
+    /// certificate it does not trust, is <c>ACTION_FAILED</c>, where Firefox and WebKit also name what the address answered, such as
+    /// <c>DEPTH_ZERO_SELF_SIGNED_CERT</c>. A crashed page, a closed target, and a failed open on a device are <c>ENGINE_FAILURE</c>. On a device with no <c>app.bundleId</c>, throws
     /// <c>UNSUPPORTED_CAPABILITY</c> until the target's build is installed with <c>Device.InstallAppAsync</c>.
     /// </summary>
     /// <param name="options">What to open with; see <see cref="AppOpenOptions"/>.</param>

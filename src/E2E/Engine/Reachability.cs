@@ -127,9 +127,12 @@ internal static class Reachability
             return "UNABLE_TO_VERIFY_LEAF_SIGNATURE";
         }
 
+        // One flag for both ends of the validity period; Node names them apart.
         if (status.HasFlag(X509ChainStatusFlags.NotTimeValid))
         {
-            return "CERT_HAS_EXPIRED";
+            return chain!.ChainElements.Any(element => element.Certificate.NotBefore > DateTime.Now)
+                ? "CERT_NOT_YET_VALID"
+                : "CERT_HAS_EXPIRED";
         }
 
         return errors.HasFlag(SslPolicyErrors.RemoteCertificateNameMismatch)
