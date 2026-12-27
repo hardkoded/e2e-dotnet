@@ -302,20 +302,21 @@ internal static class HostTestFilters
         }
     }
 
-    // The targets the tests run on, by name; null when none was placed and the config declares only one. A test no fixture placed may run on any
-    // of them, so it takes them all, the default first.
+    // The targets the tests run on, by name. Null, for the run's own target alone, when the config declares one target, or when the tests come
+    // from no framework class (the in-memory run). A test whose class could not be placed may run on any target, so it takes them all, the default first.
     private static IReadOnlyList<TargetConfig>? PlacedTargets(
         E2EConfig config,
         IReadOnlyList<DiscoveredTest> discovered
     )
     {
-        if (discovered.Count == 0 || config.Targets.Count == 1 && discovered.All(test => test.Target is null))
+        var unplaced = discovered.Any(test => test is { Fixture: not null, Target: null });
+        if (discovered.All(test => test.Target is null) && (config.Targets.Count == 1 || !unplaced))
         {
             return null;
         }
 
         var placed = discovered.Where(test => test.Target is not null).Select(test => test.Target!);
-        if (discovered.Any(test => test.Target is null))
+        if (unplaced)
         {
             placed = [DefaultTarget(config), .. placed, .. config.Targets];
         }
