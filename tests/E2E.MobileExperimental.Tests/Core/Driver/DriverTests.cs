@@ -34,10 +34,13 @@ public sealed class DriverTests : IDisposable
     {
         foreach (var rig in _rigs)
         {
-            if (Directory.Exists(rig.Claims))
+            // As upstream, a directory that cannot be removed is left behind: Windows keeps the file of a claim that a test
+            // still holds.
+            try
             {
                 Directory.Delete(rig.Claims, recursive: true);
             }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         }
     }
 

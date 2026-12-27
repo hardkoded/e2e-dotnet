@@ -120,6 +120,14 @@ public sealed class TypingTests
     public void A_lost_vowel_mark_of_a_script_that_writes_vowels_as_marks_is_a_lost_letter() =>
         Assert.Equal(E2E.MobileExperimental.Core.Kept.Part, Kept("กน ด", "", "กิน ดี"));
 
+    // .NET-only, as the one above: Alphabetic symbols, and Uppercase characters that are no uppercase letters.
+    [Fact]
+    public void Circled_letters_are_letters_and_a_roman_numeral_has_a_case()
+    {
+        Assert.Equal(E2E.MobileExperimental.Core.Kept.Part, Kept("c", "", "ⓐⓑc"));
+        Assert.Equal(E2E.MobileExperimental.Core.Kept.Unsure, Kept("ⅰ", "", "Ⅰ"));
+    }
+
     [Fact]
     public void A_format_hides_neither_a_lost_key_nor_the_old_text()
     {

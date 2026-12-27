@@ -30,10 +30,12 @@ public sealed class DriverTests : IDisposable
     public void Dispose()
     {
         _driver.Dispose();
-        if (Directory.Exists(_claims))
+        // As upstream, a directory that cannot be removed is left behind.
+        try
         {
             Directory.Delete(_claims, recursive: true);
         }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
 
     private static DeviceSessionConfig Config => new() { Platform = Platform.Ios, DeviceId = Device };
@@ -53,10 +55,10 @@ public sealed class DriverTests : IDisposable
         var session = await OpenedAsync();
         var started = _fake.Hang("tap");
         using var controller = new CancellationTokenSource();
-        var tapping = session.Tap(new TapParams { Point = new Point(1, 2) }, Call(controller.Token, 1_500.4));
+        var tapping = session.Tap(new TapParams { Point = new Point(1, 2) }, Call(controller.Token));
         await started.WaitAsync(Long);
-        // 1500.4 ms crosses as 1501, of which a little has passed.
-        Assert.InRange(_fake.TapTime.TotalMilliseconds, 1_000, 1_501);
+        // Upstream reads the addon's `timeoutMs`; here a backend only sees what is left of it, which shrinks as it waits.
+        Assert.Equal(1_501, NativeDriver.WireTimeout(1_500.4));
         await controller.CancelAsync();
         var answer = await tapping.WaitAsync(Long);
         Assert.Equal((false, DriverErrorCode.Cancelled), (answer.Ok, answer.Error?.Code));
@@ -119,9 +121,6 @@ public sealed class DriverTests : IDisposable
         private readonly List<string> _calls = [];
         private string? _hung;
         private TaskCompletionSource _started = new();
-
-        /// <summary>The time the last tap had.</summary>
-        public TimeSpan TapTime { get; private set; }
 
         public string[] Calls
         {
@@ -212,7 +211,6 @@ public sealed class DriverTests : IDisposable
 
             public override void Tap(TapParams parameters, CoreCall call)
             {
-                fake.TapTime = call.Remaining;
                 fake.Note("tap");
                 fake.Reached("tap", call);
             }

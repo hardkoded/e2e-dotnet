@@ -430,7 +430,7 @@ Upstream's `--ai-trace` writes every model call of the run to `<output>/ai-trace
 
 `E2E.MobileExperimental` ports upstream's `@e2e-dev/mobile-experimental` (e2e-inc/e2e#4274) in slices (#4571). It is experimental, has no public API, and is not published until a test can use it.
 
-- Ported: the shared part of `crates/e2e-mobile-core` (`types.rs`, `driver.rs`, `call.rs`, `settle.rs`, `typing.rs`, `frames.rs`) as managed C#, and `driver.ts`, `errors.ts`, and the call cancellation of `addon.ts`.
+- Ported: the shared part of `crates/e2e-mobile-core` (`types.rs`, `driver.rs`, `call.rs`, `settle.rs`, `typing.rs`, `frames.rs`) and the address of an ADB server (`android/adb.rs` `Server`), as managed C#, and `driver.ts`, `errors.ts`, and the call cancellation of `addon.ts`.
 - There is no Rust build, NAPI binding, or platform npm package: `crates/e2e-mobile-napi` and `loadNativeDriver` have no counterpart.
 - The claim of a device is the same file and lock that upstream uses (`~/.e2e/devices`), so a port run and an upstream run do not both drive one device.
 - A call that upstream's driver answers on another OS with `UNSUPPORTED_CAPABILITY` does so here too, and so does every backend that is not ported yet: Android (#4647), iOS simulators (#4648), iOS devices (#4649), and apksim (#4650). `Thumbnail::from_jpeg` comes with the simulator backend.

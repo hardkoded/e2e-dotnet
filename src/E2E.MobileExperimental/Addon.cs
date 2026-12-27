@@ -32,6 +32,13 @@ internal sealed class NativeDriver : IMobileDriver, IDisposable
         _sessions = sessions ?? s_sessions.Value;
     }
 
+    /// <summary>The whole milliseconds a call crosses with, one at least: upstream's <c>wireTimeout</c>.</summary>
+    internal static int WireTimeout(double timeoutMs) =>
+        // Not a number is no time at all, as it is for upstream's binding.
+        double.IsNaN(timeoutMs)
+            ? 1
+            : (int)Math.Clamp(Math.Ceiling(timeoutMs), 1, int.MaxValue);
+
     /// <summary>.NET-only seam for upstream's fake addon: runs when the core has opened a session, before the driver hands it out.</summary>
     internal Action? SessionOpened { get; set; }
 
@@ -107,9 +114,7 @@ internal sealed class NativeDriver : IMobileDriver, IDisposable
         }
 
         var requestId = Guid.NewGuid().ToString();
-        // Not a number is no time at all, as it is for upstream's binding.
-        var asked = double.IsNaN(call.TimeoutMs) ? 0 : Math.Ceiling(call.TimeoutMs);
-        var timeout = TimeSpan.FromMilliseconds(Math.Clamp(asked, 1, LongestCallMs));
+        var timeout = TimeSpan.FromMilliseconds(Math.Min(WireTimeout(call.TimeoutMs), LongestCallMs));
         try
         {
             // Registered before the work starts, so a cancel that follows at once reaches it.

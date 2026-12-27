@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json;
 using E2E.MobileExperimental.Core;
 using Translation = E2E.MobileExperimental.Errors;
 
@@ -49,7 +50,14 @@ public sealed class ErrorTranslationTests
         var code = Enum.Parse<DriverErrorCode>(driver);
         var cause = Failed(code, "the device said no");
         Assert.Equal((expected, false, (Exception?)cause), Shape(Translation.TranslateError(cause, "tap")));
-        var delivered = Failed(code, "the device said no", failure => failure.AsRetryable().AsDelivered());
+        // Delivered and retryable both, which no constructor makes: as upstream's object, it comes off the wire.
+        var delivered = new DriverCallException(
+            JsonSerializer.Deserialize<DriverFailure>(
+                $$"""{"code":"{{JsonNamingPolicy.SnakeCaseUpper.ConvertName(driver)}}","message":"the device said no","delivered":true,"retryable":true}""",
+                JsonSerializerOptions.Web
+            )!
+        );
+        Assert.True(delivered.Failure is { Delivered: true, Retryable: true });
         Assert.Equal(
             ("ACTION_MAY_HAVE_COMMITTED", false, (Exception?)delivered),
             Shape(Translation.TranslateError(delivered, "tap"))
