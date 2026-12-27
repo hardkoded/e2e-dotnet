@@ -215,6 +215,22 @@ internal static class StepTools
             active.Context.AttachTranscript(Clip(transcript, MaxTranscriptChars))
         );
 
+    /// <summary>
+    /// The arguments as the transcript shows them. A lone surrogate, such as half an emoji, cannot be written again, so
+    /// they are shown as the agent sent them.
+    /// </summary>
+    private static string ArgumentText(JsonElement arguments)
+    {
+        try
+        {
+            return JsonSerializer.Serialize(arguments, TranscriptJson);
+        }
+        catch (Exception error) when (error is JsonException or InvalidOperationException or ArgumentException)
+        {
+            return arguments.GetRawText();
+        }
+    }
+
     /// <summary>Redacted before it is cut: a cut can split a secret in two. Upstream's <c>clip</c>.</summary>
     private static string Clip(string text, int max) => TurnLog.Truncate(ProviderKeys.RedactSecrets(text), max);
 
@@ -229,7 +245,7 @@ internal static class StepTools
                     return await tool.RunAsync(arguments, token).ConfigureAwait(false);
                 }
 
-                var call = Redact(active.Context, JsonSerializer.Serialize(arguments, TranscriptJson));
+                var call = Redact(active.Context, ArgumentText(arguments));
                 Note(active, $"tool call: {tool.Name}({Clip(call, MaxCallChars)})");
                 var result = await tool.RunAsync(arguments, token).ConfigureAwait(false);
                 var shown = result.Image is { } image

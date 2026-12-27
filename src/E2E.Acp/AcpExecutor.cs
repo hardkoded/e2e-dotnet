@@ -44,6 +44,8 @@ public static class AcpExecutor
                 "It stopped because the outcome was already on the screen, or an alert appeared: the remaining recorded actions did not run.",
             // The two reasons the port has and upstream does not.
             ReplayHandOffReason.ActionBudget => "It stopped because the step has no actions left in its budget.",
+            ReplayHandOffReason.InvalidEntry =>
+                "It stopped because the next recorded action is not valid in the recording.",
             _ => $"It stopped ({ReplayHandOffReasons.Name(reason)}).",
         };
 
@@ -325,7 +327,8 @@ public static class AcpExecutor
                 registerLogin();
             }
 
-            StepTools.Note(active, TurnEnd(report));
+            // The agent's own words may quote what only the step's redactor knows: masked before the note is cut.
+            StepTools.Note(active, Redact(context, TurnEnd(report)));
             if (!cancellationToken.IsCancellationRequested)
             {
                 context.Budgets.RecordModelCall(Turns.Usage(session, report));
