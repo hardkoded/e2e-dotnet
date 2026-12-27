@@ -955,12 +955,12 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         });
 
     /// <summary>
-    /// Upstream then reads the site URL, which holds only until Chromium commits its error page for the aborted request, some 20 ms after
-    /// the navigation fails. Settling the reported failure can take longer here, so the test waits for the error page, where the refused
-    /// navigation ends: upstream's site-URL assertion is not made (#4555).
+    /// Upstream reads the site URL after the reported failure, which holds only until Chromium commits its error page for the aborted
+    /// request, some 20 ms later. The port reads it when the request fails: Playwright raises that event before the error page's
+    /// navigation, so the read cannot lose the race (#4628).
     /// </summary>
     [Fact]
-    public Task Partial_Fails_a_navigation_its_route_refused_and_reports_the_route_error_that_aborted_it() =>
+    public Task Fails_a_navigation_its_route_refused_and_reports_the_route_error_that_aborted_it() =>
         WithRoutesAsync(async routes =>
         {
             await routes.Browser.RouteAsync("**/refused", route =>
@@ -969,6 +969,9 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                 )
             );
             var surface = (IBrowserSession)EngineSession.Unwrap(routes.Engine);
+            var urlAtFailure = new TaskCompletionSource<Task<string>>();
+            routes.Page.RequestFailed += (_, _) =>
+                urlAtFailure.TrySetResult(surface.GetUrlAsync(CancellationToken.None));
             var failure = await Assert.ThrowsAsync<TestException>(() =>
                 surface.GotoAsync(
                     routes.Site.Origin + "/refused",
@@ -981,7 +984,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
             var reported = await routes.ReportedFailureAsync();
             Assert.Equal("INVALID_ARGUMENT", reported?.Code);
             Assert.Contains("invalid header name: \"bad name\"", reported!.Message, StringComparison.Ordinal);
-            await routes.Browser.WaitForURLAsync(new Regex(@"^chrome-error://chromewebdata/\z"));
+            Assert.Equal(routes.Site.Origin + "/", await await urlAtFailure.Task.WaitAsync(TimeSpan.FromSeconds(10)));
         });
 
     [Fact]
@@ -1343,7 +1346,14 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                             await session.Screen.NavigateAsync("/");
                         },
                         session.Steps,
-                        () => session.SettleAttemptAsync()
+                        async () =>
+                        {
+                            await ((IEngineSession)EngineSession.Unwrap(session.Engine)).SettleAttemptAsync(
+                                TimeSpan.FromSeconds(10),
+                                CancellationToken.None
+                            );
+                            session.TargetSession.ThrowPending();
+                        }
                     )
                 );
             });
@@ -1614,7 +1624,7 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         List<string> Attached,
         Func<Task> RestartAsync,
         Func<IReadOnlyList<E2E.Reports.ReportStep>> Steps,
-        Func<Task> SettleAsync
+        Func<Task> FlushAsync
     )
     {
         /// <summary>How many handlers listen for the page's <c>download</c> event.</summary>
@@ -1718,14 +1728,14 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         }
 
         /// <summary>
-        /// The failure the route handler reported as the handle's error event, once the handlers ran: the settle fails the attempt with it.
+        /// The failure the route handler reported as the handle's error event, once the handlers ran.
         /// Upstream's <c>reportedFailure</c>, which flushes the surface and reads its error events.
         /// </summary>
         public async Task<E2EException?> ReportedFailureAsync()
         {
             try
             {
-                await SettleAsync();
+                await FlushAsync();
                 return null;
             }
             catch (E2EException ex)
