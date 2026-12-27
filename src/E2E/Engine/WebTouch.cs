@@ -224,7 +224,7 @@ internal static class WebTouch
     /// With <paramref name="replace"/>, any held modifiers not in <paramref name="modifiers"/> are temporarily released for the action and
     /// re-pressed afterward, matching Playwright <c>click({ modifiers })</c>.
     /// </summary>
-    private static async Task WithModifiersAsync(
+    internal static async Task WithModifiersAsync(
         IPage page,
         IReadOnlyList<KeyModifier>? modifiers,
         bool replace,
@@ -1424,15 +1424,17 @@ internal static class WebTouch
                     throw NotActionable($"the element cannot take the action: {probed.Reason}");
                 }
 
-                var aimed = frame.ParentFrame is null
-                    ? null
-                    : await AimFrameInPageAsync(page, element, frame, probed, budget, closedRootsKey)
-                        .ConfigureAwait(false);
+                // A caller's own point is pressed as given: nothing below aims elsewhere on the element.
+                var aimed =
+                    frame.ParentFrame is null || position is not null
+                        ? null
+                        : await AimFrameInPageAsync(page, element, frame, probed, budget, closedRootsKey)
+                            .ConfigureAwait(false);
                 TouchProbeDto? chosen = aimed;
                 if (chosen is null && probed.Ok)
                 {
                     chosen = probed;
-                    if (probed.Turned is { } view)
+                    if (position is null && probed.Turned is { } view)
                     {
                         var (quadPoint, quadReason) = await AimAtQuadsAsync(element, view, budget, closedRootsKey)
                             .ConfigureAwait(false);
@@ -1456,7 +1458,7 @@ internal static class WebTouch
                 {
                     covered = probed.Covered == true || probed.Outside == true;
                     reason = probed.Reason ?? reason;
-                    if (probed.Turned is { } view)
+                    if (position is null && probed.Turned is { } view)
                     {
                         var (quadPoint, _) = await AimAtQuadsAsync(element, view, budget, closedRootsKey)
                             .ConfigureAwait(false);
@@ -1488,7 +1490,7 @@ internal static class WebTouch
                                 "the frame the element is in went away",
                                 retryable: true
                             );
-                        if (!first.Hit && (frameRetries > 0 || !scroll))
+                        if (position is null && !first.Hit && (frameRetries > 0 || !scroll))
                         {
                             var shown = await AimInPageViewAsync(
                                     page,

@@ -12214,37 +12214,48 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 return false;
             }
 
+            if (press.Modifiers?.ToList() is not { Count: > 0 } modifiers)
+            {
+                return await ClickGuardedAsync().ConfigureAwait(false);
+            }
+
+            // The node is checked before the modifiers go down, so a page that enables it while one is held does not get the press.
+            await WebTouch
+                .ActionableTargetAsync(Page, element, budget, enabled: true, scroll: true, () => _dialogs.HasOpenDialog)
+                .ConfigureAwait(false);
             var page = Page;
-            var held = new List<string>();
+            bool? clicked = null;
             try
             {
-                foreach (var modifier in press.Modifiers ?? [])
-                {
-                    // The node is checked before the modifiers go down, so a page that enables it while one is held does not get the press.
-                    if (held.Count == 0)
-                    {
-                        await WebTouch
-                            .ActionableTargetAsync(Page, element, budget, enabled: true, scroll: true, () =>
-                                _dialogs.HasOpenDialog
-                            )
-                            .ConfigureAwait(false);
-                    }
-
-                    held.Add(modifier.ToString());
-                    await budget.WithinAsync(Page.Keyboard.DownAsync(held[^1])).ConfigureAwait(false);
-                }
-
-                return await GuardedClickAsync(element, position, press, budget, skip).ConfigureAwait(false);
+                // Upstream's <c>withModifiers</c> with <c>replace</c>: a modifier the caller already holds stays down afterwards.
+                await WebTouch
+                    .WithModifiersAsync(
+                        page,
+                        modifiers.ConvertAll(static modifier => Enum.Parse<KeyModifier>(modifier.ToString())),
+                        replace: true,
+                        async () => clicked = await ClickGuardedAsync().ConfigureAwait(false)
+                    )
+                    .ConfigureAwait(false);
             }
-            finally
+            catch (PlaywrightException) when (clicked is not null && page.IsClosed)
+            {
+                // The press closed its page, which holds no key anymore.
+            }
+
+            return clicked == true;
+
+            // A look or a guard call the deadline or a cancel gave up on can still start the guard in the page: stop it, so it
+            // never keeps a later press from another element. Not awaited, since a stuck page answers no call.
+            async Task<bool> ClickGuardedAsync()
             {
                 try
                 {
-                    await Task.WhenAll(held.Select(key => page.Keyboard.UpAsync(key))).ConfigureAwait(false);
+                    return await GuardedClickAsync(element, position, press, budget, skip).ConfigureAwait(false);
                 }
-                catch (PlaywrightException) when (page.IsClosed)
+                catch
                 {
-                    // The press closed its page, which holds no key anymore.
+                    _ = PressGuardedAsync(element);
+                    throw;
                 }
             }
         }

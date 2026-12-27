@@ -525,7 +525,7 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
     [InlineData("/disables-on-pointermove")]
     [InlineData("/disables-on-mousemove")]
     [InlineData("/flees-pointer")]
-    public async Task Presses_nothing_on_a_button_that_keeps_refusing_the_pointer_as_it_enters(string route)
+    public async Task Partial_Presses_nothing_on_a_button_that_keeps_refusing_the_pointer_as_it_enters(string route)
     {
         await using var own = await TabAsync(route);
         var button = await own.OnlyAsync(ByRole("button", "Save"));
