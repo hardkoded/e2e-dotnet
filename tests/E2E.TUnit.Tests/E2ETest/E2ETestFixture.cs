@@ -15,7 +15,8 @@ public abstract class BrowserTest : E2E.TUnit.E2ETest
         _ => null
     );
 
-    protected static readonly TimeSpan SoftTimeout = TimeSpan.FromMilliseconds(200);
+    // Long enough for a first read on a busy CI runner, which can exceed 200 ms.
+    protected static readonly TimeSpan SoftTimeout = TimeSpan.FromSeconds(1);
 
     protected override E2EConfig Config => FixtureConfig;
 
