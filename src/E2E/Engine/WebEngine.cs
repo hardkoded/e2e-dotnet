@@ -4350,10 +4350,19 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
 
             var sourceBox = (await DragTargetPreviewAsync(source, budget).ConfigureAwait(false))?.Box;
-            await Page.Mouse.DownAsync().ConfigureAwait(false);
+            var dragFrames = new List<IFrame>();
+            if (PageWorld.IsChromium(Page))
+            {
+                var sourceFrame = await PageWorld.OwnerFrameAsync(source).ConfigureAwait(false) ?? Page.MainFrame;
+                dragFrames = await WatchDragAsync(Page, [sourceFrame]).ConfigureAwait(false);
+            }
+
+            var pressed = false;
             Point? released = null;
             try
             {
+                await Page.Mouse.DownAsync().ConfigureAwait(false);
+                pressed = true;
                 // Upstream's dragTo checks whether an HTML5 drag starts before it moves to the target. A pointer drag ends at the target
                 // point found before the first move, so a target that move shifts (a column resize) is still dropped on; an HTML5 drag
                 // finds a moved or covered drop zone again.
@@ -4489,13 +4498,20 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             {
                 // The release is best effort once the drag has failed: its own failure must not replace the error that tells the caller
                 // the press went out.
-                try
+                if (pressed)
                 {
-                    await Page.Mouse.UpAsync().ConfigureAwait(false);
+                    try
+                    {
+                        await CancelPressAsync(Page, dragFrames).ConfigureAwait(false);
+                    }
+                    catch (Exception releaseFailure) when (WebErrors.IsPlaywright(releaseFailure)) { }
                 }
-                catch (Exception releaseFailure) when (WebErrors.IsPlaywright(releaseFailure)) { }
 
                 throw;
+            }
+            finally
+            {
+                await StopDragWatchAsync(dragFrames).ConfigureAwait(false);
             }
 
             await Page.Mouse.UpAsync().ConfigureAwait(false);
@@ -4557,6 +4573,131 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     }
                 }
             }
+        }
+
+        /// <summary>
+        /// Watches the given frames for a non-cancelled HTML5 drag across a press (upstream's intercepted <c>dragData</c> in
+        /// <c>web/src/chromium/cdp/input.ts</c>). Chromium only: Playwright intercepts drags there, where releasing would drop an active drag.
+        /// </summary>
+        [SlopwatchSuppress("SW003", "A frame that went away learned nothing to watch")]
+        private static async Task<List<IFrame>> WatchDragAsync(IPage page, IEnumerable<IFrame> frames)
+        {
+            var watched = new List<IFrame>();
+            if (!PageWorld.IsChromium(page))
+            {
+                return watched;
+            }
+
+            foreach (var frame in frames)
+            {
+                try
+                {
+                    await PageWorld
+                        .FrameEvaluateAsync<bool>(frame, PageScript.DragWatch, new { op = "watch" })
+                        .ConfigureAwait(false);
+                    watched.Add(frame);
+                }
+                catch (Exception ex) when (WebErrors.IsPlaywright(ex) || ex is EngineException)
+                {
+                    // The frame went away before its watch was installed.
+                }
+            }
+
+            return watched;
+        }
+
+        /// <summary>Whether any watched frame is in a non-cancelled HTML5 drag.</summary>
+        [SlopwatchSuppress("SW003", "A frame that went away holds no active drag")]
+        private static async Task<bool> IsDragActiveAsync(IReadOnlyList<IFrame> frames)
+        {
+            foreach (var frame in frames)
+            {
+                try
+                {
+                    if (
+                        await PageWorld
+                            .FrameEvaluateAsync<bool>(frame, PageScript.DragWatch, new { op = "active" })
+                            .ConfigureAwait(false)
+                    )
+                    {
+                        return true;
+                    }
+                }
+                catch (Exception ex) when (WebErrors.IsPlaywright(ex) || ex is EngineException)
+                {
+                    // The frame went away; its drag went with it.
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>Stops the drag watches a press installed, best effort once the action ends.</summary>
+        [SlopwatchSuppress("SW003", "A frame that went away has no drag watch left to stop")]
+        private static async Task StopDragWatchAsync(IReadOnlyList<IFrame> frames)
+        {
+            foreach (var frame in frames)
+            {
+                try
+                {
+                    await PageWorld
+                        .FrameEvaluateAsync<bool>(frame, PageScript.DragWatch, new { op = "stop" })
+                        .ConfigureAwait(false);
+                }
+                catch (Exception ex) when (WebErrors.IsPlaywright(ex) || ex is EngineException)
+                {
+                    // The frame went away, and its watch with it.
+                }
+            }
+        }
+
+        /// <summary>
+        /// Releases a press whose action failed after it, as upstream's <c>holding</c> calls <c>mouse.up({ cancel: true })</c>:
+        /// an active HTML5 drag is cancelled (Playwright cancels it on Escape and keeps a page without one from seeing the key), and
+        /// otherwise the button is released off the page so the pressed source is not clicked.
+        /// </summary>
+        private static async Task CancelPressAsync(IPage page, IReadOnlyList<IFrame> frames)
+        {
+            if (await IsDragActiveAsync(frames).ConfigureAwait(false))
+            {
+                await page.Keyboard.PressAsync("Escape").ConfigureAwait(false);
+                await page.Mouse.UpAsync().ConfigureAwait(false);
+                return;
+            }
+
+            if (!PageWorld.IsChromium(page))
+            {
+                await page.Mouse.UpAsync().ConfigureAwait(false);
+                return;
+            }
+
+            var session = await page.Context.NewCDPSessionAsync(page).ConfigureAwait(false);
+            try
+            {
+                await session
+                    .SendAsync(
+                        "Input.dispatchMouseEvent",
+                        new Dictionary<string, object>
+                        {
+                            ["type"] = "mouseReleased",
+                            ["button"] = "left",
+                            ["buttons"] = 0,
+                            ["x"] = -1,
+                            ["y"] = -1,
+                            ["clickCount"] = 1,
+                            ["modifiers"] = 0,
+                        }
+                    )
+                    .ConfigureAwait(false);
+            }
+            finally
+            {
+                await FrameUpright.DetachQuietlyAsync(session).ConfigureAwait(false);
+            }
+
+            // Playwright still holds the button: move the pointer off the page where the browser released it, then lift it so the next action starts clean.
+            await page.Mouse.MoveAsync(-1, -1).ConfigureAwait(false);
+            await page.Mouse.UpAsync().ConfigureAwait(false);
         }
 
         private sealed record DropTarget(
@@ -5006,6 +5147,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// Upstream's <c>performPointDrag</c>: a pointer drag from one viewport point to another, at the exact points, with an intermediate
         /// move on whole pixels so drag handlers see motion; paced over <paramref name="duration"/> when given.
         /// </summary>
+        [SlopwatchSuppress(
+            "SW003",
+            "A release after a failed drag is best effort: the drag's own failure stays the error"
+        )]
         private async Task PerformPointDragAsync(
             float fromX,
             float fromY,
@@ -5018,9 +5163,12 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             var toX = (float)end.X;
             var toY = (float)end.Y;
             await mouse.MoveAsync(fromX, fromY).ConfigureAwait(false);
-            await mouse.DownAsync().ConfigureAwait(false);
+            var dragFrames = await WatchDragAsync(Page, Page.Frames).ConfigureAwait(false);
+            var pressed = false;
             try
             {
+                await mouse.DownAsync().ConfigureAwait(false);
+                pressed = true;
                 if (duration is { } length)
                 {
                     var steps = Math.Max(
@@ -5055,10 +5203,25 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     await mouse.MoveAsync(toX, toY).ConfigureAwait(false);
                 }
             }
+            catch
+            {
+                if (pressed)
+                {
+                    try
+                    {
+                        await CancelPressAsync(Page, dragFrames).ConfigureAwait(false);
+                    }
+                    catch (Exception releaseFailure) when (WebErrors.IsPlaywright(releaseFailure)) { }
+                }
+
+                throw;
+            }
             finally
             {
-                await mouse.UpAsync().ConfigureAwait(false);
+                await StopDragWatchAsync(dragFrames).ConfigureAwait(false);
             }
+
+            await mouse.UpAsync().ConfigureAwait(false);
         }
 
         public Task PressAsync(string key, CancellationToken cancellationToken) =>

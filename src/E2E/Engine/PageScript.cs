@@ -1446,6 +1446,45 @@ internal static class PageScript
         """;
 
     /// <summary>
+    /// Watches whether this frame is in a non-cancelled HTML5 drag, so a drag given up after its press can cancel the drag instead of
+    /// letting the release drop it, as upstream's intercepted <c>dragData</c> in <c>web/src/chromium/cdp/input.ts</c> tells. Installs
+    /// listeners on the frame's window (upstream's Playwright drag manager listens for <c>dragstart</c> the same way): reads active,
+    /// stops the watch, or installs a fresh one.
+    /// </summary>
+    public const string DragWatch = """
+        (args) => {
+          const op = args.op;
+          const key = Symbol.for("e2e.dragWatch");
+          const known = Reflect.get(globalThis, key);
+          if (op === "active") return known?.active() ?? false;
+          if (op === "stop") {
+            known?.stop();
+            if (known !== undefined) Reflect.set(globalThis, key, undefined);
+            return known?.active() ?? false;
+          }
+          known?.stop();
+          const view = window;
+          const listen = EventTarget.prototype.addEventListener;
+          const forget = EventTarget.prototype.removeEventListener;
+          const state = { start: null };
+          const onStart = (event) => { if (event.isTrusted) state.start = event; };
+          const onEnd = (event) => { if (event.isTrusted) state.start = null; };
+          listen.call(view, "dragstart", onStart, true);
+          listen.call(view, "dragend", onEnd, true);
+          listen.call(view, "drop", onEnd, true);
+          Reflect.set(globalThis, key, {
+            active: () => state.start !== null && !state.start.defaultPrevented,
+            stop: () => {
+              forget.call(view, "dragstart", onStart, true);
+              forget.call(view, "dragend", onEnd, true);
+              forget.call(view, "drop", onEnd, true);
+            },
+          });
+          return true;
+        }
+        """;
+
+    /// <summary>
     /// The box of a drag's source or drop target in its own frame, and how much of it is in view, upstream's <c>dragTargetPreview</c> in
     /// <c>web/src/chromium/in-page/node-ops.ts</c>. A <c>display: contents</c> element has no box of its own: its contents' box stands
     /// for it, and its first rendered element, or else its parent, is what the viewport is measured on.

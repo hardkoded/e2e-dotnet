@@ -282,6 +282,19 @@ await keyboard.InsertTextAsync("héllo");
 | `POLICY_DENIED` | A `Secret`: fill one with `Locator.FillAsync`, which never types it as keystrokes. |
 | `INVALID_ARGUMENT` | A key Playwright has no name for (`screen.keyboard.press: Unknown key; name a key such as "Enter", "Digit5", or "ControlOrMeta+KeyA"`, or `context.keyboard.press: Unknown key; ...`, without the key), or a negative `Delay` (`screen.keyboard.type({ delay }) takes a number of milliseconds`). |
 
+#### `Mouse`
+
+Pointer input on the active tab from test code, independent of agent observations (`WebContext.Mouse`):
+
+```csharp
+await WebContext.Mouse.MoveAsync(120, 240);
+await WebContext.Mouse.DownAsync();
+await WebContext.Mouse.MoveAsync(320, 240);
+await WebContext.Mouse.UpAsync();
+```
+
+`MoveAsync(x, y)` moves the pointer, `WheelAsync(deltaX, deltaY)` scrolls, and `DownAsync` and `UpAsync` press and release the primary button. On Chromium, pressing `Escape` during an HTML drag cancels the drag, as it does for a user: the page gets `dragend` and no `keydown`, and `UpAsync` drops nothing. A `dragTo` given up after its press cancels an active HTML drag the same way, and releases a press with no drag off the page, so nothing drops and the pressed source is not clicked.
+
 #### `SetNetworkAsync`
 
 `WebContext.SetNetworkAsync(WebNetworkState.Offline)` takes the browser offline, and `WebNetworkState.Online` brings it back, for the rest of the attempt.
