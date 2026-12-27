@@ -317,3 +317,42 @@ internal sealed record LocatorTarget(ILocator Locator, IFrame? Frame = null) : A
 
 /// <summary>An action target that is already an element handle (upstream's <c>{ kind: 'element' }</c>).</summary>
 internal sealed record ElementTarget(IElementHandle Element) : ActionTarget;
+
+/// <summary>
+/// A navigation the browser failed, such as one to an address nothing listens at (upstream's <c>NavigationError</c> of <c>page.ts</c>). A
+/// <see cref="PlaywrightException"/> with the same message, so the readers of Playwright's words see it as before.
+/// </summary>
+internal sealed class NavigationError(PlaywrightException cause, string url, TimeSpan left)
+    : PlaywrightException(cause.Message, cause)
+{
+    public string Url { get; } = url;
+
+    /// <summary>What was left of the navigation's timeout when it failed.</summary>
+    public TimeSpan Left { get; } = left;
+
+    /// <summary>
+    /// Awaits a navigation Playwright runs, raising its failure as a <see cref="NavigationError"/>. A closed target, a crash, a protocol
+    /// failure and an address the browser cannot take are not the app's answer, so they stay as they are.
+    /// </summary>
+    public static async Task<T> RaiseAsync<T>(Task<T> navigation, string url, OperationBudget budget)
+    {
+        try
+        {
+            return await navigation.ConfigureAwait(false);
+        }
+        catch (PlaywrightException cause) when (IsNavigationFailure(cause))
+        {
+            throw new NavigationError(cause, url, budget.Remaining());
+        }
+    }
+
+    private static bool IsNavigationFailure(PlaywrightException cause)
+    {
+        var text = WebErrors.Message(cause);
+        return !WebErrors.IsTargetClosed(cause)
+            && !text.Contains("crash", StringComparison.OrdinalIgnoreCase)
+            && !text.Contains("Protocol error", StringComparison.Ordinal)
+            && !text.Contains("invalid URL", StringComparison.OrdinalIgnoreCase)
+            && !text.Contains("was detached", StringComparison.OrdinalIgnoreCase);
+    }
+}

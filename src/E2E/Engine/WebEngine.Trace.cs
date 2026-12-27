@@ -243,6 +243,7 @@ public sealed partial class WebEngineAdapter
             }
             catch (Exception cause)
                 when (openPage
+                    && !(cause is NavigationError && ProbesAddress)
                     && cause is not (E2EException or System.TimeoutException or OperationCanceledException)
                     && Unreachable.Reason(WebErrors.Message(cause)) is { } unreachable
                 )
@@ -250,6 +251,11 @@ public sealed partial class WebEngineAdapter
                 // Nothing answered at the app URL: the app is down, not a test failure (upstream's APP_UNREACHABLE of navigating).
                 MarkPending();
                 throw new EngineException(EngineErrorCodes.AppUnreachable, unreachable, retryable: false, cause);
+            }
+            catch (NavigationError cause)
+            {
+                MarkPending();
+                throw await NavigationFailureAsync(cause, openPage, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception cause)
                 when (cause is not (E2EException or System.TimeoutException or OperationCanceledException))
@@ -271,6 +277,47 @@ public sealed partial class WebEngineAdapter
                 }
             }
         }
+
+        /// <summary>
+        /// Whether a failed app open asks the address what is wrong with it: Firefox and WebKit, whose words upstream's engine reads as
+        /// unspecified, in a browser on this machine. A browser on another machine reaches other addresses than this one.
+        /// </summary>
+        private bool ProbesAddress =>
+            _options.BrowserName != BrowserName.Chromium && _options.Connect is null && _options.Browser is null;
+
+        /// <summary>
+        /// A navigation the browser failed is the test's to see, <c>ACTION_FAILED</c> (upstream's <c>NavigationError</c> branch of
+        /// <c>navigating</c>). Opening the app where <see cref="ProbesAddress"/>, the address says what is wrong with it (upstream's
+        /// <c>unspecifiedNavigationFailure</c>); when it answers, the browser's own words stand.
+        /// </summary>
+        private async Task<E2EException> NavigationFailureAsync(
+            NavigationError cause,
+            bool openPage,
+            CancellationToken cancellationToken
+        )
+        {
+            var message = $"navigation failed: {WebErrors.Message(cause)}";
+            if (!openPage || !ProbesAddress)
+            {
+                return new TestException("ACTION_FAILED", message, cause);
+            }
+
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(cause.Left < ConnectionProbeTimeout ? cause.Left : ConnectionProbeTimeout);
+            var problem = await Reachability.ConnectionProblemAsync(cause.Url, timeout.Token).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (problem is { Unreachable: false })
+            {
+                return new TestException("ACTION_FAILED", $"{message} ({problem.Code})", cause);
+            }
+
+            return (problem?.Code ?? Unreachable.Reason(WebErrors.Message(cause))) is { } reason
+                ? new EngineException(EngineErrorCodes.AppUnreachable, reason, retryable: false, cause)
+                : new TestException("ACTION_FAILED", message, cause);
+        }
+
+        /// <summary>Upstream's <c>CONNECTION_PROBE_MS</c>.</summary>
+        private static readonly TimeSpan ConnectionProbeTimeout = TimeSpan.FromSeconds(2);
 
         /// <summary>Whether the engine has a navigation in flight on <paramref name="page"/>, shown or not (upstream's <c>navigates</c>).</summary>
         private bool Navigates(IPage page)
