@@ -955,9 +955,9 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
         });
 
     /// <summary>
-    /// Upstream calls the bare surface, whose <c>goto</c> fails with <c>ACTION_FAILED</c> and leaves the route error as an error event. The
-    /// port's browser steps wrap the pending tracker as core's extend steps do (#3655), so the step fails with the reported route error in place
-    /// of its own failure: the <c>ACTION_FAILED</c> assertion cannot be made.
+    /// Upstream then reads the site URL, which holds only until Chromium commits its error page for the aborted request, some 20 ms after
+    /// the navigation fails. Settling the reported failure can take longer here, so the test waits for the error page, where the refused
+    /// navigation ends: upstream's site-URL assertion is not made (#4555).
     /// </summary>
     [Fact]
     public Task Partial_Fails_a_navigation_its_route_refused_and_reports_the_route_error_that_aborted_it() =>
@@ -968,12 +968,20 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                     new RouteFulfillResponse { Headers = new Dictionary<string, string> { ["bad name"] = "x" } }
                 )
             );
+            var surface = (IBrowserSession)EngineSession.Unwrap(routes.Engine);
             var failure = await Assert.ThrowsAsync<TestException>(() =>
-                routes.Browser.GotoAsync(routes.Site.Origin + "/refused")
+                surface.GotoAsync(
+                    routes.Site.Origin + "/refused",
+                    GotoWaitUntil.Load,
+                    TimeSpan.FromSeconds(10),
+                    CancellationToken.None
+                )
             );
-            Assert.Equal("INVALID_ARGUMENT", failure.Code);
-            Assert.Contains("invalid header name: \"bad name\"", failure.Message, StringComparison.Ordinal);
-            Assert.Equal(routes.Site.Origin + "/", await routes.Browser.UrlAsync());
+            Assert.Equal("ACTION_FAILED", failure.Code);
+            var reported = await routes.ReportedFailureAsync();
+            Assert.Equal("INVALID_ARGUMENT", reported?.Code);
+            Assert.Contains("invalid header name: \"bad name\"", reported!.Message, StringComparison.Ordinal);
+            await routes.Browser.WaitForURLAsync(new Regex(@"^chrome-error://chromewebdata/\z"));
         });
 
     [Fact]
