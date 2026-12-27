@@ -454,7 +454,7 @@ public sealed class Connection
     private static readonly JsonSerializerOptions s_parameterOptions = new()
     {
         Encoder = LoneSurrogateJavaScriptEncoder.Escaping,
-        Converters = { new LoneSurrogateJsonElementConverter() },
+        Converters = { new LoneSurrogateJsonElementConverter(), new LoneSurrogateJsonNodeConverter() },
     };
 
     private readonly ITransport _transport;

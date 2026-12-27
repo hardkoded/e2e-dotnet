@@ -224,6 +224,21 @@ public static class JsonValueValidation
                 )
             );
 
+    // .NET-only: a parsed object with a lone surrogate in a property name cannot read its members, so its element is walked.
+    private static IEnumerable<object?> MemberValues(System.Text.Json.Nodes.JsonObject json)
+    {
+        try
+        {
+            _ = json.Count;
+        }
+        catch (InvalidOperationException) when (LoneSurrogateJsonNodeConverter.BackingElement(json) is { } element)
+        {
+            return element.EnumerateObject().Select(property => (object?)property.Value);
+        }
+
+        return json.Select(pair => (object?)pair.Value);
+    }
+
     private static void Visit(object item, string label, JsonValueRules rules, HashSet<object> ancestors, int depth)
     {
         if (rules.MaxDepth is { } maxDepth && depth > maxDepth)
@@ -251,7 +266,7 @@ public static class JsonValueValidation
 
         IEnumerable<object?>? entries = item switch
         {
-            System.Text.Json.Nodes.JsonObject json => json.Select(pair => (object?)pair.Value),
+            System.Text.Json.Nodes.JsonObject json => MemberValues(json),
             System.Text.Json.Nodes.JsonArray array => array.Select(node => (object?)node),
             IDictionary dictionary => dictionary.Values.Cast<object?>(),
             IList list => list.Cast<object?>(),
