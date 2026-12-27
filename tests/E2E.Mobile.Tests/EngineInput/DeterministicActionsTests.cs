@@ -1840,6 +1840,7 @@ public sealed class DeterministicActionsTests
         Sleep(h, 290);
         answer.SetResult();
         await reading;
+        Answer(h, () => FakeDeviceClient.SettingsSnapshot());
 
         await PointTap(session);
 
@@ -1944,7 +1945,13 @@ public sealed class DeterministicActionsTests
     {
         var (h, session, tappedAt) = await Tapped();
         Sleep(h, 100);
-        Answer(h, () => FakeDeviceClient.SnapshotOf(SettingsNodes, ("truncated", true)));
+        Answer(h, () =>
+            FakeDeviceClient.SnapshotOf(
+                SettingsNodes,
+                ("truncated", true),
+                ("keyboard", new JsonObject { ["kind"] = "absent" })
+            )
+        );
 
         await Tap(session, await Observed(session, "About"));
 

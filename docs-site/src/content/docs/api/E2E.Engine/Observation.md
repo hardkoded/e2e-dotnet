@@ -38,8 +38,8 @@ public bool? KeyboardVisible { get; init; }
 ```
 
 
-Whether an on-screen keyboard is showing, as the engine measured it apart from the tree: false when it measured none,
-null only when it did not measure it.
+Whether an on-screen keyboard is showing. Visible keys or dock buttons in the tree can establish true. Set false only
+when the platform confirms the keyboard is absent. Null when unknown.
 
 **Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
 

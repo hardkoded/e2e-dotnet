@@ -389,6 +389,7 @@ public sealed partial class Agent
                 );
                 budget.TraceRecording = cache.Mode == CacheMode.ReadWrite;
                 budget.ToolCalled = session.NoteToolCall;
+                budget.ActionUnconfirmed = session.MarkUnconfirmedAction;
                 if (cache.Staged is { } staged)
                 {
                     lock (staged)

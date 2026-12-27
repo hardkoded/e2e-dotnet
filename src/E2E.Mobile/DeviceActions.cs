@@ -490,7 +490,7 @@ internal sealed class DeviceActions : IDeviceActions
         switch (action)
         {
             case LocatorAction.Tap:
-                await PressAsync(session, client, target, settle, [], input, cancellationToken, control: true)
+                await PressAsync(session, client, target, context, settle, [], input, cancellationToken, control: true)
                     .ConfigureAwait(false);
                 break;
             case LocatorAction.Focus:
@@ -503,6 +503,7 @@ internal sealed class DeviceActions : IDeviceActions
                         session,
                         client,
                         target,
+                        context,
                         settle,
                         [("count", JsonValue.Create(2))],
                         input,
@@ -515,6 +516,7 @@ internal sealed class DeviceActions : IDeviceActions
                         session,
                         client,
                         target,
+                        context,
                         settle,
                         [("count", JsonValue.Create(multi.Count))],
                         input,
@@ -539,7 +541,9 @@ internal sealed class DeviceActions : IDeviceActions
                     && IosPacedDigits.IsMatch(text);
                 var fillArgs = Args(
                     settle,
-                    MobileSurface.ActionTarget(target),
+                    await session
+                        .TapTargetAsync(target, context, input, TapMethod.Fill, cancellationToken)
+                        .ConfigureAwait(false),
                     ("text", JsonValue.Create(text)),
                     ("delayMs", paced ? JsonValue.Create((int)IosDigitDelay.TotalMilliseconds) : null)
                 );
@@ -579,7 +583,7 @@ internal sealed class DeviceActions : IDeviceActions
                 // The read the tap aims at, after any settle or steady read: lookalikes in `before` may have left since,
                 // and a toggle now alone is followed.
                 var pressed = session.LatestScreen;
-                await PressAsync(session, client, target, settle, [], input, cancellationToken, control: true)
+                await PressAsync(session, client, target, context, settle, [], input, cancellationToken, control: true)
                     .ConfigureAwait(false);
 
                 // The tap went out whatever the reads find, and the next control's transition counts from it, not from the
@@ -590,7 +594,7 @@ internal sealed class DeviceActions : IDeviceActions
                     .ConfigureAwait(false);
                 break;
             case LocatorAction.Press press:
-                await PressKeyAsync(session, client, target, press.Key, settle, input, cancellationToken)
+                await PressKeyAsync(session, client, target, press.Key, context, settle, input, cancellationToken)
                     .ConfigureAwait(false);
                 break;
             case LocatorAction.Swipe swipe:
@@ -613,7 +617,16 @@ internal sealed class DeviceActions : IDeviceActions
                     .ConfigureAwait(false);
                 break;
             case LocatorAction.LongPress hold:
-                await LongPressNodeAsync(session, client, target, hold.Duration, settle, input, cancellationToken)
+                await LongPressNodeAsync(
+                        session,
+                        client,
+                        target,
+                        hold.Duration,
+                        context,
+                        settle,
+                        input,
+                        cancellationToken
+                    )
                     .ConfigureAwait(false);
                 break;
             case LocatorAction.Hover:
@@ -647,6 +660,7 @@ internal sealed class DeviceActions : IDeviceActions
         IDeviceClient client,
         NodeBinding entry,
         string key,
+        OperationContext context,
         JsonObject settle,
         InputBudget input,
         CancellationToken cancellationToken
@@ -688,7 +702,8 @@ internal sealed class DeviceActions : IDeviceActions
                 );
             }
 
-            await PressAsync(session, client, entry, settle, [], input, cancellationToken).ConfigureAwait(false);
+            await PressAsync(session, client, entry, context, settle, [], input, cancellationToken)
+                .ConfigureAwait(false);
         }
 
         await MobileSurface
@@ -824,20 +839,23 @@ internal sealed class DeviceActions : IDeviceActions
         IDeviceClient client,
         NodeBinding target,
         TimeSpan? duration,
+        OperationContext context,
         JsonObject settle,
         InputBudget input,
         CancellationToken token
     )
     {
         var held = duration ?? DefaultLongPress;
-        JsonObject Options(NodeBinding node) =>
-            Args(settle, MobileSurface.ActionTarget(node), ("durationMs", JsonValue.Create(held.TotalMilliseconds)));
+        var receiver = await session
+            .TapTargetAsync(target, context, input, TapMethod.LongPress, token)
+            .ConfigureAwait(false);
+        var options = Args(settle, receiver, ("durationMs", JsonValue.Create(held.TotalMilliseconds)));
         try
         {
             await MobileSurface
                 .SendInputAsync(
                     input,
-                    () => client.CallAsync(DeviceMethods.InteractionsLongPress, Options(target), token),
+                    () => client.CallAsync(DeviceMethods.InteractionsLongPress, options, token),
                     token,
                     minimum: held
                 )
@@ -1076,6 +1094,7 @@ internal sealed class DeviceActions : IDeviceActions
         MobileSurface session,
         IDeviceClient client,
         NodeBinding target,
+        OperationContext context,
         JsonObject settle,
         (string Key, JsonNode? Value)[] extras,
         InputBudget input,
@@ -1083,13 +1102,18 @@ internal sealed class DeviceActions : IDeviceActions
         bool control = false
     )
     {
+        var receiver = await session
+            .TapTargetAsync(target, context, input, TapMethod.Press, cancellationToken, control)
+            .ConfigureAwait(false);
         try
         {
-            await input
-                .PressAsync(client, Args(settle, [MobileSurface.ActionTarget(target, control), .. extras]))
-                .ConfigureAwait(false);
+            await input.PressAsync(client, Args(settle, [receiver, .. extras])).ConfigureAwait(false);
         }
-        catch (AgentDeviceError cause) when (IsButtonLabelCovered(cause, session, target))
+        catch (AgentDeviceError cause)
+            when (IsButtonLabelCovered(cause, session, target)
+                // A ref press the keyboard check left to the driver's hit test must not turn into a blind point tap.
+                && (control ? target.ControlTapBlock : target.TapBlock) is null
+            )
         {
             await input.PressAsync(client, PointArgs(settle, target, extras)).ConfigureAwait(false);
         }

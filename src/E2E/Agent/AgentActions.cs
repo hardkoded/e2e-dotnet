@@ -279,6 +279,9 @@ internal static class AgentActions
         ["scrollTo"] = "scroll {0} into view",
     };
 
+    /// <summary>How a keyboard dismissal reads, recorded or uncertain. Upstream's <c>DISMISS_KEYBOARD_SUMMARY</c>.</summary>
+    internal const string DismissKeyboardSummary = "dismiss the keyboard";
+
     /// <summary>
     /// Upstream's <c>describeAction</c> (the <c>summary</c> of its <c>DescribedAction</c>): one committed action as redacted, bounded prose,
     /// <c>tap button "Approve"</c> or <c>fill secret "password" into textbox "Password"</c>. A secret's value never appears, its name stands in.
@@ -362,7 +365,7 @@ internal static class AgentActions
                 + " into the focused field"
                 + (action.Replace == true ? ", replacing its value" : ""),
             "pressKey" => "press " + Safe(action.Key ?? "") + " on the focused field",
-            "dismissKeyboard" => "dismiss the keyboard",
+            "dismissKeyboard" => DismissKeyboardSummary,
             "tapAt" or "hoverAt" => (action.Kind == "tapAt" ? "tap" : "hover over")
                 + " the point "
                 + PointText(action.Point)

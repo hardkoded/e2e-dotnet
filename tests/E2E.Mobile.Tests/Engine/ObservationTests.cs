@@ -51,7 +51,7 @@ public sealed class ObservationTests
     }
 
     [Fact]
-    public async Task Reports_the_keyboard_state_the_capture_measured_and_nothing_when_it_measured_none()
+    public async Task Reports_known_keyboard_readings_even_when_the_tree_has_no_key_nodes()
     {
         var h = Harness.Create();
         var session = await OpenAttempt(h);
@@ -64,8 +64,29 @@ public sealed class ObservationTests
             ["width"] = 390,
             ["height"] = 261,
         };
-        h.Fake.Respond("capture.snapshot", _ => Snapshot(new JsonObject { ["kind"] = "visible", ["frame"] = frame }));
-        Assert.True((await session.ObserveAsync(CancellationToken.None)).KeyboardVisible);
+        foreach (
+            var keyboard in new JsonObject[]
+            {
+                new() { ["kind"] = "visible", ["frame"] = frame },
+                new()
+                {
+                    ["kind"] = "derived",
+                    ["derivation"] = "docked-tree",
+                    ["frame"] = frame.DeepClone(),
+                },
+                new() { ["kind"] = "visibility-only", ["visible"] = true },
+                new()
+                {
+                    ["kind"] = "tree-rejected",
+                    ["derivation"] = "docked-tree",
+                    ["visible"] = true,
+                },
+            }
+        )
+        {
+            h.Fake.Respond("capture.snapshot", _ => Snapshot((JsonObject)keyboard.DeepClone()));
+            Assert.True((await session.ObserveAsync(CancellationToken.None)).KeyboardVisible);
+        }
 
         h.Fake.Respond("capture.snapshot", _ => Snapshot(new JsonObject { ["kind"] = "absent" }));
         Assert.False((await session.ObserveAsync(CancellationToken.None)).KeyboardVisible);

@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Engine;
 using static E2E.Decision.Tests.Executor.ExecutorActHelpers;
 using static E2E.Decision.Tests.Helpers;
 
@@ -48,16 +49,66 @@ public sealed class KeyboardTests
     }
 
     [Fact]
-    public async Task Offers_dismiss_keyboard_for_a_keyboard_the_engine_measured_and_the_tree_does_not_list()
+    public async Task Keeps_offering_dismissal_for_a_measured_keyboard_after_the_device_refuses_the_gesture()
     {
-        var (model, requests) = ScriptedDecision(Script(call => call == 0 ? "dismiss_keyboard" : "done"));
+        var operations = InTurn(["dismiss_keyboard"], "blocked");
+        var (model, requests) = ScriptedDecision(Script(_ => operations()));
         var fixture = Context(
             new FixtureOptions { Tree = [Reps()], Observation = o => o with { KeyboardVisible = true } }
         );
+        fixture.Actions.Fail = (verb, nth) =>
+            verb == "dismissKeyboard" && nth == 0
+                ? new EngineException("UNSUPPORTED_CAPABILITY", "No safe drag start", retryable: false)
+                : null;
 
         await RunAsync(model, fixture);
 
         Assert.Contains("dismiss_keyboard", requests[0].Questions["operation"].Keys);
         Assert.Equal(1, fixture.Actions.Count("dismissKeyboard"));
+        Assert.Contains("dismiss_keyboard", requests[1].Questions["operation"].Keys);
+    }
+
+    [Theory]
+    [InlineData("replay")]
+    [InlineData("live")]
+    public async Task Withholds_another_dismissal_after_an_uncertain_gesture_until_the_keyboard_closes(string source)
+    {
+        var live = source == "live";
+        const string summary = "dismiss the keyboard";
+        string[] recovery = ["scroll_down", "scroll_up"];
+        var operations = InTurn(live ? ["dismiss_keyboard", .. recovery] : recovery, "blocked");
+        var (model, requests) = ScriptedDecision(Script(_ => operations()));
+        bool[] visibility = live ? [true, true, false, true] : [true, false, true];
+        var fixture = Context(
+            new FixtureOptions
+            {
+                Tree = Buttons,
+                ReplayedPrefix = live ? null : new ReplayedPrefix([], 1, ReplayHandOffReason.ActionUncertain, summary),
+            }
+        );
+        var look = 0;
+        var observe = fixture.ObserveWith;
+        fixture.ObserveWith = index => observe(index) with { KeyboardVisible = visibility[look++] };
+        fixture.Actions.Fail = (verb, nth) =>
+            verb == "dismissKeyboard" && nth == 0
+                ? new EngineException(
+                    "ENGINE_FAILURE",
+                    "Capture failed",
+                    retryable: false,
+                    new EngineException("ACTION_MAY_HAVE_COMMITTED", "Swipe sent", retryable: false)
+                )
+                : null;
+
+        await RunAsync(model, fixture);
+
+        var retry = requests[live ? 1 : 0];
+        Assert.DoesNotContain("dismiss_keyboard", retry.Questions["operation"].Keys);
+        Assert.Contains(retry.State.GetProperty("recentActions").EnumerateArray(), entry =>
+            entry.GetProperty("action").GetString() == summary
+            && entry.TryGetProperty("uncertain", out var uncertain)
+            && uncertain.GetBoolean()
+        );
+        Assert.Contains("dismiss_keyboard", requests[^1].Questions["operation"].Keys);
+        Assert.Equal(live ? 1 : 0, fixture.Actions.Count("dismissKeyboard"));
     }
 }

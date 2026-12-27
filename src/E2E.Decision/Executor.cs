@@ -207,6 +207,7 @@ internal sealed class DecisionStep
 
     private readonly PointLocator _locator;
     private readonly CancellationToken _signal;
+    private bool _dismissalUncertain;
     private CancellationToken Signal => _signal;
     private int _calls;
     private string? _previousFingerprint;
@@ -268,6 +269,11 @@ internal sealed class DecisionStep
             return new View(path, null, screenshot);
         }
 
+        if (observation.KeyboardVisible == false)
+        {
+            _dismissalUncertain = false;
+        }
+
         var seen = new SpaceObservation
         {
             Path = path,
@@ -276,6 +282,7 @@ internal sealed class DecisionStep
             KeyboardVisible = observation.KeyboardVisible,
             Pixels = screenshot is null ? null : observation.Pixels,
             Locates = screenshot is not null && _locates,
+            DismissalUncertain = _dismissalUncertain,
         };
         return new View(path, Elements.ActionSpace(_ctx, seen, typing), screenshot);
     }
@@ -411,6 +418,7 @@ internal sealed class DecisionStep
     /// <summary>The act loop: observe, decide, perform, until a terminal claim is confirmed or the step cannot go on.</summary>
     private async Task<StepVerdict> ActAsync()
     {
+        _dismissalUncertain = _ctx.ReplayedPrefix?.UncertainAction == ControlLabels[Control.DismissKeyboard];
         while (true)
         {
             var view = await ViewAsync(_canType).ConfigureAwait(false);
@@ -496,7 +504,7 @@ internal sealed class DecisionStep
             _history[^1] = _history[^1] with { PageChanged = changed };
         }
 
-        _locator.Settle(acting.Screenshot);
+        _locator.Settle(acting.Screenshot, acting.Space.KeyboardVisible);
     }
 
     /// <summary>
@@ -712,7 +720,8 @@ internal sealed class DecisionStep
             throw Picks.Invalid("The decision model chose tap_at with no screenshot.");
         }
 
-        var named = await AskTextAsync(Text.Target, "tap_at", view.Space.PageText).ConfigureAwait(false);
+        var ask = view.Space.KeyboardVisible ? Text.TargetWithKeyboard : Text.Target;
+        var named = await AskTextAsync(ask, "tap_at", view.Space.PageText).ConfigureAwait(false);
         if (named is null)
         {
             return Finish(Executor.Blocked(BudgetMessage()));
@@ -835,9 +844,31 @@ internal sealed class DecisionStep
         }
         catch (Exception error)
         {
+            _locator.DiscardPending();
+            if (prepared.Action.Control == Control.DismissKeyboard && MayHaveCommitted(error))
+            {
+                _dismissalUncertain = true;
+                _history.Add(entry with { Error = "ACTION_MAY_HAVE_COMMITTED", Uncertain = true });
+                return;
+            }
+
             var code = error is E2EException known ? known.Code : error.GetType().Name;
             _history.Add(entry with { Error = code });
         }
+    }
+
+    /// <summary>Upstream's <c>mayHaveCommitted</c>: whether any error in the cause chain says the input may have reached the app.</summary>
+    private static bool MayHaveCommitted(Exception? error)
+    {
+        for (var depth = 0; depth < 16 && error is not null; depth++, error = error.InnerException)
+        {
+            if (error is E2EException { Code: "ACTION_MAY_HAVE_COMMITTED" })
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>

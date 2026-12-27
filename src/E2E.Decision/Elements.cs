@@ -137,6 +137,9 @@ public sealed class SpaceObservation
 
     /// <summary>The engine's measured keyboard state; null leaves it to the tree.</summary>
     public bool? KeyboardVisible { get; init; }
+
+    /// <summary>Whether a dismissal that may have moved the screen holds back another one. Upstream's <c>dismissalUncertain</c>.</summary>
+    internal bool DismissalUncertain { get; init; }
 }
 
 /// <summary>The element table and the targets bound to it (upstream's <c>ActionSpace</c>).</summary>
@@ -154,6 +157,9 @@ public sealed class ActionSpace
 
     /// <summary>Whether <c>tap_at</c> is offered: a screenshot, the <c>tapAt</c> verb, and a step that locates.</summary>
     public bool TapAt { get; init; }
+
+    /// <summary>Whether the on-screen keyboard shows, measured or listed in the tree. Upstream's <c>keyboardVisible</c>.</summary>
+    internal bool KeyboardVisible { get; init; }
 
     /// <summary>Whether <c>type_at</c> is offered: <c>tap_at</c> is, and the engine types into whatever holds focus.</summary>
     public bool TypeAt { get; init; }
@@ -182,7 +188,8 @@ public sealed class ActionSpace
         int omitted,
         string pageText,
         IReadOnlyList<string> statuses,
-        string fingerprint
+        string fingerprint,
+        bool keyboardVisible
     ) =>
         new()
         {
@@ -196,6 +203,7 @@ public sealed class ActionSpace
             PageText = pageText,
             Statuses = statuses,
             Fingerprint = fingerprint,
+            KeyboardVisible = keyboardVisible,
             ByIndex = elements.ToDictionary(element => element.Index, StringComparer.Ordinal),
         };
 
@@ -602,10 +610,8 @@ public static partial class Elements
             controls.Add(Control.Back);
         }
 
-        if (
-            verbs.Contains(ExecutorVerb.DismissKeyboard)
-            && (observation.KeyboardVisible ?? KeyboardShowing(observation.Tree))
-        )
+        var keyboardVisible = observation.KeyboardVisible ?? KeyboardShowing(observation.Tree);
+        if (verbs.Contains(ExecutorVerb.DismissKeyboard) && keyboardVisible && !observation.DismissalUncertain)
         {
             controls.Add(Control.DismissKeyboard);
         }
@@ -620,7 +626,8 @@ public static partial class Elements
             omitted,
             Clip(string.Join('\n', pageText), 6000),
             statuses,
-            Fingerprint(observation)
+            Fingerprint(observation),
+            keyboardVisible
         );
     }
 

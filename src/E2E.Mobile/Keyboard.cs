@@ -103,7 +103,12 @@ internal static class Keyboard
 
             if (ScrollKinds.Contains(entry.Kind))
             {
-                scrollViews.Add(rect);
+                // A scroll view under the keyboard's top edge (its suggestion strip) is not one a drag can start in.
+                if (rect.Y < keyboardTop)
+                {
+                    scrollViews.Add(rect);
+                }
+
                 continue;
             }
 
@@ -260,47 +265,41 @@ internal static class Keyboard
 
     private const string CannotTell = "cannot tell whether the keyboard is shown:";
 
+    /// <summary>What agent-device itself says about the keyboard, or null when it says neither way. Upstream's <c>reportedKeyboard</c>.</summary>
+    private static bool? ReportedKeyboard(string? kind, bool? probeVisible) =>
+        kind switch
+        {
+            "visibility-only" or "tree-rejected" => probeVisible,
+            "visible" or "derived" => true,
+            "absent" => false,
+            _ => null,
+        };
+
     /// <summary>
     /// Whether a capture shows the soft keyboard: the one rule behind <c>screen.keyboard.isShown()</c>, the dismissing drag,
-    /// and the keyboard state an action's target is bound with. An observation's <c>keyboardVisible</c> reports only what
-    /// agent-device measured, not this answer. A visibility agent-device reported answers (a probe, or a rejected docked
-    /// frame that still says), then a measured or derived frame (<c>true</c>) or a proven <c>absent</c> (<c>false</c>). A
+    /// the keyboard state an action's target is bound with, and an observation's <c>keyboardVisible</c>. A visibility
+    /// agent-device reported answers (a probe, or a rejected docked frame that still says), then a measured or derived frame (<c>true</c>) or a proven <c>absent</c> (<c>false</c>). A
     /// rejected docked frame that does not say answers from keyboard elements drawn on screen; with none, the keyboard is
     /// moving, or was left in the tree off screen, so the capture cannot answer yet. Any other reading answers <c>true</c>
-    /// from a keyboard element drawn on screen (<see cref="SnapshotProjection.KeyboardOnScreen"/>) and never <c>false</c>:
+    /// from a keyboard element drawn on screen (<see cref="SnapshotProjection.KeyboardOnScreen(IReadOnlyList{RawNode}, ViewportSize?)"/>) and never <c>false</c>:
     /// only <c>absent</c> proves there is no keyboard, so a tree with no keys fails, as incomplete when it was sparse or cut
     /// (<paramref name="truncated"/>), else as unsupported. Upstream's <c>keyboardShownIn</c>.
     /// </summary>
     internal static KeyboardAnswer KeyboardShownIn(MobileSurface.RawSnapshot capture, bool truncated)
     {
         var kind = capture.KeyboardKind;
-        if (kind == "visibility-only")
+        if (ReportedKeyboard(kind, capture.KeyboardProbeVisible) is { } reported)
         {
-            return new KeyboardAnswer(capture.KeyboardProbeVisible == true, null);
+            return new KeyboardAnswer(reported, null);
         }
 
-        if (kind is "visible" or "derived")
+        if (SnapshotProjection.KeyboardOnScreen(capture.Nodes, capture.Viewport))
         {
             return new KeyboardAnswer(true, null);
         }
 
-        if (kind == "absent")
-        {
-            return new KeyboardAnswer(false, null);
-        }
-
         if (kind == "tree-rejected")
         {
-            if (capture.KeyboardProbeVisible is { } probed)
-            {
-                return new KeyboardAnswer(probed, null);
-            }
-
-            if (SnapshotProjection.KeyboardOnScreen(capture.Nodes, capture.Viewport))
-            {
-                return new KeyboardAnswer(true, null);
-            }
-
             return new KeyboardAnswer(
                 null,
                 new KeyboardUnknown(
@@ -309,11 +308,6 @@ internal static class Keyboard
                     Settling: true
                 )
             );
-        }
-
-        if (SnapshotProjection.KeyboardOnScreen(capture.Nodes, capture.Viewport))
-        {
-            return new KeyboardAnswer(true, null);
         }
 
         if (truncated)
@@ -327,9 +321,10 @@ internal static class Keyboard
             );
         }
 
-        var reading = kind is null
-            ? "it reported no keyboard reading"
-            : $"its keyboard reading was unmeasurable ({capture.KeyboardReason})";
+        var reading =
+            kind == "unmeasurable"
+                ? $"its keyboard reading was unmeasurable ({capture.KeyboardReason})"
+                : "it reported no keyboard reading";
         return new KeyboardAnswer(
             null,
             new KeyboardUnknown(

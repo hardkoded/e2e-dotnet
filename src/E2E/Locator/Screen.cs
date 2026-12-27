@@ -400,7 +400,8 @@ public class Screen
 
     /// <summary>
     /// Taps a viewport point, in CSS pixels or the device's points, with no node behind it. The engine has to declare the <c>tap</c> pointer
-    /// action. Upstream's <c>screen.tapAt</c>.
+    /// action. On iOS it fails with <c>ACTION_FAILED</c> when the soft keyboard covers the point, is moving, or cannot be ruled out,
+    /// and nothing is sent. Upstream's <c>screen.tapAt</c>.
     /// </summary>
     /// <exception cref="TestException"><c>INVALID_ARGUMENT</c> for a point that is not finite or is negative.</exception>
     public Task TapAtAsync(
@@ -418,7 +419,8 @@ public class Screen
     /// <summary>
     /// Double-taps a viewport point, in CSS pixels or the device's points, with no node behind it. The engine has to declare the
     /// <c>doubleTap</c> pointer action; the web engine sends a primary-button double click. On a device, this sends two presses
-    /// at the point, as <c>DoubleTapAsync</c> does on a node; their timing on iOS is in the mobile guide's known device limitations. Upstream's <c>screen.doubleTapAt</c>.
+    /// at the point, as <c>DoubleTapAsync</c> does on a node; their timing on iOS is in the mobile guide's known device limitations. On iOS
+    /// it refuses a point the soft keyboard covers or may cover, as <c>TapAtAsync</c> does. Upstream's <c>screen.doubleTapAt</c>.
     /// </summary>
     /// <exception cref="TestException"><c>INVALID_ARGUMENT</c> for a point that is not finite or is negative.</exception>
     public Task DoubleTapAtAsync(
@@ -1246,7 +1248,8 @@ public sealed class Locator
 
     /// <summary>
     /// Taps the node, or, with <see cref="TapOptions.Position"/>, the point of its box at that offset from its top-left corner, inside its border on a document platform: the node is scrolled
-    /// into view when the engine can, its box is read, and the pointer is dispatched there with no other actionability check. That needs the
+    /// into view when the engine can, its box is read, and the pointer is dispatched there with no other actionability check, except that
+    /// on iOS the engine still refuses a point the soft keyboard covers, or may cover, with <c>ACTION_FAILED</c>. That needs the
     /// engine's <c>tap</c> pointer action. A node that never has a box fails with <c>LOCATOR_NOT_FOUND</c>, as <c>WaitForAsync</c> does.
     /// </summary>
     public Task TapAsync(TapOptions? options, CancellationToken cancellationToken = default) =>

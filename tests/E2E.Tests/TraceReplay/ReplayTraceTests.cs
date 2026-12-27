@@ -490,7 +490,7 @@ public sealed class ReplayTraceTests
         var host = MakeHost(
             onAction: (name, _) =>
             {
-                if (name == "tap")
+                if (name is "tap" or "dismissKeyboard")
                 {
                     throw new EngineException(
                         EngineErrorCodes.ActionMayHaveCommitted,
@@ -506,6 +506,13 @@ public sealed class ReplayTraceTests
         Assert.Equal(1, outcome.Executed);
         Assert.Equal(ReplayHandOffReason.ActionUncertain, outcome.StopReason);
         Assert.Equal("tap button \"Upgrade\"", outcome.UncertainAction);
+
+        var edited = await Replay.ReplayTrace(
+            host,
+            [new RecordedAction { Kind = "dismissKeyboard", Summary = "hide keyboard" }]
+        );
+        Assert.Equal(ReplayHandOffReason.ActionUncertain, edited.StopReason);
+        Assert.Equal("dismiss the keyboard", edited.UncertainAction);
     }
 
     [Fact]

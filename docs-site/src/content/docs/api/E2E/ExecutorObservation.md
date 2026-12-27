@@ -61,8 +61,9 @@ public bool? KeyboardVisible { get; init; }
 ```
 
 
-Whether an on-screen keyboard is showing, as the engine measured it apart from the tree; false when it measured none.
-Null when the engine did not measure it (the web engine never does): the tree's `keyboard` and `key` nodes, or a screenshot, are then the evidence.
+Whether an on-screen keyboard is showing. The engine can infer true from visible keys or dock buttons in the tree; only a
+platform reading can establish false. Null when visibility is unknown (the web engine never measures it): the tree's
+`keyboard` and `key` nodes, or a screenshot, are then the evidence.
 
 **Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
 

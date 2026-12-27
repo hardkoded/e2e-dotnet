@@ -314,6 +314,9 @@ internal sealed class StepAccounting(int maxActions, int maxModelCalls, string a
     /// <summary>Tells the cache session a project tool was called, a gap or a call alike (upstream's <c>calledStopTool</c> in <c>StepTraceSession.recordGap</c> and <c>recordToolCall</c>).</summary>
     public Action<string>? ToolCalled { get; set; }
 
+    /// <summary>Tells the cache session an action failed after it may have reached the app (upstream's <c>trace.markUnconfirmedAction</c>).</summary>
+    public Action? ActionUnconfirmed { get; set; }
+
     /// <summary>
     /// Whether a trace replay finds this project tool: one of the agent's configured tools or of this <c>agent.act</c> call, under this name
     /// (upstream's <c>replaysTool</c> of <c>ActionDispatcherOptions</c>). A call is recorded to replay only then, so a tool an executor brought
