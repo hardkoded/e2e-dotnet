@@ -23,6 +23,32 @@ public static class AcpExecutor
 
     private static readonly string Rules = $"{SessionRules}\n\n{DefaultAgent.BaseRules}\n\n{AgentTools.VerdictRules}";
 
+    private const string ReplayRanAll =
+        "Every recorded action ran, but the runner could not confirm the recorded outcome.";
+
+    /// <summary>Why the replay stopped, in plain words. Upstream's <c>REPLAY_STOPPED</c>.</summary>
+    private static string ReplayStopped(ReplayHandOffReason reason) =>
+        reason switch
+        {
+            ReplayHandOffReason.Gap => "It stopped because the next recorded action cannot be replayed safely.",
+            ReplayHandOffReason.TargetNotFound =>
+                "It stopped because the target of the next recorded action was not on the screen.",
+            ReplayHandOffReason.TargetAmbiguous =>
+                "It stopped because more than one node matched the target of the next recorded action.",
+            ReplayHandOffReason.ViewportChanged =>
+                "It stopped because the screen is not the size the step was recorded at.",
+            ReplayHandOffReason.ActionFailed => "It stopped because the next recorded action failed.",
+            ReplayHandOffReason.ActionUncertain =>
+                "It stopped because the next recorded action failed, and it may still have taken effect.",
+            ReplayHandOffReason.EndMismatch =>
+                "It stopped because the outcome was already on the screen, or an alert appeared: the remaining recorded actions did not run.",
+            // The two reasons the port has and upstream does not.
+            ReplayHandOffReason.ActionBudget => "It stopped because the step has no actions left in its budget.",
+            ReplayHandOffReason.InvalidEntry =>
+                "It stopped because the next recorded action is not valid in the recording.",
+            _ => $"It stopped ({ReplayHandOffReasons.Name(reason)}).",
+        };
+
     /// <summary>How long a step waits for the turn of a step the runner gave up on to stop.</summary>
     private static readonly TimeSpan LastTurnGrace = TimeSpan.FromSeconds(5);
 
@@ -259,6 +285,7 @@ public static class AcpExecutor
             var (held, session, active, text) = await OpenedAsync(context, cancellationToken).ConfigureAwait(false);
             held.Agent.Introduced = true;
             held.Slot.Active = active;
+            StepTools.Note(active, $"> {text}");
             TurnReport report;
             try
             {
@@ -300,7 +327,8 @@ public static class AcpExecutor
                 registerLogin();
             }
 
-            context.AttachTranscript(Transcript(text, active, report));
+            // The agent's own words may quote what only the step's redactor knows: masked before the note is cut.
+            StepTools.Note(active, Redact(context, TurnEnd(report)));
             if (!cancellationToken.IsCancellationRequested)
             {
                 context.Budgets.RecordModelCall(Turns.Usage(session, report));
@@ -528,10 +556,9 @@ public static class AcpExecutor
                 );
             }
 
-            var missing = StepTools.MissingTools(active, tools);
-            if (missing.Count > 0)
+            if (StepTools.ToolsNote(active, tools) is { } toolsLine)
             {
-                parts.Add($"Not offered in this step: {string.Join(", ", missing)}.");
+                parts.Add(toolsLine);
             }
 
             if (context.Ledger != "")
@@ -543,10 +570,14 @@ public static class AcpExecutor
 
             if (context.ReplayedPrefix is { } prefix)
             {
+                var ranAll =
+                    prefix.StopReason == ReplayHandOffReason.EndMismatch
+                    && prefix.ReplayedActions.Count == prefix.TotalActions;
+                var stopped = ranAll ? ReplayRanAll : ReplayStopped(prefix.StopReason);
                 parts.Add(
                     prefix.ReplayedActions.Count == 0
-                        ? $"A cached replay started this step and stopped ({ReplayHandOffReasons.Name(prefix.StopReason)}) before any recorded action completed. Continue from the current screen."
-                        : $"A cached replay already performed these actions for this step: {string.Join("; ", prefix.ReplayedActions)}. It stopped ({ReplayHandOffReasons.Name(prefix.StopReason)}). Continue from the current screen; do not redo them."
+                        ? $"A cached replay started this step, and no recorded action completed. {stopped} Continue from the current screen."
+                        : $"A cached replay already performed these actions for this step: {string.Join("; ", prefix.ReplayedActions)}. {stopped} Continue from the current screen; do not redo them."
                 );
                 if (prefix.UncertainAction is not null)
                 {
@@ -599,12 +630,10 @@ public static class AcpExecutor
             );
         }
 
-        private static string Transcript(string prompt, ActiveStep active, TurnReport report) =>
+        private static string TurnEnd(TurnReport report) =>
             string.Join(
                 '\n',
                 [
-                    $"> {prompt}",
-                    $"tools: {(active.Calls.Count == 0 ? "none" : string.Join(", ", active.Calls))}",
                     .. report.Rejected.Count == 0
                         ? (string[])[]
                         : [$"rejected tools of the agent's own: {string.Join(", ", report.Rejected)}"],
