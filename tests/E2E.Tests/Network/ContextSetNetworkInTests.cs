@@ -291,7 +291,7 @@ public sealed class ContextSetNetworkInTests
                 await browser.GotoAsync(url);
                 return;
             }
-            catch (EngineException ex)
+            catch (TestException ex)
                 when (attempt < 5
                     && ex.Message.Contains("is interrupted by another navigation", StringComparison.Ordinal)
                 )

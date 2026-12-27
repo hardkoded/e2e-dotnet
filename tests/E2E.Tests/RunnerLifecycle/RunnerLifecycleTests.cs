@@ -7,9 +7,77 @@ using E2E.Tests.Core;
 
 namespace E2E.Tests.RunnerLifecycle;
 
-/// <summary>Upstream: packages/e2e/tests/integration/runner-lifecycle.test.ts, describe('runner lifecycle'). Partial: only the max-failures <c>it</c> is ported here, without its <c>onEvent</c> <c>run-stopped</c> check (the in-memory run has no events) and with a thrown <see cref="ConfigurationException"/> for the invalid count, where upstream reports a run error with exit code 2.</summary>
+/// <summary>Upstream: packages/e2e/tests/integration/runner-lifecycle.test.ts, describe('runner lifecycle'). Partial: only the max-failures and repeat-each <c>it</c>s are ported here. The max-failures one leaves out its <c>onEvent</c> <c>run-stopped</c> check (the in-memory run has no events); both throw a <see cref="ConfigurationException"/> for an invalid count, where upstream reports a run error with exit code 2. The repeat-each one leaves out <c>--last-failed</c>, which the in-memory run does not port.</summary>
 public sealed class RunnerLifecycleTests
 {
+    [Fact]
+    public async Task Partial_Runs_every_selected_test_n_times_under_repeat_each_each_run_its_own_result()
+    {
+        var project = RunProject.CreateProject();
+        try
+        {
+            var marker = Path.Combine(project.Dir, "ran-once");
+            var tests = new InMemoryTest[]
+            {
+                new("steady", _ => Task.CompletedTask),
+                new("breaks the second time", async session =>
+                {
+                    await session.App.OpenAsync();
+                    if (File.Exists(marker))
+                    {
+                        throw new InvalidOperationException("second run breaks");
+                    }
+
+                    File.WriteAllText(marker, "");
+                }),
+            };
+            var options = new RunProjectOptions
+            {
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new CoreFakeEngine()),
+                Config = """{ "retries": 0 }""",
+                RepeatEach = 3,
+                Tests = tests,
+            };
+            var outcome = await RunProject.RunExistingAsync(project, options);
+            Assert.Equal(1, outcome.ExitCode);
+            var results = outcome
+                .Report.Run.Results.OrderBy(result => result.DeclarationIndex)
+                .ThenBy(result => result.Repeat)
+                .ToList();
+            Assert.Equal(
+                [
+                    ("steady", 0, E2E.Reports.ResultStatus.Passed),
+                    ("steady", 1, E2E.Reports.ResultStatus.Passed),
+                    ("steady", 2, E2E.Reports.ResultStatus.Passed),
+                    ("breaks the second time", 0, E2E.Reports.ResultStatus.Passed),
+                    ("breaks the second time", 1, E2E.Reports.ResultStatus.Failed),
+                    ("breaks the second time", 2, E2E.Reports.ResultStatus.Failed),
+                ],
+                results.Select(result => (result.TitlePath[^1], result.Repeat, result.Status)).ToList()
+            );
+            Assert.Equal(6, results.Select(result => result.Id).Distinct().Count());
+            Assert.Equal(AttemptReport.ResultId(RunProject.SuiteFile, "steady"), results[0].Id);
+            Assert.Equal(AttemptReport.ResultId(RunProject.SuiteFile, "steady", repeat: 1), results[1].Id);
+            var paths = results[4]
+                .Attempts[0]
+                .Artifacts.Where(artifact => artifact.Path is not null)
+                .Select(artifact => artifact.Path!)
+                .ToList();
+            Assert.NotEmpty(paths);
+            Assert.All(paths, path => Assert.EndsWith(results[4].Id[..16], path.Split('/')[0]));
+
+            var invalid = await Assert.ThrowsAsync<ConfigurationException>(() =>
+                RunProject.RunExistingAsync(project, options with { RepeatEach = 0 })
+            );
+            Assert.Equal("INVALID_CONFIG", invalid.Code);
+            Assert.Equal("repeatEach must be a positive safe integer, got 0", invalid.Message);
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
     [Fact]
     public async Task Partial_Stops_at_max_failures_the_rest_is_skipped_with_the_reason_and_the_exit_code_is_the_failures_own()
     {
