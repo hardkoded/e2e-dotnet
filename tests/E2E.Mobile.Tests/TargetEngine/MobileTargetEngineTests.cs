@@ -122,6 +122,53 @@ public sealed class MobileTargetEngineTests
     }
 
     [Fact]
+    public void Refuses_a_permission_with_no_near_match_and_a_state_it_does_not_know()
+    {
+        var unknown = Assert.Throws<ConfigurationException>(() =>
+            MobileTargetEngine.Create(
+                Target(
+                    "ios",
+                    new AppConfig
+                    {
+                        BundleId = "com.example.shop",
+                        Permissions = new Dictionary<string, AppPermissionState>
+                        {
+                            ["bluetooth"] = AppPermissionState.Grant,
+                        },
+                    }
+                ),
+                NoEnvironment,
+                null
+            )
+        );
+        Assert.Equal("INVALID_CONFIG", unknown.Code);
+        Assert.Equal(
+            "target \"shop\" app.permissions has unknown key \"bluetooth\"; expected one of camera, microphone, photos, contacts, notifications, calendar, location, reminders, motion, siri, media-library",
+            unknown.Message
+        );
+
+        var state = Assert.Throws<ConfigurationException>(() =>
+            MobileTargetEngine.Create(
+                Target(
+                    "ios",
+                    new AppConfig
+                    {
+                        BundleId = "com.example.shop",
+                        Permissions = new Dictionary<string, AppPermissionState>
+                        {
+                            ["camera"] = (AppPermissionState)42,
+                        },
+                    }
+                ),
+                NoEnvironment,
+                null
+            )
+        );
+        Assert.Equal("INVALID_CONFIG", state.Code);
+        Assert.Equal("target \"shop\" app.permissions.camera must be one of grant, deny, reset, got 42", state.Message);
+    }
+
+    [Fact]
     public void Takes_a_build_path_alone_as_the_app()
     {
         var engine = MobileTargetEngine.Create(

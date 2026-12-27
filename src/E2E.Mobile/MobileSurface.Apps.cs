@@ -103,7 +103,7 @@ internal sealed partial class MobileSurface
             // Before any device command, so one unknown name leaves the permissions of the others unchanged (upstream's `assertPermissions`).
             foreach (var (permission, state) in given)
             {
-                AssertPermission("app.open({ permissions })", permission, state);
+                Permissions.AssertPermission("app.open({ permissions })", permission, state, "INVALID_ARGUMENT");
             }
         }
 
@@ -386,7 +386,7 @@ internal sealed partial class MobileSurface
             );
         }
 
-        AssertPermission("context.setPermission", permission, state);
+        Permissions.AssertPermission("context.setPermission", permission, state, "INVALID_ARGUMENT");
         await SetPermissionAsync(permission, state, PinnedApp, cancellationToken).ConfigureAwait(false);
     }
 
@@ -402,75 +402,17 @@ internal sealed partial class MobileSurface
         CancellationToken cancellationToken = default
     )
     {
-        if (permission is null)
-        {
-            // Upstream's `undefined` name: no string at all, so the type is named, as it is for a cast number.
-            throw new TestException(
-                "INVALID_ARGUMENT",
-                $"context.setPermission permission must be one of {PermissionNames()}, got type undefined"
-            );
-        }
-
-        var index = Array.IndexOf(PermissionWireNames, permission);
-        if (index < 0)
-        {
-            var hint = Suggestions.DidYouMean(permission, PermissionWireNames);
-            throw new TestException(
-                "INVALID_ARGUMENT",
-                $"context.setPermission has unknown key \"{permission}\""
-                    + (hint.Length == 0 ? "; expected one of " + PermissionNames() : hint)
-            );
-        }
-
+        Permissions.AssertPermission("context.setPermission", permission, state, "INVALID_ARGUMENT");
         var states = Enum.GetValues<PermissionState>();
-        var stateNames = states.Select(known => known.WireName()).ToList();
-        var stateIndex = state is null ? -1 : stateNames.IndexOf(state);
-        if (stateIndex < 0)
-        {
-            throw new TestException(
-                "INVALID_ARGUMENT",
-                $"context.setPermission.{permission} must be one of {string.Join(", ", stateNames)}, got {(state is null ? "undefined" : $"\"{state}\"")}"
-            );
-        }
-
-        await SetPermissionAsync(Enum.GetValues<DevicePermission>()[index], states[stateIndex], cancellationToken)
+        await SetPermissionAsync(
+                Enum.GetValues<DevicePermission>()[Array.IndexOf(DevicePermissions.WireNames, permission!)],
+                states[Array.FindIndex(states, known => known.WireName() == state)],
+                cancellationToken
+            )
             .ConfigureAwait(false);
     }
 
-    /// <summary>The permission names agent-device sets, in the order upstream's <c>DEVICE_PERMISSIONS</c> lists them.</summary>
-    internal static readonly string[] PermissionWireNames =
-    [
-        .. Enum.GetValues<DevicePermission>().Select(known => known.WireName()),
-    ];
-
-    private static string PermissionNames() => string.Join(", ", PermissionWireNames);
-
-    /// <summary>
-    /// Refuses one permission before any device command: a name agent-device does not set, naming the nearest, or a state
-    /// other than grant, deny, or reset. The enums are closed, so only a cast number reaches either refusal.
-    /// </summary>
-    private static void AssertPermission(string label, DevicePermission permission, PermissionState state)
-    {
-        if (!Enum.IsDefined(permission))
-        {
-            var name = ((int)permission).ToString(System.Globalization.CultureInfo.InvariantCulture);
-            var hint = Suggestions.DidYouMean(name, PermissionWireNames);
-            throw new TestException(
-                "INVALID_ARGUMENT",
-                $"{label} has unknown key \"{name}\""
-                    + (hint.Length == 0 ? "; expected one of " + PermissionNames() : hint)
-            );
-        }
-
-        if (!Enum.IsDefined(state))
-        {
-            var states = Enum.GetValues<PermissionState>().Select(known => known.WireName());
-            throw new TestException(
-                "INVALID_ARGUMENT",
-                $"{label}.{permission.WireName()} must be one of {string.Join(", ", states)}, got {(int)state}"
-            );
-        }
-    }
+    private static string PermissionNames() => string.Join(", ", DevicePermissions.WireNames);
 
     /// <summary>
     /// One <c>all</c> change on <paramref name="app"/>: the grant of <c>app.permissions: 'all'</c> (<see cref="MobileAppDeclaration.AllPermissions"/>

@@ -1059,6 +1059,14 @@ internal sealed partial class MobileRuntime
 
     private static void Validate(MobileOptions options)
     {
+        if (!Enum.IsDefined(options.Platform))
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                $"mobile() needs platform: 'ios' or 'android', got {((int)options.Platform).ToString(CultureInfo.InvariantCulture)}"
+            );
+        }
+
         if (new object?[] { options.Device, options.Devices, options.Provider }.Count(choice => choice is not null) > 1)
         {
             throw new ConfigurationException(

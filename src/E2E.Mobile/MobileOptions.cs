@@ -53,6 +53,12 @@ public enum PermissionState
 /// <summary>The names agent-device knows the permissions and their states by.</summary>
 public static class DevicePermissions
 {
+    /// <summary>The permission names agent-device sets, in the order upstream's <c>DEVICE_PERMISSIONS</c> lists them.</summary>
+    internal static readonly string[] WireNames =
+    [
+        .. Enum.GetValues<DevicePermission>().Select(known => known.WireName()),
+    ];
+
     public static string WireName(this DevicePermission permission) =>
         permission switch
         {

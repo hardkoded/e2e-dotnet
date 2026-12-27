@@ -364,4 +364,157 @@ public sealed class ManifestTests : StateTestBase
         );
         Assert.DoesNotContain("secret-123", secret.Message, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// Partial: <see cref="MobileOptions"/> is a typed record, so unknown option keys (<c>sesion</c>) and a non-object <c>app</c> are compile
+    /// errors, and <see cref="MobileOptions.Platform"/> is a required enum, so a missing platform or a string platform (<c>tvos</c>, <c>iOS</c>,
+    /// <c>Android</c>) is a compile error; a cast enum value and null options are checked.
+    /// </summary>
+    [Fact]
+    public void Partial_Rejects_an_option_it_does_not_know_naming_the_nearest()
+    {
+        var platform = Assert.Throws<ConfigurationException>(() =>
+            MobileEngine.Create(
+                new MobileOptions
+                {
+                    Platform = (MobilePlatform)99,
+                    App = new MobileAppDeclaration { BundleId = "com.example.app" },
+                }
+            )
+        );
+        Assert.Equal("INVALID_CONFIG", platform.Code);
+        Assert.Equal("mobile() needs platform: 'ios' or 'android', got 99", platform.Message);
+        Assert.Throws<ArgumentNullException>(() => MobileEngine.Create(null!));
+    }
+
+    /// <summary>
+    /// Partial: <see cref="MobileAppDeclaration"/> is a typed record, so an unknown key (<c>bundelId</c>), <c>environment</c>, <c>identity</c>,
+    /// a non-string <c>bundleId</c> or <c>appPath</c>, a <c>permissions</c> outside <see cref="MobileAppDeclaration.AllPermissions"/> or the map,
+    /// and a <c>launchArguments</c> that is neither a list nor an object are compile errors; the blank values are checked.
+    /// </summary>
+    [Fact]
+    public void Partial_Owns_every_app_field_core_does_not_read_unknown_keys_and_blank_or_mistyped_values_are_refused()
+    {
+        foreach (var field in new[] { "bundleId", "appPath" })
+        {
+            foreach (var value in new[] { "", "  " })
+            {
+                var app =
+                    field == "bundleId"
+                        ? new MobileAppDeclaration { BundleId = value }
+                        : new MobileAppDeclaration { AppPath = value };
+                var error = Assert.Throws<ConfigurationException>(() =>
+                    MobileEngine.Validate(app, null, false, MobilePlatform.Ios)
+                );
+                Assert.Equal("INVALID_CONFIG", error.Code);
+                Assert.Equal($"app.{field} must be a non-empty string", error.Message);
+            }
+        }
+
+        MobileEngine.Validate(
+            new MobileAppDeclaration { BundleId = "com.example.app" },
+            null,
+            false,
+            MobilePlatform.Ios
+        );
+        MobileEngine.Validate(
+            new MobileAppDeclaration { AppPath = "./build/App.app" },
+            null,
+            false,
+            MobilePlatform.Ios
+        );
+    }
+
+    /// <summary>
+    /// Partial: a string permission name or state is a compile error on <see cref="MobileAppDeclaration"/> (<see cref="DevicePermission"/> and
+    /// <see cref="PermissionState"/> are enums, and <c>'all'</c> is <see cref="MobileAppDeclaration.AllPermissions"/>), while the target's string
+    /// permission names and enum values outside them (cast numbers) are checked.
+    /// </summary>
+    [Fact]
+    public void Partial_Rejects_a_permission_name_or_state_it_does_not_know_on_the_target_naming_the_nearest_name()
+    {
+        static void Validate(Dictionary<string, AppPermissionState> permissions) =>
+            MobileEngine.Validate(
+                new EngineAppDeclaration { BundleId = "com.example.app", Permissions = permissions },
+                new EngineValidateOptions(),
+                MobilePlatform.Ios
+            );
+
+        var typo = Assert.Throws<ConfigurationException>(() =>
+            Validate(new Dictionary<string, AppPermissionState> { ["camerra"] = AppPermissionState.Grant })
+        );
+        Assert.Equal("INVALID_CONFIG", typo.Code);
+        Assert.Equal("app.permissions has unknown key \"camerra\"; did you mean \"camera\"?", typo.Message);
+
+        var unknown = Assert.Throws<ConfigurationException>(() =>
+            Validate(new Dictionary<string, AppPermissionState> { ["bluetooth"] = AppPermissionState.Grant })
+        );
+        Assert.Equal("INVALID_CONFIG", unknown.Code);
+        Assert.Matches(
+            @"^app\.permissions has unknown key ""bluetooth""; expected one of camera, microphone",
+            unknown.Message
+        );
+
+        var state = Assert.Throws<ConfigurationException>(() =>
+            Validate(new Dictionary<string, AppPermissionState> { ["camera"] = (AppPermissionState)42 })
+        );
+        Assert.Equal("INVALID_CONFIG", state.Code);
+        Assert.Equal("app.permissions.camera must be one of grant, deny, reset, got 42", state.Message);
+
+        Validate(
+            new Dictionary<string, AppPermissionState>
+            {
+                ["camera"] = AppPermissionState.Grant,
+                ["media-library"] = AppPermissionState.Deny,
+            }
+        );
+        MobileEngine.Validate(
+            new EngineAppDeclaration { BundleId = "com.example.app", AllPermissions = true },
+            new EngineValidateOptions(),
+            MobilePlatform.Ios
+        );
+
+        foreach (var cast in new[] { (DevicePermission)42, (DevicePermission)(-1) })
+        {
+            var named = Assert.Throws<ConfigurationException>(() =>
+                MobileEngine.Validate(
+                    new MobileAppDeclaration
+                    {
+                        BundleId = "com.example.app",
+                        Permissions = new Dictionary<DevicePermission, PermissionState>
+                        {
+                            [cast] = PermissionState.Grant,
+                        },
+                    },
+                    null,
+                    false,
+                    MobilePlatform.Ios
+                )
+            );
+            Assert.Equal("INVALID_CONFIG", named.Code);
+            Assert.StartsWith(
+                $"app.permissions has unknown key \"{(int)cast}\"; expected one of camera, microphone",
+                named.Message,
+                StringComparison.Ordinal
+            );
+        }
+
+        var badState = Assert.Throws<ConfigurationException>(() =>
+            MobileEngine.Validate(
+                new MobileAppDeclaration
+                {
+                    BundleId = "com.example.app",
+                    Permissions = new Dictionary<DevicePermission, PermissionState>
+                    {
+                        [DevicePermission.Camera] = (PermissionState)42,
+                    },
+                },
+                null,
+                false,
+                MobilePlatform.Ios
+            )
+        );
+        Assert.Equal("INVALID_CONFIG", badState.Code);
+        Assert.Equal("app.permissions.camera must be one of grant, deny, reset, got 42", badState.Message);
+    }
 }
