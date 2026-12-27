@@ -19,7 +19,7 @@ public sealed class SettleObservationTests
     private static readonly TimeSpan FastStableWait = TimeSpan.FromMilliseconds(30);
 
     /// <summary>The pre-action shape and the window to leave it in.</summary>
-    private static PendingChange Leaving(TimeProvider time) =>
+    private static PendingChange<string> Leaving(TimeProvider time) =>
         new("old", time.GetUtcNow() + TimeSpan.FromMilliseconds(150));
 
     [Fact]
@@ -142,7 +142,7 @@ public sealed class SettleObservationTests
             value => value,
             new SettleOptions<string>
             {
-                ChangedFrom = new PendingChange("old", started + TimeSpan.FromMilliseconds(500)),
+                ChangedFrom = new PendingChange<string>("old", started + TimeSpan.FromMilliseconds(500)),
                 StableWait = TimeSpan.FromSeconds(1),
                 Poll = TimeSpan.FromMilliseconds(100),
             },
@@ -162,7 +162,7 @@ public sealed class SettleObservationTests
         var source = new Scripted("old", "", "", "", "new", "new");
         var options = new SettleOptions<string>
         {
-            ChangedFrom = new PendingChange("old", started + TimeSpan.FromMilliseconds(150)),
+            ChangedFrom = new PendingChange<string>("old", started + TimeSpan.FromMilliseconds(150)),
             Transitional = value => value == "",
             StableWait = TimeSpan.FromSeconds(1),
             Poll = TimeSpan.FromMilliseconds(100),
@@ -179,7 +179,7 @@ public sealed class SettleObservationTests
         var source = new Scripted("old", "new", "new");
         var options = new SettleOptions<string>
         {
-            ChangedFrom = new PendingChange("old", started - TimeSpan.FromMilliseconds(1)),
+            ChangedFrom = new PendingChange<string>("old", started - TimeSpan.FromMilliseconds(1)),
             StableWait = TimeSpan.FromSeconds(1),
             Poll = TimeSpan.FromMilliseconds(100),
         };
@@ -196,7 +196,7 @@ public sealed class SettleObservationTests
         var source = new Scripted("", "", "new", "new");
         var options = new SettleOptions<string>
         {
-            ChangedFrom = new PendingChange("old", started - TimeSpan.FromMilliseconds(1)),
+            ChangedFrom = new PendingChange<string>("old", started - TimeSpan.FromMilliseconds(1)),
             Transitional = value => value.Length == 0,
             StableWait = TimeSpan.FromSeconds(1),
             Poll = TimeSpan.FromMilliseconds(100),
@@ -214,7 +214,7 @@ public sealed class SettleObservationTests
         var source = new Scripted("");
         var options = new SettleOptions<string>
         {
-            ChangedFrom = new PendingChange("old", started - TimeSpan.FromMilliseconds(1)),
+            ChangedFrom = new PendingChange<string>("old", started - TimeSpan.FromMilliseconds(1)),
             Transitional = value => value.Length == 0,
             StableWait = TimeSpan.FromSeconds(1),
             Poll = TimeSpan.FromMilliseconds(100),
@@ -255,7 +255,7 @@ public sealed class SettleObservationTests
             global::E2E.AgentObservation.Shape,
             new SettleOptions<SessionObservation>
             {
-                ChangedFrom = new PendingChange(
+                ChangedFrom = new PendingChange<SessionObservation>(
                     global::E2E.AgentObservation.Shape(before.ToSession()),
                     started + TimeSpan.FromSeconds(2)
                 ),

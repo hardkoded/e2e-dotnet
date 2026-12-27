@@ -24,42 +24,13 @@ public sealed class ChangeWaitAfterAnAgentActionTests
             Key = key,
         };
 
-    /// <summary>Replays the actions followed by a tap on Save and verifies the Done anchor (upstream's <c>replayAndSave</c>).</summary>
-    private static async Task ReplayAndSaveAsync(IEngine engine, params RecordedAction[] actions)
-    {
-        var entry = new CacheEntry
-        {
-            Route = LateRenderingEngine.EditorRoute,
-            EndRoute = LateRenderingEngine.EditorRoute,
-            Actions =
-            [
-                .. actions,
-                new RecordedAction
-                {
-                    Kind = "tap",
-                    Summary = "tap button \"Save\"",
-                    Role = "button",
-                    Name = "Save",
-                },
-            ],
-            Appeared = [new RecordedTarget { Role = "status", Text = "Done" }],
-            Summary = "done",
-            RecordedBy = "test",
-        };
-        var executor = new TestExecutor("test", (_, _) =>
-            throw new InvalidOperationException("expected cached replay to finish without invoking the live executor")
-        );
-        await using var session = await StartAsync(engine, executor, new ServedTraceCache(entry), CacheMode.ReadOnly);
-        await session.Context.Agent.ActAsync("edit the document");
-    }
-
     /// <summary>Replays <paramref name="first"/> followed by a tap on Save through the trace cache (upstream's <c>replayAfter</c>).</summary>
     private static async Task<(long BetweenMs, bool SawSaved)> ReplayAfterAsync(
         LateRenderingEngine fake,
         RecordedAction first
     )
     {
-        await ReplayAndSaveAsync(fake, first);
+        await ChangeWaitFixture.ReplayAndSaveAsync(fake, [first]);
         return (fake.BetweenMs, fake.SawSavedBeforeFollowUp);
     }
 
@@ -109,7 +80,7 @@ public sealed class ChangeWaitAfterAnAgentActionTests
                     Summary = "switch to tab 2",
                 }
             );
-            await ReplayAndSaveAsync(engine, [.. actions]);
+            await ChangeWaitFixture.ReplayAndSaveAsync(engine, actions);
         }
         return engine.Captures;
     }
@@ -125,40 +96,9 @@ public sealed class ChangeWaitAfterAnAgentActionTests
             after = await context.ObserveAsync(cancellationToken: token);
             return new StepVerdict(StepVerdictStatus.Passed, "done");
         });
-        await using var session = await StartAsync(engine, executor, null, CacheMode.Off);
+        await using var session = await ChangeWaitFixture.StartAsync(engine, executor, null, CacheMode.Off);
         await session.Context.Agent.ActAsync("edit the document");
         return after ?? throw new InvalidOperationException("the step never looked after its action");
-    }
-
-    private static async Task<E2ESession> StartAsync(
-        IEngine engine,
-        IStepExecutor executor,
-        IStepCache? cache,
-        CacheMode mode
-    )
-    {
-        var session = await E2ESession.StartAsync(
-            new E2ESessionOptions
-            {
-                EngineHandle = EngineHandleAdapter.ToHandle(engine),
-                AgentExecutor = executor,
-                BaseUrl = "https://fixture.test",
-                Cache = cache,
-                CacheMode = mode,
-                CacheEnabled = cache is not null,
-                TestTitle = "the change wait after an agent action",
-            }
-        );
-        try
-        {
-            await session.Context.Screen.NavigateAsync(LateRenderingEngine.EditorRoute);
-            return session;
-        }
-        catch
-        {
-            await session.DisposeAsync();
-            throw;
-        }
     }
 
     [Fact]

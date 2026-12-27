@@ -10,12 +10,19 @@ using E2E.Internal;
 
 namespace E2E;
 
+/// <summary>Evidence outside the shape that two stable captures confirm the pending action (upstream's <c>ConfirmsChange</c>).</summary>
+internal delegate bool ConfirmsChange<T>(T previous, T current, bool firstPair);
+
 /// <summary>
 /// The shape the screen had when the preceding action was resolved, and the deadline for the screen to leave it: the
-/// action's settle policy (<see cref="SettlePolicy"/>) decides the window, armed once the action commits. An isolated replayed
-/// tab switch also carries the requested tab, which two matching captures can confirm (upstream's <c>targetTab</c>).
+/// action's settle policy (<see cref="SettlePolicy"/>) decides the window, armed once the action commits. Evidence outside
+/// the shape that two stable captures confirm the pending action can end the wait early (upstream's <c>PendingChange</c>).
 /// </summary>
-internal sealed record PendingChange(string Shape, DateTimeOffset Deadline, ExecutorTabs? TargetTab = null);
+internal sealed record PendingChange<T>(
+    string Shape,
+    DateTimeOffset Deadline,
+    ConfirmsChange<T>? ConfirmsChange = null
+);
 
 /// <summary>Where a capture is as a judgment reads it (upstream's <c>judgedLocation</c>): its text, and whether it is an http(s) address.</summary>
 internal sealed record JudgedLocation(string Text, bool Url);
@@ -27,10 +34,7 @@ internal sealed class SettleOptions<T>
     /// The pre-action shape to leave first, when an action is pending. The settle waits, bounded by its window, for
     /// the shape to differ from it, so an action's result is read after its effect rather than before.
     /// </summary>
-    public PendingChange? ChangedFrom { get; init; }
-
-    /// <summary>Evidence outside the shape that two stable captures confirm the pending action (upstream's <c>confirmsChange</c>).</summary>
-    public Func<T, T, bool>? ConfirmsChange { get; init; }
+    public PendingChange<T>? ChangedFrom { get; init; }
 
     /// <summary>
     /// Whether a capture is a screen in transition rather than a screen: an empty document between two pages, say.
@@ -719,6 +723,7 @@ internal static partial class AgentObservation
         var held = false;
         if (options.ChangedFrom is { } changedFrom)
         {
+            var firstPair = true;
             while (
                 (string.Equals(shape, changedFrom.Shape, StringComparison.Ordinal) || transitional(value))
                 && time.GetUtcNow() < changedFrom.Deadline
@@ -734,11 +739,12 @@ internal static partial class AgentObservation
                 }
 
                 held = string.Equals(changed, shape, StringComparison.Ordinal) && !transitional(value);
-                if (held && options.ConfirmsChange?.Invoke(previous, value) == true)
+                if (held && changedFrom.ConfirmsChange?.Invoke(previous, value, firstPair) == true)
                 {
                     return value;
                 }
 
+                firstPair = false;
                 shape = changed;
             }
         }

@@ -42,7 +42,13 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
 
     // The newest raw look, whose shape the next change wait is armed against (upstream's changeShapeOf reads the prepared capture).
     private SessionObservation? _latestLook;
-    private PendingChange? _pending;
+
+    /// <summary>
+    /// The newest raw look, which the change wait's shape is read from (upstream's <c>ObservationFeed.latest</c> is the prepared
+    /// capture; the port settles raw looks, so this is its raw counterpart).
+    /// </summary>
+    internal SessionObservation? LatestLook => _latestLook;
+    private PendingChange<SessionObservation>? _pending;
 
     /// <summary>How far each look of the step settled, in order.</summary>
     public List<SettleMode> Looks { get; } = [];
@@ -381,7 +387,6 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
         {
             var changedFrom = _pending;
             _pending = null;
-            var targetTab = changedFrom?.TargetTab;
             observation = await AgentObservation
                 .SettleAsync(
                     capture => SeeAsync(pixels, capture, diagnostic),
@@ -392,15 +397,6 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
                         Transitional = AgentObservation.IsTransitional,
                         StableWait = mode == SettleMode.HeldStill ? SettlePolicy.HeldStill : TimeSpan.Zero,
                         SettledWhen = mode == SettleMode.HeldStill ? settledWhen : null,
-                        ConfirmsChange = targetTab is { } expectedTab
-                            ? (previous, current) =>
-                                AgentObservation.TabsOf(previous) is { } previousTabs
-                                && AgentObservation.TabsOf(current) is { } currentTabs
-                                && previousTabs.Active == expectedTab.Active
-                                && previousTabs.Count == expectedTab.Count
-                                && currentTabs.Active == expectedTab.Active
-                                && currentTabs.Count == expectedTab.Count
-                            : null,
                     },
                     time,
                     token
@@ -731,27 +727,28 @@ internal sealed class ObservationFeed(ITargetSession target, TimeProvider time)
     }
 
     /// <summary>
-    /// Arms the change wait the committed action's settle policy asks for, against the newest observation's shape, so
-    /// the next settled look reads the screen after the effect rather than before. An action whose effect the tree
-    /// cannot show, or shows at once (<c>ChangeWaitAfter</c>), arms nothing. The newest observation is the one the action was resolved against.
-    /// Only an isolated replayed switch between known tabs can be confirmed by tab metadata alone: a prior action such as a tap
-    /// that opened a popup may still be updating the page we return to.
+    /// Upstream's <c>armChange</c>: arms the change wait against the newest look's shape, with evidence outside the shape
+    /// that two stable captures confirm the pending action. A pending change already armed keeps its own confirmation: a
+    /// prior action such as a tap that opened a popup may still be updating the page we return to.
     /// </summary>
-    public void ArmAfter(RecordedAction action, SemanticNode? node = null, bool replaying = false)
+    public void ArmChange(TimeSpan wait, ConfirmsChange<SessionObservation>? confirmsChange = null)
     {
-        MarkActing();
-        if (_latestLook is not null && SettlePolicy.ChangeWaitAfter(action, node, replaying) is { } wait)
+        if (_latestLook is null)
         {
-            var targetTab = replaying && action.Kind == "switchTab" ? action.Tab + 1 : null;
-            var tabs = AgentObservation.TabsOf(_latestLook);
-            _pending = new PendingChange(
-                AgentObservation.Shape(_latestLook),
-                time.GetUtcNow() + wait,
-                _pending is null && tabs is not null && targetTab is { } target && target != tabs.Active
-                    ? new ExecutorTabs(tabs.Count, target)
-                    : null
-            );
+            return;
         }
+
+        if (AgentObservation.SettleShape(_latestLook) is not { } shape)
+        {
+            _pending = null;
+            return;
+        }
+
+        _pending = new PendingChange<SessionObservation>(
+            shape,
+            time.GetUtcNow() + wait,
+            _pending is null ? confirmsChange : null
+        );
     }
 
     /// <summary>
