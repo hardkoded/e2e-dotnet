@@ -4,6 +4,7 @@
 
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -1922,12 +1923,18 @@ internal sealed partial class MobileSurface
                 await DismissKeyboardByGestureAsync(input, Dispatch, cancellationToken).ConfigureAwait(false);
             }
         }
-        catch (Exception error)
+        catch (Exception caught)
         {
             if (input.Sent)
             {
                 MarkAction(before);
             }
+
+            // A capture between two gestures reports a cancel as .NET's own exception; upstream's reads report the engine's.
+            var error =
+                caught is OperationCanceledException && cancellationToken.IsCancellationRequested
+                    ? Timing.CallAborted(cancellationToken, input.TimeoutSignal, "keyboard dismiss")
+                    : caught;
 
             if (
                 !input.Sent
@@ -1935,6 +1942,8 @@ internal sealed partial class MobileSurface
                 || failure.Code == EngineErrorCodes.ActionMayHaveCommitted
             )
             {
+                // Nothing went out: the failure, a cancel included, is the caller's as it was thrown.
+                ExceptionDispatchInfo.Throw(caught);
                 throw;
             }
 

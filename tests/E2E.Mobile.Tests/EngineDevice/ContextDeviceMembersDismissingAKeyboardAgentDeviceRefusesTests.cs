@@ -329,6 +329,7 @@ public sealed class ContextDeviceMembersDismissingAKeyboardAgentDeviceRefusesTes
         );
         AssertNotCommitted(early);
         using var controller = new CancellationTokenSource();
+        h.Fake.Immediate = true; // The swipe returns before the cancel is noticed, as upstream's single-threaded run lets it.
         h.Fake.Respond(DeviceMethods.CommandKeyboard, NoDismissKey);
         Captures(h, () => KeyboardUp(), KeyboardGone);
         h.Fake.Respond(DeviceMethods.InteractionsSwipe, _ =>
