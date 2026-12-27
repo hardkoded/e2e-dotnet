@@ -5512,7 +5512,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
             catch (Exception ex) when (popped is not null && WebErrors.IsSuperseded(ex))
             {
-                await SupersedingMoveAsync(popped, failed.Task, budget, cancellationToken).ConfigureAwait(false);
+                await SupersedingMoveAsync(page, popped, failed.Task, budget, cancellationToken).ConfigureAwait(false);
                 if (failed.Task.IsCompleted)
                 {
                     throw Aborted(ex);
@@ -5582,6 +5582,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// navigation says neither, because the page's own <c>replaceState</c> raises one before the move commits.
         /// </summary>
         private static async Task SupersedingMoveAsync(
+            IPage page,
             IJSHandle popped,
             Task failed,
             OperationBudget budget,
@@ -5603,6 +5604,15 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 }
                 catch (PlaywrightException)
                 {
+                    // The load wait after this reads the client's state, so the new document must have answered first.
+                    try
+                    {
+                        await budget.WithinAsync(page.EvaluateAsync("() => 0")).ConfigureAwait(false);
+                    }
+                    catch (PlaywrightException)
+                    {
+                        // Gone again: the load wait covers the document that replaced it.
+                    }
                     return;
                 }
 

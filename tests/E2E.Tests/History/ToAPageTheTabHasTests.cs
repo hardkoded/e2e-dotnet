@@ -321,47 +321,55 @@ public sealed class ToAPageTheTabHasTests
             }
         );
 
-    [Fact]
-    public Task Back_and_forward_to_an_entry_that_now_answers_204_or_a_download_fail_at_once_and_stay() =>
-        WithAttemptAsync(
-            async (app, browser, session) =>
-            {
-                var url = app.Url.TrimEnd('/');
-                await browser.GotoAsync("/values");
-                await browser.GotoAsync("/form");
-                await browser.GotoAsync("/login");
-                await browser.BackAsync();
-                await browser.RouteAsync("**/values", route =>
-                    route.FulfillAsync(new RouteFulfillResponse { Status = 204 })
-                );
-                await browser.RouteAsync("**/login", route => route.FulfillAsync(
-                        new RouteFulfillResponse
+    [Theory]
+    [InlineData(BrowserName.Chromium)]
+    [InlineData(BrowserName.Firefox)]
+    [InlineData(BrowserName.Webkit)]
+    public Task Back_and_forward_to_an_entry_that_now_answers_204_or_a_download_fail_at_once_and_stay(
+        BrowserName name
+    ) => WithAttemptAsync(name, async (app, browser, session) =>
+        {
+            var url = app.Url.TrimEnd('/');
+            await browser.GotoAsync("/values");
+            await browser.GotoAsync("/form");
+            await browser.GotoAsync("/login");
+            await browser.BackAsync();
+            await browser.RouteAsync("**/values", route =>
+                route.FulfillAsync(new RouteFulfillResponse { Status = 204 })
+            );
+            await browser.RouteAsync("**/login", route => route.FulfillAsync(
+                    new RouteFulfillResponse
+                    {
+                        Headers = new Dictionary<string, string>
                         {
-                            Headers = new Dictionary<string, string>
-                            {
-                                ["content-disposition"] = "attachment; filename=\"login.csv\"",
-                            },
-                            Body = "a,b",
-                        }
-                    ));
-                var back = await FailureOfAsync(() =>
-                    session.BackAsync(
-                        OperationContext.Test with
-                        {
-                            Timeout = TimeSpan.FromSeconds(10),
+                            ["content-disposition"] = "attachment; filename=\"login.csv\"",
                         },
-                        CancellationToken.None
-                    )
-                );
-                Assert.Equal("ACTION_FAILED", back.Code);
-                Assert.Contains("net::ERR_ABORTED", back.Message, StringComparison.Ordinal);
-                Assert.Equal(url + "/form", await browser.UrlAsync());
-                var forward = await FailureOfAsync(() => browser.ForwardAsync());
-                Assert.Equal("ACTION_FAILED", forward.Code);
-                Assert.Contains("net::ERR_ABORTED", forward.Message, StringComparison.Ordinal);
+                        Body = "a,b",
+                    }
+                ));
+            var back = await FailureOfAsync(() =>
+                session.BackAsync(
+                    OperationContext.Test with
+                    {
+                        Timeout = TimeSpan.FromSeconds(10),
+                    },
+                    CancellationToken.None
+                )
+            );
+            Assert.Equal("ACTION_FAILED", back.Code);
+            Assert.Contains("net::ERR_ABORTED", back.Message, StringComparison.Ordinal);
+            Assert.Equal(url + "/form", await browser.UrlAsync());
+            if (name != BrowserName.Chromium)
+            {
+                // Firefox and WebKit leave their history position on the entry that failed: move it back to the shown page's.
+                await browser.ForwardAsync();
                 Assert.Equal(url + "/form", await browser.UrlAsync());
             }
-        );
+            var forward = await FailureOfAsync(() => browser.ForwardAsync());
+            Assert.Equal("ACTION_FAILED", forward.Code);
+            Assert.Contains("net::ERR_ABORTED", forward.Message, StringComparison.Ordinal);
+            Assert.Equal(url + "/form", await browser.UrlAsync());
+        });
 
     [Fact]
     public Task Back_reaches_a_pushState_entry_after_an_iframe_navigation_shifted_joint_history() =>

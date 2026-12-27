@@ -262,7 +262,9 @@ targets run on one engine object, and its worker shuts down after its tests.
   keeps `about:blank` in its history, so back from the first loaded page goes
   there instead of failing, except on Firefox, which drops that `about:blank`;
   a tab opened to a URL with `target="_blank"` or `window.open(url)` has no
-  entry behind it.
+  entry behind it. A move to an entry that answers `204 No Content` or a
+  download fails with `net::ERR_ABORTED` and stays; Firefox and WebKit then
+  count the next move from that entry.
 - **Window size over CDP:** on a headless Chromium attached over CDP,
   `outerWidth` and `outerHeight` match the viewport. The page's `resize` event
   can still read the larger framed `outerHeight` Playwright sets first; the

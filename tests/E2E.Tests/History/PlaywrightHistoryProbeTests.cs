@@ -38,31 +38,6 @@ public sealed class PlaywrightHistoryProbeTests
             Assert.Equal(url + "/form", await browser.UrlAsync());
         });
 
-    // Upstream's 'back and forward to an entry that now answers 204 or a download ...' on Chromium checks both moves in one tab. Firefox
-    // and WebKit leave their history position on the entry that failed, so each move runs in its own attempt here.
-    [Theory]
-    [InlineData(BrowserName.Firefox, -1, false)]
-    [InlineData(BrowserName.Firefox, 1, true)]
-    [InlineData(BrowserName.Webkit, -1, false)]
-    [InlineData(BrowserName.Webkit, 1, true)]
-    public Task A_move_to_an_entry_that_now_answers_204_or_a_download_fails_at_once_and_stays(
-        BrowserName name,
-        int delta,
-        bool download
-    ) => WithAttemptAsync(name, async (app, browser, _) =>
-        {
-            var url = app.Url.TrimEnd('/');
-            await browser.GotoAsync("/values");
-            await browser.GotoAsync("/form");
-            await browser.GotoAsync("/login");
-            await browser.BackAsync();
-            await AnswerWithNoDocumentAsync(browser, delta < 0 ? "**/values" : "**/login", download);
-            var error = await FailureOfAsync(() => delta < 0 ? browser.BackAsync() : browser.ForwardAsync());
-            Assert.Equal("ACTION_FAILED", error.Code);
-            Assert.Contains("net::ERR_ABORTED", error.Message, StringComparison.Ordinal);
-            Assert.Equal(url + "/form", await browser.UrlAsync());
-        });
-
     [Theory]
     [InlineData(BrowserName.Firefox, false)]
     [InlineData(BrowserName.Firefox, true)]
