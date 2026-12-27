@@ -48,7 +48,7 @@ e2e-dotnet repo and online at https://www.hardkoded.com/e2e-dotnet/reference/cli
 Pages under `docs/api/` are the generated API reference. Read the page only
 when you need an option, matcher, or flag the reference does not show. Details
 the references leave out live in the docs pages `reference/config` (targets,
-secrets, reporters (a terminal reporter overrides `Reporter.Interactive`; without one the run prints its run errors to stderr), the artifact store), `reference/test-behavior`
+secrets, reporters (a terminal reporter overrides `Reporter.Interactive`; without one the run prints its run errors to stderr; a reporter gets what a test writes to `Console.Out`/`Error` as a redacted `OutputEvent`, and the test framework still gets the text as written), the artifact store), `reference/test-behavior`
 (waits, scrolling, engine failures, URL patterns, expected failures),
 `reference/agent` (instructions, point tools, hooks, custom models, action tools,
 judgments), `features/project-tools`, `features/custom-executors`,
@@ -271,7 +271,8 @@ of either cancels the other, is a run error, and no test runs.
   a tab opened to a URL with `target="_blank"` or `window.open(url)` has no
   entry behind it. A move to an entry that answers `204 No Content` or a
   download fails with `net::ERR_ABORTED` and stays; Firefox and WebKit then
-  count the next move from that entry.
+  count the next move from that entry, and on WebKit a forward to the shown
+  page reloads it.
 - **Window size over CDP:** on a headless Chromium attached over CDP,
   `outerWidth` and `outerHeight` match the viewport. The page's `resize` event
   can still read the larger framed `outerHeight` Playwright sets first; the

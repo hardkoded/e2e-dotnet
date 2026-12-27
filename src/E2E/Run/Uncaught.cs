@@ -26,7 +26,7 @@ internal static class Uncaught
         }
         catch (Exception ex) when (ex is InvalidOperationException or PlatformNotSupportedException)
         {
-            Console.Error.WriteLine("e2e: [warning] uncaught exceptions are not caught: " + ex.Message);
+            E2E.OutputCapture.Error.WriteLine("e2e: [warning] uncaught exceptions are not caught: " + ex.Message);
             return false;
         }
     });

@@ -10,19 +10,26 @@ namespace E2E.Tests.BrowserInfo;
 /// <c>describe('what a handle adds to context')</c> of upstream's <c>browser-info.test.ts</c>. Partial: upstream reads the members, the metadata, and the alias
 /// off <c>handle.extend()</c>, and compares the matcher sets of <c>expect(context)</c> and <c>expect(browser)</c>. C# has no <c>extend</c>: the same three are read
 /// off the <see cref="WebContext"/> of a real web attempt, and the matchers of <c>Expect.That(context)</c> and <c>Expect.That(context.Browser)</c> are the same
-/// type over the same browser.
+/// type over the same browser. .NET-only rows: it runs on the in-tree engine handle and on the contract-v2 web engine.
 /// </summary>
 [Collection(BrowserCollection.Name)]
 public sealed class WhatAHandleAddsToContextTests
 {
-    [Fact]
-    public async Task Partial_Puts_the_browser_members_on_context_flat_names_the_browser_in_metadata_and_keeps_browser_as_the_deprecated_alias()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Partial_Puts_the_browser_members_on_context_flat_names_the_browser_in_metadata_and_keeps_browser_as_the_deprecated_alias(
+        bool contractV2
+    )
     {
         using var site = await FixtureApp.StartAsync();
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new E2E.Engine.WebEngineAdapter(headless: true)),
+                EngineHandle = contractV2 ? null : EngineHandleAdapter.ToHandle(new WebEngineAdapter(headless: true)),
+                Definition = contractV2
+                    ? WebDefinition.DefineWebEngine(new WebEngineOptions { Headless = true }).AsDefinition()
+                    : null,
                 Model = new ScriptedModel(_ => ModelResponses.Done("passed", "unused")),
                 BaseUrl = site.Url,
                 TestTitle = "what a handle adds to context",

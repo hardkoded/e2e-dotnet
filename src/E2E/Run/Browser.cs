@@ -153,6 +153,15 @@ internal sealed class Browser
     internal StepRecorder? Steps { get; set; }
 
     /// <summary>
+    /// The engine step builder the calls record through, on a contract-v2 web handle (upstream's <c>createChromiumBrowser(surface, step)</c>);
+    /// null on the in-tree engine, whose calls record through <see cref="Steps"/>.
+    /// </summary>
+    internal EngineStepFactory? StepFactory { get; set; }
+
+    /// <summary>The scale a <c>context.setViewport</c> step records its viewport with, on a contract-v2 web handle.</summary>
+    internal double DeviceScaleFactor { get; set; } = 1;
+
+    /// <summary>
     /// The failures the engine reported as <c>error</c> events that no step threw yet. Null for a browser outside a session. Upstream wraps
     /// every extend step in the session's pending tracker (<c>pendingFirst</c>, <c>withScreenSteps</c>); the port's browser steps do not run in
     /// core yet (#3655), so each throws them here.
@@ -163,15 +172,27 @@ internal sealed class Browser
     /// Runs one call that touches the app as a recorded step of the attempt. The step maps the engine error the call throws (upstream's
     /// fixture runtime); a browser outside a session runs the call as it is, like the bare surface upstream's engine tests call.
     /// </summary>
-    internal Task RunStepAsync(StepKind kind, string api, string label, Func<Task> body, bool verifies = false) =>
+    internal Task RunStepAsync(
+        StepKind kind,
+        string api,
+        string label,
+        Func<Task> body,
+        bool verifies = false,
+        EngineStepViewport? viewport = null
+    ) =>
         Steps is null
             ? body()
-            : Steps.RunAsync(
+            : RunStepAsync(
                 kind,
                 api,
                 label,
-                () => FixtureRecording.Translated(api, label, () => PendingFirstAsync(body, verifies)),
-                new StepRunOptions { Verifies = verifies }
+                async () =>
+                {
+                    await body().ConfigureAwait(false);
+                    return true;
+                },
+                verifies,
+                viewport
             );
 
     /// <summary>Runs one call that touches the app and returns a value as a recorded step of the attempt, or as it is without a timeline.</summary>
@@ -180,17 +201,38 @@ internal sealed class Browser
         string api,
         string label,
         Func<Task<T>> body,
-        bool verifies = false
-    ) =>
-        Steps is null
-            ? body()
-            : Steps.RunAsync(
+        bool verifies = false,
+        EngineStepViewport? viewport = null
+    )
+    {
+        if (Steps is null)
+        {
+            return body();
+        }
+
+        if (StepFactory is not { } factory)
+        {
+            return Steps.RunAsync(
                 kind,
                 api,
                 label,
                 () => FixtureRecording.Translated(api, label, () => PendingFirstAsync(body, verifies)),
                 new StepRunOptions { Verifies = verifies }
             );
+        }
+
+        // No budget of the step's own: each call keeps the bounds it has without the factory. Calls with none: #4694.
+        var options = new EngineStepOptions
+        {
+            Name = api,
+            Assertion = kind == StepKind.Assertion,
+            Label = _ => label,
+            Viewport = _ => viewport,
+            Timeout = _ => EngineStepBudget.None,
+            Verifies = verifies,
+        };
+        return factory.Step(options, _ => PendingFirstAsync(body, verifies))();
+    }
 
     /// <summary>
     /// Throws the failure the engine reported before the step starts, in place of the step's own failure (one reported while it ran is its
@@ -222,16 +264,6 @@ internal sealed class Browser
 
         return result;
     }
-
-    private Task PendingFirstAsync(Func<Task> body, bool verifies) =>
-        PendingFirstAsync(
-            async () =>
-            {
-                await body().ConfigureAwait(false);
-                return true;
-            },
-            verifies
-        );
 
     /// <summary>Tells the attempt that an assertion failed on the app. Nothing outside a session listens.</summary>
     internal Action Failed { get; set; } = static () => { };
@@ -845,8 +877,12 @@ internal sealed class Browser
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
-        return RunStepAsync(StepKind.Resource, "context.setViewport", "", () =>
-            Require("setViewport").SetViewportAsync(width, height, Token(cancellationToken))
+        return RunStepAsync(
+            StepKind.Resource,
+            "context.setViewport",
+            "",
+            () => Require("setViewport").SetViewportAsync(width, height, Token(cancellationToken)),
+            viewport: StepFactory is null ? null : new EngineStepViewport(width, height, DeviceScaleFactor)
         );
     }
 

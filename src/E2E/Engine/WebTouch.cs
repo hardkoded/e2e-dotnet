@@ -584,9 +584,10 @@ internal static class WebTouch
 
     /// <summary>
     /// Waits for a navigation the action starts to finish loading, bounded by the action's budget, stopping when a dialog opens or the tab closes
-    /// (upstream's <c>CdpPage.afterAction</c>). A navigation the action did not start returns at once after a short flush.
+    /// (upstream's <c>CdpPage.afterAction</c>). A navigation the action did not start returns at once after a short flush. True when a new
+    /// document loaded meanwhile.
     /// </summary>
-    internal static async Task AfterActionAsync(
+    internal static async Task<bool> AfterActionAsync(
         IPage page,
         OperationBudget budget,
         Func<bool> dialogOpen,
@@ -595,6 +596,7 @@ internal static class WebTouch
     {
         var started = 0;
         var loaded = 0;
+        var replaced = 0;
         IRequest? navigation = null;
 
         void OnRequest(object? sender, IRequest request)
@@ -632,6 +634,7 @@ internal static class WebTouch
             if (Volatile.Read(ref started) == 1)
             {
                 Volatile.Write(ref loaded, 1);
+                Volatile.Write(ref replaced, 1);
             }
         }
 
@@ -651,7 +654,7 @@ internal static class WebTouch
             {
                 if (PageClosed(page) || dialogOpen())
                 {
-                    return;
+                    return Volatile.Read(ref replaced) == 1;
                 }
 
                 await Task.Delay(5).ConfigureAwait(false);
@@ -659,7 +662,7 @@ internal static class WebTouch
 
             if (Volatile.Read(ref started) == 0 || Volatile.Read(ref loaded) == 1)
             {
-                return;
+                return Volatile.Read(ref replaced) == 1;
             }
 
             while (Volatile.Read(ref loaded) == 0)
@@ -667,11 +670,13 @@ internal static class WebTouch
                 // The poll window keeps a lead, so a load that never ends does not time the action out (upstream's waits budget).
                 if (PageClosed(page) || dialogOpen() || budget.PollWindowLeft <= TimeSpan.Zero)
                 {
-                    return;
+                    return Volatile.Read(ref replaced) == 1;
                 }
 
                 await budget.DelayAsync(TimeSpan.FromMilliseconds(10)).ConfigureAwait(false);
             }
+
+            return Volatile.Read(ref replaced) == 1;
         }
         finally
         {

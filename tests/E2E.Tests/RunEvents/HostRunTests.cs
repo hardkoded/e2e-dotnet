@@ -4,6 +4,7 @@
 
 using E2E.Internal;
 using E2E.Reports;
+using E2E.Tests.Reporters;
 using E2E.Tests.ScreenTree;
 
 namespace E2E.Tests.RunEvents;
@@ -30,6 +31,64 @@ public sealed class HostRunTests
                 }
             }));
         return facts;
+    }
+
+    [Fact]
+    public async Task Tells_what_a_session_writes_to_the_console_and_leaves_it_with_the_framework()
+    {
+        using var kit = new ReporterRunKit();
+        var original = Console.Out;
+        await using var written = new StringWriter();
+        Console.SetOut(written);
+        var printing = new PrintingReporter();
+        try
+        {
+            using (HostRun.Begin([printing]))
+            {
+                // What a test framework's fixture does before it starts its session.
+                Attempts.Reserve();
+                await using var session = await kit.StartAsync("prints", offersGuests: true);
+                Console.Write("from the test|");
+                session.Complete();
+            }
+
+            Console.Write("after the run|");
+
+            var said = Assert.Single(printing.Output, each => each.Text == "from the test|");
+            Assert.Equal(E2E.Internal.Ids.TestId("E2E.Tests.Reporters.ReporterRun", ["prints"]), said.Pair?.TestId);
+            Assert.DoesNotContain(printing.Output, each => each.Text == "after the run|");
+            var shown = written.ToString();
+            Assert.Contains("from the test|", shown, StringComparison.Ordinal);
+            Assert.Contains("reporter saw output|", shown, StringComparison.Ordinal);
+            Assert.EndsWith("after the run|", shown, StringComparison.Ordinal);
+        }
+        finally
+        {
+            Console.SetOut(original);
+        }
+    }
+
+    // A reporter that prints while it is told of output: its own line must not come back to it.
+    private sealed class PrintingReporter : Reporter
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<OutputEvent> _output = new();
+
+        public override string Name => "printing";
+
+        public IReadOnlyList<OutputEvent> Output => [.. _output];
+
+        public override void OnEvent(RunEvent runEvent)
+        {
+            if (runEvent.Fact is OutputEvent said && said.Text == "from the test|")
+            {
+                _output.Enqueue(said);
+                Console.Write("reporter saw output|");
+            }
+            else if (runEvent.Fact is OutputEvent other)
+            {
+                _output.Enqueue(other);
+            }
+        }
     }
 
     [Fact]

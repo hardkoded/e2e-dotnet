@@ -14,8 +14,8 @@ namespace E2E.Tests.PlainStringSecrets;
 /// <summary>
 /// The first <c>describe</c> of upstream's <c>plain-string-secrets.test.ts</c>. Upstream runs one suite through the runner and reads
 /// its outcome, events, and <c>.e2e</c> files; the port runs one session per test with the same recording executor and reads its
-/// report and the files under its results directory. The port has no runner, so no run ids, no reporter files (<c>junit.xml</c>,
-/// <c>summary.md</c>), and no <c>output</c> events: the tests that need them are <c>Partial_</c>. Upstream registers the secret in the
+/// report and the files under its results directory. The port has no runner, so no run ids and no reporter files (<c>junit.xml</c>,
+/// <c>summary.md</c>): the tests that need them are <c>Partial_</c>. Upstream registers the secret in the
 /// config, so it is known before any step. The port registers a secret when an <c>act</c> receives it in its params, so the act
 /// that types it comes first here.
 /// </summary>
@@ -89,15 +89,34 @@ public sealed class ASecretValuePassedAsAPlainStringTests
     }
 
     /// <summary>
-    /// Partial: the port has no output events, no <c>junit.xml</c> or <c>summary.md</c>, and does not capture what the test prints, so
-    /// it reads the report, every file the session wrote under its results directory, and the names of those files and directories,
-    /// for the value in each of its forms. Missing function: the runner's output events and reporters (issue #1148 names the gap).
+    /// Partial: the port has no <c>junit.xml</c> or <c>summary.md</c>, so it reads the <c>output</c> events, the report, every file the
+    /// session wrote under its results directory, and the names of those files and directories, for the value in each of its forms. The
+    /// test prints after the acts, since the port learns the value from them; for the same reason it checks the text of the output
+    /// events, not the other events, whose test id was made before. Missing function: the runner's reporter files (issue #1148 names the gap).
     /// </summary>
     [Fact]
     public async Task Partial_Keeps_the_value_out_of_every_output_event_report_reporter_file_and_file_name_under_e2e()
     {
-        using var run = await RunAsync(FailingScenario);
+        using var capture = new RunEvents.NoticeCapture();
+        using var installed = OutputCapture.Install();
+        using var run = await RunAsync(async session =>
+        {
+            try
+            {
+                await FailingScenario(session);
+            }
+            finally
+            {
+                Console.WriteLine($"stdout carries {Value}");
+                Console.Error.WriteLine($"stderr carries {Value}");
+            }
+        });
 
+        var events = capture.Events.Select(each => each.Fact).ToList();
+        var said = string.Concat(events.OfType<OutputEvent>().Select(output => output.Text));
+        Assert.Contains($"stdout carries {Marker}", said, StringComparison.Ordinal);
+        Assert.Contains($"stderr carries {Marker}", said, StringComparison.Ordinal);
+        Assert.DoesNotContain(Value, said, StringComparison.Ordinal);
         Assert.DoesNotContain(Value, JsonSerializer.Serialize(run.Report, Relaxed), StringComparison.Ordinal);
         var names = Directory
             .EnumerateFileSystemEntries(run.ResultsDirectory, "*", SearchOption.AllDirectories)
@@ -195,6 +214,8 @@ public sealed class ASecretValuePassedAsAPlainStringTests
             "e2e-plain-string-secrets-" + Guid.NewGuid().ToString("N"),
             "results"
         );
+        // As a framework fixture does, so what the scenario prints is the attempt's.
+        Attempts.Reserve();
         var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
@@ -207,6 +228,7 @@ public sealed class ASecretValuePassedAsAPlainStringTests
                 ResultsDirectory = results,
                 AssertionTimeout = TimeSpan.FromSeconds(2),
                 CacheEnabled = false,
+                OffersGuests = true,
             }
         );
         string? failure = null;
