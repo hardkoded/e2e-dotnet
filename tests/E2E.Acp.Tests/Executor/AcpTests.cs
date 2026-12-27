@@ -493,32 +493,69 @@ public sealed class AcpTests : IDisposable
     }
 
     [Fact]
-    public async Task Partial_Tells_a_step_that_only_verifies_which_tools_work_and_why_the_replay_stopped_and_asks_a_recorded_one_for_verify()
+    public async Task Tells_a_step_that_only_verifies_which_tools_work_and_why_the_replay_stopped_and_asks_a_recorded_one_for_verify()
     {
-        // Partial: the port has no verify-only step and no recorded verify checks yet (#4486), so upstream's verify-only step is two
-        // steps here: an act handed an end-mismatch prefix, and an assertion, which also offers only the reading tools.
-        var agent = Scripted(_directory, Turns([Pass], [Pass]));
+        var verify = new[]
+        {
+            new ReplayCheck
+            {
+                Role = "button",
+                Name = "Add",
+                Check = "visible",
+            },
+        };
+        var agent = Scripted(
+            _directory,
+            Turns([
+                Call(
+                    "complete_step",
+                    new
+                    {
+                        status = "passed",
+                        summary = "added",
+                        verify = new[]
+                        {
+                            new
+                            {
+                                role = "button",
+                                name = "Add",
+                                check = "visible",
+                            },
+                        },
+                    }
+                ),
+            ])
+        );
         var prefixed = new PrefixingExecutor(
             agent.Executor,
-            new ReplayedPrefix(["tap button \"Add\""], 1, ReplayHandOffReason.EndMismatch)
+            new ReplayedPrefix(["tap button \"Add\""], 1, ReplayHandOffReason.EndMismatch),
+            verifyOnly: true,
+            recordChecks: _ => new ReplayCheckDecision(verify)
         );
         await using var session = await StartAsync(prefixed, new TodoPage().World());
 
         await session.Agent.ActAsync("add a todo");
-        await session.Agent.AssertAsync("the list shows a todo");
 
-        var prompts = agent.Prompts();
+        Assert.Equal(StepVerdictStatus.Passed, prefixed.Verdict!.Value.Status);
+        Assert.Equal("added", prefixed.Verdict.Value.Summary);
+        Assert.Equal(verify, prefixed.Verdict.Value.Verify);
+        var prompt = Assert.Single(agent.Prompts());
         Assert.Contains(
-            "tap button \"Add\". Every recorded action ran, but the runner could not confirm the recorded outcome. Continue from the current screen; do not redo them.",
-            prompts[0],
+            "Only these tools work in this step: observe, screenshot, complete_step.",
+            prompt,
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain("Not offered in this step", prompt, StringComparison.Ordinal);
+        Assert.Contains(
+            "tap button \"Add\". Every recorded action ran, but the runner could not confirm the recorded outcome. Judge the current screen; do not act.",
+            prompt,
             StringComparison.Ordinal
         );
         Assert.Contains(
-            "Only these tools work in this step: observe, scroll_to, scroll, screenshot, complete_step.",
-            prompts[1],
+            "This step is recorded for replay: with a passed verdict, send verify as complete_step describes it, written from the current screen.",
+            prompt,
             StringComparison.Ordinal
         );
-        Assert.DoesNotContain("Not offered in this step", prompts[1], StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1983,12 +2020,25 @@ public sealed class AcpTests : IDisposable
 
     /// <summary>An executor that passes every step and keeps the context it was given.</summary>
     /// <summary>Hands the wrapped executor a step context that carries a replayed prefix, as a diverged cache replay does.</summary>
-    private sealed class PrefixingExecutor(IStepExecutor inner, ReplayedPrefix prefix) : IStepExecutor
+    private sealed class PrefixingExecutor(
+        IStepExecutor inner,
+        ReplayedPrefix prefix,
+        bool verifyOnly = false,
+        RecordChecksDelegate? recordChecks = null
+    ) : IStepExecutor
     {
         public string Name => inner.Name;
 
-        public Task<StepVerdict> RunStepAsync(StepExecutorContext context, CancellationToken cancellationToken) =>
-            inner.RunStepAsync(new PrefixedContext(context, prefix), cancellationToken);
+        /// <summary>The verdict the wrapped executor returned last.</summary>
+        public StepVerdict? Verdict { get; private set; }
+
+        public async Task<StepVerdict> RunStepAsync(StepExecutorContext context, CancellationToken cancellationToken) =>
+            (
+                Verdict = await inner.RunStepAsync(
+                    new PrefixedContext(context, prefix, verifyOnly, recordChecks),
+                    cancellationToken
+                )
+            ).Value;
     }
 
     private sealed class PrefixedContext : StepExecutorContext
@@ -1996,8 +2046,15 @@ public sealed class AcpTests : IDisposable
         private readonly StepExecutorContext _inner;
 
         [System.Diagnostics.CodeAnalysis.SetsRequiredMembers]
-        public PrefixedContext(StepExecutorContext inner, ReplayedPrefix prefix)
+        public PrefixedContext(
+            StepExecutorContext inner,
+            ReplayedPrefix prefix,
+            bool verifyOnly,
+            RecordChecksDelegate? recordChecks
+        )
         {
+            VerifyOnly = verifyOnly;
+            RecordChecks = recordChecks;
             _inner = inner;
             Step = inner.Step;
             Attempt = inner.Attempt;

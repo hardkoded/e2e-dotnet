@@ -149,6 +149,10 @@ Each message carries the step, its non-secret params, the steps done so far, and
 
 An assertion cannot change the screen. `observe`, `screenshot`, and scrolling still work; hovering is refused. The agent ends every step with `complete_step`: `passed`, `failed`, or `blocked` with an error code, as the built-in agent does.
 
+When a step is recorded for the [replay cache](/features/caching/), the message asks the agent to send `verify` with a passed verdict: the checks a replay runs to confirm the outcome. A step that is not recorded ignores `verify`.
+
+A step that only verifies a cached replay is told why the replay stopped and judges the current screen. Every action is refused, scrolling included; `observe`, `screenshot`, and tools that change nothing still work.
+
 ## Troubleshoot an ACP run
 
 Run the test with `E2E_DEBUG=1` to save the ACP transcript as a `log` artifact of the step, and with `E2E_TRACE=on` to keep the trace. Without debug, no transcript is kept.
