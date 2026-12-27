@@ -62,8 +62,8 @@ fails with `UNSUPPORTED_CAPABILITY`. A reserved name, or `__proto__`, is
 Read-only tools passed here replay like configured tools in
 [cached runs](#cached-runs).
 
-Outside a fixture, `AgentOptions.Tools` and `E2ESession.AgentTools` take the
-same dictionary. A config file cannot declare one as code.
+Outside a fixture, `AgentOptions.Tools` takes the same
+dictionary. A config file cannot declare one as code.
 
 - `mutates: true` marks a tool that changes state. The call takes a slot of
   the step's action budget, and the replay cache cannot replay it: the
@@ -115,7 +115,7 @@ same dictionary. A config file cannot declare one as code.
   may call a factory more than once (once per services object), so start nothing and keep no state
   in it. A factory that throws, or returns no tool, is `INVALID_CONFIG`, and a factory name follows
   the same name rules as a tool. Every configured agent's factories are called with the started
-  services before any app command starts (in a run, in `E2EHost.OpenAsync`, and in an MCP
+  services before any app command starts (in a run and in an MCP
   session), so a factory that throws starts no app command and releases its hold on the services
   it started (they stop only when no other holder remains);
   a run with no test to run, and test discovery, call none. A tool passed to one `ActAsync` call replaces a configured one of

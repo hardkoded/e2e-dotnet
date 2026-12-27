@@ -90,7 +90,7 @@ Nothing goes through a shell. On Windows the command must be an executable, not 
 
 `e2e init --gateway claude-code` or `--gateway codex` writes the Claude Code or Codex executor into `e2e.config.json` as `"agents": { "default": { "executor": "claude-code" } }` (or `"codex"`), which needs the `E2E.Acp` package and the npm adapter. The config file names only these two presets, with default options; for any other executor, or for options, set it in code.
 
-Set one executor as `E2ESessionOptions.AgentExecutor`, `AgentOptions.Executor`, or the fixture's `AgentExecutor`. See [custom executors](https://github.com/hardkoded/e2e-dotnet/blob/main/skills/e2e-dotnet/references/agent.md).
+Set one executor as `AgentOptions.Executor` or the fixture's `AgentExecutor`. See [custom executors](https://github.com/hardkoded/e2e-dotnet/blob/main/skills/e2e-dotnet/references/agent.md).
 
 `ClaudeCode` and `Codex` take `AcpAgentOptions`. `Devin` and `Antigravity` take `NativeAcpOptions`, which adds `Args`, CLI arguments placed before the `acp` subcommand. For Devin, `Model` is a CLI model name or alias passed as `--model`; for Antigravity, it is an ACP model ID.
 

@@ -136,7 +136,8 @@ An engine failure inside an agent step (an `AssertAsync`, `WaitForAsync`, or `Ex
   steps run live (`Cache.NotRecorded` `param-collision`, reason in the detail)
   and fail under `cache.strict`. A custom executor passes a pointer from
   `context.Step.InputParams` to `context.Actions.TypeParamAsync`.
-- `Timeout`: 30 s by default (`StepTimeout` on the fixture).
+- `Timeout`: 30 s by default (`StepTimeout` on the fixture). An agent call's
+  `Timeout` above 2147483647 ms is `INVALID_ARGUMENT`.
 - `MaxSteps` and `MaxModelCalls` (default 25 each) may only lower the agent's
   limits, else `INVALID_ARGUMENT`.
 - `Agent`: the named agent that runs the step.
@@ -379,8 +380,8 @@ tool that changes state: it takes a slot of the action budget and the replay
 cache cannot replay it. A read-only tool (`mutates: false`) can call
 `ObserveAsync(new ExecutorObserveOptions { Tree = true })` for the redacted
 screen. For exact CSS values, use `context.EvaluateAsync<T>(...)` in a web
-test. Outside a fixture, `AgentOptions.Tools` and
-`E2ESession.AgentTools` take the same dictionary. A tool with an
+test. Outside a fixture, `AgentOptions.Tools` takes
+the same dictionary. A tool with an
 `AgentToolContext` can keep a screenshot as evidence with
 `AttachScreenshotAsync(pixels, label)`. It writes `<label>.png` into the
 attempt's artifact directory and returns the artifact id; a reused label gets a
@@ -399,8 +400,7 @@ an `IStepExecutor`, or `AcpExecutor.ClaudeCode(...)`, `AcpExecutor.Codex()`,
 `AcpExecutor.Devin(new NativeAcpOptions { Model = "swe" })`, or `AcpExecutor.Antigravity()` to run
 steps through a coding agent the user already signs in to. Install and sign in to the agent first. For another
 coding agent, pass its stdio ACP command to `AcpExecutor.Create(command, args, options)`. Set it as
-`AgentOptions.Executor`, `E2ESessionOptions.AgentExecutor`, or override
-`AgentExecutor` in the fixture.
+`AgentOptions.Executor`, or override `AgentExecutor` in the fixture.
 
 Full reference: docs/features/custom-executors.md, docs/features/acp.mdx.
 

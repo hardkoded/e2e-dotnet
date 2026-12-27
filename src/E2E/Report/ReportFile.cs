@@ -203,7 +203,7 @@ internal static class ReportFile
 
     /// <summary>
     /// The document of the attempt in <paramref name="report"/> (a single-attempt report, as <see cref="AttemptReport.Build"/> returns it) alone, as a
-    /// run of one result, redacted by <paramref name="redact"/>. Upstream's <c>writeHostTrace</c> builds the same report for a hosted session and returns it.
+    /// run of one result, redacted by <paramref name="redact"/>.
     /// </summary>
     public static async Task<JsonObject> SingleAsync(
         Report1Document report,

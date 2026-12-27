@@ -160,19 +160,10 @@ public sealed class E2ESession : IAsyncDisposable
     internal EngineSessionHandle TargetHandle => _launched.Handle;
 
     /// <summary>The unique id of this attempt, the one its report names. Upstream's <c>attemptId</c>.</summary>
-    public string AttemptId => _scope.AttemptId;
+    internal string AttemptId => _scope.AttemptId;
 
-    /// <summary>The id of the run the session belongs to: the one its report names. Upstream's <c>runId</c>.</summary>
-    public string RunId => AttemptReport.RunId;
-
-    /// <summary>The name of the target the session runs on. Upstream's <c>target</c>.</summary>
-    public string Target => _scope.TargetName;
-
-    /// <summary>
-    /// The session's fixtures, the same <see cref="TestContext"/> as <see cref="Context"/>. Upstream's <c>fixtures</c>, a <c>TestFixtures</c> that
-    /// <c>test.extend</c> can add to; the port has no <c>extend</c>, so there is no fixtures type argument.
-    /// </summary>
-    public TestContext Fixtures => Context;
+    /// <summary>The name of the target the session runs on.</summary>
+    internal string Target => _scope.TargetName;
 
     /// <summary>The <c>request</c> fixture of this attempt, the same as <c>Context.Request</c> (upstream's <c>request</c> fixture).</summary>
     public APIRequest Request => Context.Request;
@@ -181,16 +172,13 @@ public sealed class E2ESession : IAsyncDisposable
     internal IReadOnlyList<Reports.ArtifactRecord> Artifacts => _scope.Attached;
 
     /// <summary>The absolute directory of the attempt's artifacts. Upstream's <c>artifactsDir</c>.</summary>
-    public string ArtifactsDir => _scope.ArtifactsDir!;
+    internal string ArtifactsDir => _scope.ArtifactsDir!;
 
-    /// <summary>
-    /// The absolute path of the session's trace page. It is written when the session closes. A session of a test framework writes it if the
-    /// trace mode keeps the attempt; a hosted one (<see cref="E2EHost.OpenSessionAsync"/>) always does, as upstream's. Upstream's <c>tracePath</c>.
-    /// </summary>
-    public string TracePath => Path.Combine(_trace!.TestDir, TracePages.TracePage);
+    /// <summary>The absolute path of the session's trace page. It is written when the session closes, if the trace mode keeps the attempt.</summary>
+    internal string TracePath => Path.Combine(_trace!.TestDir, TracePages.TracePage);
 
-    /// <summary>The attempt's step timeline as the report tells it. Upstream's <c>steps()</c>, which returns <c>StepRecord[]</c>.</summary>
-    public IReadOnlyList<E2E.Reports.ReportStep> Steps() => [.. StepRecords.Select(StepProgressWire.Public)];
+    /// <summary>The attempt's step timeline as the report tells it.</summary>
+    internal IReadOnlyList<E2E.Reports.ReportStep> Steps() => [.. StepRecords.Select(StepProgressWire.Public)];
 
     /// <summary>The attempt's body polls belong to this scope; closed once the body's phase is over (upstream's <c>bodyPolls</c>).</summary>
     internal PollScope? BodyPolls => _publishedAttempt?.Polls;
@@ -259,7 +247,7 @@ public sealed class E2ESession : IAsyncDisposable
         {
             try
             {
-                return Redactor.For([.. ledger]).Redact(OpenSession.Redact(text));
+                return Redactor.For([.. ledger]).Redact(Secrecy.Redact(text));
             }
             catch (InvalidOperationException) when (attempt < 5)
             {
@@ -328,14 +316,14 @@ public sealed class E2ESession : IAsyncDisposable
     /// <summary>
     /// The attempt's report-1 document once the session is disposed and its trace page, when the mode keeps one, is written; null before that and
     /// when the page cannot be written. It tells this attempt alone, as a single-result run: its status is the session's, not the verdict of the
-    /// test around it. Artifact paths are relative to the results directory. Upstream's <c>session.report()</c>.
+    /// test around it. Artifact paths are relative to the results directory. A standalone attempt has none.
     /// </summary>
-    public Report? Report() => Volatile.Read(ref _report)?.Value;
+    internal Report? Report() => Volatile.Read(ref _report)?.Value;
 
-    /// <summary>The attempt's own report document, as the wire document was built from it; null for a hosted attempt, which has none (.NET-only: the in-memory run joins attempts into one document).</summary>
+    /// <summary>The attempt's own report document, as the wire document was built from it; null for a standalone attempt, which has none (.NET-only: the in-memory run joins attempts into one document).</summary>
     internal Report1Document? AttemptDocument() => Volatile.Read(ref _attemptDocument);
 
-    /// <summary>The wire form of the attempt's result, as <c>report.json</c> holds it (paths relative to the results directory, redacted); null for a hosted attempt.</summary>
+    /// <summary>The wire form of the attempt's result, as <c>report.json</c> holds it (paths relative to the results directory, redacted); null for a standalone attempt.</summary>
     internal ResolvedConfig? ResolvedConfig() => _config;
 
     internal JsonObject? AttemptNode() => Volatile.Read(ref _attemptNode);
@@ -352,7 +340,7 @@ public sealed class E2ESession : IAsyncDisposable
 
     public int OutputTokens => _scope.OutputTokens;
 
-    public static Task<E2ESession> StartAsync(
+    internal static Task<E2ESession> StartAsync(
         E2ESessionOptions options,
         CancellationToken cancellationToken = default
     ) => LaunchAsync(options, null, cancellationToken);
@@ -476,9 +464,7 @@ public sealed class E2ESession : IAsyncDisposable
         AttemptTimeout? attemptTimeout = null;
 
         // The reason the test's own timeout aborts with, one error every step it cuts shares (upstream's signal.reason).
-        var timedOut = new Lazy<TestException>(() =>
-            TimeoutFailure(attemptTimeout!.Timeout, null, options.PublishesAttempt)
-        );
+        var timedOut = new Lazy<TestException>(() => TimeoutFailure(attemptTimeout!.Timeout, null, false));
 
         Func<TestException?> reason = () =>
             budget.TestSignalIsOwn && timeout.IsCancellationRequested && !cancellationToken.IsCancellationRequested
@@ -513,7 +499,7 @@ public sealed class E2ESession : IAsyncDisposable
         {
             Secrecy.RegisterProviderKeys();
             return Volatile.Read(ref hearing[0]) is { } own
-                ? own.Redactor.Redact(OpenSession.Redact(text))
+                ? own.Redactor.Redact(Secrecy.Redact(text))
                 : RedactWithStartupLedger(ledger, text);
         }
 
@@ -791,7 +777,6 @@ public sealed class E2ESession : IAsyncDisposable
                 StepTimeout = options.StepTimeout,
                 Token = () => budget.Token,
                 Reason = reason,
-                CancelsOnTestTimeout = !options.PublishesAttempt,
                 TestFailed = testFailed,
             };
             created = scope;
@@ -1231,8 +1216,7 @@ public sealed class E2ESession : IAsyncDisposable
                 keep,
                 attemptDir,
                 (options.Cache as FileStepCache)?.CacheDirectory,
-                options.RerunDir,
-                options.PublishesAttempt
+                options.RerunDir
             );
             var hold = options.Registry is { } registry ? SecretRegistry.Hold(registry) : null;
             try
@@ -1291,7 +1275,7 @@ public sealed class E2ESession : IAsyncDisposable
                         scope.EngineName
                     )
                 );
-                if (options.OffersGuests || options.PublishesAttempt)
+                if (options.OffersGuests)
                 {
                     // The contexts the test makes beside its own: their steps are recorded with its own, and the attempt ends them.
                     AttemptGuestSessions? guests = null;
@@ -1375,10 +1359,7 @@ public sealed class E2ESession : IAsyncDisposable
                         RecordSecondaryError = session.RecordSecondaryError,
                         IsRuntimeSkip = session.IsSkipOfTest,
                         Budget = budget,
-                        Polls =
-                            options.OffersGuests ? new PollScope("the test body")
-                            : options.PublishesAttempt ? new PollScope("the hosted session")
-                            : null,
+                        Polls = new PollScope("the test body"),
                     };
                     session._published = Attempts.PublishAttempt(session._publishedAttempt);
                 }
@@ -2270,7 +2251,7 @@ public sealed class E2ESession : IAsyncDisposable
         }
     }
 
-    /// <summary>Whether this session is a hosted one, which runs no e2e test (see <see cref="Host"/>).</summary>
+    /// <summary>Whether this session is a standalone one, which runs no e2e test (see <see cref="Host"/>).</summary>
     internal bool IsHosted => _hostedClose is not null;
 
     /// <summary>
@@ -2298,7 +2279,7 @@ public sealed class E2ESession : IAsyncDisposable
         };
 
     /// <summary>
-    /// Makes this session an upstream hosted one: <paramref name="close"/> is the owner's close, which ends it once through <see cref="EndAsync"/>
+    /// Makes this session a standalone one: <paramref name="close"/> is the owner's close, which ends it once through <see cref="EndAsync"/>
     /// and gives its slot back, and <see cref="DisposeAsync"/> throws what <see cref="CloseAsync"/> returns.
     /// </summary>
     internal void Host(Func<Task<IReadOnlyList<Exception>>> close) => _hostedClose = close;
@@ -2306,10 +2287,10 @@ public sealed class E2ESession : IAsyncDisposable
     /// <summary>
     /// Ends the session, once, and returns what went wrong: the soft assertion failures (as one <c>ASSERTION_FAILED</c>), the steps the test
     /// left running (<c>STEP_NOT_AWAITED</c>, whose work is cancelled), and the cleanup failures. A second call returns the same list.
-    /// Disposing a session its owner hosts throws them as an <see cref="AggregateException"/>. Upstream's <c>close()</c>, which returns
+    /// Disposing a standalone session throws them as an <see cref="AggregateException"/>. Upstream's <c>close()</c>, which returns
     /// <c>SerializedError[]</c>: the port keeps the exceptions, and <see cref="E2EException.Code"/> carries the code.
     /// </summary>
-    public Task<IReadOnlyList<Exception>> CloseAsync() => _hostedClose is { } close ? close() : EndAsync();
+    internal Task<IReadOnlyList<Exception>> CloseAsync() => _hostedClose is { } close ? close() : EndAsync();
 
     internal Task<IReadOnlyList<Exception>> EndAsync() => _ending.Value;
 
@@ -2342,15 +2323,7 @@ public sealed class E2ESession : IAsyncDisposable
             errors.Add(cause);
         }
 
-        // A poll the hosted session left running fails it at the line of the call and is cancelled. A test body's polls ended with the body (SettleAttemptAsync).
-        var abandonedPoll = _hostedClose is not null ? _publishedAttempt?.Polls?.Close() : null;
-        if (abandoned is null)
-        {
-            abandoned = abandonedPoll;
-            abandonedPoll = null;
-        }
-
-        foreach (var failure in new Exception?[] { soft, abandoned, abandonedPoll })
+        foreach (var failure in new Exception?[] { soft, abandoned })
         {
             if (failure is not null)
             {
@@ -2373,7 +2346,7 @@ public sealed class E2ESession : IAsyncDisposable
 
         if (_hostedClose is not null && abandoned is null && _cancelsOnClose is null)
         {
-            // A hosted close cancels the operations it still holds, a poll among them (upstream's close). CancelCurrentAsync tolerates a released session.
+            // A standalone close cancels the operations it still holds (upstream's close). CancelCurrentAsync tolerates a released session.
             await _budget.CancelCurrentAsync().ConfigureAwait(false);
         }
 
@@ -2399,17 +2372,6 @@ public sealed class E2ESession : IAsyncDisposable
         // A poll the timeout cut tells its last failed assertion beside the timeout.
         errors.AddRange(SecondaryErrorsSnapshot().Skip(_secondaryTold));
 
-        // A hosted session's cancel (upstream's <c>signal</c>) that cut a step ends the attempt as interrupted: upstream's <c>classifyAttemptStatus(failure, timedOut, interrupted)</c>.
-        Exception? interrupted =
-            _hostedClose is not null
-            && _openToken.IsCancellationRequested
-            && StepRecords.Any(step => step.Status == StepStatus.Cancelled)
-                ? new OperationCanceledException("the session was cancelled while its test ran", _openToken)
-                : null;
-
-        // Upstream's standalone attempt `verdict()`: with no other failure, a hosted session's first step that did not pass is the verdict.
-        var stepFailure =
-            _hostedClose is not null && (timedOut ?? soft ?? abandoned ?? interrupted) is null ? Verdict() : null;
         // Every download the engine reported is on disk, or among the failures, before the verdict reads them and the engine deletes its copies.
         Exception? unkept = null;
         try
@@ -2441,10 +2403,7 @@ public sealed class E2ESession : IAsyncDisposable
             errors.Add(failed);
         }
 
-        Complete(
-            timedOut ?? soft ?? abandoned ?? interrupted ?? stepFailure ?? unkept,
-            _hostedClose is not null ? _openToken : default
-        );
+        Complete(timedOut ?? soft ?? abandoned ?? unkept, _hostedClose is not null ? _openToken : default);
         try
         {
             await DisposeCoreAsync().ConfigureAwait(false);
@@ -2993,8 +2952,14 @@ public sealed class E2ESession : IAsyncDisposable
             // The artifacts' sizes and digests, and the hand-offs to the store, finish before the record is read.
             await SettleArtifactsAsync().ConfigureAwait(false);
 
+            // A standalone attempt (a launched or made context) is no test's: it writes no report and no trace page, as upstream's.
+            if (_hostedClose is not null)
+            {
+                return;
+            }
+
             // A serial group's members shared this session: the group is the report, and each member's result lists none of its own attempts.
-            if (_serialMembers.Count > 0 && _hostedClose is null)
+            if (_serialMembers.Count > 0)
             {
                 await WriteSerialGroupAsync(trace).ConfigureAwait(false);
                 return;
@@ -3023,13 +2988,6 @@ public sealed class E2ESession : IAsyncDisposable
                 SecondaryErrorsSnapshot(),
                 FailurePhase
             );
-            if (_hostedClose is not null)
-            {
-                _events?.Finished(single.Run.Results[0], trace.ResultsRoot, _scope.Redactor.Redact);
-                await WriteHostTracePageAsync(single, trace).ConfigureAwait(false);
-                return;
-            }
-
             var (report, traced, redact) = RunReport.Add(
                 single,
                 trace.ResultsRoot,
@@ -3170,26 +3128,6 @@ public sealed class E2ESession : IAsyncDisposable
         }
     }
 
-    // A hosted attempt is a test of another runner: it writes its own page, and has no report.json or retries to join.
-    private async Task WriteHostTracePageAsync(Report1Document single, TraceOutput trace)
-    {
-        var hosted = await HostTrace
-            .WriteHostTraceAsync(
-                new HostTraceOptions
-                {
-                    Attempt = single,
-                    ProjectRoot = ReportFile.ProjectRootOf(_scope.ProjectRoot, trace.ResultsRoot),
-                    ResultsDir = trace.ResultsRoot,
-                    Segments = Path.GetRelativePath(trace.ResultsRoot, trace.TestDir)
-                        .Split(Path.DirectorySeparatorChar),
-                    TracePath = TracePath,
-                    Redact = _scope.Redactor.Redact,
-                }
-            )
-            .ConfigureAwait(false);
-        Volatile.Write(ref _report, new Lazy<Report>(() => hosted));
-    }
-
     // A store that hangs must not hold the session: the hand-offs are bounded by the cleanup timeout, and one that is not done by then
     // leaves its record without a ref (the store's failure is its own).
     private async Task SettleArtifactsAsync()
@@ -3236,28 +3174,6 @@ public sealed class E2ESession : IAsyncDisposable
         return _timeout.IsCancellationRequested ? AttemptStatus.TimedOut : AttemptStatus.Failed;
     }
 
-    /// <summary>The error of the first step that did not pass, as the exception the attempt's verdict is read from; null when every step passed.</summary>
-    private Exception? Verdict()
-    {
-        // A Step a call failed in has no error of its own: the call after it does.
-        if (
-            StepRecords.FirstOrDefault(step => step.Status != StepStatus.Passed && step.Error is not null)
-            is not { } step
-        )
-        {
-            return null;
-        }
-
-        var code = step.Error?.Code ?? "TEST_FAILED";
-        var message = step.Error?.Message ?? "step " + step.Api + " did not pass";
-        return step.Status switch
-        {
-            StepStatus.Blocked => new AgentException(code, message, blocked: true) { Details = step.Error?.Details },
-            StepStatus.TimedOut => new TestException("TEST_TIMEOUT", message) { Details = step.Error?.Details },
-            _ => new TestException(code, message) { Details = step.Error?.Details },
-        };
-    }
-
     /// <summary>
     /// The failure the attempt ends with for <paramref name="error"/>, as <see cref="Complete"/> keeps it. A cancellation nobody asked for fails the
     /// test: left as is, its CANCELLED error would read as the interrupt category and exit 130. The session's own timeout is upstream's
@@ -3284,7 +3200,7 @@ public sealed class E2ESession : IAsyncDisposable
 
     private static TestException TimeoutFailure(TimeSpan testTimeout, Exception? cause, bool hosted)
     {
-        // A hosted session runs no test: its timeout reads "session timed out" (upstream's standalone attempt), a test's "in phase body".
+        // A standalone session runs no test: its timeout reads "session timed out" (upstream's standalone attempt), a test's "in phase body".
         var ms = ((long)testTimeout.TotalMilliseconds).ToString(System.Globalization.CultureInfo.InvariantCulture);
         var message = hosted
             ? "session timed out after " + ms + " ms"
@@ -3554,7 +3470,7 @@ public sealed class E2ESession : IAsyncDisposable
 internal sealed record CancelsOnClose(Func<E2EException> Closed, Func<string, E2EException> Cut);
 
 /// <summary>How to open one <see cref="E2ESession"/>. Retries set <see cref="Attempt"/> above 1 so the cache records but does not replay, except under <see cref="CacheStrict"/>, where every attempt replays.</summary>
-public sealed record E2ESessionOptions
+internal sealed record E2ESessionOptions
 {
     // A record for `with`, which a context <c>context.create()</c> makes derives its options from the test's by. What it holds (a registry of secrets, a
     // config) is never printed.
@@ -3669,7 +3585,7 @@ public sealed record E2ESessionOptions
 
     /// <summary>
     /// Whether the session takes in the contexts its test makes beside it with <see cref="Context.CreateAsync"/> (<see cref="AttemptGuestSessions"/>), and
-    /// is published (<see cref="Attempts.PublishAttempt"/>). A test's attempt does; a hosted one does not. Upstream's <c>guests</c> of
+    /// is published (<see cref="Attempts.PublishAttempt"/>). A test's attempt does; a standalone one does not. Upstream's <c>guests</c> of
     /// the attempt <c>execute.ts</c> publishes.
     /// </summary>
     internal bool OffersGuests { get; init; }
@@ -3679,12 +3595,6 @@ public sealed record E2ESessionOptions
     /// own end, so a test may close a context and go on reading screens that show them. Upstream's <c>holdSecrets</c> (<c>run/worker-engine.ts</c>).
     /// </summary>
     internal Action<Action>? HoldSecrets { get; init; }
-
-    /// <summary>
-    /// Whether the session publishes its attempt (<see cref="Attempts.PublishAttempt"/>) without offering guests, so an <c>expect.poll</c> in its flow reads
-    /// the attempt's <c>assertionTimeout</c>, <c>toPass</c> defaults, and budget. A hosted session does (upstream's <c>openSession</c> publishes while it is open).
-    /// </summary>
-    internal bool PublishesAttempt { get; init; }
 
     /// <summary>
     /// The shared session of a serial group attempt this session runs one member on (upstream's <c>AttemptContext</c> of kind <c>serial</c>, <c>run/execute.ts</c>):
@@ -3880,7 +3790,7 @@ public sealed record E2ESessionOptions
 
     public TimeSpan TestTimeout { get; init; } = E2EDefaults.TestTimeout;
 
-    /// <summary>.NET-only: the clock the test's deadline reads (see <see cref="OpenHostOptions.Clock"/>).</summary>
+    /// <summary>.NET-only: the clock the test's deadline reads (a test moves it).</summary>
     internal TimeProvider Clock { get; init; } = TimeProvider.System;
 
     public TimeSpan ActionTimeout { get; init; } = E2EDefaults.ActionTimeout;

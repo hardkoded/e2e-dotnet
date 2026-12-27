@@ -33,7 +33,7 @@ public static class ProviderKeys
     /// redacts whatever an executor returns; an executor calls this first on text it cuts short, since half a value is no longer a match, and
     /// on text it keeps somewhere the run never reads. Upstream's <c>redactSecrets</c>.
     /// </summary>
-    public static string RedactSecrets(string text) => OpenSession.Redact(text);
+    public static string RedactSecrets(string text) => Secrecy.Redact(text);
 
     /// <summary>
     /// <paramref name="text"/> redacted for the step <paramref name="context"/> runs: the run's secrets, the values this test learned, and every

@@ -21,9 +21,7 @@ default.
 1. Open the trace page of the failed attempt, `.e2e/results/<result>/trace.md`
    ("The trace page"). `<result>` is the test class, the first words of the
    title, and a hash of both, such as
-   `carttests-shop-carttests-checks-out-1a2b3c4d5e6f7a8b`. A session you start
-   yourself with `E2ESession.StartAsync` names the class with
-   `E2ESessionOptions.TestFile`; without it, the title alone sets the name.
+   `carttests-shop-carttests-checks-out-1a2b3c4d5e6f7a8b`.
    The page names the error and the line to look at, and lists every step. The
    test runner prints the exception too. An `E2EException` has a `Code`; read it
    first, then the message. `AgentException.Blocked` is true when credentials,
@@ -127,9 +125,7 @@ jq '.run.results[] | select(.status != "passed") | .attempts[-1]
 ```
 
 `run.exitCode` is the worst exit code of the results; `run.status` is `passed`,
-`failed`, `interrupted`, `error`, or `blocked`. A session you start yourself
-returns its attempt as a typed `E2E.Reports.Report` from `session.Report()`
-after `DisposeAsync`. Not in the port's report: serial groups, `carried`, the
+`failed`, `interrupted`, `error`, or `blocked`. Not in the port's report: serial groups, `carried`, the
 `vision*` step fields, and the model fields upstream measures.
 
 Full reference: docs/features/debugging.md, docs/api/E2E.Reports/Report.md.

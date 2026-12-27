@@ -15,7 +15,7 @@ internal sealed record PublishedAttempt
 
     /// <summary>
     /// Moves this attempt's timeout to what the update makes of the one in force (upstream's <c>setTimeout(update)</c>); false once the attempt ended or
-    /// its timeout fired. Null where the attempt has no timeout to move, as in a hosted session.
+    /// its timeout fired. Null where the attempt has no timeout to move.
     /// </summary>
     public Func<Func<TimeSpan, TimeSpan>, bool>? SetTimeout { get; init; }
 

@@ -9,7 +9,7 @@ namespace E2E;
 
 /// <summary>
 /// .NET-only: the public form of the port's internal step records. The recorder keeps its own records (<see cref="StepProgress"/>,
-/// <see cref="StepRecord"/>), and a hosted session hands out the report's types, read from the JSON <see cref="ReportWire"/> writes, as
+/// <see cref="StepRecord"/>), and a session hands out the report's types, read from the JSON <see cref="ReportWire"/> writes, as
 /// <see cref="ReportSerializer"/> does for <see cref="Reports.Report"/>.
 /// </summary>
 internal static class StepProgressWire

@@ -137,3 +137,26 @@ codes. Never called for password fields; the harness still authorizes every path
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task&lt;T&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Decision_Text_WithoutSentenceStop_"></a>
+<a id="E2E_Decision_Text_WithoutSentenceStop_E2E_ExecutorStep_System_String_"></a>
+
+### WithoutSentenceStop(ExecutorStep, string)
+
+
+```csharp
+public static string WithoutSentenceStop(ExecutorStep step, string text)
+```
+
+
+Drops the full stop that ends an instruction from a field value (upstream's `withoutSentenceStop`). A value keeps it when a
+param supplies it, when the instruction quotes it or names the stop, or when it is an abbreviation.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `step` | [ExecutorStep](/api/E2E/ExecutorStep/) |  |
+| `text` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
+
+**Returns:** [string](https://learn.microsoft.com/dotnet/api/system.string)

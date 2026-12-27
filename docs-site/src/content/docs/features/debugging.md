@@ -56,16 +56,6 @@ events; `observationTruncated: true` means a semantic observation was
 incomplete), `appLog` (each line's `step` is the step's `index`), and
 `artifacts` (size and `sha256`).
 
-A session you start yourself adds its attempt to that file too, and after
-`DisposeAsync` settles `session.Report()` returns the attempt alone as a typed
-`E2E.Reports.Report`, read-only, in C# casing
-(`report.Run.Results[0].Attempts[0].Error`). Its status is the session's, not
-your runner's test-body verdict, and artifact paths are relative to the results
-directory. It returns `null` before the session is disposed and when the trace
-page cannot be written. Use it, with `CloseSoftFailures()`, in a runner that
-owns its reporting. A session from `E2EHost.OpenSessionAsync` also has `Steps()`
-and `CloseAsync()` (see [Driving without a test runner](/docs/core/)).
-
 Not in the port's report: serial groups (`run.serialGroups` is always empty),
 `carried`, a step's `visionInput`, `visionDegraded`, and `visionOnly`, and the
 model fields upstream measures (`peakTokensPerCall` reads 0). A judgment step

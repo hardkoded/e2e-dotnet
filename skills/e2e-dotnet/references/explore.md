@@ -62,9 +62,8 @@ an `ExploreOutcome`; read `outcome.Explore.Findings`, `outcome.Report`, and
 unless `Engine`, `EngineHandle` or `EngineDefinition` names another, and runs as the config's `default` agent, or the
 one `Agent` names. An unknown agent or target, a goal over 2000 characters, a
 budget out of range, and an agent with no model throw before anything starts.
-One exploration runs at a time in a process: a second call, a call while an
-`E2EHost` is open, or one from a running test or suite hook throws `RUNNER_BUSY`,
-and `E2EHost.OpenAsync` throws it while an exploration runs. Await each in turn.
+One exploration runs at a time in a process: a second call, or one from a
+running test or suite hook, throws `RUNNER_BUSY`. Await each in turn.
 `Notice` hears what is decided before the run starts, such as the target and
 agent chosen; without it those lines arrive as `NoticeEvent`s of the run, as the
 retry-mode warnings always do.

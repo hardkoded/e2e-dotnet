@@ -509,8 +509,8 @@ internal sealed class RunServices : IAppProcesses
     /// Starts <paramref name="services"/>, each as soon as the services it needs are ready, and keeps each yielded value (upstream's
     /// <c>startServices</c>). When <paramref name="signal"/> is cancelled, the services not started yet do not start. If a service fails to
     /// start, the others still starting are cancelled and all that were created are stopped before the error is rethrown. When
-    /// <paramref name="force"/> is cancelled (a second Ctrl+C), every service's signal is cancelled. <c>E2EHost</c> and the MCP session start
-    /// services before a session holds the config's secrets, so they pass <paramref name="registry"/>, which is held while the start and stop
+    /// <paramref name="force"/> is cancelled (a second Ctrl+C), every service's signal is cancelled. The MCP session starts
+    /// services before a session holds the config's secrets, so it passes <paramref name="registry"/>, which is held while the start and stop
     /// code run. A caller that starts one service of a set passes the set's <paramref name="turns"/>.
     /// </summary>
     public static async Task<RunServices> StartAsync(

@@ -259,7 +259,7 @@ internal static class StrayRejections
             var id = E2E.Attempts.CurrentAttempt()?.AttemptId;
             if (id is not null)
             {
-                // Only an attempt that registered has an entry, so a hosted session never leaves one behind, and a late callback cannot bring back one that was removed.
+                // Only an attempt that registered has an entry, so a standalone session never leaves one behind, and a late callback cannot bring back one that was removed.
                 while (Thrown.TryGetValue(id, out var count) && !Thrown.TryUpdate(id, count + 1, count)) { }
             }
 

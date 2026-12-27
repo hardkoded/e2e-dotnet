@@ -1552,7 +1552,8 @@ public sealed partial class Agent
         }
     }
 
-    private static TimeSpan ResolveTimeout(TimeSpan? requested, TimeSpan fallback)
+    /// <summary>Resolves a per-call timeout against the configured fallback. Upstream's <c>resolveTimeout</c> (<c>agent/call-options.ts</c>).</summary>
+    internal static TimeSpan ResolveTimeout(TimeSpan? requested, TimeSpan fallback)
     {
         if (requested is null)
         {
@@ -1562,6 +1563,17 @@ public sealed partial class Agent
         if (requested <= TimeSpan.Zero)
         {
             throw new TestException("INVALID_ARGUMENT", "timeout must be a positive duration");
+        }
+
+        if (requested.Value.TotalMilliseconds > Time.MaxTimerMs)
+        {
+            throw new TestException(
+                "INVALID_ARGUMENT",
+                "timeout must be at most "
+                    + Time.MaxTimerMs.ToString(CultureInfo.InvariantCulture)
+                    + " milliseconds, got "
+                    + ((long)requested.Value.TotalMilliseconds).ToString(CultureInfo.InvariantCulture)
+            );
         }
 
         return requested.Value;
@@ -2375,9 +2387,6 @@ internal sealed class AttemptScope : ISecretFillRuntime
     /// <summary>What <see cref="Token"/> aborted with, when it carries a reason (upstream's <c>signal.reason</c>); the steps cut by it fail with it.</summary>
     public Func<Exception?>? Reason { get; init; }
 
-    /// <summary>See <see cref="StepRecorderOptions.CancelsOnTestTimeout"/>.</summary>
-    public bool CancelsOnTestTimeout { get; init; }
-
     /// <summary>True once the test has failed. Verification stops there, so a later teardown check proves nothing.</summary>
     public Func<bool> TestFailed { get; init; } = static () => false;
 
@@ -2439,7 +2448,6 @@ internal sealed class AttemptScope : ISecretFillRuntime
                     AiTrace = AttemptTrace,
                     Signal = () => Token(),
                     Reason = Reason,
-                    CancelsOnTestTimeout = CancelsOnTestTimeout,
                     RedactThrown = RedactThrown,
                     RetainSteps = RetainSteps,
                     TestFailed = TestFailed,
@@ -2809,7 +2817,7 @@ internal sealed class AttemptScope : ISecretFillRuntime
             }
         }
 
-        OpenSession.Learned(name, value);
+        Secrecy.Learned(name, value);
     }
 
     /// <summary>

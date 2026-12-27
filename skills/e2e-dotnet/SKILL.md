@@ -33,7 +33,7 @@ session from a shell without an MCP client. Differences from the TypeScript
 | Running tests, `e2e` CLI flags, CI, reporters, `report.json`, exit codes, filters, `--last-failed` | `running` | [references/running.md](references/running.md) |
 | Fixing a failed run: trace page, error codes, a visible browser, replay misses, every model call | `debugging` | [references/debugging.md](references/debugging.md) |
 | Exploring an app toward a goal without a test file (`e2e explore`) | `explore` | [references/explore.md](references/explore.md) |
-| Driving a browser, device, or Mac app from plain code, or running per-test sessions from your own runner (`E2EHost`) | `host` | [references/host.md](references/host.md) |
+| Driving a browser, device, or Mac app from plain code, or from a test runner with no adapter (`Launch`) | `host` | [references/host.md](references/host.md) |
 | Testing an iOS or Android app (`MobileEngine`, `Device` context members, `MobileContext`, hosted devices; parallel `MobileAppTest` fixtures on `MobileOptions.Devices` lease one device each and swap a held device for the next free pool entry) | `mobile` | [references/mobile.md](references/mobile.md) |
 | Testing a Windows desktop app (`WinAppEngine`, `WinAppTest`; a key press waits for a window a dialog disabled, then fails with `NOT_ACTIONABLE`) | `windows` | [references/windows.md](references/windows.md) |
 | Testing a native macOS app, or a Windows app on the desktop engine (`DesktopEngine`, `DesktopTest`); on macOS, Select All, Copy, Cut, and Paste work in a focused text field in the background without touching your clipboard, and a session's Copy or Cut key saves your clipboard and puts it back when the session ends | `macos` | [references/macos.md](references/macos.md) |
@@ -329,8 +329,8 @@ of either cancels the other, is a run error, and no test runs.
   shares each service it needs with the other sessions and lists only the
   services it sees in its opening text.
 - **Service environment:** a service reads the run's environment in
-  `context.Env` (a fixture's `RunEnvironment`, `OpenHostOptions.Env`, or the
-  process's when the run sets none). Runs in one process with different
+  `context.Env` (a fixture's `RunEnvironment`, or the process's when the run
+  sets none). Runs in one process with different
   environments do not share a service: each starts its own.
 - **Services that need services:** pass `needs` (a dictionary of the services,
   keyed by their config names, each the same object the config has) to

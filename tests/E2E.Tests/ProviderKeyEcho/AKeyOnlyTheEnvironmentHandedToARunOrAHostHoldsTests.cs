@@ -25,7 +25,7 @@ public sealed class AKeyOnlyTheEnvironmentHandedToARunOrAHostHoldsTests
     {
         SecretsSharedBySessionsInOneProcessTests.ClearShared();
         var key = "sk-launch-env-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(12)).ToLowerInvariant();
-        Assert.Equal(key, global::E2E.OpenSession.Redact(key));
+        Assert.Equal(key, Secrecy.Redact(key));
         var previous = Environment.GetEnvironmentVariable("XAI_API_KEY");
         Environment.SetEnvironmentVariable("XAI_API_KEY", key);
         try
@@ -39,7 +39,7 @@ public sealed class AKeyOnlyTheEnvironmentHandedToARunOrAHostHoldsTests
                 }
             );
 
-            Assert.Equal("<secret:XAI_API_KEY>", global::E2E.OpenSession.Redact(key));
+            Assert.Equal("<secret:XAI_API_KEY>", Secrecy.Redact(key));
         }
         finally
         {
@@ -53,7 +53,7 @@ public sealed class AKeyOnlyTheEnvironmentHandedToARunOrAHostHoldsTests
     {
         SecretsSharedBySessionsInOneProcessTests.ClearShared();
         var key = "sk-run-env-" + Convert.ToHexString(RandomNumberGenerator.GetBytes(12)).ToLowerInvariant();
-        Assert.Equal(key, global::E2E.OpenSession.Redact(key));
+        Assert.Equal(key, Secrecy.Redact(key));
         var project = RunProject.CreateProject();
         try
         {
@@ -65,7 +65,7 @@ public sealed class AKeyOnlyTheEnvironmentHandedToARunOrAHostHoldsTests
                     Env = new Dictionary<string, string?> { ["OPENAI_API_KEY"] = key },
                 }
             );
-            Assert.Equal("quoted <secret:OPENAI_API_KEY>", global::E2E.OpenSession.Redact("quoted " + key));
+            Assert.Equal("quoted <secret:OPENAI_API_KEY>", Secrecy.Redact("quoted " + key));
         }
         finally
         {

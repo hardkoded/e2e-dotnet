@@ -18,6 +18,90 @@ internal static class Secrecy
     private const int Hosts = 1;
 
     private static readonly ConditionalWeakTable<object, StaticLedger> StaticLedgers = new();
+    private static readonly Lock ProcessGate = new();
+    private static readonly List<(string Name, string Value)> ProcessValues = [];
+    private static readonly HashSet<(string Name, string Value)> KnownProcessValues = [];
+    private static Redactor s_processRedactor = Redactor.None;
+    private static int s_errorRedactorInstalled;
+
+    /// <summary>
+    /// Shares the static values of <paramref name="secrets"/> with every session in the process from now on, and seeds the process ledger with
+    /// them, so output before any session opens is covered too. What a run does with its config: the sessions of a <c>launch()</c> host a test
+    /// opens redact its values. Upstream's <c>registerStaticSecrets</c> (<c>run/secrecy.ts</c>).
+    /// </summary>
+    public static void RegisterStaticSecrets(IEnumerable<Secret> secrets)
+    {
+        var list = secrets.ToList();
+        SeedProcess(list);
+        _ = Share(list.Select(secret => (secret.Name, secret.Value)), permanent: true);
+    }
+
+    /// <summary>Seeds the process ledger with the static values of <paramref name="secrets"/>, so an opening failure is redacted like any text. Upstream's <c>seedProcess</c>.</summary>
+    internal static void SeedProcess(IEnumerable<Secret> secrets)
+    {
+        // Makes the process ledger the redactor a serialized error falls back to. Upstream's <c>setErrorRedactor(processSecrets.redact)</c>.
+        if (Interlocked.Exchange(ref s_errorRedactorInstalled, 1) == 0)
+        {
+            _ = ErrorRedaction.Install(RedactError);
+        }
+
+        // A key exported since the process started, by a config file or a setup step.
+        RegisterProviderKeys();
+
+        lock (ProcessGate)
+        {
+            foreach (var secret in secrets)
+            {
+                if (KnownProcessValues.Add((secret.Name, secret.Value)))
+                {
+                    ProcessValues.Add((secret.Name, secret.Value));
+                }
+            }
+
+            s_processRedactor = Redactor.For(ProcessValues);
+        }
+    }
+
+    /// <summary>The process ledger keeps a value a session learned for good: text the process emits stays covered after the session is gone. Upstream's <c>processSecrets.register</c>.</summary>
+    internal static void Learned(string name, string value)
+    {
+        lock (ProcessGate)
+        {
+            if (KnownProcessValues.Add((name, value)))
+            {
+                ProcessValues.Add((name, value));
+                s_processRedactor = Redactor.For(ProcessValues);
+            }
+        }
+    }
+
+    /// <summary>The values the process ledger holds: the static values a config gave, and the values sessions learned.</summary>
+    internal static IReadOnlyList<(string Name, string Value)> ProcessEntries()
+    {
+        lock (ProcessGate)
+        {
+            return [.. ProcessValues];
+        }
+    }
+
+    /// <summary>Replaces the process's known secret values in <paramref name="text"/>. Upstream's <c>processSecrets.redact</c> (<c>run/secrecy.ts</c>).</summary>
+    internal static string Redact(string text)
+    {
+        Redactor redactor;
+        (string Name, string Value)[] own;
+        lock (ProcessGate)
+        {
+            redactor = s_processRedactor;
+            own = [.. ProcessValues];
+        }
+
+        // The process ledger redacts what the sessions beside it share too, without holding it.
+        var besides = Beside();
+        var keys = ProviderKeys();
+        return besides.Count > 0 || keys.Count > 0
+            ? Redactor.For(own.Concat(besides).Distinct().ToArray(), keys).Redact(text)
+            : redactor.Redact(text);
+    }
 
     /// <summary>
     /// Whether pixels leave an engine session: the engine masked at least as many regions as the secure nodes it observed. Pixels that are
@@ -110,7 +194,7 @@ internal static class Secrecy
     /// open yet. Upstream's <c>redactForSession</c>.
     /// </summary>
     public static string RedactForSession(AttemptScope? session, IReadOnlyList<Secret> secrets, string text) =>
-        session is null ? OpenSession.Redact(text) : SessionLedger(session, secrets).Redactor.Redact(text);
+        session is null ? Secrecy.Redact(text) : SessionLedger(session, secrets).Redactor.Redact(text);
 
     /// <summary>
     /// The values a session envelope carries: the provider-resolved values the session learned, which the consumer's session cannot learn
@@ -435,7 +519,7 @@ internal static class Secrecy
     public static string RedactError(string text)
     {
         RegisterProviderKeys();
-        return OpenSession.Redact(text);
+        return Secrecy.Redact(text);
     }
 
     /// <summary>Every value shared now. Upstream's <c>SecretsBeside.values</c>.</summary>
@@ -467,7 +551,7 @@ internal static class Secrecy
     /// </summary>
     public static Action ShareLaunchSecrets(IReadOnlyList<Secret> secrets, out Sharing sharing)
     {
-        OpenSession.SeedProcess(secrets);
+        Secrecy.SeedProcess(secrets);
         var owner = Share(secrets.Select(secret => (secret.Name, secret.Value)));
         // Only the launch can withdraw: a session that shares through it never does. A late provider still sees the withdrawn owner after teardown.
         sharing = owner;
@@ -532,7 +616,7 @@ internal static class Secrecy
         Register(ledger, resolved.Name, resolved.Value);
 
         // The process ledger learns it too, so an error that leaves before any session ledger covers it is redacted (upstream's learn).
-        OpenSession.Learned(resolved.Name, resolved.Value);
+        Secrecy.Learned(resolved.Name, resolved.Value);
         return resolved.Value;
     }
 

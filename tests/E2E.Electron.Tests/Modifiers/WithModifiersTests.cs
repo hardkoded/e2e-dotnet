@@ -199,6 +199,27 @@ public sealed class WithModifiersTests
     }
 
     [Fact]
+    public async Task Keeps_the_turn_of_a_gesture_whose_operation_has_the_longest_budget_a_timer_takes()
+    {
+        var page = new ControlledPage("target", decide: _ => Reply.Never);
+        _ = page.Page.ExclusiveAsync(
+            () => page.Keyboard.DownAsync("Shift"),
+            new Deadline(TimeSpan.FromMilliseconds(int.MaxValue), TimeProvider.System)
+        );
+        var ran = false;
+        _ = page.Page.ExclusiveAsync(
+            () =>
+            {
+                ran = true;
+                return Task.CompletedTask;
+            },
+            new Deadline(TimeSpan.FromMilliseconds(5000), TimeProvider.System)
+        );
+        await Task.Delay(50);
+        Assert.False(ran);
+    }
+
+    [Fact]
     public async Task Lets_no_gesture_past_one_still_holding_input_however_soon_a_gesture_queued_behind_it_gives_up()
     {
         var page = new ControlledPage("target", decide: _ => Reply.Never);
