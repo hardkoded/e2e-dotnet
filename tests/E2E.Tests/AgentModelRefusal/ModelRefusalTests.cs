@@ -52,6 +52,32 @@ public sealed class ModelRefusalTests
         Assert.Equal(1, model.CallCount);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Fails_a_content_filter_reply_with_unusable_refusal_prose_as_MODEL_REFUSED(bool structured)
+    {
+        var model = new ScriptedModel(_ => new ModelResponse
+        {
+            Content = "I cannot help with that.",
+            FinishReason = ModelResponse.ContentFilter,
+            RawFinishReason = "refusal",
+        });
+        await using var session = await StartAsync(model);
+        await session.Screen.NavigateAsync("/");
+
+        var error = await Assert.ThrowsAsync<AgentException>(() =>
+            structured
+                ? session.Agent.ExtractAsync<Token>("extract target token")
+                : session.Agent.AssertAsync("the page shows the target token")
+        );
+        session.Complete(error);
+
+        Assert.Equal("MODEL_REFUSED", error.Code);
+        Assert.Equal("the model scripted refused the request (refusal)", error.Message);
+        Assert.Equal(1, model.CallCount);
+    }
+
     [Fact]
     public async Task Keeps_a_usable_answer_that_finished_with_content_filter()
     {

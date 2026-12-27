@@ -181,16 +181,41 @@ public sealed class TheJudgeAnExecutorAnswersForTests
     }
 
     [Fact]
-    public async Task Partial_Reports_any_other_failure_as_the_provider_failing()
+    public async Task Partial_Reports_any_other_failure_as_the_provider_failing_and_returns_an_invalid_answer_with_its_billed_usage()
     {
-        // Partial: an answer that is not the JSON asked for is judged by the runner, not by the judge (the port's reply is the model's text), so
-        // the MODEL_OUTPUT_INVALID half is covered by the runner's repair test of judgments on a custom executor.
+        // Partial: the runner, not the judge, validates the answer (the port's reply is the model's text), so there is no ok, issue, or
+        // rawText here: the text is the content. The port's usage has no token accounting label.
         var judge = Judge((_, _) => Task.FromException<ExecutorAnswer>(new InvalidOperationException("overloaded")));
 
         var error = await Assert.ThrowsAsync<AgentException>(() => judge.CompleteAsync(Call(), CancellationToken.None));
 
         Assert.Equal("MODEL_PROVIDER_FAILED", error.Code);
         Assert.Contains("overloaded", error.Message, StringComparison.Ordinal);
+
+        var response = await Judge(
+                (_, _) =>
+                    Task.FromResult(
+                        new ExecutorAnswer
+                        {
+                            Text = "It is met.",
+                            Provider = "house",
+                            ModelId = "house-1",
+                            InputTokens = 42,
+                            OutputTokens = 9,
+                            CacheReadTokens = 12,
+                            EstimatedCostUsd = 0.003,
+                            Reasoning = "thought about it",
+                        }
+                    )
+            )
+            .CompleteAsync(Call(), CancellationToken.None);
+
+        Assert.Equal("It is met.", response.Content);
+        Assert.Equal("thought about it", response.ReasoningText);
+        Assert.Equal(42, response.Usage!.InputTokens);
+        Assert.Equal(9, response.Usage.OutputTokens);
+        Assert.Equal(12, response.Usage.CacheReadTokens);
+        Assert.Equal(0.003, response.Usage.EstimatedCostUsd);
     }
 
     [Fact]

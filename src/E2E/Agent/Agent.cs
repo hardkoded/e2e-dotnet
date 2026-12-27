@@ -477,6 +477,7 @@ public sealed partial class Agent
                 }
             }
 
+            RecordSchemaRejection(AgentProtocol.ExtractSchemaName);
             if (calls.Made >= calls.Limit)
             {
                 throw new AgentException("MODEL_OUTPUT_INVALID", "extracted data failed schema validation: " + issue);
@@ -570,6 +571,7 @@ public sealed partial class Agent
                 }
             }
 
+            RecordSchemaRejection(AgentProtocol.PlanSchemaName);
             if (calls.Made >= calls.Limit)
             {
                 throw new AgentException("MODEL_OUTPUT_INVALID", "plan failed schema validation: " + issue);
@@ -737,8 +739,9 @@ public sealed partial class Agent
                     Images = look.Images,
                 },
             };
+            var judge = JudgeOf(agent);
             var response = await CallModelAsync(
-                    JudgeOf(agent),
+                    judge,
                     system,
                     messages,
                     [],
@@ -765,14 +768,39 @@ public sealed partial class Agent
                 return validation.Value!;
             }
 
+            // Refusal prose is no answer to repair (upstream's `!validated.ok && finishReason === 'content-filter'` in sdk.ts).
+            if (string.Equals(response.FinishReason, ModelResponse.ContentFilter, StringComparison.Ordinal))
+            {
+                throw ModelHttp.ModelRefusalError(judge!.Name, response.RawFinishReason, _scope.Redactor);
+            }
+
+            RecordSchemaRejection(schemaName);
             if (calls.Made >= calls.Limit)
             {
                 throw new AgentException("MODEL_OUTPUT_INVALID", invalid + validation.Issue);
             }
 
-            repair = new PromptRepair { Issue = validation.Issue!, RawText = response.Content };
+            repair = new PromptRepair
+            {
+                Issue = validation.Issue!,
+                // Empty text is no previous response (upstream's `text === '' ? undefined : text`).
+                RawText = string.IsNullOrEmpty(response.Content) ? null : response.Content,
+            };
         }
     }
+
+    // The step's record of an answer the runner refused (upstream's Invocation.recordSchemaRejection).
+    private void RecordSchemaRejection(string name) =>
+        _scope.Steps.RecordEvent(
+            new StepEvent
+            {
+                Kind = StepEventKind.Schema,
+                StartedAt = DateTimeOffset.UtcNow,
+                Status = StepEventStatus.Failed,
+                Name = name,
+                Code = "MODEL_OUTPUT_INVALID",
+            }
+        );
 
     /// <summary>What one judgment reads: the screen as text, and the masked screenshot beside it when the call asked for vision.</summary>
     /// <param name="Tree">The screen as the model reads it, rendered even when <see cref="VisionMode.Only"/> keeps it out of the request.</param>
