@@ -178,7 +178,8 @@ of either cancels the other, is a run error, and no test runs.
   `JsonElement`, `object`, or `JsonNode`; a typed target is bounded at 512
   levels, so a result nested deeper fails with `EVALUATE_FAILED`. A class
   instance or an object with a custom prototype is `INVALID_ARGUMENT`: copy the
-  fields you need into a plain object. A
+  fields you need into a plain object. A lone surrogate in an argument, also
+  inside a parsed `JsonNode` or `JsonElement`, reaches the page as it is. A
   `WaitForRequestAsync` result, and a tracked request once it settles, change to
   the request a route's `ContinueAsync` sent. After a local Chromium crash,
   `App.OpenAsync()` or `Screen.NavigateAsync()` launches a fresh browser with

@@ -183,7 +183,14 @@ public sealed record SemanticNode(
     string? Selector = null,
     IReadOnlyList<string>? FramePath = null,
     int? ChildrenOutOfView = null
-);
+)
+{
+    /// <summary>
+    /// Whether this is the root <see cref="EngineHandleAdapter.ToSnapshot"/> puts over an observation's roots, which stands for no node of the
+    /// screen. .NET-only: the port's observations carry a list of roots, where upstream's have the one tree root. A <c>with</c> copy keeps it.
+    /// </summary>
+    internal bool IsAddedRoot { get; init; }
+}
 
 /// <summary>
 /// What an engine call carries about the call itself, as the contract-v2 handle takes it last (upstream's <c>EngineCall</c>,

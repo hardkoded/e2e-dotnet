@@ -427,7 +427,7 @@ internal sealed class RequestFixture(RequestWiring wiring) : APIRequest
     private static readonly JsonSerializerOptions RequestJsonOptions = new()
     {
         Encoder = LoneSurrogateJavaScriptEncoder.Relaxed,
-        Converters = { new LoneSurrogateJsonElementConverter() },
+        Converters = { new LoneSurrogateJsonElementConverter(), new LoneSurrogateJsonNodeConverter() },
     };
 
     private const int MaxRedirects = 20;

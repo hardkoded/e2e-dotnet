@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using E2E.Electron.Cdp;
 
 namespace E2E.Electron.Tests.Connection;
@@ -30,6 +31,20 @@ public sealed class LoneSurrogateParameterTests
         await connection.Root.SendAsync("Runtime.callFunctionOn", new { value = new[] { "a\ud800" } });
 
         Assert.Contains("""{"value":["a\ud800"]}""", transport.Sent, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Sends_a_parsed_node_argument_that_holds_a_lone_surrogate()
+    {
+        var transport = new RawTransport();
+        var connection = new Cdp.Connection(transport);
+
+        await connection.Root.SendAsync(
+            "Runtime.callFunctionOn",
+            new { value = JsonNode.Parse("""{"\ud800":"a\ud800"}""") }
+        );
+
+        Assert.Contains("""{"value":{"\ud800":"a\ud800"}}""", transport.Sent, StringComparison.Ordinal);
     }
 
     // Keeps the text as sent: a JsonNode cannot write it back.

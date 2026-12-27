@@ -49,7 +49,10 @@ internal static class SessionObservationKit
                     new NodeRef("root", observation.Revision),
                     Role: "root",
                     Children: [.. observation.Roots]
-                ),
+                )
+                {
+                    IsAddedRoot = true,
+                },
             Truncated = observation.Truncated,
             KeyboardVisible = observation.KeyboardVisible,
             Pixels = observation.Pixels is { } pixels
