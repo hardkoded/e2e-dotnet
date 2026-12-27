@@ -23,7 +23,23 @@ public sealed class ScrollTests
         var model = Sequence(
             ModelResponses.Call("scroll_to", new { text = "Row 12" }),
             ModelResponses.Tap("button", "Row 12"),
-            ModelResponses.Done("passed", "opened")
+            ModelResponses.Call(
+                VerdictTool.Name,
+                new
+                {
+                    status = "passed",
+                    summary = "opened",
+                    verify = new object[]
+                    {
+                        new
+                        {
+                            role = "status",
+                            name = "Opened Row 12",
+                            check = "visible",
+                        },
+                    },
+                }
+            )
         );
         var first = await RunAsync(Body, Rows(), model, directory);
         Assert.Null(first.Error);
@@ -63,7 +79,23 @@ public sealed class ScrollTests
             ModelResponses.Tap("link", "Details"),
             ModelResponses.Call("back", new { }),
             ModelResponses.Tap("button", "Finish"),
-            ModelResponses.Done("passed", "finished")
+            ModelResponses.Call(
+                VerdictTool.Name,
+                new
+                {
+                    status = "passed",
+                    summary = "finished",
+                    verify = new object[]
+                    {
+                        new
+                        {
+                            role = "status",
+                            name = "Finished",
+                            check = "visible",
+                        },
+                    },
+                }
+            )
         );
         var first = await RunAsync(Body, world, model, directory);
         Assert.Null(first.Error);

@@ -385,7 +385,7 @@ internal static class RunApps
         var toStart = ResolvedServices.ToStart(resolved, targets.SelectMany(target => target.Needs));
         // Services starting and stopping at once report from several threads; the callers' handlers hear one at a time.
         var reporting = new Lock();
-        var heard = notice ?? ((message, _) => Console.Error.WriteLine("e2e: " + message));
+        var heard = notice ?? ((message, _) => E2E.OutputCapture.Error.WriteLine("e2e: " + message));
         void say(string message, NoticeLevel level)
         {
             lock (reporting)
@@ -773,7 +773,7 @@ internal static class RunApps
             {
                 ServiceRunValues.TryRemove(key, out _);
                 await held.StopAsync(failure =>
-                        Console.Error.WriteLine("e2e: stopping a service failed: " + failure.Message)
+                        E2E.OutputCapture.Error.WriteLine("e2e: stopping a service failed: " + failure.Message)
                     )
                     .ConfigureAwait(false);
             }

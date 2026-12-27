@@ -137,6 +137,13 @@ public sealed record EngineArtifacts
 /// </summary>
 public sealed record EngineSessionHandle
 {
+    /// <summary>
+    /// The browser behind a web handle (upstream's <c>WEB_SURFACE</c>, which <c>extend</c> puts on the members it returns): core builds the
+    /// <see cref="WebContext"/> and its members over it. .NET-only shape: a C# object takes no members at run time, so <see cref="WebContext"/>
+    /// declares them and only needs the browser they act on.
+    /// </summary>
+    internal WebSurface? WebSurface { get; init; }
+
     /// <summary>One fresh semantic snapshot of the surface.</summary>
     public Func<ObserveOptions?, EngineCall, Task<EngineSnapshot>>? Observe { get; init; }
 
@@ -235,7 +242,7 @@ public sealed record EngineSessionHandle
     public EngineArtifacts? Artifacts { get; init; }
 
     /// <summary>
-    /// Platform-specific test APIs (<c>Context</c>, <c>Metadata</c>, <c>Screen</c>, <c>Aliases</c>) and agent tools (<c>AgentTools</c>), built
+    /// Platform-specific test APIs (<c>Context</c>, <c>Metadata</c>, <c>App</c>, <c>Screen</c>, <c>Keyboard</c>) and agent tools (<c>AgentTools</c>), built
     /// over this handle for an attempt's fixtures. Core may call it more than once, within an attempt and across the attempts a reused handle
     /// serves, so it keeps no state of its own: state that must outlive one call lives on the handle. The <see cref="EngineStepFactory"/> is bound
     /// to that call's step recorder and budgets. The <see cref="Screen"/> is the focused screen, whichever it is when a call runs, as the

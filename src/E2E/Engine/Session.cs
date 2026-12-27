@@ -731,6 +731,11 @@ public static class EngineSessionFactory
             var observe = Live?.Observe ?? throw Unsupported("observation");
             var snapshot = await Call(operation, "observation", () => observe(options, Of(operation)))
                 .ConfigureAwait(false);
+            if (operation.Signal.IsCancellationRequested)
+            {
+                throw Timing.CallAborted(operation.Signal, operation.TimeoutSignal, "observation");
+            }
+
             var minted = $"b{_revision + 1}";
             var root = new NodeRef(snapshot.Root.Ref.Id, minted);
             var redaction = new ObservationRedaction(CountSecure(snapshot.Root), snapshot.MaskedRegionCount ?? 0);

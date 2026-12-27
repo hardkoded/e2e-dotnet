@@ -25,6 +25,9 @@ internal static class TraceCacheFlows
     public sealed class FlowRun
     {
         public string Value { get; set; } = "";
+
+        /// <summary>The status text a fixed flow's closing check expects, when it is not its own default.</summary>
+        public string? VerifyText { get; set; }
     }
 
     /// <summary>One flow: where it opens, what its test does after <c>app.open</c>, the model's part of every act step, and what each step records.</summary>
@@ -295,8 +298,9 @@ internal static class TraceCacheFlows
         new(
             "save a reminder",
             _ => open,
-            async (session, _) =>
+            async (session, run) =>
             {
+                run.VerifyText = open.Contains("receipt", StringComparison.Ordinal) ? "Saved " + name : "Saved";
                 await session.Agent.ActAsync(
                     "Save a reminder named {name} that repeats Daily",
                     new ActOptions
@@ -362,6 +366,73 @@ internal static class TraceCacheFlows
         Flows.FirstOrDefault(candidate => candidate.Title == title)
         ?? throw new InvalidOperationException("no flow titled \"" + title + "\"");
 
+    private static object ExactStatus(string name, string expected) =>
+        new
+        {
+            role = "status",
+            name,
+            check = "exact",
+            expected,
+        };
+
+    private static object ExactStatusText(string expected) =>
+        new
+        {
+            role = "status",
+            check = "exact",
+            expected,
+        };
+
+    // Upstream's per-flow verify: the checks a replay must pass on the screen the step ended on.
+    private static object[] VerifyFor(string key, FlowRun run) =>
+        key switch
+        {
+            "increment the counter twice" => [ExactStatus("Counter", "2")],
+            "create and save a company named" =>
+            [
+                new
+                {
+                    role = "heading",
+                    name = run.Value,
+                    check = "visible",
+                },
+            ],
+            "search for" =>
+            [
+                new
+                {
+                    role = "heading",
+                    name = "Results for " + run.Value,
+                    check = "visible",
+                },
+                ExactStatus("Search state", "done"),
+            ],
+            "archive this record" => [ExactStatus("Record state", "archived")],
+            "refresh the feed" => [ExactStatus("Marker", "refreshed")],
+            "fill in the twins form" =>
+            [
+                ExactStatus("Summary", "nickname=ada motto=carpe diem first=quill second=ember picked=2"),
+            ],
+            "reserve offer B" => [ExactStatus("Picked", "B")],
+            "type a draft, then clear it" => [ExactStatus("Draft state", "cleared")],
+            "increment the counter once" => [ExactStatus("Counter", "1")],
+            "increment the counter one more time" => [ExactStatus("Counter", "3")],
+            "Save a reminder named {name} that repeats Daily" => [ExactStatusText(run.VerifyText ?? "Saved")],
+            "Delete r1" => [ExactStatusText("Deleted r1")],
+            _ => throw new InvalidOperationException("no verify checks for flow instruction: " + key),
+        };
+
+    private static ModelResponse Done(string summary, object[] verify) =>
+        ModelResponses.Call(
+            E2E.VerdictTool.Name,
+            new
+            {
+                status = "passed",
+                summary,
+                verify,
+            }
+        );
+
     /// <summary>
     /// The scripted model behind a flow: it acts once on the screen of its first turn, concludes on the next, and fails the step
     /// loudly on an instruction no flow scripted. <paramref name="calls"/> counts every model call of the run.
@@ -376,7 +447,7 @@ internal static class TraceCacheFlows
                 .FirstOrDefault()
                 ?? throw new InvalidOperationException("unscripted instruction in:\n" + prompt);
             return request.Messages.Any(message => message.Role == "tool")
-                ? ModelResponses.Done("passed", "done: " + key)
+                ? Done("done: " + key, VerifyFor(key, run))
                 : flow.Script[key](prompt, run);
         });
 

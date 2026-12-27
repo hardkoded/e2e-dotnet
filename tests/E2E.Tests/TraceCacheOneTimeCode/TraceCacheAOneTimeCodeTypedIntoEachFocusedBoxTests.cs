@@ -25,6 +25,21 @@ public sealed class TraceCacheAOneTimeCodeTypedIntoEachFocusedBoxTests
         public bool SawIncorrect { get; set; }
     }
 
+    private static StepVerdict PassedTyped() =>
+        new(
+            StepVerdictStatus.Passed,
+            "typed the code",
+            Verify:
+            [
+                new ReplayCheck
+                {
+                    Role = "status",
+                    Check = "exact",
+                    Expected = "Code verified",
+                },
+            ]
+        );
+
     // As the per-box executor, but taps each box and types its digit into the focused field, as a model does with `type` and no target
     // after `tap`, or a custom executor that types at the caret. No model.
     private static TestExecutor FocusedCodeExecutor(CodeRecord record) =>
@@ -51,7 +66,7 @@ public sealed class TraceCacheAOneTimeCodeTypedIntoEachFocusedBoxTests
 
             observation = await context.ObserveAsync(cancellationToken: token);
             return observation.Text.Contains("Code verified", StringComparison.Ordinal)
-                ? Passed("typed the code")
+                ? PassedTyped()
                 : Failed("the code was not accepted");
         }) { Version = "test" };
 

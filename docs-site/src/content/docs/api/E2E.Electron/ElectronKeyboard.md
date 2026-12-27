@@ -1,6 +1,6 @@
 ---
 title: "ElectronKeyboard"
-description: "Keyboard input to the active window, for whatever holds focus there. Upstream's ElectronKeyboard."
+description: "The keyboard of one window of an Electron app: core's keyboard whose PressAsync takes ElectronPressOptions and TypeAsync takes ElectronTypeOptions, with Down..."
 editUrl: false
 prev: false
 next: false
@@ -15,15 +15,20 @@ Namespace: [E2E.Electron](/api/E2E.Electron/)
 
 
 ```csharp
-public sealed class ElectronKeyboard
+public sealed class ElectronKeyboard : Keyboard
 ```
 
 
-Keyboard input to the active window, for whatever holds focus there. Upstream's `ElectronKeyboard`.
+The keyboard of one window of an Electron app: core's keyboard whose `PressAsync` takes [ElectronPressOptions](/api/E2E.Electron/ElectronPressOptions/) and
+`TypeAsync` takes [ElectronTypeOptions](/api/E2E.Electron/ElectronTypeOptions/), with `DownAsync`,
+`UpAsync` and `InsertTextAsync`. Keys go to the screen's own
+window, for whatever holds focus there. Read it as `(ElectronKeyboard)screen.Keyboard`. Each call is a
+`screen.keyboard.<method>` step. Upstream's `ElectronKeyboard` (`fixtures.ts`), built by `createKeyboard` of
+`input-members.ts`.
 
-**Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
+**Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [Keyboard](/api/E2E/Keyboard/)
 
-[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Electron/Electron.cs)
+[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Electron/InputMembers.cs)
 
 ## Methods
 
@@ -34,17 +39,17 @@ Keyboard input to the active window, for whatever holds focus there. Upstream's 
 
 
 ```csharp
-public Task DownAsync(Secret key, CancellationToken cancellationToken = default)
+public Task DownAsync(Secret secret, CancellationToken cancellationToken = default)
 ```
 
 
-Refused: a secret never reaches the keyboard. Upstream's `plainText` refusal of `down`.
+Refuses a [Secret](/api/E2E/Secret/) with `POLICY_DENIED`: a secret is filled into a field, never keyed.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `key` | [Secret](/api/E2E/Secret/) |  |
+| `secret` | [Secret](/api/E2E/Secret/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
@@ -77,17 +82,17 @@ Holds one key until `UpAsync`; a held modifier applies to the keys and mouse eve
 
 
 ```csharp
-public Task InsertTextAsync(Secret text, CancellationToken cancellationToken = default)
+public Task InsertTextAsync(Secret secret, CancellationToken cancellationToken = default)
 ```
 
 
-Refused: a secret never reaches the keyboard. Upstream's `plainText` refusal of `insertText`.
+Refuses a [Secret](/api/E2E/Secret/) with `POLICY_DENIED`, as `DownAsync` does.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `text` | [Secret](/api/E2E/Secret/) |  |
+| `secret` | [Secret](/api/E2E/Secret/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
@@ -114,96 +119,49 @@ Inserts text as an input method's commit would: input events and no key events. 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_Electron_ElectronKeyboard_PressAsync_"></a>
-<a id="E2E_Electron_ElectronKeyboard_PressAsync_E2E_Secret_System_Boolean_System_Threading_CancellationToken_"></a>
+<a id="E2E_Electron_ElectronKeyboard_PressAsync_System_String_E2E_ActionOptions_System_Threading_CancellationToken_"></a>
 
-### PressAsync(Secret, bool, CancellationToken)
-
-
-```csharp
-public Task PressAsync(Secret key, bool native = false, CancellationToken cancellationToken = default)
-```
-
-
-Refused: a secret never reaches the keyboard. Fill it into a field with `locator.FillAsync`. Upstream's `plainText` refusal of `press`.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `key` | [Secret](/api/E2E/Secret/) |  |
-| `native` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) |  |
-| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
-
-**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
-
-<a id="E2E_Electron_ElectronKeyboard_PressAsync_System_String_System_Boolean_System_Threading_CancellationToken_"></a>
-
-### PressAsync(string, bool, CancellationToken)
+### PressAsync(string, ActionOptions?, CancellationToken)
 
 
 ```csharp
-public Task PressAsync(string key, bool native = false, CancellationToken cancellationToken = default)
+public override Task PressAsync(string key, ActionOptions? options = null, CancellationToken cancellationToken = default)
 ```
 
 
-Presses one key, with its modifiers: `Escape`, `ControlOrMeta+A`, `Shift+Tab`. With
-`native`, the key goes through macOS to the active window's OS window, as a keyboard's would, so the
-app's menu takes its accelerators and `before-input-event` sees it; macOS only, with Accessibility permission, and
-the window must be shown. Upstream's `press(key, { native })`, whose option bag is this parameter, as
-`TypeAsync` takes `delay`.
+Presses one key, with its modifiers: `Escape`, `ControlOrMeta+A`, `Shift+Tab`. Pass an
+[ElectronPressOptions](/api/E2E.Electron/ElectronPressOptions/) for a [Native](/api/E2E.Electron/ElectronPressOptions/#E2E_Electron_ElectronPressOptions_Native) press. Upstream's `press`.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
 | `key` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
-| `native` | [bool](https://learn.microsoft.com/dotnet/api/system.boolean) |  |
+| `options` | [ActionOptions](/api/E2E/ActionOptions/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_Electron_ElectronKeyboard_TypeAsync_"></a>
-<a id="E2E_Electron_ElectronKeyboard_TypeAsync_E2E_Secret_System_Nullable_System_TimeSpan__System_Threading_CancellationToken_"></a>
+<a id="E2E_Electron_ElectronKeyboard_TypeAsync_System_String_E2E_ActionOptions_System_Threading_CancellationToken_"></a>
 
-### TypeAsync(Secret, TimeSpan?, CancellationToken)
-
-
-```csharp
-public Task TypeAsync(Secret text, TimeSpan? delay = null, CancellationToken cancellationToken = default)
-```
-
-
-Refused: a secret never reaches the keyboard. Upstream's `plainText` refusal of `type`.
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `text` | [Secret](/api/E2E/Secret/) |  |
-| `delay` | [TimeSpan?](https://learn.microsoft.com/dotnet/api/system.timespan) |  |
-| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
-
-**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
-
-<a id="E2E_Electron_ElectronKeyboard_TypeAsync_System_String_System_Nullable_System_TimeSpan__System_Threading_CancellationToken_"></a>
-
-### TypeAsync(string, TimeSpan?, CancellationToken)
+### TypeAsync(string, ActionOptions?, CancellationToken)
 
 
 ```csharp
-public Task TypeAsync(string text, TimeSpan? delay = null, CancellationToken cancellationToken = default)
+public override Task TypeAsync(string text, ActionOptions? options = null, CancellationToken cancellationToken = default)
 ```
 
 
-Types plain text key by key, `delay` apart; a positive delay runs on the test timeout instead of the action timeout.
-Upstream's `type`.
+Types plain text key by key. Pass an [ElectronTypeOptions](/api/E2E.Electron/ElectronTypeOptions/) with [Delay](/api/E2E.Electron/ElectronTypeOptions/#E2E_Electron_ElectronTypeOptions_Delay) to wait between keys; a
+paced type runs on the test's timeout instead of the action timeout. Upstream's `type`.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
 | `text` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
-| `delay` | [TimeSpan?](https://learn.microsoft.com/dotnet/api/system.timespan) |  |
+| `options` | [ActionOptions](/api/E2E/ActionOptions/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
@@ -215,17 +173,17 @@ Upstream's `type`.
 
 
 ```csharp
-public Task UpAsync(Secret key, CancellationToken cancellationToken = default)
+public Task UpAsync(Secret secret, CancellationToken cancellationToken = default)
 ```
 
 
-Refused: a secret never reaches the keyboard. Upstream's `plainText` refusal of `up`.
+Refuses a [Secret](/api/E2E/Secret/) with `POLICY_DENIED`, as `DownAsync` does.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `key` | [Secret](/api/E2E/Secret/) |  |
+| `secret` | [Secret](/api/E2E/Secret/) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)

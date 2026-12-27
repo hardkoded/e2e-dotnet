@@ -72,6 +72,13 @@ internal static class Prompts
         + "Write the explanation first and let the verdict follow from it: the two must agree.\n"
         + "Respond with { \"protocolVersion\": \"agent-judgment-2\", \"explanation\": <short reason grounded in the observation>, \"verdict\": \"holds\" | \"fails\" | \"inconclusive\" }.";
 
+    /// <summary>Upstream's <c>RECORD_ASSERTION</c>: the judgment request for a step that records checks, asking for <c>verify</c>.</summary>
+    internal const string RecordAssertion =
+        JudgmentRequest
+        + "\nAlways include a \"verify\" array in that object. Only for \"holds\", identify up to six observed nodes whose exact text or checked state proves the entire assertion.\n"
+        + "Example: \"verify\": [{\"node\":\"n42\",\"check\":\"exact\"}]. Use \"checked\" or \"unchecked\" for a toggle.\n"
+        + "Use [] for \"fails\", \"inconclusive\", a subjective judgment, absence, sensitive data, or when those properties alone cannot establish every part. Never change the verdict to make it cacheable.";
+
     /// <summary>A plan can propose a check whose outcome the current screen cannot show yet.</summary>
     internal const string PlanRequest =
         "Choose the next step or conclude the exploration using the goal, the run so far, and the current observation.\n"

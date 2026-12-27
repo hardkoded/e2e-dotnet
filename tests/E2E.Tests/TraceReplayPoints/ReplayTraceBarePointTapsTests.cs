@@ -372,12 +372,12 @@ public sealed class ReplayTraceBarePointTapsTests
         Assert.True(outcome.Completed);
         Assert.Equal(1, outcome.Executed);
         Assert.Equal(Enumerable.Repeat<object?>((ScrollDirection.Down, (string?)null), 4), targets);
-        // One relocation backoff (the first look and 32 raw ones over 15 s), then one settled look before each later repeat.
+        // One relocation backoff (the first look and 31 raw ones over 15 s), then one settled look before each later repeat.
         Assert.Equal(TimeSpan.FromSeconds(15), host.Time.GetUtcNow() - started);
         Assert.Equal(
             [
                 SettleMode.HeldStill,
-                .. Enumerable.Repeat(SettleMode.Raw, 32),
+                .. Enumerable.Repeat(SettleMode.Raw, 31),
                 .. Enumerable.Repeat(SettleMode.HeldStill, 3),
             ],
             host.Looks
@@ -402,7 +402,7 @@ public sealed class ReplayTraceBarePointTapsTests
         var outcome = await Replay.ReplayTrace(host, [scroll]);
 
         Assert.False(outcome.Completed);
-        Assert.Equal(1, outcome.Executed);
+        Assert.Equal(0, outcome.Executed);
         Assert.Equal(ReplayHandOffReason.TargetNotFound, outcome.StopReason);
         Assert.Equal(["scroll down x3 (1 of 3 repeats)"], outcome.Summaries);
         Assert.Equal(["scroll"], host.Calls);

@@ -14,6 +14,17 @@ namespace E2E;
 /// </summary>
 internal static class StepProgressWire
 {
+    /// <summary>The public shape of a source line.</summary>
+    public static Reports.ReportSource? SourceOf(E2E.Internal.SourceLocation? source) =>
+        source is null
+            ? null
+            : new Reports.ReportSource
+            {
+                File = source.File,
+                Line = source.Line,
+                Column = source.Column,
+            };
+
     public static Reports.StepProgress Public(StepProgress progress)
     {
         ArgumentNullException.ThrowIfNull(progress);
@@ -46,14 +57,7 @@ internal static class StepProgressWire
                 ? Read<Reports.ReportError>(ReportWire.Error(ReportError.Of(error)))
                 : null,
             Explanation = progress.Explanation,
-            Source = progress.Source is { } source
-                ? new Reports.ReportSource
-                {
-                    File = source.File,
-                    Line = source.Line,
-                    Column = source.Column,
-                }
-                : null,
+            Source = SourceOf(progress.Source),
             Event = progress.Event is { } stepEvent ? Read<Reports.StepEvent>(ReportWire.Event(stepEvent)) : null,
             Activity = progress.Activity is { } activity ? Enum.Parse<Reports.StepActivity>(activity.ToString()) : null,
             Active = progress.Active,

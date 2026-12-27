@@ -12,7 +12,7 @@ namespace E2E.Mobile.Tests.EngineDevice;
 public sealed class ContextDeviceMembersTests
 {
     [Fact]
-    public async Task Adds_the_device_members_to_context_flat_names_the_device_in_metadata_and_keeps_device_as_the_deprecated_alias()
+    public async Task Adds_the_device_members_to_context_flat_names_the_device_in_metadata()
     {
         var harness = Harness.Create();
         var (worker, handle) = await Started(harness);
@@ -33,8 +33,6 @@ public sealed class ContextDeviceMembersTests
 
             var context = Assert.IsType<Device>(extension.Context);
             Assert.NotNull(context.SetLocaleAsync("fr-FR"));
-            var alias = Assert.IsType<Device>(extension.Aliases![MobileEngine.FixtureName]);
-            Assert.Same(context, alias);
             var raw = context.UnstableRaw;
             var metadata = Assert.IsType<MobileMetadata>(extension.Metadata);
             Assert.Equal(new MobileMetadata(raw.DeviceId, raw.DeviceName, raw.Session), metadata);

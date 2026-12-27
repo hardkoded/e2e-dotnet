@@ -18,6 +18,10 @@ public sealed class SecretFillStaleRetryTests
 {
     private const string Value = "private-fixture-value";
 
+    // The configured member password's handle. Upstream reads credentials.user('member').password; the port's registry is process-wide
+    // and tests run in parallel, so the handle the config's credentials member carries is built here instead.
+    private static readonly Secret MemberPassword = Secret.Create("member.password", Value, "password");
+
     private const string Title = "fills the account password";
 
     private const string Config =
@@ -150,17 +154,22 @@ public sealed class SecretFillStaleRetryTests
                 "member.password",
                 token
             );
-            return Passed("filled");
+            return Passed(
+                "filled",
+                new ReplayCheck
+                {
+                    Role = "status",
+                    Name = "Saved",
+                    Check = "visible",
+                }
+            );
         });
         var test = new InMemoryTest(Title, async session =>
         {
             await session.Screen.NavigateAsync("/");
             await session.Agent.ActAsync(
                 "fill the password",
-                new ActOptions
-                {
-                    Params = new Dictionary<string, object?> { ["password"] = Credentials.User("member").Password },
-                }
+                new ActOptions { Params = new Dictionary<string, object?> { ["password"] = MemberPassword } }
             );
             await Expect.That(session.Screen.GetByRole("status")).ToBeVisibleAsync();
         });

@@ -759,6 +759,7 @@ public sealed class E2ESession : IAsyncDisposable
                 TestTitle = options.TestTitle,
                 TestFile = options.TestFile,
                 TestMethod = options.TestMethod,
+                TestSource = options.TestSource,
                 ProjectRoot = projectRoot,
                 RedactThrown = options.RedactThrown,
                 RetainSteps = options.RetainSteps,
@@ -777,6 +778,7 @@ public sealed class E2ESession : IAsyncDisposable
                 ActionTimeout = options.ActionTimeout,
                 ReplayTimeout = options.ReplayTimeout,
                 StepTimeout = options.StepTimeout,
+                AssertionTimeout = options.AssertionTimeout,
                 Token = () => budget.Token,
                 Reason = reason,
                 TestFailed = testFailed,
@@ -795,6 +797,7 @@ public sealed class E2ESession : IAsyncDisposable
             Secrecy.AdoptSecrets(scope, ledger);
             // Published once the session's ledger holds what the engine registered while it started.
             Volatile.Write(ref hearing[0], scope);
+            events?.Output.Adopt(() => scope.Redactor);
 
             // A screen is read once, when its step ends, redacted with what the attempt knows by then.
             screens.Route(screen =>
@@ -1041,8 +1044,10 @@ public sealed class E2ESession : IAsyncDisposable
                 }
             }
 
+            // A contract-v2 web handle builds no fixtures: its browser is on the handle, and its members record through the steps `Extend` gets.
+            var webSurface = launched.Handle.WebSurface;
             var browser = new Browser(
-                browserSurface,
+                webSurface?.Session ?? browserSurface,
                 options.EnginePlatform,
                 baseUrl,
                 projectRoot,
@@ -1054,6 +1059,10 @@ public sealed class E2ESession : IAsyncDisposable
             )
             {
                 Steps = scope.Steps,
+                StepFactory = webSurface is null
+                    ? null
+                    : EngineSteps.Factory(scope.Steps, locatorEngine, lifecycleFallback),
+                DeviceScaleFactor = webSurface?.DeviceScaleFactor ?? 1,
                 Pending = launched.Pending,
             };
             // A made context's are the test's, which already reports them by the test's redactor and record.
@@ -1132,7 +1141,7 @@ public sealed class E2ESession : IAsyncDisposable
                 Context = (
                     addressable
                         ? (
-                            browserSurface is not null
+                            browser.Session is not null
                                 ? new WebContext(
                                     options.ContextOwner?.Name ?? E2E.Context.DefaultName,
                                     string.IsNullOrWhiteSpace(options.TargetName)
@@ -1354,6 +1363,7 @@ public sealed class E2ESession : IAsyncDisposable
                     session._publishedAttempt = new PublishedAttempt
                     {
                         AttemptId = scope.AttemptId,
+                        Output = events?.Output,
                         SetTimeout = options.OffersGuests ? session.SetTimeoutOf(attemptTimeout) : null,
                         Step = options.OffersGuests ? session.AttemptStep : null,
                         ToPass = options.Config?.ToPass,
@@ -2037,6 +2047,7 @@ public sealed class E2ESession : IAsyncDisposable
         string? method,
         Exception? error,
         bool predecessorFailed,
+        SourceLocation? source,
         CancellationToken cancellationToken
     )
     {
@@ -2114,7 +2125,7 @@ public sealed class E2ESession : IAsyncDisposable
                 ),
             ],
         };
-        _serialMembers.Add(new SerialMemberEntry(title, method, member));
+        _serialMembers.Add(new SerialMemberEntry(title, method, member, source));
 
         // A skip the member made is its own: the next member starts without it.
         RuntimeSkip = null;
@@ -2495,6 +2506,9 @@ public sealed class E2ESession : IAsyncDisposable
             commitFailure = ex;
         }
 
+        // After the body and its teardown: what the attempt printed last has no end of line to wait for.
+        _events?.Output.Flush();
+
         try
         {
             await ReleaseAsync().ConfigureAwait(false);
@@ -2837,7 +2851,9 @@ public sealed class E2ESession : IAsyncDisposable
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Console.Error.WriteLine("[e2e] could not record the AI trace " + scope.AiTracePath + ": " + ex.Message);
+            E2E.OutputCapture.Error.WriteLine(
+                "[e2e] could not record the AI trace " + scope.AiTracePath + ": " + ex.Message
+            );
         }
     }
 
@@ -3002,7 +3018,7 @@ public sealed class E2ESession : IAsyncDisposable
             catch (Exception ex) when (ex is not OperationCanceledException)
 #pragma warning restore CA1031
             {
-                Console.Error.WriteLine(
+                E2E.OutputCapture.Error.WriteLine(
                     "[e2e] could not write "
                         + ReportFile.FileName
                         + " for "
@@ -3047,7 +3063,7 @@ public sealed class E2ESession : IAsyncDisposable
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
                     // A page that cannot be removed is stale, not a failure of the test.
-                    Console.Error.WriteLine(
+                    E2E.OutputCapture.Error.WriteLine(
                         "[e2e] could not remove the stale trace page of "
                             + _scope.TestTitle
                             + ": "
@@ -3058,7 +3074,7 @@ public sealed class E2ESession : IAsyncDisposable
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Console.Error.WriteLine(
+            E2E.OutputCapture.Error.WriteLine(
                 "[e2e] could not write the trace page for "
                     + _scope.TestTitle
                     + ": "
@@ -3096,7 +3112,7 @@ public sealed class E2ESession : IAsyncDisposable
         catch (Exception ex) when (ex is not OperationCanceledException)
 #pragma warning restore CA1031
         {
-            Console.Error.WriteLine(
+            E2E.OutputCapture.Error.WriteLine(
                 "[e2e] could not write " + ReportFile.FileName + " for " + _scope.TestTitle + ": " + Redact(ex.Message)
             );
         }
@@ -3138,7 +3154,7 @@ public sealed class E2ESession : IAsyncDisposable
         }
         catch (OperationCanceledException) when (bound.IsCancellationRequested)
         {
-            Console.Error.WriteLine(
+            E2E.OutputCapture.Error.WriteLine(
                 "[e2e] the artifacts of " + _scope.TestTitle + " were not all stored within the cleanup timeout."
             );
         }
@@ -3292,7 +3308,8 @@ public sealed class E2ESession : IAsyncDisposable
         var settlement = new AttemptSettlement(
             error is null ? _scope.Steps.LastVerifiedStepIndex : _scope.Steps.LastVerifiedAtFailure,
             !preserve,
-            Screen.SoftFailures.Survived
+            Screen.SoftFailures.Survived,
+            Passed: _status == AttemptStatus.Passed && error is null
         );
 
         // The test's own recordings settle like a made context's: a passing check confirms an action only when it started after the action finished.
@@ -3352,7 +3369,7 @@ public sealed class E2ESession : IAsyncDisposable
                     if (act.ReplayedWhole)
                     {
                         outcome = CacheWrite.Kept;
-                        CompleteProvenance(cache, act.Key, act.Step);
+                        CompleteProvenance(cache, act);
                     }
                     else if (HoldsSameFlow(cache, act.Key, act.Entry!))
                     {
@@ -3362,7 +3379,9 @@ public sealed class E2ESession : IAsyncDisposable
                     {
                         // A store that throws did not write the recording, and neither did one that answers null.
                         outcome = CacheWrite.NotWritten;
-                        outcome = cache.Write(act.Key, act.Entry!) is null ? CacheWrite.NotWritten : CacheWrite.Saved;
+                        outcome = WriteRecording(cache, act, act.Redact) is null
+                            ? CacheWrite.NotWritten
+                            : CacheWrite.Saved;
                     }
                 }
                 // An entry read for an act that then passed with nothing to record is evicted too: it did not serve
@@ -3388,7 +3407,12 @@ public sealed class E2ESession : IAsyncDisposable
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                // The cache is disposable, as a replay's read is: a store that fails here costs the next run a live step.
+                // A store that fails here reports why on the step's cache detail, as upstream's reportWriteFailure.
+                act.Completion?.ReportWriteFailure?.Invoke(ex.Message);
+                if (act.Verified && recorded && !act.ReplayedWhole)
+                {
+                    outcome = CacheWrite.NotWritten;
+                }
             }
 
             if (act.StepIndex is { } index && outcome is { } settled)
@@ -3403,24 +3427,62 @@ public sealed class E2ESession : IAsyncDisposable
     // A verified whole replay proved which step an entry belongs to when its stored provenance lacks the occurrence fields, or its
     // identity digest is not the step's (missing while the step has one, different, or present while the step has none), so it writes
     // the step's provenance in. Strict mode matches only entries that record the whole step. Every other entry stays as stored.
-    private static void CompleteProvenance(IStepCache cache, string key, CacheEntry? step)
+    private static void CompleteProvenance(IStepCache cache, PendingAct act)
     {
         if (
-            step is null
-            || cache.Read(key).Entry is not { } existing
-            || existing.CallIndex is not null
-                && string.Equals(existing.IdentityDigest, step.IdentityDigest, StringComparison.Ordinal)
+            act.Step is null
+            || cache.Read(act.Key).Entry is not { } existing
+            || (
+                existing.CallDigest is not null
+                    ? string.Equals(existing.CallDigest, Identity.CallDigest(act.Step), StringComparison.Ordinal)
+                    : existing.CallIndex is not null
+                        && string.Equals(existing.IdentityDigest, act.Step.IdentityDigest, StringComparison.Ordinal)
+            )
         )
         {
             return;
         }
 
-        existing.SetStep(step);
-        cache.Write(key, existing);
+        existing.SetStep(act.Step);
+        _ = WriteRecording(cache, act, act.Redact, existing);
+    }
+
+    // Upstream's writeRecording: a recording that still holds a secret (for example a check whose text would be redacted now) is not
+    // written; the store's answer is its size, or null when it did not write it.
+    private static int? WriteRecording(
+        IStepCache cache,
+        PendingAct act,
+        Func<string, string>? redact,
+        CacheEntry? entry = null
+    )
+    {
+        var write = entry ?? act.Entry;
+        if (write is null || ContainsSecret(write, redact ?? (static text => text)))
+        {
+            return null;
+        }
+
+        return cache.Write(act.Key, write);
+    }
+
+    private static bool ContainsSecret(CacheEntry entry, Func<string, string> redact)
+    {
+        var value = JsonSerializer.SerializeToNode(entry, JsonDefaults.Options);
+        bool Walk(JsonNode? node) =>
+            node switch
+            {
+                JsonObject map => map.Any(pair => redact(pair.Key) != pair.Key || Walk(pair.Value)),
+                JsonArray list => list.Any(Walk),
+                JsonValue scalar
+                    when scalar.GetValueKind() == JsonValueKind.String && scalar.GetValue<string>() is { } text =>
+                    redact(text) != text,
+                _ => false,
+            };
+        return Walk(value);
     }
 
     // Rewriting an identical flow would only churn a committed cache directory. The model that recorded it decides nothing
-    // a replay does, and neither does the measured end wait, so another model recording the same flow rewrites nothing.
+    // a replay does, and neither do the measured end wait or model, so another model recording the same flow rewrites nothing.
     private static bool HoldsSameFlow(IStepCache cache, string key, CacheEntry entry)
     {
         var existing = cache.Read(key).Entry;
@@ -3431,8 +3493,30 @@ public sealed class E2ESession : IAsyncDisposable
     {
         var flow = JsonSerializer.SerializeToNode(entry, JsonDefaults.Options)!.AsObject();
         flow.Remove("recordedBy");
-        flow.Remove("endWaitMs");
+        flow.Remove("summary");
         flow.Remove("keyedBy");
+        foreach (
+            var provenance in new[]
+            {
+                "test",
+                "targetId",
+                "instruction",
+                "engine",
+                "paramsDigest",
+                "callIndex",
+                "agent",
+                "actor",
+                "identityDigest",
+                "callDigest",
+            }
+        )
+        {
+            flow.Remove(provenance);
+        }
+
+        flow["call"] = entry.AssertionDigest is not null
+            ? null
+            : (JsonNode?)JsonValue.Create(Identity.CallDigest(entry));
         // The rule that flagged a gap's typed value follows how the agent read the value this time. A replay stops at a gap
         // whatever its rule, which only names the hand-off in the report (upstream's flowOf).
         foreach (var action in flow["actions"]?.AsArray().OfType<JsonObject>() ?? [])
@@ -3449,7 +3533,7 @@ public sealed class E2ESession : IAsyncDisposable
             }
         }
 
-        return flow.ToJsonString();
+        return Ids.CanonicalJson(flow);
     }
 }
 
@@ -3779,6 +3863,9 @@ internal sealed record E2ESessionOptions
 
     /// <summary>The name of the test's method (.NET-only). With <see cref="TestFile"/> it is the test's id in the report (<see cref="Ids.TestId"/>), shared by every row of a parameterized test.</summary>
     internal string? TestMethod { get; init; }
+
+    /// <summary>The line that declares the test (upstream's <c>source</c> of a registered test).</summary>
+    internal SourceLocation? TestSource { get; init; }
 
     public TimeSpan TestTimeout { get; init; } = E2EDefaults.TestTimeout;
 

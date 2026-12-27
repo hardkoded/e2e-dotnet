@@ -189,7 +189,7 @@ public AppWindow? Current()
 ```
 
 
-The shown window, which the agent and the `electron` fixture read: the one chosen, else the first the app opened. Once that one closes, the window that
+The shown window, which the agent and the app's members read: the one chosen, else the first the app opened. Once that one closes, the window that
 opened it, else the one shown before it that is still open, else the newest.
 
 **Returns:** [AppWindow](/api/E2E.Electron/AppWindow/)

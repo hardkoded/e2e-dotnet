@@ -27,6 +27,7 @@ namespace E2E;
 /// <param name="FailError">Why the test's <c>fail</c> marks are refused at collection (a bad value, or a mark on, inside, or around a serial group); null when they are fine.</param>
 /// <param name="Saves">The sessions the test saves when it is a setup test (<see cref="ISessionSetup"/>); null for an ordinary test (upstream's <c>kind: 'setup'</c> and <c>sessions</c>).</param>
 /// <param name="Session">The saved session the test restores (<see cref="E2ESessionAttribute"/>; upstream's <c>session</c> option); null starts clean.</param>
+/// <param name="Source">The line that declares the test (upstream's <c>source</c>); null when the framework and the symbols name none.</param>
 /// <param name="Repeat">How many times the test runs, from the framework's repeat attribute (NUnit <c>[Repeat(n)]</c>, TUnit <c>[Repeat(n)]</c>); 1 when it runs once (.NET-only: upstream's <c>--repeat-each</c> through the test framework).</param>
 internal sealed record DiscoveredTest(
     string Key,
@@ -43,6 +44,7 @@ internal sealed record DiscoveredTest(
     IReadOnlyList<string>? Saves = null,
     string? Session = null,
     int Retries = 0,
+    SourceLocation? Source = null,
     int Repeat = 1
 )
 {
@@ -226,7 +228,7 @@ internal static class HostTestFilters
         {
             if (excluded.TryAdd(keys[pair.Test.Id], pair.Skip!.Reason))
             {
-                results.Add(LeftOutResult(pair.Test, resolved.Targets[0], pair.Skip));
+                results.Add(LeftOutResult(pair.Test, resolved.Targets[0], pair.Skip, config.ProjectRoot));
             }
         }
 
@@ -303,7 +305,8 @@ internal static class HostTestFilters
         var result = LeftOutResult(
             collection.Tests[0],
             Resolve(config, []).Targets[0],
-            Units.SetupFailedSkip(failure.Session, failure.SetupTestId)
+            Units.SetupFailedSkip(failure.Session, failure.SetupTestId),
+            config.ProjectRoot
         );
         var selection = new HostSelection(new Dictionary<string, string>(StringComparer.Ordinal), [result], [], null);
         await WriteReportAsync(config, selection, cancellationToken, resultsRoot).ConfigureAwait(false);
@@ -334,7 +337,8 @@ internal static class HostTestFilters
         var result = LeftOutResult(
             collection.Tests[0],
             Resolve(config, [], target: runsOn).Targets[0],
-            offTarget.Skip
+            offTarget.Skip,
+            config.ProjectRoot
         ) with
         {
             Platform = offTarget.Platform,
@@ -367,13 +371,20 @@ internal static class HostTestFilters
     }
 
     // A test left out ran no attempt, so the reason sits on the result, and the summary does not count a filtered test as selected (a fixme one is, as upstream's nonRunResult has it).
-    private static ReportResult LeftOutResult(CollectedTest test, ResolvedTarget target, SkipInfo skip) =>
+    private static ReportResult LeftOutResult(
+        CollectedTest test,
+        ResolvedTarget target,
+        SkipInfo skip,
+        string projectRoot
+    ) =>
         new()
         {
             // The id its executed row gets (class as the file, method as the title), so a fold finds both as one test.
             Id = AttemptReport.ResultId(test.Id[..test.Id.LastIndexOf("::", StringComparison.Ordinal)], test.Title),
             TestId = test.Id,
             File = test.File,
+            Source = BuildReport.ProjectSource(projectRoot, test.Source, test.File)
+                ?? new SourceLocation("unknown", 0, 0),
             // A fixme result is the one a session would have reported, so its title is the test's full name, as a session's is.
             TitlePath = skip.Cause is "fixme" or "setup-failed"
                 ? [test.Id[..test.Id.LastIndexOf("::", StringComparison.Ordinal)] + "." + test.Title]
@@ -429,7 +440,7 @@ internal static class HostTestFilters
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Console.Error.WriteLine(
+            E2E.OutputCapture.Error.WriteLine(
                 "[e2e] could not write " + ReportFile.FileName + " for the tests the filters left out: " + ex.Message
             );
         }
@@ -560,6 +571,7 @@ internal static class HostTestFilters
                     DeclarationIndex = tests.Count,
                     Tags = [.. test.Tags.Distinct(StringComparer.Ordinal)],
                     File = file,
+                    Source = test.Source,
                     Id = id,
                     Mode = test.Fixme ? TestMode.Fixme : TestMode.Normal,
                     Focused = focused[index],

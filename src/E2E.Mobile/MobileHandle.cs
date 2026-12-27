@@ -106,7 +106,7 @@ internal static class MobileHandle
             },
             // A handle declares storage when its worker's device keeps some (upstream's `supportsStorage`).
             Storage = scope.Current?.SupportsStorage == true ? storage : null,
-            // The device's members on `context` and as the deprecated `device` alias, the metadata, the app's builds, the screen's viewport
+            // The device's members on `context`, the metadata, the app's builds, the screen's viewport
             // and selector, and the keyboard's isShown, as upstream's handle extend adds them.
             Extend = (step, screen) =>
             {

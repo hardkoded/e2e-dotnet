@@ -555,7 +555,12 @@ internal sealed class TouchRunning
         (await ScreensAsync(count).ConfigureAwait(false))[index].Id;
 
     /// <summary>What the engine adds to the screen <paramref name="screen"/> names.</summary>
-    public ElectronScreenMembers Members(string screen) => ElectronScreenMembers.Over(Surface, () => Call(screen));
+    public ElectronScreenMembers Members(string screen) =>
+        ElectronScreenMembers.Create(
+            Surface,
+            TestSteps.Screen(),
+            new TestSteps(TimeSpan.FromSeconds(5), screenId: screen)
+        );
 
     public async Task<NodeRef> FindAsync(
         string role,

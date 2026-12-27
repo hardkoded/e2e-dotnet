@@ -632,6 +632,9 @@ public abstract partial class E2ETest : E2EFixture
 
     private Exception? _serialFailure;
 
+    internal override E2E.Internal.SourceLocation? TestSourceOf(System.Reflection.MethodBase? testMethod) =>
+        testMethod is System.Reflection.MethodInfo method ? E2E.Internal.Source.OfMethod(method) : null;
+
     internal override bool IsSerialLayer(Type layer) => layer.IsDefined(typeof(SerialAttribute), true);
 
     internal override bool InSerialGroup => IsSerial;
@@ -691,6 +694,7 @@ public abstract partial class E2ETest : E2EFixture
             current.Test.MethodName,
             memberError,
             _serialFailure is not null && memberError is SkipException,
+            TestSourceOf(CurrentMethod),
             current.CancellationToken
         );
         if (memberError is not null and not SkipException)

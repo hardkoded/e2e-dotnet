@@ -229,10 +229,12 @@ Full reference: docs/features/assertions.md.
 
 - Put test data in `Params` and use placeholders, never pasted values.
 - Leave routine waiting, scrolling, and retries to the runner.
-- End the test with a check of the outcome. A passing locator or engine
-  matcher, `AssertAsync`, or wait confirms every `ActAsync` that finished
-  before the check started, across all clients in the test, which lets the
-  cache record them (await concurrent actions before the final check); close an arrange block of `ActAsync` goals
+- End the test with a check of the outcome the test guarantees, such as a
+  single payment. Each passing `ActAsync` records its own replay checks; a
+  passing locator or engine matcher, `AssertAsync`, or wait after it keeps the
+  recordings of the `ActAsync` calls that finished before the check started
+  when a later step fails, across all clients in the test (await concurrent
+  actions before the final check). Close an arrange block of `ActAsync` goals
   with a wait for its state, so a failure later in the test keeps them
   recorded:
 
@@ -293,10 +295,16 @@ Full reference: docs/features/agent-budgets.md.
 
 ## The replay cache
 
-A passing `ActAsync` saves its actions once a later check verifies the
-outcome. The next run replays them with no model call, and the live agent
-continues from the current screen when the app no longer matches.
-`AssertAsync`, `WaitForAsync`, and `ExtractAsync` always run live.
+A passing `ActAsync` records its actions and up to six replay checks
+(`ReplayCheck`: `TestId`, `Role`, `Name`, `Text`, `WithinTestId`,
+`WithinLabel`, `BeforeLabel`, `Check`, `Expected`) that prove the step
+worked. Every check must pass, at least one must be new since the step
+reached the final screen, and no unexpected alert may have appeared; a step
+whose checks are missing, invalid, or don't prove its last action isn't
+recorded. The next run replays the actions and runs the checks with no model
+call, and the live agent continues from the current screen when the app no
+longer matches. `AssertAsync`, `WaitForAsync`, and `ExtractAsync` always run
+live.
 
 - On by default (`read-write`), `read-only` in CI, off with
   `"cache": { "mode": "off" }` (or `E2E_NO_CACHE=1`); the config's `cache`
@@ -306,19 +314,44 @@ continues from the current screen when the app no longer matches.
   `Launch.LaunchAsync` takes the same defaults: the launch `Cache` may be a
   bare `CacheMode`, and a `CacheConfig` whose `Mode` is unset is read-write,
   or read-only in CI, while an explicit mode is honored as written.
-- An entry is written only after a later locator expectation or engine
-  matcher, `AssertAsync`, `WaitForAsync`, or `locator.WaitForAsync` passes, so
-  an unchecked act never replays. A plain-value `Assert.That`, `Expect.Poll`,
-  `ExtractAsync`, another `ActAsync`, or the test passing confirms nothing.
-  When an `Expect.Soft` assertion fails, later checks do not confirm the
-  steps that were still unchecked; steps that run after it can still be saved.
+- When recording, the model is asked to read the result of its last action
+  before calling `complete_step`, and to write `verify` from that result. A
+  verdict sent in the same turn as its last action can pass live but cannot
+  supply replay checks.
+- The recording is saved when the test passes, or, if the test fails later,
+  when a later passing locator expectation or engine matcher, `AssertAsync`,
+  `WaitForAsync`, or `locator.WaitForAsync` started after the step finished.
+  A plain-value `Assert.That`, `Expect.Poll`, `ExtractAsync`, another
+  `ActAsync`, or a read confirms nothing for a later failure. When an
+  `Expect.Soft` assertion fails, later checks do not confirm steps that were
+  still unchecked; steps that run after it can still be saved. If the engine
+  couldn't confirm an action took effect, the step is left uncached.
+- A replay check can use `pattern` for a changing number inside a label
+  (`Order #{integer}`, `Download {positive} Mbps`), `exact` for a result
+  message, `withinTestId` for a count, and pair a disappearance or zero count
+  with a positive result. On replay an alert seen during recording can appear
+  again before the same action; a new or changed alert stops replay. After the
+  last action the destination and checks share `expect.timeout` (`5 s` by
+  default). Outside `cache.strict`, replay reserves half the remaining step
+  time (up to `20 s`) for the live agent.
+- When a replay's checks do not hold after replayed actions (`end-mismatch`),
+  the executor runs in verify-only mode: it only observes and screenshots and
+  judges whether the step took effect, without acting again. A step whose
+  result was already showing before replay began is a miss and runs live from
+  the start. Changing an earlier `ActAsync` invalidates later recordings in
+  the same attempt (the key chains the previous act's key).
 - `e2e cache clear` exits 2 when it could not delete a file: it clears the
   rest and names what it left.
 - Only the first attempt replays, except under `cache.strict`. Commit
   `.e2e/cache/` to share replays with CI. Under `cache.strict`, `ActAsync`
-  never calls a model: `REPLAY_STALE` for a recording that no longer replays,
-  `REPLAY_MISSING` for a step with none, or with a `gap` or `truncated` one
-  (rewrite that step; recording it again changes nothing). A `REPLAY_MISSING`
+  never calls a model: a recording whose checks hold replays, and one that no
+  longer replays (its checks fail, its key changed, or it is invalid or
+  unreadable) fails with `REPLAY_STALE`, and a step with no complete recording
+  (none, a `gap` or `truncated` one, or an incomplete accessibility tree)
+  fails with `REPLAY_MISSING` (rewrite that step; recording it again changes
+  nothing). A `REPLAY_MISSING` with reason `no-entry` adds: If a live run
+  saved nothing, check its cache detail for an incomplete accessibility tree
+  or missing checks. A `REPLAY_MISSING`
   at a recorded read-only project tool is different: replay ran the tool again
   and it threw, returned other data, or returned output that can't be cached.
   If it threw because its service was briefly down, rerun once the service is
@@ -345,6 +378,12 @@ continues from the current screen when the app no longer matches.
   section now reads differently (`within`, `withinTestId`). In a recording
   you can write `actionLabelPattern` (`Checkout ({integer})`) in place of
   `actionLabel`, or `alertText` for the message a system dialog must show.
+  For later actions, `RecordedAction.OnPath` records where the agent saw the
+  control and replay waits for that location before acting.
+- Custom executors see `StepExecutorContext.RecordChecks` when the step can be
+  recorded, return `ReplayCheck` values in `StepVerdict.Verify`, and get
+  `StepExecutorContext.VerifyOnly` when they may only inspect the screen
+  (docs/features/custom-executors.md).
 
 Full reference: docs/features/caching.md.
 
@@ -408,7 +447,8 @@ Full reference: docs/features/custom-executors.md, docs/features/acp.mdx.
 
 Run the suite, agent steps included, on every pull request, with the
 provider's API key from the CI secrets. A committed `.e2e/cache/` lets CI
-replay verified acts with no model call (topic `running`).
+replay passing acts whose replay checks hold, with no model call (topic
+`running`).
 
 You can omit the key if every `ActAsync` replays from the committed cache and
 all checks use locators. A missing or stale recording that falls back to live

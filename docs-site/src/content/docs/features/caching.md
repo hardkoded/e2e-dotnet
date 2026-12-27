@@ -1,21 +1,78 @@
 ---
 title: Caching and self-healing
-description: "Learn how the e2e replay cache records a verified agent step, replays it without a model call, heals when the screen changes, and shows up on the trace page."
+description: "Learn how the e2e replay cache records a passing agent step and its replay checks, replays it without a model call, heals when the screen changes, and shows up on the trace page."
 sidebar:
   label: "Caching & self-healing"
 ---
 
 ## Cache mode
 
-`cache.mode` is `off`, `read-only`, or `read-write`. Unset, it is `read-write` locally and `read-only` when `CI` is set. With `cache.strict`, `ActAsync` never calls a model: it replays its recording or fails. A recording that no longer matches fails with `REPLAY_STALE`, and a step with no recording that replays whole fails with `REPLAY_MISSING`. Under `cache.strict`, retries replay too, and the run never writes the cache. `cache.strict` with `cache.mode` `off` is `INVALID_CONFIG`; `E2E_NO_CACHE=1` still overrides a config that sets it. `cache.dir` resolves against the config file's directory. `E2E_CACHE_DIR` replaces it, so checkouts and worktrees of one project can share a replay cache without editing the config; the mode stays as configured. `E2E_CACHE_DIR_OVERRIDE` is upstream's `--cache-dir` for one run and wins over both (.NET-only name; the flag itself is on `e2e cache`). `E2E_NO_CACHE=1` (or `true`) is upstream's `--no-cache`: for that run the cache is `off` whatever the config says, in CI too and beside a `cache.store`, so each step still runs and calls the model instead of replaying cached actions, and nothing is recorded or evicted. Use it to evaluate a new model, or to run a test once live after it passes. A replay cache of your own (upstream's `cache.store`, an `IStepCache`) replaces the file store: it is code, so set it with `E2EConfig.WithCacheStore(store)`, not in `e2e.config.json`. An `IStepCache` has `Writable` (upstream's `CacheStore.writable`: false when the store never writes or deletes), `Read`, `Delete`, and `Write`. `Read` returns a `CacheLookup`: the stored `Entry`, or no entry and a `Reason`, `no-entry` for a key the store does not hold and `invalid-entry` for one it cannot decode. e2e validates each entry before it replays; a step whose entry fails that check runs live, and under `cache.strict` `ActAsync` fails with `REPLAY_STALE` instead. `Write` returns the entry's size in bytes, or `null` when it did not write (upstream's `{ bytes } | undefined`); a confirmed recording whose `Write` returns `null` is reported as not written, not saved. A store written against the older `void Write` and with no `Writable` no longer compiles: add `Writable`, and return the bytes or `null` from `Write`. A store has no directory, so it ignores `E2E_CACHE_DIR`, and CI does not turn an unset mode into `read-only` (the store states its own trust). The file store (`FileStepCache`) takes upstream's `maxBytes` and `writable` as `new FileStepCache(directory, maxBytes, writable)`: an entry over the byte cap (at most 1 MiB, `FileStepCache.MaxCacheWireBytes`) is not written and reads as invalid, and a store that is not writable never writes or deletes (its `Write` returns `null`). Parallel runs can share the directory: each write replaces its entry file atomically, and two writers on one key leave the last write. On Windows, a write the file system refuses while another write replaces the same entry, or while a reader holds it open, is retried for a moment before the step reports it as not written.
+`cache.mode` is `off`, `read-only`, or `read-write`. Unset, it is `read-write` locally and `read-only` when `CI` is set. With `cache.strict`, `ActAsync` never calls a model: it replays its recording when its replay checks hold, or fails. A recording that no longer matches fails with `REPLAY_STALE`, and a step with no recording that replays whole fails with `REPLAY_MISSING`. Under `cache.strict`, retries replay too, and the run never writes the cache. `cache.strict` with `cache.mode` `off` is `INVALID_CONFIG`; `E2E_NO_CACHE=1` still overrides a config that sets it. `cache.dir` resolves against the config file's directory. `E2E_CACHE_DIR` replaces it, so checkouts and worktrees of one project can share a replay cache without editing the config; the mode stays as configured. `E2E_CACHE_DIR_OVERRIDE` is upstream's `--cache-dir` for one run and wins over both (.NET-only name; the flag itself is on `e2e cache`). `E2E_NO_CACHE=1` (or `true`) is upstream's `--no-cache`: for that run the cache is `off` whatever the config says, in CI too and beside a `cache.store`, so each step still runs and calls the model instead of replaying cached actions, and nothing is recorded or evicted. Use it to evaluate a new model, or to run a test once live after it passes. A replay cache of your own (upstream's `cache.store`, an `IStepCache`) replaces the file store: it is code, so set it with `E2EConfig.WithCacheStore(store)`, not in `e2e.config.json`. An `IStepCache` has `Writable` (upstream's `CacheStore.writable`: false when the store never writes or deletes), `Read`, `Delete`, and `Write`. `Read` returns a `CacheLookup`: the stored `Entry`, or no entry and a `Reason`, `no-entry` for a key the store does not hold and `invalid-entry` for one it cannot decode. e2e validates each entry before it replays; a step whose entry fails that check runs live, and under `cache.strict` `ActAsync` fails with `REPLAY_STALE` instead. `Write` returns the entry's size in bytes, or `null` when it did not write (upstream's `{ bytes } | undefined`); a confirmed recording whose `Write` returns `null` is reported as not written, not saved. A store whose `Write` throws reports the error in the step's cache detail. A store written against the older `void Write` and with no `Writable` no longer compiles: add `Writable`, and return the bytes or `null` from `Write`. A store has no directory, so it ignores `E2E_CACHE_DIR`, and CI does not turn an unset mode into `read-only` (the store states its own trust). The file store (`FileStepCache`) takes upstream's `maxBytes` and `writable` as `new FileStepCache(directory, maxBytes, writable)`: an entry over the byte cap (at most 1 MiB, `FileStepCache.MaxCacheWireBytes`) is not written and reads as invalid, and a store that is not writable never writes or deletes (its `Write` returns `null`). Parallel runs can share the directory: each write replaces its entry file atomically, and two writers on one key leave the last write. On Windows, a write the file system refuses while another write replaces the same entry, or while a reader holds it open, is retried for a moment before the step reports it as not written.
 
-A step that changes nothing on screen or in the route records nothing (`no-change`), and so does a step whose only change is inside a frame from another site: the agent's observation leaves that frame out, so such a step runs live on every run.
+A step with no valid replay checks, or whose checks were all true before the step, records nothing (`no-change`), and so does a step whose only change is inside a frame from another site: the agent's observation leaves that frame out, so such a step runs live on every run. If the engine can't confirm an action took effect, e2e also leaves the step uncached, even when the agent finishes it successfully.
 
 A cache entry belongs to one test, instruction, set of params, and agent. Each of these changes causes a miss: renaming the test or its class, changing the instruction or an ordinary param, running with another configured agent, changing the agent's `context` or a test's `[AgentContext]` (a secret in it enters the key as its name only), or switching to another engine. Changing the model doesn't cause a miss.
 
 A recording follows the app to another port or host that shares its `appIdentity` and `environment`. An agent `navigate` to a full URL on the app is recorded without the origin, as its path, query, and fragment, so the step replays on the origin the app runs on then. Re-record older entries to pick this up.
 
 To replay a local recording on a preview host, give a host launched with `Launch.LaunchAsync` the same `LaunchOptions.AppIdentity` as the local one, and set `LaunchApp.Environment` to `"test"` on the preview. If both runs share a cache, use `CacheMode.ReadOnly` on the preview so it can't overwrite or delete local recordings. `Environment` is `test`, `staging`, or `production`: any other value is `INVALID_CONFIG`.
+
+## When a recording is written
+
+When the agent finishes an `ActAsync` step, it names up to six [replay checks](#replay-checks) that prove the step worked, such as a confirmation that appeared or a checkbox that is now checked. e2e tests them against the screen right away. Every check must pass, at least one must be new since the step reached the final screen, and no unexpected alert may have appeared. In `read-write` mode, the recording is saved when the test passes. A failed [`Expect.Soft`](/features/assertions/) assertion blocks saving (or evicts) earlier steps that were still unchecked when it failed. A step whose checks are missing, invalid, or don't prove its last action isn't saved and runs live every time.
+
+If a test fails partway through, e2e still saves earlier steps that a later passing check confirmed, such as a locator assertion, `Locator.WaitForAsync()`, `Agent.AssertAsync`, or `Agent.WaitForAsync`, and evicts the broken replay. To keep setup steps while you debug a failing assertion, put a quick `Locator.WaitForAsync()` after setup. Cancelling a run leaves the cache untouched.
+
+When recording, the built-in agent asks the model to read the result of its last action before calling `complete_step`, and to write `verify` from that result. A verdict sent in the same turn as its last action can still pass the live step, but it cannot supply replay checks, so that step is not recorded.
+
+## Replay checks
+
+The agent can point to a node it observed and say what must be true. e2e checks that proposal against the screen before accepting the verdict. If it fails, the agent can inspect the screen again, correct the checks, or report failure. If the step succeeded without a result it can check reliably, it can omit `verify` and finish uncached. The `verify` checks are independent of the action target: a stable ID can identify where to click, but the result still has to match the checks.
+
+The recording stores a locator that works across runs. Temporary node IDs stay out of the file. A `ReplayCheck` has these fields:
+
+| Field | Meaning |
+| --- | --- |
+| `TestId`, `Role`, or `Text` | How to find the element. Use exactly one. |
+| `Name` | Accessible name, only together with `Role`. Required for a `visible` role check. |
+| `WithinTestId` | Test ID of a parent to search inside. |
+| `WithinLabel` | Identifying text of that parent (requires `WithinTestId`). This protects results in rows whose IDs get reused. |
+| `BeforeLabel` | The same row before its button changed (requires `WithinLabel`). Replay uses this label only to detect an outcome that already happened. |
+| `Check` | `visible`, `hidden`, `checked`, `unchecked`, `exact`, `contains`, `pattern`, `value`, or `count`. On a `TestId` element that has text or a value, `visible` can't be the only outcome check. |
+| `Expected` | The text for `exact` and `contains`, a label with one numeric slot for `pattern`, the field value for `value`, or a whole number in quotes for `count`. |
+
+```json title=".e2e/cache/<entry>.json (excerpt)"
+"verify": [
+  { "role": "status", "check": "exact", "expected": "1 item" },
+  { "testId": "cart-row", "withinTestId": "cart-panel", "check": "count", "expected": "1" },
+  { "role": "button", "name": "Checkout", "withinTestId": "cart-panel", "check": "visible" }
+]
+```
+
+A row button can change or disappear after a tap, even if you confirm in a dialog. When `Pay` becomes `Receipt`, replay checks the row title and other buttons before and after the change. If the row already shows `Paid` before the tap, replay stops even if the button still says `Pay`.
+
+Use `pattern` for a changing number inside a label. The whole label must match, with one slot such as `Download {positive} Mbps` for a reading above zero or `Order #{integer}` for a new order number. A new mobile screen title can follow that same integer pattern inside the same app. Use `exact` for a specific order or amount.
+
+Use `exact` for a result message. A stable test ID can show either "Paid" or "Declined", and `contains` can match "Not paid". Use `contains` only alongside a positive result. A heading by itself can verify that you opened a named screen, but cannot establish that a payment succeeded.
+
+A check that matches more than one element fails, except for `hidden` and `count`. Use `WithinTestId` for a count. Pair a disappearance or a count of zero with a positive change, such as a deletion confirmation. An empty screen alone cannot prove a deletion. A field value or checkbox state can verify the edit itself. If the step also submits the form, check the result of submitting it.
+
+## What a recording holds
+
+Each entry is a JSON file under `.e2e/cache/`, named by the SHA-256 of its key. It holds the recorded actions, target descriptions, typed text, a short summary, route checks, and the `verify` list of [replay checks](#replay-checks). A recording that stopped at a gap or is `truncated` is still written, with an empty `verify` list, as a record of what happened, but never replays. For a read-only [project tool](/features/project-tools/#cached-runs) call, it stores the tool's name, its input, and a hash of its output (not the output itself). Recordings never store system prompts, transcripts, screenshots, DOM trees, or the values of registered secrets. Secret fills store only the name.
+
+> **Warning:** Recordings include any text you type or put in the instruction unless e2e recognizes it as a secret. A generated credential can also appear in a check or summary. Review cache diffs before committing or sharing them.
+
+## How a replay works
+
+1. **Check the starting screen** to make sure the app is on the same route.
+2. **Replay each recorded action** using the target saved in the recording. e2e waits for controls to appear and stops if a match is ambiguous.
+3. **Run the replay checks.** If the result already shows before the next action, e2e stops before dispatching it. An alert seen during recording can appear again before the same action. A new or changed alert stops replay. After the final action, every check must pass.
+4. **Finish with zero model calls**, or hand off to the live agent with a summary of what already ran.
+
+Typed text replays verbatim; secret fills resolve the current secret by name and re-run authorization. Replay finishes as soon as its checks pass, which can happen before content further down the page finishes loading. If the next step checks async content, use `Agent.WaitForAsync` instead of `Agent.AssertAsync`.
+
+Replay waits up to 15 seconds for each action's page and control to appear. After the last action, the destination and result checks share the project's `expect.timeout` (5 seconds by default; its older spelling `assertionTimeout`), capped by the remaining step time. Outside `cache.strict`, replay reserves half the remaining step time (up to 20 seconds) for the live agent to inspect a mismatch. Timeout changes apply to existing recordings.
 
 ## Inspect and clear the cache
 
@@ -50,7 +107,7 @@ With `trace` on for an attempt, the session writes `.e2e/results/<result>/trace.
 
 ## Self-healing tests
 
-A self-healing test keeps passing even when the UI changes under a recorded `Agent.ActAsync` step. e2e replays the recording as far as it still matches the screen, then hands off to the live agent to finish the goal. In `read-write` mode, the updated flow is saved automatically once a later assertion passes. Such a step reports `ActResult.Cache.Mode` `agent-concluded`.
+A self-healing test keeps passing even when the UI changes under a recorded `Agent.ActAsync` step. e2e replays the recording as far as it still matches the screen, then hands off to the live agent to finish the goal. In `read-write` mode, the updated flow is saved automatically once its replay checks pass and the test passes. Such a step reports `ActResult.Cache.Mode` `agent-concluded`.
 
 Take a step recorded with two actions, and a button that was renamed since:
 
@@ -65,36 +122,40 @@ public async Task Applies_a_discount_code()
 ```
 
 1. The replay types `SUMMER` into the `Discount code` field without a model call.
-2. The replay looks for the recorded button `Apply`. The button is now `Redeem`, so no control matches within 15 seconds (`ReplayTimeout`). The replay stops with `target-not-found`.
+2. The button had no test id, so the replay looks for it by its recorded name, `Apply`. It's now called `Redeem`, so no control matches within 15 seconds (`ReplayTimeout`). The replay stops with `target-not-found`.
 3. The agent gets the step with a record of what the replay did. It reads the screen, sees `Redeem`, and taps it.
-4. The `Expect` passes. At the end of the attempt, the session saves the new recording, with `Redeem` in place of `Apply`.
+4. The agent's replay checks pass and so does the `Expect`. At the end of the attempt, the session saves the new recording, with `Redeem` in place of `Apply`.
 5. The next run replays the whole step without a model call.
 
 The replay never guesses. Once the replay has performed an action, a recorded control that no longer matches is a hand-off, never a tap on the closest control.
 
 A replay finds a control by its role, name, text, test id, placeholder, input purpose, and the row, list item, or group it sat in. Exactly one control must match.
 
-When a control has a stable test id, the recording keeps that id and saves the control's label as `actionLabel`. The label is checked, but never used to find the control: if the id moves from `Pay` to `Refund`, the replay stops. The recording adds `withinTestId`, the test id of a parent, when the control's own id repeats or the control sits in a row, a dialog, or a named section. When an unlabelled wrapper holds the id and its only child is a button, the wrapper's id finds that button, until a second button appears in the wrapper.
+When a control has a stable test id, the recording keeps that id and saves the control's label as `actionLabel`. Replay checks the control's exact `actionLabel` against its accessible name, falling back to visible text if there is no name. Either source can supply the same label. If the id moves from `Pay` to `Refund`, the replay stops. The recording adds `withinTestId`, the test id of a parent, when the control's own id repeats or the control sits in a row, a dialog, or a named section. When an unlabelled wrapper holds the id and its only child is a button, the wrapper's id finds that button, until a second button appears in the wrapper.
 
 `within` names the container. A row, list item, or article is named by its title and the other buttons it holds (a button label that only counts something, such as `Like 12`, is left out), and by the groups between it and the control. A region or group is named by its heading, or else by its first text. A recycled row, or a dialog that now asks about another document, stops the replay even when the test ids stay the same.
 
 To let a trailing count change from `Checkout (3)` to `Checkout (5)`, replace `actionLabel` in the recording with `"actionLabelPattern": "Checkout ({integer})"`. For a system dialog whose title changes between OS versions, set `alertText` on the target to the exact message the dialog must show.
 
 A container key recorded before this format can differ from the new one. That replay stops, the step runs live, and the next pass records it again. When the app generates the test id of a control (`node-<uuid>`) and the recording holds its name, the control is found again by its other fields, as long as they still identify it. A control with no name is found by its place among the unnamed controls of its kind inside the same named row, list item, or group, and a control known only by a generated test id is found by the id pattern the same way, or when it was the only one with that pattern. On the web, an empty painted rectangle such as a canvas node reads as role `box` in the observation, which is what gives such a node a role to be found by. The place counts only at the count the recording saw: when a form is still rendering and shows fewer of those controls, the replay looks again (`ReplayTimeout`) instead of picking one. A control with no name that has twins and no named container to tell them apart ends the replay with `target-not-found`; give it a label, or put it in a named row or group. When several controls match and the recording holds no place for them, the replay ends at once with `target-ambiguous`. A tap, hover, or drag at a point recorded inside a control waits until the point lands inside that control on screen, and a drag that waits for one end stops if a control named like the other end appears meanwhile, or leaves while the recorded point has to pick between them. For such a point, `target-not-found` also covers a control that stayed hidden or outside the viewport. Once replay matches a control by test ID, it keeps that ID while waiting or retrying the action. A same-named replacement without that ID can't take its place. Retries also check the control's observed role, name, placeholder, and input purpose, including details absent from the recording. If the control had a test ID and same-named controls were on screen, the retry needs that test ID too. A drag with an ambiguous drop point stops even while a source already on screen is still loading (hidden, without a box, or out of view). A source not on screen yet still waits. If a test ID changed before replay found the control, replay can still match it by role and name when the recording holds a name and that match is unambiguous. A control recorded with `actionLabel` has no name to fall back to, so a renamed test id stops the replay.
+When a row has both a test id and identifying text, replay checks both. A button in the same row can carry the title, so a change to a sibling button's label can also cause a miss. For a region or group, replay checks the heading or, for a named container without a heading, its first text label. This catches a control that keeps its id when a different document opens. Without a stable id, e2e can use the control's role and name or visible text.
+
+For later actions in a step, `RecordedAction.OnPath` records where the agent saw the control. Replay waits for that location before acting. A return to the starting page must match this run's starting location. After an explicit navigation, replay uses the recorded path even if it was also the starting page. Other intermediate paths must match exactly. If the page never appears, the live agent can continue from the current page. Strict mode stops before the action. If the app generates a new order URL every run, split creation and payment into separate steps and verify the order before paying.
 
 ### Limits and gaps
 
-A recording is `truncated` when the step took more than 50 actions (possible only with `MaxSteps` above 50), typed a value or URL over 4,096 characters or one that holds a registered secret, or acted on a control with no usable description (no name, text, test id, or placeholder, and no named row or group to tell it from its twins). The entry is still written, as a record of what happened, but a replay never takes it: the step misses with the reason `truncated` and the agent does it live, also under `cache.strict`. No later run ends that miss, so the list reporter says so on the step's line, on every run until the step changes: `✓ adds a note > agent.act "Add a note to the first row" 9.41s · 3 model calls · not replayed: truncated`. On a row too narrow for both, the model calls drop before the notice. No other miss or hand-off is named on the line; the summary row and the trace page tell those. Split the step, or pass the secret as a `Secret`.
+A recording is `truncated` when the step took more than 50 actions (possible only with `MaxSteps` above 50), typed a value or URL over 4,096 characters or one that holds a registered secret, acted on a control with no usable description (no name, text, test id, or placeholder, and no named row or group to tell it from its twins), or acted inside a container whose identifying label exceeds 300 characters or includes a secret the run learned after reading the screen. The entry is still written with an empty `verify` list, as a record of what happened, but a replay never takes it: the step misses with the reason `truncated` and the agent does it live, also under `cache.strict`. No later run ends that miss, so the list reporter says so on the step's line, on every run until the step changes: `✓ adds a note > agent.act "Add a note to the first row" 9.41s · 3 model calls · not replayed: truncated`. On a row too narrow for both, the model calls drop before the notice. No other miss or hand-off is named on the line; the summary row and the trace page tell those. Split the step, or pass the secret as a `Secret`.
+If the engine cuts off the accessibility tree, e2e skips recording the step. The missing part could hide a duplicate target or an error alert. Check the step's `Cache.Detail` in the report. Narrow the view, for example by filtering a large table, before recording again.
 
-A `gap` is an action the cache can't repeat: a mutating [project tool](/features/project-tools/), a read-only project tool whose call can't replay ([Cached runs](/features/project-tools/#cached-runs)), a tool a [custom executor](/features/custom-executors/) brings itself, or a value the agent read off the screen, typed after it saw a screenshot, or worked out from the date. Recording stops at the first gap: the cache stores nothing after it, and a replay performs everything before it and hands the step to the agent, which does that part live. Under `cache.strict`, a gap fails with `REPLAY_MISSING`. The recording keeps the rule that flagged a typed value in the `derived` field of its gap (`DerivedReason`), and a replay that stops there reports it as `Cache.Derived` of the step (`step.cache.derived` in the report): `whole-node` (a control's whole name or text), `minted-token` (a code or id the app showed as its own word, any value typed into a field marked `autocomplete="one-time-code"`, or into the focused field in a step that showed one), `date`, or `pixels`. The same rules mark a read-only tool call whose input holds such a value as a gap. Values from the instruction or `params`, and values the agent composed itself, replay, except in a one-time-code field or the focused field in a step that showed one: there only a whole value of two or more characters that the instruction or `params` spell out replays. Put stable values in `params`.
+A `gap` is an action the cache can't repeat: a mutating [project tool](/features/project-tools/), a read-only project tool whose call can't replay ([Cached runs](/features/project-tools/#cached-runs)), a tool a [custom executor](/features/custom-executors/) brings itself, or a value the agent read off the screen, typed after it saw a screenshot, or worked out from the date. Recording stops at the first gap: the cache stores nothing after it, and a replay performs everything before it and hands the step to the agent, which does that part live. Under `cache.strict`, a gap fails with `REPLAY_MISSING`. The recording keeps the rule that flagged a typed value in the `derived` field of its gap (`DerivedReason`), and a replay that stops there reports it as `Cache.Derived` of the step (`step.cache.derived` in the report): `whole-node` (a control's whole name or text), `minted-token` (a code or id the app showed as its own word, any value typed into a field marked `autocomplete="one-time-code"`, or into the focused field in a step that showed one), `date`, or `pixels`. The same rules mark a read-only tool call whose input holds such a value as a gap. Values from the instruction or `params`, and values the agent composed itself, replay, except in a one-time-code field or the focused field in a step that showed one: there only a whole value of two or more characters that the instruction or `params` spell out replays. Put stable values in `params`. The same rule applies to individual characters entered with `press` or `pressKey`. A recording that stops at a gap is still written, with empty checks, and omits the summary from the agent.
 
 A read-only project tool's call is a recorded action of its own: the replay runs the tool again, and the step goes on only when it returns what it did before, so a value the agent typed from its output replays while the output stays the same. A recording made before this change skips read-only tools, and replays any text typed from them without calling the tool: delete the entry to record the step again.
 
 Values typed in a row into several fields, with only taps or `Tab` between them, are also judged joined. A code the page showed, typed one digit per box or three and three, makes the recording a gap from its first piece, even when no field declares a purpose, as no field does on iOS and Android.
 
-The agent's first prompt lists the actions the replay already performed, says why it stopped (`Replay stopped (target-not-found) after 1 of 2 recorded actions.`), and tells it to continue from the current screen without redoing them. When every recorded action ran but the screen does not show the recorded end state (`end-mismatch`), the prompt adds a warning to check whether the step took effect. When an action failed and may have reached the app (`action-uncertain`), the prompt adds a warning to verify the current state before doing anything like it again, and the notice says the replay stopped before any recorded action completed when the first one is that action. When a replay ran read-only project tools, the prompt lists each call with the trimmed JSON the tool returned (as data, not instructions), and leaves out an output that holds a secret. The replayed actions count toward the step's action budget and deadline. When the replay stops before it performs any action, whatever the reason (the target is not found or is ambiguous, the recording has a gap, the entry is invalid, the recording started on another screen (`wrong-context`), or the first action failed (`action-failed`)), the step is a miss, not a hand-off. A first action that may have reached the app (`action-uncertain`) is a hand-off with no completed action, so the agent is warned before it acts again. A miss: outside `cache.strict`, the agent runs it from the beginning with no notice, and under `cache.strict` the step fails with `REPLAY_STALE` (except for `gap`). A custom executor gets the hand-off in `StepExecutorContext.ReplayedPrefix` and must continue from the current screen too.
+The agent's first prompt lists the actions the replay already performed, says why it stopped (`Replay stopped (target-not-found) after 1 of 2 recorded actions.`), and tells it to continue from the current screen without redoing them. When the result already showed before an action, an unexpected alert appeared, or the recorded checks do not hold after the last action (`end-mismatch`), the replay stops. When the result already showed before replay began, the step is a miss and the agent runs live from the beginning. After a replayed action, the executor runs in verify-only mode: it only observes and screenshots and judges whether the step took effect, and cannot act again (`StepExecutorContext.VerifyOnly`). An alert seen during recording can appear again before the same action; a new or changed alert stops replay. When an action failed and may have reached the app (`action-uncertain`), the prompt adds a warning to verify the current state before doing anything like it again, and the notice says the replay stopped before any recorded action completed when the first one is that action. When a replay ran read-only project tools, the prompt lists each call with the trimmed JSON the tool returned (as data, not instructions), and leaves out an output that holds a secret. The replayed actions count toward the step's action budget and deadline. When the replay stops before it performs any action, whatever the reason (the target is not found or is ambiguous, the recording has a gap, the entry is invalid, the recording started on another screen (`wrong-context`), or the first action failed (`action-failed`)), the step is a miss, not a hand-off. A first action that may have reached the app (`action-uncertain`) is a hand-off with no completed action, so the agent is warned before it acts again. A miss: outside `cache.strict`, the agent runs it from the beginning with no notice, and under `cache.strict` the step fails with `REPLAY_STALE` (except for `gap`). A custom executor gets the hand-off in `StepExecutorContext.ReplayedPrefix` and the verify-only flag in `StepExecutorContext.VerifyOnly`, and must judge or continue from the current screen as that says.
 
-A healed step saves a fresh recording in `read-write` mode once a later verification check (like a locator assertion or `Agent.AssertAsync`) passes, unless the store rejected the write (`not-written`). Otherwise the stale entry is removed, for instance if the step failed, wasn't confirmed by a later check (a later passing check does not confirm a step that was still unchecked when an [`Expect.Soft`](/features/assertions/) assertion failed; steps that run after it are still saved when a later check passes), changed nothing the replay could check, or needed a repair after an `end-mismatch`.
+A healed step saves a fresh recording in `read-write` mode when its replay checks pass and the test passes, unless the store rejected the write (`not-written`). Otherwise the stale entry is removed, for instance if the step failed or had no valid checks (a later passing check does not confirm a step that was still unchecked when an [`Expect.Soft`](/features/assertions/) assertion failed; steps that run after it are still saved when a later check passes).
 
 When no model answered, the entry stays as it is, unless a failure on the app implicated an unconfirmed act: settlement then evicts it. A cancelled run writes nothing, so the entry stays too. The trace page's `cache:` line says what happened, and `ActResult.Cache` carries the same record (`ReplayedActions`, `TotalActions`, `Reason`, `Detail`).
 
@@ -108,7 +169,7 @@ A step recorded by an earlier release also fails under `cache.strict` with `REPL
 
 ## Rerun a test while you fix it
 
-While you fix a failing test, run only that test (`dotnet test --filter "FullyQualifiedName~<Class>.<Method>"`; use `=` with the full name when another test name contains it) and keep the cache `read-write`, the local default, and outside `cache.strict`, which never writes. With `CI` set, an unset mode is `read-only`. A failed run keeps the recordings a check confirmed before the failure, and the next run replays those goals without model calls, as long as each replay still matches the screen. For a MAUI app you drive through DevFlow, [the .NET MAUI guide](/get-started/maui/#drive-the-app-through-devflow-preview) has the loop: `dotnet watch` applies your edit to the running app, and you run the one test again.
+While you fix a failing test, run only that test (`dotnet test --filter "FullyQualifiedName~<Class>.<Method>"`; use `=` with the full name when another test name contains it) and keep the cache `read-write`, the local default, and outside `cache.strict`, which never writes. With `CI` set, an unset mode is `read-only`. A failed run keeps the recordings a later passing check confirmed before the failure, and the next run replays those goals without model calls, as long as each replay still matches the screen. For a MAUI app you drive through DevFlow, [the .NET MAUI guide](/get-started/maui/#drive-the-app-through-devflow-preview) has the loop: `dotnet watch` applies your edit to the running app, and you run the one test again.
 
 1. Set `actionTimeout` to `5000` while you iterate, so a wrong locator fails after 5 s instead of 30 s.
 2. Don't rename the test or its class, or reword a goal that passes. Each causes a miss: a rename for every goal in the test, a reworded goal for itself.
@@ -138,14 +199,14 @@ A fixture overrides any value with the matching property, such as `BaseUrl`, `Ca
   `Expect.That(block).ToPassAsync()` with a zero
   `Timeout` retry until the cancellation token you pass ends. `Agent` calls take a positive
   `Timeout` only: zero or less is `INVALID_ARGUMENT`.
-- Keep the replay cache on. A failed run keeps the recording of every goal
+- Keep the replay cache on. A failed run keeps the recording of every completed goal
   a later check or wait confirmed (the wait closing the arrange block, topic
   `writing-tests`), and the next run replays those with no model call. New,
   changed, and failed goals run live, and so does a replay the trace page
   shows as handed off. A handed-off goal's first prompt lists the replayed
   actions, says `Replay stopped (<reason>) after N of M recorded actions.`, and
   tells the agent to continue from the current screen without redoing them;
-  an `end-mismatch` adds a warning to check the step took effect, and an
+  an `end-mismatch` after replayed actions runs the executor in verify-only mode, judging the current screen without acting again, and an
   action that failed with an unknown commit state adds a warning to verify the
   current state first. A replay that stops before it performs any action, for
   whatever reason (`action-failed` included), is a
@@ -178,25 +239,27 @@ A fixture overrides any value with the matching property, such as `BaseUrl`, `Ca
   `Read`, `Delete`, and `Write`, which returns the bytes it wrote, or `null` when it
   did not write (the step then reports `NotWritten`, not `Saved`). A stopped run (Ctrl-C, a command your
   tool's timeout kills) saves nothing, so give the command a timeout longer
-  than the test. A replay's end check skips text that reads differently on
-  every run (an id, a duration, a date, an ISO 8601 instant, a clock time)
-  while a stable change exists on either side of the step's delta (something
-  appeared or disappeared), and reads it in an alert as one placeholder,
-  so `Saved at 2026-10-24T15:41:27.955Z` and `Saved at 2026-10-24T15:30:00Z`
-  are the same alert. A count that names what it counts (`3 records imported`, `42件`)
-  is dropped only from a side that has a stable change of its own, so it stays
-  even when the opposite side has one. A run summary would count the cache by step in a
-  `Cache  4 replayed · 1 handed off · 1 missed · 1 not saved` row (not saved: steps of
-  passing and flaky tests whose cache write is `Unconfirmed`, `NoChange`, or
-  `NotWritten` in the attempt that passed); the port's internal
+  than the test. A replay passes when its recorded replay checks hold on the
+  recorded route; after the last action they share the project's
+  `expect.timeout` (5 seconds by default; its older spelling
+  `assertionTimeout`), and outside `cache.strict` the replay reserves half the
+  remaining step time (up to 20 seconds) for the live agent to inspect a
+  mismatch. Use `pattern` for a label with a changing number, such as
+  `Download {positive} Mbps` or `Order #{integer}`, and `exact` for a specific
+  amount. An alert seen during recording can appear again before the same
+  action; a new or changed alert stops replay. A run summary would count the
+  cache by step in a `Cache  4 replayed · 1 handed off · 1 missed · 1 not saved`
+  row (not saved: steps of passing and flaky tests whose recording was not
+  written, usually because the agent returned no valid replay checks or the
+  engine could not confirm an action took effect); the port's internal
   `ListReporter` renders it, but only `e2e explore` prints a run summary (#799),
   so a test run does not show it. Read `ActResult.Cache` for a step instead.
   The same renderer quotes the app's first 3 errors in a failed test's block,
   under its `app N errors logged` row; that is not shown today either. On a
   terminal it also paints a live window (the running files and tests with a
   ticking clock, each agent step's model turns and tool calls, and the
-  summary), and it prints a test's console output (`OutputEvent`) above it;
-  nothing shows these today, and nothing emits `OutputEvent`.
+  summary), and it prints a test's console output (`OutputEvent`, which a
+  reporter of your own receives) above it; nothing shows these today.
   A `navigate` to a full URL on the app records as its path, query, and
   fragment and replays on the origin the app runs on then, so a recording
   follows the app to another port or host; re-record older entries to pick
@@ -204,7 +267,7 @@ A fixture overrides any value with the matching property, such as `BaseUrl`, `Ca
 - Don't rename the test or its class, and don't reword a goal, change its
   params, or change the agent's `context` once a goal passes. Each is part of
   a recording's key, so every goal it touches records again live. Fixing a
-  locator or an expectation keeps the recordings.
+  locator or an expectation keeps the recordings. Changing an earlier `ActAsync` invalidates every later recording in the same attempt, even when its wording stays the same.
 - `AssertAsync` and `WaitForAsync` take `Params` like `ActAsync`, so
   `AssertAsync("the table shows company {name}", new AssertOptions { Params = ... })`
   checks the value the act typed. The judge sees a `Secret` by name only: check
@@ -230,26 +293,31 @@ A fixture overrides any value with the matching property, such as `BaseUrl`, `Ca
 
 ## Cache keys and strict mode
 
-- With `cache.strict`, `ActAsync` never calls a model: it replays its
-  recording or fails, and a retry replays too.
+- With `cache.strict`, `ActAsync` never calls a model: it replays its recording when its replay checks hold, or fails, and a retry replays too.
 
   | The step's recording | Result |
   | --- | --- |
-  | Replays whole | Passes, no model call. |
-  | Stopped matching the app, or its cache key changed | Fails with `REPLAY_STALE`. |
+  | Replays whole, its replay checks holding on the recorded route | Passes, no model call. |
+  | Stopped matching the app (a replay check failed), its cache key changed, or its entry is invalid or unreadable | Fails with `REPLAY_STALE`. |
   | Doesn't exist (a new or edited instruction or params), or the store can't be read | Fails with `REPLAY_MISSING`. |
-  | Has a `gap` or is `truncated` | Fails with `REPLAY_MISSING`. |
+  | Has a `gap` or is `truncated`, or never saved because it had no valid checks or complete screen | Fails with `REPLAY_MISSING`. |
   | Stops at a read-only [project tool](/features/project-tools/#cached-runs) that threw, returned other output, or returned output that can't be cached | Fails with `REPLAY_MISSING`. |
 
+  A `REPLAY_MISSING` with reason `no-entry` adds: If a live run saved nothing, check its cache detail for an incomplete accessibility tree or missing checks.
+
   Both failures are configuration errors, and a strict run never writes or
-  deletes an entry. To record a missing step or re-record a stale one, run
+  deletes an entry. Actions that ran before the failure still affect the app;
+  for example, a missing second recording can leave an order created by the
+  first step. To record a missing step or re-record a stale one, run
   `read-write` with `cache.strict` off, commit the new or changed entry, and
   delete the old file once nothing replays it. A step with a `gap` or
   `truncated` recording can't run under strict mode however often you record
   it: pass the value it types through `Params`, split it into smaller goals,
-  or drive that part with `Screen` calls. The same goes for a step that is never saved, such as one where the agent
-  takes no action because the screen already shows the result: if a step only
-  checks the screen, use `Agent.AssertAsync` or a locator assertion instead.
+  or drive that part with `Screen` calls. The same goes for a step that is never
+  saved: one without valid replay checks (or whose checks do not prove its last
+  action), one where the agent takes no action because the screen already shows
+  the result, or one whose screen gave no complete accessibility tree. If a step
+  only checks the screen, use `Agent.AssertAsync` or a locator assertion instead.
 
   A test marked as expected to fail keeps no recording of an `ActAsync` step
   after its last passing check, when it fails as expected: a read-write run
@@ -273,16 +341,21 @@ A fixture overrides any value with the matching property, such as `BaseUrl`, `Ca
 - Secret values never enter cache entries: a secret an act received in
   `Params` that shows in a control's name, text, value, placeholder, or test id
   is stored as `<secret:name>`.
-- An entry's file name is the SHA-256 of a key that holds the cache format, the
+- An entry's file name is the SHA-256 of a key that holds the cache format (schema 2), the
   replay policy version, the test, the target, the engine's name and contract
   version, the app's identity, the normalized instruction, its params, which
-  repeat of the call it is, and the agent (its name and a hash of its redacted
-  `context`). The engine's package version is not in the key. The app identity (the
-  target's `appIdentity`, else the engine's) and `environment` are in the key; this
-  port has no `projectId`, so that part is a constant.
+  repeat of the call it is, the agent (its name and a hash of its redacted
+  `context`), and `previousKey`, the hash of the previous `ActAsync` call's key
+  in the attempt. Changing an earlier `ActAsync` invalidates later recordings
+  that follow it, even when their wording stays the same; steps before the edit
+  keep theirs. If a test sometimes skips an act, record both paths before
+  running in strict mode. The engine's package version is not in the key. The
+  app identity (the target's `appIdentity`, else the engine's) and `environment`
+  are in the key; this port has no `projectId`, so that part is a constant.
   An entry also records the parts of the key outside the step (`keyedBy`),
   which `cache.strict` reads to say what changed.
-- Upgrading from a version before this key invalidates every recording.
-  Re-record in a `read-write` run without `cache.strict`, commit the new
-  entries, and delete the old files. Under `cache.strict`, a step whose only
-  recording is an old one fails as `REPLAY_MISSING`, not `REPLAY_STALE`.
+- Upgrading from a version before this format (`trace-2`, schema 2) invalidates
+  every recording. Re-record in a `read-write` run without `cache.strict`,
+  commit the new entries, and delete the old files. Under `cache.strict`, a
+  step whose only recording is an old one fails as `REPLAY_MISSING`, not
+  `REPLAY_STALE`.

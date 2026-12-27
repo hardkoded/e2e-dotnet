@@ -52,7 +52,28 @@ internal static class BillingSession
             onAct();
             if (text.Contains("Tapped", StringComparison.Ordinal))
             {
-                return ModelResponses.Done("passed", "Upgraded to Pro.");
+                if (!request.System.Contains("Return verify", StringComparison.Ordinal))
+                {
+                    return ModelResponses.Done("passed", "Upgraded to Pro.");
+                }
+
+                return ModelResponses.Call(
+                    VerdictTool.Name,
+                    new
+                    {
+                        status = "passed",
+                        summary = "Upgraded to Pro.",
+                        verify = new object[]
+                        {
+                            new
+                            {
+                                role = "status",
+                                name = "Pro",
+                                check = "visible",
+                            },
+                        },
+                    }
+                );
             }
 
             return ModelResponses.Tap("button", "Upgrade to Pro");

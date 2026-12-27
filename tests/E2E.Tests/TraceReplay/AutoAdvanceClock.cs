@@ -13,6 +13,9 @@ namespace E2E.Tests.TraceReplay;
 /// </summary>
 internal sealed class AutoAdvanceClock : FakeTimeProvider
 {
+    /// <summary>Moves the clock forward as upstream's <c>vi.setSystemTime</c> does in a capture.</summary>
+    public void AdvanceBy(TimeSpan span) => Advance(span);
+
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
         var timer = base.CreateTimer(callback, state, dueTime, period);

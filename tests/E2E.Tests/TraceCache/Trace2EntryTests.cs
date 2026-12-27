@@ -12,18 +12,20 @@ using Recorder = E2E.Cache.TraceRecorder;
 namespace E2E.Tests.TraceCache;
 
 /// <summary>
-/// The stored entry, <c>FileStepCache</c> and its schema 1. The port has no <c>createdAt</c>, summaries, executor, or
+/// The stored entry, <c>FileStepCache</c> and its trace-2 schema. The port has no <c>createdAt</c>, executor, or
 /// <c>typeSecret</c> action, so "missing createdAt", "unparseable createdAt", "unknown action name", "tap without a target",
 /// "type without a value", "select with an empty value", "empty summary", "oversized summary", and "missing executor name" are not
-/// ported. "empty descriptor", "empty anchor descriptor", and the oversized descriptor field are ported in
-/// <see cref="Rejects_a_target_that_names_nothing_or_carries_an_oversized_field"/>. The caps and the anchor states are checked where the
+/// ported. "empty descriptor" and the oversized descriptor field are ported in
+/// <see cref="Rejects_a_target_that_names_nothing_or_carries_an_oversized_field"/>. The caps and the checks are checked where the
 /// replay reads the entry, so their its run at the session seam like the resize ones.
 /// </summary>
-public sealed class Trace1EntryTests
+public sealed class Trace2EntryTests
 {
     private const string Key = StepCacheHarness.Key;
 
     private static readonly JsonSerializerOptions EntryJson = new(JsonSerializerDefaults.Web);
+
+    private static ReplayCheck[] DefaultVerify() => [new ReplayCheck { Text = "Upgraded", Check = "visible" }];
 
     private static CacheEntry Entry(params RecordedAction[] actions) =>
         new()
@@ -31,6 +33,7 @@ public sealed class Trace1EntryTests
             Route = "/storage",
             EndRoute = "/storage",
             Actions = [.. actions],
+            Verify = [.. DefaultVerify()],
         };
 
     private static CacheEntry RoundTrip(CacheEntry entry)
@@ -209,68 +212,43 @@ public sealed class Trace1EntryTests
         Assert.Equal(JsonSerializer.Serialize(actions, EntryJson), JsonSerializer.Serialize(read.Actions, EntryJson));
     }
 
-    /// <summary>Partial port of "round-trips the postcondition: end path and end anchors": the port stores the end route, and the anchors are <c>appeared</c>.</summary>
+    /// <summary>Port of upstream's "round-trips replay checks and both locations without clipping a long query".</summary>
     [Fact]
-    public void Round_trips_the_end_route_and_the_appeared_anchors()
+    public void Round_trips_replay_checks_and_both_locations_without_clipping_a_long_query()
     {
-        var entry = Entry(
-            new RecordedAction
-            {
-                Kind = "tap",
-                Role = "button",
-                Name = "Save",
-            }
-        );
-        entry.EndRoute = "/settings";
-        entry.Appeared =
-        [
-            new RecordedTarget
-            {
-                Role = "status",
-                Name = "Marker",
-                Text = "saved",
-            },
-            new RecordedTarget { Text = "Playbook saved" },
-        ];
-
-        var read = RoundTrip(entry);
-
-        Assert.Equal("/settings", read.EndRoute);
-        Assert.Equal(
-            JsonSerializer.Serialize(entry.Appeared, EntryJson),
-            JsonSerializer.Serialize(read.Appeared, EntryJson)
-        );
-    }
-
-    [Fact]
-    public void Round_trips_both_sides_of_the_delta_anchor_states_included_and_a_long_location_whole()
-    {
-        var longPath = "/search?q=" + new string('x', 1_000);
-        var entry = Entry(
-            new RecordedAction
-            {
-                Kind = "tap",
-                Role = "button",
-                Name = "Save",
-            }
-        );
-        entry.Route = longPath;
-        entry.Appeared =
-        [
-            new RecordedTarget
+        var verify = new List<ReplayCheck>
+        {
+            new()
             {
                 Role = "switch",
                 Name = "Email notifications",
-                States = ["checked", "pressed"],
+                Check = "checked",
             },
-        ];
-        entry.Gone = [new RecordedTarget { Role = "listitem", Name = "Item A" }];
+            new()
+            {
+                TestId = "banner",
+                Check = "exact",
+                Expected = "Saved",
+            },
+        };
+        var startPath = "/search?q=" + new string('x', 1_000);
+        var entry = Entry(
+            new RecordedAction
+            {
+                Kind = "tap",
+                Role = "button",
+                Name = "Save",
+            }
+        );
+        entry.Route = startPath;
+        entry.EndRoute = "/settings";
+        entry.Verify = verify;
 
         var read = RoundTrip(entry);
 
-        Assert.Equal(longPath, read.Route);
-        Assert.Equal(["checked", "pressed"], Assert.Single(read.Appeared).States);
-        Assert.Equal(("listitem", "Item A"), (Assert.Single(read.Gone).Role, Assert.Single(read.Gone).Name));
+        Assert.Equal(startPath, read.Route);
+        Assert.Equal("/settings", read.EndRoute);
+        Assert.Equal(JsonSerializer.Serialize(verify, EntryJson), JsonSerializer.Serialize(read.Verify, EntryJson));
     }
 
     [Fact]
@@ -308,23 +286,19 @@ public sealed class Trace1EntryTests
             { "not an object", "\"nope\"" },
             {
                 "wrong schema version",
-                """{ "schema": 2, "actions": [{ "kind": "tap", "role": "button" }], "appeared": [], "gone": [] }"""
+                """{ "schema": 1, "actions": [{ "kind": "tap", "role": "button" }], "verify": [{ "text": "Upgraded", "check": "visible" }] }"""
             },
             {
                 "non-string descriptor field",
-                """{ "schema": 1, "actions": [{ "kind": "tap", "role": 7 }], "appeared": [], "gone": [] }"""
+                """{ "schema": 2, "actions": [{ "kind": "tap", "role": 7 }], "verify": [{ "text": "Upgraded", "check": "visible" }] }"""
             },
             {
-                "non-array anchors",
-                """{ "schema": 1, "actions": [{ "kind": "tap", "role": "button" }], "appeared": { "role": "status" }, "gone": [] }"""
+                "non-array verify",
+                """{ "schema": 2, "actions": [{ "kind": "tap", "role": "button" }], "verify": { "text": "Upgraded", "check": "visible" } }"""
             },
             {
-                "non-string anchor field",
-                """{ "schema": 1, "actions": [{ "kind": "tap", "role": "button" }], "appeared": [{ "text": 42 }], "gone": [] }"""
-            },
-            {
-                "non-array gone anchors",
-                """{ "schema": 1, "actions": [{ "kind": "tap", "role": "button" }], "appeared": [], "gone": { "role": "status" } }"""
+                "non-string verify field",
+                """{ "schema": 2, "actions": [{ "kind": "tap", "role": "button" }], "verify": [{ "text": 42, "check": "visible" }] }"""
             },
         };
 
@@ -347,7 +321,14 @@ public sealed class Trace1EntryTests
         RecordedAction[] actions = direction is null
             ? []
             : [new RecordedAction { Kind = "scroll", Direction = direction }];
-        var cache = new FixedCache(new CacheEntry { Route = "/storage", Actions = [.. actions] });
+        var cache = new FixedCache(
+            new CacheEntry
+            {
+                Route = "/storage",
+                Actions = [.. actions],
+                Verify = [.. DefaultVerify()],
+            }
+        );
 
         var step = await StepAsync(
             StorageWorld(),
@@ -364,26 +345,15 @@ public sealed class Trace1EntryTests
         );
     }
 
-    public static TheoryData<string> OverCap =>
-        [
-            "too many actions",
-            "oversized input value",
-            "oversized start path",
-            "too many anchors",
-            "too many gone anchors",
-            "unknown anchor state",
-            "unsorted anchor states",
-            "repeated anchor state",
-            "empty anchor states",
-        ];
+    public static TheoryData<string> OverCap => ["too many actions", "oversized input value", "oversized start path"];
 
     /// <summary>
-    /// Port of the "rejects %s" cases that name a cap or an anchor state. Difference: the port reads the entry at the replay, not in the
+    /// Port of the "rejects %s" cases that name a cap. Difference: the port reads the entry at the replay, not in the
     /// file store, so each is a miss with the reason <c>invalid-entry</c>, as the resize cases are.
     /// </summary>
     [Theory]
     [MemberData(nameof(OverCap))]
-    public async Task Rejects_an_entry_over_a_cap_or_with_malformed_anchor_states_as_a_miss(string label)
+    public async Task Rejects_an_entry_over_a_cap_as_a_miss(string label)
     {
         var tap = new RecordedAction
         {
@@ -391,14 +361,12 @@ public sealed class Trace1EntryTests
             Role = "button",
             Name = "Save marker",
         };
-        var entry = new CacheEntry { Route = "/storage", Actions = [tap] };
-        RecordedTarget Switch(params string[] states) =>
-            new()
-            {
-                Role = "switch",
-                Name = "On",
-                States = [.. states],
-            };
+        var entry = new CacheEntry
+        {
+            Route = "/storage",
+            Actions = [tap],
+            Verify = [.. DefaultVerify()],
+        };
         switch (label)
         {
             case "too many actions":
@@ -419,34 +387,6 @@ public sealed class Trace1EntryTests
             case "oversized start path":
                 entry.Route = "/" + new string('x', Trace.MaxTraceInputChars + 1);
                 break;
-            case "too many anchors":
-                entry.Appeared =
-                [
-                    .. Enumerable
-                        .Range(0, Trace.MaxTraceAnchors + 1)
-                        .Select(index => new RecordedTarget { Text = "a" + index }),
-                ];
-                break;
-            case "too many gone anchors":
-                entry.Gone =
-                [
-                    .. Enumerable
-                        .Range(0, Trace.MaxTraceAnchors + 1)
-                        .Select(index => new RecordedTarget { Text = "a" + index }),
-                ];
-                break;
-            case "unknown anchor state":
-                entry.Appeared = [Switch("focused")];
-                break;
-            case "unsorted anchor states":
-                entry.Appeared = [Switch("selected", "checked")];
-                break;
-            case "repeated anchor state":
-                entry.Appeared = [Switch("checked", "checked")];
-                break;
-            case "empty anchor states":
-                entry.Appeared = [Switch()];
-                break;
         }
 
         var step = await StepAsync(
@@ -464,6 +404,66 @@ public sealed class Trace1EntryTests
         );
     }
 
+    public static TheoryData<string> NonProvingChecks =>
+        [
+            "hidden alone cannot prove the action",
+            "a substring alone also accepts Not Paid",
+            "missing checks",
+            "no checks on a complete trace",
+            "invalid check alongside a valid one",
+        ];
+
+    /// <summary>Port of the new "rejects %s" verify cases of upstream's <c>trace-2 entry</c> describe.</summary>
+    [Theory]
+    [MemberData(nameof(NonProvingChecks))]
+    public void Rejects_checks_that_do_not_prove_the_action(string label)
+    {
+        var entry = Entry(
+            new RecordedAction
+            {
+                Kind = "tap",
+                Role = "button",
+                Name = "Upgrade",
+            }
+        );
+        switch (label)
+        {
+            case "hidden alone cannot prove the action":
+                entry.Verify =
+                [
+                    new ReplayCheck
+                    {
+                        Role = "button",
+                        Name = "Pay",
+                        Check = "hidden",
+                    },
+                ];
+                break;
+            case "a substring alone also accepts Not Paid":
+                entry.Verify =
+                [
+                    new ReplayCheck
+                    {
+                        TestId = "outcome",
+                        Check = "contains",
+                        Expected = "Paid",
+                    },
+                ];
+                break;
+            case "missing checks":
+                entry.Verify = null;
+                break;
+            case "no checks on a complete trace":
+                entry.Verify = [];
+                break;
+            case "invalid check alongside a valid one":
+                entry.Verify = [.. DefaultVerify(), new ReplayCheck { TestId = "banner", Check = "contains" }];
+                break;
+        }
+
+        Assert.Null(TraceRead.ReadTraceEntry(entry));
+    }
+
     /// <summary>Partial port of "rejects resize below the viewport limits" and "rejects resize above the viewport limits": a store may return both, and the replay treats each as a miss.</summary>
     [Theory]
     [InlineData("resize below the viewport limits", 100, 844)]
@@ -475,6 +475,7 @@ public sealed class Trace1EntryTests
             {
                 Route = "/storage",
                 Actions = [new RecordedAction { Kind = "resize", Size = new E2E.Engine.TraceViewport(width, height) }],
+                Verify = [.. DefaultVerify()],
             }
         );
 
@@ -506,8 +507,6 @@ public sealed class Trace1EntryTests
             "type with an invalid reference",
             "empty descriptor",
             "oversized descriptor field",
-            "empty anchor descriptor",
-            "oversized anchor field",
             "position alone does not name a target",
             "tap under a point whose node names nothing",
             "scroll with a target that names nothing",
@@ -572,12 +571,6 @@ public sealed class Trace1EntryTests
                         Name = oversized,
                     }
                 );
-                break;
-            case "empty anchor descriptor":
-                entry.Appeared = [new RecordedTarget()];
-                break;
-            case "oversized anchor field":
-                entry.Gone = [new RecordedTarget { Text = oversized }];
                 break;
             case "position alone does not name a target":
                 entry = Entry(
@@ -724,11 +717,10 @@ public sealed class Trace1EntryTests
 
     /// <summary>
     /// .NET-only: a node with no accessible name takes its label from its text, which can be longer than the descriptor budget; the recorded name
-    /// is bounded too, and the input purpose the recorder writes is kept (a password field is named by it). Anchors are bounded the same way,
-    /// so a projected anchor of a long status line reads back.
+    /// is bounded too, and the input purpose the recorder writes is kept (a password field is named by it).
     /// </summary>
     [Fact]
-    public void Bounds_a_nameless_nodes_label_and_an_anchor_text_and_keeps_the_input_purpose()
+    public void Bounds_a_nameless_nodes_label_and_keeps_the_input_purpose()
     {
         var nameless = new SemanticNode(
             new NodeRef("n2", ""),
@@ -752,27 +744,6 @@ public sealed class Trace1EntryTests
         Assert.True(target.Text?.Length <= Trace.MaxTraceDescriptorChars);
         Assert.Equal("password", target.InputPurpose);
         Assert.NotNull(TraceRead.ReadTraceEntry(entry));
-
-        var nodes = new Dictionary<string, SemanticNode>
-        {
-            ["n3"] = new SemanticNode(new NodeRef("n3", ""), Role: "status", Text: new string('z', 350)),
-        };
-        var anchors = Anchors.Project(nodes, text => text, text => text);
-        var status = new CacheEntry
-        {
-            Route = "/storage",
-            Actions =
-            [
-                new RecordedAction
-                {
-                    Kind = "tap",
-                    Role = "button",
-                    Name = "Save",
-                },
-            ],
-            Appeared = [.. anchors.Select(anchor => anchor.Target)],
-        };
-        Assert.NotNull(TraceRead.ReadTraceEntry(status));
     }
 
     /// <summary>.NET-only: a target text the stored action does not own (a tap's) is a miss, since only a <c>scrollUntil</c> reads it.</summary>

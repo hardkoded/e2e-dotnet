@@ -257,23 +257,47 @@ to change approach, five leave only `complete_step`; 6 consecutive `observe` or
 ## Replay keys and misses
 
 - The key holds the test and its class, the instruction and params, the
-  agent, and its `context`: renaming a test or class or rewording a goal
+  agent, its `context`, and the previous `ActAsync` call's key in the attempt:
+  renaming a test or class, rewording a goal, or changing an earlier act
   records it again. Changing the model still hits the entry. To judge a new
   model, record again without the cache. `ActResult.Cache.Reason` says why a
   replay missed (`no-entry`, `target-not-found`, `target-ambiguous`,
   `end-mismatch`, `gap`, `truncated`, ...).
-- A step that changes nothing on screen or in the route records nothing and
-  runs live every run. A `gap` (a mutating project tool, or a typed value the
-  agent read off the screen) is replayed up to the gap, then runs live. A
-  `truncated` recording (over 50 actions, a typed value over 4,096 characters
-  or holding a registered secret, or a control with no usable description)
-  never replays: split the step, or pass the secret as a `Secret`.
+- When the agent finishes an `ActAsync`, it names up to six `ReplayCheck`
+  checks that prove the step worked. While recording, the model is asked to
+  read the result of its last action before calling `complete_step`, and to
+  write `verify` from that result; a verdict sent in the same turn as its last
+  action can pass live but cannot supply replay checks. Every check must pass,
+  at least one must be new since the step reached the final screen, and no
+  unexpected alert may have appeared. A step with no valid checks, or whose
+  checks don't prove its last action, records nothing and runs live every run.
+  If the engine couldn't confirm an action took effect, the step also stays
+  uncached. A `gap` (a mutating project tool, or a typed value the agent read
+  off the screen) is replayed up to the gap, then runs live. A `truncated`
+  recording (over 50 actions, a typed value over 4,096 characters or holding a
+  registered secret, a control with no usable description, or a container
+  label over 300 characters or holding a learned secret) never replays, and
+  neither does a recording that stopped at a gap: both are written with empty
+  `verify` checks. Split the step, or pass the secret as a `Secret`. When the
+  engine cuts off the accessibility tree, the step is not recorded: check the
+  step's `Cache.Detail`.
+- A recording replays only when its checks hold on the recorded route. An alert
+  seen during recording can appear again before the same action; a new or
+  changed alert stops replay. If the result already showed before the next
+  action, replay stops before dispatching it. After a replayed action where the
+  checks do not hold (`end-mismatch`), the executor runs in verify-only mode:
+  it only observes and screenshots and judges whether the step took effect,
+  without acting again. A passing test saves its completed acts; when a test
+  fails later, a later passing locator matcher, `locator.WaitForAsync`,
+  `Agent.AssertAsync`, or `Agent.WaitForAsync` keeps them. `Expect.Poll` and
+  plain-value checks confirm nothing.
 
 ## Replay cache habits
 
 - The trace page says what became of a step's recording (`recording saved`,
-  `recording kept`, `recording not saved: no check passed after this step`,
-  `recording deleted ...`, `nothing recorded: ...`).
+  `recording kept`, `recording not saved ...`, `recording deleted ...`,
+  `nothing recorded ...`), and a failed cache write reports its error in the
+  step detail.
 - While you fix a test, keep the cache on so confirmed goals replay (topic
   `debugging`, "Rerunning a test while you fix it"). Use `"cache": { "mode":
   "off" }` to rule out a stale replay (topic `debugging`, "Tools") and for
@@ -281,13 +305,17 @@ to change approach, five leave only `complete_step`; 6 consecutive `observe` or
 - Only the first attempt replays, except under `cache.strict`, where a retry
   replays too. Otherwise a `[Retry]` attempt runs live and still records.
 - Commit `.e2e/cache/` to share replays with CI and teammates.
-  `cache.strict` in CI means `ActAsync` never calls a model: a recording that
-  no longer replays fails with `REPLAY_STALE` (also under an old key; topic
-  `running`), and a step with none, or with a `gap` or `truncated` one, with
-  `REPLAY_MISSING`. Record with a `read-write` run with `cache.strict` set to
-  false, then commit; a step with a `gap` or `truncated` recording has to be
-  rewritten instead. `cache.strict` with the cache off is `INVALID_CONFIG`.
-  `AssertAsync`, `WaitForAsync`, and `ExtractAsync` still call their model.
+  `cache.strict` in CI means `ActAsync` never calls a model: a recording whose
+  checks hold replays, and one that no longer replays (its checks fail, its
+  key changed, or it is invalid or unreadable) fails with `REPLAY_STALE` (also
+  under an old key; topic `running`), and a step with none, with a `gap` or
+  `truncated` one, or with no complete accessibility tree fails with
+  `REPLAY_MISSING`. A `no-entry` hint adds to check its cache detail for an
+  incomplete accessibility tree or missing checks. Record with a `read-write`
+  run with `cache.strict` set to false, then commit; a step with a `gap` or
+  `truncated` recording has to be rewritten instead. `cache.strict` with the
+  cache off is `INVALID_CONFIG`. `AssertAsync`, `WaitForAsync`, and
+  `ExtractAsync` still call their model.
 
 ## ActAsync hooks
 

@@ -18,7 +18,7 @@ public sealed class WhatAnElectronTargetSharesWithTheWebTests : TestbedTest
     {
         await base.InitializeAsync();
         await App.OpenAsync();
-        await ElectronContext.EvaluateAsync("() => globalThis.testbedOpen('controls.html')");
+        await ElectronApp.EvaluateAsync("() => globalThis.testbedOpen('controls.html')");
         await Expect.That(Screen.GetByRole("heading", "Controls")).ToBeVisibleAsync();
     }
 
@@ -128,7 +128,7 @@ public sealed class WhatAnElectronTargetSharesWithTheWebTests : TestbedTest
     public async Task Says_the_app_did_not_answer_when_its_main_process_is_too_busy_to_list_its_downloads()
     {
         // The main process loops for two seconds once this call has returned.
-        await ElectronContext.EvaluateAsync(
+        await ElectronApp.EvaluateAsync(
             "() => { setTimeout(() => { const until = Date.now() + 2000; while (Date.now() < until); }, 0); }"
         );
         var blocked = await RefusedAsync(() =>
@@ -201,7 +201,7 @@ public sealed class WhatAnElectronTargetSharesWithTheWebTests : TestbedTest
     [Fact]
     public async Task Captures_a_window_the_app_keeps_hidden()
     {
-        await ElectronContext.EvaluateAsync("({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.hide()");
+        await ElectronApp.EvaluateAsync("({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.hide()");
         Assert.True(new FileInfo(await Screen.ScreenshotAsync("hidden")).Length > 1000);
     }
 }

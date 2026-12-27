@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Runtime.Versioning;
+using E2E.Electron.Tests.Support;
 using E2E.Engine;
 
 namespace E2E.Electron.Tests.Engine;
@@ -55,47 +56,12 @@ public sealed class ElectronTests
         }
     }
 
-    /// <summary>Upstream's <c>testSteps</c> (<c>helpers/steps.ts</c>): a step builder for an extension that never runs a step.</summary>
-    private sealed class NoSteps : EngineStepFactory
-    {
-        public override Func<Task<TResult>> Step<TResult>(
-            EngineStepOptions options,
-            Func<EngineCall, Task<TResult>> run
-        ) => throw new NotSupportedException();
+    private static EngineExtension Extension(EngineSessionHandle handle) =>
+        handle.Extend!(new TestSteps(TimeSpan.FromSeconds(5)), TestSteps.Screen());
 
-        public override Func<T1, Task<TResult>> Step<T1, TResult>(
-            EngineStepOptions options,
-            Func<EngineCall, T1, Task<TResult>> run
-        ) => throw new NotSupportedException();
-
-        public override Func<T1, T2, Task<TResult>> Step<T1, T2, TResult>(
-            EngineStepOptions options,
-            Func<EngineCall, T1, T2, Task<TResult>> run
-        ) => throw new NotSupportedException();
-    }
-
-    /// <summary>The screen an extension is built over: the app never launches, so nothing reads it.</summary>
-    private static WindowScreen NewScreen()
-    {
-        var windowEngine = new LocatorEngine(
-            new LocatorEngineOptions
-            {
-                Observe = _ => throw new NotSupportedException(),
-                Locate = (_, _, _) => throw new NotSupportedException(),
-                Perform = (_, _, _, _) => throw new NotSupportedException(),
-                Cancellation = () => CancellationToken.None,
-                ActionTimeout = TimeSpan.FromSeconds(5),
-                AssertionTimeout = TimeSpan.FromSeconds(5),
-            }
-        );
-        return new WindowScreen(windowEngine, () => { }, null, windowEngine.Swipe);
-    }
-
-    private static EngineExtension Extension(EngineSessionHandle handle) => handle.Extend!(new NoSteps(), NewScreen());
-
-    /// <summary>The user-data directory a handle's app runs on, read through what it adds to <c>context</c>.</summary>
+    /// <summary>The user-data directory a handle's app runs on, read through what it adds to <c>app</c>.</summary>
     private static string DataDirectory(EngineSessionHandle handle) =>
-        ((ElectronContextMembers)Extension(handle).Context!).UserDataDir;
+        ((ElectronApp)Extension(handle).App!).UserDataDir;
 
     [Fact]
     public async Task Opens_a_plain_handle_with_the_operations_of_a_Chromium_window_driven_over_the_DevTools_protocol()
@@ -253,37 +219,34 @@ public sealed class ElectronTests
     }
 
     [Fact]
-    public async Task Partial_Adds_the_app_members_to_context_its_versions_to_metadata_and_keeps_electron_as_the_deprecated_alias()
+    public async Task Adds_the_app_members_to_app_dialogs_and_downloads_to_context_its_versions_to_metadata_without_fixture_aliases()
     {
         await using var started = await Started.StartAsync();
         var handle = await started.Worker.Open(new EngineOpenOptions());
         var extension = Extension(handle);
-        // The members sit on one object, which `context.Members<ElectronContextMembers>()` reads: a C# object takes no members at run time (COMPATIBILITY.md).
-        var members = Assert.IsType<ElectronContextMembers>(extension.Context);
-        // The deprecated alias keeps the window members and the locator; the context leaves them out.
-        var alias = Assert.IsType<Electron>(extension.Aliases!["electron"]);
-        var names = typeof(ElectronContextMembers)
-            .GetMembers(
-                System.Reflection.BindingFlags.Public
-                    | System.Reflection.BindingFlags.Instance
-                    | System.Reflection.BindingFlags.DeclaredOnly
-            )
-            .Select(m => m.Name)
-            .ToHashSet(StringComparer.Ordinal);
-        Assert.DoesNotContain("LaunchAsync", names);
-        foreach (var deprecated in new[] { "Windows", "Locator" })
-        {
-            Assert.DoesNotContain(deprecated, names);
-            Assert.Contains(deprecated, typeof(Electron).GetMembers().Select(m => m.Name));
-        }
-
-        Assert.NotNull(members.Expect);
-        Assert.NotNull(alias.Expect);
+        // The members sit on one object each, which `Members<T>()` reads: a C# object takes no members at run time (COMPATIBILITY.md).
+        Assert.IsType<ElectronApp>(extension.App);
+        Assert.IsType<ElectronContextMembers>(extension.Context);
+        Assert.Equal(["EvaluateAsync", "Menu", "UserDataDir"], PublicMembers(typeof(ElectronApp)));
+        Assert.Equal(["OnDialogAsync", "WaitForDownloadAsync"], PublicMembers(typeof(ElectronContextMembers)));
+        Assert.NotNull(handle.OpenApp);
         // Before the app first launched, only an installed binary's version is known, and the Chromium version is not.
         var metadata = Assert.IsType<ElectronMetadata>(extension.Metadata);
         Assert.Null(metadata.Chromium);
-        Assert.Equal(["Chromium", "Version"], typeof(ElectronMetadata).GetProperties().Select(p => p.Name).Order());
+        Assert.Equal(["Chromium", "Version"], PublicMembers(typeof(ElectronMetadata)));
     }
+
+    private static string[] PublicMembers(Type type) =>
+        [
+            .. type.GetMembers(
+                    System.Reflection.BindingFlags.Public
+                        | System.Reflection.BindingFlags.Instance
+                        | System.Reflection.BindingFlags.DeclaredOnly
+                )
+                .Where(member => member is not System.Reflection.MethodInfo { IsSpecialName: true })
+                .Select(member => member.Name)
+                .Order(StringComparer.Ordinal),
+        ];
 
     // Partial: the port has no runtime that opens handles, so there is no `released` callback to check.
     [FactSkipOnWindowsOrRoot]

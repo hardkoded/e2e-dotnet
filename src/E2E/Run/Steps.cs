@@ -429,6 +429,9 @@ internal sealed record StepProgress
     /// <summary>End.</summary>
     public StepStatus? Status { get; init; }
 
+    /// <summary>End: whether the step checks state, so its failure implicates the recordings before it.</summary>
+    public bool Verifies { get; init; }
+
     /// <summary>End.</summary>
     public long DurationMs { get; init; }
 

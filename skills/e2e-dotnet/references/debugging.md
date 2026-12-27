@@ -71,10 +71,11 @@ screen the agent reads, call `await screen.DebugAsync()` in the test, or
   so a missing locator fails in 5 s instead of 30 s. Keep it above the slowest
   screen load; a call's own `Timeout` wins; `Expect` defaults to 5 s.
 - Keep the replay cache on (`read-write` locally; never `E2E_NO_CACHE=1` on
-  every edit). A failed run keeps every `ActAsync` that a wait or check
-  confirmed after it, and reruns only the new, changed, failed, or handed-off
-  goals. Give the command a timeout longer than the test: a killed run saves
-  nothing.
+  every edit). A passing `ActAsync` records its own replay checks; a failed
+  run keeps every `ActAsync` whose checks passed and that a later wait or
+  check confirmed, and reruns only the new, changed, failed, handed-off, or
+  unconfirmed goals. A step with no valid replay checks is never saved. Give
+  the command a timeout longer than the test: a killed run saves nothing.
 - Do not rename the test, its class, a goal's instruction, its `Params`, or the
   agent's `context` once a goal passes: each is part of the cache key. Fixing a
   locator or an assertion keeps the recordings.
@@ -153,16 +154,21 @@ docs/reference/errors.mdx ("Common errors"). The ones you meet most:
 - `MODEL_UNAVAILABLE`, `MODEL_PROVIDER_FAILED`: configure the model or key the
   message names (an unset key variable is `MODEL_UNAVAILABLE`, a rejected key
   or a network failure `MODEL_PROVIDER_FAILED`); never rewrite tests to get around it.
-- `REPLAY_STALE`: rerun once in `read-write` mode without `cache.strict`,
-  commit the changed entry.
-- `REPLAY_MISSING`: `cache.strict` is on and the step has no recording that
-  replays whole (including a read-only tool that threw, or returned different
-  or uncacheable output), the store can't be read, or the executor sets
+- `REPLAY_STALE`: `cache.strict` is on and the recording no longer replays
+  (its checks fail, its key changed, or it is invalid or unreadable); rerun
+  once in `read-write` mode without `cache.strict`, commit the changed entry.
+- `REPLAY_MISSING`: `cache.strict` is on and the step has no complete replayable
+  recording (missing, `truncated`, or with a gap, including a read-only tool
+  that threw or returned different or uncacheable output), the store can't be
+  read, the screen gave no complete accessibility tree, or the executor sets
   `ExecutorCache.Off`. Do what the message says: record it in a `read-write`
-  run without `cache.strict` and commit the new entry; rerun or re-record
-  read-write when a read-only tool threw or changed output for good; rewrite a
-  step with a `gap` or `truncated` recording; restore access to the store; run
-  an `ExecutorCache.Off` executor without strict.
+  run without `cache.strict` and commit the new entry; if a live run saved
+  nothing, check its cache detail for an incomplete accessibility tree or
+  missing checks; rerun or re-record read-write when a read-only tool threw or
+  changed output for good; rewrite a step with a `gap` or `truncated`
+  recording; restore access to the store; run an `ExecutorCache.Off` executor
+  without strict. If a step only checks the screen, use `Agent.AssertAsync` or
+  a locator assertion instead.
 - A replay miss outside `cache.strict` is not a failure: the step runs live
   and records again; `ActResult.Cache.Reason` says why.
 
@@ -195,7 +201,7 @@ Full reference: docs/features/video.md.
 | Do | When |
 | --- | --- |
 | `E2E_HEADLESS=0 dotnet test --filter ...` | Watch the failing test in a visible browser |
-| `"cache": { "mode": "off" }` | Rule out a stale replay, for one run, not every rerun. A failed run deletes the replay that ran into the failure and keeps the ones a check confirmed, so rerun with the cache on first. If the failure repeats after a kept replay and the `off` run passes, tighten the next check or wait after that goal so a stale replay fails it and is deleted |
+| `"cache": { "mode": "off" }` | Rule out a stale replay, for one run, not every rerun. A failed run deletes the replay that ran into the failure and keeps the ones a later check confirmed, so rerun with the cache on first. If the failure repeats after a kept replay and the `off` run passes, tighten the next check or wait after that goal so a stale replay fails it and is deleted |
 | `"actionTimeout": 5000` | A wrong locator fails in 5 s instead of 30 s (`assertionTimeout` for `Expect`). Keep it above the slowest screen load |
 | `E2E_VIDEO=retain-on-failure` | Watch the failed attempt |
 | `Screen.StartRecordingAsync()`, then `Screen.StopRecordingAsync()` | One transition as a video; fails while the test's `video` records |

@@ -57,13 +57,10 @@ public sealed class AMadeContextsOwnChecksAndANameTakenAgainTests(
     }
 
     [Fact]
-    public void Saves_a_recording_that_only_a_check_of_the_made_context_confirmed_and_none_that_nothing_confirmed()
+    public void Saves_verified_recordings_with_and_without_a_later_assertion_on_the_client()
     {
         Assert.Equal([("reviewer", R.CacheWrite.Saved)], ActsOf("only the made context checks what its agent did"));
-        Assert.Equal(
-            [("reviewer", R.CacheWrite.Unconfirmed)],
-            ActsOf("nothing checks what the made context's agent did")
-        );
+        Assert.Equal([("reviewer", R.CacheWrite.Saved)], ActsOf("nothing checks what the made context's agent did"));
     }
 
     [Fact]
@@ -77,7 +74,7 @@ public sealed class AMadeContextsOwnChecksAndANameTakenAgainTests(
             .OrderBy(entry => entry.Actor, StringComparer.Ordinal)
             .ThenBy(entry => entry.CallIndex)
             .ToList();
-        Assert.Equal([("Guest", 0), ("guest~2", 0), ("reviewer", 0)], recorded);
+        Assert.Equal([("Guest", 0), ("guest~2", 0), ("reviewer", 0), ("reviewer", 0)], recorded);
         var videos = RunProject
             .ResultByTitle(run.Outcome, title)
             .Attempts[0]

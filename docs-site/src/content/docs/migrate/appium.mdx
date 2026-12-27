@@ -108,7 +108,7 @@ public sealed class LoginTests : MobileAppTest
 
 For xUnit v3, use `E2E.Mobile.XUnit.V3` and `[Fact]`.
 
-Where a run of scripted taps breaks often, one `Agent.ActAsync` goal can replace it. The [replay cache](/features/caching/) records its actions once a later check passes, and the next run replays them without a model call. A password belongs in [configured credentials](/features/signing-in/), which the model never sees:
+Where a run of scripted taps breaks often, one `Agent.ActAsync` goal can replace it. The [replay cache](/features/caching/) records its actions once the step passes with checks that prove it worked, and the next run replays them without a model call. A password belongs in [configured credentials](/features/signing-in/), which the model never sees:
 
 ```csharp
 var ada = Credentials.User("ada");

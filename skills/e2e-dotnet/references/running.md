@@ -64,11 +64,18 @@ Entries live under `cache.dir` (`.e2e/cache/`). `e2e cache ls`, `stats`, and
 `clear` manage them; `E2E_NO_CACHE=1` runs with the cache off. Topic `agent`
 explains what is recorded.
 
-With `cache.strict`, `ActAsync` never calls the model: a recording that no
-longer replays fails (`REPLAY_STALE`), and so does a step with no replayable
-recording (`REPLAY_MISSING`). `cache.strict` with the cache `off` is
-`INVALID_CONFIG`. Secret values never enter entries. The key, upgrades, and
-re-recording: docs/features/caching.md, "Cache keys and strict mode".
+With `cache.strict`, `ActAsync` never calls the model: a recording whose
+replay checks hold replays; one that no longer replays (its checks fail, its
+key changed, or it is invalid or unreadable) fails (`REPLAY_STALE`), and a
+step with no complete replayable recording (none, a `gap` or `truncated` one,
+or no complete accessibility tree) fails (`REPLAY_MISSING`). A step that was
+never saved because it had no valid checks also fails with `REPLAY_MISSING`;
+if a live run saved nothing, check its cache
+detail for an incomplete accessibility tree or missing checks. `AssertAsync`,
+`WaitForAsync`, and `ExtractAsync` still call the model. `cache.strict` with
+the cache `off` is `INVALID_CONFIG`. Secret values never enter entries. The
+key, upgrades, and re-recording: docs/features/caching.md, "Cache keys and
+strict mode".
 
 Full reference: docs/features/caching.md, docs/reference/environment.mdx.
 
@@ -100,6 +107,16 @@ Full reference: docs/features/caching.md, docs/reference/environment.mdx.
   `AttemptFinishedEvent` around each ordinary attempt (serial members report
   through `SerialGroupEvent`). A `RunEvent` survives `System.Text.Json` with
   its default options, `type` naming the fact, so it can be written out as is.
+- What a test writes to `Console.Out` or `Console.Error` while a reporter
+  listens reaches `OnEvent` as `OutputEvent` (`Stream`, `Text`, and the `Pair`
+  that names the test), redacted; the test framework still gets the text as
+  written. `TestContext.Out`, `ITestOutputHelper` and loggers are not told.
+- A result's `source` is the line that declares the test, as is the `Source`
+  (`File`, `Line`, `Column`) of each test a `CollectedEvent` lists. xUnit v3
+  and TUnit give the line of the test's attribute (column 1). NUnit records no
+  line, so it is the first line of the test method's body, from the assembly's
+  portable PDB. When nothing names the line, a result takes the line of its
+  first step, and `Source` is null.
 - A `NoticeEvent` has `Level` (`Info` or `Warning`), `Source` (such as
   `ServiceNoticeSource(Name)`, `FilterNoticeSource(Name)`,
   `PrepareNoticeSource(Target)`, `WorkerNoticeSource(Target)` or

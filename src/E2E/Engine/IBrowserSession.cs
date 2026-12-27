@@ -496,3 +496,8 @@ public sealed record RouteContinueOverrides
 
     public string? PostData { get; init; }
 }
+
+/// <summary>The browser a web <see cref="EngineSessionHandle"/> drives. .NET-only shape of upstream's <c>WEB_SURFACE</c> (<c>web/browser.ts</c>).</summary>
+/// <param name="Session">The attempt's browser session.</param>
+/// <param name="DeviceScaleFactor">The scale a <c>context.setViewport</c> step records: upstream's <c>settings.deviceScaleFactor ?? 1</c>.</param>
+internal sealed record WebSurface(IBrowserSession Session, double DeviceScaleFactor);

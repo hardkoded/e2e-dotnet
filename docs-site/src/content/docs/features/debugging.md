@@ -47,6 +47,8 @@ jq '.run.results[] | select(.status != "passed") | .attempts[-1]
 
 `run.exitCode` is the worst exit code of the results: 1 for a failed test, or the category of an attempt error when worse (2 `configuration`, 3 `infrastructure`, 4 `internal`), and 130 for an interruption. A failed cleanup adds the category of its `cleanup` error, even when the test passed. `run.status` is `passed`, `failed`, `interrupted`, `error`, or `blocked`. `run.errors` holds run-level failures; `run.summary` counts `passed`, `failed`, `interrupted`, `flaky`, and `skipped`, which add up to `selected`.
 
+A result's `source` (`{ file, line, column }`) is the line that declares the test, as is the `Source` of each test a `CollectedEvent` lists. xUnit v3 and TUnit give the line of the test's attribute (column 1). NUnit records no line, so it is the first line of the test method's body, from the assembly's portable PDB. When nothing names the line, a result takes the line of its first step, and `Source` is null.
+
 The last attempt of each failed result holds `error` (code, message, source
 line, assertion details), `failure` (screen and screenshot artifact ids, `url`,
 locator candidates), `steps` (the calls that led to it: `events` for what a step

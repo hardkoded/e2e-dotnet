@@ -120,9 +120,28 @@ public sealed class TapOnlyTests : E2ETest
   to the list `Tools` returns, and start `System` with `DefaultAgent.BaseRules`.
   An action names its node by the id alone, as `target` (`drag` also takes `to`).
 - An executor that drives a model outside the loop gets the built-in verdict
-  from `AgentTools.CreateVerdictTool(context.Step.Kind)`: give the model its
-  `Tool` and `AgentTools.VerdictRules`, run each `complete_step` call with
-  `Execute(call)`, and return `Verdict` once `Concluded`.
+  from `AgentTools.CreateVerdictTool(context.Step.Kind, new VerdictToolOptions { RecordChecks = context.RecordChecks })`:
+  give the model its `Tool` and `AgentTools.VerdictRules`, run each
+  `complete_step` call with `Execute(call)`, and return `Verdict` once
+  `Concluded`. `VerdictToolOptions.Checks = true` offers `verify` without the
+  session's check recording.
+- A passed `ActAsync` verdict can set `StepVerdict.Verify` to `ReplayCheck`
+  values that prove the step worked. e2e tests them against the screen before
+  it saves the recording, and a step without valid checks isn't cached.
+- When `context.RecordChecks` is set, the model can send a check like
+  `{ "node": "n42", "check": "exact", "expected": "Order confirmed" }` in
+  `complete_step`. The runner resolves the observed node to a durable locator.
+  A rejected check returns a reason the model reads and leaves the verdict open
+  for correction: it can observe again and correct the checks, but cannot
+  repeat the action. Omit `verify` to finish a successful step without
+  recording it. An executor returning a `StepVerdict` directly supplies durable
+  `ReplayCheck` locators in `Verify`.
+- When `context.VerifyOnly` is true, inspect the current screen and return a
+  verdict. Do not repeat actions: the runtime refuses every mutating action.
+  This happens after a replay's checks did not confirm its outcome after
+  replayed actions (`end-mismatch`), and while a rejected verify proposal is
+  being corrected. Only `observe`, `screenshot`, and non-mutating project tools
+  are offered. Check `ReplayedPrefix` for what ran.
 - `StepExecutors.DefineExecutor(executor)` returns the executor as its own
   type, so a custom executor keeps its members where an `IStepExecutor` is
   expected. `DefaultAgent.CreateBuiltInAgent(new BuiltInAgentOptions { ... })`
@@ -134,10 +153,13 @@ public sealed class TapOnlyTests : E2ETest
 - `Cache` sets how the executor's acts use the replay cache: `Inherit` (the
   default) replays a recorded step without calling the executor, and when a
   replay stops part way the executor gets `ReplayedPrefix` and must continue
-  from the current screen. When replay ran read-only tools from
+  from the current screen. When a replay's checks did not confirm its outcome
+  after actions ran, `VerifyOnly` is true and the executor only inspects and
+  judges the current screen. When replay ran read-only tools from
   `context.Step.Tools`, each call's entry in `ReplayedPrefix.ReplayedActions`
   includes the tool's trimmed JSON output when it holds no secret.
-  `ExecutorCache.Off` never replays or records.
+  `ExecutorCache.Off` never replays or records. Assertion steps are never
+  cached.
 - On an agent with an executor, `AssertAsync` goes to it as a step with `Kind`
   `Assert` (an exploring one too). An assertion step may only read: the
   runtime refuses any action but `observe`, `screenshot`, `scroll`, and

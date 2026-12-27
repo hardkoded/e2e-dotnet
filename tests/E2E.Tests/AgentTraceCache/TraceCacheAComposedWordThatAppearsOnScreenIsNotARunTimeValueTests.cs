@@ -12,7 +12,7 @@ namespace E2E.Tests.AgentTraceCache;
 /// <summary>
 /// Upstream's <c>describe('trace cache: a composed word that appears on screen is not a run-time value')</c>, run in two sessions over one
 /// cache directory through the real web engine. Upstream's recorded action name <c>type</c> is the port's <c>fill</c> kind, and
-/// <c>endAnchors</c> is the entry's <c>Appeared</c>.
+/// <c>verify</c> is the entry's <c>Verify</c>.
 /// </summary>
 [Collection(BrowserCollection.Name)]
 public sealed class TraceCacheAComposedWordThatAppearsOnScreenIsNotARunTimeValueTests
@@ -30,7 +30,19 @@ public sealed class TraceCacheAComposedWordThatAppearsOnScreenIsNotARunTimeValue
             Assert.Equal(2, fields.Count);
             await context.Actions.TypeAsync(new ExecutorTarget(fields[0]), "one", token);
             await context.Actions.TypeAsync(new ExecutorTarget(fields[1]), "two", token);
-            return Passed("filled both fields");
+            return Passed("filled both fields") with
+            {
+                Verify =
+                [
+                    new ReplayCheck
+                    {
+                        Role = "status",
+                        Name = "Filled",
+                        Check = "exact",
+                        Expected = "one+two",
+                    },
+                ],
+            };
         }) { Version = "test" };
 
     private static async Task<ActResult> RunAsync(string directory, string appUrl, Action onRun)
@@ -72,7 +84,16 @@ public sealed class TraceCacheAComposedWordThatAppearsOnScreenIsNotARunTimeValue
         // "one" sits inside "Row one" on screen, and is still the model's own word: neither fill is recorded as a run-time value gap.
         Assert.Equal(["fill", "fill"], entry.Actions.Select(action => action.Kind));
         Assert.Equal(["one", "two"], entry.Actions.Select(action => action.Value));
-        Assert.Contains(entry.Appeared, anchor => anchor is { Role: "status", Name: "Filled", Text: "one+two" });
+        Assert.Contains(
+            new ReplayCheck
+            {
+                Role = "status",
+                Name = "Filled",
+                Check = "exact",
+                Expected = "one+two",
+            },
+            entry.Verify!
+        );
 
         runs = 0;
         var second = await RunAsync(directory, pages.Url, () => runs++);

@@ -10,7 +10,7 @@ namespace E2E.Reports;
 /// Structured run events: the run's single event spine (upstream's <c>run/events.ts</c>), as a <see cref="Reporter"/> sees it through
 /// <see cref="Reporter.OnEvent"/>. The list reporter consumes the same stream (<c>ListReporter.Handle</c>), so no two consumers can drift. The
 /// port's test run fixtures and sessions emit them: the run's start, plan, notices, setup steps, started tests, step progress, finished tests, errors,
-/// interrupts, and end. An exploration (<see cref="Explore.ExploreAsync"/>) emits its progress as <see cref="ExploreEvent"/>. <c>output</c> is defined and the list reporter prints it, but nothing emits it (the test framework captures stdout). A new event type may be added, so a reporter handles the ones it
+/// interrupts, and end. An exploration (<see cref="Explore.ExploreAsync"/>) emits its progress as <see cref="ExploreEvent"/>. What a test writes to <see cref="Console.Out"/> or <see cref="Console.Error"/> is told as <c>output</c>. A new event type may be added, so a reporter handles the ones it
 /// knows and ignores the rest.
 /// </summary>
 /// <param name="Seq">The event's place in the run's order, from 1. Upstream's <c>seq</c>.</param>
@@ -123,6 +123,9 @@ public sealed record CollectedTestInfo
 
     public IReadOnlyList<string> Tags { get; init; } = [];
 
+    /// <summary>Where the test is declared; null when it recorded none.</summary>
+    public Reports.ReportSource? Source { get; init; }
+
     /// <summary>Set when the test belongs to a serial group.</summary>
     public string? SerialId { get; init; }
 
@@ -194,9 +197,11 @@ public enum OutputStream
 public sealed record OutputPair(string TestId, string Agent, int Repeat);
 
 /// <summary>
-/// Upstream's <c>output</c> fact: text a test wrote to stdout or stderr, as one write on <paramref name="Target"/>. <paramref name="Pair"/> is the
-/// test executing at the time, or null for output between tests. The list reporter prints it above its live window. The port's test framework
-/// captures stdout, so nothing in the port emits it yet.
+/// Upstream's <c>output</c> fact: text a test wrote to <see cref="Console.Out"/> or <see cref="Console.Error"/> while a reporter listens, redacted,
+/// on <paramref name="Target"/>. <paramref name="Text"/> is a chunk of the redacted stream, whose boundaries need not match the writes: what could be
+/// the start of a secret is held until the next write. <paramref name="Pair"/> is the test
+/// executing at the time, or null for output between tests. The list reporter prints it above its live window. The test framework still gets
+/// the text as it was written. What is written outside an e2e session in a test framework's process has no target and is not told.
 /// </summary>
 public sealed record OutputEvent(string Target, OutputPair? Pair, OutputStream Stream, string Text) : RunEventFact;
 

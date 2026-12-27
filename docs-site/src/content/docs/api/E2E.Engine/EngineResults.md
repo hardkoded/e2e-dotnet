@@ -39,8 +39,8 @@ public static EngineExtension CheckExtension(EngineExtension? value, string engi
 ```
 
 
-An `Extend` result held to its shape, so a wrong one fails where the engine built it, not as a missing member later: an alias must
-be one of `DeprecatedContextAliases`, and an object. Upstream's `checkExtension`.
+An `Extend` result held to its shape, so a wrong one fails where the engine built it, not as a missing member later. Upstream's
+`checkExtension`.
 
 **Parameters**
 

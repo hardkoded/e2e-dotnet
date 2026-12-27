@@ -62,7 +62,7 @@ public sealed class ScreensTests
         var pid = await app.EvaluateAsync<int>("() => process.pid");
         await app.Context.WaitForScreenAsync(new ScreenMatcher { Title = "Third" });
 
-        await app.Electron.EvaluateAsync(
+        await app.ElectronApp.EvaluateAsync(
             """
             ({ app }) => new Promise((resolve) => {
               app.once('before-quit', () => resolve());

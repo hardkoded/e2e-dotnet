@@ -239,7 +239,8 @@ internal static class StrayRejections
     private const int LooksAfterClose = 8;
 
     /// <summary>Tells the operator of a rejection that landed once every session closed; stderr by default.</summary>
-    public static Action<string> Warn { get; set; } = message => Console.Error.WriteLine("e2e: [warning] " + message);
+    public static Action<string> Warn { get; set; } =
+        message => E2E.OutputCapture.Error.WriteLine("e2e: [warning] " + message);
 
     /// <summary>Starts taking the tasks the process left faulted. Once; before any session ran a test, they are the process's own.</summary>
     public static void Install()
@@ -254,6 +255,8 @@ internal static class StrayRejections
             _installed = true;
         }
 
+        // Before the handler below can warn from the finalizer thread.
+        ConsoleLocks.KeepErrorWriter();
         AppDomain.CurrentDomain.FirstChanceException += (_, args) =>
         {
             var id = E2E.Attempts.CurrentAttempt()?.AttemptId;

@@ -823,7 +823,7 @@ public static class Explore
                 _failed = true;
                 try
                 {
-                    Console.Error.WriteLine(
+                    E2E.OutputCapture.Error.WriteLine(
                         "e2e: onEvent threw: " + cause.Message + "; ignoring it for the rest of the run"
                     );
                 }

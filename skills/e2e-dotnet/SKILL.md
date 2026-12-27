@@ -8,7 +8,8 @@ description: Writes, runs, and debugs end-to-end tests for web apps with the .NE
 An `E2ETest` opens the app in Chromium. `Agent.ActAsync` drives one goal with
 a model; `Agent.AssertAsync`, `Agent.WaitForAsync`, and `Agent.ExtractAsync`
 judge the screen. `Screen`, `App`, `WebContext`, and `Expect` make exact
-interactions and checks without a model. A verified agent step is recorded
+interactions and checks without a model. A passing agent step records its
+replay checks and replays without a model call when they hold.
 
 ## Start here: pick the reference for the job
 
@@ -47,7 +48,7 @@ e2e-dotnet repo and online at https://www.hardkoded.com/e2e-dotnet/reference/cli
 Pages under `docs/api/` are the generated API reference. Read the page only
 when you need an option, matcher, or flag the reference does not show. Details
 the references leave out live in the docs pages `reference/config` (targets,
-secrets, reporters (a terminal reporter overrides `Reporter.Interactive`; without one the run prints its run errors to stderr), the artifact store), `reference/test-behavior`
+secrets, reporters (a terminal reporter overrides `Reporter.Interactive`; without one the run prints its run errors to stderr; a reporter gets what a test writes to `Console.Out`/`Error` as a redacted `OutputEvent`, and the test framework still gets the text as written), the artifact store), `reference/test-behavior`
 (waits, scrolling, engine failures, URL patterns, expected failures),
 `reference/agent` (instructions, point tools, hooks, custom models, action tools,
 judgments), `features/project-tools`, `features/custom-executors`,
@@ -68,8 +69,8 @@ holds a key until `UpAsync(key)` or a press that names it, `InsertTextAsync(text
 `input` event and no key events, and `new WebTypeOptions { Delay = ... }` on
 `TypeAsync` paces typing on the test's budget (`screen.keyboard.type`). `WebContext.Keyboard`
 (`BrowserKeyboard`) takes Playwright's key names and refuses an unknown key with `INVALID_ARGUMENT` as well. On Electron,
-`ElectronContext.Keyboard.TypeAsync(text, delay)` takes an optional `TimeSpan`
-delay and runs paced typing on the test's timeout.
+`((ElectronKeyboard)Screen.Keyboard).TypeAsync(text, new ElectronTypeOptions { Delay = ... })`
+waits between keys and runs paced typing on the test's timeout.
 `Keyboard.TypeAsync(Secret)` and `PressAsync(Secret)` throw `POLICY_DENIED`: fill a
 secret into a field with `Locator.FillAsync(Secret)`. On the web engine a tap,
 hover, long press, drag or check inside a hidden frame waits for the frame to
@@ -248,11 +249,12 @@ of either cancels the other, is a run error, and no test runs.
 - **Web context:** on a web target `Context.Context` is a `WebContext` (cast it: `var context = (WebContext)session.Context.Context!`), with
   what the browser does flat on it (`GotoAsync`, `CookiesAsync`, `SetCookiesAsync` — a `url` cookie gets the RFC 6265 default path without its final slash; a malformed cookie, or on Chromium `SameSite = "None"` without an effective `Secure`, is `INVALID_ARGUMENT` and sets nothing —, `WaitForDownloadAsync`, `Expect.That(context)`), `Platform` (`"web"`), and
   `Metadata` (`WebMetadata`: browser and version). `E2ETest` has it as `WebContext`
-  (`ElectronTest` and `MobileAppTest` have `ElectronContext` and
+  (`ElectronTest` has `ElectronContext` (dialogs and downloads) and `ElectronApp`
+  (data directory, menu, main process), and `MobileAppTest` has
   `MobileContext`; on `DesktopTest` and `ElectronTest` the context itself is
   `WindowContext`; a desktop target adds no members to it, so use
-  `Screen.Keyboard` and `App.CloseAsync()`). The port has no `Browser`, `Device`,
-  `Electron` or `Desktop` fixture, and no tabs or window calls beside
+  `Screen.Keyboard` and `App.CloseAsync()`). There is no `browser`, `device`,
+  `electron` or `desktop` fixture, and no tabs or window calls beside
   `ScreensAsync` and `WaitForScreenAsync`. Steps are recorded as `context.goto`,
   `context.cookies`, and so on. `WebContext.SetNetworkAsync(WebNetworkState.Offline)`
   takes every tab and service worker offline, and `WebNetworkState.Online`
@@ -297,16 +299,17 @@ of either cancels the other, is a run error, and no test runs.
 - **List mutations:** add two items, act on the second shown, check the first.
 - **Agent flows and replay:** default to `Agent.ActAsync` for UI actions (data
   in `Params`, `Values.Unique(...)` for fresh field inputs and plain values
-  for choices and targets) and end every test
-  that runs a goal with a verifying matcher or `Agent.AssertAsync`: a passing
-  one confirms the acts that finished before it started, across all clients,
-  for the replay cache (await concurrent `ActAsync` calls before the final
-  check; reads, `Expect.Poll`,
-  and plain-value checks confirm nothing). Split `ActAsync` only for a needed
-  screen state, the `MaxSteps` or `MaxModelCalls` budget, or a step boundary
-  (topic `agent`). On mobile, a replayed `scroll_to({ text })` caps a repeat
-  screen swipe's transition wait at 500 ms once a complete screen read shows a
-  new page of content (topic `mobile`).
+  for choices and targets). A passing `ActAsync` records up to six replay
+  checks that prove the step worked; end every test that runs a goal with a
+  verifying matcher or `Agent.AssertAsync` on the outcome the test guarantees,
+  such as a single payment: a passing one after the act keeps its recording
+  when a later step fails, across all clients (await concurrent `ActAsync`
+  calls before the final check; reads, `Expect.Poll`, and plain-value checks
+  confirm nothing). Split `ActAsync` only for a needed screen state, the
+  `MaxSteps` or `MaxModelCalls` budget, or a step boundary (topic `agent`). On
+  mobile, a replayed `scroll_to({ text })` caps a repeat screen swipe's
+  transition wait at 500 ms once a complete screen read shows a new page of
+  content (topic `mobile`).
 - **Secrets:** never in test code. Declare them under `secrets` or
   `credentials` (in a program, `LaunchOptions.Secrets`, where a `null` entry reads `E2E_SECRET_<NAME>`, or `SecretProviders` for a value computed at fill time, read with `context.Secrets.Get(name)`) and hand `Secrets.Get(name)` or `Credentials.User(name)` only
   to `FillAsync` or `ActOptions.Params`.

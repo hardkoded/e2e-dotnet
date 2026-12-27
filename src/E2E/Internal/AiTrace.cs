@@ -423,7 +423,9 @@ internal static class AiTrace
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                Console.Error.WriteLine("[e2e] could not write the AI trace " + file.Path + ": " + ex.Message);
+                E2E.OutputCapture.Error.WriteLine(
+                    "[e2e] could not write the AI trace " + file.Path + ": " + ex.Message
+                );
             }
         }
     }
@@ -484,7 +486,7 @@ internal static class AiTrace
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                Console.Error.WriteLine("[e2e] could not write the AI trace " + Path + ": " + ex.Message);
+                E2E.OutputCapture.Error.WriteLine("[e2e] could not write the AI trace " + Path + ": " + ex.Message);
             }
         }
 
@@ -535,7 +537,7 @@ internal static class AiTrace
                 {
                     // A trace that could not be serialized is withheld whole: the earlier file would omit the failed session, so
                     // it goes too, and it must not fail the run that asked for it.
-                    Console.Error.WriteLine("[e2e] could not write the AI trace " + Path + ": " + ex.Message);
+                    E2E.OutputCapture.Error.WriteLine("[e2e] could not write the AI trace " + Path + ": " + ex.Message);
                     _serializationFailure = ex.Message;
                     _dirty = false;
                     _pending?.Dispose();

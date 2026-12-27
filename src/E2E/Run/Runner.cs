@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using E2E.Engine;
 using E2E.Internal;
@@ -13,8 +14,16 @@ namespace E2E;
 /// One test registered in memory: its title and its body. Upstream's <c>RegisteredTest</c> (<c>collect/registry.ts</c>), with the body
 /// taking the session the test's fixtures come from (.NET-only: a test has no <c>{ app, agent, screen }</c> object to destructure).
 /// </summary>
-internal sealed record InMemoryTest(string Title, Func<E2ESession, Task> Body)
+internal sealed record InMemoryTest(
+    string Title,
+    Func<E2ESession, Task> Body,
+    [CallerFilePath] string? SourceFile = null,
+    [CallerLineNumber] int SourceLine = 0
+)
 {
+    /// <summary>The line that registered the test (<c>RegisteredTest.source</c>).</summary>
+    public SourceLocation? Source => E2E.Internal.Source.Declared(SourceFile, SourceLine);
+
     /// <summary>The file the test is registered in, in place of <see cref="InMemoryTests.File"/> (upstream runs one module per file; a closure has no module, so the file is named here).</summary>
     public string? File { get; init; }
 
@@ -185,6 +194,7 @@ internal static class InMemoryRegistration
                     Title = tests[index].Title,
                     TitlePath = [.. Registry.GroupTitles(chain).Where(title => title.Length > 0), tests[index].Title],
                     DeclarationIndex = index,
+                    Source = tests[index].Source,
                     Group = chain,
                     Fn = _ => Task.CompletedTask,
                 }
@@ -596,6 +606,19 @@ internal static partial class Runner
         var (registration, registeredTests) = InMemoryRegistration.Build(options.Tests.Tests);
         void AddSkipped(ReportResult skipped)
         {
+            // A test that did not run is still reported at the line that declares it (upstream's `serializeResult`).
+            if (
+                BuildReport.ProjectSource(
+                    config.ProjectRoot,
+                    registeredTests[skipped.DeclarationIndex].Source,
+                    skipped.File
+                ) is
+                { } declaredAt
+            )
+            {
+                skipped = skipped with { Source = declaredAt };
+            }
+
             results.Add(skipped);
             var node = ReportWire.Result(skipped, runPlatform, resultsRoot);
             ReportWire.Redact(node, Redactor.For(config.AllSecrets).Redact);
@@ -644,6 +667,10 @@ internal static partial class Runner
                 : null
         );
         var workers = new WorkerFixturePool(workerTarget);
+        // What the tests and their hooks write is the run's, told as `output` (upstream's worker captures it while a reporter or viewer listens).
+        using var captured = RunEvents.HasSubscribers
+            ? OutputCapture.CaptureOutput(workerTarget.Name, config.AllSecrets)
+            : null;
         string ResultIdOf(InMemoryTest test, string title, int repeat = 0) =>
             AttemptReport.ResultId(
                 test.File ?? options.Tests.File,
@@ -709,7 +736,7 @@ internal static partial class Runner
             }
 
             var redact = Redactor.For(config.AllSecrets).Redact;
-            Console.Error.WriteLine($"e2e: {redact(failure.Message)}");
+            E2E.OutputCapture.Error.WriteLine($"e2e: {redact(failure.Message)}");
             strayBetweenErrors.Enqueue(
                 (
                     ReportError.Of(ErrorSerializer.Serialize(failure, config.ProjectRoot, redact)),
@@ -742,7 +769,7 @@ internal static partial class Runner
         var suiteAttempts = new SuiteAttemptContext(
             new InMemorySuiteAttemptHost(workerTarget, workers, (phase, failure) =>
             {
-                Console.Error.WriteLine(
+                E2E.OutputCapture.Error.WriteLine(
                     phase == "cleanup"
                         ? $"e2e: worker fixture teardown failed: {Redactor.For(config.AllSecrets).Redact(failure.Message)}"
                         : $"e2e: {phase} failed: {Redactor.For(config.AllSecrets).Redact(failure.Message)}"
@@ -1016,7 +1043,7 @@ internal static partial class Runner
             if (options.SharedPrepared is null && factoryFailure is null && !launchFailed && !interrupted)
             {
                 plannedAt = DateTimeOffset.UtcNow;
-                EmitPlan(options, config.Targets.Count > 0 ? [config.Targets[0]] : []);
+                EmitPlan(options, config.ProjectRoot, config.Targets.Count > 0 ? [config.Targets[0]] : []);
             }
 
             // The setup tests the tests list the sessions of run first, in declaration order, and the setup tests nothing lists do not run (upstream schedules a
@@ -1618,7 +1645,7 @@ internal static partial class Runner
                 Env = options.Env ?? PreparedEngines.ProcessEnvironment(),
                 CleanupTimeout = E2EDefaults.CleanupTimeout,
                 Notice = (target, line) =>
-                    Console.Error.WriteLine($"e2e: {target}: {Redactor.For(config.AllSecrets).Redact(line)}"),
+                    E2E.OutputCapture.Error.WriteLine($"e2e: {target}: {Redactor.For(config.AllSecrets).Redact(line)}"),
                 OnFailure = failure =>
                 {
                     // The targets finish concurrently.
@@ -1839,7 +1866,9 @@ internal static partial class Runner
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Console.Error.WriteLine("e2e: the trace pages could not be written: " + redactor.Redact(ex.Message));
+            E2E.OutputCapture.Error.WriteLine(
+                "e2e: the trace pages could not be written: " + redactor.Redact(ex.Message)
+            );
         }
     }
 
@@ -1932,7 +1961,9 @@ internal static partial class Runner
             yield break;
         }
 
-        Console.Error.WriteLine($"e2e: afterAll failed: {Redactor.For(config.AllSecrets).Redact(failure.Message)}");
+        E2E.OutputCapture.Error.WriteLine(
+            $"e2e: afterAll failed: {Redactor.For(config.AllSecrets).Redact(failure.Message)}"
+        );
         yield return ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category);
     }
 
@@ -2096,6 +2127,8 @@ internal static partial class Runner
                     {
                         Id = Guid.CreateVersion7().ToString(),
                         File = test.Namespace.Length == 0 ? test.TypeName : test.Namespace,
+                        Source = BuildReport.ProjectSource(config.ProjectRoot, test.Source, test.TypeName)
+                            ?? new SourceLocation("unknown", 0, 0),
                         TestId = test.Key,
                         TitlePath = [.. test.TypeName.Split('+'), test.Title],
                         Selected = !skipped,
@@ -2179,6 +2212,8 @@ internal static partial class Runner
                     {
                         Id = Guid.CreateVersion7().ToString(),
                         File = test.Namespace.Length == 0 ? test.TypeName : test.Namespace,
+                        Source = BuildReport.ProjectSource(config.ProjectRoot, test.Source, test.TypeName)
+                            ?? new SourceLocation("unknown", 0, 0),
                         TestId = test.Key,
                         TitlePath = [.. test.TypeName.Split('+'), test.Title],
                         Selected = true,
@@ -2370,6 +2405,8 @@ internal static partial class Runner
         protected override bool TargetScopedResults => options.TargetScopedResults;
 
         internal override string? TestFile => file;
+
+        internal override SourceLocation? TestSourceOf(System.Reflection.MethodBase? testMethod) => registered.Source;
 
         // A run given an environment resolves CI against it, not against the process's, as its other settings do.
         internal override bool? Ci =>
@@ -3181,6 +3218,6 @@ internal static partial class Runner
             name = reporter.GetType().Name;
         }
 
-        Console.Error.WriteLine($"e2e: reporter \"{name}\" {detail}");
+        E2E.OutputCapture.Error.WriteLine($"e2e: reporter \"{name}\" {detail}");
     }
 }

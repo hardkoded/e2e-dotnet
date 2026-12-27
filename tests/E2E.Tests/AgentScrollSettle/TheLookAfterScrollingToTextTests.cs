@@ -14,9 +14,8 @@ namespace E2E.Tests.AgentScrollSettle;
 /// shows the scroll at once, so the testbed page keeps changing until the late change lands. The browser test therefore
 /// checks only part of upstream's "still waits for the final scrollIntoView operation to change the screen": a single late
 /// change after a scroll cannot be shown, because the settle shape includes the scroll position, so it carries a name of
-/// its own. The port of "keeps the stability check without another change wait after %i pages" is partial: the port's
-/// <see cref="StepVerdict"/> has no <c>verify</c> list (issue #4578), so the replay confirms the recorded end state instead
-/// of the check upstream's executor declares.
+/// its own. "keeps the stability check without another change wait after %i pages" records the check upstream's executor
+/// declares and replays on it.
 /// </summary>
 [Collection(BrowserCollection.Name)]
 public sealed class TheLookAfterScrollingToTextTests
@@ -56,7 +55,7 @@ public sealed class TheLookAfterScrollingToTextTests
     [Theory]
     [InlineData(0)]
     [InlineData(3)]
-    public async Task Partial_Keeps_the_stability_check_without_another_change_wait_after_N_pages(int pages)
+    public async Task Keeps_the_stability_check_without_another_change_wait_after_N_pages(int pages)
     {
         var observations = 0;
         var afterScroll = 0;
@@ -161,7 +160,16 @@ public sealed class TheLookAfterScrollingToTextTests
                 ExecutorKit.TargetFor(screen.Text, "button \"Final row\""),
                 cancellationToken
             );
-            return ExecutorKit.Passed("tapped the final row");
+            return ExecutorKit.Passed(
+                "tapped the final row",
+                new ReplayCheck
+                {
+                    Role = "status",
+                    Name = "Result",
+                    Check = "exact",
+                    Expected = "tapped",
+                }
+            );
         }) { Version = "1" };
         var directory = Directory.CreateTempSubdirectory("e2e-scroll-settle-").FullName;
         try
