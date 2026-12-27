@@ -62,6 +62,7 @@ Upstream's `collected` fact: the tests the run collected, emitted once right aft
 
 
 ```csharp
+[JsonConverter(typeof(PlannedFilesJsonConverter))]
 public IReadOnlyList<(string File, string Target, int Tests)> Files { get; init; }
 ```
 

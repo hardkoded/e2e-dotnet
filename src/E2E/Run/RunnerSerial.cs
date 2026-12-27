@@ -197,6 +197,8 @@ internal static partial class Runner
             var test = options.Tests.Tests[pair.Test.DeclarationIndex];
             var fixture = new InMemoryFixture(config, options, pair.Test.File, prepared, reservations, test)
             {
+                DeclarationIndex = pair.Test.DeclarationIndex,
+                SerialId = pair.Test.SerialId,
                 InGroup = true,
                 SharedSession = context.Shared,
                 MemberId = context.MemberId,

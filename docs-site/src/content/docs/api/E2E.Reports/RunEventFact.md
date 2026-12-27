@@ -15,6 +15,24 @@ Namespace: [E2E.Reports](/api/E2E.Reports/)
 
 
 ```csharp
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
+[JsonDerivedType(typeof(RunStartedEvent), "run-started")]
+[JsonDerivedType(typeof(PlanEvent), "plan")]
+[JsonDerivedType(typeof(CollectedEvent), "collected")]
+[JsonDerivedType(typeof(NoticeEvent), "notice")]
+[JsonDerivedType(typeof(OutputEvent), "output")]
+[JsonDerivedType(typeof(SetupEvent), "setup")]
+[JsonDerivedType(typeof(TestStartedEvent), "test-started")]
+[JsonDerivedType(typeof(StepProgressEvent), "step")]
+[JsonDerivedType(typeof(ExploreEvent), "explore")]
+[JsonDerivedType(typeof(AttemptStartedEvent), "attempt-started")]
+[JsonDerivedType(typeof(AttemptFinishedEvent), "attempt-finished")]
+[JsonDerivedType(typeof(TestFinishedEvent), "test-finished")]
+[JsonDerivedType(typeof(SerialGroupEvent), "serial-group")]
+[JsonDerivedType(typeof(RunErrorEvent), "run-error")]
+[JsonDerivedType(typeof(RunInterruptedEvent), "run-interrupted")]
+[JsonDerivedType(typeof(RunStoppedEvent), "run-stopped")]
+[JsonDerivedType(typeof(RunFinishedEvent), "run-finished")]
 public abstract record RunEventFact : IEquatable<RunEventFact>
 ```
 

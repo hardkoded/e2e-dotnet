@@ -56,6 +56,9 @@ internal sealed record RunProjectOptions
     /// <summary>Upstream's <c>runOptions.env</c>: the run environment, in place of the fixture's (<c>CI</c> unset).</summary>
     public IReadOnlyDictionary<string, string?>? Env { get; init; }
 
+    /// <summary>Upstream's <c>runOptions.output</c>.</summary>
+    public string? Output { get; init; }
+
     /// <summary>Upstream's <c>runOptions.noCache</c>.</summary>
     public bool NoCache { get; init; }
 
@@ -114,6 +117,7 @@ internal static class RunProject
                 RawConfig = ConfigWithTarget(config, options.BaseUrl),
                 Tests = new InMemoryTests(SuiteFile, options.Tests),
                 Env = options.Env ?? new Dictionary<string, string?> { ["CI"] = "" },
+                Output = options.Output,
                 NoCache = options.NoCache,
                 CacheDir = options.CacheDir,
                 StrictCache = options.StrictCache,

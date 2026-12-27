@@ -15,6 +15,13 @@ Namespace: [E2E.Reports](/api/E2E.Reports/)
 
 
 ```csharp
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
+[JsonDerivedType(typeof(ServiceNoticeSource), "service")]
+[JsonDerivedType(typeof(FilterNoticeSource), "filter")]
+[JsonDerivedType(typeof(PrepareNoticeSource), "prepare")]
+[JsonDerivedType(typeof(CollectNoticeSource), "collect")]
+[JsonDerivedType(typeof(WorkerNoticeSource), "worker")]
+[JsonDerivedType(typeof(RunNoticeSource), "run")]
 public abstract record NoticeSource : IEquatable<NoticeSource>
 ```
 

@@ -15,6 +15,11 @@ Namespace: [E2E.Reports](/api/E2E.Reports/)
 
 
 ```csharp
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "kind")]
+[JsonDerivedType(typeof(CollectSetupStep), "collect")]
+[JsonDerivedType(typeof(FilterSetupStep), "filter")]
+[JsonDerivedType(typeof(PrepareSetupStep), "prepare")]
+[JsonDerivedType(typeof(ServiceSetupStep), "service")]
 public abstract record SetupStep : IEquatable<SetupStep>
 ```
 

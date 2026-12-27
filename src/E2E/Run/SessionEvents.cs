@@ -24,6 +24,8 @@ internal sealed class SessionEvents
     private readonly string _target;
     private readonly string? _serialId;
     private readonly int _attemptIndex;
+    private readonly TestIdentity? _identity;
+    private readonly string? _groupAttemptId;
 
     private SessionEvents(
         string file,
@@ -32,9 +34,13 @@ internal sealed class SessionEvents
         string target,
         string? serialId,
         string? method,
-        int attemptIndex
+        int attemptIndex,
+        TestIdentity? identity,
+        string? groupAttemptId
     )
     {
+        _groupAttemptId = groupAttemptId;
+        _identity = identity;
         _attemptIndex = attemptIndex;
         _serialId = serialId;
         _file = file;
@@ -42,7 +48,7 @@ internal sealed class SessionEvents
         _agent = agent;
         _target = target;
         // A serial member is reported under its method, as the group's report names it.
-        _testId = Ids.TestId(file, [serialId is null ? title : method ?? title]);
+        _testId = identity?.Id ?? Ids.TestId(file, [serialId is null ? title : method ?? title]);
     }
 
     /// <summary>The events of the session <paramref name="options"/> starts on <paramref name="target"/>; null for a session that does not emit them.</summary>
@@ -53,11 +59,16 @@ internal sealed class SessionEvents
                 options.TestTitle,
                 options.Agent ?? "default",
                 target,
-                options.SerialGroup
-                    ? AttemptReport.SerialIdOf(string.IsNullOrEmpty(options.TestFile) ? UnknownFile : options.TestFile)
+                options.EventIdentity is not null ? options.EventSerialId
+                    : options.SerialGroup
+                        ? AttemptReport.SerialIdOf(
+                            string.IsNullOrEmpty(options.TestFile) ? UnknownFile : options.TestFile
+                        )
                     : null,
                 options.TestMethod,
-                options.Attempt - 1
+                options.Attempt - 1,
+                options.EventIdentity,
+                options.Shared?.AttemptId
             )
             : null;
 
@@ -83,7 +94,15 @@ internal sealed class SessionEvents
             inner?.Invoke(progress);
             if (RunEvents.HasSubscribers)
             {
-                Emit(() => EventWire.Step(progress, _testId, _agent, _target));
+                // A serial member's steps are told under the group's attempt, as the group's record lists them.
+                var told =
+                    _groupAttemptId is { } attemptId && progress.Identity is { } identity
+                        ? progress with
+                        {
+                            Identity = identity with { AttemptId = attemptId },
+                        }
+                        : progress;
+                Emit(() => EventWire.Step(told, _testId, _agent, _target));
             }
         };
 
@@ -98,7 +117,8 @@ internal sealed class SessionEvents
         TestIdentity? identity = null
     )
     {
-        if (!RunEvents.HasSubscribers)
+        // A serial member a run registered is told by the run, after its group.
+        if (!RunEvents.HasSubscribers || (_identity is not null && _serialId is not null))
         {
             return;
         }
@@ -107,7 +127,7 @@ internal sealed class SessionEvents
         {
             var finished = EventWire.Result(
                 result,
-                identity ?? new TestIdentity([_title], _testId, _file, 0),
+                identity ?? _identity ?? new TestIdentity([_title], _testId, _file, 0),
                 resultsRoot,
                 redact
             );
@@ -134,10 +154,8 @@ internal sealed class SessionEvents
         Emit(() => EventWire.Group(group, resultsRoot, redact));
     }
 
-    private static void Emit(RunEventFact fact) => RunEvents.Emit(fact);
-
-    // A producer that cannot build its fact must not fail the test it reports: the events are a courtesy, as the report is.
-    private static void Emit(Func<RunEventFact> build)
+    /// <summary>Emits what <paramref name="build"/> builds. A producer that cannot build its fact must not fail the test it reports: the events are a courtesy, as the report is.</summary>
+    internal static void Emit(Func<RunEventFact> build)
     {
         try
         {
@@ -150,4 +168,6 @@ internal sealed class SessionEvents
             Console.Error.WriteLine("[e2e] could not emit a run event: " + ex.Message);
         }
     }
+
+    private static void Emit(RunEventFact fact) => RunEvents.Emit(fact);
 }

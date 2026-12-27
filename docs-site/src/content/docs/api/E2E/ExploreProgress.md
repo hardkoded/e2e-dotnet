@@ -15,6 +15,13 @@ Namespace: [E2E](/api/E2E/)
 
 
 ```csharp
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "phase")]
+[JsonDerivedType(typeof(ExploreProgress.Started), "started")]
+[JsonDerivedType(typeof(ExploreProgress.Planning), "planning")]
+[JsonDerivedType(typeof(ExploreProgress.StepStarted), "step-started")]
+[JsonDerivedType(typeof(ExploreProgress.StepFinished), "step-finished")]
+[JsonDerivedType(typeof(ExploreProgress.FindingReported), "finding")]
+[JsonDerivedType(typeof(ExploreProgress.Finished), "finished")]
 public abstract record ExploreProgress : IEquatable<ExploreProgress>
 ```
 

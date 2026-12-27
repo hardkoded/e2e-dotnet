@@ -79,6 +79,9 @@ internal static class ReportFile
         /// <summary>The file on disk lacks the last change to the run: its write failed or has not finished.</summary>
         public bool Behind { get; set; }
 
+        /// <summary>Why the last write of the document failed; null when it succeeded.</summary>
+        public string? WriteFailure { get; set; }
+
         /// <summary>The trace page written for each test that kept one, by result id, as a path from the project root (<see cref="FinishedRun.Traces"/>).</summary>
         public Dictionary<string, string> Traces { get; } = new(StringComparer.Ordinal);
 
@@ -592,7 +595,17 @@ internal static class ReportFile
             wire["run"]!["carried"] = previous.Carried(carried);
         }
 
-        await WriteReport.WriteJsonReportAsync(PathFor(resultsRoot), wire, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await WriteReport.WriteJsonReportAsync(PathFor(resultsRoot), wire, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            state.WriteFailure = ex.Message;
+            throw;
+        }
+
+        state.WriteFailure = null;
         state.Behind = false;
     }
 
@@ -620,6 +633,34 @@ internal static class ReportFile
                 Errors = [],
             },
         };
+
+    /// <summary>
+    /// What became of the <c>report.json</c> of the run whose results go to <paramref name="resultsRoot"/> (upstream's <c>writeCanonicalReport</c>,
+    /// <c>run/runner.ts</c>; here each session has written it already): its path, or the run error of a last write that failed, with
+    /// <paramref name="redact"/> applied. Both are null when no session wrote one.
+    /// </summary>
+    public static (string? Path, ReportError? Failure) Written(string resultsRoot, Func<string, string> redact)
+    {
+        resultsRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(resultsRoot));
+        RunState? state;
+        lock (Gate)
+        {
+            Runs.TryGetValue(resultsRoot, out state);
+        }
+
+        if (state is null)
+        {
+            return (null, null);
+        }
+
+        if (state.WriteFailure is not { } reason)
+        {
+            return (state.Behind ? null : PathFor(resultsRoot), null);
+        }
+
+        var message = redact("the canonical report could not be written: " + reason);
+        return (null, new ReportError("REPORT_WRITE_FAILED", message, "report") { Category = "infrastructure" });
+    }
 
     /// <summary>
     /// The document of the run whose results go to <paramref name="resultsRoot"/>, read back from <c>report.json</c>, that file's path, and

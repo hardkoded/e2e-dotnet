@@ -395,6 +395,7 @@ internal sealed partial class StepRecorder : IStepReport
                 Api = record.Api,
                 Kind = record.Kind,
                 Label = record.Label,
+                Source = record.Source,
             }
         );
         return new GuestRecord(
@@ -1165,6 +1166,7 @@ internal sealed partial class StepRecorder : IStepReport
                 Api = api,
                 Kind = kind,
                 Label = label,
+                Source = record.Source,
             }
         );
         FileEarlyNavigations(record);
