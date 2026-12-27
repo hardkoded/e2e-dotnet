@@ -105,6 +105,10 @@ internal sealed class WebHandle
                 Info = _ => Task.FromResult(Volatile.Read(ref environment)),
                 Flush = call => handle._session.SettleAttemptAsync(call.Timeout, call.Signal),
                 Dispose = handle.DisposeAsync,
+                WebSurface = new WebSurface(
+                    (IBrowserSession)EngineSession.Unwrap(session),
+                    WebEngineAdapter.DeviceScaleFactorOf(session)
+                ),
             };
             return handle;
         }

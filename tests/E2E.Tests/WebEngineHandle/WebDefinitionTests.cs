@@ -72,6 +72,112 @@ public sealed class WebDefinitionTests
     }
 
     [Fact]
+    public async Task A_handle_gives_a_web_context_whose_members_record_through_its_step_factory()
+    {
+        using var site = await TinySite.StartAsync(context => TinySite.RespondAsync(context, Page));
+        await using var context = await Launch.LaunchAsync(
+            WebDefinition.DefineWebEngine(Headless),
+            new LaunchOptions { App = new LaunchApp { Url = site.Url } }
+        );
+        var web = Assert.IsType<WebContext>(context);
+
+        await web.AddInitScriptAsync("window.marker = 'set'");
+        await web.RouteAsync("**/api", route => route.FulfillAsync(new RouteFulfillResponse { Body = "routed" }));
+        await web.GotoAsync("/first");
+        await web.SetViewportAsync(800, 600);
+        await web.SetCookiesAsync([
+            new BrowserCookie
+            {
+                Name = "session",
+                Value = "1",
+                Url = site.Url,
+            },
+        ]);
+        await Expect.That(web).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("first"));
+        var response = web.WaitForResponseAsync("**/api");
+
+        Assert.Equal("set", await web.EvaluateAsync<string>("window.marker"));
+        Assert.Equal("routed", await web.EvaluateAsync<string>("fetch('/api').then(reply => reply.text())"));
+        Assert.Equal("routed", await (await response).TextAsync());
+        Assert.Equal("session", Assert.Single(await web.CookiesAsync()).Name);
+        Assert.Equal(BrowserName.Chromium, web.Metadata.Browser);
+        Assert.NotEmpty(web.Metadata.Version);
+
+        var steps = context.Screen.Steps!.All();
+        var resize = Assert.Single(steps, step => step.Api == "context.setViewport");
+        Assert.Equal((800, 600, 1d), (resize.Viewport!.Width, resize.Viewport.Height, resize.Viewport.Scale));
+        Assert.Equal(
+            [
+                (StepKind.Resource, "context.addInitScript"),
+                (StepKind.Resource, "context.route"),
+                (StepKind.Resource, "context.goto"),
+                (StepKind.Resource, "context.setViewport"),
+                (StepKind.Resource, "context.setCookies"),
+                (StepKind.Assertion, "expect.toHaveURL"),
+            ],
+            steps.Take(6).Select(step => (step.Kind, step.Api))
+        );
+        Assert.All(steps, step => Assert.Equal(StepStatus.Passed, step.Status));
+    }
+
+    [Fact]
+    public async Task A_failed_context_call_on_a_handle_fails_its_step()
+    {
+        using var site = await TinySite.StartAsync(context => TinySite.RespondAsync(context, Page));
+        await using var context = await Launch.LaunchAsync(
+            WebDefinition.DefineWebEngine(Headless),
+            new LaunchOptions { App = new LaunchApp { Url = site.Url } }
+        );
+        var web = (WebContext)context;
+        await web.GotoAsync("/");
+
+        var failure = await Assert.ThrowsAsync<TestException>(() =>
+            web.WaitForResponseAsync("**/never", TimeSpan.FromMilliseconds(200))
+        );
+
+        var step = context.Screen.Steps!.All()[^1];
+        Assert.Equal(("context.waitForResponse", StepStatus.Failed), (step.Api, step.Status));
+        Assert.Equal(failure.Code, step.Error?.Code);
+    }
+
+    [Fact]
+    public async Task A_handles_context_downloads_answers_dialogs_and_controls_the_clock()
+    {
+        using var site = await TinySite.StartAsync(context => TinySite.RespondAsync(context, Page));
+        await using var context = await Launch.LaunchAsync(
+            WebDefinition.DefineWebEngine(Headless),
+            new LaunchOptions { App = new LaunchApp { Url = site.Url } }
+        );
+        var web = (WebContext)context;
+        await web.Clock.InstallAsync(new BrowserClockInstallOptions { Time = new DateTime(2030, 1, 2) });
+        var tracker = await web.TrackRequestsAsync("**/tracked");
+        await web.GotoAsync("/");
+        await web.OnDialogAsync(dialog => dialog.AcceptAsync());
+        await web.EvaluateAsync<object>("fetch('/tracked').then(() => null)");
+        Assert.EndsWith("/tracked", (await tracker.WaitForAsync()).Url, StringComparison.Ordinal);
+        Assert.Contains(context.Screen.Steps!.All(), step => step.Api == "context.trackRequests.waitFor");
+
+        var download = await web.WaitForDownloadAsync(() =>
+            web.EvaluateAsync<object>(
+                """
+                () => {
+                  const link = document.createElement('a');
+                  link.href = URL.createObjectURL(new Blob(['kept']));
+                  link.download = 'report.txt';
+                  document.body.append(link);
+                  link.click();
+                }
+                """
+            )
+        );
+
+        Assert.Equal("report.txt", download.SuggestedFilename);
+        Assert.Equal("kept", await File.ReadAllTextAsync(download.Path));
+        Assert.True(await web.EvaluateAsync<bool>("confirm('sure?')"));
+        Assert.Equal(2030, await web.EvaluateAsync<int>("new Date().getFullYear()"));
+    }
+
+    [Fact]
     public async Task A_worker_opens_isolated_handles_and_refuses_one_once_it_is_disposed()
     {
         var engine = WebDefinition.DefineWebEngine(Headless);
