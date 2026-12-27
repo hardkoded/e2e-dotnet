@@ -2136,7 +2136,7 @@ internal sealed partial class StepRecorder : IStepReport
     /// Adds one model call to the running step's usage (upstream's <c>StepAccounting.usage</c>, which the step's model info reports),
     /// and records it as a <c>model</c> event, as upstream's <c>recordModelCall</c> does. Outside a running step this does nothing.
     /// </summary>
-    public void AddModelCall(ExecutorModelCall? call)
+    public void AddModelCall(ExecutorModelCall? call, E2E.Reports.TokenAccounting? accounting = null)
     {
         StepRecord current;
         long tokens;
@@ -2155,7 +2155,8 @@ internal sealed partial class StepRecorder : IStepReport
                 call?.OutputTokens,
                 call?.CacheReadTokens,
                 call?.CacheWriteTokens,
-                EstimatedCostUsd: call?.EstimatedCostUsd
+                accounting,
+                call?.EstimatedCostUsd
             );
             tokens = current.Usage.Record(usage);
             fields = ModelUsage.TokenFields(usage);

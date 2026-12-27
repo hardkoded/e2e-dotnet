@@ -1438,7 +1438,8 @@ public sealed partial class Agent
                 Provider = (model as ExecutorJudge)?.Provider,
                 ModelId = model.Name,
                 Reasoning = response.ReasoningText,
-            }
+            },
+            response.Usage?.Accounting
         );
         if (response.Usage is { } usage)
         {
