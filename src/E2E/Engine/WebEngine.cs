@@ -3020,10 +3020,12 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// <summary>
         /// Resolves a locator against the page as it is now, in the engine: it projects the expression onto a Playwright locator over the
         /// selector engines (<see cref="WebLocators.ProjectExpression"/>) and reads every match, fully (upstream's <c>locate</c> in
-        /// <c>surface.ts</c>). Where <see cref="ReadSelector.ReadsOffPage"/> allows it and the document has no closed shadow root, Playwright
-        /// matches in its utility world, past getters the page defines, and the matches are read through their handles, the reads standing
-        /// only if the query then matches the same elements. Otherwise each match is read by the <c>e2e-read</c> engine in the task that
-        /// finds it (<see cref="ReadSelector"/>), so a page that replaces it a frame later cannot detach it before the read. A <c>displayValue</c> query
+        /// <c>surface.ts</c>). Each match is read by the <c>e2e-read</c> engine in the task that finds it (<see cref="ReadSelector"/>), so a
+        /// page that replaces it a frame later cannot detach it before the read. On Chromium that engine runs in the engine world
+        /// (<see cref="PageWorld.UsesEngineWorld(IPage)"/>), past getters the page defines. Elsewhere it runs in the page's main world, so where
+        /// <see cref="ReadSelector.ReadsOffPage"/> allows it and the document has no closed shadow root out of reach, Playwright matches in
+        /// its utility world instead and the matches are read through their handles, the reads standing only if the query then matches the
+        /// same elements. A <c>displayValue</c> query
         /// is filtered here by the value each element reported, so no per-node calls are needed; any <c>first</c>/<c>last</c>/<c>nth</c>
         /// on such a query then selects among those matches, and a filter placed after a position is checked on the selected element. A
         /// <c>visible</c> query drops the candidates whose hidden state the same read reported before either of those, so a position is among
@@ -3099,8 +3101,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 RefuseCaptures(expression);
                 var frame = observed?.Frame
                     ?? await FrameOfAsync(WebLocators.FrameSelectors(expression), budget).ConfigureAwait(false);
-                // A raw role= state filter is matched where Playwright's own locator matches it, away from the page's getters, and its
-                // matches are read through their handles.
+                // A raw role= state filter is matched where Playwright's own locator matches it, away from the page's getters, and outside
+                // the engine world its matches are read through their handles.
                 var nativeState = ReadSelector.FiltersNativeState(expression);
                 // .NET-only: other expressions are matched there too, closed shadow roots included through the bridge, and read the same way.
                 var locateFrame = frame.Frame ?? Page.MainFrame;
@@ -3110,6 +3112,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     && (inUtilityWorld ?? ReadSelector.ReadsOffPage(expression))
                     && !await HasClosedShadowRootsAsync(expression, budget, locateFrame).ConfigureAwait(false);
                 var engineWorld = PageWorld.UsesEngineWorld(Page);
+                // In the engine world (Chromium) `e2e-read` is a utility-world engine too, so it reads past the page's getters in the query
+                // itself. Elsewhere it runs in the page's main world, so a match made away from that world is read by a second call.
+                var readApart = !engineWorld && (nativeState || offPage);
                 var projected = WebLocators.ProjectExpression(
                     Page,
                     expression,
@@ -3118,14 +3123,14 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         OffPage = offPage,
                     }
                 );
-                // In the main world every match is read by the `e2e-read` selector engine in the task that finds it, so a page that replaces it
-                // a frame later cannot detach it before the read. A predicate-filtered match is one element among many candidates (every input with a
+                // Unless it is read apart, every match is read by the `e2e-read` selector engine in the task that finds it, so a page that replaces
+                // it a frame later cannot detach it before the read. A predicate-filtered match is one element among many candidates (every input with a
                 // value, every control the label engine kept). Re-resolving it by position at action time would act on a neighbor whenever
                 // the page inserted or removed an element in between, so such matches are pinned to the handles of the elements the query
                 // returned, and their reads are taken back from those very handles: what was read and what is acted on are one set of
                 // elements by construction.
                 var read = ReadSelector.Create(_testIdAttribute, ReadNode.SecureFieldSelector);
-                var reading = nativeState || offPage ? projected.Locator : projected.Locator.Locator(read.Selector);
+                var reading = readApart ? projected.Locator : projected.Locator.Locator(read.Selector);
                 async Task<IReadOnlyList<IElementHandle>> MatchAsync()
                 {
                     if (observed is not null)
@@ -3196,7 +3201,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                 )
                                 .ConfigureAwait(false)
                         : handles.Count == 0 ? default
-                        : offPage
+                        : offPage && readApart
                             ? await budget
                                 .WithinAsync(
                                     PageWorld.ElementsFunctionAsync<System.Text.Json.JsonElement>(
@@ -3211,7 +3216,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             .WithinAsync(
                                 PageWorld.ElementsFunctionAsync<System.Text.Json.JsonElement>(
                                     handles,
-                                    nativeState ? ReadSelector.ReadElementsFunction : ReadSelector.TakeReadsFunction,
+                                    nativeState && readApart
+                                        ? ReadSelector.ReadElementsFunction
+                                        : ReadSelector.TakeReadsFunction,
                                     () =>
                                         new
                                         {
@@ -3225,7 +3232,12 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             .ConfigureAwait(false);
                     // .NET-only: no reads from a utility-world match means the document attached a closed shadow root since the check above,
                     // the page removed a match, or a built-in the page replaced broke the read: locate through the main-world engines.
-                    if (offPage && handles!.Count > 0 && json.ValueKind != System.Text.Json.JsonValueKind.Array)
+                    if (
+                        offPage
+                        && readApart
+                        && handles!.Count > 0
+                        && json.ValueKind != System.Text.Json.JsonValueKind.Array
+                    )
                     {
                         // The finally below releases this attempt's handles.
                         return await LocateNowAsync(expression, budget, cancellationToken, inUtilityWorld: false)
@@ -3236,7 +3248,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         json.ValueKind == System.Text.Json.JsonValueKind.Array
                             ? System.Text.Json.JsonSerializer.Deserialize<WebNode?[]>(json, JsonDefaults.Options)!
                             : [];
-                    if (!(nativeState || offPage) || handles is not { Count: > 0 })
+                    if (!readApart || handles is not { Count: > 0 })
                     {
                         break;
                     }
