@@ -15,9 +15,7 @@ Public types in the `E2E.Desktop` namespace.
 | Type | Summary |
 | --- | --- |
 | [ActRequest](/api/E2E.Desktop/ActRequest/) | The options of ActAsync(ActRequest). |
-| [DesktopContextMembers](/api/E2E.Desktop/DesktopContextMembers/) | What a desktop target adds to its context, read with context.Members&lt;DesktopContextMembers&gt;(): CloseAppAsync() and Keyboard. The window calls are left out, since the core context's ScreensAsync and WaitForScreenAsync replace them. Each call is a context.&lt;method&gt; step. Upstream's DesktopContext (desktop/fixtures.ts); upstream copies these onto context, which a C# object cannot take at run time. |
 | [DesktopEngine](/api/E2E.Desktop/DesktopEngine/) | The desktop engine for e2e: a desktop app's engine, an Engine&lt;T&gt; whose handle declares what it can do and is graded by the members it declares, as any other engine. It drives the target's macOS or Windows app on this machine, one context at a time. A test launches the app with app.open(); every test ends with the app quit. A run that includes this target stops before any test starts on any OS but macOS and Windows. Port of upstream's desktop() in @e2e-dev/desktop (engine.ts). .NET-only holder name: C# has no free functions, and a method cannot take the name of its namespace. |
-| [DesktopKeyboard](/api/E2E.Desktop/DesktopKeyboard/) | The keyboard of the desktop fixture, for whatever has focus in the active window. Upstream's Desktop.keyboard. |
 | [DesktopKeys](/api/E2E.Desktop/DesktopKeys/) | The contract's press grammar spelled as a native driver key combo. .NET-only holder name: upstream's toCombo and its tables in keys.ts. |
 | [DesktopLaunchArguments](/api/E2E.Desktop/DesktopLaunchArguments/) | A desktop target's app.launchArguments: the shape check at config load, and the object form spelled as macOS user defaults (upstream's desktop/src/launch-arguments.ts: checkLaunchArguments, appleUserDefaults, launchArgumentList). .NET-only holder name: C# has no free functions. |
 | [DesktopMetadata](/api/E2E.Desktop/DesktopMetadata/) | What context.Metadata names about a desktop target. Upstream's DesktopMetadata (desktop/fixtures.ts). Each read asks the running driver, and fails with INVALID_STATE once the context has closed. |
@@ -40,7 +38,7 @@ Public types in the `E2E.Desktop` namespace.
 | [NativeId](/api/E2E.Desktop/NativeId/) | A native name and value pair a node carries, upstream's native_id. |
 | [NodeBinding](/api/E2E.Desktop/NodeBinding/) | What an action needs to know about a node, kept beside the node the harness sees. Upstream's NodeBinding. |
 | [Nothing](/api/E2E.Desktop/Nothing/) | An empty answer, upstream's Record&lt;string, never&gt;. |
-| [OpenWindow](/api/E2E.Desktop/OpenWindow/) | One open window of the app under test, as the desktop fixture's window handles read it. Upstream's OpenWindow. |
+| [OpenWindow](/api/E2E.Desktop/OpenWindow/) | One open window of the app under test, as the screens of the context list it. Upstream's OpenWindow. |
 | [PointerTarget](/api/E2E.Desktop/PointerTarget/) | The window a point was taken in, which must still take a click at it. Port of upstream's PointerTarget. |
 | [Pressed](/api/E2E.Desktop/Pressed/) | What PressAsync(PressRequest) answers. Upstream's Pressed. |
 | [PressRequest](/api/E2E.Desktop/PressRequest/) | The options of PressAsync(PressRequest). |

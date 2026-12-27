@@ -13,7 +13,7 @@ namespace E2E.Desktop.XUnit.V3;
 /// or on Windows <c>{ "platform": "windows", "app": { "appPath": "build/Example.exe" } }</c>.
 /// A test launches it with <c>App.OpenAsync()</c>, and every test ends with the app quit. A macOS run needs Accessibility permission granted to the
 /// process that starts it (and Screen Recording, for screenshots); a Windows run needs a signed-in desktop session. Upstream's <c>test</c> of <c>@e2e-dev/desktop</c> is <c>e2e</c>'s <c>test</c> extended
-/// with the <c>desktop</c> fixture; the port's form is this base class.
+/// with its <c>app</c>, <c>context</c> and <c>screen</c>; the port's form is this base class.
 /// </summary>
 public abstract class DesktopTest : E2ETest
 {
@@ -27,12 +27,6 @@ public abstract class DesktopTest : E2ETest
         (WindowContext)(
             Context.Context ?? throw new InvalidOperationException("The engine starts with the test session.")
         );
-
-    /// <summary>
-    /// What the desktop engine adds to the test's context: <c>context.Members&lt;DesktopContextMembers&gt;()</c>. .NET-only: upstream's
-    /// <c>context</c> carries them flat, which a C# object cannot do at run time.
-    /// </summary>
-    protected DesktopContextMembers DesktopContext => WindowContext.Members<DesktopContextMembers>();
 
     /// <summary>The options of the engine: what an observation captures, whether physical input is allowed, how long to settle, how deep to read.</summary>
     protected virtual DesktopOptions CreateDesktopOptions() => new();

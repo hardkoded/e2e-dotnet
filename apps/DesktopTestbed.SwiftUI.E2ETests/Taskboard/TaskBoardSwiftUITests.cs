@@ -221,10 +221,10 @@ public sealed class TaskBoardSwiftUITests : TestbedTest
         var keypadScreen = (await ScreenContext.ScreensAsync(new ScreenMatcher { Title = "Keypad" }))[0];
         var display = keypadScreen.GetByTestId("keypad-display");
         await Expect.That(display).ToHaveTextAsync("Empty");
-        await DesktopContext.Keyboard.PressAsync("4");
-        await DesktopContext.Keyboard.PressAsync("2");
+        await keypadScreen.Keyboard.PressAsync("4");
+        await keypadScreen.Keyboard.PressAsync("2");
         await Expect.That(display).ToHaveTextAsync("42");
-        await DesktopContext.Keyboard.PressAsync("Backspace");
+        await keypadScreen.Keyboard.PressAsync("Backspace");
         await Expect.That(display).ToHaveTextAsync("4");
     }
 

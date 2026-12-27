@@ -102,7 +102,7 @@ public sealed class DesktopSurfaceAttachingToARunningCopyTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Never_quits_an_attached_copy_on_context_closeApp_and_lets_it_go_when_the_app_opens_again()
+    public async Task Never_quits_an_attached_copy_on_app_close_and_lets_it_go_when_the_app_opens_again()
     {
         var (surface, fake, _) = await Launched(new Scenario { ["runningCopies"] = [RunningCopy()] }, Attach);
         var copy = fake.Pid;
@@ -113,7 +113,7 @@ public sealed class DesktopSurfaceAttachingToARunningCopyTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Refuses_context_closeApp_that_came_while_the_attach_was_still_looking_for_the_copy()
+    public async Task Refuses_app_close_while_still_looking_for_the_copy_to_attach_to()
     {
         var (surface, fake) = await Initialized(
             new Scenario { ["runningCopies"] = [Slowly(RunningCopy(), 200)] },

@@ -24,9 +24,6 @@ public static partial class DesktopEngine
     /// <summary>The engine's name. Upstream's <c>name</c>.</summary>
     public const string Name = "desktop";
 
-    /// <summary>The name of the deprecated fixture the engine contributes. Upstream's <c>fixtures: { desktop }</c>.</summary>
-    public const string FixtureName = "desktop";
-
     /// <summary>The version of the engine. Upstream's <c>version</c>, read from its <c>package.json</c>.</summary>
     public const string EngineVersion = "0.0.1";
 
@@ -306,41 +303,13 @@ public static partial class DesktopEngine
                 Close = async (target, call) =>
                     await held.Value.CloseScreenAsync(target.Id, Operation(call)).ConfigureAwait(false),
             },
-            Extend = (_, screen) => DesktopExtension(held, screen),
+            Extend = (_, _) => new EngineExtension { Metadata = new DesktopMetadata(() => held.Value.DriverVersion) },
             Dispose = dispose =>
             {
                 ArgumentNullException.ThrowIfNull(dispose);
                 Interlocked.CompareExchange(ref closing, dispose, null);
                 return held.DisposeAsync();
             },
-        };
-    }
-
-    /// <summary>
-    /// What the handle adds over the test's context: <see cref="DesktopContextMembers"/>, the driver's version in <c>context.metadata</c>, and the
-    /// deprecated <c>desktop</c> alias. Upstream's <c>extend</c>. .NET-only: the members record their calls as steps of the screen they are built
-    /// over (<see cref="EngineFixtureContext"/>), as the Electron engine's do.
-    /// </summary>
-    private static EngineExtension DesktopExtension(RevocableHandle<DesktopSurface> held, Screen focused)
-    {
-        var desktop = new Desktop(
-            () => held.Value,
-            () =>
-                new EngineFixtureContext(
-                    focused,
-                    () =>
-                        (OperationContext.Test with { Timeout = focused.ActionTimeout }).WithSignal(
-                            focused.Steps?.PhaseSignal ?? default
-                        ),
-                    held.AttemptId ?? ""
-                ),
-            focused.ActionTimeout
-        );
-        return new EngineExtension
-        {
-            Context = new DesktopContextMembers(desktop),
-            Metadata = new DesktopMetadata(() => held.Value.DriverVersion),
-            Aliases = new Dictionary<string, object> { [FixtureName] = desktop },
         };
     }
 

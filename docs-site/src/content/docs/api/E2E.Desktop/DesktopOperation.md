@@ -148,21 +148,6 @@ public CancellationToken TimeoutSignal { get; }
 
 ## Methods
 
-<a id="E2E_Desktop_DesktopOperation_Fresh_"></a>
-<a id="E2E_Desktop_DesktopOperation_Fresh"></a>
-
-### Fresh()
-
-
-```csharp
-public DesktopOperation Fresh()
-```
-
-
-This operation with its whole budget again, counted from now: what a read of a wait gets, as upstream's constant `timeoutMs` does. .NET-only.
-
-**Returns:** [DesktopOperation](./)
-
 <a id="E2E_Desktop_DesktopOperation_WithDeadline_"></a>
 <a id="E2E_Desktop_DesktopOperation_WithDeadline"></a>
 

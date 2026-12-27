@@ -28,7 +28,6 @@ public sealed class ControlsWindowTests : TestbedTest
     public async Task OpenTheControlsWindow()
     {
         await App.OpenAsync();
-        // Through `desktop`, which makes the window active: `desktop.keyboard` and the window handles below act on the active one.
         await WindowContext.WaitForScreenAsync(() => Screen.GetByRole("button", "Controls…").TapAsync());
         Controls = (await ScreenContext.ScreensAsync(new ScreenMatcher { Title = "Controls" }))[0];
     }
@@ -55,8 +54,8 @@ public sealed class ControlsWindowTests : TestbedTest
                 new ActionOptions { Timeout = TimeSpan.FromMilliseconds(500) }
             )
         );
-        // Partial: upstream's `desktop.window()` names the open windows in its message, which `waitForScreen` does not.
         Assert.That((missing as E2EException)?.Code, Is.EqualTo("ACTION_FAILED"));
+        Assert.That(missing.Message, Does.Match("no screen with .*Settings.* was open in time; open: "));
     }
 
     [Test]
@@ -83,7 +82,7 @@ public sealed class ControlsWindowTests : TestbedTest
     {
         var note = Controls.GetByRole("textbox", "Note");
         await note.FocusAsync();
-        await DesktopContext.Keyboard.TypeAsync("ada");
+        await Controls.Keyboard.TypeAsync("ada");
         await Expect.That(note).ToHaveValueAsync("ada");
     }
 

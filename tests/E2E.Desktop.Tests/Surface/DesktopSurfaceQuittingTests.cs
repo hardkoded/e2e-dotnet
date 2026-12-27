@@ -53,7 +53,7 @@ public sealed class DesktopSurfaceQuittingTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Closes_the_app_on_context_closeApp_and_opens_it_fresh_again()
+    public async Task Closes_the_app_on_app_close_and_opens_it_fresh_again()
     {
         var (surface, fake, _) = await Launched([], new LaunchOptions { Observe = false });
         var first = fake.Pid;
@@ -64,7 +64,7 @@ public sealed class DesktopSurfaceQuittingTests : SurfaceTestBase
     }
 
     [Fact]
-    public async Task Kills_nothing_on_a_context_closeApp_cancelled_before_the_kill_and_quits_the_app_on_the_next_try()
+    public async Task Kills_nothing_on_an_app_close_cancelled_before_the_kill_and_quits_the_app_on_the_next_try()
     {
         var (surface, fake, _) = await Launched([], new LaunchOptions { Observe = false });
         using var cancelled = new CancellationTokenSource();
@@ -80,7 +80,7 @@ public sealed class DesktopSurfaceQuittingTests : SurfaceTestBase
     /// carries that in <see cref="DesktopOperation.TimeoutSignal"/>, which a close cut off by its budget must read as a timeout, not a cancel (#4528).
     /// </summary>
     [Fact]
-    public async Task Kills_nothing_on_a_context_closeApp_cut_off_by_its_budget_and_quits_the_app_on_the_next_try()
+    public async Task Kills_nothing_on_an_app_close_cut_off_by_its_budget_and_quits_the_app_on_the_next_try()
     {
         var (surface, fake, _) = await Launched([], new LaunchOptions { Observe = false });
         using var spent = new CancellationTokenSource();
@@ -111,25 +111,6 @@ public sealed class DesktopSurfaceQuittingTests : SurfaceTestBase
         await Rejects(surface.PressKeyAsync("ControlOrMeta+n", Operation()), "ENGINE_FAILURE", LockedMessage, false);
         Open(surface);
         await Rejects(surface.ScreenshotAsync(Operation()), "ENGINE_FAILURE", LockedMessage, false);
-    }
-
-    [Fact]
-    public async Task Presses_a_key_into_the_apps_window_through_context_keyboard_press_for_an_app_with_no_control_that_takes_focus()
-    {
-        var (surface, fake, _) = await Launched();
-        await FixtureOf(surface).Keyboard.PressAsync("ControlOrMeta+2");
-        var press = Last<PressRequest>(fake, "press")!;
-        Assert.Equal(("w-mine", "cmd+2", false), (press.WindowId, press.Combo, press.Physical));
-    }
-
-    [Fact]
-    public async Task Types_into_the_focused_field_through_context_keyboard_type_without_clearing_it()
-    {
-        var (surface, fake, _) = await Launched();
-        await FixtureOf(surface).Keyboard.TypeAsync("ada");
-        var typed = Last<ActRequest>(fake, "act")!;
-        Assert.Equal(("type", "ada", false), (typed.Action, typed.Value, typed.Physical));
-        Assert.Empty(fake.Of("press"));
     }
 
     [Fact]

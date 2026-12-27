@@ -1,6 +1,6 @@
 ---
 title: "OpenWindow"
-description: "One open window of the app under test, as the desktop fixture's window handles read it. Upstream's OpenWindow."
+description: "One open window of the app under test, as the screens of the context list it. Upstream's OpenWindow."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public sealed record OpenWindow : IEquatable<OpenWindow>
 ```
 
 
-One open window of the app under test, as the `desktop` fixture's window handles read it. Upstream's `OpenWindow`.
+One open window of the app under test, as the screens of the context list it. Upstream's `OpenWindow`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -40,7 +40,7 @@ public OpenWindow(string Id, string Title, bool Active, bool Readable)
 ```
 
 
-One open window of the app under test, as the `desktop` fixture's window handles read it. Upstream's `OpenWindow`.
+One open window of the app under test, as the screens of the context list it. Upstream's `OpenWindow`.
 
 **Parameters**
 

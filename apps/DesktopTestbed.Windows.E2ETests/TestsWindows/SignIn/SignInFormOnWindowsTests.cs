@@ -51,7 +51,7 @@ public sealed class SignInFormOnWindowsTests : TestbedTest
         await Screen.GetByRole("textbox", "Username").TapAsync();
         await Screen.GetByRole("textbox", "Password").TapAsync();
         await Expect.That(Screen.GetByRole("textbox", "Password")).ToBeFocusedAsync();
-        await DesktopContext.Keyboard.PressAsync("x");
+        await Screen.Keyboard.PressAsync("x");
         await Expect.That(Screen.GetByRole("textbox", "Username")).ToHaveValueAsync("");
         await Screen.GetByRole("button", "Sign in").TapAsync();
         await Expect

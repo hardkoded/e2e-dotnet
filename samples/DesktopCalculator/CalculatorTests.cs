@@ -34,10 +34,10 @@ public sealed class CalculatorTests : CalculatorTest
     [Test]
     public async Task Presses_keys_into_the_apps_window()
     {
-        await DesktopContext.Keyboard.PressAsync("2");
-        await DesktopContext.Keyboard.PressAsync("Shift+=");
-        await DesktopContext.Keyboard.PressAsync("3");
-        await DesktopContext.Keyboard.PressAsync("Enter");
+        await Screen.Keyboard.PressAsync("2");
+        await Screen.Keyboard.PressAsync("Shift+=");
+        await Screen.Keyboard.PressAsync("3");
+        await Screen.Keyboard.PressAsync("Enter");
 
         Assert.That(await WindowContext.ScreensAsync(), Is.Not.Empty);
     }
@@ -54,7 +54,7 @@ public sealed class CalculatorTests : CalculatorTest
     [Test]
     public async Task Quits_the_app_when_asked()
     {
-        await DesktopContext.CloseAppAsync();
+        await App.CloseAsync();
 
         Assert.That(await WindowContext.ScreensAsync(), Is.Empty);
     }

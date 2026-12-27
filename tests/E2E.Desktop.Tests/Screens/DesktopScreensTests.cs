@@ -114,10 +114,8 @@ public sealed class DesktopScreensTests : ScreensTestBase
         var driver = NewFake(ScriptedAppOf([Main]).Scenario);
         await using var context = await LaunchedContext(driver);
         await context.App.OpenAsync();
-        // The launched context carries no desktop members in the port, so the keyboard is built on no desktop: a refusal that reached it would throw
-        // another error.
-        var keyboard = new DesktopKeyboard(null!);
         var secret = Secret.Create("PASSWORD", "hunter2-secret-value");
+        var keyboard = context.Screen.Keyboard;
         Assert.Equal(
             "POLICY_DENIED",
             (await Assert.ThrowsAsync<ConfigurationException>(() => keyboard.TypeAsync(secret))).Code

@@ -64,7 +64,7 @@ public sealed class ControlsWindowOnWindowsTests : TestbedTest
     {
         var note = Controls.GetByRole("textbox", "Note");
         await note.FocusAsync();
-        await DesktopContext.Keyboard.TypeAsync("ada");
+        await Controls.Keyboard.TypeAsync("ada");
         await Expect.That(note).ToHaveValueAsync("ada");
     }
 

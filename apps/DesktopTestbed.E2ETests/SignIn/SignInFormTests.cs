@@ -97,11 +97,11 @@ public sealed class SignInFormTests : TestbedTest
         }
 
         // Format › Mark needs a key window, which an app in the background has none of: AppKit would drop its key.
-        var refused = await RefusedAsync(() => DesktopContext.Keyboard.PressAsync("Meta+b"));
+        var refused = await RefusedAsync(() => Screen.Keyboard.PressAsync("Meta+b"));
         Assert.That(refused, Is.InstanceOf<E2EException>().With.Property("Code").EqualTo("ACTION_FAILED"));
         Assert.That(refused.Message, Does.Contain("\"Format › Mark\" is disabled"));
         await Expect.That(Screen.GetByTestId("status")).ToHaveTextAsync("Not signed in");
-        await DesktopContext.Keyboard.PressAsync("Meta+j");
+        await Screen.Keyboard.PressAsync("Meta+j");
         await Expect.That(Screen.GetByTestId("status")).ToHaveTextAsync("Stamped");
     }
 
@@ -159,7 +159,7 @@ public sealed class SignInFormTests : TestbedTest
         await Screen.GetByRole("textbox", "Username").TapAsync();
         await Screen.GetByRole("textbox", "Password").TapAsync();
         await Expect.That(Screen.GetByRole("textbox", "Password")).ToBeFocusedAsync();
-        await DesktopContext.Keyboard.PressAsync("x");
+        await Screen.Keyboard.PressAsync("x");
         await Expect.That(Screen.GetByRole("textbox", "Username")).ToHaveValueAsync("");
         // The key reached the password field: signing in counts one character there.
         await Screen.GetByRole("button", "Sign in").TapAsync();
