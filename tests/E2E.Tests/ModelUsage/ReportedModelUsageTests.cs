@@ -10,7 +10,7 @@ using E2E.Tests.Traces;
 namespace E2E.Tests.ModelUsage;
 
 /// <summary>
-/// Upstream's <c>tests/integration/model-usage.test.ts</c>, <c>describe('reported model usage')</c>. Both tests are partial: the
+/// Upstream's <c>tests/integration/model-usage.test.ts</c>, <c>describe('reported model usage')</c>. All tests are partial: the
 /// port has no <c>runExisting</c> harness or report schema validator, the cost comes from <c>ModelCallUsage.EstimatedCostUsd</c>
 /// (upstream reads the AI Gateway metadata), and a <c>ModelCallUsage</c> token count is an <c>int</c>, so the first test sums at the
 /// run level over steps whose tokens are set directly, and the second sends only <c>-1</c>, not <c>0.5</c> or <c>NaN</c>.
@@ -120,5 +120,80 @@ public sealed class ReportedModelUsageTests
                     "outputTokens"
                 ]
         );
+    }
+
+    [Fact]
+    public async Task Partial_Retains_billed_tokens_cost_and_provider_accounting_across_rejected_then_repaired_and_terminal_MODEL_OUTPUT_INVALID_judgments()
+    {
+        static ModelResponse Reply(string content, int input, int output, int cacheRead, int cacheWrite, double cost) =>
+            new()
+            {
+                Content = content,
+                Usage = new ModelCallUsage
+                {
+                    InputTokens = input,
+                    OutputTokens = output,
+                    CacheReadTokens = cacheRead,
+                    CacheWriteTokens = cacheWrite,
+                    EstimatedCostUsd = cost,
+                },
+            };
+
+        var responses = new Queue<ModelResponse>([
+            Reply("{\"protocolVersion\":\"agent-judgment-1\",\"result\":true}", 300, 60, 100, 20, 0.01),
+            Reply(ModelResponses.Judgment("holds", "ready").Content!, 200, 40, 50, 0, 0.005),
+            Reply("not valid json", 120, 30, 0, 0, 0.003),
+            Reply("{\"protocolVersion\":\"agent-judgment-1\",\"result\":false}", 180, 25, 0, 0, 0.004),
+        ]);
+        var model = new ScriptedModel(_ => responses.Dequeue());
+
+        Task<E2ESession> StartAsync(string title) =>
+            E2ESession.StartAsync(
+                new E2ESessionOptions
+                {
+                    Definition = E2E.Engine.DocumentEngine.Create(CounterPage.World()),
+                    Model = model,
+                    BaseUrl = "https://billing.test",
+                    TestTitle = title,
+                    CacheEnabled = false,
+                }
+            );
+
+        await using var repaired = await StartAsync("repaired assert");
+        await repaired.Screen.NavigateAsync("/");
+        await repaired.Agent.AssertAsync("repaired");
+        repaired.Complete(null);
+
+        var repairedStep = repaired.StepRecords.Single(step => step.Api == "agent.assert");
+        Assert.Equal(2, repairedStep.Model!.Calls);
+        Assert.Equal(500, repairedStep.Model.InputTokens);
+        Assert.Equal(100, repairedStep.Model.OutputTokens);
+        Assert.Equal(360, repairedStep.Model.PeakTokensPerCall);
+        Assert.Equal(150, repairedStep.Model.CacheReadTokens);
+        Assert.Equal(20, repairedStep.Model.CacheWriteTokens);
+        Assert.Equal(TokenAccounting.Provider, repairedStep.Model.TokenAccounting);
+        Assert.Equal(0.015, repairedStep.Model.EstimatedCostUsd);
+        Assert.Equal(
+            [(StepEventStatus.Passed, 360L, 300L, 60L), (StepEventStatus.Passed, 240L, 200L, 40L)],
+            repairedStep
+                .Events.Where(item => item.Kind == StepEventKind.Model)
+                .Select(item => (item.Status, item.Count!.Value, item.InputTokens!.Value, item.OutputTokens!.Value))
+        );
+        Assert.Single(repairedStep.Events, item => item.Kind == StepEventKind.Schema);
+
+        await using var terminal = await StartAsync("terminal assert");
+        await terminal.Screen.NavigateAsync("/");
+        var error = await Assert.ThrowsAsync<AgentException>(() => terminal.Agent.AssertAsync("terminal"));
+        terminal.Complete(error);
+
+        Assert.Equal("MODEL_OUTPUT_INVALID", error.Code);
+        var terminalStep = terminal.StepRecords.Single(step => step.Api == "agent.assert");
+        Assert.Equal(2, terminalStep.Model!.Calls);
+        Assert.Equal(300, terminalStep.Model.InputTokens);
+        Assert.Equal(55, terminalStep.Model.OutputTokens);
+        Assert.Equal(205, terminalStep.Model.PeakTokensPerCall);
+        Assert.Equal(TokenAccounting.Provider, terminalStep.Model.TokenAccounting);
+        Assert.Equal(0.007, terminalStep.Model.EstimatedCostUsd);
+        Assert.Equal(2, terminalStep.Events.Count(item => item.Kind == StepEventKind.Schema));
     }
 }

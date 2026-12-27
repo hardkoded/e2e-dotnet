@@ -506,43 +506,34 @@ internal static class ModelAdapter
     /// Parses exactly one JSON value from response text, tolerating a code fence (upstream's <c>parseJsonObject</c>). Model text is
     /// never evaluated as code, and is read in linear time: no regular expression backtracks over it.
     /// </summary>
-    /// <exception cref="AgentException"><c>MODEL_OUTPUT_INVALID</c>: the text is not a single JSON value.</exception>
-    internal static System.Text.Json.Nodes.JsonNode? ParseJsonObject(string text)
+    internal static ProtocolValidation<System.Text.Json.Nodes.JsonNode?> ParseJsonObject(string text)
     {
         try
         {
-            return System.Text.Json.Nodes.JsonNode.Parse(Unfence(text));
+            return ProtocolValidation<System.Text.Json.Nodes.JsonNode?>.Success(
+                System.Text.Json.Nodes.JsonNode.Parse(Unfence(text))
+            );
         }
         catch (Exception cause) when (cause is JsonException or ArgumentException)
         {
             // A duplicate key reads as ArgumentException on some runtimes; either way the text is no single JSON value.
-            throw new AgentException("MODEL_OUTPUT_INVALID", "response text is not a single JSON value", cause)
-            {
-                RawText = text,
-            };
+            return ProtocolValidation<System.Text.Json.Nodes.JsonNode?>.Fail(
+                "response text is not a single JSON value"
+            );
         }
     }
 
     /// <summary>
     /// A text reply as the call's value: one JSON value that passes the call's own validation (upstream's <c>parseValidated</c>).
     /// </summary>
-    /// <exception cref="AgentException"><c>MODEL_OUTPUT_INVALID</c>: the text is no JSON value, or the validation refuses it.</exception>
-    internal static TValue ParseValidated<TValue>(
+    internal static ProtocolValidation<TValue> ParseValidated<TValue>(
         Func<System.Text.Json.Nodes.JsonNode?, ProtocolValidation<TValue>> validate,
         string text
     )
     {
         ArgumentNullException.ThrowIfNull(validate);
-        var validation = validate(ParseJsonObject(text));
-        if (!validation.Ok)
-        {
-            throw new AgentException("MODEL_OUTPUT_INVALID", validation.Issue ?? "response is invalid")
-            {
-                RawText = text,
-            };
-        }
-
-        return validation.Value!;
+        var parsed = ParseJsonObject(text);
+        return parsed.Ok ? validate(parsed.Value) : ProtocolValidation<TValue>.Fail(parsed.Issue!);
     }
 
     /// <summary>A reply with the code fence around it taken off, which a model may add.</summary>
