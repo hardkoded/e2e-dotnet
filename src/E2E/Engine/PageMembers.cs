@@ -189,7 +189,17 @@ public class PageMembers
                 Timeout = _ => EngineStepBudget.None,
                 Verifies = verifies,
             },
-            call => InOperationAsync(_context.Operation().WithSignal(call.Signal), cancellationToken, body)
+            call =>
+                InOperationAsync(
+                    // Not `WithSignal`: the step's signal has no registered timeout signal, so the call's own says which cut was a timeout.
+                    _context.Operation() with
+                    {
+                        Signal = call.Signal,
+                        TimeoutSignal = call.TimeoutSignal,
+                    },
+                    cancellationToken,
+                    body
+                )
         );
         return step();
     }
