@@ -199,6 +199,7 @@ internal static partial class Runner
             {
                 DeclarationIndex = pair.Test.DeclarationIndex,
                 SerialId = pair.Test.SerialId,
+                Repeat = pair.Repeat,
                 InGroup = true,
                 SharedSession = context.Shared,
                 MemberId = context.MemberId,

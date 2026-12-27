@@ -436,7 +436,8 @@ public sealed class E2ESession : IAsyncDisposable
                     AttemptReport.ResultSegmentOf(
                         options.TestFile,
                         options.TestTitle,
-                        options.TargetScopedResults ? targetName : null
+                        options.TargetScopedResults ? targetName : null,
+                        options.Repeat
                     ),
                     options.Attempt - 1
                 ),
@@ -783,6 +784,7 @@ public sealed class E2ESession : IAsyncDisposable
                 EngineName = options.EngineName,
                 EngineVersion = options.EngineVersion,
                 TargetScopedResults = options.TargetScopedResults,
+                Repeat = options.Repeat,
                 EngineCapabilities = engineCapabilities,
                 ActionKinds = target.Actions,
                 Attempt = options.Attempt,
@@ -3811,6 +3813,9 @@ public sealed record E2ESessionOptions
     /// apart on disk as upstream's result id keeps them apart).
     /// </summary>
     internal bool TargetScopedResults { get; init; }
+
+    /// <summary>Which run of the test this is under repeat-each, 0 for the first; upstream's <c>pair.repeat</c>.</summary>
+    internal int Repeat { get; init; }
 
     /// <summary>
     /// Resolves a configured target a context <see cref="Context.CreateAsync"/> opens on with <see cref="ContextOptions.Target"/> (.NET-only:
