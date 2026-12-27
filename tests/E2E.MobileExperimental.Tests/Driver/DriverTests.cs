@@ -27,6 +27,7 @@ public sealed class DriverTests : IDisposable
         _driver = new NativeDriver(new SessionManager(backends, _claims) { Handoff = TimeSpan.Zero });
     }
 
+    [SlopwatchSuppress("SW003", "A claim a test still holds keeps its directory on Windows, as upstream leaves it")]
     public void Dispose()
     {
         _driver.Dispose();

@@ -1033,6 +1033,7 @@ internal sealed class SessionManager
     }
 
     // One that the driver crashed in may crash again as it goes.
+    [SlopwatchSuppress("SW003", "A crashed session may crash again as it goes, and its device must still be freed")]
     private static void Drop(MobileSession? session)
     {
         try

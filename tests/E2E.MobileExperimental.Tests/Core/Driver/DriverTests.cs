@@ -30,6 +30,7 @@ public sealed class DriverTests : IDisposable
         _rig = NewRig();
     }
 
+    [SlopwatchSuppress("SW003", "A claim a test still holds keeps its directory on Windows, as upstream leaves it")]
     public void Dispose()
     {
         foreach (var rig in _rigs)
