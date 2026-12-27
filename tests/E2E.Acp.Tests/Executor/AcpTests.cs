@@ -472,14 +472,13 @@ public sealed class AcpTests : IDisposable
             baseUrl: site.Url
         );
         session.Remember([Secret.Create("pin", "482910")]);
-        using var abort = new CancellationTokenSource();
 
-        var run = session.Agent.ActAsync("add a todo", null, abort.Token);
+        var run = session.Agent.ActAsync("add a todo", new ActOptions { Timeout = TimeSpan.FromSeconds(15) });
         await EventuallyAsync(() =>
             Assert.Contains(agent.Log(), entry => entry["call"]?.GetValue<string>() == "screenshot")
         );
-        await abort.CancelAsync();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+        var error = await Assert.ThrowsAsync<AgentException>(() => run);
+        Assert.Equal("STEP_TIMEOUT", error.Code);
 
         var transcript = Transcripts(root, session);
         Assert.Contains("> ", transcript, StringComparison.Ordinal);
