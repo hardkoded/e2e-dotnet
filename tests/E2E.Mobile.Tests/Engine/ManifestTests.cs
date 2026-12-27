@@ -17,7 +17,7 @@ public sealed class ManifestTests : StateTestBase
         var engine = h.Engine.Definition;
         Assert.Equal("mobile", engine.Name);
         Assert.NotEqual("unknown", engine.Version);
-        Assert.Null(engine.ReplayProfile?.Invoke(new MobileLaunchOptions { Device = "local-udid" }));
+        Assert.Null(engine.ReplayProfile!(new MobileLaunchOptions { Device = "local-udid" }));
         Assert.NotNull(engine.Doctor);
         Assert.NotNull(engine.Prepare);
 

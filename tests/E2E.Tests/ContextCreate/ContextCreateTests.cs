@@ -10,6 +10,7 @@ using E2E.Tests.Core;
 using E2E.Tests.FailOnAppError;
 using E2E.Tests.ScreenPinning;
 using E2E.Tests.ToolLoopToolChoice;
+using E2E.Tests.TraceCacheReplay;
 using R = E2E.Reports;
 
 namespace E2E.Tests.ContextCreate;
@@ -158,6 +159,203 @@ public sealed class ContextCreateTests
             Assert.True(attempt.Status == R.AttemptStatus.Passed, attempt.Error?.Code + ": " + attempt.Error?.Message);
             Assert.Equal(0, other.Stats().AttemptsStarted);
             Assert.Equal(0, managed.Stats().AttemptsStarted);
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
+    [Fact]
+    public async Task Uses_the_resolved_overrides_for_replay()
+    {
+        var overrides = new Dictionary<string, object?> { ["language"] = "local" };
+        var calls = new ExecutorCalls();
+        var engines = new List<FakeScreensEngine>();
+        var project = RunProject.CreateProject();
+        try
+        {
+            foreach (var (locale, count) in new[] { ("en-US", 1), ("pl-PL", 2), ("pl-PL", 2) })
+            {
+                var engine = new FakeScreensEngine(
+                    new FakeEngineBehavior
+                    {
+                        Navigation = true,
+                        Counter = true,
+                        ReplayProfile = given =>
+                        {
+                            if (given is not IReadOnlyDictionary<string, object?> values)
+                            {
+                                return null;
+                            }
+
+                            var profile = new JsonObject { ["locale"] = locale };
+                            foreach (var (key, value) in values)
+                            {
+                                profile[key] = (string?)value;
+                            }
+
+                            return profile;
+                        },
+                    }
+                );
+                engines.Add(engine);
+                var outcome = await RunProject.RunExistingAsync(
+                    project,
+                    new RunProjectOptions
+                    {
+                        Tests = [new InMemoryTest("profile", async session =>
+                            {
+                                var guest = await session.Context.Context!.CreateAsync(
+                                    new ContextOptions { Name = "reviewer", Overrides = overrides }
+                                );
+                                await guest.Screen.NavigateAsync("/");
+                                await guest.Agent.ActAsync("increment the counter");
+                                await Expect.That(guest.Screen.GetByRole("status", "Count")).ToHaveTextAsync("1");
+                            })],
+                        EngineHandle = engine.Handle,
+                        Config = """{ "cache": { "mode": "read-write" } }""",
+                        Agents = new Dictionary<string, AgentOptions>
+                        {
+                            ["default"] = new AgentOptions { Executor = IncrementExecutor.Create(calls) },
+                        },
+                    }
+                );
+                var attempt = RunProject.ResultByTitle(outcome, "profile").Attempts[0];
+                Assert.True(
+                    attempt.Status == R.AttemptStatus.Passed,
+                    attempt.Error?.Code + ": " + attempt.Error?.Message
+                );
+                Assert.Equal(count, calls.Count);
+                Assert.Equal(overrides, Assert.IsType<Dictionary<string, object?>>(engine.OpenOverrides[^1]));
+            }
+
+            Assert.Equal(3, engines.Sum(engine => engine.Stats().Starts));
+            Assert.Equal(6, engines.Sum(engine => engine.Stats().Opens));
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
+    [Fact]
+    public async Task Replays_a_named_client_on_its_own_target_even_when_an_earlier_launch_is_skipped()
+    {
+        var overrides = new Dictionary<string, object?> { ["device"] = "chosen" };
+        var calls = new ExecutorCalls();
+        var site = new FakeScreensEngine(
+            new FakeEngineBehavior
+            {
+                Navigation = true,
+                Counter = true,
+                Platform = "web",
+            }
+        );
+        var upgraded = new FakeScreensEngine(
+            new FakeEngineBehavior
+            {
+                Navigation = true,
+                Counter = true,
+                Platform = "web",
+                Version = "2.0.0",
+            }
+        );
+        var phone = new FakeScreensEngine(
+            new FakeEngineBehavior
+            {
+                Navigation = true,
+                Counter = true,
+                Platform = "ios",
+            }
+        );
+        var includeVisitor = false;
+        var project = RunProject.CreateProject();
+        try
+        {
+            foreach (var strictCache in new[] { false, true })
+            {
+                includeVisitor = !strictCache;
+                foreach (var parent in new[] { "shop", "admin" })
+                {
+                    var outcome = await RunProject.RunExistingAsync(
+                        project,
+                        new RunProjectOptions
+                        {
+                            Tests = [new InMemoryTest("approve on phone", async session =>
+                                {
+                                    var context = session.Context.Context!;
+                                    if (includeVisitor)
+                                    {
+                                        await context.CreateAsync(new ContextOptions { Name = "visitor" });
+                                    }
+
+                                    var buyer = await context.CreateAsync(
+                                        new ContextOptions
+                                        {
+                                            Name = "buyer",
+                                            Target = "phone",
+                                            Overrides = overrides,
+                                        }
+                                    );
+                                    Assert.Equal("phone", buyer.Target);
+                                    Assert.Equal("ios", buyer.Platform);
+                                    await buyer.App.OpenAsync();
+                                    await buyer.Agent.ActAsync("increment the counter");
+                                    await Expect.That(buyer.Screen.GetByRole("status", "Count")).ToHaveTextAsync("1");
+                                }) { Targets = [parent] }],
+                            TargetEngines = new Dictionary<string, InMemoryTargetEngine>(StringComparer.Ordinal)
+                            {
+                                ["shop"] = new(Handle: strictCache ? upgraded.Handle : site.Handle),
+                                ["admin"] = new(Handle: site.Handle),
+                                ["phone"] = new(Handle: phone.Handle),
+                            },
+                            Config = """
+                            {
+                              "cache": { "mode": "read-write" },
+                              "targets": [
+                                { "name": "shop", "app": { "url": "https://counter.test" } },
+                                { "name": "admin", "app": { "url": "https://counter.test" } },
+                                { "name": "phone", "appIdentity": "com.example.app" }
+                              ]
+                            }
+                            """,
+                            Agents = new Dictionary<string, AgentOptions>
+                            {
+                                ["default"] = new AgentOptions { Executor = IncrementExecutor.Create(calls) },
+                            },
+                            StrictCache = strictCache,
+                        }
+                    );
+                    var attempt = FailOnAppErrorKit.ResultOf(outcome, parent, "approve on phone").Attempts[0];
+                    Assert.True(
+                        attempt.Status == R.AttemptStatus.Passed,
+                        attempt.Error?.Code + ": " + attempt.Error?.Message
+                    );
+                    Assert.Equal("buyer", attempt.Steps.First(step => step.Api == "agent.act").Actor);
+                    Assert.Equal(overrides, Assert.IsType<Dictionary<string, object?>>(phone.OpenOverrides[^1]));
+                }
+
+                Assert.Equal(2, calls.Count);
+            }
+
+            Assert.Equal(
+                [("buyer", "phone"), ("buyer", "phone")],
+                TraceCacheFlows
+                    .ReadEntries(Path.Combine(project.Dir, ".e2e", "cache"))
+                    .Select(item => (item.Entry.Actor, item.Entry.TargetId))
+                    .ToList()
+            );
+            Assert.Equal((4, 4, 4, 4), phone.Stats());
+            var sites = (site.Stats(), upgraded.Stats());
+            Assert.Equal(
+                (4, 6, 6),
+                (
+                    sites.Item1.Starts + sites.Item2.Starts,
+                    sites.Item1.Opens + sites.Item2.Opens,
+                    sites.Item1.Closes + sites.Item2.Closes
+                )
+            );
         }
         finally
         {
