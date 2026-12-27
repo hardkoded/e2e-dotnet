@@ -200,6 +200,56 @@ public static class MobileTools
         return new Dictionary<string, AgentTool> { ["tv_remote"] = tool };
     }
 
+    /// <summary>
+    /// The hinge as an agent tool, for engines that drive a foldable: the iPhone Duo simulator or a foldable Android emulator. Pass it
+    /// the same engines as <see cref="Create"/> and merge the two. It is a pack of its own, so a config with no foldable offers no hinge.
+    /// Tools are offered by platform: when a device without a hinge shares the foldable's platform, put the pack on a named agent that
+    /// the foldable tests select, since that device answers <c>UNSUPPORTED_CAPABILITY</c>. Upstream's <c>foldTools</c>.
+    /// </summary>
+    public static IReadOnlyDictionary<string, AgentTool> FoldTools(params IEngineDefinition[] handles)
+    {
+        var runtimes = RequireRuntimes(handles, "foldTools");
+
+        var platforms = runtimes.Select(runtime => runtime.Options.Platform.WireName()).Distinct().ToList();
+        var tool = new AgentTool(
+            "Fold or unfold a foldable device. closed puts the app on the outer (cover) display, open lays the inner display flat, and half-open bends it like a book. The app moves to the other display and can change its layout, so read the screen again before the next action. On the iPhone Duo simulator a fold takes 10 to 16 seconds.",
+            Schema(
+                new JsonObject
+                {
+                    ["pose"] = new JsonObject
+                    {
+                        ["type"] = "string",
+                        ["enum"] = new JsonArray([
+                            .. Enum.GetValues<FoldPose>().Select(pose => (JsonNode?)JsonValue.Create(pose.WireName())),
+                        ]),
+                    },
+                },
+                "pose"
+            ),
+            true,
+            async (input, token) =>
+            {
+                var name = RequireString(input, "pose");
+                var pose = Enum.GetValues<FoldPose>()
+                    .Cast<FoldPose?>()
+                    .FirstOrDefault(candidate => candidate!.Value.WireName() == name)
+                    ?? throw new TestException(
+                        "INVALID_ARGUMENT",
+                        $"pose must be one of {string.Join(", ", Enum.GetValues<FoldPose>().Select(candidate => candidate.WireName()))}"
+                    );
+                await RunningSession(runtimes).FoldAsync(pose, token).ConfigureAwait(false);
+                return pose switch
+                {
+                    FoldPose.Closed => "Folded the device closed; the app is on the outer display.",
+                    FoldPose.HalfOpen => "Folded the device half-open; the app is on the inner display.",
+                    _ => "Unfolded the device flat; the app is on the inner display.",
+                };
+            },
+            platforms
+        );
+        return new Dictionary<string, AgentTool> { ["fold"] = tool };
+    }
+
     /// <summary>The app the target pins for <c>app.open()</c>, which <c>open_app</c> returns to when the model names none.</summary>
     private static string AppUnderTest(MobileSurface session) =>
         session.PinnedApp

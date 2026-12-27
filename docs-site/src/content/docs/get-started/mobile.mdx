@@ -592,6 +592,29 @@ Most Android TV remotes carry one Play button that toggles: that is `PlayPause`.
 
 `MobileTools.TvTools(engines)` adds the remote as a `tv_remote` agent tool for engines that drive a TV. It is a pack of its own, so a config with no TV offers no remote. Merge it with the `MobileTools.Create` pack, and put it on a named agent when a phone target shares the TV's platform. `tv_remote` takes a `key` and up to 20 `times` in one call, and is recorded as a replay gap. `MobileTools.Create`, `TvTools` and `UnstableDeviceSession` take any engine and throw `INVALID_STATE` for one that is not a `MobileEngine`.
 
+## Fold a foldable device
+
+`MobileContext.FoldAsync(FoldPose.HalfOpen)` puts an iPhone Duo simulator or a foldable Android emulator in a hinge pose: `Closed` (the outer display), `HalfOpen`, or `Open` (both on the inner display). Any other device is `UNSUPPORTED_CAPABILITY`. The engine never resets the pose, so a retry and the next test start where the last one left it: fold back in your test's teardown.
+
+```csharp
+await MobileContext.FoldAsync(FoldPose.HalfOpen);
+```
+
+`MobileTools.FoldTools(engines)` adds the hinge as a `fold` agent tool for engines that drive a foldable. It takes a `pose` (`closed`, `half-open`, or `open`) and is recorded as a replay gap. It is a pack of its own, so a config with no foldable offers no hinge. Merge it with the `MobileTools.Create` pack. Both packs must be built over the engine the test runs, so a `MobileAppTest` holds that engine and overrides `CreateEngineDefinition()` and `AgentTools` with it:
+
+```csharp
+private static readonly Engine<MobileResource> s_duo = MobileEngine.Create(
+    new MobileOptions { Platform = MobilePlatform.Ios, Device = "iPhone Duo", App = new() { BundleId = "com.example.shop" } }
+);
+
+protected override IEngineDefinition CreateEngineDefinition() => s_duo;
+
+protected override IReadOnlyDictionary<string, AgentTool> AgentTools =>
+    MobileTools.Create(s_duo).Concat(MobileTools.FoldTools(s_duo)).ToDictionary();
+```
+
+Tools are offered by platform: when a device without a hinge shares the foldable's platform, put the pack on a named agent that the foldable tests select. A pose the agent leaves carries over too, so keep the fold-back.
+
 ## Shake the device
 
 `MobileContext.ShakeAsync()` shakes the device once: the simulator's shake gesture on an iPhone or iPad simulator, the emulator console's accelerometer shake on an Android emulator. It resolves once the shake is sent. An app reads the shake the way it reads one on a real device: a React Native dev build opens its dev menu, and an app with a shake handler runs it.
