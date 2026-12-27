@@ -46,6 +46,32 @@ public sealed class WebDefinitionTests
     }
 
     [Fact]
+    public async Task A_handle_adds_the_web_members_to_the_context_and_each_screen()
+    {
+        using var site = await TinySite.StartAsync(context => TinySite.RespondAsync(context, Page));
+        await using var context = await Launch.LaunchAsync(
+            WebDefinition.DefineWebEngine(Headless),
+            new LaunchOptions { App = new LaunchApp { Url = site.Url } }
+        );
+        var members = context.Members<PageMembers>();
+        var screen = context.Screen.Members<WebScreenMembers>();
+
+        await members.GotoAsync("/first");
+        await screen.WaitForURLAsync("/first");
+
+        Assert.EndsWith("/first", await members.UrlAsync(), StringComparison.Ordinal);
+        Assert.Equal("Press", await screen.EvaluateAsync<string>("document.querySelector('button').textContent"));
+        await Expect.That(screen.Locator("button")).ToHaveCountAsync(1);
+
+        // A second tab's members act on it, and the first screen's stay on the first tab.
+        var second = await ((WindowContext)context).NewScreenAsync("/second");
+        var other = second.Members<WebScreenMembers>();
+
+        Assert.EndsWith("/second", await other.UrlAsync(), StringComparison.Ordinal);
+        Assert.EndsWith("/first", await screen.UrlAsync(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task A_worker_opens_isolated_handles_and_refuses_one_once_it_is_disposed()
     {
         var engine = WebDefinition.DefineWebEngine(Headless);

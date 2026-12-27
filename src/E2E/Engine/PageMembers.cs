@@ -63,12 +63,19 @@ public class PageMembers
     private readonly IPageMembers _engine;
     private readonly EngineFixtureContext _context;
     private readonly string _owner;
+    private readonly EngineStepFactory? _step;
 
-    internal PageMembers(IPageMembers engine, EngineFixtureContext context, string owner)
+    internal PageMembers(
+        IPageMembers engine,
+        EngineFixtureContext context,
+        string owner,
+        EngineStepFactory? step = null
+    )
     {
         _engine = engine;
         _context = context;
         _owner = owner;
+        _step = step;
     }
 
     /// <summary>
@@ -149,36 +156,68 @@ public class PageMembers
         }
     }
 
-    /// <summary>Runs one member as a recorded <c>resource</c> step of the attempt; the caller's token and the harness's both end it.</summary>
+    /// <summary>
+    /// Runs one member as a recorded <c>resource</c> step of the attempt; the caller's token and the harness's both end it. The step is
+    /// recorded through the <see cref="EngineStepFactory"/> when <see cref="EngineSessionHandle.Extend"/> built the member.
+    /// </summary>
     internal Task<T> RunAsync<T>(
         string member,
         string label,
         CancellationToken cancellationToken,
         Func<OperationContext, CancellationToken, Task<T>> body,
         bool verifies = false
-    ) =>
-        _context.RunOperationAsync(
-            StepKind.Resource,
-            $"{_owner}.{member}",
-            label,
-            async () =>
+    )
+    {
+        var api = $"{_owner}.{member}";
+        if (_step is null)
+        {
+            return _context.RunOperationAsync(
+                StepKind.Resource,
+                api,
+                label,
+                () => InOperationAsync(_context.Operation(), cancellationToken, body),
+                verifies ? true : null,
+                EngineStepBudget.None
+            );
+        }
+
+        var step = _step.Step(
+            new EngineStepOptions
             {
-                var inherited = _context.Operation();
-                using var linked =
-                    inherited.Signal.CanBeCanceled && cancellationToken.CanBeCanceled
-                        ? CancellationTokenSource.CreateLinkedTokenSource(inherited.Signal, cancellationToken)
-                        : null;
-                var signal = linked?.Token ?? (cancellationToken.CanBeCanceled ? cancellationToken : inherited.Signal);
-                var operation = inherited with
-                {
-                    Timeout = inherited.Timeout ?? E2EDefaults.ActionTimeout,
-                    Signal = signal,
-                };
-                return await AppNotOpen.GuardAsync(() => body(operation, signal)).ConfigureAwait(false);
+                Name = api,
+                Label = _ => label,
+                Timeout = _ => EngineStepBudget.None,
+                Verifies = verifies,
             },
-            verifies ? true : null,
-            EngineStepBudget.None
+            call =>
+                InOperationAsync(
+                    // Not `WithSignal`: the step's signal has no registered timeout signal, so the call's own says which cut was a timeout.
+                    _context.Operation() with
+                    {
+                        Signal = call.Signal,
+                        TimeoutSignal = call.TimeoutSignal,
+                    },
+                    cancellationToken,
+                    body
+                )
         );
+        return step();
+    }
+
+    private static async Task<T> InOperationAsync<T>(
+        OperationContext inherited,
+        CancellationToken cancellationToken,
+        Func<OperationContext, CancellationToken, Task<T>> body
+    )
+    {
+        using var linked =
+            inherited.Signal.CanBeCanceled && cancellationToken.CanBeCanceled
+                ? CancellationTokenSource.CreateLinkedTokenSource(inherited.Signal, cancellationToken)
+                : null;
+        var signal = linked?.Token ?? (cancellationToken.CanBeCanceled ? cancellationToken : inherited.Signal);
+        var operation = inherited with { Timeout = inherited.Timeout ?? E2EDefaults.ActionTimeout, Signal = signal };
+        return await AppNotOpen.GuardAsync(() => body(operation, signal)).ConfigureAwait(false);
+    }
 }
 
 /// <summary>
@@ -191,8 +230,8 @@ public sealed class WebScreenMembers : PageMembers
     private readonly IPageMembers _pageEngine;
     private readonly EngineFixtureContext _fixture;
 
-    internal WebScreenMembers(IPageMembers engine, EngineFixtureContext context)
-        : base(engine, context, "screen")
+    internal WebScreenMembers(IPageMembers engine, EngineFixtureContext context, EngineStepFactory? step = null)
+        : base(engine, context, "screen", step)
     {
         _pageEngine = engine;
         _fixture = context;
