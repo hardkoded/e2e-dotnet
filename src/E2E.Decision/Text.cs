@@ -4,6 +4,7 @@
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace E2E.Decision;
 
@@ -64,7 +65,7 @@ public sealed record TargetAnswer(string Target);
 public sealed record DrawnFieldAnswer(string Target, string? Text);
 
 /// <summary>Upstream's <c>text.ts</c>.</summary>
-public static class Text
+public static partial class Text
 {
     /// <summary>Transport retries per text-model call (upstream's <c>MAX_RETRIES</c>).</summary>
     private const int MaxRetries = 3;
@@ -211,6 +212,114 @@ public static class Text
                     ? new DrawnFieldAnswer(target, text)
                     : null,
             History = 60,
+        };
+
+    [GeneratedRegex(@"[^.\s]\.\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 2000)]
+    private static partial Regex OneStop();
+
+    [GeneratedRegex(
+        @"\b(?:full stops?|periods?|dots?|punctuation)\b",
+        RegexOptions.IgnoreCase | RegexOptions.ECMAScript,
+        matchTimeoutMilliseconds: 2000
+    )]
+    private static partial Regex NamesTheStop();
+
+    [GeneratedRegex(
+        @"(?:^|\s)(?:Dr|Mr|Mrs|Ms|Prof|Jr|Sr|Inc|Ltd|Co|Corp|St|Ave|Blvd|Rd|Apt|etc|(?:\p{L}\.\s?)+\p{L})\z",
+        RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: 2000
+    )]
+    private static partial Regex Abbreviation();
+
+    [GeneratedRegex(
+        @"(?:^|\s)(?=\p{Lu}\.|\S*\.\p{Lu}\z)(?:\p{Lu}\p{Ll}{0,3}\.)+\p{Lu}\p{Ll}{0,3}\z",
+        RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: 2000
+    )]
+    private static partial Regex DottedAbbreviation();
+
+    [GeneratedRegex("^[\"'`\u201D\u2019\u00BB]", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 2000)]
+    private static partial Regex ClosingQuote();
+
+    [GeneratedRegex(@"^\.(?:\s+[^\p{Ll}\s]|\s*\z)", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 2000)]
+    private static partial Regex SentenceStop();
+
+    [GeneratedRegex(@"^\.(?![\p{L}\p{N}])", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 2000)]
+    private static partial Regex OwnStop();
+
+    [GeneratedRegex(@":\s+\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 2000)]
+    private static partial Regex AfterColon();
+
+    /// <summary>
+    /// Drops the full stop that ends an instruction from a field value (upstream's <c>withoutSentenceStop</c>). A value keeps it when a
+    /// param supplies it, when the instruction quotes it or names the stop, or when it is an abbreviation.
+    /// </summary>
+    public static string WithoutSentenceStop(ExecutorStep step, string text)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        ArgumentNullException.ThrowIfNull(text);
+        var instruction = step.Instruction;
+        if (!OneStop().IsMatch(text) || Holds(step.Params, text))
+        {
+            return text;
+        }
+
+        var value = text[..^1];
+        if (StopNames(instruction) > StopNames(value))
+        {
+            return text;
+        }
+
+        var quoted = false;
+        var ends = false;
+        for (var at = instruction.IndexOf(value, StringComparison.Ordinal); at != -1; )
+        {
+            var rest = instruction[(at + value.Length)..];
+            if (SentenceStop().IsMatch(rest) && !AfterColon().IsMatch(instruction[..at]))
+            {
+                ends = true;
+            }
+            else if (OwnStop().IsMatch(rest))
+            {
+                return text;
+            }
+
+            quoted |= ClosingQuote().IsMatch(rest);
+            at = at + 1 < instruction.Length ? instruction.IndexOf(value, at + 1, StringComparison.Ordinal) : -1;
+        }
+
+        return quoted || (ends && !Abbreviation().IsMatch(value) && !DottedAbbreviation().IsMatch(value))
+            ? value
+            : text;
+    }
+
+    private static int StopNames(string text) => NamesTheStop().Matches(text).Count;
+
+    private static bool Holds(IReadOnlyDictionary<string, JsonElement>? parameters, string text)
+    {
+        if (parameters is null)
+        {
+            return false;
+        }
+
+        foreach (var value in parameters.Values)
+        {
+            if (Holds(value, text))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool Holds(JsonElement value, string text) =>
+        value.ValueKind switch
+        {
+            JsonValueKind.Object => value.EnumerateObject().Any(property => Holds(property.Value, text)),
+            JsonValueKind.Array => value.EnumerateArray().Any(item => Holds(item, text)),
+            JsonValueKind.String => value.GetString() == text,
+            _ => false,
         };
 
     /// <summary>
