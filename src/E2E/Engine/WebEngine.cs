@@ -5581,6 +5581,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// when the probed document got a <c>popstate</c> or is gone, and it failed when <paramref name="failed"/> completes. A frame
         /// navigation says neither, because the page's own <c>replaceState</c> raises one before the move commits.
         /// </summary>
+        [SlopwatchSuppress(
+            "SW003",
+            "A document replaced again before it answers is covered by the load wait that follows"
+        )]
         private static async Task SupersedingMoveAsync(
             IPage page,
             IJSHandle popped,
