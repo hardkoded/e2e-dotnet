@@ -270,6 +270,9 @@ of either cancels the other, is a run error, and no test runs.
   document's external async scripts to settle while counting the page's own
   history changes from `DOMContentLoaded` on; `Screen.BackAsync()`,
   `WebContext.ForwardAsync()`, and `WebContext.ReloadAsync()` wait for `load`.
+  A web screen's own tab is reloaded, moved forward, or sent pointer input with
+  `screen.Members<WebScreenMembers>()`: `ReloadAsync()`, `ForwardAsync()`, and
+  `Mouse`, whichever tab is active.
   When the tab has no page in that direction, `Screen.BackAsync()` and
   `WebContext.ForwardAsync()` fail and stay on the current URL. A new tab
   keeps `about:blank` in its history, so back from the first loaded page goes

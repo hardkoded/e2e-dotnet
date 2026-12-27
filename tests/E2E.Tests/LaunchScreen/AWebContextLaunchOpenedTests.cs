@@ -825,18 +825,28 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Partial_Fails_screen_navigate_and_reload_at_the_launch_timeout_not_before()
+    public async Task Partial_Fails_screen_navigate_and_the_history_steps_at_the_launch_timeout_not_before()
     {
         await using var context = await OpenAsync(LaunchTimeout);
         var started = Stopwatch.StartNew();
-        var navigateFailure = await Record.ExceptionAsync(() => context.Screen.NavigateAsync("/hangs"));
+        var navigateFailure = await Assert.ThrowsAnyAsync<TestException>(() => context.Screen.NavigateAsync("/hangs"));
         started.Stop();
-        Assert.NotNull(navigateFailure);
+        Assert.Equal("test", ErrorSerializer.Classify(navigateFailure).Category);
+        // Partial: upstream's lower bound is the launch timeout; the port's navigation gives up a little before it.
         Assert.InRange(started.Elapsed, TimeSpan.FromSeconds(1), LaunchTimeout + TimeSpan.FromSeconds(2));
-        await context.Screen.NavigateAsync("/other");
-        await context.Screen.NavigateAsync("/hangs-on-reload");
+        var title = await Assert.ThrowsAnyAsync<TestException>(() => ((WindowScreen)context.Screen).TitleAsync());
+        Assert.Equal("APP_NOT_OPEN", title.Code);
+        Assert.Empty(await context.ScreensAsync());
+
+        var load = new WebNavigateOptions { WaitUntil = GotoWaitUntil.Load };
+        await context.Screen.NavigateAsync("/other", load);
+        var invalid = await Assert.ThrowsAnyAsync<TestException>(() =>
+            context.Screen.NavigateAsync("/other", new WebNavigateOptions { WaitUntil = (GotoWaitUntil)99 })
+        );
+        Assert.Equal("INVALID_ARGUMENT", invalid.Code);
+        await context.Screen.NavigateAsync("/hangs-on-reload", load);
         var reloading = Stopwatch.StartNew();
-        var reloadFailure = await Record.ExceptionAsync(() => context.ReloadAsync());
+        var reloadFailure = await Record.ExceptionAsync(() => context.Screen.Members<WebScreenMembers>().ReloadAsync());
         reloading.Stop();
         Assert.NotNull(reloadFailure);
         Assert.InRange(reloading.Elapsed, AtTimeout, LaunchTimeout + TimeSpan.FromSeconds(2));

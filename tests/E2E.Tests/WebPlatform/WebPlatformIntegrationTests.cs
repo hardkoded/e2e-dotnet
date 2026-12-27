@@ -967,7 +967,7 @@ public sealed class WebPlatformIntegrationTests
             await Expect.That(flags).ToHaveTextAsync("beta on");
             await browser.UnrouteAsync(new Regex("/api/flags$"));
             var real = browser.WaitForResponseAsync("**/api/flags");
-            await browser.ReloadAsync();
+            await screen.ReloadAsync();
             Assert.Equal(
                 new Dictionary<string, bool> { ["betaBoard"] = false },
                 await (await real).JsonAsync<Dictionary<string, bool>>()

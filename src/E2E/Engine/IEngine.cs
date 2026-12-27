@@ -206,7 +206,11 @@ public sealed class EngineFixtureContext
                 : _screen.Engine.ActionTimeout,
             EngineStepBudget.HarnessBudget { Name: "lifecycle" or "navigation" } => _screen.Engine.LifecycleTimeout
                 ?? E2EDefaults.TestTimeout,
-            EngineStepBudget.FixedBudget fixedBudget => fixedBudget.Timeout,
+            // Upstream's stepTimeout: zero is no limit of the step's own, the test's deadline alone.
+            EngineStepBudget.FixedBudget fixedBudget => fixedBudget.Timeout != TimeSpan.Zero ? fixedBudget.Timeout
+            : _screen.Engine.BudgetDeadline is { } phase
+                ? _screen.Engine.OperationWithin(phase).Timeout ?? Time.Unbounded
+            : Time.Unbounded,
             _ => null,
         };
 

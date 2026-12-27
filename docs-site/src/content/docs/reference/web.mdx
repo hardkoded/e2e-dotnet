@@ -113,7 +113,16 @@ Persistent recovery does not support `Headers`, `BasicAuth`, `Touchscreen = true
 
 #### Navigation
 
-`Screen.NavigateAsync()` and the first navigation of `App.OpenAsync()` wait for `DOMContentLoaded` by default, so a stalled image does not hold them. `Screen.BackAsync()`, `WebContext.ForwardAsync()`, and `WebContext.ReloadAsync()` wait for `load`. Upstream's `navigationEvent` makes the same default. A navigation that names no `WaitUntil` then waits up to 150 ms for external async scripts the document is starting, and the engine stops treating it as its own at `DOMContentLoaded`, so a `history.replaceState` or `history.pushState` the page makes while those scripts start is reported as a navigation event (`navigated to /ready`).
+`Screen.NavigateAsync()` and the first navigation of `App.OpenAsync()` wait for `DOMContentLoaded` by default, so a stalled image does not hold them. `Screen.BackAsync()`, `WebContext.ForwardAsync()`, and `WebContext.ReloadAsync()` wait for `load`, and so do each web screen's own `ReloadAsync()` and `ForwardAsync()` (`screen.Members<WebScreenMembers>()`), which act on that screen's tab whichever tab is active, within the navigation timeout or `ActionOptions.Timeout`, as upstream's `screen.reload` and `screen.forward`:
+
+```csharp
+var popup = await Context.WaitForScreenAsync(() => Screen.GetByRole("link", "Open the report").TapAsync());
+var members = popup.Members<WebScreenMembers>();
+await members.ReloadAsync();
+await members.ForwardAsync(new ActionOptions { Timeout = TimeSpan.FromSeconds(5) });
+```
+
+Upstream's `navigationEvent` makes the same default. A navigation that names no `WaitUntil` then waits up to 150 ms for external async scripts the document is starting, and the engine stops treating it as its own at `DOMContentLoaded`, so a `history.replaceState` or `history.pushState` the page makes while those scripts start is reported as a navigation event (`navigated to /ready`).
 
 When the tab has no page in that direction, `Screen.BackAsync()` and `WebContext.ForwardAsync()` fail and stay on the current URL. A new tab keeps `about:blank` in its history, so back from the first loaded page goes there instead of failing, except on Firefox, which drops that `about:blank`. A tab opened to a URL with `target="_blank"` or `window.open(url)` has no entry behind it. A back or forward to an entry that answers `204 No Content` or a download fails with `net::ERR_ABORTED` and stays on the current URL. After that failure Firefox and WebKit leave their history position on the entry that failed, so the next back or forward counts from there. On WebKit, a forward to the page that is already shown reloads it.
 
@@ -293,7 +302,9 @@ await WebContext.Mouse.MoveAsync(320, 240);
 await WebContext.Mouse.UpAsync();
 ```
 
-`MoveAsync(x, y)` moves the pointer, `WheelAsync(deltaX, deltaY)` scrolls, and `DownAsync` and `UpAsync` press and release the primary button. On Chromium, pressing `Escape` during an HTML drag cancels the drag, as it does for a user: the page gets `dragend` and no `keydown`, and `UpAsync` drops nothing. A `dragTo` given up after its press cancels an active HTML drag the same way, and releases a press with no drag off the page, so nothing drops and the pressed source is not clicked.
+`MoveAsync(x, y)` moves the pointer, `WheelAsync(deltaX, deltaY)` scrolls, and `DownAsync` and `UpAsync` press and release the primary button. Each web screen has its own `Mouse` (`screen.Members<WebScreenMembers>().Mouse`), with the same four methods, which sends the input to that screen's tab whichever tab is active, as upstream's `screen.mouse`.
+
+On Chromium, pressing `Escape` during an HTML drag cancels the drag, as it does for a user: the page gets `dragend` and no `keydown`, and `UpAsync` drops nothing. A `dragTo` given up after its press cancels an active HTML drag the same way, and releases a press with no drag off the page, so nothing drops and the pressed source is not clicked.
 
 #### `SetNetworkAsync`
 
