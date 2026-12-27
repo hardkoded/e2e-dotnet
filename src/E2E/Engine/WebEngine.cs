@@ -12133,6 +12133,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// one that may have reached it is not. False, with nothing pressed, only for a page whose built-ins defeat the guard: its
         /// Playwright click presses it.
         /// </summary>
+        [SlopwatchSuppress("SW003", "A page the press closed holds no key left to release")]
         private async Task<bool> ClickNodeAsync(
             IElementHandle element,
             Position? position,
@@ -12207,6 +12208,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         }
 
         /// <summary>The loop of <see cref="ClickNodeAsync"/>, with the modifiers held (upstream's <c>run</c> in <c>clickNode</c>).</summary>
+        [SlopwatchSuppress("SW003", "A press that closed its page was taken, as upstream counts it")]
         private async Task<bool> GuardedClickAsync(
             IElementHandle element,
             Position? position,
