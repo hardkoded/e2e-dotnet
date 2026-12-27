@@ -275,8 +275,12 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
                     : node
             );
             var taps = Volatile.Read(ref _taps);
-            return _counter && taps > 0
-                ? [.. shown, new SemanticNode(new NodeRef("taps", ""), Role: "status", Name: $"Tapped {taps}")]
+            return _counter
+                ?
+                [
+                    .. shown,
+                    new SemanticNode(new NodeRef("count", ""), Role: "status", Name: "Count", Text: taps.ToString()),
+                ]
                 : [.. shown];
         }
     }

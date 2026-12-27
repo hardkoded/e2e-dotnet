@@ -55,16 +55,16 @@ internal static class ContainerLabel
         }
     }
 
-    /// <summary>Upstream's <c>firstLeafText</c>: the text of the first leaf under a node that has some, depth first.</summary>
+    /// <summary>Upstream's <c>firstLeafText</c>: the text of the first leaf under a node that has some, depth first. <paramref name="exceptId"/> is the id of a node to skip.</summary>
     public static string? FirstLeafText(
         SemanticNode node,
         Redactor redactor,
         bool skipButtons = false,
-        SemanticNode? except = null
-    ) => FirstLeaf(node, redactor, skipButtons, except) is { } leaf ? LeafText(leaf, redactor) : null;
+        string? exceptId = null
+    ) => FirstLeaf(node, redactor, skipButtons, exceptId) is { } leaf ? LeafText(leaf, redactor) : null;
 
     /// <summary>Upstream's <c>sectionHeading</c>: the text of the first heading of a section, looked for through unnamed wrappers.</summary>
-    public static string? SectionHeading(SemanticNode node, Redactor redactor, SemanticNode? except = null)
+    public static string? SectionHeading(SemanticNode node, Redactor redactor, string? exceptId = null)
     {
         foreach (var child in node.Children ?? [])
         {
@@ -75,7 +75,7 @@ internal static class ContainerLabel
 
             if (child.Role == "heading")
             {
-                if (except is not null && Contains(child, except))
+                if (exceptId is not null && Contains(child, exceptId))
                 {
                     continue;
                 }
@@ -85,7 +85,7 @@ internal static class ContainerLabel
 
             if (
                 child.Role is null or "" or "generic" or "other"
-                && SectionHeading(child, redactor, except) is { Length: > 0 } heading
+                && SectionHeading(child, redactor, exceptId) is { Length: > 0 } heading
             )
             {
                 return heading;
@@ -121,16 +121,16 @@ internal static class ContainerLabel
     public static bool IsRecord(string? role) => role is "row" or "listitem" or "article";
 
     /// <summary>Upstream's <c>rowTitle</c>: an article's heading, else the row's first text outside its buttons.</summary>
-    public static string? RowTitle(SemanticNode row, Redactor redactor, SemanticNode? except = null)
+    public static string? RowTitle(SemanticNode row, Redactor redactor, string? exceptId = null)
     {
-        var heading = row.Role == "article" ? SectionHeading(row, redactor, except) : null;
-        return heading ?? FirstLeafText(row, redactor, skipButtons: true, except);
+        var heading = row.Role == "article" ? SectionHeading(row, redactor, exceptId) : null;
+        return heading ?? FirstLeafText(row, redactor, skipButtons: true, exceptId);
     }
 
     /// <summary>Upstream's <c>rowLabel</c>: the groups, the buttons that identify a row, its title and its own name, as one key.</summary>
     public static string? RowLabel(
         SemanticNode row,
-        SemanticNode? except,
+        string? exceptId,
         string? leaf,
         Redactor redactor,
         IReadOnlyList<string>? groups = null
@@ -139,10 +139,10 @@ internal static class ContainerLabel
         var grouped = groups ?? [];
         var name = grouped.Count > 0 || string.IsNullOrEmpty(leaf) ? OwnLabel(row, redactor) : null;
         var buttons = IdentifyingButtons(
-            RowButtons(row, redactor, except),
+            RowButtons(row, redactor, exceptId),
             !string.IsNullOrEmpty(leaf ?? OwnLabel(row, redactor))
         );
-        List<string> labels = [.. grouped, .. IdentifiedByTitle(row, buttons, redactor, except) ? [] : buttons];
+        List<string> labels = [.. grouped, .. IdentifiedByTitle(row, buttons, redactor, exceptId) ? [] : buttons];
         foreach (var label in new[] { leaf, name })
         {
             if (!string.IsNullOrEmpty(label))
@@ -156,6 +156,90 @@ internal static class ContainerLabel
         return string.IsNullOrEmpty(key) ? null : TextRules.Collapse(key);
     }
 
+    /// <summary>Upstream's <c>resultScopeLabel</c>: the label a container shows after the action, so a reused row does not match.</summary>
+    public static string? ResultScopeLabel(SemanticNode parent, string? resultId = null, Redactor? redactor = null)
+    {
+        var read = redactor ?? Redactor.None;
+        if (IsRecord(parent.Role))
+        {
+            return RowLabel(parent, resultId, RowTitle(parent, read, resultId), read);
+        }
+
+        return OwnLabel(parent, read) is { } label ? TextRules.Collapse(label) : null;
+    }
+
+    /// <summary>Upstream's <c>priorScopeLabel</c>: the label a container showed before the action, when the action changed it.</summary>
+    public static string? PriorScopeLabel(SemanticNode parent, Redactor? redactor = null)
+    {
+        var read = redactor ?? Redactor.None;
+        return ResultScopeLabel(parent, FirstLeaf(parent, read, skipButtons: true, null)?.Ref.Id, read);
+    }
+
+    /// <summary>
+    /// Upstream's <c>scopeBeforeTap</c>: the label a row showed before a tap changed it, or null when the tap changed the row in a way a
+    /// replayed check cannot bind to. Only a known tap in a known row, whose other buttons and title stayed the same, has a prior label.
+    /// </summary>
+    public static string? ScopeBeforeTap(
+        SemanticNode before,
+        SemanticNode after,
+        string tappedId,
+        string? priorResultId,
+        string resultId,
+        Redactor? redactor = null
+    )
+    {
+        var read = redactor ?? Redactor.None;
+        if (before.Role != after.Role || !IsRecord(before.Role))
+        {
+            return null;
+        }
+
+        var prior = RowButtons(before, read, priorResultId);
+        var index = prior.FindIndex(button => button.Id == tappedId);
+        if (index < 0)
+        {
+            return null;
+        }
+
+        var next = RowButtons(after, read, resultId);
+        if (next.Count == prior.Count)
+        {
+            next.RemoveAt(index);
+        }
+
+        prior.RemoveAt(index);
+        var leaf = RowTitle(after, read, resultId);
+        var kept = IdentifyingButtons(prior, !string.IsNullOrEmpty(leaf ?? OwnLabel(before, read)));
+        var shown = IdentifyingButtons(next, !string.IsNullOrEmpty(leaf ?? OwnLabel(after, read)));
+        var titled =
+            IdentifiedByTitle(before, kept, read, priorResultId) && IdentifiedByTitle(after, shown, read, resultId);
+        if (!titled && (kept.Count != shown.Count || kept.Where((label, i) => label != shown[i]).Any()))
+        {
+            return null;
+        }
+
+        if (
+            string.IsNullOrEmpty(leaf)
+            && (OwnLabel(before, read) != OwnLabel(after, read) || (kept.Count == 0 && OwnLabel(after, read) is null))
+        )
+        {
+            return null;
+        }
+
+        if (RowTitle(before, read, priorResultId) != leaf)
+        {
+            if (
+                priorResultId is not null
+                || RowTitle(before, read, FirstLeaf(before, read, skipButtons: true, null)?.Ref.Id) != leaf
+            )
+            {
+                return null;
+            }
+        }
+
+        return RowLabel(before, priorResultId, leaf, read);
+    }
+
     /// <summary>Upstream's <c>ownLabel</c>: a node's name, or its text, when it has one.</summary>
     public static string? OwnLabel(SemanticNode node, Redactor redactor)
     {
@@ -163,22 +247,29 @@ internal static class ContainerLabel
         return label.Length == 0 ? null : label;
     }
 
-    private static List<string> IdentifyingButtons(IReadOnlyList<string> buttons, bool titled) =>
-        [.. buttons.Where(label => label.Any(char.IsLetterOrDigit) && !(titled && Counter.IsMatch(label)))];
+    private sealed record RowButton(string Id, string Label);
+
+    private static List<string> IdentifyingButtons(IReadOnlyList<RowButton> buttons, bool titled) =>
+        [
+            .. buttons
+                .Select(button => button.Label)
+                .Where(label => label.Any(char.IsLetterOrDigit) && !(titled && Counter.IsMatch(label))),
+        ];
 
     private static bool IdentifiedByTitle(
         SemanticNode row,
         IReadOnlyList<string> buttons,
         Redactor redactor,
-        SemanticNode? except
-    ) => buttons.Count > MaxRowButtons || (row.Role == "article" && SectionHeading(row, redactor, except) is not null);
+        string? exceptId
+    ) =>
+        buttons.Count > MaxRowButtons || (row.Role == "article" && SectionHeading(row, redactor, exceptId) is not null);
 
-    private static List<string> RowButtons(SemanticNode row, Redactor redactor, SemanticNode? except)
+    private static List<RowButton> RowButtons(SemanticNode row, Redactor redactor, string? exceptId)
     {
-        var buttons = new List<string>();
+        var buttons = new List<RowButton>();
         void Visit(SemanticNode node)
         {
-            if (node.States?.Hidden == true || ReferenceEquals(node, except))
+            if (node.States?.Hidden == true || node.Ref.Id == exceptId)
             {
                 return;
             }
@@ -187,7 +278,7 @@ internal static class ContainerLabel
             {
                 if ((OwnLabel(node, redactor) ?? FirstLeafText(node, redactor)) is { Length: > 0 } label)
                 {
-                    buttons.Add(label);
+                    buttons.Add(new RowButton(node.Ref.Id, label));
                 }
 
                 return;
@@ -203,15 +294,11 @@ internal static class ContainerLabel
         return buttons;
     }
 
-    private static SemanticNode? FirstLeaf(SemanticNode node, Redactor redactor, bool skipButtons, SemanticNode? except)
+    private static SemanticNode? FirstLeaf(SemanticNode node, Redactor redactor, bool skipButtons, string? exceptId)
     {
         foreach (var child in node.Children ?? [])
         {
-            if (
-                child.States?.Hidden == true
-                || ReferenceEquals(child, except)
-                || (skipButtons && child.Role == "button")
-            )
+            if (child.States?.Hidden == true || child.Ref.Id == exceptId || (skipButtons && child.Role == "button"))
             {
                 continue;
             }
@@ -221,7 +308,7 @@ internal static class ContainerLabel
                 return child;
             }
 
-            if (FirstLeaf(child, redactor, skipButtons, except) is { } deeper)
+            if (FirstLeaf(child, redactor, skipButtons, exceptId) is { } deeper)
             {
                 return deeper;
             }
@@ -233,8 +320,8 @@ internal static class ContainerLabel
     private static string LeafText(SemanticNode leaf, Redactor redactor) =>
         (Read(leaf.Text ?? leaf.Name, redactor) ?? "").Trim();
 
-    private static bool Contains(SemanticNode node, SemanticNode other) =>
-        ReferenceEquals(node, other) || (node.Children?.Any(child => Contains(child, other)) ?? false);
+    private static bool Contains(SemanticNode node, string id) =>
+        node.Ref.Id == id || (node.Children?.Any(child => Contains(child, id)) ?? false);
 
     // Upstream redacts each node field once, when it builds the observation; the port keeps raw nodes, so the text is redacted here.
     private static string? Read(string? text, Redactor redactor) =>

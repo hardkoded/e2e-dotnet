@@ -344,7 +344,7 @@ internal static class Locate
         };
     }
 
-    /// <summary>The <c>custom</c> locator node of a CSS selector, what <c>electron.locator()</c> and <c>screen.locator()</c> make. Upstream's <c>SELECTOR_TYPE</c>.</summary>
+    /// <summary>The <c>custom</c> locator node of a CSS selector, what <c>screen.locator()</c> makes. Upstream's <c>SELECTOR_TYPE</c>.</summary>
     internal const string SelectorType = "selector";
 
     /// <summary>The <c>custom</c> node type of a role query answered in advance by the strict role read. Upstream's <c>ROLE_MARK</c>.</summary>

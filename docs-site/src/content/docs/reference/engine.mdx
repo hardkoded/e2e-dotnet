@@ -729,8 +729,6 @@ An engine outside the `E2E` assembly can build and expose its own fixture type t
 - **Expectations.** `EngineExtend.Expectable(member, matchers)` attaches a surface to a member, and `Expect.Of<TSurface>(member)` returns it (upstream's `expect(member)`). `INVALID_ARGUMENT` when the member has none.
 - **Agent tools.** `EngineExtension.AgentTools` are offered to every agent beside its own. A name an agent's configured tools hold too is `INVALID_CONFIG`.
 
-`EngineExtension.Aliases` has no effect: the port removed the `browser`, `device`, `electron`, and `desktop` aliases.
-
 ## Types
 
 ### Exported names

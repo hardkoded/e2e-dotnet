@@ -87,7 +87,12 @@ public sealed class OffTargetTests
                 }
             }));
 
-        HostRun.Planned("web", discovered, new Dictionary<string, string>(StringComparer.Ordinal));
+        HostRun.Planned(
+            "web",
+            discovered,
+            new Dictionary<string, string>(StringComparer.Ordinal),
+            OffTargetResults.Config.ProjectRoot
+        );
 
         var file = typeof(SecondTargetFixture).FullName!;
         var planned = plans.SelectMany(plan => plan.Files).Where(each => each.File == file).ToList();

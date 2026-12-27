@@ -678,6 +678,9 @@ public abstract class E2EFixture
     /// <summary>The file the test is reported in: its class by default (.NET-only: a .NET test has no source file of its own, see <see cref="E2ESessionOptions.TestFile"/>).</summary>
     internal virtual string? TestFile => GetType().FullName;
 
+    /// <summary>The line that declares <paramref name="testMethod"/> (upstream's <c>source</c> of a registered test), or null when the host knows none.</summary>
+    internal virtual SourceLocation? TestSourceOf(System.Reflection.MethodBase? testMethod) => null;
+
     /// <summary>Whether <paramref name="thrown"/> is the skip of the running test that this framework throws (upstream's <c>isRuntimeSkip</c>).</summary>
     internal virtual bool IsRuntimeSkip(Exception thrown) => false;
 
@@ -1125,6 +1128,7 @@ public abstract class E2EFixture
                         EventSerialId = EventSerialId,
                         LaunchesSerialGroup = LaunchesSerialGroup,
                         TestMethod = testMethod?.Name,
+                        TestSource = TestSourceOf(testMethod),
                         Debug = Debug,
                         AiTrace = AiTrace,
                         Trace = Trace,

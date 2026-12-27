@@ -12,6 +12,35 @@ public sealed class StepCachePipelineTests
 {
     private static readonly JsonSerializerOptions EntryJson = new(JsonSerializerDefaults.Web);
 
+    internal static object SavedCheckSpec =>
+        new
+        {
+            role = "status",
+            name = "Marker saved",
+            check = "exact",
+            expected = "Marker saved",
+        };
+
+    internal static object StoredCheckSpec =>
+        new
+        {
+            role = "status",
+            name = "Marker stored",
+            check = "exact",
+            expected = "Marker stored",
+        };
+
+    internal static ModelResponse PassedWith(string summary, params object[] verify) =>
+        ModelResponses.Call(
+            "complete_step",
+            new
+            {
+                status = "passed",
+                summary,
+                verify,
+            }
+        );
+
     [Fact]
     public async Task Hands_off_on_an_end_route_with_any_literal_that_differs_the_recorded_anchors_on_screen_or_not_through_the_pipeline()
     {
@@ -33,9 +62,15 @@ public sealed class StepCachePipelineTests
                     .Map(recorded, page => page.Status("Marker saved"))
                     .Map(replayed, page => page.Status("Marker saved"));
 
-            Assert.Null(
-                (await RunAsync(World(recorded), directory, start, Saved, ModelResponses.Tap("link", "Open"))).Error
+            var recording = await RunAsync(
+                World(recorded),
+                directory,
+                start,
+                Saved,
+                ModelResponses.Tap("link", "Open"),
+                PassedWith("Done.", SavedCheckSpec)
             );
+            Assert.Null(recording.Error);
 
             var replay = await RunAsync(World(replayed), directory, start, null, ModelResponses.Tap("link", "Open"));
             Assert.Equal(0, replay.Replayed);
@@ -51,6 +86,7 @@ public sealed class StepCachePipelineTests
             new DocumentWorld().Map("/form", page =>
             {
                 var status = page.Status(initial);
+                var deleted = page.Status("Deleted", hidden: true);
                 page.Button("Submit", () =>
                 {
                     if (submits)
@@ -61,6 +97,7 @@ public sealed class StepCachePipelineTests
                     if (removes)
                     {
                         status.Hidden = true;
+                        deleted.Hidden = false;
                     }
                 });
             });
@@ -68,41 +105,59 @@ public sealed class StepCachePipelineTests
 
         // The effect happened: the draft gave way to the saved marker.
         var directory = CoreTests.TempCache();
-        Assert.Null((await RunAsync(World("Marker draft", submits: true), directory, "/form", Saved, tap)).Error);
+        Assert.Null(
+            (
+                await RunAsync(
+                    World("Marker draft", submits: true),
+                    directory,
+                    "/form",
+                    Saved,
+                    tap,
+                    PassedWith("Done.", SavedCheckSpec)
+                )
+            ).Error
+        );
         var good = await RunAsync(World("Marker draft", submits: true), directory, "/form", Saved, tap);
         Assert.Equal(1, good.Replayed);
         Assert.Equal("self-finalized", good.Cache?.Mode);
 
         // The saved marker already showed before the submit, which did nothing: no proof.
         var already = await RunAsync(World("Marker saved", submits: false), directory, "/form", null, tap);
-        Assert.Equal(("agent-concluded", "end-mismatch"), (already.Cache?.Mode, already.Cache?.Reason));
+        Assert.Equal("end-mismatch", already.Cache?.Reason);
+        Assert.Equal(0, already.Replayed);
 
         // A removal that did not happen: the vanished node is still there.
         directory = CoreTests.TempCache();
+        var hiddenDraft = new ReplayCheck
+        {
+            Role = "status",
+            Name = "Marker draft",
+            Check = "hidden",
+        };
         Assert.Null(
             (
                 await RunAsync(
                     World("Marker draft", submits: false, removes: true),
                     directory,
                     "/form",
-                    ctx => Expect.That(ctx.Screen.GetByRole("status")).ToBeHiddenAsync(),
-                    tap
+                    ctx => Expect.That(ctx.Screen.GetByRole("status", "Deleted")).ToBeVisibleAsync(),
+                    tap,
+                    PassedWith(
+                        "Done.",
+                        hiddenDraft,
+                        new
+                        {
+                            role = "status",
+                            name = "Deleted",
+                            check = "exact",
+                            expected = "Deleted",
+                        }
+                    )
                 )
             ).Error
         );
         var kept = await RunAsync(World("Marker draft", submits: false), directory, "/form", null, tap);
         Assert.Equal("end-mismatch", kept.Cache?.Reason);
-
-        // A recording with no delta at all and no move proves nothing.
-        directory = CoreTests.TempCache();
-        Assert.Null((await RunAsync(World("Marker draft", submits: true), directory, "/form", Saved, tap)).Error);
-        var path = Assert.Single(Directory.GetFiles(directory, "*.json"));
-        var entry = JsonSerializer.Deserialize<CacheEntry>(File.ReadAllText(path), EntryJson)!;
-        entry.Appeared = [];
-        entry.Gone = [];
-        File.WriteAllText(path, JsonSerializer.Serialize(entry, EntryJson));
-        var blind = await RunAsync(World("Marker draft", submits: true), directory, "/form", null, tap);
-        Assert.Equal("end-mismatch", blind.Cache?.Reason);
     }
 
     [Fact]
@@ -123,28 +178,59 @@ public sealed class StepCachePipelineTests
                     };
                     page.Roots.Add(toggle);
                 });
-        var steps = new[]
+        var verify = new
         {
-            ModelResponses.Call("navigate", new { url = "/settings" }),
-            ModelResponses.Call("tap", new { role = "switch", name = "Email alerts" }),
+            role = "switch",
+            name = "Email alerts",
+            check = "checked",
         };
         static Task On(TestContext ctx) =>
             Expect.That(ctx.Screen.GetByRole("switch", "Email alerts")).ToBeCheckedAsync();
 
         var directory = CoreTests.TempCache();
-        Assert.Null((await RunAsync(World(alreadyOn: false), directory, "/home", On, steps)).Error);
+        var recordingTurns = 0;
+        var recording = await StepAsync(
+            World(alreadyOn: false),
+            new FileStepCache(directory),
+            "/home",
+            On,
+            new ScriptedModel(request =>
+            {
+                recordingTurns++;
+                return recordingTurns switch
+                {
+                    1 => ModelResponses.Call("navigate", new { url = "/settings" }),
+                    2 => ModelResponses.Call("tap", new { role = "switch", name = "Email alerts" }),
+                    _ => PassedWith("Done.", verify),
+                };
+            })
+        );
+        Assert.Null(recording.Error);
 
         // The switch was off on the settings page and on after the tap: the replay turned it on.
-        var good = await RunAsync(World(alreadyOn: false), directory, "/home", On, steps);
+        var good = await RunAsync(
+            World(alreadyOn: false),
+            directory,
+            "/home",
+            On,
+            ModelResponses.Call("navigate", new { url = "/settings" })
+        );
         Assert.Equal(1, good.Replayed);
 
         // It was already on when the page opened, from an earlier run, and the tap did nothing.
-        var already = await RunAsync(World(alreadyOn: true), directory, "/home", null, steps);
-        Assert.Equal(("agent-concluded", "end-mismatch"), (already.Cache?.Mode, already.Cache?.Reason));
+        var already = await RunAsync(
+            World(alreadyOn: true),
+            directory,
+            "/home",
+            null,
+            ModelResponses.Call("navigate", new { url = "/settings" })
+        );
+        Assert.Equal("agent-concluded", already.Cache?.Mode);
+        Assert.Equal("end-mismatch", already.Cache?.Reason);
     }
 
     [Fact]
-    public async Task Evicts_an_entry_that_did_not_serve_a_pass_with_nothing_to_record_in_its_place_through_the_pipeline()
+    public async Task Keeps_a_recording_preflight_did_not_exercise_through_the_pipeline()
     {
         var directory = CoreTests.TempCache();
         var submitted = false;
@@ -154,15 +240,31 @@ public sealed class StepCachePipelineTests
                 page.Button("Submit", () => status.Name = status.Text = "Submitted");
             });
         var modelCalls = 0;
+        var submittedCheck = new
+        {
+            role = "status",
+            name = "Submitted",
+            check = "exact",
+            expected = "Submitted",
+        };
         var model = new ScriptedModel(request =>
         {
             modelCalls++;
-            var text = string.Join('\n', request.Messages.Select(message => message.Content));
-            return
-                text.Contains("Tapped", StringComparison.Ordinal)
-                || text.Contains("end-mismatch", StringComparison.Ordinal)
-                ? ModelResponses.Done("passed", "Submitted.")
-                : ModelResponses.Tap("button", "Submit");
+            var text = Text(request);
+            if (submitted)
+            {
+                return ModelResponses.Done("passed", "Submitted.");
+            }
+
+            if (
+                text.Contains("status \"Submitted\"", StringComparison.Ordinal)
+                || text.Contains("Tapped", StringComparison.Ordinal)
+            )
+            {
+                return PassedWith("Submitted.", submittedCheck);
+            }
+
+            return ModelResponses.Tap("button", "Submit");
         });
 
         async Task Body(TestContext ctx)
@@ -183,7 +285,7 @@ public sealed class StepCachePipelineTests
         Assert.Null(second.Error);
         Assert.Equal(0, second.Replayed);
         Assert.True(modelCalls > 0);
-        Assert.Empty(Directory.GetFiles(directory, "*.json"));
+        Assert.Single(Directory.GetFiles(directory, "*.json"));
     }
 
     [Fact]
@@ -197,10 +299,13 @@ public sealed class StepCachePipelineTests
         });
         var model = new ScriptedModel(request =>
         {
-            var text = string.Join('\n', request.Messages.Select(message => message.Content));
-            return text.Contains("Tapped", StringComparison.Ordinal)
-                ? ModelResponses.Done("passed", "Copied.")
-                : ModelResponses.Tap("button", "Copy link");
+            var text = Text(request);
+            if (text.Contains("Tapped", StringComparison.Ordinal))
+            {
+                return ModelResponses.Done("passed", "Copied.");
+            }
+
+            return ModelResponses.Tap("button", "Copy link");
         });
 
         var result = await CoreTests.RunAsync(
@@ -227,13 +332,34 @@ public sealed class StepCachePipelineTests
             {
                 var item = new DocumentElement { Role = "listitem", Name = "Item A" };
                 page.Roots.Add(item);
-                page.Button("Delete", () => item.Hidden = true);
+                var deleted = page.Status("Deleted", hidden: true);
+                page.Button("Delete", () =>
+                {
+                    item.Hidden = true;
+                    deleted.Hidden = false;
+                });
             });
+        var checks = new object[]
+        {
+            new
+            {
+                role = "listitem",
+                name = "Item A",
+                check = "hidden",
+            },
+            new
+            {
+                role = "status",
+                name = "Deleted",
+                check = "exact",
+                expected = "Deleted",
+            },
+        };
         var model = new ScriptedModel(request =>
         {
-            var text = string.Join('\n', request.Messages.Select(message => message.Content));
+            var text = Text(request);
             return text.Contains("Tapped", StringComparison.Ordinal)
-                ? ModelResponses.Done("passed", "Deleted.")
+                ? PassedWith("Deleted.", checks)
                 : ModelResponses.Tap("button", "Delete");
         });
 
@@ -246,13 +372,16 @@ public sealed class StepCachePipelineTests
 
         var first = await CoreTests.RunAsync(Body, World(), model, directory);
         Assert.Null(first.Error);
-        var entry = JsonSerializer.Deserialize<CacheEntry>(
-            File.ReadAllText(Assert.Single(Directory.GetFiles(directory, "*.json"))),
-            EntryJson
-        )!;
-        Assert.Empty(entry.Appeared);
-        var gone = Assert.Single(entry.Gone);
-        Assert.Equal(("listitem", "Item A"), (gone.Role, gone.Name));
+        var entry = Entry(directory);
+        Assert.Equal(2, entry.Verify!.Count);
+        Assert.Equal(
+            ("listitem", "Item A", "hidden"),
+            (entry.Verify[0].Role, entry.Verify[0].Name, entry.Verify[0].Check)
+        );
+        Assert.Equal(
+            ("status", "Deleted", "exact"),
+            (entry.Verify[1].Role, entry.Verify[1].Name, entry.Verify[1].Check)
+        );
 
         var second = await CoreTests.RunAsync(
             Body,
@@ -326,7 +455,7 @@ public sealed class StepCachePipelineTests
             {
                 // The surface fails the look that reads the passing screen, once, then recovers.
                 lost = true;
-                return ModelResponses.Done("passed", "Saved.");
+                return PassedWith("Saved.", SavedCheckSpec);
             }
 
             return ModelResponses.Tap("button", "Save marker");
@@ -381,7 +510,7 @@ public sealed class StepCachePipelineTests
             if (Text(request).Contains("Tapped", StringComparison.Ordinal))
             {
                 lost = true;
-                return ModelResponses.Done("passed", "Saved.");
+                return PassedWith("Done.", SavedCheckSpec);
             }
 
             return ModelResponses.Tap("button", "Save marker");
@@ -431,26 +560,27 @@ public sealed class StepCachePipelineTests
             {
                 Role = "status",
                 Name = "Marker saved",
+                Text = "Marker saved",
                 Hidden = true,
             };
             page.Roots.Add(saved);
             page.Button("Save marker", () => saved.Hidden = false);
         });
         var parameters = new Dictionary<string, object?> { ["token"] = Secret.Create("token", "token-2718-value") };
+        var model = new ScriptedModel(request =>
+        {
+            return Text(request).Contains("Tapped", StringComparison.Ordinal)
+                ? PassedWith("Saved.", SavedCheckSpec)
+                : ModelResponses.Tap("button", "Save marker");
+        });
 
-        var step = await StepAsync(
-            world,
-            new FileStepCache(directory),
-            "/storage",
-            Saved,
-            Script(ModelResponses.Tap("button", "Save marker")),
-            parameters
-        );
+        var step = await StepAsync(world, new FileStepCache(directory), "/storage", Saved, model, parameters);
 
         Assert.Null(step.Error);
+        var verify = Assert.Single(Entry(directory).Verify!);
         Assert.Equal(
-            [("status", "Marker saved")],
-            Entry(directory).Appeared.Select(anchor => (anchor.Role, anchor.Name))
+            ("status", "Marker saved", "exact", "Marker saved"),
+            (verify.Role, verify.Name, verify.Check, verify.Expected)
         );
     }
 
@@ -458,18 +588,21 @@ public sealed class StepCachePipelineTests
     public async Task Stages_the_delta_between_the_starting_and_passing_screens_as_end_anchors_through_the_pipeline()
     {
         var directory = CoreTests.TempCache();
-
-        var step = await StepAsync(
-            StorageWorld(),
-            new FileStepCache(directory),
-            "/storage",
-            Saved,
-            Script(ModelResponses.Tap("button", "Save marker"))
+        var model = new ScriptedModel(request =>
+            Text(request).Contains("Tapped", StringComparison.Ordinal)
+                ? PassedWith("Saved.", SavedCheckSpec)
+                : ModelResponses.Tap("button", "Save marker")
         );
+
+        var step = await StepAsync(StorageWorld(), new FileStepCache(directory), "/storage", Saved, model);
 
         Assert.Null(step.Error);
         var entry = Entry(directory);
-        Assert.Equal([("status", "Marker saved")], entry.Appeared.Select(anchor => (anchor.Role, anchor.Name)));
+        var verify = Assert.Single(entry.Verify!);
+        Assert.Equal(
+            ("status", "Marker saved", "exact", "Marker saved"),
+            (verify.Role, verify.Name, verify.Check, verify.Expected)
+        );
         Assert.Equal("/storage", entry.EndRoute);
     }
 
@@ -489,7 +622,19 @@ public sealed class StepCachePipelineTests
             new FileStepCache(directory),
             "/reminders",
             Created,
-            Script(ModelResponses.Call("navigate", new { url = "/reminders/new?title=Daily&frequency=Daily" })),
+            Script(
+                ModelResponses.Call("navigate", new { url = "/reminders/new?title=Daily&frequency=Daily" }),
+                PassedWith(
+                    "Done.",
+                    new
+                    {
+                        role = "status",
+                        name = "Reminder created",
+                        check = "exact",
+                        expected = "Reminder created",
+                    }
+                )
+            ),
             new Dictionary<string, object?> { ["title"] = Values.Unique("Daily"), ["frequency"] = "Daily" }
         );
         Assert.False(Directory.Exists(directory) && Directory.GetFiles(directory, "*.json").Length > 0);
@@ -500,18 +645,22 @@ public sealed class StepCachePipelineTests
     public async Task Records_the_new_screen_as_anchors_for_a_step_that_moved_to_another_pathname_through_the_pipeline()
     {
         var directory = CoreTests.TempCache();
-
-        var step = await StepAsync(
-            CustomersWorld(),
-            new FileStepCache(directory),
-            "/pricing",
-            Saved,
-            Script(ModelResponses.Call("navigate", new { url = "/customers?ref=nav" }))
+        var turns = 0;
+        var model = new ScriptedModel(request =>
+            ++turns == 1
+                ? ModelResponses.Call("navigate", new { url = "/customers?ref=nav" })
+                : PassedWith("Done.", SavedCheckSpec)
         );
+
+        var step = await StepAsync(CustomersWorld(), new FileStepCache(directory), "/pricing", Saved, model);
 
         Assert.Null(step.Error);
         var entry = Entry(directory);
-        Assert.Equal([("status", "Marker saved")], entry.Appeared.Select(anchor => (anchor.Role, anchor.Name)));
+        var verify = Assert.Single(entry.Verify!);
+        Assert.Equal(
+            ("status", "Marker saved", "exact", "Marker saved"),
+            (verify.Role, verify.Name, verify.Check, verify.Expected)
+        );
         Assert.Equal("/customers?ref=nav", entry.EndRoute);
     }
 
@@ -524,7 +673,7 @@ public sealed class StepCachePipelineTests
             new FileStepCache(directory),
             "/pricing",
             Saved,
-            Script(ModelResponses.Tap("link", "Create project"))
+            Script(ModelResponses.Tap("link", "Create project"), PassedWith("Done.", SavedCheckSpec))
         );
 
         var step = await StepAsync(
@@ -548,7 +697,7 @@ public sealed class StepCachePipelineTests
             new FileStepCache(directory),
             "/pricing",
             Saved,
-            Script(ModelResponses.Tap("link", "Create project"))
+            Script(ModelResponses.Tap("link", "Create project"), PassedWith("Done.", SavedCheckSpec))
         );
 
         var step = await StepAsync(
@@ -579,17 +728,12 @@ public sealed class StepCachePipelineTests
             StringComparison.Ordinal
         );
         Assert.Equal(("agent-concluded", "end-mismatch", 1, 1), Info(step));
-        Assert.Equal(
-            "every recorded action ran, but the recorded end state did not show on /customers: missing status \"Marker saved\"",
-            step.Cache?.Detail
-        );
+        Assert.Contains("check 1", step.Cache?.Detail, StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task Names_the_anchors_that_did_not_hold_on_an_end_mismatch_not_the_first_ones_recorded_through_the_pipeline()
+    public async Task Refuses_to_self_finalize_on_missing_checks_or_unexpected_alerts_through_the_pipeline()
     {
-        const string Prefix = "every recorded action ran, but the recorded end state did not show on /customers: ";
-        var saved = new RecordedTarget { Role = "status", Name = "Marker saved" };
         static DocumentWorld Customers(params DocumentElement[] extra) =>
             CustomersWorld()
                 .Map("/customers", page =>
@@ -600,14 +744,26 @@ public sealed class StepCachePipelineTests
 
         var quiet = CoreTests.TempCache();
         await RecordCustomersAsync(quiet);
-        Rewrite(quiet, entry => entry.Appeared = [new RecordedTarget { Role = "alert", Name = "Acme Notes" }, saved]);
+        Rewrite(quiet, entry =>
+        {
+            entry.Verify =
+            [
+                new ReplayCheck
+                {
+                    Role = "alert",
+                    Name = "Acme Notes",
+                    Check = "visible",
+                },
+                SavedCheckEntry(),
+            ];
+        });
         var absent = await StepAsync(Customers(), new FileStepCache(quiet), "/pricing", null, Script());
         Assert.Equal(("agent-concluded", "end-mismatch"), (absent.Cache?.Mode, absent.Cache?.Reason));
-        Assert.Equal(Prefix + "missing alert \"Acme Notes\"", absent.Cache?.Detail);
+        Assert.Contains("check 1", absent.Cache?.Detail, StringComparison.Ordinal);
 
         var raised = CoreTests.TempCache();
         await RecordCustomersAsync(raised);
-        Rewrite(raised, entry => entry.Appeared = [saved]);
+        Rewrite(raised, entry => entry.Verify = [SavedCheckEntry()]);
         var declined = await StepAsync(
             Customers(new DocumentElement { Role = "alert", Name = "Card declined" }),
             new FileStepCache(raised),
@@ -616,26 +772,20 @@ public sealed class StepCachePipelineTests
             Script()
         );
         Assert.Equal(("agent-concluded", "end-mismatch"), (declined.Cache?.Mode, declined.Cache?.Reason));
-        Assert.Equal(Prefix + "unrecorded alert \"Card declined\"", declined.Cache?.Detail);
-
-        var kept = CoreTests.TempCache();
-        await RecordCustomersAsync(kept);
-        Rewrite(kept, entry =>
-        {
-            entry.Appeared = new[] { "Alpha", "Beta", "Gamma" }
-                .Select(name => new RecordedTarget { Role = "link", Name = name })
-                .ToList();
-            entry.Gone = [saved];
-        });
-        var stuck = await StepAsync(Customers(), new FileStepCache(kept), "/pricing", null, Script());
-        Assert.Equal(
-            Prefix + "missing link \"Alpha\" and link \"Beta\" (+1 more), still showing status \"Marker saved\"",
-            stuck.Cache?.Detail
-        );
+        Assert.Contains("unexpected-alert", declined.Cache?.Detail, StringComparison.Ordinal);
     }
 
+    private static ReplayCheck SavedCheckEntry() =>
+        new()
+        {
+            Role = "status",
+            Name = "Marker saved",
+            Check = "exact",
+            Expected = "Marker saved",
+        };
+
     [Fact]
-    public async Task Says_the_outcome_already_showed_when_the_replay_cannot_have_produced_it_rather_than_that_it_did_not_show_through_the_pipeline()
+    public async Task Stops_before_dispatch_when_the_outcome_already_holds_through_the_pipeline()
     {
         var directory = CoreTests.TempCache();
         await RecordCustomersAsync(directory);
@@ -643,35 +793,14 @@ public sealed class StepCachePipelineTests
         // The customers page already shows the marker when the step starts.
         var step = await StepAsync(CustomersWorld(), new FileStepCache(directory), "/customers", null, Script());
 
-        Assert.Equal(("agent-concluded", "end-mismatch"), (step.Cache?.Mode, step.Cache?.Reason));
-        Assert.Equal(
-            "every recorded action ran, but the recorded outcome already showed on /customers before the replay acted there, so nothing proves the replay produced it",
-            step.Cache?.Detail
-        );
+        Assert.Equal(("missed", "end-mismatch"), (step.Cache?.Mode, step.Cache?.Reason));
+        Assert.Equal(0, step.Cache?.ReplayedActions);
+        Assert.Equal(0, step.Replayed);
+        Assert.Contains("already showed", step.Cache?.Detail, StringComparison.Ordinal);
     }
 
     [Fact]
-    public async Task Does_not_say_the_outcome_already_showed_when_the_recording_has_no_delta_to_show_through_the_pipeline()
-    {
-        var directory = CoreTests.TempCache();
-        await RecordCustomersAsync(directory);
-        Rewrite(directory, entry =>
-        {
-            entry.Appeared = [];
-            entry.Gone = [];
-        });
-
-        var step = await StepAsync(CustomersWorld(), new FileStepCache(directory), "/customers", null, Script());
-
-        Assert.Equal(("agent-concluded", "end-mismatch"), (step.Cache?.Mode, step.Cache?.Reason));
-        Assert.Equal(
-            "every recorded action ran, but the recorded end state did not show on /customers",
-            step.Cache?.Detail
-        );
-    }
-
-    [Fact]
-    public async Task Heals_stale_anchors_when_the_executor_settled_an_end_mismatch_without_acting_through_the_pipeline()
+    public async Task Updates_stale_checks_when_the_executor_settled_an_end_mismatch_without_acting_through_the_pipeline()
     {
         var directory = CoreTests.TempCache();
         await RecordCustomersAsync(directory);
@@ -682,11 +811,17 @@ public sealed class StepCachePipelineTests
             new FileStepCache(directory),
             "/pricing",
             Stored,
-            Script()
+            Script(PassedWith("Done.", StoredCheckSpec))
         );
+        Assert.Null(step.Error);
 
         Assert.Equal("end-mismatch", step.Cache?.Reason);
         Assert.Equal(["navigate"], Entry(directory).Actions.Select(action => action.Kind));
+        var verify = Assert.Single(Entry(directory).Verify!);
+        Assert.Equal(
+            ("status", "Marker stored", "exact", "Marker stored"),
+            (verify.Role, verify.Name, verify.Check, verify.Expected)
+        );
     }
 
     [Fact]
@@ -702,6 +837,7 @@ public sealed class StepCachePipelineTests
                 {
                     Role = "status",
                     Name = "Marker saved",
+                    Text = "Marker saved",
                     Hidden = true,
                 };
                 page.Roots.Add(saved);
@@ -803,7 +939,7 @@ public sealed class StepCachePipelineTests
             new FileStepCache(directory),
             "/pricing",
             Saved,
-            Script(ModelResponses.Tap("link", "Create project"))
+            Script(ModelResponses.Tap("link", "Create project"), PassedWith("Done.", SavedCheckSpec))
         );
 
         var step = await StepAsync(
@@ -828,7 +964,9 @@ public sealed class StepCachePipelineTests
                 page.Button("Upgrade", () => status.Name = status.Text = "Marker saved");
             });
         var tap = ModelResponses.Tap("button", "Upgrade");
-        Assert.Null((await RunAsync(World(), directory, "/pricing", Saved, tap)).Error);
+        Assert.Null(
+            (await RunAsync(World(), directory, "/pricing", Saved, tap, PassedWith("Done.", SavedCheckSpec))).Error
+        );
 
         var step = await RunAsync(World(), directory, "/pricing", null, tap);
         Assert.Equal("self-finalized", step.Cache?.Mode);
@@ -848,9 +986,10 @@ public sealed class StepCachePipelineTests
         var recorded = await RecordCustomersAsync(directory);
         Assert.Equal("missed", recorded.Cache?.Mode);
         var written = Snapshot();
+        var verify = Assert.Single(Entry(directory).Verify!);
         Assert.Equal(
-            [("status", "Marker saved")],
-            Entry(directory).Appeared.Select(anchor => (anchor.Role, anchor.Name))
+            ("status", "Marker saved", "exact", "Marker saved"),
+            (verify.Role, verify.Name, verify.Check, verify.Expected)
         );
 
         // Two replays in a row: the file's bytes and write time never move.
@@ -866,19 +1005,20 @@ public sealed class StepCachePipelineTests
         );
         Assert.Equal(written, Snapshot());
 
-        // A hand-off the executor settled without acting re-records with the live anchors.
+        // A hand-off the executor settled without acting re-records with the live checks.
         var healed = await StepAsync(
             CustomersWorld(marker: "Marker stored"),
             new FileStepCache(directory),
             "/pricing",
             Stored,
-            Script()
+            Script(PassedWith("Done.", StoredCheckSpec))
         );
         Assert.Equal("end-mismatch", healed.Cache?.Reason);
         Assert.NotEqual(written.Bytes, Snapshot().Bytes);
+        var stored = Assert.Single(Entry(directory).Verify!);
         Assert.Equal(
-            [("status", "Marker stored")],
-            Entry(directory).Appeared.Select(anchor => (anchor.Role, anchor.Name))
+            ("status", "Marker stored", "exact", "Marker stored"),
+            (stored.Role, stored.Name, stored.Check, stored.Expected)
         );
 
         // A replay nothing verified afterwards is implicated like a recording would be: evicted.
@@ -886,7 +1026,7 @@ public sealed class StepCachePipelineTests
             CustomersWorld(marker: "Marker stored"),
             new FileStepCache(directory),
             "/pricing",
-            null,
+            _ => throw new InvalidOperationException("nothing verified the replay"),
             Script()
         );
         Assert.Equal("self-finalized", unconfirmed.Cache?.Mode);
@@ -908,6 +1048,7 @@ public sealed class StepCachePipelineTests
             {
                 Role = "status",
                 Name = "Marker saved",
+                Text = "Marker saved",
                 Hidden = true,
             };
             page.Roots.Add(saved);
@@ -940,7 +1081,7 @@ public sealed class StepCachePipelineTests
             new FileStepCache(directory),
             "/pricing",
             Saved,
-            Script(ModelResponses.Call("navigate", new { url = "/customers" }))
+            Script(ModelResponses.Call("navigate", new { url = "/customers" }), PassedWith("Done.", SavedCheckSpec))
         );
     }
 
@@ -957,7 +1098,7 @@ public sealed class StepCachePipelineTests
     internal static (string?, string?, int?, int?) Info(Step step) =>
         (step.Cache?.Mode, step.Cache?.Reason, step.Cache?.ReplayedActions, step.Cache?.TotalActions);
 
-    // Changes the one recording in the directory, as if it had been recorded with other anchors.
+    // Changes the one recording in the directory, as if it had been recorded with other checks.
     private static void Rewrite(string directory, Action<CacheEntry> change)
     {
         var entry = Entry(directory);

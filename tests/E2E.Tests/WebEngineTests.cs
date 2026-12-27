@@ -395,7 +395,25 @@ public sealed class WebEngineTests
             var text = string.Join('\n', request.Messages.Select(message => message.Content));
             if (text.Contains("Tapped", StringComparison.Ordinal))
             {
-                return ModelResponses.Done("passed", "upgraded");
+                return request.System.Contains("Return verify", StringComparison.Ordinal)
+                    ? ModelResponses.Call(
+                        VerdictTool.Name,
+                        new
+                        {
+                            status = "passed",
+                            summary = "upgraded",
+                            verify = new object[]
+                            {
+                                new
+                                {
+                                    role = "status",
+                                    name = "Pro",
+                                    check = "visible",
+                                },
+                            },
+                        }
+                    )
+                    : ModelResponses.Done("passed", "upgraded");
             }
 
             return ModelResponses.Tap("button", "Upgrade to Pro");

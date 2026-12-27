@@ -188,6 +188,7 @@ internal static class RunSelection
                         Fixture: type,
                         Method: method,
                         Retries: RetriesOf(method),
+                        Source: E2E.Internal.Source.OfMethod(method),
                         Repeat: RepeatOf(method)
                     )
                 );

@@ -5,8 +5,11 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using E2E.Engine;
+using E2E.Tests.AgentAct;
 using E2E.Tests.ReportJson;
+using static E2E.Tests.AgentAct.ExecutorKit;
 using static E2E.Tests.CoreTests;
 
 namespace E2E.Tests.AgentPolicy;
@@ -22,34 +25,65 @@ public sealed class ASecretTheObservedScreenShowsTests
         const string tail = "tailyqaeuoirktywzxnumbvcxzlkjhgfdsapoiuytrewqmnbvcxzlkj";
         const string multiline = lead + "\r\n\t" + tail;
         const string collapsed = lead + " " + tail;
-        static DocumentWorld World() => new DocumentWorld().Map("/reveal", page =>
+        var cutName = new string('x', ObservationLimits.Name - collapsed.Length + 20) + " " + collapsed;
+        cutName = cutName[..ObservationLimits.Name];
+        var cutText = "Output revealed".PadRight(ObservationLimits.Text - collapsed.Length + 30, 'y') + " " + collapsed;
+        cutText = cutText[..ObservationLimits.Text];
+        static DocumentWorld World(string cutName, string cutText, string probe) =>
+            new DocumentWorld().Map("/reveal", page =>
             {
                 page.Roots.Add(
                     new DocumentElement
                     {
                         Role = "button",
-                        Name = "Go " + collapsed,
+                        Name = cutName,
                         TestId = probe,
                         OnTap = () =>
+                        {
                             page.Roots.Add(
                                 new DocumentElement
                                 {
                                     Role = "status",
-                                    Name = "Output " + collapsed,
-                                    Text = "Output " + collapsed,
+                                    Name = cutName,
+                                    Text = cutText,
                                     TestId = probe,
                                 }
-                            ),
+                            );
+                            page.Roots.Add(
+                                new DocumentElement
+                                {
+                                    Role = "heading",
+                                    Name = "Revealed",
+                                    Text = "Revealed",
+                                }
+                            );
+                        },
                     }
                 );
             });
-        var model = new ScriptedModel(request =>
+        var seen = new List<string>();
+        var executor = new TestExecutor("screen-reader", async (context, token) =>
         {
-            var text = string.Join('\n', request.Messages.Select(message => message.Content));
-            return text.Contains("Tapped", StringComparison.Ordinal)
-                ? ModelResponses.Done("passed", "revealed")
-                : ModelResponses.Tap("button", "Go <secret:multiline>");
-        });
+            var before = await context.ObserveAsync(new ExecutorObserveOptions { Tree = true }, token);
+            var button = Regex.Match(before.Text, "#(\\S+) button ");
+            Assert.True(button.Success, before.Text);
+            await context.Actions.TapAsync(new ExecutorTarget(button.Groups[1].Value), token);
+            var after = await context.ObserveAsync(new ExecutorObserveOptions { Tree = true }, token);
+            seen.Add(before.Text);
+            seen.Add(JsonSerializer.Serialize(before.Tree));
+            seen.Add(after.Text);
+            seen.Add(JsonSerializer.Serialize(after.Tree));
+            return Passed(
+                "revealed",
+                new ReplayCheck
+                {
+                    Role = "status",
+                    Check = "contains",
+                    Expected = "Output revealed",
+                },
+                new ReplayCheck { Text = "Revealed", Check = "visible" }
+            );
+        }) { Version = "1" };
 
         var results = new List<ActResult>();
         async Task Body(TestContext ctx)
@@ -57,33 +91,36 @@ public sealed class ASecretTheObservedScreenShowsTests
             await ctx.Screen.NavigateAsync("/reveal");
             results.Add(
                 await ctx.Agent.ActAsync(
-                    "reveal the output",
-                    new ActOptions
-                    {
-                        Params = new Dictionary<string, object?>
-                        {
-                            ["probe"] = Secret.Create("probe", probe),
-                            ["multiline"] = Secret.Create("multiline", multiline),
-                        },
-                    }
+                    "reveal the {field} for " + probe + " and wait for Revealed",
+                    new ActOptions { Params = new Dictionary<string, object?> { ["field"] = "private-output-name" } }
                 )
             );
             await Expect.That(ctx.Screen.GetByRole("status")).ToBeVisibleAsync();
         }
 
+        var secrets = new[] { Secret.Create("probe", probe), Secret.Create("multiline", multiline) };
         using var recordedReport = new ReportDirectory();
         using var replayedReport = new ReportDirectory();
-        var recorded = await RunAsync(Body, World(), model, directory, report: recordedReport);
+        var recorded = await RunAsync(
+            Body,
+            World(cutName, cutText, probe),
+            cacheDirectory: directory,
+            report: recordedReport,
+            executor: executor,
+            secrets: secrets
+        );
         Assert.Null(recorded.Error);
 
-        // The redacted anchors still match the redacted screen, so the replay finishes on its own.
+        // The redacted checks still match the redacted screen, so the replay finishes on its own.
         var replayed = await RunAsync(
             Body,
-            World(),
-            new ScriptedModel(_ => throw new InvalidOperationException("no model call expected")),
-            directory,
-            report: replayedReport
+            World(cutName, cutText, probe),
+            cacheDirectory: directory,
+            report: replayedReport,
+            executor: executor,
+            secrets: secrets
         );
+        Assert.Null(replayed.Error);
         Assert.Equal("self-finalized", results[1].Cache?.Mode);
         Assert.Equal(1, results[1].Actions);
 
@@ -94,12 +131,11 @@ public sealed class ASecretTheObservedScreenShowsTests
             .Select(file => JsonNode.Parse(File.ReadAllText(file))!.ToJsonString(relaxed))
             .ToList();
         Assert.Single(entries);
+        Assert.Contains("reveal the {field} for <secret:probe>", entries[0], StringComparison.Ordinal);
+        Assert.DoesNotContain("private-output-name", entries[0], StringComparison.Ordinal);
         Assert.Contains("<secret:multiline>", entries[0], StringComparison.Ordinal);
 
-        // The observation text is every screen the model read, in its prompts and tool results.
-        var seen = model
-            .Requests.SelectMany(request => request.Messages.Select(message => message.Content).Prepend(request.System))
-            .ToList();
+        // The observation text is every screen the executor read, in its text and tree.
         Assert.Contains("<secret:probe>", string.Join('\n', seen), StringComparison.Ordinal);
 
         // The documents the two sessions wrote are valid, and so are the act results and run outcomes the port returns.

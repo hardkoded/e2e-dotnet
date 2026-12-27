@@ -523,7 +523,7 @@ internal static class Actions
                     break;
                 }
 
-                // One the test already holds (context.keyboard.down('Shift')) stays the test's to release, and is pinned here in case another window closes.
+                // One the test already holds (screen.keyboard.down('Shift')) stays the test's to release, and is pinned here in case another window closes.
                 if (keyboard.Holds(modifier))
                 {
                     keyboard.PinModifier(modifier);

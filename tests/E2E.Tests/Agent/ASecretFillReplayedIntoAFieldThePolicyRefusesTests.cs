@@ -52,7 +52,7 @@ public sealed class ASecretFillReplayedIntoAFieldThePolicyRefusesTests
 
                     // The fill leaves nothing on screen, so the counter is the step's visible effect, which makes it recordable.
                     await context.Actions.TapAsync(TargetFor(observation.Text, "button \"Increment\""), token);
-                    return Passed("filled");
+                    return Passed("filled", StatusExact("Counter", "1"));
                 }) { Version = "test" };
                 await using var session = await E2ESession.StartAsync(
                     new E2ESessionOptions

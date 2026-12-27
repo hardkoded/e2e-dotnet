@@ -32,7 +32,7 @@ public sealed class ControlsPageTests : TestbedTest
     {
         await base.InitializeAsync();
         await App.OpenAsync();
-        await ElectronContext.EvaluateAsync("() => globalThis.testbedOpen('controls.html')");
+        await ElectronApp.EvaluateAsync("() => globalThis.testbedOpen('controls.html')");
         await Expect.That(Screen.GetByRole("heading", "Controls")).ToBeVisibleAsync();
     }
 
@@ -94,7 +94,7 @@ public sealed class ControlsPageTests : TestbedTest
     [Fact]
     public async Task Leaves_prefers_color_scheme_to_the_apps_nativeTheme()
     {
-        await ElectronContext.EvaluateAsync("({ nativeTheme }) => { nativeTheme.themeSource = 'dark'; }");
+        await ElectronApp.EvaluateAsync("({ nativeTheme }) => { nativeTheme.themeSource = 'dark'; }");
         await Expect.That(Screen.GetByTestId("scheme")).ToHaveTextAsync("dark");
     }
 
@@ -231,8 +231,8 @@ public sealed class ControlsPageTests : TestbedTest
     [Fact]
     public async Task Saves_a_download_in_the_attempts_own_directory_never_the_users()
     {
-        var downloads = Text(await ElectronContext.EvaluateAsync("({ app: main }) => main.getPath('downloads')"))!;
-        var userData = Text(await ElectronContext.EvaluateAsync("({ app: main }) => main.getPath('userData')"))!;
+        var downloads = Text(await ElectronApp.EvaluateAsync("({ app: main }) => main.getPath('downloads')"))!;
+        var userData = Text(await ElectronApp.EvaluateAsync("({ app: main }) => main.getPath('userData')"))!;
         Assert.Equal(
             Path.GetFullPath(new DirectoryInfo(userData).ResolveLinkTarget(true)?.FullName ?? userData),
             Path.GetFullPath(
@@ -251,7 +251,7 @@ public sealed class ControlsPageTests : TestbedTest
         Assert.Contains("NOTE (2).txt", Names(downloads));
         // A relaunch in the same attempt keeps what the last launch saved, and numbers past it.
         await App.RestartAsync();
-        await ElectronContext.EvaluateAsync("() => globalThis.testbedOpen('controls.html')");
+        await ElectronApp.EvaluateAsync("() => globalThis.testbedOpen('controls.html')");
         await Screen.GetByRole("link", "Download note").TapAsync();
         await Expect
             .Poll(() => Names(downloads))
@@ -309,7 +309,7 @@ public sealed class ControlsPageTests : TestbedTest
         await File.WriteAllTextAsync(outside, "outside the app");
         try
         {
-            await ElectronContext.EvaluateAsync(
+            await ElectronApp.EvaluateAsync(
                 "({ BrowserWindow }, file) => BrowserWindow.getAllWindows()[0]?.loadFile(file)",
                 outside
             );
@@ -385,10 +385,10 @@ public sealed class ControlsPageTests : TestbedTest
     }
 
     [Fact]
-    public async Task Refuses_a_secret_as_electron_evaluates_argument()
+    public async Task Refuses_a_secret_as_app_evaluates_argument()
     {
         var refused = await RefusedAsync(() =>
-            ElectronContext.EvaluateAsync(
+            ElectronApp.EvaluateAsync(
                 "(_main, arg) => JSON.stringify(arg)",
                 new Dictionary<string, object?> { ["password"] = Credentials.User("ada").Password }
             )
@@ -399,7 +399,7 @@ public sealed class ControlsPageTests : TestbedTest
     [Fact]
     public async Task Says_a_windows_renderer_crashed_and_reads_it_again_once_the_app_reloads_it()
     {
-        await ElectronContext.EvaluateAsync(
+        await ElectronApp.EvaluateAsync(
             "({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.webContents.forcefullyCrashRenderer()"
         );
         // The crash is known once the OS lets go of the renderer, which a core dump handler holds for over a second.
@@ -413,17 +413,17 @@ public sealed class ControlsPageTests : TestbedTest
         var crashedWindow = Assert.Single(windows);
         Assert.True(await crashedWindow.IsActiveAsync());
         Assert.Equal("Controls", await crashedWindow.TitleAsync());
-        await ElectronContext.EvaluateAsync(
+        await ElectronApp.EvaluateAsync(
             "({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.webContents.reload()"
         );
         await Expect.That(Screen.GetByRole("heading", "Controls")).ToBeVisibleAsync(timeout: Ms(5000));
     }
 
     [Fact]
-    public async Task Quits_promptly_through_a_beforeunload_guard_runs_its_quit_handlers_and_reopens_in_a_new_process()
+    public async Task Restarts_promptly_through_a_beforeunload_guard_and_the_app_runs_its_quit_handlers()
     {
         var userData = Text(
-            await ElectronContext.EvaluateAsync(
+            await ElectronApp.EvaluateAsync(
                 "({ app: main }) => { Object.assign(globalThis, { guardedLaunch: true }); return main.getPath('userData'); }"
             )
         )!;
@@ -433,6 +433,6 @@ public sealed class ControlsPageTests : TestbedTest
         Assert.True(started.ElapsedMilliseconds < 4000);
         Assert.True(File.Exists(Path.Combine(userData, "quit-handled")));
         await App.OpenAsync();
-        Assert.Equal("false", Json(await ElectronContext.EvaluateAsync("() => 'guardedLaunch' in globalThis")));
+        Assert.Equal("false", Json(await ElectronApp.EvaluateAsync("() => 'guardedLaunch' in globalThis")));
     }
 }

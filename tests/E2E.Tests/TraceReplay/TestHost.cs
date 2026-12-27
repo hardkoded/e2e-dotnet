@@ -86,10 +86,14 @@ internal sealed class TestHost : IReplayHost
     public static TraceViewport Viewport { get; } = new(1280, 720);
 
     /// <summary>One observed screen over the given nodes.</summary>
-    public static Observation Screen(IReadOnlyList<SemanticNode> nodes, TraceViewport? viewport = null) =>
+    public static Observation Screen(
+        IReadOnlyList<SemanticNode> nodes,
+        TraceViewport? viewport = null,
+        string route = "/plan"
+    ) =>
         new()
         {
-            Route = "/plan",
+            Route = route,
             Roots = [.. (nodes).Select(n => n)],
             Viewport = viewport ?? Viewport,
         };
@@ -99,6 +103,10 @@ internal sealed class TestHost : IReplayHost
         Looks.Add(mode);
         return Task.FromResult(Prepare(Capture(), Redact));
     }
+
+    /// <summary>Upstream's <c>observe(mode, target, clock)</c>: a test host ignores the target and clock the way its capture does.</summary>
+    public Task<PreparedObservation> ObserveAsync(SettleMode mode, RecordedTarget? target, ISettleClock? clock) =>
+        ObserveAsync(mode);
 
     /// <summary>A raw look as the feed prepares it: redacted, indexed, and cut at the default byte budget.</summary>
     internal static PreparedObservation Prepare(Observation observation, Redactor redactor) =>
@@ -138,7 +146,7 @@ internal sealed class TestHost : IReplayHost
     /// <summary>The calls the replay ran and recorded, in order (upstream's <c>commitReplayedTool</c>).</summary>
     public List<E2E.Cache.CompletedToolCall> ReplayedTools { get; } = [];
 
-    /// <summary>Upstream's host <c>settle</c> override of <c>makeHost</c>: what a test swaps in for the settling look. None looks like <see cref="ObserveAsync"/>.</summary>
+    /// <summary>Upstream's host <c>settle</c> override of <c>makeHost</c>: what a test swaps in for the settling look. None looks like <c>ObserveAsync</c>.</summary>
     public Func<SettleMode, Task>? OnSettle { get; set; }
 
     /// <summary>Upstream's host <c>settle</c>: waits for the screen to settle, a look the replay keeps no evidence of.</summary>

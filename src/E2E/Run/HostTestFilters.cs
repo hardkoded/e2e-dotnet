@@ -31,6 +31,7 @@ namespace E2E;
 /// <param name="Method">The test method, of <paramref name="Fixture"/>.</param>
 /// <param name="Target">The target the test's fixture runs on; null until placed, or when the run has no need to tell (one target, no <c>[Platforms]</c> or <c>[Targets]</c>).</param>
 /// <param name="OffTarget">Why the test's <c>[Platforms]</c> or <c>[Targets]</c> keep it off <paramref name="Target"/>; null when it runs on it.</param>
+/// <param name="Source">The line that declares the test (upstream's <c>source</c>); null when the framework and the symbols name none.</param>
 /// <param name="Repeat">How many times the test runs, from the framework's repeat attribute (NUnit <c>[Repeat(n)]</c>, TUnit <c>[Repeat(n)]</c>); 1 when it runs once (.NET-only: upstream's <c>--repeat-each</c> through the test framework).</param>
 internal sealed record DiscoveredTest(
     string Key,
@@ -47,6 +48,7 @@ internal sealed record DiscoveredTest(
     IReadOnlyList<string>? Saves = null,
     string? Session = null,
     int Retries = 0,
+    SourceLocation? Source = null,
     int Repeat = 1,
     Type? Fixture = null,
     MethodInfo? Method = null,
@@ -247,7 +249,7 @@ internal static class HostTestFilters
         {
             if (excluded.TryAdd(keys[pair.Test.Id], pair.Skip!.Reason))
             {
-                results.Add(LeftOutResult(pair.Test, pair.Target, pair.Skip));
+                results.Add(LeftOutResult(pair.Test, pair.Target, pair.Skip, config.ProjectRoot));
             }
         }
 
@@ -374,7 +376,8 @@ internal static class HostTestFilters
         var result = LeftOutResult(
             collection.Tests[0],
             Resolve(config, [], target: runsOn).Targets[0],
-            Units.SetupFailedSkip(failure.Session, failure.SetupTestId)
+            Units.SetupFailedSkip(failure.Session, failure.SetupTestId),
+            config.ProjectRoot
         );
         var selection = new HostSelection(
             new Dictionary<string, string>(StringComparer.Ordinal),
@@ -411,7 +414,8 @@ internal static class HostTestFilters
         var result = LeftOutResult(
             collection.Tests[0],
             Resolve(config, [], target: runsOn).Targets[0],
-            offTarget.Skip
+            offTarget.Skip,
+            config.ProjectRoot
         ) with
         {
             Platform = offTarget.Platform,
@@ -444,13 +448,20 @@ internal static class HostTestFilters
     }
 
     // A test left out ran no attempt, so the reason sits on the result, and the summary does not count a filtered test as selected (a fixme one is, as upstream's nonRunResult has it).
-    private static ReportResult LeftOutResult(CollectedTest test, ResolvedTarget target, SkipInfo skip) =>
+    private static ReportResult LeftOutResult(
+        CollectedTest test,
+        ResolvedTarget target,
+        SkipInfo skip,
+        string projectRoot
+    ) =>
         new()
         {
             // The id its executed row gets (class as the file, method as the title), so a fold finds both as one test.
             Id = AttemptReport.ResultId(test.Id[..test.Id.LastIndexOf("::", StringComparison.Ordinal)], test.Title),
             TestId = test.Id,
             File = test.File,
+            Source = BuildReport.ProjectSource(projectRoot, test.Source, test.File)
+                ?? new SourceLocation("unknown", 0, 0),
             // A fixme result is the one a session would have reported, so its title is the test's full name, as a session's is.
             TitlePath = skip.Cause is "fixme" or "setup-failed"
                 ? [test.Id[..test.Id.LastIndexOf("::", StringComparison.Ordinal)] + "." + test.Title]
@@ -649,6 +660,7 @@ internal static class HostTestFilters
                     DeclarationIndex = tests.Count,
                     Tags = [.. test.Tags.Distinct(StringComparer.Ordinal)],
                     File = file,
+                    Source = test.Source,
                     Id = id,
                     Mode = test.Fixme ? TestMode.Fixme : TestMode.Normal,
                     Focused = focused[index],

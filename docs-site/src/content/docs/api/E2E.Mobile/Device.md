@@ -1,6 +1,6 @@
 ---
 title: "Device"
-description: "The device members a mobile context adds: deterministic device management this engine contributes, read as context.Members<Device>() and as the deprecated de..."
+description: "The device members a mobile context adds: deterministic device management this engine contributes, read as context.Members<Device>(). It is not an agent tool..."
 editUrl: false
 prev: false
 next: false
@@ -20,7 +20,7 @@ public sealed class Device
 
 
 The device members a mobile context adds: deterministic device management this engine contributes, read as
-`context.Members<Device>()` and as the deprecated `device` alias. It is not an agent tool. A test calls these directly
+`context.Members<Device>()`. It is not an agent tool. A test calls these directly
 to arrange or assert device state. Every method reads the cancellation token of its own call, so a fixture follows a harness from
 the test body into its teardown, and records a step through [EngineStepFactory](/api/E2E.Engine/EngineStepFactory/) when the extension built it.
 Upstream's `MobileContextMembers` (`mobile/device.ts`).

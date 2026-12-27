@@ -55,13 +55,13 @@ public sealed class BillingTests : E2ETest
 - `E2ETest` implements `IAsyncLifetime`. `InitializeAsync` starts one engine
   session per test, so every test gets a fresh browser context.
   `DisposeAsync` commits the replay cache from the xUnit result: a pass or
-  a skip records verified acts, a failure evicts the unverified ones, and a
-  cancelled test leaves the cache alone.
+  a skip records the completed acts whose replay checks passed, a failure
+  evicts the unconfirmed ones, and a cancelled test leaves the cache alone.
 - To run code before or after each test, override `InitializeAsync` or
   `DisposeAsync` and call the base method: first in `InitializeAsync`, last
   in `DisposeAsync`, inside a `finally` so the session is always closed. A
-  check there after a failure verifies nothing, so it never lets an act be
-  recorded. A constructor runs before the session exists, so do not use
+  check there after a failure confirms nothing, so it never keeps an act
+  recorded on a failed test. A constructor runs before the session exists, so do not use
   `App` or `Screen` there.
 - The members are protected properties of the base class: `App`, `Agent`,
   `Screen`, `WebContext`, `Secrets`, and `Context`. `Expect` and `Credentials`

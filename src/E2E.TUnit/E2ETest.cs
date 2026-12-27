@@ -184,6 +184,7 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
                     details.MethodName,
                     new SkipException("a previous test of the serial group failed"),
                     true,
+                    TestSourceOf(TestMethodOf(details)),
                     cancellationToken
                 );
                 Skip.Test("a previous test of the serial group failed");
@@ -277,6 +278,9 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
             }
         }
     }
+
+    internal override E2E.Internal.SourceLocation? TestSourceOf(System.Reflection.MethodBase? testMethod) =>
+        RunSelection.SourceOf(testMethod);
 
     internal override bool IsSerialLayer(Type layer) => layer.IsDefined(typeof(SerialAttribute), true);
 
@@ -495,6 +499,7 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
                 pending.Method,
                 CompletedWith,
                 false,
+                TestSourceOf(pending.TestMethod),
                 pending.CancellationToken
             );
             lock (group.Gate)

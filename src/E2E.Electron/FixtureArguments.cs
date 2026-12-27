@@ -7,7 +7,7 @@ using E2E.Engine;
 
 namespace E2E.Electron;
 
-/// <summary>What the <c>electron</c> fixture and each screen's members check of a test's arguments alike. Port of upstream's <c>fixture-arguments.ts</c>.</summary>
+/// <summary>What each screen's and the app's members check of a test's arguments alike. Port of upstream's <c>fixture-arguments.ts</c>.</summary>
 internal static class FixtureArguments
 {
     /// <summary>A locator for a CSS selector, in the window the context's operations go to. Upstream's <c>selectorLocator</c>.</summary>

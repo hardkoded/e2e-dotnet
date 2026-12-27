@@ -123,6 +123,9 @@ public sealed record CollectedTestInfo
 
     public IReadOnlyList<string> Tags { get; init; } = [];
 
+    /// <summary>Where the test is declared; null when it recorded none.</summary>
+    public Reports.ReportSource? Source { get; init; }
+
     /// <summary>Set when the test belongs to a serial group.</summary>
     public string? SerialId { get; init; }
 

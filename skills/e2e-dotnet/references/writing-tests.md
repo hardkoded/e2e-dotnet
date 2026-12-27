@@ -47,8 +47,9 @@ await Agent.ActAsync("add a todo with the given title", new ActOptions
 await Expect.That(Screen.GetByRole("listitem")).ToHaveCountAsync(1);
 ```
 
-The agent drives the flow. A passing `Agent.AssertAsync` or locator
-matcher checks the outcome and confirms the preceding actions for replay.
+The agent drives the flow. Each passing `Agent.ActAsync` records its own
+replay checks; a passing `Agent.AssertAsync` or locator matcher checks the
+outcome and keeps the preceding actions' recordings when a later step fails.
 `Screen` actions are for low-level mechanics under test (like the empty
 submit above) or configs with no model; a goal takes its values in
 `Params`. Always read "Structure", "Cases", and "Review" next. Every test starts from a
@@ -77,8 +78,8 @@ Write every test so a failing name says what broke.
   - **Arrange:** reach the starting state through the framework's setup,
     `App.OpenAsync` on the screen's path, or data from the app's API. End UI
     setup with a wait (`locator.WaitForAsync()`, `Agent.WaitForAsync()`) so
-    setup fails there and confirms the setup `Agent.ActAsync` steps for the
-    replay cache.
+    setup fails there and a failure later in the test keeps the setup
+    `Agent.ActAsync` recordings.
   - **Act:** pursue the test's one goal. Start with one `Agent.ActAsync`
     call that spells out the required fields, choices, buttons, and order.
     Split it only when a later step needs a known screen state, when a
@@ -96,8 +97,8 @@ Write every test so a failing name says what broke.
       `Screen.GetByRole("switch", "Lock card", new RoleOptions { Checked = true }).WaitForAsync()`,
       or `heading.WaitForAsync(new LocatorWaitForOptions { State = WaitForState.Hidden })`
       after an earlier positive wait (`Hidden` passes at once on zero
-      matches, a typo included, and still confirms the earlier
-      `ActAsync` steps).
+      matches, a typo included, and still keeps the earlier `ActAsync`
+      recordings when a later step fails).
     - Never move a pre-reload or pre-navigation check past the reload or
       navigation: split the earlier phase into its own test. Never stash a
       one-shot read (`IsVisibleAsync`, `IsEnabledAsync`, `CountAsync`,
@@ -174,8 +175,8 @@ Write every test so a failing name says what broke.
   list and CRUD mutations, navigation, sign-in, with the values in
   `Params`), and do not avoid it on a new user flow merely because an
   `[E2ESetup]` test or a sign-in helper uses `Screen` actions. Pair it with
-  verifying checks at the end, so confirmed `ActAsync` steps record and
-  replay without new model calls (a model-backed judgment such as
+  verifying checks at the end: a passing `ActAsync` records its own replay
+  checks and replays without new model calls (a model-backed judgment such as
   `Agent.AssertAsync` still calls the model on a rerun). Reserve `Screen`
   actions for low-level mechanics that are themselves under test (the
   empty submit in the example above, a keyboard shortcut, a drag offset), a
@@ -183,10 +184,10 @@ Write every test so a failing name says what broke.
   for exact values, counts, or field states; use `Agent.AssertAsync` alone
   when the screen shows the full semantic or visual outcome, and pair a
   deterministic `Expect` when exact phrasing or state must also hold
-  (topic `debugging`, "Flaky tests"). A passing locator or engine matcher,
-  `locator.WaitForAsync`, `Agent.AssertAsync`, or `Agent.WaitForAsync`
-  confirms the `ActAsync` steps before it for the replay cache;
-  `Expect.Poll` and a plain-value check confirm nothing.
+  (topic `debugging`, "Flaky tests"). `Expect.Poll` and a plain-value check
+  confirm nothing; a passing locator or engine matcher,
+  `locator.WaitForAsync`, `Agent.AssertAsync`, or `Agent.WaitForAsync` after
+  an act keeps its recording when a later step fails.
 
 ```csharp
 public sealed class TodosTests : E2ETest
@@ -228,14 +229,16 @@ The bad version of a list mutation adds `Other`, then `Title`, and acts on
 The good one above acts on `Title`, the second, then checks that `Other`
 is unchanged.
 
-For the replay cache (topic `agent`), a passing locator or engine matcher,
-`locator.WaitForAsync`, `Agent.AssertAsync`, or `Agent.WaitForAsync`
-confirms every `ActAsync` that finished before the check started, across all
-clients in the test (await concurrent actions before the final check); `Expect.Poll` and a plain-value check
-confirm nothing, so end with a locator check too. When the test fails,
-every goal after the last passing confirmation runs live again on the next
-run: the arrange block's closing wait keeps the setup goals cached while
-you fix the act or the assertions.
+For the replay cache (topic `agent`), a passing `ActAsync` records its own
+replay checks; a passing locator or engine matcher, `locator.WaitForAsync`,
+`Agent.AssertAsync`, or `Agent.WaitForAsync` after it keeps the recordings of
+the `ActAsync` calls that finished before the check started when a later
+step fails, across all clients in the test (await concurrent actions before
+the final check). `Expect.Poll` and a plain-value check confirm nothing, so
+end with a locator check too. When the test fails, every goal after the last
+passing confirmation runs live again on the next run: the arrange block's
+closing wait keeps the setup goals cached while you fix the act or the
+assertions.
 
 ## Cases: what each requirement needs
 
@@ -693,8 +696,8 @@ await Expect.That(Screen.GetByRole("status")).ToHaveTextAsync("Paid"); // still 
   the keyboard is a `WebKeyboard`:
   `((WebKeyboard)Screen.Keyboard).TypeAsync(text, new WebTypeOptions { Delay = ... })`
   types a character at a time on the test's budget (`screen.keyboard.type`).
-  On Electron, `ElectronContext.Keyboard.TypeAsync(text, delay)` takes an
-  optional `TimeSpan` delay; a positive delay runs on the test's timeout.
+  On Electron, `screen.Keyboard` is an `ElectronKeyboard`, whose `TypeAsync`
+  takes `ElectronTypeOptions { Delay }`; a positive delay runs on the test's timeout.
   `DismissAsync()` hides the on-screen keyboard where the engine has one
   (`CanDismiss`).
 - The agent acts on the active screen, which a popup does not become. Call

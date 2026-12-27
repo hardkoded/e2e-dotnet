@@ -303,18 +303,16 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
     private const string SameTurnVerdictHint =
         " On a step that only lists actions, send it in the same turn as the final action, after it; the runner checks those actions before it takes the verdict.";
 
+    // Upstream's RECORDING_RULE: when recording, the model reads the last result and returns verify for it.
+    private const string RecordingRule =
+        "Read the result of the last action before calling complete_step, even for an action-only step. Return verify based on that result. A verdict sent alongside an action cannot be recorded.";
+
     // Upstream's NO_EFFECT: why a verdict is refused after an action whose screen did not change though it should have.
     private const string NoEffect = "had no visible effect";
 
     // Upstream's TEXT_REPLY_NOTICE: sent when a turn came back as text without a tool call.
     private const string TextReplyNotice =
         "[SYSTEM] Your last reply had no tool call, so nothing happened. Continue with a tool call, or call complete_step with your verdict.";
-
-    // Only the definition and the stateless Decide policy of these are used: a shared instance must never run Execute, which keeps a verdict.
-    // One per step kind, since an act drops an inconclusive code that an assertion keeps.
-    private static readonly VerdictTool ActVerdict = AgentTools.CreateVerdictTool(ExecutorStepKind.Act);
-
-    private static readonly VerdictTool AssertVerdict = AgentTools.CreateVerdictTool(ExecutorStepKind.Assert);
 
     public string Name => options.Name;
 
@@ -341,9 +339,16 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
             context,
             new ToolLoopHelpers(() => concluded || hardStop is not null, error => hardStop ??= error)
         );
-        var verdictTool = context.Step.Kind == ExecutorStepKind.Assert ? AssertVerdict : ActVerdict;
-        var definitions = tools.Select(tool => tool.Definition).Append(SameTurnConclusion(verdictTool.Tool)).ToList();
-        var system = SystemFor(context);
+        var recordsChecks = context.RecordChecks is not null && context.Step.Kind == ExecutorStepKind.Act;
+        var verdictTool = AgentTools.CreateVerdictTool(
+            context.Step.Kind,
+            new VerdictToolOptions { RecordChecks = recordsChecks ? context.RecordChecks : null }
+        );
+        var definitions = tools
+            .Select(tool => tool.Definition)
+            .Append(SameTurnConclusion(verdictTool.Tool, recordsChecks))
+            .ToList();
+        var system = SystemFor(context, recordsChecks);
         var messages = options.BuildMessages is { } build
             ? [.. await build(context).ConfigureAwait(false)]
             : new List<ModelMessage>
@@ -362,8 +367,9 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
         // Upstream's LoopRun.noticedWindDown: a turn asked again (a refused forced choice, an overflow) resends the request that already carries the notice.
         var noticedWindDown = false;
 
-        // Upstream's LoopRun.narrowedTools: the first forced turn left out the reasoning made under the full tool list; a repair turn keeps its own.
-        var narrowedTools = false;
+        // Upstream's LoopRun.offeredTools: the tool list the last request offered ('full', 'verify' or 'forced'); when it changes,
+        // the reasoning made under the previous list is not sent again, while a repair turn keeps its own.
+        var offeredTools = "full";
 
         // The waits already warned in this step, by key: other notices in between do not make a wait warned again.
         var noticedWaits = new HashSet<string>(StringComparer.Ordinal);
@@ -569,27 +575,40 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
             // Near the budget, after a loop guard stop, or on a low clock only the conclusion tool is offered. Two forced turns, not one,
             // so a rejected verdict (blocked without an errorCode) can be repaired.
             var forced = turnsLeft <= ForcedConclusionTurns || stopped || lowClock;
-            if (forced && !narrowedTools)
+            var normalTools = context.VerifyOnly && recordsChecks ? "verify" : "full";
+            var offeredKind = forced ? "forced" : normalTools;
+            if (!string.Equals(offeredKind, offeredTools, StringComparison.Ordinal))
             {
                 var withoutReasoning = ProviderHints.AfterEdit(model, messages, 0);
                 if (!ReferenceEquals(withoutReasoning, messages))
                 {
+                    var change = forced ? "only complete_step is offered" : "the tool list changed";
                     turns.Note(
                         "before turn "
                             + turns.Next.ToString(CultureInfo.InvariantCulture)
-                            + ": only complete_step is offered, so the earlier reasoning is not sent again"
+                            + ": "
+                            + change
+                            + ", so the earlier reasoning is not sent again"
                     );
                     messages.Clear();
                     messages.AddRange(withoutReasoning);
                 }
 
-                narrowedTools = true;
+                offeredTools = offeredKind;
             }
 
-            var offered = forced
-                ? definitions
-                    .Where(tool => string.Equals(tool.Name, VerdictTool.Name, StringComparison.Ordinal))
-                    .ToList()
+            var offered =
+                offeredKind == "forced"
+                    ? definitions
+                        .Where(tool => string.Equals(tool.Name, VerdictTool.Name, StringComparison.Ordinal))
+                        .ToList()
+                : offeredKind == "verify"
+                    ? definitions
+                        .Where(tool =>
+                            string.Equals(tool.Name, VerdictTool.Name, StringComparison.Ordinal)
+                            || tool.Name is "observe" or AgentTools.ScreenshotName
+                        )
+                        .ToList()
                 : definitions;
 
             // Upstream's prepareStep: every turn asks for a tool call, and a forced turn names the conclusion tool.
@@ -813,6 +832,7 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
                     );
                 }
 
+                var dispatched = toolCall;
                 if (isVerdict)
                 {
                     var sent = new List<(string Name, string? Problem)>();
@@ -830,6 +850,11 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
                     {
                         return (new ToolOutcome { Content = refusal, Succeeded = false }, null);
                     }
+
+                    if (sent.Count > 0)
+                    {
+                        dispatched = WithoutVerify(toolCall);
+                    }
                 }
 
                 if (!forced || isVerdict)
@@ -846,8 +871,8 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
 
                     outcome = await traced
                         .ExecuteToolAsync(
-                            toolCall,
-                            () => RunToolAsync(toolCall, tools, verdictTool, context, token),
+                            dispatched,
+                            () => RunToolAsync(dispatched, tools, verdictTool, context, token),
                             result => result.Content
                         )
                         .ConfigureAwait(false);
@@ -898,7 +923,8 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
                         _ => StepVerdictStatus.Failed,
                     },
                     outcome.Summary ?? "",
-                    outcome.Code
+                    outcome.Code,
+                    outcome.Verify
                 );
             }
 
@@ -1002,13 +1028,32 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
         content.StartsWith("failed: Invalid input for tool ", StringComparison.Ordinal)
         || content.StartsWith("failed: Model tried to call unavailable tool ", StringComparison.Ordinal);
 
-    private static ModelTool SameTurnConclusion(ModelTool tool) =>
+    private static ModelTool SameTurnConclusion(ModelTool tool, bool recordsChecks) =>
         new()
         {
             Name = tool.Name,
-            Description = tool.Description + SameTurnVerdictHint,
+            Description = tool.Description + (recordsChecks ? "" : SameTurnVerdictHint),
             Parameters = tool.Parameters,
         };
+
+    // Upstream's withoutVerify: a same-turn verdict cannot be recorded, so its verify list is not read.
+    private static ModelToolCall WithoutVerify(ModelToolCall call)
+    {
+        if (call.Arguments.ValueKind != JsonValueKind.Object || !call.Arguments.TryGetProperty("verify", out _))
+        {
+            return call;
+        }
+
+        var arguments = JsonNode.Parse(call.Arguments.GetRawText())!.AsObject();
+        _ = arguments.Remove("verify");
+        return new ModelToolCall
+        {
+            Id = call.Id,
+            Name = call.Name,
+            Arguments = JsonSerializer.SerializeToElement(arguments),
+            ProviderMetadata = call.ProviderMetadata,
+        };
+    }
 
     // Upstream's LoopRun.freeToolChoiceRetry: a model that refuses a forced tool choice (an HTTP 400 naming tool_choice), or answers a
     // forced turn in prose, is asked again with auto on the same turn budget. The instructions already hold the tool-calls-only rule, so
@@ -1101,7 +1146,7 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
     }
 
     // The executor's guidance, then the agent's project context (trusted, told to every turn), then the verdict rules for the tool the loop adds.
-    private string SystemFor(StepExecutorContext context)
+    private string SystemFor(StepExecutorContext context, bool recordsChecks)
     {
         var parts = new List<string>();
         if (options.System?.Invoke(context) is { } system && !string.IsNullOrWhiteSpace(system))
@@ -1114,7 +1159,13 @@ internal sealed class ToolLoopExecutor(ToolLoopExecutorOptions options) : IStepE
             parts.Add("Project context:\n" + context.AgentContext);
         }
 
-        parts.Add(AgentTools.VerdictRules + "\n- " + SameTurnVerdictRule + "\n- " + ToolCallsOnlyRule);
+        parts.Add(
+            AgentTools.VerdictRules
+                + "\n- "
+                + (recordsChecks ? RecordingRule : SameTurnVerdictRule)
+                + "\n- "
+                + ToolCallsOnlyRule
+        );
         return string.Join("\n\n", parts);
     }
 

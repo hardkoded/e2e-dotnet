@@ -59,13 +59,14 @@ public sealed class AReplayThatRunsAToolAfterItsLastActionTests
         var context = EntryContext(
             startPath: "/start",
             endPath: "/done",
-            endAnchors:
+            verify:
             [
-                new RecordedTarget
+                new ReplayCheck
                 {
                     Role = "status",
                     Name = "Status",
-                    Text = "Done",
+                    Check = "exact",
+                    Expected = "Done",
                 },
             ],
             actions: [last, Call()]

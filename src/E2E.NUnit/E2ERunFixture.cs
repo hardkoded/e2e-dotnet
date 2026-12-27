@@ -137,7 +137,7 @@ public abstract class E2ERunFixture
             }
 
             HostRun.RunNotices(config, discovered, excluded);
-            HostRun.Planned(HostTestFilters.DefaultTarget(config).Name, discovered, excluded);
+            HostRun.Planned(HostTestFilters.DefaultTarget(config).Name, discovered, excluded, config.ProjectRoot);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

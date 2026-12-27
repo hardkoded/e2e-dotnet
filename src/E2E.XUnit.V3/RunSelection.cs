@@ -94,6 +94,12 @@ internal static class RunSelection
         }
     }
 
+    /// <summary>The line of the test's <c>[Fact]</c> or <c>[Theory]</c>, which the compiler told the attribute.</summary>
+    internal static E2E.Internal.SourceLocation? SourceOf(MethodBase? method) =>
+        method?.GetCustomAttributes(true).OfType<IFactAttribute>().FirstOrDefault() is { } fact
+            ? E2E.Internal.Source.Declared(fact.SourceFilePath, fact.SourceLineNumber ?? 0)
+            : null;
+
     private static string KeyOf(Type fixture, string method) => fixture.FullName + "." + method;
 
     /// <summary>The tests of <paramref name="assembly"/>: every method of a concrete <see cref="E2ETest"/> that xUnit runs, a theory once.</summary>
@@ -155,7 +161,8 @@ internal static class RunSelection
                         Saves: SessionAttributes.Saves(method),
                         Session: SessionAttributes.Restore(type, method),
                         Fixture: type,
-                        Method: method
+                        Method: method,
+                        Source: E2E.Internal.Source.Declared(fact.SourceFilePath, fact.SourceLineNumber ?? 0)
                     )
                 );
             }

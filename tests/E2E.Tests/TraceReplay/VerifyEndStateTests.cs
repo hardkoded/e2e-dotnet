@@ -9,9 +9,7 @@ namespace E2E.Tests.TraceReplay;
 
 /// <summary>
 /// <c>describe('verifyEndState')</c> of <c>trace-replay.test.ts</c>, against <c>Replay.VerifyEndState</c> and a <see cref="TestHost"/>
-/// on a clock that sleeps at once (<see cref="AutoAdvanceClock"/>, upstream's fake timers). Upstream's <c>verifyAnchors</c> helper
-/// reads the recorded end anchors with <c>deltaMismatch</c>; the port's entry records the nodes that appeared and went, which
-/// <c>Anchors.Mismatch</c> reads.
+/// on a clock that sleeps at once (<see cref="AutoAdvanceClock"/>, upstream's fake timers).
 /// </summary>
 public sealed class VerifyEndStateTests
 {
@@ -21,23 +19,16 @@ public sealed class VerifyEndStateTests
         Name: "Marker",
         Text: "saved"
     );
-    private static readonly RecordedTarget SavedAnchor = new()
-    {
-        Role = "status",
-        Name = "Marker",
-        Text = "saved",
-    };
-    private static readonly RecordedTarget UpgradeAnchor = new() { Role = "button", Name = "Upgrade" };
 
-    private static Task<bool> VerifyAnchors(TestHost host, IReadOnlyList<RecordedTarget> endAnchors, int? waitMs = null)
-    {
-        var entry = new CacheEntry { Appeared = [.. endAnchors] };
-        return Replay.VerifyEndState(
-            host,
-            screen => Anchors.Mismatch(entry, screen.Nodes, new Dictionary<string, SemanticNode>()) is null,
-            new VerifyEndStateOptions { WaitMs = waitMs }
-        );
-    }
+    private static ScreenHold HoldsSaved(PreparedObservation screen) =>
+        screen.Nodes.Values.Any(node => node.Text == "saved") ? ScreenHold.Holds : ScreenHold.Wait;
+
+    private static Task<bool> VerifySaved(
+        TestHost host,
+        int timeoutMs = 5000,
+        bool settle = false,
+        bool strict = false
+    ) => Replay.VerifyEndState(host, HoldsSaved, timeoutMs, settle, strict);
 
     /// <summary>A host with <paramref name="remainingMs"/> on the step clock whose screen shows the saved marker from <paramref name="after"/> on.</summary>
     private static TestHost SavedAfter(TimeSpan after, int remainingMs)
@@ -61,39 +52,53 @@ public sealed class VerifyEndStateTests
     }
 
     [Fact]
-    public async Task Holds_when_every_anchor_is_present_counting_an_ambiguous_match_as_presence()
+    public async Task Passes_immediately_when_the_marker_appears_and_fails_when_the_budget_leaves_no_room_to_retry()
     {
-        var twin = new SemanticNode(new NodeRef("m2", ""), Role: "status", Name: "Marker", Text: "saved");
-        var host = Fast([Upgrade, Saved, twin]);
+        Assert.True(await VerifySaved(Fast([Upgrade, Saved])));
 
-        Assert.True(await VerifyAnchors(host, [SavedAnchor, UpgradeAnchor]));
+        Assert.False(await VerifySaved(Fast([Upgrade, Email], remainingMs: 50)));
     }
 
-    [Fact]
-    public async Task Fails_when_any_anchor_is_missing_once_the_clock_leaves_no_room_to_wait()
-    {
-        var host = Fast([Upgrade, Email], remainingMs: 50);
-
-        Assert.False(await VerifyAnchors(host, [UpgradeAnchor, SavedAnchor]));
-    }
-
-    [Fact]
-    public async Task Treats_a_surface_that_cannot_be_observed_as_a_mismatch_never_as_a_step_failure()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Rejects_a_late_verification_capture(bool settle)
     {
         var host = Fast();
-        host.Capture = () => throw new EngineException(EngineErrorCodes.InvalidState, "no surface to observe");
+        host.Capture = () =>
+        {
+            if (!settle || host.Looks[^1] == SettleMode.HeldStill)
+            {
+                ((AutoAdvanceClock)host.Time).AdvanceBy(TimeSpan.FromMilliseconds(120));
+            }
 
-        Assert.False(await VerifyAnchors(host, [SavedAnchor]));
+            return Screen([Saved]);
+        };
+
+        Assert.False(await Replay.VerifyEndState(host, _ => ScreenHold.Holds, 100, settle));
     }
 
     [Fact]
-    public async Task Rethrows_a_runtime_hard_stop_raised_while_looking()
+    public async Task Keeps_polling_after_a_provisional_match_disappears_while_settling()
     {
         var host = Fast();
-        host.Capture = () => throw new AgentException("STEP_TIMEOUT", "out of time");
+        host.Capture = () => Screen(host.Looks.Count == 2 ? [] : [Saved]);
 
-        var error = await Assert.ThrowsAsync<AgentException>(() => VerifyAnchors(host, [SavedAnchor]));
+        Assert.True(await Replay.VerifyEndState(host, HoldsSaved, 1000, settle: true));
+        Assert.Equal([SettleMode.Raw, SettleMode.HeldStill, SettleMode.Raw, SettleMode.HeldStill], host.Looks);
+    }
 
+    [Fact]
+    public async Task Returns_false_on_observation_errors_and_rethrows_runtime_hard_stops()
+    {
+        var failing = Fast();
+        failing.Capture = () => throw new EngineException(EngineErrorCodes.InvalidState, "no surface to observe");
+        Assert.False(await VerifySaved(failing));
+
+        var timedOut = Fast();
+        timedOut.Capture = () => throw new AgentException("STEP_TIMEOUT", "out of time");
+
+        var error = await Assert.ThrowsAsync<AgentException>(() => VerifySaved(timedOut));
         Assert.Equal("STEP_TIMEOUT", error.Code);
     }
 
@@ -110,29 +115,32 @@ public sealed class VerifyEndStateTests
             return Screen(shown ? [Upgrade, Saved] : [Upgrade]);
         };
 
-        Assert.True(await VerifyAnchors(host, [SavedAnchor]));
+        Assert.True(await VerifySaved(host));
         Assert.True(shown);
     }
 
     [Fact]
-    public async Task Waits_past_the_settling_backoff_for_an_effect_the_recording_waited_longer_for_while_the_step_clock_keeps_its_reserve()
+    public async Task Waits_past_the_settling_backoff_for_an_effect_the_recording_waited_longer_for_within_the_remaining_step_budget()
     {
         var late = SavedAfter(TimeSpan.FromSeconds(20), 120_000);
         var started = late.Time.GetUtcNow();
-        Assert.True(await VerifyAnchors(late, [SavedAnchor], 30_000));
+        Assert.True(await VerifySaved(late, 30_000));
         Assert.Equal(TimeSpan.FromSeconds(20), late.Time.GetUtcNow() - started);
 
-        Assert.False(await VerifyAnchors(SavedAfter(TimeSpan.FromSeconds(20), 25_000), [SavedAnchor], 30_000));
+        var handoff = SavedAfter(TimeSpan.FromSeconds(20), 18_000);
+        var handoffStarted = handoff.Time.GetUtcNow();
+        Assert.False(await VerifySaved(handoff, 30_000));
+        Assert.True(handoff.Time.GetUtcNow() - handoffStarted < TimeSpan.FromSeconds(18));
     }
 
     /// <summary>Partial: the port's capture is always semantic, so the surface turning to pixels, which ends the wait at once, is not checked.</summary>
     [Fact]
-    public async Task Partial_gives_up_the_long_end_wait_when_it_runs_out_or_at_once_when_the_surface_turns_to_pixels()
+    public async Task Partial_gives_up_the_long_end_wait_when_it_runs_out()
     {
         var host = SavedAfter(TimeSpan.MaxValue, 120_000);
         var started = host.Time.GetUtcNow();
 
-        Assert.False(await VerifyAnchors(host, [SavedAnchor], 30_000));
+        Assert.False(await VerifySaved(host, 30_000));
         Assert.Equal(TimeSpan.FromSeconds(30), host.Time.GetUtcNow() - started);
     }
 
@@ -148,6 +156,6 @@ public sealed class VerifyEndStateTests
             return Screen([Upgrade]);
         };
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => VerifyAnchors(host, [SavedAnchor], 30_000));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => VerifySaved(host, 30_000));
     }
 }

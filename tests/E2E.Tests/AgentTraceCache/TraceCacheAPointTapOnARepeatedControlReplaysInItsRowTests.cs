@@ -29,7 +29,19 @@ public sealed class TraceCacheAPointTapOnARepeatedControlReplaysInItsRowTests
                 token
             );
             results.Add(tapped);
-            return Passed(tapped.Summary);
+            return Passed(tapped.Summary) with
+            {
+                Verify =
+                [
+                    new ReplayCheck
+                    {
+                        Role = "status",
+                        Name = "Picked",
+                        Check = "exact",
+                        Expected = "A",
+                    },
+                ],
+            };
         }) { Version = "test" };
 
     private static IEnumerable<ExecutorNode> Flatten(ExecutorNode node) =>
