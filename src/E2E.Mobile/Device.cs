@@ -129,7 +129,7 @@ public sealed record MobileMetadata(string DeviceId, string DeviceName, string S
 
 /// <summary>
 /// The device members a mobile context adds: deterministic device management this engine contributes, read as
-/// <c>context.Members&lt;Device&gt;()</c> and as the deprecated <c>device</c> alias. It is not an agent tool. A test calls these directly
+/// <c>context.Members&lt;Device&gt;()</c>. It is not an agent tool. A test calls these directly
 /// to arrange or assert device state. Every method reads the cancellation token of its own call, so a fixture follows a harness from
 /// the test body into its teardown, and records a step through <see cref="EngineStepFactory"/> when the extension built it.
 /// Upstream's <c>MobileContextMembers</c> (<c>mobile/device.ts</c>).

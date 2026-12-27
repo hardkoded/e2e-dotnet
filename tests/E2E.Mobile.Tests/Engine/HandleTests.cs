@@ -160,7 +160,6 @@ public sealed class HandleTests
             );
             var extension = handle.Extend!(new TestEngineSteps(), screen);
             var device = Assert.IsType<Device>(extension.Context);
-            Assert.Same(device, extension.Aliases![MobileEngine.FixtureName]);
             // The extension built the device members on the attempt's screen, so they mint locators.
             Assert.NotNull(device.Locator("id=ABOUT"));
         }

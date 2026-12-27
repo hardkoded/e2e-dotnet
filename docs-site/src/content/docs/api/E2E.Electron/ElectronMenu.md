@@ -25,7 +25,7 @@ its `electron.ts` builds the handle.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
-[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Electron/Electron.cs)
+[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Electron/Fixtures.cs)
 
 ## Methods
 
@@ -44,7 +44,7 @@ Presses the item a path of labels names, one per level from the menu bar down: a
 [Regex](https://learn.microsoft.com/dotnet/api/system.text.regularexpressions.regex) is tested against it. Waits up to `timeout`, or else
 the action timeout, for the item to be there and enabled, then runs it as choosing it from the open menu does. Fails with
 `ACTION_FAILED` when it never is, and with `INVALID_ARGUMENT` when a level matches more than one item. Upstream's
-`click(path, { timeout })`, whose options bag is `timeout`, as `WaitForWindowAsync` takes its own.
+`click(path, { timeout })`, whose options bag is `timeout`.
 
 **Parameters**
 

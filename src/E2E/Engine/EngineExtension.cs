@@ -137,10 +137,4 @@ public sealed record EngineExtension
     /// tool holds too is <c>INVALID_CONFIG</c>.
     /// </summary>
     public IReadOnlyDictionary<string, AgentTool>? AgentTools { get; init; }
-
-    /// <summary>
-    /// The deprecated top-level fixtures the engine keeps for tests written before its members moved onto <c>context</c>: <c>browser</c>,
-    /// <c>device</c>, <c>electron</c>, or <c>desktop</c> (<see cref="EngineResults.DeprecatedContextAliases"/>). A new engine declares none.
-    /// </summary>
-    public IReadOnlyDictionary<string, object>? Aliases { get; init; }
 }
