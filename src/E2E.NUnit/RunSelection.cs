@@ -185,6 +185,8 @@ internal static class RunSelection
                         ),
                         Saves: SessionAttributes.Saves(method),
                         Session: SessionAttributes.Restore(type, method),
+                        Fixture: type,
+                        Method: method,
                         Retries: RetriesOf(method),
                         Source: E2E.Internal.Source.OfMethod(method),
                         Repeat: RepeatOf(method)
