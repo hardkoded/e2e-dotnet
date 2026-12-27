@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json.Serialization;
+
 namespace E2E;
 
 /// <summary>What an exploration was given to spend: its step cap and its wall clock.</summary>
@@ -20,6 +22,13 @@ public sealed record OpenedStep(int Index, string Title, string Instruction);
 /// end. <see cref="ReportExplore"/> is the record; these are its moments. Upstream carries them as <c>explore</c> run
 /// events, which its list reporter renders; the port has no run events, so <see cref="ExploreOptions.OnProgress"/> receives them.
 /// </summary>
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "phase")]
+[JsonDerivedType(typeof(ExploreProgress.Started), "started")]
+[JsonDerivedType(typeof(ExploreProgress.Planning), "planning")]
+[JsonDerivedType(typeof(ExploreProgress.StepStarted), "step-started")]
+[JsonDerivedType(typeof(ExploreProgress.StepFinished), "step-finished")]
+[JsonDerivedType(typeof(ExploreProgress.FindingReported), "finding")]
+[JsonDerivedType(typeof(ExploreProgress.Finished), "finished")]
 public abstract record ExploreProgress
 {
     private protected ExploreProgress() { }

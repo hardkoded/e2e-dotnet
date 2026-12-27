@@ -407,6 +407,9 @@ internal sealed record RunOutcome(int ExitCode, RunStatus Status, Report Report)
     /// <summary>The report's model before it was written as JSON, when the run built one (a multi-target run merges the targets' models into one report).</summary>
     internal Report1Document? Model { get; init; }
 
+    /// <summary>Upstream's <c>reportPath</c>: the <c>report.json</c> the run wrote; null when no attempt wrote one, or the last write failed.</summary>
+    public string? ReportPath { get; init; }
+
     /// <summary>How many tests failed in this run, so a multi-target coordinator carries the failure limit to the next target.</summary>
     internal int Failures { get; init; }
 }
@@ -514,9 +517,39 @@ internal static partial class Runner
 
         // A target run of a multi-target run is part of that run, which said it started and collected.
         var announce = options.SharedPrepared is null && RunEvents.HasSubscribers;
+        // Upstream's `executeRun` returns before it collects when the run is already interrupted: nothing is planned, started, or reported.
+        var interruptedBeforeStart = options.SharedPrepared is null && options.InterruptSignal.IsCancellationRequested;
         if (announce)
         {
-            await HostRun.StartedAsync(config).ConfigureAwait(false);
+            // CI is read from the run's environment, as the report reads it.
+            await HostRun
+                .StartedAsync(config, env: name =>
+                    env is null ? Environment.GetEnvironmentVariable(name) : env.GetValueOrDefault(name)
+                )
+                .ConfigureAwait(false);
+        }
+
+        // Upstream's `interrupt`: each mode is told once, a forced one after the graceful one. A signal already raised is told here.
+        var toldGraceful = 0;
+        void Interrupt(InterruptMode mode)
+        {
+            if (mode == InterruptMode.Forced)
+            {
+                Interrupt(InterruptMode.Graceful);
+            }
+
+            if (mode == InterruptMode.Forced || Interlocked.Exchange(ref toldGraceful, 1) == 0)
+            {
+                RunEvents.Emit(new RunInterruptedEvent(mode));
+            }
+        }
+
+        using var graceful = announce
+            ? options.InterruptSignal.Register(() => Interrupt(InterruptMode.Graceful))
+            : default;
+        using var forced = announce ? options.ForceSignal.Register(() => Interrupt(InterruptMode.Forced)) : default;
+        if (announce && !interruptedBeforeStart)
+        {
             _ = HostRun.Collect(() => ScheduleSetups(options.Tests.Tests));
         }
 
@@ -529,7 +562,7 @@ internal static partial class Runner
             }
         }
 
-        if (config.Targets.Count > 1)
+        if (config.Targets.Count > 1 && !interruptedBeforeStart)
         {
             return await RunAnnouncedAsync(announce, config, () =>
                     RunMultipleTargetsAsync(options, config, cancellationToken)
@@ -546,12 +579,14 @@ internal static partial class Runner
             ?? "web";
         var nodes = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
         var resultsRoot = OutputLayout.Of(config.ResolveOutput(options.Output)).Results;
+        var (registration, registeredTests) = InMemoryRegistration.Build(options.Tests.Tests);
         void AddSkipped(ReportResult skipped)
         {
             results.Add(skipped);
             var node = ReportWire.Result(skipped, runPlatform, resultsRoot);
             ReportWire.Redact(node, Redactor.For(config.AllSecrets).Redact);
             nodes[skipped.Id] = node;
+            EmitRecordedResult(skipped, registeredTests, resultsRoot, config);
         }
 
         ResolvedConfig? resolvedConfig = null;
@@ -574,7 +609,7 @@ internal static partial class Runner
         // What the attempts run under: the caller's cancel, or the run's interrupt signal (not the failure limit, which lets the attempt in hand finish).
         using var stopped = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, options.InterruptSignal);
         var signal = stopped.Token;
-        var interrupted = false;
+        var interrupted = interruptedBeforeStart;
         var failed = options.FailuresBefore;
         var workerTarget = new BuiltInTarget(
             config.Targets.FirstOrDefault()?.Name ?? "default",
@@ -723,7 +758,6 @@ internal static partial class Runner
             // A serial group attempt makes a realm of its own over the registration, as upstream's creates one from the file.
             _ => Task.FromResult(built!)
         );
-        var (registration, registeredTests) = InMemoryRegistration.Build(options.Tests.Tests);
         built = registration;
         var realm = realms.Adopt(registration, options.Tests.File);
         // The tests of each serial describe run as one unit on one shared session (upstream's `runSerialUnit`), when the unit's first member comes up.
@@ -794,7 +828,7 @@ internal static partial class Runner
         }
 
         // A target of a multi-target run had these said for the whole run.
-        if (options.SharedPrepared is null)
+        if (options.SharedPrepared is null && !interruptedBeforeStart)
         {
             EmitRunNotices(options, config, config.Targets);
         }
@@ -993,7 +1027,11 @@ internal static partial class Runner
                 );
             }
 
-            for (var turn = 0; factoryFailure is null && !launchFailed && turn < order.Count; turn++)
+            for (
+                var turn = 0;
+                !interruptedBeforeStart && factoryFailure is null && !launchFailed && turn < order.Count;
+                turn++
+            )
             {
                 var index = order[turn];
                 var test = options.Tests.Tests[index];
@@ -1098,7 +1136,14 @@ internal static partial class Runner
                                 ? new SkipInfo("infrastructure-unavailable", reason)
                                 : null,
                         AddSkipped,
-                        serialGroups.Add,
+                        group =>
+                        {
+                            serialGroups.Add(group);
+                            if (RunEvents.HasSubscribers)
+                            {
+                                SessionEvents.Emit(() => EventWire.Group(group, resultsRoot, EventRedaction(config)));
+                            }
+                        },
                         (document, resolved, failure, cleanup) =>
                         {
                             first ??= document;
@@ -1148,6 +1193,12 @@ internal static partial class Runner
                     }
 
                     interrupted |= group.Status == ResultStatus.Interrupted && !TargetCut();
+                    // A group that passed on a retry is flaky, not failed: the attempts before the last are not the run's failures.
+                    if (group.Status is ResultStatus.Passed or ResultStatus.Flaky)
+                    {
+                        unitErrors.Clear();
+                    }
+
                     errors.AddRange(unitErrors);
                     exitCodes.AddRange(
                         unitErrors.Select(failure =>
@@ -1253,7 +1304,10 @@ internal static partial class Runner
                             prepared,
                             reservations,
                             test
-                        );
+                        )
+                        {
+                            DeclarationIndex = index,
+                        };
                         IReadOnlyList<Exception> cleanup;
                         // A scope's beforeAll runs once per instance of it: before the first test that sits in it, and again for a test that follows a failure.
                         var hookFailure = await realms
@@ -1428,8 +1482,11 @@ internal static partial class Runner
                         {
                             File = test.File ?? options.Tests.File,
                             DeclarationIndex = index,
+                            // The session named the test after the file it found on the stack; the registration names it, as the run's events do.
+                            TestId = Ids.TestId(test.File ?? options.Tests.File, registeredTests[index].TitlePath),
                         }
-                    ) ?? []
+                    )
+                        ?? []
                 );
                 if (
                     test.Saves is { } saved
@@ -1459,6 +1516,7 @@ internal static partial class Runner
                     }
 
                     node["declarationIndex"] = index;
+                    node["testId"] = Ids.TestId(test.File ?? options.Tests.File, registeredTests[index].TitlePath);
                     node["status"] = ReportWire.ResultStatusName(kept.Status);
                     node["file"] = ReportWire
                         .Result(kept with { File = test.File ?? options.Tests.File }, "web", resultsRoot)["file"]
@@ -1553,6 +1611,18 @@ internal static partial class Runner
             exitCodes.Add(ErrorSerializer.ExitCodeForCategory(traceFailure.Category));
         }
 
+        // Upstream's `writeCanonicalReport`, which a multi-target run does once, after its last target.
+        // A run that ran nothing wrote nothing: what an earlier run of the process left there is not its own.
+        var (reportPath, reportFailure) =
+            options.SharedPrepared is null && !interruptedBeforeStart
+                ? ReportFile.Written(resultsRoot, Redactor.For(config.AllSecrets).Redact)
+                : default;
+        if (reportFailure is not null)
+        {
+            RunEvents.Emit(new RunErrorEvent(EventWire.Error(reportFailure)));
+            exitCodes.Add(ErrorSerializer.ExitCodeForCategory(reportFailure.Category));
+        }
+
         // The interrupt wins over a failure of a test, as upstream's exit code fold does (130 comes first in the precedence).
         if (interrupted)
         {
@@ -1573,7 +1643,7 @@ internal static partial class Runner
             : status == RunStatus.Blocked ? E2E.ReportRunStatus.Blocked
             : status == RunStatus.Passed ? E2E.ReportRunStatus.Passed
             : E2E.ReportRunStatus.Failed;
-        if ((traceFailure is not null || launchFailed) && exitCode is not (1 or 130))
+        if ((traceFailure is not null || reportFailure is not null || launchFailed) && exitCode is not (1 or 130))
         {
             runStatus = E2E.ReportRunStatus.Error;
         }
@@ -1607,8 +1677,10 @@ internal static partial class Runner
                     .. realms.RunErrors,
                     .. strayRunErrors.Select(each => each.Error),
                     .. traceFailure is null ? [] : new[] { traceFailure },
+                    .. reportFailure is null ? [] : new[] { reportFailure },
                 ],
                 Redact = Redactor.For(config.AllSecrets).Redact,
+                Git = await ReportFile.DetectGitSafeAsync(config.ProjectRoot).ConfigureAwait(false),
                 Ci = await CiDetection
                     .DetectAsync(name =>
                         env is null ? Environment.GetEnvironmentVariable(name) : env.GetValueOrDefault(name)
@@ -1628,8 +1700,42 @@ internal static partial class Runner
             Document = wire,
             Model = runReport,
             Failures = failed,
+            ReportPath = reportPath,
         };
         return Finished(announce, outcome);
+    }
+
+    // What the run's own events lose: the config's secrets, and what the process learned since.
+    private static Func<string, string> EventRedaction(E2EConfig config)
+    {
+        var configured = Redactor.For(config.AllSecrets);
+        return text => Secrecy.RedactError(configured.Redact(text));
+    }
+
+    // Upstream's `recordResult` of a result no session tells: a serial member, after its group with the attempts left to the group record,
+    // and a test skipped or interrupted by the run.
+    private static void EmitRecordedResult(
+        ReportResult result,
+        IReadOnlyList<RegisteredTest> registered,
+        string resultsRoot,
+        E2EConfig config
+    )
+    {
+        if (!RunEvents.HasSubscribers)
+        {
+            return;
+        }
+
+        var declared = registered[result.DeclarationIndex];
+        var identity = new E2E.Reports.TestIdentity(
+            declared.TitlePath,
+            Ids.TestId(result.File, declared.TitlePath),
+            result.File,
+            result.DeclarationIndex
+        );
+        SessionEvents.Emit(() =>
+            new TestFinishedEvent(EventWire.Result(result, identity, resultsRoot, EventRedaction(config)))
+        );
     }
 
     /// <summary>
@@ -2118,6 +2224,30 @@ internal static partial class Runner
         internal override bool LaunchesSerialGroup => Launcher;
 
         internal override bool CutsOnTargetFailure => false;
+
+        /// <summary>The test's place among the registered ones (upstream's <c>declarationIndex</c>).</summary>
+        public int DeclarationIndex { get; init; }
+
+        /// <summary>The member's serial group (upstream's <c>serialId</c>); null for a test outside one.</summary>
+        public string? SerialId { get; init; }
+
+        // Upstream emits no test events for the session that launches a serial group, or for a suite hook's short attempt.
+        internal override bool EmitsRunEvents => RunsTestAttempt;
+
+        internal override E2E.Reports.TestIdentity? EventIdentity
+        {
+            get
+            {
+                string[] titlePath =
+                [
+                    .. registered.Scopes.Select(scope => scope.Title ?? "").Where(title => title.Length > 0),
+                    registered.Title,
+                ];
+                return new E2E.Reports.TestIdentity(titlePath, Ids.TestId(file, titlePath), file, DeclarationIndex);
+            }
+        }
+
+        internal override string? EventSerialId => SerialId;
 
         /// <summary>A serial group's launching session and a suite hook's short attempt run no test, so <c>failOnAppError</c> is not checked for them.</summary>
         internal override bool RunsTestAttempt => !LaunchesSerialGroup && !ReferenceEquals(registered, SuiteHooks);

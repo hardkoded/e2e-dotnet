@@ -87,9 +87,10 @@ public abstract record LocatorAction
     /// Scrolls a box <paramref name="Distance"/> along <paramref name="Direction"/>: the node's own box, or the scroll container under the
     /// viewport's center for the root. <paramref name="Distance"/> is a fraction above 0 and up to 1; touch engines may split a long
     /// distance into multiple drags. <paramref name="Duration"/> is the length of each touch drag, which wheel engines ignore.
-    /// <paramref name="Continuation"/> marks a further viewport swipe in the same <c>Screen.ScrollUntilVisibleAsync</c> search, after a fresh
-    /// check of the target: an engine can use it to shorten the wait between swipes. The first swipe, standalone swipes, and agent replay leave
-    /// it <see langword="false"/> (upstream's <c>continuation?: true</c>).
+    /// <paramref name="Continuation"/> is set after rechecking the target on repeat viewport swipes in <c>Screen.ScrollUntilVisibleAsync</c> or a
+    /// replayed <c>scroll_to</c> text search: an engine can use it to shorten the wait between swipes. A replay sets it only after a complete
+    /// screen read shows a new page of content. The first swipe, standalone swipes, and swipes on a specific list leave it
+    /// <see langword="false"/> (upstream's <c>continuation?: true</c>).
     /// </summary>
     public sealed record Swipe(ScrollDirection Direction, double Distance, TimeSpan Duration, bool Continuation = false)
         : LocatorAction;

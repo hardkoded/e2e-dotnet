@@ -72,8 +72,9 @@ public sealed class ClockReplayScriptTests
         await InAttemptAsync(
             async (session, app, clock) =>
             {
-                await clock.InstallAsync(new BrowserClockInstallOptions { Time = T0 });
-                await clock.PauseAtAsync(T0 + Hour);
+                // No install, as upstream: after one, the clock moves on by the real milliseconds until the pause, and from some of
+                // those starts ten summed 0.1 ms delays end past the end of runFor.
+                await clock.PauseAtAsync(T0);
                 await OpenAsync(session, app);
                 var page = WebEngineAdapter.SurfaceOf(session)!.Page();
                 await page.EvaluateAsync(

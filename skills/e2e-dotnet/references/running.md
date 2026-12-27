@@ -98,7 +98,8 @@ Full reference: docs/features/caching.md, docs/reference/environment.mdx.
 - A reporter's `OnEvent` gets `RunStartedEvent` with `Runner`, `Environment`,
   `Git`, and `Ci` as the report has them, and an `AttemptStartedEvent` and
   `AttemptFinishedEvent` around each ordinary attempt (serial members report
-  through `SerialGroupEvent`).
+  through `SerialGroupEvent`). A `RunEvent` survives `System.Text.Json` with
+  its default options, `type` naming the fact, so it can be written out as is.
 - A `NoticeEvent` has `Level` (`Info` or `Warning`), `Source` (such as
   `ServiceNoticeSource(Name)`, `FilterNoticeSource(Name)`,
   `PrepareNoticeSource(Target)`, `WorkerNoticeSource(Target)` or

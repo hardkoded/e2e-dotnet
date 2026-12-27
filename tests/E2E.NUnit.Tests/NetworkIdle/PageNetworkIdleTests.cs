@@ -127,30 +127,25 @@ public sealed class PageNetworkIdleTests : PlaywrightTest
     [Test]
     public async Task Should_wait_for_networkidle_when_iframe_attaches_and_detaches()
     {
-        var done = false;
-        var promise = Task.Run(async () =>
-        {
-            await WebContext.GotoAsync(
-                Content(
-                    $$"""
-                    <body>
-                      <script>
-                        const iframe = document.createElement('iframe');
-                        iframe.src = {{System.Text.Json.JsonSerializer.Serialize($"{PREFIX}/never")}};
-                        document.body.appendChild(iframe);
-                      </script>
-                    </body>
-                    """
-                ),
-                NetworkIdle
-            );
-            done = true;
-        });
-        await Task.Delay(600);
-        Assert.That(done, Is.False);
+        var requested = WebContext.WaitForRequestAsync($"{PREFIX}/never");
+        var navigation = WebContext.GotoAsync(
+            Content(
+                $$"""
+                <body>
+                  <script>
+                    const iframe = document.createElement('iframe');
+                    iframe.src = {{System.Text.Json.JsonSerializer.Serialize($"{PREFIX}/never")}};
+                    document.body.appendChild(iframe);
+                  </script>
+                </body>
+                """
+            ),
+            NetworkIdle
+        );
+        await requested;
+        Assert.That(await Task.WhenAny(navigation, Task.Delay(600)), Is.Not.SameAs(navigation));
         await WebContext.EvaluateAsync<object>("() => { document.querySelector('iframe').remove(); }");
-        await promise;
-        Assert.That(done, Is.True);
+        await navigation;
     }
 
     [Test]

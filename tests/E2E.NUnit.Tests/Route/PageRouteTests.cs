@@ -22,6 +22,9 @@ namespace E2E.NUnit.Tests.Route;
 /// </summary>
 public sealed class PageRouteTests : PlaywrightTest
 {
+    // Upstream's FETCH_ERROR: what Chromium, Firefox, and WebKit each say about a refused fetch.
+    private const string FetchError = "Failed to fetch|NetworkError when attempting to fetch resource\\.|Load failed";
+
     private static string EmptyPage => $"{PREFIX}/empty.html";
 
     private Task<string> TextContentAsync() => WebContext.EvaluateAsync<string>("document.body.textContent")!;
@@ -589,7 +592,7 @@ public sealed class PageRouteTests : PlaywrightTest
                 "async () => (await fetch('https://example.com/cars?reject', { mode: 'cors' })).json()"
             )
         );
-        Assert.That(error!.Message, Does.Contain("Failed"));
+        Assert.That(error!.Message, Does.Match(FetchError));
     }
 
     [Test]
@@ -678,7 +681,7 @@ public sealed class PageRouteTests : PlaywrightTest
                 $"{CROSS}/something"
             )
         );
-        Assert.That(error!.Message, Does.Contain("Failed to fetch"));
+        Assert.That(error!.Message, Does.Match(FetchError));
     }
 
     [Test]

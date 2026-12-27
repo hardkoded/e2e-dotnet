@@ -65,6 +65,15 @@ public abstract class E2EFixture
     /// </summary>
     internal virtual bool RunsTestAttempt => true;
 
+    /// <summary>Whether the session reports itself to the run's events; off for one that runs no test of its own.</summary>
+    internal virtual bool EmitsRunEvents => true;
+
+    /// <summary>The test the run's events name (upstream's <c>pair.test</c>); null names it from the file and title.</summary>
+    internal virtual E2E.Reports.TestIdentity? EventIdentity => null;
+
+    /// <summary>The serial group of <see cref="EventIdentity"/>; null for a test outside one.</summary>
+    internal virtual string? EventSerialId => null;
+
     /// <summary>The discovered <c>e2e.config.json</c>, or the defaults when there is none. Loaded once per test run.</summary>
     protected virtual E2EConfig Config => DiscoveredConfig.Value;
 
@@ -917,6 +926,9 @@ public abstract class E2EFixture
                         TestTitle = title,
                         TestFile = TestFile,
                         SerialGroup = InSerialGroup,
+                        EmitRunEvents = EmitsRunEvents,
+                        EventIdentity = EventIdentity,
+                        EventSerialId = EventSerialId,
                         LaunchesSerialGroup = LaunchesSerialGroup,
                         TestMethod = testMethod?.Name,
                         Debug = Debug,
