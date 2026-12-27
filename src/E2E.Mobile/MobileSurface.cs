@@ -1166,7 +1166,7 @@ internal sealed partial class MobileSurface
             Roots = [SnapshotProjection.ScreenRoot(projected.Roots, shown)],
             Viewport = new TraceViewport((int)Math.Round(shown.Width), (int)Math.Round(shown.Height)),
             Truncated = raw.Truncated || raw.Sparse,
-            KeyboardVisible = MeasuredKeyboard(raw),
+            KeyboardVisible = projected.Read.KeyboardVisible,
         };
     }
 
@@ -1791,7 +1791,8 @@ internal sealed partial class MobileSurface
     internal async Task<RawSnapshot> SnapshotAsync(
         bool interactiveOnly,
         InputBudget? budget,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        CaptureMode mode = CaptureMode.Settle
     )
     {
         var held = Held;
@@ -1816,7 +1817,7 @@ internal sealed partial class MobileSurface
             var action = _actions;
             try
             {
-                var raw = await CaptureAsync(interactiveOnly, budget, cancellationToken).ConfigureAwait(false);
+                var raw = await CaptureAsync(interactiveOnly, budget, cancellationToken, mode).ConfigureAwait(false);
                 last = raw with
                 {
                     StartedAt = startedAtUtc,
@@ -1858,6 +1859,12 @@ internal sealed partial class MobileSurface
                             : FocusRead.Settled,
                 };
             }
+
+            // A point tap checks the screen as it is now: no waiting for a sparse tree to fill.
+            if (mode == CaptureMode.Point)
+            {
+                return last;
+            }
         }
 
         return last;
@@ -1871,7 +1878,8 @@ internal sealed partial class MobileSurface
     private async Task<RawSnapshot> CaptureAsync(
         bool interactiveOnly,
         InputBudget? budget,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        CaptureMode mode
     )
     {
         Task<JsonNode?> Command(CancellationToken token) =>
@@ -1904,7 +1912,10 @@ internal sealed partial class MobileSurface
             return await Take().ConfigureAwait(false);
         }
         catch (Exception cause)
-            when (!cancellationToken.IsCancellationRequested && DeviceErrors.IsSnapshotPresentationFailure(cause))
+            when (mode != CaptureMode.Point
+                && !cancellationToken.IsCancellationRequested
+                && DeviceErrors.IsSnapshotPresentationFailure(cause)
+            )
         {
             return await Take().ConfigureAwait(false);
         }
@@ -1974,15 +1985,11 @@ internal sealed partial class MobileSurface
             () => $"n{++_idCounter}",
             raw.Viewport,
             raw.RefsGeneration,
-            SnapshotProjection.KeyboardBand(
-                raw.Nodes,
-                raw.KeyboardKind,
-                raw.KeyboardFrame,
-                raw.KeyboardProbeVisible,
-                raw.Viewport
-            )
+            SnapshotProjection.KeyboardBand(raw.Nodes, raw.Keyboard, raw.Viewport)
         );
         var (screen, reported) = LearnScreen(projected.Viewport, raw.Viewport is not null);
+        var shown = Keyboard.KeyboardShownIn(raw, IsTruncated(raw));
+        var ios = Options.Platform == MobilePlatform.Ios;
         var keyboardOn = _knownViewport ?? screen;
         projected.Read = new ScreenRead(
             raw.StartedAt,
@@ -1990,7 +1997,9 @@ internal sealed partial class MobileSurface
             raw.Action,
             !IsTruncated(raw),
             LayoutOf(projected.Index),
-            KeyboardShowing(raw),
+            shown.Shown,
+            ios && shown.Unknown is { Settling: true },
+            ios ? TapCaptureBlock(raw, shown) : null,
             keyboardOn is { } size ? KeyboardTop(raw, size) : null
         );
         projected.OriginUnknown = raw.Warnings?.Contains(DeviceErrors.OriginWarning) == true;
@@ -2103,6 +2112,17 @@ internal sealed partial class MobileSurface
         Settled,
     }
 
+    /// <summary>
+    /// How a snapshot is read: <see cref="Settle"/> waits for a sparse tree to fill and retries the runner's presentation
+    /// failure, <see cref="Point"/> takes the one capture a point tap is checked against. Upstream's <c>SnapshotMode</c>,
+    /// named apart from <see cref="E2E.Mobile.SnapshotMode"/>, the option.
+    /// </summary>
+    internal enum CaptureMode
+    {
+        Settle,
+        Point,
+    }
+
     /// <summary>What the latest capture says about a field's focus. Upstream's <c>'pending' | 'confirmed' | undefined</c>.</summary>
     internal enum FieldFocusState
     {
@@ -2137,6 +2157,9 @@ internal sealed partial class MobileSurface
         public TimeSpan Duration { get; init; }
 
         public int Action { get; init; }
+
+        /// <summary>The capture's keyboard fact, as <see cref="SnapshotProjection.KeyboardBand(IReadOnlyList{RawNode}, KeyboardFact, ViewportSize?)"/> reads it.</summary>
+        public KeyboardFact Keyboard => new(KeyboardKind, KeyboardFrame, KeyboardProbeVisible);
 
         public static RawSnapshot Read(JsonNode? response)
         {

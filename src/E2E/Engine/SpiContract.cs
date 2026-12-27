@@ -245,7 +245,7 @@ public sealed record EngineSnapshot(SemanticNode Root, ViewportSize Viewport)
     /// <summary>Where the surface was when captured, when the platform has a location.</summary>
     public string? Location { get; init; }
 
-    /// <summary>Whether an on-screen keyboard is showing, when the engine measured it.</summary>
+    /// <summary>Whether an on-screen keyboard is showing. Null when unknown; false only when the platform confirms it is absent.</summary>
     public bool? KeyboardVisible { get; init; }
 
     /// <summary>
@@ -309,7 +309,7 @@ public sealed record SessionObservation
     /// <summary>True when the tree was cut short to stay within the engine's budget.</summary>
     public bool Truncated { get; init; }
 
-    /// <summary>Whether an on-screen keyboard is showing, when the engine measured it.</summary>
+    /// <summary>Whether an on-screen keyboard is showing. Null when unknown; false only when the platform confirms it is absent.</summary>
     public bool? KeyboardVisible { get; init; }
 
     /// <summary>The screenshot, only when its masked regions cover every secure node.</summary>

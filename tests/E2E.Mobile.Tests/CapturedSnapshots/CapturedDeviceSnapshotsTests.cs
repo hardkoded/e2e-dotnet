@@ -168,14 +168,12 @@ public sealed class CapturedDeviceSnapshotsTests
         var counter = 0;
         var keyboard = SnapshotProjection.KeyboardBand(
             raw.Nodes,
-            raw.Keyboard?.Kind,
-            raw.Keyboard?.Frame,
-            raw.Keyboard?.Visible,
+            new E2E.Mobile.KeyboardFact(raw.Keyboard?.Kind, raw.Keyboard?.Frame, raw.Keyboard?.Visible),
             raw.Viewport
         );
         return (
             raw,
-            SnapshotProjection.ProjectSnapshot(raw.Nodes, () => $"n{++counter}", raw.Viewport, keyboard: keyboard)
+            SnapshotProjection.ProjectSnapshot(raw.Nodes, () => $"n{++counter}", raw.Viewport, null, keyboard)
         );
     }
 

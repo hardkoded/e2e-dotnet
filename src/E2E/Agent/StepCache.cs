@@ -105,6 +105,9 @@ internal sealed class StepTraceSession
     private bool _unreadableScreen;
     private string? _recordedBy;
     private bool _changedNothing;
+
+    // Upstream's unconfirmedAction: an action failed after it may have reached the app, so the recording may be incomplete.
+    private bool _unconfirmedAction;
     private ReplayedPrefix? _prefix;
     private PreparedObservation? _start;
     private CacheEntry? _wholeReplay;
@@ -233,6 +236,9 @@ internal sealed class StepTraceSession
         + " recorded action(s) zero-turn from the trace cache"
         + RecordedVerdictSeparator
         + (recorded ?? StepPassedSummary);
+
+    /// <summary>Notes an action whose input may have reached the app although it failed: the step is not recorded. Upstream's <c>markUnconfirmedAction</c>.</summary>
+    public void MarkUnconfirmedAction() => _unconfirmedAction = true;
 
     /// <summary>Records one committed grammar action into the step trace.</summary>
     public void Record(RecordedAction action) => _recorder.Record(action);
@@ -794,7 +800,7 @@ internal sealed class StepTraceSession
         DeltaMismatch? mismatch = null;
         bool Holds(PreparedObservation screen)
         {
-            if (!CacheRoute.Same(endRoute, screen.Route))
+            if (!CacheRoute.Same(endRoute, ScreenPath(screen)))
             {
                 return false;
             }
@@ -843,6 +849,28 @@ internal sealed class StepTraceSession
     {
         if (!_host.TraceEligible)
         {
+            return null;
+        }
+
+        if (_unconfirmedAction)
+        {
+            // Upstream's noChange: nothing is saved, and the report says why.
+            _changedNothing = true;
+            if (_info is { Detail: null })
+            {
+                _info = new CacheInfo
+                {
+                    Mode = _info.Mode,
+                    Reason = _info.Reason,
+                    Derived = _info.Derived,
+                    ReplayedActions = _info.ReplayedActions,
+                    TotalActions = _info.TotalActions,
+                    Detail = "the engine could not confirm an action, so the recording may be incomplete",
+                    NotRecorded = _info.NotRecorded,
+                    Entry = _info.Entry,
+                };
+            }
+
             return null;
         }
 

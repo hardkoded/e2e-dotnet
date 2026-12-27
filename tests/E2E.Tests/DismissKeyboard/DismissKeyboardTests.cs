@@ -80,7 +80,7 @@ public sealed class DismissKeyboardTests
         var run = await RunAsync(null);
         Assert.Contains("dismiss_keyboard", run.Tools);
         Assert.Equal(1, run.Dismissed);
-        Assert.Contains("Dismissed the keyboard.", run.Results, StringComparison.Ordinal);
+        Assert.Contains("Requested keyboard dismissal.", run.Results, StringComparison.Ordinal);
         var action = Assert.Single(run.Events);
         Assert.Equal(ActionName.DismissKeyboard, action.ActionName);
         Assert.Equal("dismiss the keyboard", action.Summary);

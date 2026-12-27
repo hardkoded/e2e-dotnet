@@ -92,6 +92,9 @@ public sealed class NodesUnderTheSoftKeyboardTests
             label: "Notes",
             rect: new Rect(24, 528, 80, 20)
         ),
+        N(index: 15, parentIndex: 7, type: "Cell", label: "Bottom row", rect: new Rect(0, 850, 402, 44)),
+        N(index: 16, parentIndex: 7, type: "Cell", label: "Inset row", rect: new Rect(-10, 620, 402, 44)),
+        N(index: 17, parentIndex: 7, type: "Cell", label: "Previous page", rect: new Rect(-402, 620, 402, 44)),
     ];
 
     private static List<string?> HiddenNamesOf(RawNode[] nodes, Rect? keyboard)
@@ -109,7 +112,7 @@ public sealed class NodesUnderTheSoftKeyboardTests
     [Fact]
     public void Hides_a_node_whose_centre_the_keyboard_covers_and_none_of_whose_children_shows()
     {
-        Assert.Equal(["Brand", "Continue", "Continue"], HiddenNamesOf(Form, Keyboard));
+        Assert.Equal(["Brand", "Continue", "Continue", "Bottom row", "Inset row"], HiddenNamesOf(Form, Keyboard));
     }
 
     [Fact]
@@ -215,7 +218,82 @@ public sealed class NodesUnderTheSoftKeyboardTests
             N("@e1", index: 1, parentIndex: 0, depth: 1, type: "Key", label: "q", rect: new Rect(4, 590, 39, 54)),
             N("@e2", index: 2, parentIndex: 0, depth: 1, type: "Key", label: "p", rect: new Rect(360, 590, 39, 54)),
         ];
-        Assert.Equal(new Rect(4, 590, 395, 284), SnapshotProjection.KeyboardBand(keys, null, null, null, null));
+        foreach (
+            var fact in new[]
+            {
+                new KeyboardFact(null, null, null),
+                new KeyboardFact("unmeasurable", null, null),
+                new KeyboardFact("visibility-only", null, true),
+            }
+        )
+        {
+            Assert.Equal(new Rect(0, 590, 402, 284), SnapshotProjection.KeyboardBand(keys, fact, null)?.Body);
+        }
+    }
+
+    [Fact]
+    public void Extends_measured_and_derived_key_rows_across_the_dock_but_leaves_floating_and_undocked_keyboards_alone()
+    {
+        var viewport = new ViewportSize(1024, 1366);
+        var keys = new Rect(0, 992, 1024, 316);
+        var floating = keys with { X = 500, Width = 320 };
+        var undocked = keys with { Y = 600 };
+        foreach (var kind in new[] { "visible", "derived" })
+        {
+            var dock = N(type: "Button", role: "UIKeyboardDockItemButton", rect: new Rect(8, 1298, 68, 68));
+            Rect? Band(Rect frame, params RawNode[] nodes) =>
+                SnapshotProjection.KeyboardBand(nodes, new KeyboardFact(kind, frame, null), viewport)?.Body;
+            Assert.Equal(keys, Band(keys));
+            Assert.Equal(keys with { Height = 374 }, Band(keys, dock));
+            Assert.Equal(floating, Band(floating, dock));
+            Assert.Equal(undocked, Band(undocked, dock));
+        }
+    }
+
+    [Fact]
+    public void Keeps_suggestion_strips_separate_from_both_docked_and_floating_keyboards()
+    {
+        var strip = N(identifier: "SystemInputAssistantView", rect: new Rect(0, 460, 390, 44));
+        var frame = new Rect(4, 504, 382, 340);
+        var viewport = new ViewportSize(390, 844);
+        var derived = SnapshotProjection.KeyboardBand([strip], new KeyboardFact("derived", frame, null), viewport)!;
+        Assert.Equal(frame with { X = 0, Width = 390 }, derived.Body);
+        Assert.Equal([strip.Rect!.Value], derived.Accessories);
+        var floating = new Rect(80, 560, 220, 150);
+        var visible = SnapshotProjection.KeyboardBand([strip], new KeyboardFact("visible", floating, null), viewport)!;
+        Assert.Equal(floating, visible.Body);
+        Assert.Equal([strip.Rect!.Value], visible.Accessories);
+        var rejected = SnapshotProjection.KeyboardBand(
+            [strip, N(type: "Keyboard", rect: floating)],
+            new KeyboardFact("tree-rejected", null, null),
+            viewport
+        )!;
+        Assert.Equal(floating, rejected.Body);
+        Assert.Equal([strip.Rect!.Value], rejected.Accessories);
+    }
+
+    [Fact]
+    public void Bounds_a_rejected_tree_by_the_keyboard_elements_still_drawn_on_screen()
+    {
+        var viewport = new ViewportSize(402, 874);
+        var fact = new KeyboardFact("tree-rejected", null, null);
+        var frame = new Rect(72, 340, 250, 244);
+        RawNode[] nodes = [N(type: "Keyboard", rect: frame), N(type: "Key", rect: frame with { Y = 900 })];
+        Assert.Equal(frame, SnapshotProjection.KeyboardBand(nodes, fact, viewport)?.Body);
+        Assert.Null(SnapshotProjection.KeyboardBand([nodes[1]], fact, viewport));
+        Assert.Null(SnapshotProjection.KeyboardBand(nodes, fact with { Visible = false }, viewport));
+        Assert.Equal(
+            frame,
+            SnapshotProjection
+                .KeyboardBand([N(type: "Other", role: "_UIRemoteKeyboardPlaceholderView", rect: frame)], fact, viewport)
+                ?.Body
+        );
+        Assert.Equal(
+            [frame],
+            SnapshotProjection
+                .KeyboardBand([N(type: "Button", role: "UIKeyboardDockItemButton", rect: frame)], fact, viewport)!
+                .Accessories
+        );
     }
 
     [Fact]

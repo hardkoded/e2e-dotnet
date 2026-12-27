@@ -42,6 +42,14 @@ internal sealed partial class MobileSurface
         }
 
         var before = _latestScreen;
+        if (
+            Options.Platform == MobilePlatform.Ios
+            && action is PointerAction.Tap or PointerAction.DoubleTap or PointerAction.LongPress
+        )
+        {
+            await TapSnapshotAsync(input, point, cancellationToken).ConfigureAwait(false);
+        }
+
         await CommandAsync(
                 $"{PointerLabel(action)} at point",
                 async (client, token) =>
@@ -59,9 +67,13 @@ internal sealed partial class MobileSurface
                             )
                             .ConfigureAwait(false);
                     }
-                    catch (Exception cause)
-                        when (action is PointerAction.SwipeTo swipe && cause is not OperationCanceledException)
+                    catch (Exception cause) when (cause is not OperationCanceledException)
                     {
+                        if (action is not PointerAction.SwipeTo swipe)
+                        {
+                            throw DeviceErrors.StaleOr(cause, $"{PointerLabel(action)} at point", Where);
+                        }
+
                         throw await DeviceErrors
                             .RefusedSwipePathAsync(
                                 cause,

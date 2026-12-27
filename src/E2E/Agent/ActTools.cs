@@ -243,7 +243,7 @@ internal sealed partial class ActTools(
                 // The keyboard leaving is the point, so the result does not note it, and an unchanged screen is no sign of a miss.
                 return await ActingAsync(
                         new ActionLabel(
-                            "Dismissed the keyboard.",
+                            "Requested keyboard dismissal. Check that the target is clear.",
                             "dismiss_keyboard",
                             ExpectChange: false,
                             KeyboardNote: false

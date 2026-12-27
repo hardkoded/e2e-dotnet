@@ -23,7 +23,8 @@ public sealed class SwipeKeyboardTests : BenchmarkTest
         Assume.That(Platform, Is.EqualTo(MobilePlatform.Ios), "the Android emulator in CI draws no soft keyboard");
         await OpenScenarioAsync("Debounced Search");
         await Screen.GetByTestId("search-input").FillAsync("e");
-        await Expect.That(Screen.GetByTestId("result-Echo Environment")).ToBeVisibleAsync();
+        await Expect.That(Screen.GetByTestId("result-Echo Environment")).ToBeAttachedAsync();
+        await Expect.That(Screen.GetByTestId("result-Alpha Report")).ToBeVisibleAsync();
         await Expect.Poll(() => ((MobileKeyboard)Screen.Keyboard).IsShownAsync()).ToBeAsync(true);
         await Screen.GetByTestId("search-results").SwipeAsync(new SwipeOptions { Direction = ScrollDirection.Up });
     }

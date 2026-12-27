@@ -265,9 +265,10 @@ public static partial class SnapshotProjection
     /// <paramref name="refsGeneration"/> is the capture the refs were issued from.
     /// Android's system bars are left out with their children, see <see cref="IsSystemBar"/>.
     /// <paramref name="keyboard"/> is the band the soft keyboard covers. A node the keyboard draws over is hidden, as one
-    /// scrolled off screen is: its centre is in the band and none of its children shows. Exempt are the keyboard's own
-    /// nodes (see <see cref="KeyboardSide"/>) and the focused node, the field the keyboard types into: the platform keeps
-    /// it above the keyboard, and on iOS its reported frame can lag behind where it moved to.
+    /// scrolled off screen is: the keyboard covers all of its on-screen part (on Android, its centre) and none of its
+    /// children shows. Exempt are the keyboard's own nodes (see <see cref="KeyboardSide"/>) and the focused node, the field
+    /// the keyboard types into: the platform keeps it above the keyboard, and on iOS its reported frame can lag behind where
+    /// it moved to.
     /// </summary>
     public static ProjectedSnapshot ProjectSnapshot(
         IReadOnlyList<RawNode> raw,
@@ -275,6 +276,25 @@ public static partial class SnapshotProjection
         ViewportSize? publishedViewport = null,
         long? refsGeneration = null,
         Rect? keyboard = null
+    ) =>
+        ProjectSnapshot(
+            raw,
+            mintId,
+            publishedViewport,
+            refsGeneration,
+            keyboard is { } band ? new KeyboardRegions(band, []) : (KeyboardRegions?)null
+        );
+
+    /// <summary>
+    /// <see cref="ProjectSnapshot(IReadOnlyList{RawNode}, Func{string}, ViewportSize?, long?, Rect?)"/> with everything the
+    /// soft keyboard covers, the strips and buttons outside its body included. Upstream's <c>projectSnapshot</c>.
+    /// </summary>
+    internal static ProjectedSnapshot ProjectSnapshot(
+        IReadOnlyList<RawNode> raw,
+        Func<string> mintId,
+        ViewportSize? publishedViewport,
+        long? refsGeneration,
+        KeyboardRegions? keyboard
     )
     {
         var viewport = publishedViewport ?? ViewportOf(raw);
@@ -299,7 +319,7 @@ public static partial class SnapshotProjection
             }
         }
 
-        var keyboardSide = keyboard is { } band ? KeyboardSide(raw, parents, roots, children, band) : [];
+        var keyboardSide = keyboard?.Body is { } band ? KeyboardSide(raw, parents, roots, children, band) : [];
         var index = new List<ProjectedNode>();
 
         // Whether every node from `position` down is a class that only shows (`StatusIconKinds`).
@@ -323,6 +343,7 @@ public static partial class SnapshotProjection
                 parentOnKeyboard
                 || keyboardSide.Contains(position)
                 || source.KeyboardOwned == true
+                || source.Role == "UIRemoteKeyboardWindow"
                 || IsKeyboardElement(source);
             var android = IsAndroidClass(source.Type);
 
@@ -404,6 +425,7 @@ public static partial class SnapshotProjection
             var folded = !android && blank ? FoldedPlaceholder(source, kids, raw, children) : null;
             var label = folded is null ? NonEmpty(source.Label) : folded.Label;
             var name = NonEmpty(source.ContentDescription) ?? label;
+            var coverage = onKeyboard ? null : KeyboardCoverage(source.Rect, keyboard, android ? null : viewport);
             var entry = new ProjectedNode
             {
                 Id = id,
@@ -414,15 +436,15 @@ public static partial class SnapshotProjection
                 Selector = identifier is null ? null : $"id={QuoteTerm(identifier)}",
                 States = reported,
                 OnKeyboard = onKeyboard,
+                KeyboardCovered = coverage is not null,
             };
             index.Add(entry);
             var childNodes = kids.Where(child => child != folded?.Child)
                 .Select(child => Build(child, entry, onKeyboard))
                 .ToList();
             if (
-                !onKeyboard
+                (coverage == Coverage.Node || (android && coverage == Coverage.Centre))
                 && source.Focused != true
-                && UnderKeyboard(source.Rect, keyboard)
                 && childNodes.All(child => child.States?.Hidden == true)
             )
             {
@@ -488,34 +510,52 @@ public static partial class SnapshotProjection
     /// <summary>Platform element types that are the soft keyboard or one of its keys, as agent-device names them.</summary>
     private static readonly HashSet<string> KeyboardKinds = ["keyboard", "key"];
 
-    /// <summary>
-    /// Whether a raw node is the soft keyboard: the keyboard element or one of its keys (a capture can list keys with no
-    /// keyboard around them), or the suggestion strip UIKit draws along its top edge (<c>UISystemInputAssistantView</c>),
-    /// which XCTest lists beside the keyboard, not inside it.
-    /// </summary>
-    private static bool IsKeyboardElement(RawNode node) =>
-        KeyboardKinds.Contains(KindOf(node)) || node.Identifier == "SystemInputAssistantView";
+    /// <summary>Whether a raw node is the keyboard itself: the keyboard element, one of its keys, or the view iOS holds its place with. Upstream's <c>isKeyboardBody</c>.</summary>
+    private static bool IsKeyboardBody(RawNode node) =>
+        KeyboardKinds.Contains(KindOf(node)) || node.Role == "_UIRemoteKeyboardPlaceholderView";
+
+    /// <summary>Whether a raw node is the keyboard itself or one of its dock buttons. Upstream's <c>isKeyboardSurface</c>.</summary>
+    private static bool IsKeyboardSurface(RawNode node) => IsKeyboardBody(node) || IsDockButton(node);
+
+    /// <summary>Whether a raw node is a button of the dock under the keys (Globe, Dictate). Upstream's <c>isDockButton</c>.</summary>
+    private static bool IsDockButton(RawNode node) => node.Role == "UIKeyboardDockItemButton";
 
     /// <summary>
-    /// Whether the tree lists the soft keyboard drawn on screen: a keyboard or a key with a nonzero frame that overlaps the
-    /// screen. The suggestion strip alone is not one: with a hardware keyboard, XCTest lists the strip and no keys. A keyboard
-    /// left in the tree off screen after it was dismissed is not one either, and with no viewport and no window to bound the
-    /// screen nothing counts, since the tree's own extent would hold the keyboard it is asked about.
+    /// Whether a raw node is the soft keyboard: its body or dock, or the suggestion strip UIKit draws along its top edge
+    /// (<c>UISystemInputAssistantView</c>), which XCTest lists beside the keyboard, not inside it. Upstream's <c>isKeyboardElement</c>.
     /// </summary>
-    public static bool KeyboardOnScreen(IReadOnlyList<RawNode> nodes, ViewportSize? viewport)
+    private static bool IsKeyboardElement(RawNode node) =>
+        IsKeyboardSurface(node) || node.Identifier == "SystemInputAssistantView";
+
+    /// <summary>
+    /// Whether the tree lists the soft keyboard drawn on screen: a keyboard, a key or a dock button with a nonzero frame that
+    /// overlaps the screen. The suggestion strip alone is not one: with a hardware keyboard, XCTest lists the strip and no keys.
+    /// A keyboard left in the tree off screen after it was dismissed is not one either, and with no viewport and no window to
+    /// bound the screen nothing counts, since the tree's own extent would hold the keyboard it is asked about. Upstream's
+    /// <c>keyboardOnScreen</c>.
+    /// </summary>
+    public static bool KeyboardOnScreen(IReadOnlyList<RawNode> nodes, ViewportSize? viewport) =>
+        KeyboardOnScreen(nodes, viewport, bodyOnly: false);
+
+    /// <summary><see cref="KeyboardOnScreen(IReadOnlyList{RawNode}, ViewportSize?)"/>, leaving the dock out when <paramref name="bodyOnly"/> (upstream's <c>part: 'body'</c>).</summary>
+    internal static bool KeyboardOnScreen(IReadOnlyList<RawNode> nodes, ViewportSize? viewport, bool bodyOnly)
     {
         var screen = viewport ?? ScreenOf(nodes);
         return screen is { } bounds
-            && OnScreenRects(DrawnKeyboardRects(nodes, node => KeyboardKinds.Contains(KindOf(node))), bounds).Count > 0;
+            && OnScreenRects(DrawnKeyboardRects(nodes, bodyOnly ? IsKeyboardBody : IsKeyboardSurface), bounds).Count
+                > 0;
     }
 
     /// <summary>
-    /// The top edge of the highest keyboard element drawn on <paramref name="viewport"/>, the suggestion strip included, so a
-    /// drag that starts above it starts on neither the keys nor the strip; null when there is none.
+    /// The top edge of the highest keyboard element drawn on <paramref name="viewport"/>, the suggestion strip included and the
+    /// dock left out, so a drag that starts above it starts on neither the keys nor the strip; null when there is none.
     /// </summary>
     public static double? KeyboardElementsTop(IReadOnlyList<RawNode> nodes, ViewportSize viewport)
     {
-        var onScreen = OnScreenRects(DrawnKeyboardRects(nodes), viewport);
+        var rects = DrawnKeyboardRects(nodes, node =>
+            IsKeyboardBody(node) || node.Identifier == "SystemInputAssistantView"
+        );
+        var onScreen = OnScreenRects(rects, viewport);
         return onScreen.Count == 0 ? null : onScreen.Min(rect => rect.Y);
     }
 
@@ -527,25 +567,53 @@ public static partial class SnapshotProjection
             ),
         ];
 
-    /// <summary>The frames of the tree's drawn nodes (a nonzero frame, not hidden from the user) that <paramref name="include"/> picks, by default every keyboard element.</summary>
-    private static List<Rect> DrawnKeyboardRects(IReadOnlyList<RawNode> nodes, Func<RawNode, bool>? include = null)
-    {
-        include ??= IsKeyboardElement;
-        return
+    /// <summary>The frames of the tree's drawn nodes (a nonzero frame, not hidden from the user) that <paramref name="include"/> picks.</summary>
+    private static List<Rect> DrawnKeyboardRects(IReadOnlyList<RawNode> nodes, Func<RawNode, bool> include) =>
         [
             .. nodes
                 .Where(node => node.Rect is { Width: > 0, Height: > 0 } && node.VisibleToUser != false && include(node))
                 .Select(node => node.Rect!.Value),
         ];
+
+    /// <summary>The height of the dock under the keys of a phone, when the tree does not list it. Upstream's <c>PHONE_DOCK_HEIGHT</c>.</summary>
+    private const double PhoneDockHeight = 60;
+
+    /// <summary>The largest a button of the dock is drawn. Upstream's <c>MAX_DOCK_BUTTON_SIZE</c>.</summary>
+    private const double MaxDockButtonSize = 80;
+
+    /// <summary>
+    /// The keyboard frame stretched to the bottom of the screen when it spans the width and the dock is under it, listed or,
+    /// on a phone, left out of the tree. A floating or undocked keyboard stays as it is. Upstream's <c>withDock</c>.
+    /// </summary>
+    private static Rect WithDock(Rect frame, ViewportSize? screen, IReadOnlyList<Rect> dock, bool keysOnly)
+    {
+        if (screen is not { } bounds)
+        {
+            return frame;
+        }
+
+        var width = Math.Min(bounds.Width, frame.X + frame.Width) - Math.Max(0, frame.X);
+        var bottom = frame.Y + frame.Height;
+        var gap = bounds.Height - bottom;
+        if (width < bounds.Width * 0.95)
+        {
+            return frame;
+        }
+
+        var connected = dock.Any(item => item.Y <= bottom && item.Y + item.Height >= bounds.Height - 1);
+        var compact = Math.Min(bounds.Width, bounds.Height) < 600;
+        var missingDock = compact && (keysOnly || gap <= PhoneDockHeight);
+        return gap > 0 && !connected && !missingDock
+            ? frame
+            : new Rect(0, frame.Y, bounds.Width, Math.Max(frame.Height, bounds.Height - frame.Y));
     }
 
     /// <summary>
     /// The band the soft keyboard covers: the frame the capture's producer measured or derived, else the keyboard elements
-    /// in the tree (the keys and the suggestion strip above them), from the highest one's top edge to the bottom of the
-    /// screen, since the dock under the keys is the keyboard's too. agent-device's iOS simulator capture publishes no frame,
-    /// only the elements. A producer that saw no docked keyboard (<c>absent</c>, a rejected tree, a probe that says hidden)
-    /// leaves no band, whatever the tree holds. <paramref name="kind"/>, <paramref name="frame"/> and <paramref name="visible"/>
-    /// are the capture's keyboard fact: its kind, its frame, and what a <c>visibility-only</c> probe says.
+    /// in the tree, stretched over the dock under them. A producer that saw no docked keyboard (<c>absent</c>, or a probe or
+    /// rejected tree that says hidden) leaves no band, whatever the tree holds. <paramref name="kind"/>,
+    /// <paramref name="frame"/> and <paramref name="visible"/> are the capture's keyboard fact: its kind, its frame, and what
+    /// a <c>visibility-only</c> probe says.
     /// </summary>
     public static Rect? KeyboardBand(
         IReadOnlyList<RawNode> nodes,
@@ -553,20 +621,65 @@ public static partial class SnapshotProjection
         Rect? frame,
         bool? visible,
         ViewportSize? viewport
+    ) => KeyboardBand(nodes, new KeyboardFact(kind, frame, visible), viewport)?.Body;
+
+    /// <summary>
+    /// What the soft keyboard covers: its body (see <see cref="KeyboardBand(IReadOnlyList{RawNode}, string?, Rect?, bool?, ViewportSize?)"/>)
+    /// and the parts drawn outside it, the suggestion strip and the dock buttons. Upstream's <c>keyboardBand</c>.
+    /// </summary>
+    internal static KeyboardRegions? KeyboardBand(
+        IReadOnlyList<RawNode> nodes,
+        KeyboardFact fact,
+        ViewportSize? viewport
     )
     {
-        if (kind is "visible" or "derived")
-        {
-            return frame;
-        }
-
-        if (kind is "absent" or "tree-rejected" || (kind == "visibility-only" && visible != true))
+        if (fact.Kind == "absent" || ((fact.Kind is "visibility-only" or "tree-rejected") && fact.Visible == false))
         {
             return null;
         }
 
-        var boards = DrawnKeyboardRects(nodes);
-        if (boards.Count == 0)
+        var screen = viewport ?? ScreenOf(nodes);
+        List<Rect> Visible(Func<RawNode, bool> include)
+        {
+            var rects = DrawnKeyboardRects(nodes, include);
+            return screen is { } bounds ? OnScreenRects(rects, bounds) : rects;
+        }
+
+        var dock = Visible(IsDockButton);
+        List<Rect> accessories = [.. dock, .. Visible(node => node.Identifier == "SystemInputAssistantView")];
+        var boards = Visible(IsKeyboardBody);
+        var frameReported = fact.Kind is "visible" or "derived" && fact.Frame is not null;
+        var body = frameReported ? fact.Frame : EnclosingRect(boards);
+        if (body is not { } measured)
+        {
+            return accessories.Count == 0 ? null : new KeyboardRegions(null, accessories);
+        }
+
+        var keysOnly =
+            !frameReported
+            && nodes.Any(node => KindOf(node) == "key")
+            && !nodes.Any(node => KindOf(node) == "keyboard");
+        var whole = WithDock(measured, screen, dock, keysOnly);
+        foreach (var rect in boards)
+        {
+            if (
+                rect.Y < whole.Y
+                || rect.X < whole.X
+                || rect.X + rect.Width > whole.X + whole.Width
+                || rect.Y + rect.Height > whole.Y + whole.Height
+            )
+            {
+                accessories.Add(rect);
+            }
+        }
+
+        return new KeyboardRegions(whole, accessories);
+    }
+
+    /// <summary>The smallest rect around <paramref name="rects"/>; null for none. Upstream's <c>enclosingRect</c>.</summary>
+    private static Rect? EnclosingRect(IReadOnlyList<Rect> rects)
+    {
+        if (rects.Count == 0)
         {
             return null;
         }
@@ -574,8 +687,8 @@ public static partial class SnapshotProjection
         var left = double.PositiveInfinity;
         var right = double.NegativeInfinity;
         var top = double.PositiveInfinity;
-        var bottom = (viewport ?? ViewportOf(nodes))?.Height ?? 0;
-        foreach (var rect in boards)
+        var bottom = double.NegativeInfinity;
+        foreach (var rect in rects)
         {
             left = Math.Min(left, rect.X);
             right = Math.Max(right, rect.X + rect.Width);
@@ -587,28 +700,68 @@ public static partial class SnapshotProjection
     }
 
     /// <summary>
-    /// Whether the soft keyboard draws over the point a touch on <paramref name="rect"/> aims at, its centre: the keyboard
-    /// sits above every app window, so a touch there lands on a key, and the user sees the keyboard, not the node.
+    /// How the soft keyboard covers a node: <see cref="Coverage.Node"/> when nothing of its on-screen part shows,
+    /// <see cref="Coverage.Centre"/> when a touch on its centre lands on the keyboard. The keyboard sits above every
+    /// app window. Upstream's <c>keyboardCoverage</c>.
     /// </summary>
-    private static bool UnderKeyboard(Rect? rect, Rect? keyboard)
+    private static Coverage? KeyboardCoverage(Rect? rect, KeyboardRegions? keyboard, ViewportSize? viewport)
     {
-        if (rect is not { } node || keyboard is not { } band)
+        if (rect is not { } node || keyboard is null)
         {
-            return false;
+            return null;
         }
 
-        var x = node.X + (node.Width / 2);
-        var y = node.Y + (node.Height / 2);
-        return x >= band.X && x <= band.X + band.Width && y >= band.Y && y <= band.Y + band.Height;
+        var centre = new Point(node.X + (node.Width / 2), node.Y + (node.Height / 2));
+        var bounds = viewport is { } size ? ScrollTo.ClipTo(node, size) : node;
+        if (viewport is not null && (bounds.Width <= 0 || bounds.Height <= 0))
+        {
+            return null;
+        }
+
+        var start = new Point(bounds.X, bounds.Y);
+        var end = new Point(bounds.X + bounds.Width, bounds.Y + bounds.Height);
+        var body = keyboard.Body;
+        if (body is { } whole && DeviceSupport.Contains(whole, start) && DeviceSupport.Contains(whole, end))
+        {
+            return Coverage.Node;
+        }
+
+        var coveredCentre = body is { } over && DeviceSupport.Contains(over, centre);
+        foreach (var cover in keyboard.Accessories)
+        {
+            if (DeviceSupport.Contains(cover, centre))
+            {
+                coveredCentre = true;
+            }
+
+            if (!DeviceSupport.Contains(cover, start) || end.X > cover.X + cover.Width)
+            {
+                continue;
+            }
+
+            if (end.Y <= cover.Y + cover.Height)
+            {
+                return Coverage.Node;
+            }
+
+            if (
+                body is { } below
+                && below.Y <= cover.Y + cover.Height
+                && below.X <= bounds.X
+                && DeviceSupport.Contains(below, end)
+            )
+            {
+                return Coverage.Node;
+            }
+        }
+
+        return coveredCentre ? Coverage.Centre : null;
     }
 
     /// <summary>
-    /// The positions whose subtrees belong to the keyboard, beyond the keyboard element itself: the window that holds it,
-    /// and the nodes after it under the same parent that lie inside the band. Both platforms put the keyboard's dock (the
-    /// globe and dictation buttons) and suggestion bar there, outside the keyboard element, and agent-device marks them
-    /// <c>keyboardOwned</c> only on some captures. A later sibling that starts above the band is app content, not dock:
-    /// XCTest lists the keyboard either before the app or after it, so document order alone cannot say which side of the
-    /// keyboard a node is on.
+    /// The positions whose subtrees belong to the keyboard, beyond the keyboard element itself: the small unnamed buttons
+    /// agent-device leaves in a bottom corner of the band, after the keyboard under the same parent, which are its dock. A
+    /// node agent-device says is not the keyboard's, or one with an identifier or a class of its own, is app content.
     /// </summary>
     private static HashSet<int> KeyboardSide(
         IReadOnlyList<RawNode> raw,
@@ -626,25 +779,38 @@ public static partial class SnapshotProjection
                 continue;
             }
 
-            var parent = parents[position];
             IReadOnlyList<int> siblings =
-                parent is not { } owner ? roots
+                parents[position] is not { } owner ? roots
                 : children.TryGetValue(owner, out var below) ? below
                 : [];
             foreach (var sibling in siblings)
             {
-                if (sibling > position && raw[sibling].Rect is { } rect && rect.Y >= band.Y)
+                var candidate = raw[sibling];
+                if (
+                    sibling <= position
+                    || candidate.KeyboardOwned == false
+                    || candidate.Identifier is not null
+                    || candidate.Role is not null
+                )
+                {
+                    continue;
+                }
+
+                if (
+                    KindOf(candidate) != "button"
+                    || candidate.Rect is not { } rect
+                    || rect.Width > MaxDockButtonSize
+                    || rect.Height > MaxDockButtonSize
+                )
+                {
+                    continue;
+                }
+
+                var atCorner =
+                    rect.X - band.X <= rect.Width || band.X + band.Width - (rect.X + rect.Width) <= rect.Width;
+                if (atCorner && rect.Y >= band.Y && Math.Abs(rect.Y + rect.Height - (band.Y + band.Height)) <= 1)
                 {
                     side.Add(sibling);
-                }
-            }
-
-            for (var ancestor = parent; ancestor is { } at; ancestor = parents[at])
-            {
-                if (KindOf(raw[at]) == "window")
-                {
-                    side.Add(at);
-                    break;
                 }
             }
         }
@@ -1435,4 +1601,17 @@ public static partial class SnapshotProjection
     private sealed record SpelledValue(string Role, SpelledStates States, string? Value);
 
     private sealed record Folded(string Label, string Placeholder, int Child);
+}
+
+/// <summary>What the soft keyboard covers: its body, null when only strips or dock buttons are drawn, and the parts outside it. Upstream's <c>KeyboardRegions</c>.</summary>
+internal sealed record KeyboardRegions(Rect? Body, IReadOnlyList<Rect> Accessories);
+
+/// <summary>A capture's keyboard fact. .NET-only: upstream passes agent-device's <c>keyboard</c> union, which C# has no type for.</summary>
+internal readonly record struct KeyboardFact(string? Kind, Rect? Frame, bool? Visible);
+
+/// <summary>Upstream's <c>'centre' | 'node'</c> answer of <c>keyboardCoverage</c>.</summary>
+internal enum Coverage
+{
+    Centre,
+    Node,
 }

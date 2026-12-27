@@ -97,6 +97,29 @@ public sealed class ContextDeviceMembersDismissingAKeyboardAgentDeviceRefusesTes
             nameof(value)
         );
 
+    private static JsonNode UnreadReply(JsonObject? options) =>
+        throw new AgentDeviceError(
+            "COMMAND_FAILED",
+            "Failed to read daemon response",
+            new Dictionary<string, object?> { ["reason"] = "daemon_response_read_failure" }
+        );
+
+    /// <summary>The failure keeps <paramref name="code"/> and says in its cause that the gesture may have reached the app.</summary>
+    private static void AssertCommitted(EngineException failure, string code)
+    {
+        Assert.Equal(code, failure.Code);
+        Assert.Equal("ACTION_MAY_HAVE_COMMITTED", (failure.InnerException as EngineException)?.Code);
+    }
+
+    private static void AssertNotCommitted(Exception failure) =>
+        Assert.NotEqual("ACTION_MAY_HAVE_COMMITTED", (failure.InnerException as EngineException)?.Code);
+
+    private static void AssertUncertain(EngineException failure)
+    {
+        AssertCommitted(failure, "ENGINE_FAILURE");
+        Assert.Contains("Failed to read daemon response", failure.Message, StringComparison.Ordinal);
+    }
+
     private static JsonObject Viewport844() => new() { ["width"] = 390, ["height"] = 844 };
 
     [Fact]
@@ -227,6 +250,102 @@ public sealed class ContextDeviceMembersDismissingAKeyboardAgentDeviceRefusesTes
                 ?.Hidden
                 ?? false
         );
+    }
+
+    [Fact]
+    public async Task Falls_back_to_a_swipe_when_the_Android_keyboard_stays_open_after_both_Escape_attempts()
+    {
+        var h = Harness.Create(
+            options => options with { Platform = MobilePlatform.Android },
+            app: app => app with { BundleId = "dev.e2e.examples.maui" }
+        );
+        var session = await OpenAttempt(h);
+        h.Fake.Respond(DeviceMethods.CommandKeyboard, _ =>
+            throw new AgentDeviceError(
+                "UNSUPPORTED_OPERATION",
+                "Android keyboard dismiss is unavailable for the current IME without back navigation.",
+                new Dictionary<string, object?> { ["dispatched"] = "unknown", ["attempts"] = 2 }
+            )
+        );
+        Captures(h, () => KeyboardUp(), KeyboardGone);
+        await session.Device.DismissKeyboardAsync();
+        Assert.Single(Swipes(h));
+    }
+
+    [Fact]
+    public async Task Warns_replay_and_delays_the_next_point_tap_when_verification_fails_after_a_swipe()
+    {
+        var h = Harness.Create(options => options with { TransitionMilliseconds = 120 });
+        var session = await OpenAttempt(h);
+        await Observed(session, "Back");
+        h.Fake.Respond(DeviceMethods.CommandKeyboard, NoDismissKey);
+        var first = true;
+        h.Fake.Respond(DeviceMethods.CaptureSnapshot, _ =>
+        {
+            if (!first)
+            {
+                throw new AgentDeviceError("COMMAND_FAILED", "capture unavailable");
+            }
+
+            first = false;
+            return KeyboardUp();
+        });
+        var unavailable = await Assert.ThrowsAsync<EngineException>(() => session.Device.DismissKeyboardAsync());
+        AssertCommitted(unavailable, "ENGINE_FAILURE");
+        Assert.Contains("capture unavailable", unavailable.Message, StringComparison.Ordinal);
+        Captures(
+            h,
+            () => KeyboardUp(),
+            () =>
+            {
+                var up = KeyboardUp();
+                up["warnings"] = new JsonArray(DeviceErrors.OriginWarning);
+                return up;
+            }
+        );
+        var placed = await Assert.ThrowsAsync<EngineException>(() => session.Device.DismissKeyboardAsync());
+        AssertCommitted(placed, "UNSUPPORTED_CAPABILITY");
+        Assert.Contains("window", placed.Message, StringComparison.Ordinal);
+
+        Captures(h, KeyboardGone);
+        var failedAt = h.Clock.GetUtcNow();
+        await session.PerformAtAsync(
+            new Point(10, 20),
+            new PointerAction.Tap(),
+            OperationContext.Test,
+            CancellationToken.None
+        );
+        Assert.Equal(TimeSpan.FromMilliseconds(120), h.Clock.GetUtcNow() - failedAt);
+    }
+
+    [Fact]
+    public async Task Keeps_a_cancelled_swipe_uncertain_and_waits_for_it_before_the_next_blind_tap()
+    {
+        var h = Harness.Create(options => options with { TransitionMilliseconds = 120 });
+        var session = await OpenAttempt(h);
+        await Observed(session, "Back");
+        var early = await Assert.ThrowsAnyAsync<Exception>(() =>
+            session.DismissKeyboardAsync(new CancellationToken(canceled: true))
+        );
+        AssertNotCommitted(early);
+        using var controller = new CancellationTokenSource();
+        h.Fake.Respond(DeviceMethods.CommandKeyboard, NoDismissKey);
+        Captures(h, () => KeyboardUp(), KeyboardGone);
+        h.Fake.Respond(DeviceMethods.InteractionsSwipe, _ =>
+        {
+            controller.Cancel();
+            return new JsonObject();
+        });
+        var cancelled = await Assert.ThrowsAsync<EngineException>(() => session.DismissKeyboardAsync(controller.Token));
+        AssertCommitted(cancelled, "CANCELLED");
+        var cancelledAt = h.Clock.GetUtcNow();
+        await session.PerformAtAsync(
+            new Point(10, 20),
+            new PointerAction.Tap(),
+            OperationContext.Test,
+            CancellationToken.None
+        );
+        Assert.Equal(TimeSpan.FromMilliseconds(120), h.Clock.GetUtcNow() - cancelledAt);
     }
 
     [Fact]
@@ -378,7 +497,10 @@ public sealed class ContextDeviceMembersDismissingAKeyboardAgentDeviceRefusesTes
             );
             var failure = await Assert.ThrowsAsync<EngineException>(() => session.Device.DismissKeyboardAsync());
             Assert.Equal("UNSUPPORTED_CAPABILITY", failure.Code);
-            Assert.Matches(@"(?s)every point above it .*is on a control.*Done or close control", failure.Message);
+            Assert.Matches(
+                @"(?s)every point above the keyboard .*is on a control.*Done or close control",
+                failure.Message
+            );
         }
 
         Assert.DoesNotContain("interactions.swipe", h.Fake.Methods());
@@ -399,8 +521,14 @@ public sealed class ContextDeviceMembersDismissingAKeyboardAgentDeviceRefusesTes
             .. screen,
             N("@e5", index: 4, parentIndex: 3, type: "Button", rect: new Rect(20, 400, 350, 44)),
         ];
-        Captures(h, () => KeyboardUp(screen), () => KeyboardUp(screen), () => KeyboardUp(moved), KeyboardGone);
-        await session.Device.DismissKeyboardAsync();
+        JsonObject AfterPan() =>
+            FakeDeviceClient.SnapshotOf(
+                FormNodes,
+                ("keyboard", new JsonObject { ["kind"] = "unmeasurable", ["reason"] = "keyboard-not-observed" })
+            );
+        Captures(h, () => KeyboardUp(screen), () => KeyboardUp(screen), () => KeyboardUp(moved), AfterPan);
+        var failure = await Assert.ThrowsAsync<EngineException>(() => session.Device.DismissKeyboardAsync());
+        AssertCommitted(failure, "UNSUPPORTED_CAPABILITY");
 
         // The last capture puts a toolbar button over the centre. Start above it and end halfway down the keyboard.
         JsonAssert.Args(
@@ -414,7 +542,8 @@ public sealed class ContextDeviceMembersDismissingAKeyboardAgentDeviceRefusesTes
     {
         var (h, session) = await Ready();
         var bar = N("@e2", index: 1, parentIndex: 0, type: "Toolbar", rect: new Rect(0, 400, 390, 44));
-        Captures(h, () => KeyboardUp(FormNodes[0], bar));
+        var suggestions = N("@e3", index: 2, parentIndex: 0, type: "ScrollView", rect: new Rect(0, 583, 390, 44));
+        Captures(h, () => KeyboardUp(FormNodes[0], bar, suggestions));
         var failure = await Assert.ThrowsAsync<EngineException>(() => session.Device.DismissKeyboardAsync());
         Assert.Equal("UNSUPPORTED_CAPABILITY", failure.Code);
         Assert.Equal(195, h.Fake.LastArgs("interactions.swipe")!["from"]!["x"]!.GetValue<double>());
@@ -454,6 +583,17 @@ public sealed class ContextDeviceMembersDismissingAKeyboardAgentDeviceRefusesTes
             .. rows,
             N("@e22", index: 22, parentIndex: 0, type: "NavigationBar", rect: new Rect(0, 0, 390, 844)),
         ];
+        Captures(h, () => KeyboardUp(form));
+        var refused = await Assert.ThrowsAsync<EngineException>(() =>
+            session.DismissKeyboardAsync(
+                CancellationToken.None,
+                session.InputBudget("keyboard dismiss", TimeSpan.FromMilliseconds(250), CancellationToken.None)
+            )
+        );
+        Assert.Equal("NOT_ACTIONABLE", refused.Code);
+        AssertNotCommitted(refused);
+        Assert.DoesNotContain("interactions.pan", h.Fake.Methods());
+
         Captures(h, () => KeyboardUp(form), KeyboardGone);
         await session.Device.DismissKeyboardAsync();
         Assert.DoesNotContain("interactions.swipe", h.Fake.Methods());
@@ -461,6 +601,41 @@ public sealed class ContextDeviceMembersDismissingAKeyboardAgentDeviceRefusesTes
             """{"x":195,"y":412.25,"dx":0,"dy":301.25,"durationMs":300}""",
             h.Fake.LastArgs("interactions.pan")
         );
+
+        Captures(h, () => KeyboardUp(form));
+        h.Fake.Respond(DeviceMethods.InteractionsPan, UnreadReply);
+        var unread = await Assert.ThrowsAsync<EngineException>(() => session.Device.DismissKeyboardAsync());
+        AssertUncertain(unread);
+        h.Fake.Respond(DeviceMethods.InteractionsPan, _ =>
+            throw new AgentDeviceError(
+                "COMMAND_FAILED",
+                "Invalid runner response",
+                new Dictionary<string, object?> { ["text"] = "{" }
+            )
+        );
+        var invalid = await Assert.ThrowsAsync<EngineException>(() => session.Device.DismissKeyboardAsync());
+        AssertCommitted(invalid, "ENGINE_FAILURE");
+        foreach (
+            var refusal in new[]
+            {
+                new AgentDeviceError(
+                    "COMMAND_FAILED",
+                    "daemon unavailable",
+                    new Dictionary<string, object?> { ["daemonRequestSent"] = false }
+                ),
+                new AgentDeviceError(
+                    "COMMAND_FAILED",
+                    "runner busy",
+                    new Dictionary<string, object?> { ["runnerErrorCode"] = "RUNNER_BUSY", ["dispatched"] = "no" }
+                ),
+            }
+        )
+        {
+            h.Fake.Respond(DeviceMethods.InteractionsPan, _ => throw refusal);
+            var failure = await Assert.ThrowsAsync<EngineException>(() => session.Device.DismissKeyboardAsync());
+            Assert.Equal("ENGINE_FAILURE", failure.Code);
+            AssertNotCommitted(failure);
+        }
     }
 
     [Fact]
@@ -471,6 +646,7 @@ public sealed class ContextDeviceMembersDismissingAKeyboardAgentDeviceRefusesTes
         var failure = await Assert.ThrowsAsync<EngineException>(() => session.Device.DismissKeyboardAsync());
         Assert.Equal("UNSUPPORTED_CAPABILITY", failure.Code);
         Assert.Matches(@"(?s)stayed up after dragging.*Done or close control.*Enter", failure.Message);
+        AssertCommitted(failure, "UNSUPPORTED_CAPABILITY");
         Assert.Equal(2, Swipes(h).Count);
         Assert.Single(h.Fake.Methods(), method => method == "interactions.pan");
 
@@ -562,44 +738,54 @@ public sealed class ContextDeviceMembersDismissingAKeyboardAgentDeviceRefusesTes
     }
 
     [Fact]
-    public async Task Presses_Continue_on_the_simulator_typing_tip_before_it_drags()
+    public async Task Clears_the_simulator_typing_tip_and_rechecks_for_keys_even_without_a_visibility_probe()
     {
         var (h, session) = await Ready();
-        JsonObject WithTip()
-        {
-            var snapshot = FakeDeviceClient.SettingsSnapshotWith(
-                N(
-                    "@e30",
-                    index: 10,
-                    parentIndex: 0,
-                    depth: 1,
-                    type: "static-text",
-                    label: "Speed up your typing by sliding your finger across the letters to compose a word.",
-                    rect: new Rect(20, 600, 350, 60)
-                ),
-                N(
-                    "@e31",
-                    index: 11,
-                    parentIndex: 0,
-                    depth: 1,
-                    type: "button",
-                    label: "Continue",
-                    rect: new Rect(95, 700, 200, 44)
-                )
-            );
-            snapshot["keyboard"] = KeyboardFact("visible");
-            return snapshot;
-        }
-
-        Captures(h, WithTip, KeyboardGone);
-        var before = h.Fake.Calls.Count;
-        await session.Device.DismissKeyboardAsync();
-        Assert.Equal(
-            ["command.keyboard", "capture.snapshot", "interactions.press", "capture.snapshot"],
-            h.Fake.Methods().Skip(before)
+        RawNode[] tip =
+        [
+            N(
+                "@e30",
+                index: 10,
+                parentIndex: 0,
+                depth: 1,
+                type: "static-text",
+                label: "Speed up your typing by sliding your finger across the letters to compose a word.",
+                rect: new Rect(20, 600, 350, 60)
+            ),
+            N(
+                "@e31",
+                index: 11,
+                parentIndex: 0,
+                depth: 1,
+                type: "button",
+                label: "Continue",
+                rect: new Rect(95, 700, 200, 44)
+            ),
+        ];
+        var appContinue = N(
+            index: 12,
+            parentIndex: 0,
+            type: "button",
+            label: "Continue",
+            rect: new Rect(20, 790, 350, 44)
         );
+        JsonObject WithTip() => FakeDeviceClient.SettingsSnapshotWith(tip);
+
+        Captures(h, () => FakeDeviceClient.SettingsSnapshotWith([appContinue, .. tip]));
+        var ambiguous = await Assert.ThrowsAsync<EngineException>(() => session.Device.DismissKeyboardAsync());
+        Assert.Equal("UNSUPPORTED_CAPABILITY", ambiguous.Code);
+        Assert.DoesNotContain("interactions.press", h.Fake.Methods());
+
+        Captures(h, WithTip, () => KeyboardUp(), KeyboardGone);
+        await session.Device.DismissKeyboardAsync();
         JsonAssert.Args("""{"x":195,"y":722}""", h.Fake.LastArgs("interactions.press"));
         JsonAssert.PressesCarryASignal(h.Fake);
+        Assert.Single(Swipes(h));
+
+        Captures(h, WithTip);
+        h.Fake.Respond(DeviceMethods.InteractionsPress, UnreadReply);
+        var unread = await Assert.ThrowsAsync<EngineException>(() => session.Device.DismissKeyboardAsync());
+        AssertUncertain(unread);
     }
 
     // A pad of controls covers the centre down to the strip, so the only point clear of controls and above
@@ -707,11 +893,15 @@ public sealed class ContextDeviceMembersDismissingAKeyboardAgentDeviceRefusesTes
 
         // After the drag the keyboard slides out: a rejected frame and no key, while each capture takes 800 ms of the 5 s budget.
         Slow(TimeSpan.FromMilliseconds(800), () => KeyboardUp(), Moving);
-        await session.Device.DismissKeyboardAsync();
+        var unsettled = await Assert.ThrowsAsync<EngineException>(() => session.Device.DismissKeyboardAsync());
+        AssertCommitted(unsettled, "ENGINE_FAILURE");
+        Assert.Contains("Read it again", unsettled.Message, StringComparison.Ordinal);
         Assert.Single(Swipes(h));
 
         // A read that never settles fails as still moving, not as a timeout.
         Slow(TimeSpan.FromMilliseconds(1_000), Moving);
+        var still = await Assert.ThrowsAsync<EngineException>(() => session.Device.DismissKeyboardAsync());
+        AssertNotCommitted(still);
         var failure = await Assert.ThrowsAsync<EngineException>(() => session.Device.IsKeyboardShownAsync());
         Assert.Equal("ENGINE_FAILURE", failure.Code);
         Assert.Contains("Read it again", failure.Message);
@@ -738,16 +928,41 @@ public sealed class ContextDeviceMembersDismissingAKeyboardAgentDeviceRefusesTes
                 rect: new Rect(20, 80, 804, 44)
             ),
         ];
-        Captures(h, () =>
-            FakeDeviceClient.SnapshotOf(
-                landscape,
-                ("viewport", new JsonObject { ["width"] = 844, ["height"] = 390 }),
-                ("keyboard", new JsonObject { ["kind"] = "visibility-only", ["visible"] = true })
-            )
+        var dock = N(
+            index: 4,
+            parentIndex: 0,
+            type: "Button",
+            role: "UIKeyboardDockItemButton",
+            rect: new Rect(320, 776, 68, 68)
         );
-        var failure = await Assert.ThrowsAsync<EngineException>(() => session.Device.DismissKeyboardAsync());
-        Assert.Equal("UNSUPPORTED_CAPABILITY", failure.Code);
-        Assert.Contains("without a frame or any keyboard element on screen", failure.Message);
+        foreach (
+            var capture in new Func<JsonObject>[]
+            {
+                () =>
+                    FakeDeviceClient.SnapshotOf(
+                        landscape,
+                        ("viewport", new JsonObject { ["width"] = 844, ["height"] = 390 }),
+                        ("keyboard", new JsonObject { ["kind"] = "visibility-only", ["visible"] = true })
+                    ),
+                () => FakeDeviceClient.SnapshotOf([.. FormNodes, dock], ("viewport", Viewport844())),
+            }
+        )
+        {
+            Captures(h, capture);
+            var failure = await Assert.ThrowsAsync<EngineException>(() => session.Device.DismissKeyboardAsync());
+            Assert.Equal("UNSUPPORTED_CAPABILITY", failure.Code);
+            Assert.Contains("the top of the keyboard is unknown", failure.Message, StringComparison.Ordinal);
+        }
+
+        Captures(h, () =>
+        {
+            var up = KeyboardUp();
+            up["warnings"] = new JsonArray(DeviceErrors.OriginWarning);
+            return up;
+        });
+        var placed = await Assert.ThrowsAsync<EngineException>(() => session.Device.DismissKeyboardAsync());
+        Assert.Equal("UNSUPPORTED_CAPABILITY", placed.Code);
+        Assert.Contains("window", placed.Message, StringComparison.Ordinal);
         Assert.Empty(Swipes(h));
     }
 

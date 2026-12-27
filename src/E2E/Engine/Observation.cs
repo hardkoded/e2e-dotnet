@@ -123,8 +123,8 @@ public sealed class Observation
     public bool Truncated { get; init; }
 
     /// <summary>
-    /// Whether an on-screen keyboard is showing, as the engine measured it apart from the tree: false when it measured none,
-    /// null only when it did not measure it.
+    /// Whether an on-screen keyboard is showing. Visible keys or dock buttons in the tree can establish true. Set false only
+    /// when the platform confirms the keyboard is absent. Null when unknown.
     /// </summary>
     public bool? KeyboardVisible { get; init; }
 
