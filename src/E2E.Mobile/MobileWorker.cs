@@ -91,7 +91,10 @@ internal static class MobileWorker
     /// a run id of its own. Each <see cref="EngineWorker.Open"/> is one attempt's handle: the first drives the worker's device, a further one (upstream's
     /// <c>openAnother</c>) another free device under a session named after the worker's. Upstream's <c>startWorker</c>.
     /// </summary>
-    internal static Task<EngineWorker> StartAsync(MobileRuntime runtime, EngineStartOptions<MobileResource> options)
+    internal static async Task<EngineWorker> StartAsync(
+        MobileRuntime runtime,
+        EngineStartOptions<MobileResource> options
+    )
     {
         ArgumentNullException.ThrowIfNull(runtime);
         ArgumentNullException.ThrowIfNull(options);
@@ -116,10 +119,56 @@ internal static class MobileWorker
             GetReservedResources = options.GetReservedResources,
             Signal = options.Signal,
         };
-        var root = new MobileWorkerScope(runtime);
+        AttachedSession? attached = null;
+        if (runtime.Pool.DrivesLocalDevices)
+        {
+            var owner = new SessionOwner(init.TargetName, init.HostId, init.RunId);
+            if (runtime.Pool.IsPrepared(owner, env))
+            {
+                // Upstream's startWorker: a prepared resource on a local binding starts the local daemon; an attached or leased one starts none.
+                if (
+                    runtime.Pool.Binding(owner, init.WorkerSlot, env) is { Attached: false } binding
+                    && DevicePool.IsLocal(binding)
+                )
+                {
+                    await runtime.EnsureDaemonAsync(options.Signal).ConfigureAwait(false);
+                }
+            }
+            else
+            {
+                // Upstream's startWorker: a worker without prepared data attaches to an open session when one is named, else starts the local daemon.
+                IReadOnlyList<string> reserved = options.GetReservedResources is null
+                    ? []
+                    : await options.GetReservedResources(options.Signal).ConfigureAwait(false);
+                attached = await MobileAttach
+                    .AttachTargetAsync(
+                        runtime,
+                        options.Signal,
+                        new AttachContext
+                        {
+                            ReservedDevices = runtime.Pool.Reservations(reserved),
+                            TargetName = init.TargetName,
+                            Env = env,
+                        }
+                    )
+                    .ConfigureAwait(false);
+                if (attached is null)
+                {
+                    await runtime.EnsureDaemonAsync(options.Signal).ConfigureAwait(false);
+                }
+                else
+                {
+                    init.Log(
+                        $"running inside agent-device session \"{attached.Requested}\" on {attached.DeviceName}, which stays open when this worker ends"
+                    );
+                }
+            }
+        }
+
+        var root = new MobileWorkerScope(runtime, attached: attached);
         root.Init(init);
         var worker = new Worker(runtime, root, init);
-        return Task.FromResult(new EngineWorker { Open = worker.OpenAsync, Dispose = worker.DisposeAsync });
+        return new EngineWorker { Open = worker.OpenAsync, Dispose = worker.DisposeAsync };
     }
 
     /// <summary>One started worker: its scope, and whether the first handle has taken the worker's own device.</summary>
