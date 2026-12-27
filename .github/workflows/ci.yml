@@ -164,6 +164,20 @@ jobs:
           path: "**/TestResults/*.trx"
           if-no-files-found: ignore
 
+      # The dumps --blame-hang-timeout takes, one per process, and the list of the tests it saw start. Without them a
+      # hang that does not reproduce leaves nothing to read (#4521). Read a testhost dump with `dotnet-dump analyze`,
+      # then `dumpasync` for the awaits that never completed.
+      - name: Upload hang dumps
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hang-dumps-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: |
+            **/TestResults/**/*.dmp
+            **/TestResults/**/Sequence*.xml
+          if-no-files-found: ignore
+          retention-days: 7
+
   windows:
     name: windows-build-test
     runs-on: windows-latest
