@@ -2608,7 +2608,7 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
     [Theory]
     [InlineData("tap")]
     [InlineData("doubleTap")]
-    public async Task Does_not_repeat_a_press_whose_first_press_landed_in_a_frame_the_button_uncovered(string kind)
+    public async Task Does_not_repeat_a_x_whose_first_press_landed_in_a_frame_the_button_uncovered(string kind)
     {
         await using var own = await TabAsync("/uncovers-frame");
         var button = await own.OnlyAsync(ByRole("button", "Save"));

@@ -4422,7 +4422,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             Point? released = null;
             try
             {
-                await PressInputs.Of(Page).SendAsync(1, () => Page.Mouse.DownAsync()).ConfigureAwait(false);
+                await PressInputs.Of(Page).SendPressInputAsync(1, () => Page.Mouse.DownAsync()).ConfigureAwait(false);
                 pressed = true;
                 // Upstream's dragTo checks whether an HTML5 drag starts before it moves to the target. A pointer drag ends at the target
                 // point found before the first move, so a target that move shifts (a column resize) is still dropped on; an HTML5 drag
@@ -4577,7 +4577,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 await StopDragWatchAsync(dragFrames).ConfigureAwait(false);
             }
 
-            await PressInputs.Of(Page).SendAsync(1, () => Page.Mouse.UpAsync()).ConfigureAwait(false);
+            await PressInputs.Of(Page).SendPressInputAsync(1, () => Page.Mouse.UpAsync()).ConfigureAwait(false);
             if (released is { } at)
             {
                 // Upstream moves once more after an HTML5 drop: the browser sends no mouse move of its own, so what re-rendered under the
@@ -4734,13 +4734,13 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             if (await IsDragActiveAsync(frames).ConfigureAwait(false))
             {
                 await page.Keyboard.PressAsync("Escape").ConfigureAwait(false);
-                await PressInputs.Of(page).SendAsync(1, () => page.Mouse.UpAsync()).ConfigureAwait(false);
+                await PressInputs.Of(page).SendPressInputAsync(1, () => page.Mouse.UpAsync()).ConfigureAwait(false);
                 return;
             }
 
             if (!PageWorld.IsChromium(page))
             {
-                await PressInputs.Of(page).SendAsync(1, () => page.Mouse.UpAsync()).ConfigureAwait(false);
+                await PressInputs.Of(page).SendPressInputAsync(1, () => page.Mouse.UpAsync()).ConfigureAwait(false);
                 return;
             }
 
@@ -4770,7 +4770,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
             // Playwright still holds the button: move the pointer off the page where the browser released it, then lift it so the next action starts clean.
             await page.Mouse.MoveAsync(-1, -1).ConfigureAwait(false);
-            await PressInputs.Of(page).SendAsync(1, () => page.Mouse.UpAsync()).ConfigureAwait(false);
+            await PressInputs.Of(page).SendPressInputAsync(1, () => page.Mouse.UpAsync()).ConfigureAwait(false);
         }
 
         private sealed record DropTarget(
@@ -5185,14 +5185,14 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             switch (action)
             {
                 case PointerAction.Tap:
-                    await presses.SendAsync(2, () => mouse.ClickAsync(x, y)).ConfigureAwait(false);
+                    await presses.SendPressInputAsync(2, () => mouse.ClickAsync(x, y)).ConfigureAwait(false);
                     break;
                 case PointerAction.DoubleTap:
-                    await presses.SendAsync(4, () => mouse.DblClickAsync(x, y)).ConfigureAwait(false);
+                    await presses.SendPressInputAsync(4, () => mouse.DblClickAsync(x, y)).ConfigureAwait(false);
                     break;
                 case PointerAction.SecondaryTap:
                     await presses
-                        .SendAsync(2, () =>
+                        .SendPressInputAsync(2, () =>
                             mouse.ClickAsync(x, y, new MouseClickOptions { Button = MouseButton.Right })
                         )
                         .ConfigureAwait(false);
@@ -5202,7 +5202,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     {
                         Delay = (float)(press.Duration ?? DefaultLongPress).TotalMilliseconds,
                     };
-                    await presses.SendAsync(2, () => mouse.ClickAsync(x, y, held)).ConfigureAwait(false);
+                    await presses.SendPressInputAsync(2, () => mouse.ClickAsync(x, y, held)).ConfigureAwait(false);
                     break;
                 case PointerAction.Hover:
                     await mouse.MoveAsync(x, y).ConfigureAwait(false);
@@ -8245,7 +8245,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         public Task MouseDownAsync(CancellationToken cancellationToken) =>
             GuardAsync("mouse.down", cancellationToken, () =>
                 InputAsync(
-                    () => PressInputs.Of(Page).SendAsync(1, () => Page.Mouse.DownAsync()),
+                    () => PressInputs.Of(Page).SendPressInputAsync(1, () => Page.Mouse.DownAsync()),
                     "mouse.down",
                     cancellationToken
                 )
@@ -8254,7 +8254,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         public Task MouseUpAsync(CancellationToken cancellationToken) =>
             GuardAsync("mouse.up", cancellationToken, () =>
                 InputAsync(
-                    () => PressInputs.Of(Page).SendAsync(1, () => Page.Mouse.UpAsync()),
+                    () => PressInputs.Of(Page).SendPressInputAsync(1, () => Page.Mouse.UpAsync()),
                     "mouse.up",
                     cancellationToken
                 )
@@ -12307,7 +12307,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     await MoveOntoAsync(element, target.Point, budget).ConfigureAwait(false);
                 }
 
-                var settledBefore = presses.Settled;
+                var settledBefore = presses.PressInputsSettled;
                 string? missed;
                 try
                 {
@@ -12325,11 +12325,14 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 // Upstream's missedUnderPointer: nothing is sent to an element that moved or was covered since it was found.
                 if (missed is { Length: > 0 })
                 {
-                    ThrowIfOutOfTime(
-                        "the element moved, was covered, or stopped taking the action as the pointer reached it: "
-                            + missed,
-                        budget
-                    );
+                    if (budget.PollWindowLeft <= TimeSpan.Zero)
+                    {
+                        throw WebTouch.NotActionable(
+                            "the element cannot take the action: the element moved, was covered, or stopped taking the action as the pointer reached it: "
+                                + missed
+                        );
+                    }
+
                     misses++;
                     continue;
                 }
@@ -12389,7 +12392,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         : await PressGuardedAsync(element).ConfigureAwait(false);
                 }
 
-                var mayHaveLanded = verdict.Blocked < inputs || presses.Sent - settledBefore != inputs;
+                var mayHaveLanded = verdict.Blocked < inputs || presses.PressInputsSent - settledBefore != inputs;
                 if (timeout is not null && (verdict.Ok || mayHaveLanded))
                 {
                     ExceptionDispatchInfo.Throw(timeout);
@@ -12414,10 +12417,14 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
                 if (timeout is not null)
                 {
-                    throw CannotTakeTheAction(missed);
+                    throw WebTouch.NotActionable("the element cannot take the action: " + missed);
                 }
 
-                ThrowIfOutOfTime(missed, budget);
+                if (budget.PollWindowLeft <= TimeSpan.Zero)
+                {
+                    throw WebTouch.NotActionable("the element cannot take the action: " + missed);
+                }
+
                 misses++;
             }
         }
@@ -12434,7 +12441,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             {
                 if (budget.PollWindowLeft < TimeSpan.FromMilliseconds(2 * WebTouch.FrameMs))
                 {
-                    throw CannotTakeTheAction("the browser does not send the pointer to its frame yet");
+                    throw WebTouch.NotActionable(
+                        "the element cannot take the action: the browser does not send the pointer to its frame yet"
+                    );
                 }
 
                 await budget.DelayAsync(TimeSpan.FromMilliseconds(WebTouch.FrameMs)).ConfigureAwait(false);
@@ -12513,17 +12522,6 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
               return watch;
             }
             """;
-
-        private static EngineException CannotTakeTheAction(string missed) =>
-            new(EngineErrorCodes.NotActionable, "the element cannot take the action: " + missed, retryable: false);
-
-        private static void ThrowIfOutOfTime(string missed, OperationBudget budget)
-        {
-            if (budget.PollWindowLeft <= TimeSpan.Zero)
-            {
-                throw CannotTakeTheAction(missed);
-            }
-        }
 
         /// <summary>
         /// Starts the watch on the element's document that judges its next press (upstream's <c>guardPress</c>). With
@@ -12698,7 +12696,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 {
                     budget.ThrowIfExpired();
                     var down = new MouseDownOptions { Button = press.Button, ClickCount = click };
-                    await presses.SendAsync(1, () => page.Mouse.DownAsync(down)).ConfigureAwait(false);
+                    await presses.SendPressInputAsync(1, () => page.Mouse.DownAsync(down)).ConfigureAwait(false);
                     if (press.Hold > TimeSpan.Zero)
                     {
                         // Upstream's <c>longPress</c>: a hold the budget cuts short is released without a click.
@@ -12723,7 +12721,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     }
 
                     var up = new MouseUpOptions { Button = press.Button, ClickCount = click };
-                    await presses.SendAsync(1, () => page.Mouse.UpAsync(up)).ConfigureAwait(false);
+                    await presses.SendPressInputAsync(1, () => page.Mouse.UpAsync(up)).ConfigureAwait(false);
                 }
             }
             finally

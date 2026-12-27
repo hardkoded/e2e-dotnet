@@ -177,7 +177,7 @@ internal static class WebTouch
     private static Exception AsActionFailure(EngineException cut) =>
         new EngineException(EngineErrorCodes.NotActionable, cut.Message, retryable: false, cut);
 
-    private static EngineException NotActionable(string message) =>
+    internal static EngineException NotActionable(string message) =>
         new(EngineErrorCodes.NotActionable, message, retryable: false);
 
     // --- keyboard modifiers for touch gestures ---

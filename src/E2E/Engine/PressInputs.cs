@@ -17,9 +17,9 @@ internal sealed class PressInputs
     private int _sent;
     private int _settled;
 
-    public int Sent => Volatile.Read(ref _sent);
+    public int PressInputsSent => Volatile.Read(ref _sent);
 
-    public int Settled => Volatile.Read(ref _settled);
+    public int PressInputsSettled => Volatile.Read(ref _settled);
 
     /// <summary>.NET-only test seam, where upstream's tests wrap the CDP session's <c>send</c>: runs around each send.</summary>
     internal Func<Func<Task>, Task>? Send { get; set; }
@@ -31,7 +31,7 @@ internal sealed class PressInputs
     /// answers any, so no frame passes between the move and the press. Playwright's own click awaits the move first.
     /// </summary>
     public Task ClickAsync(IPage page, Point point, MouseButton button = MouseButton.Left, int count = 1) =>
-        SendAsync(2 * count, () =>
+        SendPressInputAsync(2 * count, () =>
         {
             var sent = new List<Task> { page.Mouse.MoveAsync((float)point.X, (float)point.Y) };
             for (var click = 1; click <= count; click++)
@@ -44,7 +44,7 @@ internal sealed class PressInputs
         });
 
     /// <summary>Counts <paramref name="inputs"/> press inputs as sent, then as settled once <paramref name="send"/> ends (upstream's <c>sendPressInput</c>).</summary>
-    public async Task SendAsync(int inputs, Func<Task> send)
+    public async Task SendPressInputAsync(int inputs, Func<Task> send)
     {
         Interlocked.Add(ref _sent, inputs);
         try

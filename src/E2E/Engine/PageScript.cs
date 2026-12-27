@@ -1386,13 +1386,13 @@ internal static class PageScript
             };
             const initial = read();
             if (initial === null) return { box: null, moving: false };
-            const boxAt = (at, moving) => {
+            const boxOf = (at, moving) => {
               if (at.own !== null) return { box: at.own, moving };
               const aimX = at.point?.x ?? Math.round(at.left + at.width / 2);
               const aimY = at.point?.y ?? Math.round(at.top + at.height / 2);
               return { box: { x: aimX - 0.5, y: aimY - 0.5, width: 1, height: 1 }, moving };
             };
-            if (!wait) return boxAt(initial, false);
+            if (!wait) return boxOf(initial, false);
             const changed = (before, after) =>
               before === null || after === null ||
               before.left !== after.left || before.top !== after.top || before.width !== after.width || before.height !== after.height ||
@@ -1414,7 +1414,7 @@ internal static class PageScript
               moving = changed(before, after) || (rendered && (hadPending || pendingAnimation(steady)));
             }
             if (after === null) return { box: null, moving: false };
-            return boxAt(after, moving);
+            return boxOf(after, moving);
           };
           const aim = (box, within = { left: 0, top: 0, right: viewWidth(), bottom: viewHeight() }) => {
             const left = Math.max(within.left, box.x);
