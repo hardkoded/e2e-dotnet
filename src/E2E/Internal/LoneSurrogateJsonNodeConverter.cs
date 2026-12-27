@@ -40,8 +40,8 @@ internal sealed class LoneSurrogateJsonNodeConverter : JsonConverterFactory
                 writer.WriteNullValue();
                 break;
             case JsonObject parsed when BackingElement(parsed) is { } element:
-                // The text comes from a parsed document, so it is valid JSON.
-                writer.WriteRawValue(element.GetRawText(), skipInputValidation: true);
+                // Validated: a document parsed with comments or trailing commas allowed keeps them in its text.
+                writer.WriteRawValue(element.GetRawText());
                 break;
             case JsonObject members:
                 writer.WriteStartObject();
@@ -66,7 +66,7 @@ internal sealed class LoneSurrogateJsonNodeConverter : JsonConverterFactory
                 writer.WriteStringValue(text);
                 break;
             case JsonValue value when value.TryGetValue<JsonElement>(out var element):
-                writer.WriteRawValue(element.GetRawText(), skipInputValidation: true);
+                writer.WriteRawValue(element.GetRawText());
                 break;
             default:
                 node.WriteTo(writer, options);

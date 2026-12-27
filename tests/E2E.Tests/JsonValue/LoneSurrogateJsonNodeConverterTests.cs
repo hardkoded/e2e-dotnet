@@ -54,4 +54,30 @@ public sealed class LoneSurrogateJsonNodeConverterTests
 
         Assert.Equal(json, JsonSerializer.Serialize(node, Options));
     }
+
+    [Fact]
+    public void Writes_a_deeply_nested_node_that_holds_a_lone_surrogate()
+    {
+        var json = new string('[', 200) + """{"\ud800":1}""" + new string(']', 200);
+        var node = JsonNode.Parse(json, documentOptions: new JsonDocumentOptions { MaxDepth = 512 });
+
+        var written = JsonSerializer.Serialize(node, new JsonSerializerOptions(Options) { MaxDepth = 512 });
+
+        Assert.Equal(json, written);
+    }
+
+    [Theory]
+    [InlineData("""{"a":"x\ud800",}""")]
+    [InlineData("""{"\ud800":1 /* one */}""")]
+    public void Refuses_a_leniently_parsed_node_rather_than_writing_invalid_JSON(string json)
+    {
+        var lenient = new JsonDocumentOptions
+        {
+            AllowTrailingCommas = true,
+            CommentHandling = JsonCommentHandling.Skip,
+        };
+        var node = JsonNode.Parse(json, documentOptions: lenient);
+
+        Assert.ThrowsAny<JsonException>(() => JsonSerializer.Serialize(node, Options));
+    }
 }
