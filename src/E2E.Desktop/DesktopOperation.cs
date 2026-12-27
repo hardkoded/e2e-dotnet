@@ -52,9 +52,6 @@ public sealed class DesktopOperation
     /// <summary>The budget the operation started with, in milliseconds. Upstream's <c>timeoutMs</c>, which does not count down.</summary>
     public int BudgetMs { get; }
 
-    /// <summary>This operation with its whole budget again, counted from now: what a read of a wait gets, as upstream's constant <c>timeoutMs</c> does. .NET-only.</summary>
-    public DesktopOperation Fresh() => new(Origin, BudgetMs, Signal, Screen, TimeoutSignal);
-
     /// <summary>What is left of the budget, in milliseconds, never below zero.</summary>
     public int TimeoutMs
     {

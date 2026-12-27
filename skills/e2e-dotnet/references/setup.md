@@ -394,7 +394,7 @@ code (`"platform": "windows"`, `app.appPath` an `.exe`), see
 (`bundleId` names an installed app instead), and derive from its
 `DesktopTest`. A `macos` target runs on macOS only, and the app that starts the
 tests needs the Accessibility permission (and Screen Recording, for screenshots). For the
-`DesktopContextMembers`, the options, and known limits, read [macos.md](macos.md).
+desktop context, the options, and known limits, read [macos.md](macos.md).
 
 Full reference: docs/get-started/macos.mdx.
 
@@ -416,7 +416,7 @@ needs with `ElectronOptions.Env`. `app.url`, `app.bundleId`, and
 
 `App.OpenAsync()` launches the app on an empty user-data directory of the
 attempt's own; `App.RestartAsync()` keeps the data, `Context.Storage.ClearAsync()`
-empties it and leaves the app closed until the next `App.OpenAsync()`. An Electron target's context is a `WindowContext`, and the engine adds the members below as `ElectronContextMembers` (`E2E.Electron`), read with `context.Members<ElectronContextMembers>()` and held by `ElectronTest` as `ElectronContext` (each a `context.<method>` step); they leave out the window calls and `Locator`, which `ScreensAsync`, `WaitForScreenAsync` and `screen.Members<ElectronScreenMembers>().Locator` replace, and `context.Metadata` is an `ElectronMetadata` (`Version`, `Chromium`). A desktop target's context is a `DesktopContext` with `CloseAppAsync` and `Keyboard` flat on it and `DesktopMetadata(DriverVersion)`. `ElectronContext` holds `UserDataDir`,
+empties it and leaves the app closed until the next `App.OpenAsync()`. An Electron target's context is a `WindowContext`, and the engine adds the members below as `ElectronContextMembers` (`E2E.Electron`), read with `context.Members<ElectronContextMembers>()` and held by `ElectronTest` as `ElectronContext` (each a `context.<method>` step); they leave out the window calls and `Locator`, which `ScreensAsync`, `WaitForScreenAsync` and `screen.Members<ElectronScreenMembers>().Locator` replace, and `context.Metadata` is an `ElectronMetadata` (`Version`, `Chromium`). A desktop target's context is a `WindowContext` with no engine members, and its `Metadata` is a `DesktopMetadata` (`DriverVersion`): quit the app with `App.CloseAsync()` and send keys with `Screen.Keyboard`. `ElectronContext` holds `UserDataDir`,
 `EvaluateAsync` (main-process JavaScript), `WaitForDownloadAsync`, `OnDialogAsync`,
 `Keyboard`, `Menu`, `Mouse`, and `WaitForUrlAsync`;
 `ElectronContext.Expect` has `ToHaveUrlAsync`, `ToHaveTitleAsync`, and

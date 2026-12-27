@@ -102,7 +102,7 @@ On macOS and Windows, Chromium launches with its OS sandbox on, which helps cont
 | --- | --- |
 | Who may attach | Only a worker on macOS that serves an `e2e mcp` session that runs no test. In a test run (`e2e run`, `OpenHost`, `open_session {test}`), the worker fails to start with `INVALID_CONFIG`, so a test always starts from a copy the engine launched. |
 | Which copy | Only one you started. A copy that another e2e run or session launched carries that run's launch token, and the engine never attaches to it, since that run quits it at its end. |
-| Quitting | The engine never quits an attached copy. Closing the session lets it go, `CloseAppAsync()` refuses with `UNSUPPORTED_CAPABILITY`, and no launch record names it, so no later run's cleanup ends it. |
+| Quitting | The engine never quits an attached copy. Closing the session lets it go, `App.CloseAsync()` refuses with `UNSUPPORTED_CAPABILITY`, and no launch record names it, so no later run's cleanup ends it. |
 | Environment | The copy keeps the environment you started it with. Nothing of the run's environment reaches it, so the [environment rule](/reference/desktop/#environment) has nothing to cut. |
 | Launch arguments | A running copy cannot be given the target's `launchArguments`, so `App.OpenAsync()` fails with `INVALID_STATE` rather than drive a copy set up otherwise. |
 | Model input | The same as for a launched app: the redacted tree (a secure field shows as `value=<secure>`, unless a page script hides it, see "Redaction"), and screenshots with secure fields masked or withheld. What the copy shows outside a secure field, such as your messages and documents, reaches your model provider. |

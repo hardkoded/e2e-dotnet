@@ -234,16 +234,19 @@ public sealed class DesktopRuntimeAndHandlesTests : EngineTestBase
         );
     }
 
-    /// <summary>
-    /// Partial: upstream's extension adds only <c>metadata</c>; the port's also holds the context's members (<c>context.keyboard</c>,
-    /// <c>context.closeApp</c>) and the deprecated <c>desktop</c> alias, so the <c>only</c> half is not asserted.
-    /// </summary>
     [Fact]
-    public async Task Partial_Adds_only_app_open_and_driver_metadata_both_revoked_when_the_handle_closes()
+    public async Task Adds_only_app_open_and_driver_metadata_both_revoked_when_the_handle_closes()
     {
         var (worker, fake, _) = await Started();
         var handle = await Open(worker);
         var extension = handle.Extend!(null!, Focused());
+        Assert.Equal(
+            ["Metadata"],
+            typeof(EngineExtension)
+                .GetProperties()
+                .Where(property => property.GetValue(extension) is not null)
+                .Select(property => property.Name)
+        );
         var metadata = Assert.IsType<DesktopMetadata>(extension.Metadata);
         Assert.Equal("0.0.0-test", metadata.DriverVersion);
         await Rejects(Task.Run(() => handle.OpenApp!(Array.Empty<object>(), Call())), "INVALID_ARGUMENT");
@@ -255,48 +258,6 @@ public sealed class DesktopRuntimeAndHandlesTests : EngineTestBase
         await handle.Dispose!(Disposing());
         await Rejects(Task.Run(() => handle.OpenApp!(null, Call())), "INVALID_STATE");
         Assert.Equal("INVALID_STATE", Assert.Throws<EngineException>(() => metadata.DriverVersion).Code);
-    }
-
-    /// <summary>Upstream's <c>adds the desktop members to context flat ... and keeps desktop as the deprecated alias</c> of e2e-inc/e2e#2830.</summary>
-    [Fact]
-    public async Task Adds_the_desktop_members_to_context_flat_whose_calls_run_on_the_open_handle_and_keeps_desktop_as_the_deprecated_alias()
-    {
-        var fake = NewFake();
-        var engine = DesktopEngine.Create(new DesktopOptions { Settle = false }, () => fake, new DesktopHost("darwin"));
-        DesktopContextMembers members;
-        await using (
-            var context = await E2E.Launch.LaunchAsync(
-                engine,
-                new E2E.LaunchOptions { App = new LaunchApp { BundleId = "dev.e2e.spike.form" } }
-            )
-        )
-        {
-            await context.App.OpenAsync();
-            members = context.Members<DesktopContextMembers>();
-            // What the engine adds to the context has no platform of its own and no window calls: screens replace them.
-            var names = typeof(DesktopContextMembers)
-                .GetProperties()
-                .Select(property => property.Name)
-                .Concat(typeof(DesktopContextMembers).GetMethods().Select(method => method.Name))
-                .ToHashSet(StringComparer.Ordinal);
-            foreach (var absent in new[] { "Platform", "WindowsAsync", "WindowAsync", "WaitForWindowAsync" })
-            {
-                Assert.DoesNotContain(absent, names);
-            }
-
-            Assert.Equal("macos", members.Desktop.Platform);
-            Assert.Equal("0.0.0-test", Assert.IsType<DesktopMetadata>(context.Metadata).DriverVersion);
-            await members.Keyboard.PressAsync("Enter");
-            Assert.Equal("return", Last<PressRequest>(fake, "press")!.Combo);
-        }
-
-        await Rejects(members.Keyboard.PressAsync("Enter"), "INVALID_STATE");
-        // The deprecated alias is the same object the members act through.
-        var (worker, _, _) = await Started();
-        var handle = await Open(worker);
-        var extension = handle.Extend!(null!, Focused());
-        Assert.Same(((DesktopContextMembers)extension.Context!).Desktop, extension.Aliases!["desktop"]);
-        await handle.Dispose!(Disposing());
     }
 
     [Fact]

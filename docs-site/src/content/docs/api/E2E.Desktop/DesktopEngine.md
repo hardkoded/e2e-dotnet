@@ -45,20 +45,6 @@ The version of the engine. Upstream's `version`, read from its `package.json`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
-<a id="E2E_Desktop_DesktopEngine_FixtureName"></a>
-
-### FixtureName
-
-
-```csharp
-public const string FixtureName = "desktop"
-```
-
-
-The name of the deprecated fixture the engine contributes. Upstream's `fixtures: { desktop }`.
-
-**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
-
 <a id="E2E_Desktop_DesktopEngine_Name"></a>
 
 ### Name

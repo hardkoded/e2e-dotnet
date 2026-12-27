@@ -39,6 +39,36 @@ public sealed class DesktopSurfaceTheLaunchWaitTests : SurfaceTestBase
     }
 
     [Fact]
+    public async Task Waits_for_a_readable_window_again_after_a_failed_open_left_the_process_running()
+    {
+        var (surface, _) = await Initialized(
+            new Scenario
+            {
+                ["runningCopies"] = [RunningCopy()],
+                ["listWindows"] =
+                [
+                    Windows(_ =>
+                        [
+                            new
+                            {
+                                id = "w-mine",
+                                is_focused = true,
+                                accessible = false,
+                            },
+                        ]
+                    ),
+                ],
+            },
+            new LaunchOptions { Options = new DesktopOptions { Attach = true } }
+        );
+        Open(surface);
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            await Rejects(surface.OpenAppAsync(Operation(timeoutMs: 15_000)), message: "window cannot be read");
+        }
+    }
+
+    [Fact]
     public async Task Names_the_failure_the_last_read_of_an_unreadable_window_answered_with()
     {
         var scenario = new Scenario

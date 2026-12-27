@@ -28,12 +28,6 @@ public abstract class DesktopTest : E2ETest
             Context.Context ?? throw new InvalidOperationException("The engine starts with the test session.")
         );
 
-    /// <summary>
-    /// What the desktop engine adds to the test's context: <c>context.Members&lt;DesktopContextMembers&gt;()</c>. .NET-only: upstream's
-    /// <c>context</c> carries them flat, which a C# object cannot do at run time.
-    /// </summary>
-    protected DesktopContextMembers DesktopContext => WindowContext.Members<DesktopContextMembers>();
-
     /// <summary>The options of the engine: what an observation captures, whether physical input is allowed, how long to settle, how deep to read.</summary>
     protected virtual DesktopOptions CreateDesktopOptions() => new();
 
