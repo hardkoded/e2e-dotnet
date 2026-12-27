@@ -12304,9 +12304,19 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         )
                         .ConfigureAwait(false);
                 }
-                catch (PlaywrightException) when (page.IsClosed)
+                catch (PlaywrightException) when (page.IsClosed && page.Context.Browser is not { IsConnected: false })
                 {
                     // The press was sent and closed its page: it was taken, as a press that took its document away is.
+                }
+                catch (PlaywrightException ex) when (WebErrors.IsTargetClosed(ex))
+                {
+                    // The browser went away with the press on its way.
+                    throw new EngineException(
+                        EngineErrorCodes.ActionMayHaveCommitted,
+                        "the browser closed during the press",
+                        retryable: false,
+                        ex
+                    );
                 }
                 catch (System.TimeoutException ex)
                 {

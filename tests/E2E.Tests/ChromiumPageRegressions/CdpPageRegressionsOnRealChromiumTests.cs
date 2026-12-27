@@ -1816,11 +1816,7 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
             own.PerformAsync(blocked, new LocatorAction.Tap(), 300)
         );
         Assert.Equal("NOT_ACTIONABLE", failure.Code);
-        // Upstream's CDP engine says "another element (div) would receive the click"; on the mouse path, Playwright names it instead.
-        Assert.Matches(
-            touchscreen ? @"another element \(div\) would receive the click" : "<div[^>]*>.*intercepts pointer events",
-            failure.Message
-        );
+        Assert.Contains("another element (div) would receive the click", failure.Message, StringComparison.Ordinal);
 
         await own.Page.EvaluateAsync(
             """
