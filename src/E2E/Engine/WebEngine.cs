@@ -809,6 +809,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
     private readonly object _attemptGate = new();
     private readonly List<object> _members = [];
 
+    // Upstream's `handles` and `disposed` of the web worker. The engine can start again after a dispose, so it counts them.
+    private readonly HashSet<WebSession> _handles = [];
+    private int _disposals;
+
     public async Task<IEngineSession> StartAsync(EngineStartOptions options, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -819,6 +823,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
         // Refused before anything is leased or launched, so the attempt that is running keeps its browser.
         var handle = Begin();
+        var disposals = Volatile.Read(ref _disposals);
         try
         {
             IEngineSession session;
@@ -862,11 +867,31 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             // The attempt holds the engine until its session is disposed.
             if (session is WebSession web)
             {
-                web.Retired = () => Forget(handle);
+                web.Retired = () => Forget(handle, web);
                 web.BaseUrl = options.BaseUrl;
 
                 // Nobody owns the dispose of an engine a caller started on its own, so its last attempt closes what the connection holds.
                 web.ReleaseShared = ReleaseSharedAsync;
+
+                bool disposed;
+                lock (_attemptGate)
+                {
+                    disposed = _disposals != disposals;
+                    if (!disposed)
+                    {
+                        _handles.Add(web);
+                    }
+                }
+
+                if (disposed)
+                {
+                    await web.DisposeAsync().AsTask().ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                    throw new EngineException(
+                        EngineErrorCodes.InvalidState,
+                        "the worker was disposed while a handle opened",
+                        retryable: false
+                    );
+                }
             }
 
             return session;
@@ -922,11 +947,15 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
     }
 
     /// <summary>Forgets a handle that disposed itself. Upstream's <c>forget</c> of the web worker.</summary>
-    private void Forget(object handle)
+    private void Forget(object handle, WebSession? session = null)
     {
         lock (_attemptGate)
         {
             _members.Remove(handle);
+            if (session is not null)
+            {
+                _handles.Remove(session);
+            }
         }
     }
 
@@ -2402,6 +2431,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         private bool _firstPage = true;
         private bool _reopening;
         private bool _disposed;
+
+        // Upstream's `disposing`: the close in flight, which every caller waits on.
+        private readonly object _disposeGate = new();
+        private Task? _disposing;
 
         // Replaced each time another tab is shown, so a call that named none can tell its tab was left.
         private volatile object _shownEpoch = new();
@@ -8693,13 +8726,36 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             };
         }
 
-        public async ValueTask DisposeAsync()
+        public ValueTask DisposeAsync()
         {
-            if (_disposed)
+            lock (_disposeGate)
             {
-                return;
-            }
+                // A second caller waits for the close in flight, so an engine dispose never returns before a leased browser is given back.
+                if (_disposing is { IsCompleted: false } running)
+                {
+                    // Its failure is the first caller's to report, as upstream's `.catch` on the shared promise.
+                    return new ValueTask(
+                        running.ContinueWith(
+                            static close => _ = close.Exception,
+                            CancellationToken.None,
+                            TaskContinuationOptions.ExecuteSynchronously,
+                            TaskScheduler.Default
+                        )
+                    );
+                }
 
+                if (_disposed)
+                {
+                    return default;
+                }
+
+                _disposing = CloseHandleAsync();
+                return new ValueTask(_disposing);
+            }
+        }
+
+        private async Task CloseHandleAsync()
+        {
             // Late recovery and page work can only reach this retired session.
             _disposed = true;
             RequestTrackers.Dispose();

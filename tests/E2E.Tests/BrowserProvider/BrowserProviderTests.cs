@@ -119,7 +119,7 @@ public sealed class BrowserProviderTests
     public async Task Offers_no_downloads_when_the_provider_has_none()
     {
         var leases = await WorkerAsync(new ToyCloud());
-        Assert.Null(leases.Downloads());
+        Assert.Null(DownloadsOf(leases));
     }
 
     [Fact]
@@ -138,7 +138,7 @@ public sealed class BrowserProviderTests
                 },
             },
         };
-        var downloads = (await WorkerAsync(cloud)).Downloads()!;
+        var downloads = DownloadsOf(await WorkerAsync(cloud))!;
         Assert.Equal("/tmp/e2e-downloads", downloads.Dir);
         Assert.Equal("browser provider \"toy-cloud\"", downloads.Provider);
         Assert.Equal<byte[]>([1, 2, 3], await downloads.ReadAsync("/tmp/e2e-downloads/guid", "report.txt", None));
@@ -156,7 +156,7 @@ public sealed class BrowserProviderTests
                 ReadAsync = (lease, file, context, token) => throw new InvalidOperationException("file API down"),
             },
         };
-        var downloads = (await WorkerAsync(cloud)).Downloads()!;
+        var downloads = DownloadsOf(await WorkerAsync(cloud))!;
         var failed = await Assert.ThrowsAsync<EngineException>(() =>
             downloads.ReadAsync("/tmp/e2e-downloads/guid", "report.txt", None)
         );
@@ -188,7 +188,7 @@ public sealed class BrowserProviderTests
                 ReadAsync = (lease, file, context, token) => Task.FromResult<byte[]>([]),
             },
         };
-        var downloads = (await WorkerAsync(cloud)).Downloads()!;
+        var downloads = DownloadsOf(await WorkerAsync(cloud))!;
         var error = await Assert.ThrowsAsync<EngineException>(() =>
             downloads.ReadAsync("/tmp/e2e-downloads/guid", "report.txt", None)
         );
@@ -295,6 +295,9 @@ public sealed class BrowserProviderTests
             ActionTimeout = TimeSpan.FromSeconds(1),
             Env = Runner.Token,
         };
+
+    /// <summary>The downloads a handle riding the worker's shared browser reads.</summary>
+    private static LeaseDownloads? DownloadsOf(LeasedBrowsers leases) => leases.Downloads(leases.SharedLease);
 
     private static async Task<LeasedBrowsers> WorkerAsync(ToyCloud cloud)
     {

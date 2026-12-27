@@ -141,5 +141,5 @@ public sealed class ALeaseTheWorkerCannotUseTests
     private static Task<BrowserLease> LeaseAsync(LeasedBrowsers leases, CancellationToken token) =>
         leases.Scope == BrowserProviderScope.Worker
             ? leases.EndpointAsync(token)
-            : leases.StartAttemptAsync("attempt-1", token);
+            : leases.LeaseForAsync("attempt-1", token);
 }

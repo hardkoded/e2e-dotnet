@@ -232,7 +232,7 @@ public ValueTask DisposeAsync()
 ```
 
 
-Worker shutdown (upstream's `dispose`): closes the browser the engine's connection holds and stops its driver, then releases the
+Worker shutdown (upstream's `dispose`): closes the sessions still open, then the browser the engine's connection holds and stops its driver, then releases the
 replacement lease the worker acquired for itself, within the cleanup timeout. What prepare leased is the runner's to release. The engine can start
 again afterwards.
 

@@ -83,7 +83,7 @@ public sealed partial class WebEngineAdapter : IAsyncDisposable, IDisposableEngi
     }
 
     /// <summary>
-    /// Worker shutdown (upstream's <c>dispose</c>): closes the browser the engine's connection holds and stops its driver, then releases the
+    /// Worker shutdown (upstream's <c>dispose</c>): closes the sessions still open, then the browser the engine's connection holds and stops its driver, then releases the
     /// replacement lease the worker acquired for itself, within the cleanup timeout. What prepare leased is the runner's to release. The engine can start
     /// again afterwards.
     /// </summary>
@@ -188,16 +188,40 @@ public sealed partial class WebEngineAdapter : IAsyncDisposable, IDisposableEngi
 
     private async Task DisposeWorkerAsync(CancellationToken cancellationToken)
     {
-        try
+        List<WebSession> handles;
+        lock (_attemptGate)
         {
-            await CloseSharedAsync(cancellationToken).ConfigureAwait(false);
+            _disposals++;
+            handles = [.. _handles];
+            _handles.Clear();
         }
-        finally
+
+        // As upstream's `dispose` of the web worker: the handles still open, each giving back its own lease, then the
+        // connection, then the worker's lease. Every step runs whatever the earlier ones did.
+        List<Func<Task>> tasks =
+        [
+            .. handles.Select(handle =>
+                (Func<Task>)(() => handle.DisposeAsync().AsTask().WaitAsync(cancellationToken))
+            ),
+            () => CloseSharedAsync(cancellationToken),
+            () => _leases?.DisposeAsync(cancellationToken) ?? Task.CompletedTask,
+        ];
+        Exception? failure = null;
+        foreach (var task in tasks)
         {
-            if (_leases is not null)
+            try
             {
-                await _leases.DisposeAsync(cancellationToken).ConfigureAwait(false);
+                await task().ConfigureAwait(false);
             }
+            catch (Exception ex)
+            {
+                failure ??= ex;
+            }
+        }
+
+        if (failure is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
         }
     }
 
@@ -216,12 +240,12 @@ public sealed partial class WebEngineAdapter : IAsyncDisposable, IDisposableEngi
             standalone = await PrepareAloneAsync(leases, options, cancellationToken).ConfigureAwait(false);
         }
 
-        var scope = new LeaseScope(leases, standalone) { AttemptId = attemptId };
+        var scope = new LeaseScope(leases, standalone, options.Log) { AttemptId = attemptId };
         try
         {
             if (leases.Scope == BrowserProviderScope.Attempt)
             {
-                var lease = await leases.StartAttemptAsync(attemptId, cancellationToken).ConfigureAwait(false);
+                var lease = await leases.LeaseForAsync(attemptId, cancellationToken, options.Log).ConfigureAwait(false);
                 return scope.Persistent(lease);
             }
 
@@ -316,8 +340,11 @@ public sealed partial class WebEngineAdapter : IAsyncDisposable, IDisposableEngi
     /// The browser lease one attempt rides, and how it is given back: the connection it attaches through, and the close
     /// that follows the session's own. Closing is idempotent, so a failed start and the session it half-built both may.
     /// </summary>
-    private sealed class LeaseScope(LeasedBrowsers leases, EngineFinishInfo? standalone)
+    private sealed class LeaseScope(LeasedBrowsers leases, EngineFinishInfo? standalone, Action<string>? log)
     {
+        /// <summary>The browser leased for this handle alone, in attempt scope. Upstream's <c>lease</c> of a surface.</summary>
+        private BrowserLease? _lease;
+
         private int _closed;
         private bool _attached;
         private BrowserProtocol _protocol;
@@ -326,14 +353,18 @@ public sealed partial class WebEngineAdapter : IAsyncDisposable, IDisposableEngi
         public string? AttemptId { get; init; }
 
         /// <summary>Starts the provider's recording of the attempt's browser; the provider may answer with none, and the attempt then records the screencast.</summary>
-        public Func<CancellationToken, Task<LeaseRecording?>> Recorder() => leases.Recorder(AttemptId ?? "");
+        public Func<CancellationToken, Task<LeaseRecording?>> Recorder() =>
+            leases.Recorder(AttemptId ?? "", LeaseInUse);
 
         /// <summary>The downloads of the leased browser, read through its provider, when the provider serves them; null leaves Playwright to save them as usual (upstream's <c>remoteDownloads</c>).</summary>
-        public LeaseDownloads? Downloads() => leases.Downloads();
+        public LeaseDownloads? Downloads() => leases.Downloads(LeaseInUse);
+
+        /// <summary>The browser this handle rides: its own lease, or the worker's shared one. Upstream's <c>leaseInUse</c>.</summary>
+        private BrowserLease? LeaseInUse() => _lease ?? leases.SharedLease();
 
         /// <summary>Why a download from a leased browser may never reach the runner, when its provider serves none (upstream's <c>unservedDownloads</c>).</summary>
         public string? UnservedDownloads() =>
-            leases.Downloads() is null
+            leases.Downloads(LeaseInUse) is null
                 ? $"browser provider \"{leases.Name}\" serves no downloads, so a browser on another machine keeps the file on its own disk (BrowserProvider.Downloads)"
                 : null;
 
@@ -374,6 +405,7 @@ public sealed partial class WebEngineAdapter : IAsyncDisposable, IDisposableEngi
         /// <summary>Attempt scope: the browser leased for this attempt, reconnected through the lease's own endpoint.</summary>
         public LeaseScope Persistent(BrowserLease lease)
         {
+            _lease = lease;
             if (lease.Protocol != BrowserProtocol.Cdp)
             {
                 throw new EngineException(
@@ -385,9 +417,16 @@ public sealed partial class WebEngineAdapter : IAsyncDisposable, IDisposableEngi
 
             Connect = new WebConnectOptions
             {
-                CdpEndpoint = cancellationToken => leases.CdpTargetAsync(lease, cancellationToken),
+                CdpEndpoint = cancellationToken =>
+                    leases.CdpTargetAsync(lease, cancellationToken, log: log, attemptId: AttemptId),
                 ReconnectEndpoint = cancellationToken =>
-                    leases.CdpTargetAsync(lease, cancellationToken, lease.ReconnectEndpoint ?? lease.CdpEndpoint),
+                    leases.CdpTargetAsync(
+                        lease,
+                        cancellationToken,
+                        lease.ReconnectEndpoint ?? lease.CdpEndpoint,
+                        log,
+                        AttemptId
+                    ),
             };
             return this;
         }
@@ -411,7 +450,12 @@ public sealed partial class WebEngineAdapter : IAsyncDisposable, IDisposableEngi
             }
 
             Exception? failure = null;
-            var steps = new List<Func<CancellationToken, Task>> { leases.EndAttemptAsync };
+            var steps = new List<Func<CancellationToken, Task>>();
+            if (_lease is { } held)
+            {
+                steps.Add(token => leases.ReleaseLeaseAsync(held, token, log));
+            }
+
             if (standalone is not null)
             {
                 steps.Add(leases.DisposeAsync);

@@ -278,12 +278,7 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
     /// <summary>Whether the connection to <see cref="_current"/> was found dropped, so the next endpoint is a replacement.</summary>
     private bool _dropped;
 
-    private BrowserLease? _attempt;
-
-    /// <summary>The attempt whose lease is being acquired or held; a lease that arrives for any other attempt is released, not committed.</summary>
-    private object? _opened;
-
-    /// <summary>This worker's tenure, replaced by init and dispose; a replacement lease that arrives for an earlier one is released, not committed.</summary>
+    /// <summary>This worker's tenure, replaced by init and dispose; a lease that arrives for an earlier one is released, not committed.</summary>
     private object _tenure = new();
 
     public BrowserProviderScope Scope { get; } = provider.Scope;
@@ -863,12 +858,14 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
     public async Task<CdpTarget> CdpTargetAsync(
         BrowserLease lease,
         CancellationToken cancellationToken,
-        string? endpoint = null
+        string? endpoint = null,
+        Action<string>? log = null,
+        string? attemptId = null
     )
     {
-        var run = RequireRun();
+        var run = RequireRun(log);
         var headers = await provider
-            .CdpHeadersAsync(lease, NewRequest(run, attemptId: null), cancellationToken)
+            .CdpHeadersAsync(lease, NewRequest(run, attemptId), cancellationToken)
             .ConfigureAwait(false);
         return new CdpTarget { Endpoint = endpoint ?? lease.CdpEndpoint, Headers = headers };
     }
@@ -886,14 +883,19 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
     }
 
     /// <summary>
-    /// Leases a fresh browser for the attempt, in <see cref="BrowserProviderScope.Attempt"/> scope;
-    /// <see cref="EndAttemptAsync"/> releases it on every path. A lease that arrives once the attempt was cancelled or
-    /// already ended (a provider that ignored the abort), or that names no endpoint, is given straight back and never
-    /// committed, so a retry never finds it.
+    /// Leases a fresh browser for one handle, in <see cref="BrowserProviderScope.Attempt"/> scope; the handle holds it and
+    /// gives it back to <see cref="ReleaseLeaseAsync"/>, so handles open beside each other have a browser each. A lease that
+    /// arrives once the open was cancelled or the worker disposed (a provider that ignored the abort), or that names no
+    /// endpoint, is given straight back and never committed. Lines about it go to <paramref name="log"/>, the worker's by
+    /// default. Upstream's <c>leaseFor</c>.
     /// </summary>
-    public async Task<BrowserLease> StartAttemptAsync(string attemptId, CancellationToken cancellationToken)
+    public async Task<BrowserLease> LeaseForAsync(
+        string attemptId,
+        CancellationToken cancellationToken,
+        Action<string>? log = null
+    )
     {
-        var run = RequireRun();
+        var run = RequireRun(log);
         if (cancellationToken.IsCancellationRequested)
         {
             throw new EngineException(
@@ -903,12 +905,11 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
             );
         }
 
-        var opened = new object();
-        _opened = opened;
+        var tenure = _tenure;
         var lease = await AcquireLeaseAsync(NewRequest(run, attemptId), cancellationToken).ConfigureAwait(false);
         var unusable = Unusable(
             lease,
-            cancellationToken.IsCancellationRequested || !ReferenceEquals(_opened, opened),
+            cancellationToken.IsCancellationRequested || !ReferenceEquals(_tenure, tenure),
             "the attempt ended"
         );
         if (unusable is not null)
@@ -916,22 +917,7 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
             throw await GiveBackAsync(lease, unusable, run).ConfigureAwait(false);
         }
 
-        _attempt = lease;
         return lease;
-    }
-
-    /// <summary>Releases the attempt's lease, when one was granted; idempotent, and safe after a failed <see cref="StartAttemptAsync"/>.</summary>
-    public async Task EndAttemptAsync(CancellationToken cleanup)
-    {
-        var lease = _attempt;
-        _attempt = null;
-        _opened = null;
-        if (lease is null)
-        {
-            return;
-        }
-
-        await ReleaseAsync(lease, cleanup).ConfigureAwait(false);
     }
 
     /// <summary>Releases the replacement lease the worker acquired for itself; what prepare leased is the runner's to release.</summary>
@@ -946,24 +932,23 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
             return;
         }
 
-        await ReleaseAsync(current.Lease, cleanup).ConfigureAwait(false);
+        await ReleaseLeaseAsync(current.Lease, cleanup).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// How the attempt records its browser when the provider records: starts the provider's recording of the browser the
-    /// attempt rides, the attempt's lease in <see cref="BrowserProviderScope.Attempt"/> scope and the worker's current
-    /// one in <see cref="BrowserProviderScope.Worker"/> scope. Null when the provider does not record this browser. A
+    /// How the attempt records its browser when the provider records: starts the provider's recording of the browser
+    /// <paramref name="lease"/> answers, the one the handle rides. Null when the provider does not record this browser. A
     /// start that fails is named after the provider, or is the cancellation when the attempt gave up first;
     /// <see cref="ProviderRecordings.StopProviderRecordingAsync"/> checks the stop.
     /// </summary>
-    public Func<CancellationToken, Task<LeaseRecording?>> Recorder(string attemptId)
+    public Func<CancellationToken, Task<LeaseRecording?>> Recorder(string attemptId, Func<BrowserLease?> lease)
     {
         var label = $"browser provider \"{Name}\"";
         return async cancellationToken =>
         {
             var run = RequireRun();
-            var lease = CurrentLease();
-            if (lease is null)
+            var leased = lease();
+            if (leased is null)
             {
                 throw new EngineException(
                     EngineErrorCodes.InvalidState,
@@ -976,7 +961,7 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
             {
                 recording = await provider
                     .RecordAsync(
-                        lease,
+                        leased,
                         new ProviderRecordContext
                         {
                             RunId = run.RunId,
@@ -997,7 +982,7 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
 
                 throw new EngineException(
                     EngineErrorCodes.EngineFailure,
-                    $"{label} could not start recording browser {lease.Id}: {cause.Message}",
+                    $"{label} could not start recording browser {leased.Id}: {cause.Message}",
                     retryable: false,
                     cause
                 );
@@ -1009,17 +994,15 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
                 {
                     Recording = recording,
                     Provider = label,
-                    LeaseId = lease.Id,
+                    LeaseId = leased.Id,
                 };
         };
     }
 
     /// <summary>
-    /// The downloads of the browser the attempt rides, when the provider serves them: the attempt's lease in
-    /// <see cref="BrowserProviderScope.Attempt"/> scope and the worker's current one in <see cref="BrowserProviderScope.Worker"/>
-    /// scope. A read that fails is named after the provider, or is the cancellation when the caller gave up first.
+    /// The downloads of the browser <paramref name="lease"/> answers, the one the handle rides, when the provider serves them. A read that fails is named after the provider, or is the cancellation when the caller gave up first.
     /// </summary>
-    public LeaseDownloads? Downloads()
+    public LeaseDownloads? Downloads(Func<BrowserLease?> lease)
     {
         if (provider.Downloads is not { } served)
         {
@@ -1034,8 +1017,8 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
             ReadAsync = async (file, suggestedFilename, cancellationToken) =>
             {
                 var run = RequireRun();
-                var lease = CurrentLease();
-                if (lease is null)
+                var leased = lease();
+                if (leased is null)
                 {
                     throw new EngineException(
                         EngineErrorCodes.InvalidState,
@@ -1047,7 +1030,7 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
                 {
                     return await served
                         .ReadAsync(
-                            lease,
+                            leased,
                             file,
                             new BrowserDownloadContext
                             {
@@ -1069,7 +1052,7 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
 
                     throw new EngineException(
                         EngineErrorCodes.EngineFailure,
-                        $"{label} could not read download {file} from browser {lease.Id}: {cause.Message}",
+                        $"{label} could not read download {file} from browser {leased.Id}: {cause.Message}",
                         retryable: false,
                         cause
                     );
@@ -1078,19 +1061,22 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
         };
     }
 
-    /// <summary>The browser the attempt rides: the attempt's lease in attempt scope, the worker's current one in worker scope.</summary>
-    private BrowserLease? CurrentLease() => Scope == BrowserProviderScope.Attempt ? _attempt : _current?.Lease;
+    /// <summary>The worker's current lease in <see cref="BrowserProviderScope.Worker"/> scope, which its handles share. Upstream's <c>sharedLease</c>.</summary>
+    public BrowserLease? SharedLease() => Scope == BrowserProviderScope.Worker ? _current?.Lease : null;
 
     private static EngineException ConnectionAbort(string label) =>
         new(EngineErrorCodes.Cancelled, label + " cancelled", retryable: false);
 
-    private WorkerRun RequireRun() =>
-        _run
-        ?? throw new EngineException(
-            EngineErrorCodes.EngineFailure,
-            $"browser provider \"{Name}\" was asked for a browser before init",
-            retryable: false
-        );
+    private WorkerRun RequireRun(Action<string>? log = null)
+    {
+        var run = _run
+            ?? throw new EngineException(
+                EngineErrorCodes.EngineFailure,
+                $"browser provider \"{Name}\" was asked for a browser before init",
+                retryable: false
+            );
+        return log is null ? run : run with { Log = log };
+    }
 
     private BrowserRequest NewRequest(WorkerRun run, string? attemptId) =>
         new()
@@ -1164,10 +1150,13 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
         : IsBrowserLease(lease) ? null
         : RefusedLease();
 
-    /// <summary>One release from the worker, bounded by the cleanup budget; a failure is a cleanup error named after the provider.</summary>
-    private async Task ReleaseAsync(BrowserLease lease, CancellationToken cleanup)
+    /// <summary>
+    /// One release from the worker, of the lease a handle held or the worker's own, bounded by the cleanup budget; a failure
+    /// is a cleanup error named after the provider. Upstream's <c>releaseLease</c>.
+    /// </summary>
+    public async Task ReleaseLeaseAsync(BrowserLease lease, CancellationToken cleanup, Action<string>? log = null)
     {
-        var run = RequireRun();
+        var run = RequireRun(log);
         try
         {
             await Timing
