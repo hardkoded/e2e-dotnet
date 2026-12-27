@@ -10,9 +10,7 @@ namespace E2E.Tests.NoOutputError;
 /// <summary>
 /// <c>describe('empty and invalid model output')</c> of upstream <c>tests/unit/no-output-error.test.ts</c>. Upstream calls the AI SDK
 /// adapter's <c>generate</c> and reads its result; the port's model is an <see cref="IAgentModel"/> whose reply the runner validates, so
-/// each test runs an <c>agent.assert</c> and reads the step. The port's providers keep no finish reason but <c>content-filter</c> and
-/// <c>error</c>, so no <c>finish reason: max_tokens</c> message exists and a <c>tool-calls</c> finish is not told apart. It has no
-/// structured/plain split either.
+/// each test runs an <c>agent.assert</c> and reads the step and the error. The port has no structured/plain split.
 /// </summary>
 public sealed class NoOutputErrorTests
 {
@@ -65,14 +63,27 @@ public sealed class NoOutputErrorTests
     }
 
     [Fact]
-    public async Task Partial_Structured_call_empty_output_on_a_length_finish_returns_an_invalid_result_with_provider_usage()
+    public async Task Structured_call_empty_output_on_a_length_finish_returns_an_invalid_result_with_provider_usage()
     {
-        var (error, step, model) = await JudgeAsync(new ModelResponse { Content = "", Usage = Usage(0.015) });
+        var (error, step, model) = await JudgeAsync(
+            new ModelResponse
+            {
+                Content = "",
+                FinishReason = "length",
+                RawFinishReason = "max_tokens",
+                Usage = Usage(0.015),
+            }
+        );
 
         // No text, so the repair round shows no previous response.
         Assert.DoesNotContain("previous response:", model.Requests[1].Messages[0].Content, StringComparison.Ordinal);
 
         Assert.Equal("MODEL_OUTPUT_INVALID", error.Code);
+        Assert.Contains(
+            "model returned no structured output (finish reason: max_tokens)",
+            error.Message,
+            StringComparison.Ordinal
+        );
         AssertBilled(step, 0.015);
     }
 
@@ -100,9 +111,18 @@ public sealed class NoOutputErrorTests
     }
 
     [Fact]
-    public async Task Partial_Structured_call_tool_calls_with_text_keeps_the_raw_text_and_usage_on_the_invalid_result()
+    public async Task Structured_call_tool_calls_with_text_keeps_the_raw_text_and_usage_on_the_invalid_result()
     {
-        var (_, step, model) = await JudgeAsync(new ModelResponse { Content = "{\"a\":1}", Usage = Usage(0.001) });
+        var (error, step, model) = await JudgeAsync(
+            new ModelResponse
+            {
+                Content = "{\"a\":1}",
+                FinishReason = "tool-calls",
+                Usage = Usage(0.001),
+            }
+        );
+
+        Assert.Contains("finish reason: tool-calls", error.Message, StringComparison.Ordinal);
 
         // The raw text travels to the repair round.
         Assert.Contains(

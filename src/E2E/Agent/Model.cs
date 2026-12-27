@@ -213,7 +213,12 @@ public sealed class ModelResponse
     /// <summary>Upstream's call <c>warnings</c> (<c>StepResult.warnings</c>): what the provider changed in the request without failing it. Empty when it changed nothing.</summary>
     public IReadOnlyList<ModelWarning> Warnings { get; init; } = [];
 
-    /// <summary>The AI SDK finish reason that matters to the agent: <see cref="ContentFilter"/> when the provider stopped the turn because it refused the request, or <see cref="ErrorFinish"/> when it ended on an error. Null for any other turn.</summary>
+    /// <summary>
+    /// Why the turn ended, as the AI SDK's finish reason: <c>stop</c>, <c>length</c> (cut off by a token limit), <c>tool-calls</c>,
+    /// <see cref="ContentFilter"/> (the provider refused the request), <see cref="ErrorFinish"/>, or <c>other</c>. The built-in providers
+    /// always set it. A custom <see cref="IAgentModel"/> may leave it null, which the agent reads as <c>stop</c>. A structured answer
+    /// (<see cref="ModelRequest.Schema"/>) is not read after <c>tool-calls</c>, or after any reason but <c>stop</c> with no content.
+    /// </summary>
     public string? FinishReason { get; init; }
 
     /// <summary>The provider's own word for the stop, such as <c>refusal</c>, when it sent one. Provider text: redact it before it reaches a message.</summary>
@@ -228,7 +233,7 @@ public sealed class ModelResponse
     /// <summary>The finish reason of a turn the provider refused (upstream's <c>content-filter</c>).</summary>
     public const string ContentFilter = "content-filter";
 
-    /// <summary>The finish reason of a turn the provider ended on an error (upstream's <c>error</c>), whatever text came with it. No built-in provider reports it; a custom <see cref="IAgentModel"/> may.</summary>
+    /// <summary>The finish reason of a turn the provider ended on an error (upstream's <c>error</c>), whatever text came with it. A built-in provider reports it for a stop word the AI SDK reads as an error, such as Gemini's <c>MALFORMED_FUNCTION_CALL</c>.</summary>
     public const string ErrorFinish = "error";
 }
 

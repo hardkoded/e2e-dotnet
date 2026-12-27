@@ -391,10 +391,22 @@ public sealed class BedrockModel : IAgentModel, IDisposable
             Usage = usage,
             ReasoningItems = reasoning,
             ReasoningText = ModelHttp.ReasoningText(reasoningText),
-            FinishReason = ModelHttp.FinishReason(stop, "guardrail_intervened", "content_filtered"),
+            FinishReason = MapAmazonBedrockFinishReason(stop),
             RawFinishReason = stop,
         };
     }
+
+    // The AI SDK's mapAmazonBedrockFinishReason. ModelHttp.StructuredAnswer reads a tool_use of the forced json tool as a stop.
+    private static string MapAmazonBedrockFinishReason(string? finishReason) =>
+        finishReason switch
+        {
+            "stop_sequence" or "end_turn" => "stop",
+            "max_tokens" => "length",
+            "content_filtered" or "guardrail_intervened" => ModelResponse.ContentFilter,
+            "schema_enforcement_failed" => ModelResponse.ErrorFinish,
+            "tool_use" => "tool-calls",
+            _ => "other",
+        };
 }
 
 public sealed class BedrockModelOptions

@@ -326,11 +326,21 @@ public sealed class OpenAiResponsesModel : IAgentModel, IDisposable
             Usage = usage,
             ReasoningItems = reasoning,
             ReasoningText = ModelHttp.ReasoningText(reasoningText),
-            FinishReason = ModelHttp.FinishReason(incomplete, "content_filter"),
+            FinishReason = MapOpenAiResponseFinishReason(incomplete, calls.Count > 0),
             RawFinishReason = incomplete,
             ResponseId = ModelHttp.OptionalString(root, "id"),
         };
     }
+
+    // The AI SDK's mapOpenAIResponseFinishReason.
+    private static string MapOpenAiResponseFinishReason(string? finishReason, bool hasFunctionCall) =>
+        finishReason switch
+        {
+            null => hasFunctionCall ? "tool-calls" : "stop",
+            "max_output_tokens" => "length",
+            "content_filter" => ModelResponse.ContentFilter,
+            _ => hasFunctionCall ? "tool-calls" : "other",
+        };
 }
 
 public sealed class OpenAiResponsesModelOptions

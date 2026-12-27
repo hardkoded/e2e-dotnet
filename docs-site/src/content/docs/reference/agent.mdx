@@ -102,6 +102,13 @@ A custom `IAgentModel` follows these rules:
 - A judgment sets `ModelRequest.Schema` (and `SchemaName`) and offers no tools:
   ask the provider for that JSON schema as structured output and return the one
   JSON object as `ModelResponse.Content`.
+- It says why the turn ended in `ModelResponse.FinishReason` (`stop`,
+  `length`, `tool-calls`, `content-filter`, `error`, or `other`) and may put the
+  provider's own word in `RawFinishReason`; null reads as `stop`. A structured
+  answer that ended with `tool-calls`, or with another reason than `stop` and no
+  content, is rejected as `model returned no structured output (finish reason:
+  ...)`. Under a forced `ToolChoice`, only a prose reply that ended with `stop`
+  switches the loop to `Auto`.
 - The act loop sets `ModelRequest.ToolChoice` (`Auto`, `Required`, or
   `Tool(name)`) on every turn; null means `Auto`. When a model answers a forced
   choice with an HTTP 4xx naming `tool_choice`, answers a forced turn in prose,
