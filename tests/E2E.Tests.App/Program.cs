@@ -31,6 +31,7 @@ using System.Text;
 //   write-env <file>               writes the environment, one NAME=VALUE per line, to the file, then exits
 //   file-lock-worker <lock> <log> <exitedPid> <startAt> <stop>  upstream's helpers/file-lock-worker.ts: takes the lock over and over (see FileLockWorker)
 //   refresh-worker <file> <tokenUrl> <apiUrl>  upstream's oauth/helpers/refresh-worker.ts: one call over the stored login (see RefreshWorker)
+//   warn-while-encoding              installs StrayRejections, warns through it while another thread sets Console.OutputEncoding, then prints "done"
 if (args.Length == 0)
 {
     return 2;
@@ -226,6 +227,9 @@ switch (args[0])
         return 0;
     case "refresh-worker":
         await RefreshWorker.RunAsync(args[1], args[2], args[3]);
+        return 0;
+    case "warn-while-encoding":
+        ConsoleLock.WarnWhileEncoding();
         return 0;
     default:
         return 2;

@@ -532,7 +532,12 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         BrowserConnection.ConnectPlaywrightAsync;
 
     /// <summary>Starts the Playwright driver; tests replace it so a fake remote needs no driver process.</summary>
-    internal Func<Task<IPlaywright>> CreatePlaywright { get; init; } = Playwright.CreateAsync;
+    internal Func<Task<IPlaywright>> CreatePlaywright { get; init; } =
+        () =>
+        {
+            ConsoleLocks.KeepErrorWriter();
+            return Playwright.CreateAsync();
+        };
 
     /// <summary>The clock operation budgets read; tests replace it to control elapsed time.</summary>
     internal TimeProvider Clock
