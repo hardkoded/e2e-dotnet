@@ -78,6 +78,10 @@ internal static class ReadSemantics
           const rawGetRootNode = nodeProtoObject === undefined ? undefined : Object.getOwnPropertyDescriptor(nodeProtoObject, "getRootNode")?.value;
           const rawMatches = Element.prototype.matches;
           const rawGetScreenCTM = typeof SVGGraphicsElement === "function" ? SVGGraphicsElement.prototype.getScreenCTM : undefined;
+          const rawGetCTM = typeof SVGGraphicsElement === "function" ? SVGGraphicsElement.prototype.getCTM : undefined;
+          const rawGetBBox = typeof SVGGraphicsElement === "function" ? SVGGraphicsElement.prototype.getBBox : undefined;
+          const rawComputedStyleMap = typeof Element.prototype.computedStyleMap === "function" ? Element.prototype.computedStyleMap : undefined;
+          const rawGetBoxQuads = Element.prototype.getBoxQuads;
           const tagOf = (el) => (rawTagName !== undefined ? rawTagName.call(el) : el.tagName);
           const localOf = (el) => (rawLocalName !== undefined ? rawLocalName.call(el) : el.localName);
           const namespaceOf = (el) => (rawNamespaceURI !== undefined ? rawNamespaceURI.call(el) : el.namespaceURI);
@@ -1933,6 +1937,241 @@ internal static class ReadSemantics
             }
             return out;
           };
+          // Upstream's strokeRectOf and its helpers (packages/dom/src/in-page/read-semantics.ts): an SVG shape's box takes in its
+          // stroke, as Chromium's border box does. getBoundingClientRect() answers the geometry alone.
+          const PATH_TOKEN = /[MmZzLlHhVvCcSsQqTtAa]|[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?/g;
+          const pathTokensOf = (data) => Array.from(data.matchAll(PATH_TOKEN), ([token]) => token);
+          // The attribute's own numbers when the computed d only rounds them.
+          const pathDataOf = (el, style) => {
+            const attribute = getAttr(el, "d") ?? "";
+            const computed = style.getPropertyValue("d");
+            if (computed === "") return attribute;
+            const data = /^path\(["'](.*)["']\)$/s.exec(computed)?.[1] ?? "";
+            const [ours, theirs] = [pathTokensOf(attribute), pathTokensOf(data)];
+            const rounded = ours.length === theirs.length && ours.every((token, k) => token === theirs[k] || Number(Math.fround(Number(token)).toPrecision(6)) === Number(theirs[k]));
+            return rounded ? attribute : data;
+          };
+          const pathShapeOf = (el, style) =>
+            Array.from(pathDataOf(el, style).matchAll(PATH_TOKEN), ([token]) => (/^[A-Za-z]$/.test(token) ? token.toUpperCase() : "n")).join("");
+          const affineOf = (matrix) => [matrix.a, matrix.b, matrix.c, matrix.d, matrix.e, matrix.f];
+          const inverseOf = ([a, b, c, d, e, f]) => {
+            const det = a * d - b * c;
+            return det === 0 ? null : [d / det, -b / det, -c / det, a / det, (c * f - d * e) / det, (b * e - a * f) / det];
+          };
+          const productOf = ([a, b, c, d, e, f], [a2, b2, c2, d2, e2, f2]) =>
+            [a * a2 + c * b2, b * a2 + d * b2, a * c2 + c * d2, b * c2 + d * d2, a * e2 + c * f2 + e, b * e2 + d * f2 + f];
+          const mappedPoint = ([a, b, c, d, e, f], [x, y]) => [a * x + c * y + e, b * x + d * y + f];
+          const boxAround = (points) => {
+            let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+            for (const [x, y] of points) {
+              left = Math.min(left, x);
+              top = Math.min(top, y);
+              right = Math.max(right, x);
+              bottom = Math.max(bottom, y);
+            }
+            return { x: left, y: top, width: right - left, height: bottom - top };
+          };
+          const mappedBox = (matrix, box, grow) => {
+            const xs = [box.x - grow, box.x + box.width + grow];
+            const ys = [box.y - grow, box.y + box.height + grow];
+            return boxAround(xs.flatMap((x) => ys.map((y) => mappedPoint(matrix, [x, y]))));
+          };
+          // An arc's conic control points, computed in single precision as Chromium (Skia) draws it.
+          const arcPointsOf = (from, args, to) => {
+            const f = Math.fround;
+            const [x0, y0, x1, y1] = [f(from[0]), f(from[1]), f(to[0]), f(to[1])];
+            const [rx = 0, ry = 0, angle = 0, large = 0, sweep = 0] = args.map(f);
+            if (rx === 0 || ry === 0 || (x0 === x1 && y0 === y1)) return [];
+            const snap = (value) => (Math.abs(value) <= 1 / 4096 ? 0 : f(value));
+            const turn = f(angle * f(f(Math.PI) / 180));
+            const [cos, sin] = [snap(Math.cos(turn)), snap(Math.sin(turn))];
+            const [mx, my] = [f(f(x0 - x1) * 0.5), f(f(y0 - y1) * 0.5)];
+            const [tx, ty] = [f(f(cos * mx) + f(sin * my)), f(f(-sin * mx) + f(cos * my))];
+            const fit = f(f(f(tx * tx) / f(rx * rx)) + f(f(ty * ty) / f(ry * ry)));
+            const grow = fit > 1 ? f(Math.sqrt(fit)) : 1;
+            const [sx, sy] = [f(Math.abs(rx) * grow), f(Math.abs(ry) * grow)];
+            const [a, b, c, d] = [f(f(1 / sx) * cos), f(f(1 / sx) * sin), f(f(1 / sy) * -sin), f(f(1 / sy) * cos)];
+            const unit = (x, y) => [f(f(x * a) + f(y * b)), f(f(x * c) + f(y * d))];
+            const back = ([x, y]) => [cos * sx * x - sin * sy * y, sin * sx * x + cos * sy * y];
+            const [u1, u2] = [unit(x0, y0), unit(x1, y1)];
+            const [dx, dy] = [f(u2[0] - u1[0]), f(u2[1] - u1[1])];
+            const root = f(Math.sqrt(Math.max(f(f(1 / f(f(dx * dx) + f(dy * dy))) - 0.25), 0)));
+            const scale = sweep === large ? -root : root;
+            const [cx, cy] = [f(f(f(u1[0] + u2[0]) * 0.5) - f(dy * scale)), f(f(f(u1[1] + u2[1]) * 0.5) + f(dx * scale))];
+            const start = f(Math.atan2(f(u1[1] - cy), f(u1[0] - cx)));
+            const full = 2 * f(Math.PI);
+            let sweepAngle = f(f(Math.atan2(f(u2[1] - cy), f(u2[0] - cx))) - start);
+            if (sweepAngle < 0 && sweep === 1) sweepAngle = f(sweepAngle + full);
+            else if (sweepAngle > 0 && sweep === 0) sweepAngle = f(sweepAngle - full);
+            if (Math.abs(sweepAngle) < Math.PI / 1e6) return [];
+            const segments = Math.ceil(Math.abs(f(sweepAngle / f(full / 3))));
+            const step = sweepAngle / segments;
+            const t = Math.tan(step / 2);
+            const points = [];
+            for (let k = 1; k <= segments; k++) {
+              const [ex, ey] = [Math.cos(start + k * step), Math.sin(start + k * step)];
+              points.push(back([cx + ex + t * ey, cy + ey - t * ex]));
+              if (k < segments) points.push(back([cx + ex, cy + ey]));
+            }
+            return points;
+          };
+          const PATH_ARITY = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, Q: 4, T: 2, A: 7, Z: 0 };
+          const pathPointsOf = (data) => {
+            const tokens = pathTokensOf(data);
+            const points = [];
+            let at = [0, 0];
+            let start = at;
+            let command = "";
+            let previous = "";
+            let lastControl = at;
+            const reflected = (kinds) => (previous !== "" && kinds.includes(previous) ? [2 * at[0] - lastControl[0], 2 * at[1] - lastControl[1]] : at);
+            for (let i = 0; i < tokens.length; ) {
+              const letter = /^[A-Za-z]$/.test(tokens[i]);
+              if (letter) command = tokens[i++];
+              const kind = command.toUpperCase();
+              const arity = PATH_ARITY[kind];
+              if (arity === undefined || (arity === 0 && !letter)) break;
+              // Compact arc flags ("011") would tokenize as one number.
+              if (kind === "A" && !tokens.slice(i + 3, i + 5).every((flag) => flag === "0" || flag === "1")) return null;
+              const args = tokens.slice(i, i + arity).map(Number);
+              if (args.length < arity || args.some(Number.isNaN)) break;
+              i += arity;
+              const [ox, oy] = command === kind ? [0, 0] : at;
+              const point = (k) => [ox + args[k], oy + args[k + 1]];
+              if (kind !== "M") points.push(at);
+              if (kind === "C" || kind === "S") {
+                points.push(kind === "C" ? point(0) : reflected("CS"));
+                lastControl = point(arity - 4);
+                points.push(lastControl);
+              } else if (kind === "Q" || kind === "T") {
+                lastControl = kind === "Q" ? point(0) : reflected("QT");
+                points.push(lastControl);
+              } else if (kind === "A") {
+                points.push(...arcPointsOf(at, args, point(5)));
+              }
+              if (kind === "Z") at = start;
+              else if (kind === "H") at = [ox + args[0], at[1]];
+              else if (kind === "V") at = [at[0], oy + args[0]];
+              else at = point(arity - 2);
+              if (kind === "M") {
+                start = at;
+                command = command === "m" ? "l" : "L";
+              } else {
+                points.push(at);
+              }
+              previous = kind;
+            }
+            return points;
+          };
+          const geometryBoxOf = (el, tag, style, box, matrix) => {
+            let points = null;
+            if (tag === "path") {
+              points = pathPointsOf(pathDataOf(el, style));
+            } else if (tag === "line") {
+              points = [[el.x1.animVal.value, el.y1.animVal.value], [el.x2.animVal.value, el.y2.animVal.value]];
+            } else if (tag === "polyline" || tag === "polygon") {
+              const list = el.animatedPoints;
+              points = Array.from({ length: list.numberOfItems }, (_, k) => [list.getItem(k).x, list.getItem(k).y]);
+            }
+            return points === null || points.length === 0 ? mappedBox(matrix, box, 0) : boxAround(points.map((point) => mappedPoint(matrix, point)));
+          };
+          const typedLengthOf = (value, percent) => {
+            const of = (part) => typedLengthOf(part, percent);
+            if (value instanceof CSSUnitValue) {
+              if (value.unit === "percent") return (value.value / 100) * percent;
+              return value.unit === "px" || value.unit === "number" ? value.value : Number.NaN;
+            }
+            if (value instanceof CSSMathSum) return Array.from(value.values, of).reduce((sum, part) => sum + part, 0);
+            if (value instanceof CSSMathProduct) return Array.from(value.values, of).reduce((product, part) => product * part, 1);
+            if (value instanceof CSSMathNegate) return -of(value.value);
+            if (value instanceof CSSMathInvert) return 1 / of(value.value);
+            if (value instanceof CSSMathMin) return Math.min(...Array.from(value.values, of));
+            if (value instanceof CSSMathMax) return Math.max(...Array.from(value.values, of));
+            if (value instanceof CSSMathClamp) return Math.max(of(value.lower), Math.min(of(value.value), of(value.upper)));
+            return Number.NaN;
+          };
+          const viewportSizeOf = (svg) => {
+            if (svg === null || svg === undefined) return [0, 0];
+            const style = svg.ownerSVGElement === null ? styleOf(svg) : undefined;
+            if (style === undefined) return [svg.width.baseVal.value, svg.height.baseVal.value];
+            const px = (value) => Number.parseFloat(value) || 0;
+            if (style.boxSizing !== "border-box") return [px(style.width), px(style.height)];
+            return [
+              px(style.width) - px(style.paddingLeft) - px(style.paddingRight) - px(style.borderLeftWidth) - px(style.borderRightWidth),
+              px(style.height) - px(style.paddingTop) - px(style.paddingBottom) - px(style.borderTopWidth) - px(style.borderBottomWidth),
+            ];
+          };
+          const dividesByW = (el) => {
+            if (typeof DOMMatrix !== "function") return false;
+            for (let at = el; at !== null; at = isTopLayer(at) ? null : flatParentOf(at)) {
+              const transform = styleOf(at)?.transform ?? "none";
+              if (!transform.startsWith("matrix3d")) continue;
+              const m = new DOMMatrix(transform);
+              if (m.m34 !== 0 || m.m44 !== 1) return true;
+            }
+            return false;
+          };
+          const strokeRectOf = (el, style) => {
+            if (rawGetBBox === undefined || rawGetScreenCTM === undefined || rawGetCTM === undefined) return undefined;
+            if (style === undefined || style.stroke === "none") return undefined;
+            if (typeof SVGGeometryElement !== "function" || !(el instanceof SVGGeometryElement)) return undefined;
+            layOutSkippedContent();
+            if (clientRectsOf(el).length === 0) return undefined;
+            const box = rawGetBBox.call(el);
+            const tag = localOf(el);
+            let joins = false;
+            if (tag === "path") {
+              const shape = pathShapeOf(el, style).replace(/^(?:Mnn)+(?=M)/, "");
+              if (!shape.startsWith("M")) return undefined;
+              joins = !/^Mnn(?:L?nn|[HV]n)$/.test(shape);
+            } else if (tag === "polyline" || tag === "polygon") {
+              const points = el.animatedPoints.numberOfItems;
+              if (points === 0) return undefined;
+              joins = tag === "polygon" || points !== 2;
+            } else if (tag !== "line" && (box.width <= 0 || box.height <= 0)) {
+              return undefined;
+            }
+            const viewportDiagonal = () => {
+              const viewport = el.ownerSVGElement;
+              const viewBox = viewport?.viewBox.baseVal;
+              const [w, h] = viewBox !== undefined && viewBox !== null && viewBox.width > 0 && viewBox.height > 0
+                ? [viewBox.width, viewBox.height]
+                : viewportSizeOf(viewport);
+              return Math.sqrt((w * w + h * h) / 2);
+            };
+            let width = Number.parseFloat(style.strokeWidth);
+            if (style.strokeWidth.endsWith("%")) {
+              width = (width / 100) * viewportDiagonal();
+            } else if (Number.isNaN(width) && rawComputedStyleMap !== undefined) {
+              const value = rawComputedStyleMap.call(el).get("stroke-width");
+              width = value instanceof CSSNumericValue ? typedLengthOf(value, viewportDiagonal()) : Number.NaN;
+            }
+            if (!(width > 0)) return undefined;
+            let factor = 1;
+            if (tag !== "rect" && tag !== "circle" && tag !== "ellipse" && style.strokeLinecap === "square") factor = Math.SQRT2;
+            if (joins && style.strokeLinejoin === "miter") factor = Math.max(factor, Number.parseFloat(style.strokeMiterlimit) || 4);
+            const grow = (width / 2) * factor;
+            const screenCTM = rawGetScreenCTM.call(el);
+            if (screenCTM === null) return undefined;
+            let root = el.ownerSVGElement;
+            while (root?.ownerSVGElement) root = root.ownerSVGElement;
+            // No affine matrix maps a shape under a perspective, so the browser's own quads of it answer.
+            if (typeof rawGetBoxQuads === "function" && root !== null && (transformMatrixOf(root) === null || dividesByW(root))) {
+              const corners = rawGetBoxQuads.call(el).flatMap((quad) => [quad.p1, quad.p2, quad.p3, quad.p4].map((p) => [p.x, p.y]));
+              return corners.length === 0 ? undefined : boxAround(corners);
+            }
+            const screen = affineOf(screenCTM);
+            if (style.vectorEffect !== "non-scaling-stroke") return mappedBox(screen, box, grow);
+            const rootScreen = root === null ? null : rawGetScreenCTM.call(root);
+            const rootViewBox = root === null ? null : rawGetCTM.call(root);
+            const fromScreen = rootScreen === null ? null : inverseOf(affineOf(rootScreen));
+            if (rootViewBox === null || fromScreen === null) return undefined;
+            const [a, b, c, d] = productOf(productOf(affineOf(rootViewBox), fromScreen), screen);
+            const toViewport = [a, b, c, d, 0, 0];
+            const fromViewport = inverseOf(toViewport);
+            if (fromViewport === null) return undefined;
+            return mappedBox(screen, mappedBox(fromViewport, geometryBoxOf(el, tag, style, box, toViewport), grow), 0);
+          };
           // No layout box at all (display: none on it or an ancestor, any
           // display: contents element) is no rect, as Playwright's
           // boundingBox() answers null; a box with no size, or one
@@ -2140,7 +2379,9 @@ internal static class ReadSemantics
               : autocomplete === "current-password" || autocomplete === "new-password" ? "password"
               : autocomplete === "one-time-code" ? "one-time-code"
               : null;
-            const nodeRect = rectOf(el);
+            // Upstream's read: a stroked SVG shape's box takes in its stroke.
+            const stroked = strokeRectOf(el, styleOf(el));
+            const nodeRect = stroked === undefined ? rectOf(el) : stroked.width > 0 || stroked.height > 0 || clientRectsOf(el).length > 0 ? stroked : null;
             const name = isFrame ? cut(getAttr(el, "title") || "", 256) || null : nameOf(el, role, forLocator);
             const level = levelOf(el, role);
             // A role query filters on the element's own states, not the ones of the control it stands for.
