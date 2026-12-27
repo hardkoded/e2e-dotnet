@@ -79,7 +79,7 @@ The codes an agent step may end with, from upstream's `AGENT_CODE_TABLE`. `block
 | `APP_NOT_OPEN` | An operation needed an open app: `App.OpenAsync()` had not run, or the engine reported invalid state | test | 1 |
 | `LOCATOR_NOT_FOUND` | No matching node within the deadline, or an agent action refers to a node that is no longer available | test | 1 |
 | `LOCATOR_AMBIGUOUS` | More than one match for a single-node operation. Fails at once, with no polling | test | 1 |
-| `ACTION_FAILED` | Actionability failure, operation timeout, or an action that may already have committed. Also a [failed request](/reference/request#telling-failures-apart) due to a network error, refused redirect, timeout or cancel | test | 1 |
+| `ACTION_FAILED` | Actionability failure, operation timeout, or an action that may already have committed. Also a [failed request](/reference/request#telling-failures-apart) due to a network error, refused redirect, timeout or cancel, and a web navigation the browser failed, such as for a certificate it does not trust | test | 1 |
 | `STEP_BUDGET_EXHAUSTED` | The model-call or action-step budget ran out before a conclusion | test | 1 |
 | `STEP_TIMEOUT` | The invocation deadline expired. Carries the last judgment where one exists | test | 1 |
 | `CONTEXT_OVERFLOW` | A request exceeded the model's context window. Reported as blocked: automation | test | 1 |
@@ -153,6 +153,7 @@ The usual cause and the fix of the codes a failing run most often shows. [Debugg
 | `ACTION_FAILED` | A locator action could not be done; read `InnerException` for `NOT_ACTIONABLE`, `ACTION_MAY_HAVE_COMMITTED`, or `OPERATION_TIMEOUT` | `Expect` the condition right before the action; close the overlay the message names |
 | `ACTION_FAILED` | `selectOption found no option` on web: the select still lacks a matching option at timeout. The message names the missing label, value, or index and keeps Playwright's call log | Check the requested label, value, or zero-based index against the loaded options. A string matches the label |
 | `NODE_STALE` | The element left the page, or a locator now matches a second element, before any input was sent. The step looks again | Usually nothing; if it repeats, make the locator match one element |
+| `ACTION_FAILED` | `navigation failed: ...` on web: the browser could not load the page. When Firefox or WebKit fails to open the app, the message ends in the code of what the address answered, such as `DEPTH_ZERO_SELF_SIGNED_CERT` | Fix the certificate or the URL the message names |
 | `OPERATION_TIMEOUT` | A navigation or page read did not finish within `actionTimeout`; a page stuck in a script fails here. It is not retried | Look for a script that never ends or a request that never answers; raise `actionTimeout` only for a slow UI |
 | `ACTION_MAY_HAVE_COMMITTED` | An action timed out after its input may have reached the page. Never repeated | Check the page state before you retry by hand |
 | `EVALUATE_FAILED` | `WebContext.EvaluateAsync` threw in the page, or, on Firefox and WebKit, the page replaced a built-in (such as `Map`) the main-world reader needs | Fix the page code; do not replace built-ins the page shares with automation |

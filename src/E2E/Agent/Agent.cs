@@ -2286,6 +2286,9 @@ internal sealed class AttemptScope : ISecretFillRuntime
     /// <summary>Whether the result id and artifact directory include <see cref="TargetName"/>, as upstream's result id always does (for a multi-target run).</summary>
     public bool TargetScopedResults { get; init; }
 
+    /// <summary>Which run of the test this is under repeat-each, 0 for the first; upstream's <c>pair.repeat</c>.</summary>
+    public int Repeat { get; init; }
+
     /// <summary>The full name of the test's class, upstream's test file; see <see cref="E2ESessionOptions.TestFile"/>.</summary>
     public string? TestFile { get; init; }
 

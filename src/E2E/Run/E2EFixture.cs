@@ -601,6 +601,7 @@ public abstract class E2EFixture
     /// an <c>Expect.Soft</c> failure to the framework (null keeps them on the session), and
     /// <paramref name="testFailed"/> says whether the framework already failed the test.
     /// <paramref name="testMethod"/> is the test's method, which carries its <see cref="AgentAttribute"/> and <see cref="AgentContextAttribute"/>.
+    /// <paramref name="repeat"/> is which run of the test this is under the framework's <c>[Repeat]</c>, 0 for the first; upstream's <c>pair.repeat</c>.
     /// </summary>
     protected Task StartSessionAsync(
         string title,
@@ -608,12 +609,13 @@ public abstract class E2EFixture
         Action<TestException>? onSoftFailure,
         Func<bool> testFailed,
         CancellationToken cancellationToken,
-        System.Reflection.MethodBase? testMethod = null
+        System.Reflection.MethodBase? testMethod = null,
+        int repeat = 0
     )
     {
         // Reserved in the caller's own flow, which the test body that follows shares: a host the body launches finds this attempt through it.
         Attempts.Reserve();
-        return StartSessionCoreAsync(title, attempt, onSoftFailure, testFailed, cancellationToken, testMethod);
+        return StartSessionCoreAsync(title, attempt, onSoftFailure, testFailed, cancellationToken, testMethod, repeat);
     }
 
     private async Task StartSessionCoreAsync(
@@ -622,7 +624,8 @@ public abstract class E2EFixture
         Action<TestException>? onSoftFailure,
         Func<bool> testFailed,
         CancellationToken cancellationToken,
-        System.Reflection.MethodBase? testMethod
+        System.Reflection.MethodBase? testMethod,
+        int repeat
     )
     {
         if (string.IsNullOrWhiteSpace(title))
@@ -961,6 +964,7 @@ public abstract class E2EFixture
                         ReserveHost = Reservations.Reserve,
                         RunEnvironment = runEnvironment,
                         TargetScopedResults = TargetScopedResults,
+                        Repeat = repeat,
                         Model = defaultModel,
                         Judge = defaultJudge,
                         AgentExecutor = AgentExecutor,

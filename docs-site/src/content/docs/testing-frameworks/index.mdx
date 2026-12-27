@@ -47,7 +47,7 @@ In all three, a pass or a skip records the verified steps, a failure evicts the 
 
 | | NUnit | xUnit v3 | TUnit |
 | --- | --- | --- | --- |
-| Retry | `[Retry(n)]`. The first attempt can replay. Later attempts run live and still record. Each `[Repeat]` iteration is a first attempt. | None. Every test is a first attempt. | `[Retry]`. The first attempt can replay. Later attempts run live and still record. |
+| Retry | `[Retry(n)]`. The first attempt can replay. Later attempts run live and still record. Each `[Repeat]` iteration is a first attempt, and reports its repeat number. | None. Every test is a first attempt. | `[Retry]`. The first attempt can replay. Later attempts run live and still record. `[Repeat]` runs the test again, and each run reports its repeat number. |
 | Soft failures | `Expect.Soft` records each failure on the NUnit result. The test fails when it ends, with every failure listed. A soft failure before `Assert.Ignore(...)` fails the test. | The test fails when it is disposed, with every failure in one message. A soft failure before a skip fails the test. | The test fails when its after-test hook runs, in one `ASSERTION_FAILED`. A soft failure before `Skip.Test(...)` fails the test. |
 | `Expect.Poll` | every value matcher with an `Async` suffix, `ToSatisfyAsync`, and `ToMatchAsync` with any NUnit constraint | the same, without `ToMatchAsync` | the same, without `ToMatchAsync` |
 | Cancellation | `ToMatchAsync` takes an optional token | The session stops on xUnit's token. Pass `Xunit.TestContext.Current.CancellationToken` to a poll matcher. | The session stops on the test's token. Pass that token to a poll matcher. |
