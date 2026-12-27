@@ -347,6 +347,7 @@ internal static partial class RecordingYaml
     /// Upstream's <c>readTraceEntry</c> over a parsed recording, and its check that nothing was dropped on the way in: the entry, or null
     /// with the field that is wrong.
     /// </summary>
+    [SlopwatchSuppress("SW003", "A value of the wrong type leaves no entry, and the caller names the field")]
     public static (CacheEntry? Entry, string? Field) ReadEntry(ParsedRecording parsed)
     {
         var document = parsed.Entry!;
@@ -390,6 +391,7 @@ internal static partial class RecordingYaml
         return (null, entry is null ? InvalidField(document) : "metadata.context");
     }
 
+    [SlopwatchSuppress("SW003", "A step that cannot be read is the field this method names")]
     private static string InvalidField(JsonObject document)
     {
         if (document["actions"] is not JsonArray actions || actions.Count > Trace.MaxTraceActions)
