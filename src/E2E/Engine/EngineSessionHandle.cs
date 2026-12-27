@@ -528,7 +528,7 @@ public sealed record Engine<TWorkerData> : IEngineDefinition, IErasedEngine
     /// <summary>
     /// Effective non-secret settings that distinguish replays, including factory defaults: return a plain object of the values that change
     /// what the agent sees, or null for the default settings. Upstream's <c>replayProfile</c>. It only affects agent replay; it does not
-    /// restrict storage transfer.
+    /// restrict storage transfer. Left unset, the launch overrides are the profile.
     /// </summary>
     public Func<object?, JsonObject?>? ReplayProfile { get; init; }
 

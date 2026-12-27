@@ -27,6 +27,7 @@ namespace E2E;
 /// <param name="FailError">Why the test's <c>fail</c> marks are refused at collection (a bad value, or a mark on, inside, or around a serial group); null when they are fine.</param>
 /// <param name="Saves">The sessions the test saves when it is a setup test (<see cref="ISessionSetup"/>); null for an ordinary test (upstream's <c>kind: 'setup'</c> and <c>sessions</c>).</param>
 /// <param name="Session">The saved session the test restores (<see cref="E2ESessionAttribute"/>; upstream's <c>session</c> option); null starts clean.</param>
+/// <param name="Repeat">How many times the test runs, from the framework's repeat attribute (NUnit <c>[Repeat(n)]</c>, TUnit <c>[Repeat(n)]</c>); 1 when it runs once (.NET-only: upstream's <c>--repeat-each</c> through the test framework).</param>
 internal sealed record DiscoveredTest(
     string Key,
     string Namespace,
@@ -41,7 +42,8 @@ internal sealed record DiscoveredTest(
     TestTargetOptions? Scope = null,
     IReadOnlyList<string>? Saves = null,
     string? Session = null,
-    int Retries = 0
+    int Retries = 0,
+    int Repeat = 1
 )
 {
     /// <summary>Whether the test, or a fixture around it, carries <c>[Only]</c>.</summary>

@@ -23,7 +23,7 @@ namespace E2E.NUnit;
 /// Each <c>Expect.Soft</c> failure is recorded on the NUnit result, as inside
 /// <c>Assert.EnterMultipleScope</c>, so the test fails when its body ends and
 /// lists every soft failure. A soft failure outranks a skip: <c>Assert.Ignore</c> or
-/// <c>Assert.Inconclusive</c> after one fails the test, and the skip reason stays in the message.
+/// <c>Assert.Inconclusive</c> after one fails the test, and the skip reason stays in the message. <c>Assert.Pass</c> after one fails the test too.
 /// The report and <c>e2e mcp</c> read a test that only soft failures failed as one <c>ASSERTION_FAILED</c>; after a body error, they are listed beside it.
 /// Settings come from <see cref="E2EFixture"/>.
 /// </summary>
@@ -280,13 +280,15 @@ public abstract partial class E2ETest : E2EFixture
             return SkipFixmeWithoutSessionAsync(method, fixme);
         }
 
+        var (attempt, repeat) = ProgressOf(current);
         var started = StartSessionAsync(
             CacheTitle(current.Test),
-            AttemptOf(current),
+            attempt,
             KeepSoftFailure,
             HasFailed,
             current.CancellationToken,
-            method
+            method,
+            repeat
         );
         return SkipWhenSetupFailedAsync(started, method, current.CancellationToken);
     }
@@ -404,6 +406,7 @@ public abstract partial class E2ETest : E2EFixture
         }
 
         var skipped = FailSkippedAfterSoftFailure();
+        FailPassedAfterSoftFailure();
         var current = global::NUnit.Framework.TestContext.CurrentContext;
         KeepSkipBesideFailure(session);
         NoteSoftBesideBodyError(session);
@@ -644,6 +647,7 @@ public abstract partial class E2ETest : E2EFixture
         }
 
         FailSkippedAfterSoftFailure();
+        FailPassedAfterSoftFailure();
         var current = global::NUnit.Framework.TestContext.CurrentContext;
         if (CurrentSession is { } session)
         {
@@ -790,6 +794,24 @@ public abstract partial class E2ETest : E2EFixture
         return true;
     }
 
+    // NUnit's Assert.Pass passes the test whatever it recorded before (passed: it is being thrown, and NUnit has not set the result yet). A kept Expect.Soft failure fails it (upstream's soft.close), with the
+    // result NUnit gives a body that returns after one. A RecordSoftFailure override that records no assertion keeps its own verdict.
+    internal bool FailPassedAfterSoftFailure(bool passed = false)
+    {
+        var result = TestExecutionContext.CurrentContext.CurrentResult;
+        if (
+            !(passed || result.ResultState.Status is TestStatus.Passed or TestStatus.Warning)
+            || _softFailures.IsEmpty
+            || !result.AssertionResults.Any(assertion => assertion.Status == AssertionStatus.Failed)
+        )
+        {
+            return false;
+        }
+
+        result.RecordTestCompletion();
+        return true;
+    }
+
     // A failure outranks a skip, and the report keeps the skip beside it, as for Fixme (upstream's execute.ts keeps the runtime skip on a failed attempt).
     // NUnit's host skip message is not carried to the session, but a result with several outcomes lists the skip as an inconclusive assertion result.
     private static void KeepSkipBesideFailure(E2ESession session)
@@ -815,19 +837,20 @@ public abstract partial class E2ETest : E2EFixture
     internal override bool IsRuntimeSkip(Exception thrown) =>
         thrown is global::NUnit.Framework.IgnoreException or global::NUnit.Framework.InconclusiveException;
 
-    // NUnit counts both [Retry] and [Repeat] in CurrentRepeatCount. Only a retry is a later attempt.
-    private int AttemptOf(global::NUnit.Framework.TestContext current)
+    // NUnit counts both [Retry] and [Repeat] in CurrentRepeatCount. A retry is a later attempt; a [Repeat] iteration is a later repeat of a first
+    // attempt, and a test with both attributes keeps its retry numbering, as the ported cache rule says each [Repeat] iteration is a first attempt.
+    private (int Attempt, int Repeat) ProgressOf(global::NUnit.Framework.TestContext current)
     {
         var name = current.Test.MethodName;
-        var retried =
-            name is not null
-            && GetType()
+        var matching = name is null
+            ? []
+            : GetType()
                 .GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static)
-                .Any(method =>
-                    string.Equals(method.Name, name, StringComparison.Ordinal)
-                    && method.IsDefined(typeof(RetryAttribute), true)
-                );
-        return retried ? current.CurrentRepeatCount + 1 : 1;
+                .Where(method => string.Equals(method.Name, name, StringComparison.Ordinal))
+                .ToList();
+        var retried = matching.Any(method => method.IsDefined(typeof(RetryAttribute), true));
+        var repeated = matching.Any(method => method.IsDefined(typeof(RepeatAttribute), true));
+        return (retried ? current.CurrentRepeatCount + 1 : 1, repeated && !retried ? current.CurrentRepeatCount : 0);
     }
 
     // A derived [TearDown] runs before this fixture's teardown, after the result of the test body is known.

@@ -436,7 +436,8 @@ public sealed class E2ESession : IAsyncDisposable
                     AttemptReport.ResultSegmentOf(
                         options.TestFile,
                         options.TestTitle,
-                        options.TargetScopedResults ? targetName : null
+                        options.TargetScopedResults ? targetName : null,
+                        options.Repeat
                     ),
                     options.Attempt - 1
                 ),
@@ -783,6 +784,7 @@ public sealed class E2ESession : IAsyncDisposable
                 EngineName = options.EngineName,
                 EngineVersion = options.EngineVersion,
                 TargetScopedResults = options.TargetScopedResults,
+                Repeat = options.Repeat,
                 EngineCapabilities = engineCapabilities,
                 ActionKinds = target.Actions,
                 Attempt = options.Attempt,
@@ -1341,8 +1343,20 @@ public sealed class E2ESession : IAsyncDisposable
                                     options.Sessions?.Listed ?? [],
                                     engineSessions,
                                     env,
-                                    (key, placed, destination) =>
-                                        session._contextRecordings?.Cache(key, placed, destination?.CacheTarget),
+                                    (key, placed, destination, overrides) =>
+                                        session._contextRecordings?.Cache(
+                                            key,
+                                            placed,
+                                            destination is not null ? destination.ReplayTarget?.Invoke(overrides)
+                                                : overrides is null || options.ReplayAppIdentityOf is not { } replay
+                                                    ? null
+                                                : new CacheTargetIdentity(
+                                                    scope.TargetName,
+                                                    scope.EnginePlatform,
+                                                    scope.EngineName,
+                                                    replay(overrides)
+                                                )
+                                        ),
                                     options.ResolveTarget,
                                     options.ReserveHost,
                                     options.RunEnvironment ?? env,
@@ -3798,6 +3812,12 @@ public sealed record E2ESessionOptions
     public string? ReplayAppIdentity { get; init; }
 
     /// <summary>
+    /// <see cref="ReplayAppIdentity"/> with a context's own overrides folded in (upstream's <c>replayIdentity(target, overrides)</c>), for the
+    /// recordings of a context the test makes on its own target. .NET-only: upstream holds the resolved target.
+    /// </summary>
+    internal Func<object?, string>? ReplayAppIdentityOf { get; init; }
+
+    /// <summary>
     /// The target's app identity as the report names it (upstream's <c>ResolvedTarget.appIdentity</c>), where <see cref="AppIdentity"/> is the
     /// digest the cache keys on. .NET-only: a session opened from options alone holds no resolved target, and its report names the engine.
     /// </summary>
@@ -3811,6 +3831,9 @@ public sealed record E2ESessionOptions
     /// apart on disk as upstream's result id keeps them apart).
     /// </summary>
     internal bool TargetScopedResults { get; init; }
+
+    /// <summary>Which run of the test this is under repeat-each, 0 for the first; upstream's <c>pair.repeat</c>.</summary>
+    internal int Repeat { get; init; }
 
     /// <summary>
     /// Resolves a configured target a context <see cref="Context.CreateAsync"/> opens on with <see cref="ContextOptions.Target"/> (.NET-only:

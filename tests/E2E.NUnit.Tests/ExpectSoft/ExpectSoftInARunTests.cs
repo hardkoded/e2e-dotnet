@@ -92,6 +92,32 @@ public sealed class ExpectSoftInARunTests
         await AssertOneSoftFailureBesideAsync(outcome);
     }
 
+    // .NET only: upstream has no Assert.Pass. Its rule is that a kept soft failure fails the attempt.
+    [Test]
+    [NonParallelizable]
+    public async Task Fails_a_test_that_calls_Assert_Pass_after_a_soft_failure()
+    {
+        var result = NestedRun.Run(nameof(SoftSuiteFixture.Assert_pass_after_a_soft_failure));
+
+        Assert.That(result.ResultState.Status, Is.EqualTo(TestStatus.Failed));
+        Assert.That(result.Message, Does.Contain("toHaveText failed").And.Contain("expected: text \"the count\""));
+        Assert.That(SoftSuiteFixture.StatusInTearDown, Is.EqualTo(TestStatus.Failed));
+
+        await using var outcome = await NestedRun.OpenAsync(
+            typeof(SoftSuiteFixture),
+            nameof(SoftSuiteFixture.Assert_pass_after_a_soft_failure)
+        );
+        Assert.That(outcome.Failure, Is.InstanceOf<TestException>().With.Property("Code").EqualTo("ASSERTION_FAILED"));
+        Assert.That(outcome.Failure!.Message, Does.StartWith("1 soft assertion failed\n1. expect.toHaveText failed"));
+        Assert.That(outcome.Secondary, Is.Empty);
+        Assert.That(await outcome.Session!.CloseAsync(), Is.Empty);
+
+        Assert.That(
+            NestedRun.Run(nameof(SoftSuiteFixture.Assert_pass_after_passing_soft_checks)).ResultState.Status,
+            Is.EqualTo(TestStatus.Passed)
+        );
+    }
+
     // The outcome tells the soft failures, so closing the session does not repeat them.
     private static async Task AssertOneSoftFailureBesideAsync(SessionTestOutcome outcome)
     {

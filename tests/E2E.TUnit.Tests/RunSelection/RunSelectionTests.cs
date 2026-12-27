@@ -33,6 +33,12 @@ public sealed class DiscoveredFixture : E2E.TUnit.E2ETest
     [Skip("only found by reflection")]
     [SlopwatchSuppress("SW001", "A fixture for discovery: reflection reads it, and it must never run")]
     public void Is_retried_twice() { }
+
+    [Test]
+    [Repeat(3)]
+    [Skip("only found by reflection")]
+    [SlopwatchSuppress("SW001", "A fixture for discovery: reflection reads it, and it must never run")]
+    public void Is_repeated_three_times() { }
 }
 
 /// <summary>A skip decided when the test runs, by a condition: it is never an outright skip.</summary>
@@ -129,7 +135,21 @@ public sealed class RunSelectionTests
                 nameof(DiscoveredFixture.Is_found_by_reflection),
                 nameof(DiscoveredFixture.A_theory_is_one_test),
                 nameof(DiscoveredFixture.Is_retried_twice),
+                nameof(DiscoveredFixture.Is_repeated_three_times),
             ]);
+    }
+
+    [Test]
+    public async Task Finds_how_often_a_test_is_repeated()
+    {
+        var found = E2E
+            .TUnit.RunSelection.Discover(typeof(RunSelectionTests).Assembly)
+            .Where(test => test.TypeName == nameof(DiscoveredFixture))
+            .ToDictionary(test => test.Title, test => test.Repeat);
+
+        // TUnit's [Repeat(n)] runs the test n extra times, as its builder loops repeatCount + 1.
+        await Assert.That(found[nameof(DiscoveredFixture.Is_repeated_three_times)]).IsEqualTo(4);
+        await Assert.That(found[nameof(DiscoveredFixture.Is_found_by_reflection)]).IsEqualTo(1);
     }
 
     [Test]

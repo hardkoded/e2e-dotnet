@@ -15,7 +15,7 @@ sidebar:
   // locator: getByTestId("cart-empty")
   ```
 
-- `Expect.Soft(locator)` and `Expect.Soft(screen)` record each failure and let the test go on. On NUnit the failures land on the test result, as inside `Assert.EnterMultipleScope`, and the test fails when it ends with every failure listed. On xUnit v3 they stay on the session, and the test fails when it is disposed, with every failure in one message.
+- `Expect.Soft(locator)` and `Expect.Soft(screen)` record each failure and let the test go on. On NUnit the failures land on the test result, as inside `Assert.EnterMultipleScope`, and the test fails when it ends with every failure listed, also when it calls `Assert.Pass`, `Assert.Ignore`, or `Assert.Inconclusive` after one. On xUnit v3 they stay on the session, and the test fails when it is disposed, with every failure in one message.
 - A soft locator matcher keeps the `LOCATOR_AMBIGUOUS` error of a locator that matches more than one node as a failure too. Other errors, such as an invalid option or a denied read, still throw.
 - `Expect.Soft(Browser)` keeps the failures of `ToHaveURLAsync`, `ToHaveTitleAsync`, and `ToHaveClassAsync` the same way.
 - `Expect.Soft(screen, value, message)` keeps the failure of a value check the same way (see [Value checks](#value-checks)).

@@ -153,6 +153,16 @@ An assertion cannot change the screen. `observe`, `screenshot`, and scrolling st
 
 Run the test with `E2E_DEBUG=1` to save the ACP transcript as a `log` artifact of the step, and with `E2E_TRACE=on` to keep the trace. Without debug, no transcript is kept.
 
+The transcript holds the message sent for each step, then each tool call with its arguments and reply, masked and clipped, and the reason the agent's turn stopped. It is attached as the turn goes, so a step that times out keeps its calls:
+
+```text
+tool call: tap({"target":"n3"})
+[tap] Tapped #n3.
+tool call: complete_step({"status":"passed","summary":"added one item"})
+[complete_step] Step concluded. Wait for the next instruction.
+stop: end_turn
+```
+
 | What you see | What to check |
 | --- | --- |
 | e2e cannot start the agent | Install the CLI or adapter for your preset. For `AcpExecutor.Create`, check `command` and `args` against the agent's ACP launch instructions. Try an absolute executable path if the test runner uses a different `PATH`. |

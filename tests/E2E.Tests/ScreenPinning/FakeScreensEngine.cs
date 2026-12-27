@@ -67,6 +67,15 @@ internal sealed record FakeEngineBehavior
     /// <summary>Overrides locate; default resolves one stable node. Answering null leaves the expression to the default.</summary>
     public Func<LocatorExpression, IReadOnlyList<SemanticNode>?>? Locate { get; init; }
 
+    /// <summary>The platform the engine drives (upstream's <c>platform</c>).</summary>
+    public string Platform { get; init; } = "fake";
+
+    /// <summary>The engine's version (upstream's <c>version</c>).</summary>
+    public string Version { get; init; } = "1.0.0";
+
+    /// <summary>Declares <c>replayProfile</c> (upstream's <c>replayProfile</c>); left out, the engine declares none.</summary>
+    public Func<object?, System.Text.Json.Nodes.JsonObject?>? ReplayProfile { get; init; }
+
     /// <summary>Declares video: <c>StopVideo</c> hands back a file of its own, and a link beside it for each of <see cref="VideoLinks"/> (upstream's <c>video</c> and <c>videoLinks</c>).</summary>
     public bool Video { get; init; }
 
@@ -165,6 +174,18 @@ internal sealed class FakeScreensEngine
     /// <summary>The calls whose method starts with <paramref name="method"/>, as <see cref="Operations"/> lists them.</summary>
     public IReadOnlyList<FakeOperation> OperationsOf(string method) =>
         [.. Operations.Where(operation => operation.Method.StartsWith(method, StringComparison.Ordinal))];
+
+    /// <summary>The launch overrides each handle opened with, in order (the <c>overrides</c> of upstream's <c>opens</c>).</summary>
+    public IReadOnlyList<object?> OpenOverrides
+    {
+        get
+        {
+            lock (_started)
+            {
+                return [.. _started.Select(started => started.Overrides)];
+            }
+        }
+    }
 
     /// <summary>Forgets what was recorded so far.</summary>
     public void Forget()
@@ -401,8 +422,9 @@ internal sealed class FakeScreensEngine
         {
             AppIdentity = (_, _) => "test-app",
             Name = "fake",
-            Version = "1.0.0",
-            Platform = "fake",
+            Version = _behavior.Version,
+            Platform = _behavior.Platform,
+            ReplayProfile = _behavior.ReplayProfile,
             Init = _ =>
             {
                 lock (_attemptIds)

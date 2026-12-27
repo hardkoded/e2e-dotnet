@@ -2,8 +2,13 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Sockets;
+using System.Text.Json;
 using E2E.Engine;
 using E2E.Internal;
+using E2E.Tests.Helpers;
 using Microsoft.Playwright;
 
 namespace E2E.Tests.E2eBrowserEngines;
@@ -11,8 +16,8 @@ namespace E2E.Tests.E2eBrowserEngines;
 /// <summary>
 /// Upstream's <c>describe.each(['firefox', 'webkit'])('web({ browser: %j })')</c> of
 /// <c>packages/web/tests/integration/e2e-browser-engines.test.ts</c>. The port runs both browsers through Playwright, not through
-/// <c>e2e-browser</c>; without Playwright's build a test returns at once, as upstream's <c>it.skipIf(!ready)</c> skips it. The other
-/// <c>it</c>s of the file are issue #4589.
+/// <c>e2e-browser</c>; without Playwright's build a test returns at once, as upstream's <c>it.skipIf(!ready)</c> skips it.
+/// <c>has its pinned build installed where the run requires it</c> is about the <c>e2e-browser</c> builds and has no counterpart.
 /// </summary>
 [Collection(BrowserCollection.Name)]
 public sealed class WebBrowserTests
@@ -185,17 +190,212 @@ public sealed class WebBrowserTests
         }
     }
 
+    [Theory]
+    [InlineData(BrowserName.Firefox)]
+    [InlineData(BrowserName.Webkit)]
+    public async Task Presses_editing_keys_that_change_nothing_and_the_same_keys_where_they_edit(BrowserName browser)
+    {
+        if (!await InstalledAsync(browser))
+        {
+            return;
+        }
+
+        using var site = await StartSiteAsync();
+        await using var client = await LaunchAsync(browser, site.Url);
+        var screen = client.Screen;
+        var web = Assert.IsType<WebContext>(client);
+        await client.Screen.NavigateAsync("/");
+        var field = screen.GetByRole("textbox", new() { Name = "Name" });
+        async Task<string?> PressAsync(params string[] keys)
+        {
+            foreach (var key in keys)
+            {
+                await field.PressAsync(key);
+            }
+
+            return await web.EvaluateAsync<string>(
+                """
+                () => {
+                  const { value, selectionStart, selectionEnd } = document.querySelector('#name');
+                  return JSON.stringify([value, selectionStart, selectionEnd]);
+                }
+                """
+            );
+        }
+
+        Assert.Equal("""["",0,0]""", await PressAsync("ArrowLeft", "Backspace", "Delete"));
+        await field.FillAsync("abc");
+        Assert.Equal(
+            """["abc",0,0]""",
+            await PressAsync("ArrowLeft", "ArrowLeft", "ArrowLeft", "ArrowLeft", "Backspace")
+        );
+        Assert.Equal("""["bc",2,2]""", await PressAsync("Delete", "ArrowRight", "ArrowRight", "ArrowRight", "Delete"));
+        Assert.Equal("""["b",0,1]""", await PressAsync("Backspace", "Shift+ArrowLeft"));
+    }
+
+    // Upstream first waits for Chromium's Log.entryAdded over raw CDP, which Playwright's Firefox and WebKit do not speak; the poll for the
+    // three events is the wait here.
+    [Theory]
+    [InlineData(BrowserName.Firefox)]
+    [InlineData(BrowserName.Webkit)]
+    public async Task Logs_a_failed_request_as_a_network_event_not_as_console_output_of_the_page(BrowserName browser)
+    {
+        if (!await InstalledAsync(browser))
+        {
+            return;
+        }
+
+        var events = new ConcurrentQueue<SessionEvent>();
+        using var site = await StartSiteAsync();
+        await using var client = await LaunchAsync(browser, site.Url, onEvent: events.Enqueue);
+        var web = Assert.IsType<WebContext>(client);
+        await client.Screen.NavigateAsync("/");
+        await web.EvaluateAsync<object>(
+            """
+            async () => {
+              await fetch('/teapot');
+              console.error('no coffee');
+              setTimeout(() => { throw new RangeError('no cups'); }, 0);
+              return null;
+            }
+            """
+        );
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (
+            !(
+                events.OfType<SessionEvent.Network>().Any()
+                && events.OfType<SessionEvent.Console>().Any()
+                && events.OfType<SessionEvent.PageError>().Any()
+            )
+            && DateTime.UtcNow < deadline
+        )
+        {
+            await Task.Delay(25);
+        }
+
+        Assert.NotEmpty(events.OfType<SessionEvent.PageError>());
+        var network = Assert.Single(events.OfType<SessionEvent.Network>());
+        Assert.Equal((418, site.Url.TrimEnd('/') + "/teapot"), (network.Status, network.Url));
+        var console = Assert.Single(events.OfType<SessionEvent.Console>());
+        Assert.Equal((AppLogLevel.Error, "no coffee"), (console.Level, console.Text));
+    }
+
+    [Theory]
+    [InlineData(BrowserName.Firefox)]
+    [InlineData(BrowserName.Webkit)]
+    public async Task Returns_from_an_evaluate_that_navigates_the_page(BrowserName browser)
+    {
+        if (!await InstalledAsync(browser))
+        {
+            return;
+        }
+
+        using var site = await StartSiteAsync();
+        await using var client = await LaunchAsync(browser, site.Url);
+        var web = Assert.IsType<WebContext>(client);
+        for (var round = 0; round < 10; round++)
+        {
+            await client.Screen.NavigateAsync("/");
+            await web.EvaluateAsync<object>(
+                "(target) => { window.location.href = target; }",
+                $"{site.Url.TrimEnd('/')}/echo?{round}"
+            );
+            await web.WaitForURLAsync($"**/echo?{round}");
+        }
+    }
+
+    [Theory]
+    [InlineData(BrowserName.Firefox)]
+    [InlineData(BrowserName.Webkit)]
+    public async Task Says_why_an_app_did_not_open_nothing_listens_there_or_its_certificate_is_not_trusted(
+        BrowserName browser
+    )
+    {
+        if (!await InstalledAsync(browser))
+        {
+            return;
+        }
+
+        using var secure = SelfSignedServer.Start();
+        var closedPort = FreePort();
+        await using var down = await LaunchAsync(browser, $"http://127.0.0.1:{closedPort}");
+        var unreachable = await Assert.ThrowsAsync<EngineException>(() => down.App.OpenAsync());
+        Assert.Equal("APP_UNREACHABLE", unreachable.Code);
+        Assert.Matches("ECONNREFUSED|ERR_CONNECTION_REFUSED", unreachable.Message);
+        await using var untrusted = await LaunchAsync(browser, $"https://127.0.0.1:{secure.Port}");
+        var refused = await Assert.ThrowsAnyAsync<E2EException>(() => untrusted.App.OpenAsync());
+        Assert.Equal("ACTION_FAILED", refused.Code);
+        Assert.Matches("DEPTH_ZERO_SELF_SIGNED_CERT|net::ERR_CERT_AUTHORITY_INVALID", refused.Message);
+    }
+
+    [Theory]
+    [InlineData(BrowserName.Firefox)]
+    [InlineData(BrowserName.Webkit)]
+    public async Task Tells_the_page_and_the_server_the_same_user_agent_the_one_its_users_know(BrowserName browser)
+    {
+        if (!await InstalledAsync(browser))
+        {
+            return;
+        }
+
+        using var site = await StartSiteAsync();
+        async Task<JsonElement> AgentsAsync(string? userAgent)
+        {
+            await using var client = await LaunchAsync(browser, site.Url, userAgent);
+            var web = Assert.IsType<WebContext>(client);
+            await client.Screen.NavigateAsync("/");
+            var agents = await web.EvaluateAsync<string>(
+                "async () => JSON.stringify([navigator.userAgent, await fetch('/agent').then((response) => response.text()), 'userAgentData' in navigator])"
+            );
+            return JsonSerializer.Deserialize<JsonElement>(agents!);
+        }
+
+        var own = browser == BrowserName.Webkit ? @"Version/[\d.]+ Safari/[\d.]+$" : @"Gecko/\d+ Firefox/[\d.]+$";
+        var agents = await AgentsAsync(null);
+        Assert.Matches(own, agents[0].GetString()!);
+        Assert.Matches(own, agents[1].GetString()!);
+        Assert.False(agents[2].GetBoolean());
+        agents = await AgentsAsync("Mozilla/5.0 e2e");
+        Assert.Equal("""["Mozilla/5.0 e2e","Mozilla/5.0 e2e",false]""", agents.GetRawText());
+    }
+
     private static async Task<bool> InstalledAsync(BrowserName name)
     {
         using var playwright = await Playwright.CreateAsync();
         return File.Exists((name == BrowserName.Firefox ? playwright.Firefox : playwright.Webkit).ExecutablePath);
     }
 
-    private static Task<Context> LaunchAsync(BrowserName browser, string url) =>
+    private static Task<Context> LaunchAsync(
+        BrowserName browser,
+        string url,
+        string? userAgent = null,
+        Action<SessionEvent>? onEvent = null
+    ) =>
         Launch.LaunchAsync(
-            new WebEngineAdapter(new WebEngineOptions { Headless = true, BrowserName = browser }),
-            new LaunchOptions { App = new LaunchApp { Url = url } }
+            new WebEngineAdapter(
+                new WebEngineOptions
+                {
+                    Headless = true,
+                    BrowserName = browser,
+                    UserAgent = userAgent,
+                }
+            ),
+            new LaunchOptions
+            {
+                App = new LaunchApp { Url = url },
+                OnEvent = onEvent,
+            }
         );
+
+    // A port nothing listens on: bound once and closed, as upstream's `closed` server.
+    private static int FreePort()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        listener.Stop();
+        return port;
+    }
 
     private static async Task PollAsync(WebContext web, string expression, string expected)
     {
@@ -218,8 +418,16 @@ public sealed class WebBrowserTests
                 "/api/total" => """{"total":1}""",
                 "/report" => "a,b",
                 "/echo" => context.Request.Headers["cookie"] ?? "",
+                "/agent" => context.Request.Headers["user-agent"] ?? "",
                 _ => null,
             };
+            if (path == "/teapot")
+            {
+                response.StatusCode = 418;
+                response.Close();
+                return;
+            }
+
             if (body is null)
             {
                 await TinySite.RespondAsync(context, Page);

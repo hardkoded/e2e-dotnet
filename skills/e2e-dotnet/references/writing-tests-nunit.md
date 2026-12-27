@@ -56,7 +56,8 @@ public sealed class BillingTests : E2ETest
 
 - `[Test]` marks a test; `[TestCase]` rows work too.
 - `[Retry(n)]`: the first attempt can replay the cache; later attempts run
-  live and still record. Each `[Repeat]` iteration is a first attempt.
+  live and still record. Each `[Repeat]` iteration is a first attempt, and
+  `report.json` and the run events carry its repeat number.
 - `[Category("RealModel")]` marks a test that calls a real model, so CI can
   skip it.
 - `Assert.Ignore(reason)` or `Assume.That(...)` skips a test from inside its body.

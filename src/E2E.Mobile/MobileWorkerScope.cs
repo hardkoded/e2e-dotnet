@@ -14,7 +14,11 @@ namespace E2E.Mobile;
 /// device under a session named after the parent's. The surface itself outlives the attempt on a leased device, as
 /// upstream's does: ending an attempt keeps its worker booted for the next one on the slot.
 /// </summary>
-internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope? parent = null)
+internal sealed class MobileWorkerScope(
+    MobileRuntime runtime,
+    MobileWorkerScope? parent = null,
+    AttachedSession? attached = null
+)
 {
     private int _slot;
     private string _target = "";
@@ -158,36 +162,18 @@ internal sealed class MobileWorkerScope(MobileRuntime runtime, MobileWorkerScope
     )
     {
         var env = _init?.Env ?? new Dictionary<string, string?>();
-        var owner = new SessionOwner(_target, _init?.HostId, null);
         if (runtime.Pool.IsPrepared(new SessionOwner(_target, _init?.HostId, _init?.RunId), env))
         {
             return null;
         }
 
-        // An open session the target attaches to is the user's: this worker drives it in place of a device of its own.
-        if (runtime.Pool.DrivesLocalDevices)
+        // An open session the target attaches to is the user's: the worker start resolved it, and this worker drives it in place of a device of its own.
+        if (attached is not null)
         {
-            var attached = await MobileAttach
-                .AttachTargetAsync(
-                    runtime,
-                    context.Signal,
-                    new AttachContext
-                    {
-                        ReservedDevices = await ReservedDevicesAsync(context.Signal).ConfigureAwait(false),
-                        TargetName = _target,
-                        Env = env,
-                    }
-                )
-                .ConfigureAwait(false);
-            if (attached is not null)
-            {
-                (_init?.Log ?? (static _ => { }))(
-                    $"running inside agent-device session \"{attached.Requested}\" on {attached.DeviceName}, which stays open when this worker ends"
-                );
-                return (MobileAttach.AttachedBinding(attached), attached.Address);
-            }
+            return (MobileAttach.AttachedBinding(attached), attached.Address);
         }
 
+        var owner = new SessionOwner(_target, _init?.HostId, null);
         var session = runtime.Pool.Session(owner, 0);
         IReadOnlySet<string> skip = runtime.Pool.DrivesLocalDevices
             ? await ReservedDevicesAsync(context.Signal).ConfigureAwait(false)
