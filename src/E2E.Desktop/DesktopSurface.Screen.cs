@@ -123,7 +123,7 @@ internal sealed partial class DesktopSurface
         {
             throw new EngineException(
                 "NODE_STALE",
-                $"only a system dialog is over {_appProcess.AppName ?? "the app"}; reading again (activate() on its window from desktop.windows() reads the dialog itself)",
+                $"only a system dialog is over {_appProcess.AppName ?? "the app"}; reading again",
                 retryable: true,
                 Unreadable
             );

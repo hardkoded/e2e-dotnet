@@ -9,7 +9,7 @@ using static E2E.Desktop.NodeChecks;
 
 namespace E2E.Desktop;
 
-/// <summary>One open window of the app under test, as the <c>desktop</c> fixture's window handles read it. Upstream's <c>OpenWindow</c>.</summary>
+/// <summary>One open window of the app under test, as the screens of the context list it. Upstream's <c>OpenWindow</c>.</summary>
 /// <param name="Id">The window server's id of the window, valid while the window stays open.</param>
 /// <param name="Title">The window's title.</param>
 /// <param name="Active">Whether it is the active window, the one a call that names no screen reads.</param>
@@ -648,7 +648,7 @@ internal sealed partial class DesktopSurface
         public bool? ScreenLocked() => surface.RequireDriver().ScreenLocked();
     }
 
-    /// <summary>The windows of the app the engine launched, for the <c>desktop</c> fixture; none while it is not running. Upstream's <c>windows</c>.</summary>
+    /// <summary>The windows of the app the engine launched, for the screens of the context; none while it is not running. Upstream's <c>windows</c>.</summary>
     public async Task<IReadOnlyList<OpenWindow>> WindowsAsync(DesktopOperation operation)
     {
         var windows = await OwnWindowsAsync(operation).ConfigureAwait(false);
@@ -674,7 +674,7 @@ internal sealed partial class DesktopSurface
         var windows = await OwnWindowsAsync(operation).ConfigureAwait(false);
         if (!windows.Any(window => window.Id == id))
         {
-            throw NotActionable("the window has closed; desktop.windows() lists the open ones");
+            throw NotActionable("the window has closed; context.screens() lists the open ones");
         }
 
         _chosenWindow = id;
@@ -813,7 +813,7 @@ internal sealed partial class DesktopSurface
             : windows.FirstOrDefault(window => window.Id == chosen);
     }
 
-    /// <summary><c>desktop.closeApp()</c>: the app quit, as at the end of every test. Upstream's <c>closeApp</c>.</summary>
+    /// <summary><c>app.close()</c>: the app quit, as at the end of every test. Upstream's <c>closeApp</c>.</summary>
     public Task CloseAppAsync(DesktopOperation operation) =>
         _appProcess.QuitLaunchedAsync(operation.Signal, operation.TimeoutMs, () =>
             Unsupported(

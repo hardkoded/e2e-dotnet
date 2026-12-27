@@ -13,7 +13,7 @@ namespace E2E.Desktop.XUnit.V3;
 /// or on Windows <c>{ "platform": "windows", "app": { "appPath": "build/Example.exe" } }</c>.
 /// A test launches it with <c>App.OpenAsync()</c>, and every test ends with the app quit. A macOS run needs Accessibility permission granted to the
 /// process that starts it (and Screen Recording, for screenshots); a Windows run needs a signed-in desktop session. Upstream's <c>test</c> of <c>@e2e-dev/desktop</c> is <c>e2e</c>'s <c>test</c> extended
-/// with the <c>desktop</c> fixture; the port's form is this base class.
+/// with its <c>app</c>, <c>context</c> and <c>screen</c>; the port's form is this base class.
 /// </summary>
 public abstract class DesktopTest : E2ETest
 {

@@ -38,7 +38,7 @@ Public types in the `E2E.Desktop` namespace.
 | [NativeId](/api/E2E.Desktop/NativeId/) | A native name and value pair a node carries, upstream's native_id. |
 | [NodeBinding](/api/E2E.Desktop/NodeBinding/) | What an action needs to know about a node, kept beside the node the harness sees. Upstream's NodeBinding. |
 | [Nothing](/api/E2E.Desktop/Nothing/) | An empty answer, upstream's Record&lt;string, never&gt;. |
-| [OpenWindow](/api/E2E.Desktop/OpenWindow/) | One open window of the app under test, as the desktop fixture's window handles read it. Upstream's OpenWindow. |
+| [OpenWindow](/api/E2E.Desktop/OpenWindow/) | One open window of the app under test, as the screens of the context list it. Upstream's OpenWindow. |
 | [PointerTarget](/api/E2E.Desktop/PointerTarget/) | The window a point was taken in, which must still take a click at it. Port of upstream's PointerTarget. |
 | [Pressed](/api/E2E.Desktop/Pressed/) | What PressAsync(PressRequest) answers. Upstream's Pressed. |
 | [PressRequest](/api/E2E.Desktop/PressRequest/) | The options of PressAsync(PressRequest). |
