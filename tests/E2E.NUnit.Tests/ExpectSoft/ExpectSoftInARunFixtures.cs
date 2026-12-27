@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using NUnit.Framework;
+
 namespace E2E.NUnit.Tests.ExpectSoft;
 
 /// <summary>The suite of upstream's <c>expect-soft.test.ts</c>, as an NUnit body would write it.</summary>
@@ -44,6 +46,20 @@ public sealed class SoftSuiteFixture : E2ETest
     {
         await Expect.Soft(Screen.GetByLabel("Loads")).ToHaveTextAsync("the count", timeout: SoftTimeout);
         throw new InvalidOperationException("the body gave up");
+    }
+
+    [Test]
+    public async Task Assert_pass_after_a_soft_failure()
+    {
+        await Expect.Soft(Screen.GetByLabel("Loads")).ToHaveTextAsync("the count", timeout: SoftTimeout);
+        Assert.Pass("done early");
+    }
+
+    [Test]
+    public async Task Assert_pass_after_passing_soft_checks()
+    {
+        await Expect.Soft(Screen.GetByLabel("Loads")).ToHaveTextAsync("loads: 1", timeout: SoftTimeout);
+        Assert.Pass("done early");
     }
 
     [Test]

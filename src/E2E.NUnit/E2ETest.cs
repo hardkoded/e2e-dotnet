@@ -23,7 +23,7 @@ namespace E2E.NUnit;
 /// Each <c>Expect.Soft</c> failure is recorded on the NUnit result, as inside
 /// <c>Assert.EnterMultipleScope</c>, so the test fails when its body ends and
 /// lists every soft failure. A soft failure outranks a skip: <c>Assert.Ignore</c> or
-/// <c>Assert.Inconclusive</c> after one fails the test, and the skip reason stays in the message.
+/// <c>Assert.Inconclusive</c> after one fails the test, and the skip reason stays in the message. <c>Assert.Pass</c> after one fails the test too.
 /// The report and <c>e2e mcp</c> read a test that only soft failures failed as one <c>ASSERTION_FAILED</c>; after a body error, they are listed beside it.
 /// Settings come from <see cref="E2EFixture"/>.
 /// </summary>
@@ -404,6 +404,7 @@ public abstract partial class E2ETest : E2EFixture
         }
 
         var skipped = FailSkippedAfterSoftFailure();
+        FailPassedAfterSoftFailure();
         var current = global::NUnit.Framework.TestContext.CurrentContext;
         KeepSkipBesideFailure(session);
         NoteSoftBesideBodyError(session);
@@ -644,6 +645,7 @@ public abstract partial class E2ETest : E2EFixture
         }
 
         FailSkippedAfterSoftFailure();
+        FailPassedAfterSoftFailure();
         var current = global::NUnit.Framework.TestContext.CurrentContext;
         if (CurrentSession is { } session)
         {
@@ -788,6 +790,21 @@ public abstract partial class E2ETest : E2EFixture
         }
 
         return true;
+    }
+
+    // NUnit's Assert.Pass passes the test whatever it recorded before. A kept Expect.Soft failure fails it (upstream's soft.close), with the
+    // result NUnit gives a body that returns after one. A RecordSoftFailure override that records no assertion keeps its own verdict.
+    private void FailPassedAfterSoftFailure()
+    {
+        var result = TestExecutionContext.CurrentContext.CurrentResult;
+        if (
+            result.ResultState.Status is TestStatus.Passed or TestStatus.Warning
+            && !_softFailures.IsEmpty
+            && result.AssertionResults.Any(assertion => assertion.Status == AssertionStatus.Failed)
+        )
+        {
+            result.RecordTestCompletion();
+        }
     }
 
     // A failure outranks a skip, and the report keeps the skip beside it, as for Fixme (upstream's execute.ts keeps the runtime skip on a failed attempt).
