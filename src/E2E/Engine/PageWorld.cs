@@ -410,6 +410,14 @@ internal sealed class PageWorld
             return await For(frame.Page).FrameEvaluateCoreAsync<T>(frame, script, arg).ConfigureAwait(false);
         }
 
+        if (ReadsByText(frame.Page.Context))
+        {
+            return await ByTextAsync<T>(OwnBuiltins.WithKeptBuiltins(AsText(script)), text =>
+                    arg is null ? frame.EvaluateHandleAsync(text) : frame.EvaluateHandleAsync(text, arg)
+                )
+                .ConfigureAwait(false);
+        }
+
         return arg is null
             ? await frame.EvaluateAsync<T>(script).ConfigureAwait(false)
             : await frame.EvaluateAsync<T>(script, arg).ConfigureAwait(false);
@@ -442,6 +450,14 @@ internal sealed class PageWorld
             return await For(frame.Page).FrameEvaluateCoreAsync<T>(frame, script, arg).ConfigureAwait(false);
         }
 
+        if (ReadsByText(frame.Page.Context))
+        {
+            return await ByTextAsync<T>(AsText(script), text =>
+                    arg is null ? frame.EvaluateHandleAsync(text) : frame.EvaluateHandleAsync(text, arg)
+                )
+                .ConfigureAwait(false);
+        }
+
         return arg is null
             ? await frame.EvaluateAsync<T>(script).ConfigureAwait(false)
             : await frame.EvaluateAsync<T>(script, arg).ConfigureAwait(false);
@@ -472,6 +488,14 @@ internal sealed class PageWorld
             };
             var response = await target.Session.SendAsync("Runtime.callFunctionOn", parameters).ConfigureAwait(false);
             return ConvertResult<T>(response);
+        }
+
+        if (ReadsByText(frame.Page.Context))
+        {
+            return await ByTextAsync<T>(AsText(script), text =>
+                    arg is null ? frame.EvaluateHandleAsync(text) : frame.EvaluateHandleAsync(text, arg)
+                )
+                .ConfigureAwait(false);
         }
 
         return arg is null
@@ -509,9 +533,41 @@ internal sealed class PageWorld
             return ConvertResult<T>(response);
         }
 
+        if (ReadsByText(frame.Page.Context))
+        {
+            return await ByTextAsync<T>(AsText(script), text =>
+                    arg is null ? frame.EvaluateHandleAsync(text) : frame.EvaluateHandleAsync(text, arg)
+                )
+                .ConfigureAwait(false);
+        }
+
         return arg is null
             ? await frame.EvaluateAsync<T>(script).ConfigureAwait(false)
             : await frame.EvaluateAsync<T>(script, arg).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Runs a script that only reads on a handle and answers its value. On Firefox and WebKit a default value is read again as text
+    /// (<see cref="ByTextAsync{T}"/>). .NET-only: Playwright's own handle evaluation answers no value there once the page replaced a
+    /// built-in. The script runs twice then, so it must not change the page.
+    /// </summary>
+    public static async Task<T> HandleEvaluateAsync<T>(IJSHandle handle, IPage page, string script, object? arg = null)
+    {
+        var value = arg is null
+            ? await handle.EvaluateAsync<T>(script).ConfigureAwait(false)
+            : await handle.EvaluateAsync<T>(script, arg).ConfigureAwait(false);
+        var nothing = value is JsonElement json
+            ? json.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null
+            : EqualityComparer<T>.Default.Equals(value, default);
+        if (!nothing || !ReadsByText(page.Context))
+        {
+            return value;
+        }
+
+        return await ByTextAsync<T>(OwnBuiltins.WithKeptBuiltins(AsText(script)), text =>
+                arg is null ? handle.EvaluateHandleAsync(text) : handle.EvaluateHandleAsync(text, arg)
+            )
+            .ConfigureAwait(false);
     }
 
     /// <summary>Runs an element script in its engine world; on Chromium a handle the bridge tracks runs there, untracked handles fall back to Playwright.</summary>
@@ -520,6 +576,14 @@ internal sealed class PageWorld
         if (s_refs.TryGetValue(element, out var elementRef) && UsesEngineWorld(elementRef.Frame.Page))
         {
             return await elementRef.World.ElementEvaluateCoreAsync<T>(elementRef, script, arg).ConfigureAwait(false);
+        }
+
+        if (await ReadsByTextAsync(element).ConfigureAwait(false))
+        {
+            return await ByTextAsync<T>(OwnBuiltins.WithKeptBuiltins(AsText(script)), text =>
+                    arg is null ? element.EvaluateHandleAsync(text) : element.EvaluateHandleAsync(text, arg)
+                )
+                .ConfigureAwait(false);
         }
 
         return arg is null
@@ -566,6 +630,14 @@ internal sealed class PageWorld
             {
                 await ReleaseAsync(target.Session, stub).ConfigureAwait(false);
             }
+        }
+
+        if (await ReadsByTextAsync(element).ConfigureAwait(false))
+        {
+            return await ByTextAsync<T>(AsText(script), text =>
+                    arg is null ? element.EvaluateHandleAsync(text) : element.EvaluateHandleAsync(text, arg)
+                )
+                .ConfigureAwait(false);
         }
 
         return arg is null
@@ -616,7 +688,7 @@ internal sealed class PageWorld
         var first = elements[0];
         if (!s_refs.TryGetValue(first, out var elementRef) || !UsesEngineWorld(elementRef.Frame.Page))
         {
-            return await first.EvaluateAsync<T>(script, normalArg()).ConfigureAwait(false);
+            return await ElementEvaluateAsync<T>(first, script, normalArg()).ConfigureAwait(false);
         }
 
         var world = elementRef.World;
@@ -704,8 +776,8 @@ internal sealed class PageWorld
             return ConvertResult<bool>(response);
         }
 
-        return await first[0]
-            .EvaluateAsync<bool>(
+        return await ElementEvaluateAsync<bool>(
+                first[0],
                 "(_, { read, again }) => read.every((element, at) => element === again[at])",
                 new { read = first, again = second }
             )
@@ -783,6 +855,7 @@ internal sealed class PageWorld
             return await elementRef.World.ElementEvaluateHandleCoreAsync(elementRef, script, arg).ConfigureAwait(false);
         }
 
+        script = OwnBuiltins.WithKeptBuiltins(script);
         var picked = arg is null
             ? await element.EvaluateHandleAsync(script).ConfigureAwait(false)
             : await element.EvaluateHandleAsync(script, arg).ConfigureAwait(false);
@@ -823,6 +896,7 @@ internal sealed class PageWorld
             return await self.EvaluateHandleAsync(script, arg).ConfigureAwait(false);
         }
 
+        script = OwnBuiltins.WithKeptBuiltins(script);
         return arg is null
             ? await element.EvaluateHandleAsync(script).ConfigureAwait(false)
             : await element.EvaluateHandleAsync(script, arg).ConfigureAwait(false);
@@ -927,8 +1001,7 @@ internal sealed class PageWorld
 
         if (!s_refs.TryGetValue(target, out var elementRef) || !UsesEngineWorld(elementRef.Frame.Page))
         {
-            return await target
-                .EvaluateAsync<bool>("(target, hits) => hits.includes(target)", candidates)
+            return await ElementEvaluateAsync<bool>(target, "(target, hits) => hits.includes(target)", candidates)
                 .ConfigureAwait(false);
         }
 
@@ -1094,7 +1167,7 @@ internal sealed class PageWorld
     {
         if (!UsesEngineWorld(frame.Page))
         {
-            return await frame.EvaluateHandleAsync(source).ConfigureAwait(false);
+            return await frame.EvaluateHandleAsync(OwnBuiltins.WithKeptBuiltins(source)).ConfigureAwait(false);
         }
 
         var world = For(frame.Page);
@@ -1137,8 +1210,8 @@ internal sealed class PageWorld
     public static Task<IJSHandle> EvaluateHandleAsync(IPage page, string expression, object? arg = null)
     {
         return UsesEngineWorld(page) ? EvaluateHandleAsync(page.MainFrame, expression, arg)
-            : arg is null ? page.EvaluateHandleAsync(expression)
-            : page.EvaluateHandleAsync(expression, arg);
+            : arg is null ? page.EvaluateHandleAsync(OwnBuiltins.WithKeptBuiltins(expression))
+            : page.EvaluateHandleAsync(OwnBuiltins.WithKeptBuiltins(expression), arg);
     }
 
     /// <summary><see cref="EvaluateHandleAsync(IPage, string, object?)"/> in one frame.</summary>
@@ -1146,6 +1219,7 @@ internal sealed class PageWorld
     {
         if (!UsesEngineWorld(frame.Page))
         {
+            expression = OwnBuiltins.WithKeptBuiltins(expression);
             return arg is null
                 ? await frame.EvaluateHandleAsync(expression).ConfigureAwait(false)
                 : await frame.EvaluateHandleAsync(expression, arg).ConfigureAwait(false);
@@ -1224,7 +1298,11 @@ internal sealed class PageWorld
         if (!UsesEngineWorld(frame.Page))
         {
             return await locator
-                .EvaluateHandleAsync(script, arg, new LocatorEvaluateHandleOptions { Timeout = timeoutMs })
+                .EvaluateHandleAsync(
+                    OwnBuiltins.WithKeptBuiltins(script),
+                    arg,
+                    new LocatorEvaluateHandleOptions { Timeout = timeoutMs }
+                )
                 .ConfigureAwait(false);
         }
 
@@ -2643,6 +2721,80 @@ internal sealed class PageWorld
         {
             ["value"] = JsonSerializer.SerializeToElement(arg, JsonDefaults.Options),
         };
+    }
+
+    // Whether a context's value reads go through a string handle: a configured Firefox or WebKit context. .NET-only.
+    private static bool ReadsByText(IBrowserContext context)
+    {
+        try
+        {
+            return s_engineContexts.TryGetValue(context, out _)
+                && context.Browser?.BrowserType.Name is "firefox" or "webkit";
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
+    private static async Task<bool> ReadsByTextAsync(IElementHandle element)
+    {
+        try
+        {
+            return await element.OwnerFrameAsync().ConfigureAwait(false) is { } frame
+                && ReadsByText(frame.Page.Context);
+        }
+        catch (PlaywrightException)
+        {
+            // The page or the frame went away: the direct evaluation reports it as it always did.
+            return false;
+        }
+    }
+
+    // An observation nests an object and an array per level of the tree, past System.Text.Json's default depth of 64.
+    private const int TextDepth = 1000;
+
+    private static readonly JsonSerializerOptions s_textOptions = new(JsonDefaults.Options) { MaxDepth = TextDepth };
+
+    // A function that answers its result as JSON text. The replacer reads each value from its holder, past a toJSON the page put on a
+    // prototype (Prototype.js 1.6 does on Array). .NET-only.
+    private static string AsText(string script) =>
+        "async (...args) => { const source = ("
+        + script
+        + "); "
+        + "const value = typeof source === \"function\" ? await source(...args) : await source; "
+        + "return (globalThis."
+        + OwnBuiltins.KeptKey
+        + "?.stringify ?? JSON.stringify)(value, function (key) { return this[key]; }) ?? null; }";
+
+    // Takes the result as a string from a handle. Playwright's serializer on Firefox and WebKit answers no value for any other result
+    // once the page replaced a built-in, such as `window.Map = 1`, and raises nothing. .NET-only.
+    private static async Task<T> ByTextAsync<T>(string script, Func<string, Task<IJSHandle>> evaluate)
+    {
+        var handle = await evaluate(script).ConfigureAwait(false);
+        try
+        {
+            var text = await handle.JsonValueAsync<string?>().ConfigureAwait(false);
+            if (text is null)
+            {
+                return default!;
+            }
+
+            using var document = JsonDocument.Parse(text, new JsonDocumentOptions { MaxDepth = TextDepth });
+            var value = document.RootElement;
+            if (value.ValueKind == JsonValueKind.Null)
+            {
+                return default!;
+            }
+
+            return typeof(T) == typeof(JsonElement) || typeof(T) == typeof(JsonElement?)
+                ? (T)(object)value.Clone()
+                : value.Deserialize<T>(s_textOptions)!;
+        }
+        finally
+        {
+            WebSupport.DisposeQuietly(handle);
+        }
     }
 
     private static T ConvertResult<T>(JsonElement? response)
