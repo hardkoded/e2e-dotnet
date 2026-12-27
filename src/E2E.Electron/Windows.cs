@@ -12,9 +12,6 @@ namespace E2E.Electron;
 /// <summary>One open window of the app: its page and the serial its node ids carry. Upstream's <c>AppWindow</c>.</summary>
 public sealed record AppWindow(PageTarget Page, int Serial);
 
-/// <summary>Reads the OS window's title of a window's page; null for a view with no window of its own. Upstream's <c>WindowTitle</c>.</summary>
-public delegate Task<string?> WindowTitle(PageTarget page);
-
 /// <summary>
 /// Where a call goes among the app's windows: the shown one for a call that names no screen, else the one its screen names. <see cref="None"/> is an
 /// app with no open window, which leaves no first one to have closed: the next to open is both. <see cref="Closed"/> is a window a call names that is
@@ -43,12 +40,6 @@ public sealed partial class Windows
 {
     /// <summary>The observation root's id: one surface, one root, whichever window it reads. Upstream's <c>ROOT_ID</c>.</summary>
     public const string RootId = "window";
-
-    /// <summary>How long a window gets to say its document's title.</summary>
-    private static readonly TimeSpan TitleTime = TimeSpan.FromSeconds(1);
-
-    /// <summary>The least a lookup gives each title read, within the operation's end: one near its deadline still names the windows its miss lists.</summary>
-    private static readonly TimeSpan TitleFloor = TimeSpan.FromMilliseconds(100);
 
     private readonly object _gate = new();
     private readonly Dictionary<PageTarget, AppWindow> _byPage = [];
@@ -220,7 +211,7 @@ public sealed partial class Windows
     }
 
     /// <summary>
-    /// The shown window, which the agent and the <c>electron</c> fixture read: the one chosen, else the first the app opened. Once that one closes, the window that
+    /// The shown window, which the agent and the app's members read: the one chosen, else the first the app opened. Once that one closes, the window that
     /// opened it, else the one shown before it that is still open, else the newest.
     /// </summary>
     public AppWindow? Current()
@@ -412,92 +403,6 @@ public sealed partial class Windows
         }
     }
 
-    /// <summary>
-    /// The first open window <paramref name="which"/> matches, waiting for it to open until a little before the operation's deadline. It is not
-    /// shown: the caller activates it.
-    /// </summary>
-    /// <param name="which">The matcher.</param>
-    /// <param name="windowTitle">Reads the OS window's title of a page.</param>
-    /// <param name="operation">The operation: its timeout bounds the wait.</param>
-    /// <param name="clock">.NET-only: the clock the lookup reads, so a test can drive it. Default: the system's.</param>
-    internal async Task<AppWindow> FindAsync(
-        WindowMatcher which,
-        WindowTitle windowTitle,
-        OperationContext operation,
-        TimeProvider? clock = null
-    )
-    {
-        ArgumentNullException.ThrowIfNull(which);
-        ArgumentNullException.ThrowIfNull(windowTitle);
-        IReadOnlyList<Described> described = [];
-        AppWindow? found = null;
-        using var budget = new Budget(operation, "electron.window", clock);
-        await Time.PollConditionAsync(
-                new PollConditionOptions
-                {
-                    Deadline = budget.Waits,
-                    Clock = budget.Clock,
-                    Token = operation.Signal,
-                    Negated = false,
-                    Evaluate = async () =>
-                    {
-                        // Titles are read only when the matcher names one, and only of the windows at a URL it takes: a busy renderer
-                        // elsewhere answers late, and its title decides nothing.
-                        var candidates = Open().Where(window => Matches(which.Url, window.Page.Url())).ToArray();
-                        var reads = which.Title is null
-                            ? candidates
-                                .Select(window => Task.FromResult(new Described(window, "", null, window.Page.Url())))
-                                .ToArray()
-                            : Describe(windowTitle, candidates, TitleRead(budget), budget.Clock);
-                        List<Described> read = [];
-                        found = null;
-                        // In the windows' order: the first open window that matches wins, without waiting on a busy one after it.
-                        foreach (var pending in reads)
-                        {
-                            var each = await pending.ConfigureAwait(false);
-                            read.Add(each);
-                            // A match that closed while the titles were read is no match; the next read looks again.
-                            if (MatchesWindow(each, which) && Open().Contains(each.Window))
-                            {
-                                found = each.Window;
-                                break;
-                            }
-                        }
-
-                        described = read;
-                        return found is not null;
-                    },
-                    OnTimeout = _ =>
-                    {
-                        // The titles of the windows at a URL the matcher takes; with no title asked for, or no window at such a URL, the URLs say why.
-                        var open =
-                            which.Title is null || described.Count == 0
-                                ? Open().Select(window => window.Page.Url()).ToArray()
-                                : described.Select(each => each.Title).ToArray();
-                        return ElectronErrors.NotActionable(
-                            $"no window matches {DescribeMatcher(which)}; open: {(open.Length == 0 ? "none" : string.Join(", ", open.Select(JsonQuote.Of)))}"
-                        );
-                    },
-                }
-            )
-            .ConfigureAwait(false);
-        return found ?? throw ElectronErrors.NotActionable($"no window matches {DescribeMatcher(which)}");
-    }
-
-    /// <summary>
-    /// How long one title read of a lookup gets: what is left of its wait, at least <see cref="TitleFloor"/> so a read near the wait's end
-    /// still names the windows, and never past the operation's own end, which the wait leaves a margin before. Upstream's <c>titleReadMs</c>.
-    /// </summary>
-    private static TimeSpan TitleRead(Budget budget)
-    {
-        var now = budget.Clock.GetUtcNow();
-        var wait = budget.Waits.Remaining(now);
-        var most = wait > TitleFloor ? wait : TitleFloor;
-        var read = TitleTime < most ? TitleTime : most;
-        var end = budget.Deadline.Remaining(now);
-        return read < end ? read : end;
-    }
-
     private static string WindowCount(int count) =>
         string.Create(CultureInfo.InvariantCulture, $"{count} window{(count == 1 ? "" : "s")}");
 
@@ -509,63 +414,6 @@ public sealed partial class Windows
     /// <summary>Whether a window is one the app shows its user: open, and not an inspector the app's own DevTools opened.</summary>
     private static bool IsOpen(AppWindow window) =>
         !window.Page.IsClosed() && !window.Page.Url().StartsWith("devtools://", StringComparison.Ordinal);
-
-    /// <summary>Whether a matcher's pattern takes a value: equal to a string, or matched by a pattern; no pattern takes any value.</summary>
-    private static bool Matches(TextMatch? pattern, string value) =>
-        pattern is null || (pattern.Pattern is { } regex ? regex.IsMatch(value) : value == pattern.Text);
-
-    private static bool MatchesWindow(Described window, WindowMatcher which) =>
-        (
-            Matches(which.Title, window.Title)
-            || (window.WindowTitle is not null && Matches(which.Title, window.WindowTitle))
-        ) && Matches(which.Url, window.Url);
-
-    private static string DescribeMatcher(WindowMatcher which)
-    {
-        List<string> parts = [];
-        if (which.Title is not null)
-        {
-            parts.Add($"title {DescribeText(which.Title)}");
-        }
-
-        if (which.Url is not null)
-        {
-            parts.Add($"url {DescribeText(which.Url)}");
-        }
-
-        return parts.Count == 0 ? "any window" : string.Join(" and ", parts);
-    }
-
-    /// <summary>JavaScript's <c>String(pattern)</c>: a string as it is, a regular expression as <c>/source/flags</c>.</summary>
-    private static string DescribeText(TextMatch match) => match.Pattern is null ? match.Text ?? "" : match.ToString();
-
-    /// <summary>
-    /// What a matcher reads of each window, read at once and answered in the windows' order, so a window that closes while the titles are
-    /// read cannot shift a match onto another. Never faults.
-    /// </summary>
-    private static Task<Described>[] Describe(
-        WindowTitle windowTitle,
-        IReadOnlyList<AppWindow> windows,
-        TimeSpan within,
-        TimeProvider clock
-    ) =>
-        [
-            .. windows.Select(async window =>
-            {
-                // A window whose renderer crashed, or is busy, never answers: it is listed without a title rather than not at all,
-                // and by the lookup's own time, so a busy window before a match never holds the match past it.
-                var title = Budgets.AnswerWithinAsync(window.Page.TitleAsync(), within, clock);
-                var own = Budgets.AnswerWithinAsync(windowTitle(window.Page), within, clock);
-                var read = await title.ConfigureAwait(false) ?? "";
-                var windowOwn = await own.ConfigureAwait(false);
-                return new Described(
-                    window,
-                    read,
-                    windowOwn is null || windowOwn == read ? null : windowOwn,
-                    window.Page.Url()
-                );
-            }),
-        ];
 
     /// <summary>Makes <paramref name="window"/> the shown one, remembering the one before it.</summary>
     private void ShowWindow(AppWindow window)
@@ -604,7 +452,4 @@ public sealed partial class Windows
 
     [GeneratedRegex(@"^([0-9]+)\.([0-9]+)\.(e[0-9]+)\z", RegexOptions.CultureInvariant, 2000)]
     private static partial Regex NodeIdPattern();
-
-    /// <summary>One open window as a matcher reads it.</summary>
-    private sealed record Described(AppWindow Window, string Title, string? WindowTitle, string Url);
 }

@@ -239,6 +239,7 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
                     test.TestCase.TestMethodName,
                     new SkipException("a previous test of the serial group failed"),
                     true,
+                    TestSourceOf(TestMethodOf(test)),
                     current.CancellationToken
                 );
                 EndSerialMemberAsync(serial, current.CancellationToken).GetAwaiter().GetResult();
@@ -273,6 +274,9 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
     }
 
     private int _serialCounted;
+
+    internal override E2E.Internal.SourceLocation? TestSourceOf(System.Reflection.MethodBase? testMethod) =>
+        RunSelection.SourceOf(testMethod);
 
     internal override bool IsSerialLayer(Type layer) => layer.IsDefined(typeof(SerialAttribute), true);
 
@@ -386,6 +390,7 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
             test?.TestCase.TestMethodName,
             memberError,
             false,
+            test is null ? null : TestSourceOf(TestMethodOf(test)),
             current.CancellationToken
         );
         lock (group.Gate)

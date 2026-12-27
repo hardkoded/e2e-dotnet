@@ -92,7 +92,8 @@ internal sealed class ReporterRunKit : IDisposable
             HostRun.Planned(
                 "web",
                 [new DiscoveredTest("case", "E2E.Tests.Reporters", "ReporterRun", "shows the submit button", [])],
-                new Dictionary<string, string>()
+                new Dictionary<string, string>(),
+                _output
             );
             await PassAsync(config: config);
             await run.FinishAsync(timeout, force);

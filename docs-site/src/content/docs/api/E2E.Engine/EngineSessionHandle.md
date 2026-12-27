@@ -151,7 +151,7 @@ public Func<EngineStepFactory, Screen, EngineExtension>? Extend { get; init; }
 ```
 
 
-Platform-specific test APIs (`Context`, `Metadata`, `Screen`, `Aliases`) and agent tools (`AgentTools`), built
+Platform-specific test APIs (`Context`, `Metadata`, `App`, `Screen`, `Keyboard`) and agent tools (`AgentTools`), built
 over this handle for an attempt's fixtures. Core may call it more than once, within an attempt and across the attempts a reused handle
 serves, so it keeps no state of its own: state that must outlive one call lives on the handle. The [EngineStepFactory](/api/E2E.Engine/EngineStepFactory/) is bound
 to that call's step recorder and budgets. The [Screen](/api/E2E/Screen/) is the focused screen, whichever it is when a call runs, as the

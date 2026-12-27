@@ -1,6 +1,6 @@
 ---
 title: "IElectronExpectation"
-description: "What expect(electron) asserts of the active window, each polled until the assertion timeout or Timeout. Upstream's ElectronExpectation in fixtures.ts; the C#..."
+description: "The window assertions of expect(screen) on an Electron target, read with Expect.Of<IElectronExpectation>(screen.Members<ElectronScreenMembers>()), each polle..."
 editUrl: false
 prev: false
 next: false
@@ -19,8 +19,9 @@ public interface IElectronExpectation
 ```
 
 
-What `expect(electron)` asserts of the active window, each polled until the assertion timeout or `Timeout`. Upstream's
-`ElectronExpectation` in `fixtures.ts`; the C# name takes the interface prefix.
+The window assertions of `expect(screen)` on an Electron target, read with
+`Expect.Of<IElectronExpectation>(screen.Members<ElectronScreenMembers>())`, each polled until the assertion timeout or `Timeout`
+on that screen's window. Upstream's `ElectronExpectation` in `fixtures.ts`; the C# name takes the interface prefix.
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E.Electron/Fixtures.cs)
 

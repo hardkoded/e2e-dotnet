@@ -15,7 +15,7 @@ public sealed class AnAppThatQuitsOnItsOwnTests : TestbedTest
     public async Task Says_so_rather_than_that_it_was_never_opened()
     {
         await App.OpenAsync();
-        await ElectronContext.EvaluateAsync("({ app: main }) => setTimeout(() => main.quit(), 50)");
+        await ElectronApp.EvaluateAsync("({ app: main }) => setTimeout(() => main.quit(), 50)");
         await Expect.Poll(async () => (await ScreenContext.ScreensAsync()).Count).ToBeAsync(0);
         var failure = await RefusedAsync(() =>
             Screen.GetByRole("button", "Sign in").TapAsync(new ActionOptions { Timeout = TimeSpan.FromSeconds(1) })

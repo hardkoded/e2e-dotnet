@@ -8,7 +8,7 @@ using E2E.Engine;
 namespace E2E.Electron;
 
 /// <summary>
-/// A key of the <c>press</c> grammar spelled as the desktop driver's key combo, for <c>electron.keyboard.press(key, native: true)</c>.
+/// A key of the <c>press</c> grammar spelled as the desktop driver's key combo, for <c>screen.keyboard.press(key, { native: true })</c>.
 /// The driver's names are a Mac's: its <c>delete</c> deletes backwards, so the forward Delete is <c>forwarddelete</c>, and Insert
 /// has no key there. Port of upstream's <c>native-keys.ts</c>; <c>nativeCombo</c> is a static member because C# has no free functions
 /// (.NET-only holder name), and the held modifiers are <see cref="Modifier"/>s, which is how the page keyboard holds them.
@@ -125,7 +125,7 @@ internal static class NativeKeys
         if (Refused.Any(shortcut => shortcut.Key == pressed && shortcut.Modifiers.All(modifiers.Contains)))
         {
             throw ElectronErrors.Unsupported(
-                $"a native key press refuses \"{key}\", a shortcut that quits, logs out, or force-quits; to run the app's Quit item, use context.menu.click()"
+                $"a native key press refuses \"{key}\", a shortcut that quits, logs out, or force-quits; to run the app's Quit item, use app.menu.click()"
             );
         }
 

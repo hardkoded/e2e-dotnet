@@ -72,6 +72,17 @@ public sealed class RunSelectionTests
     }
 
     [Fact]
+    public void Finds_the_line_that_declares_a_test()
+    {
+        var found = E2E
+            .XUnit.V3.RunSelection.Discover(typeof(RunSelectionTests).Assembly)
+            .Single(test => test.Key == KeyOf(nameof(DiscoveredFixture.Is_found_by_reflection)));
+
+        var lines = File.ReadAllLines(found.Source!.File);
+        Assert.StartsWith("[Fact(", lines[found.Source.Line - 1].Trim());
+    }
+
+    [Fact]
     public void Finds_a_theory_once_and_leaves_an_explicit_test_out()
     {
         var methods = E2E

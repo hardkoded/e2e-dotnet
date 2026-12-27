@@ -47,22 +47,6 @@ tool holds too is `INVALID_CONFIG`.
 
 **Value:** [IReadOnlyDictionary&lt;string, AgentTool&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 
-<a id="E2E_Engine_EngineExtension_Aliases_"></a>
-<a id="E2E_Engine_EngineExtension_Aliases"></a>
-
-### Aliases
-
-
-```csharp
-public IReadOnlyDictionary<string, object>? Aliases { get; init; }
-```
-
-
-The deprecated top-level fixtures the engine keeps for tests written before its members moved onto `context`: `browser`,
-`device`, `electron`, or `desktop` (`DeprecatedContextAliases`). A new engine declares none.
-
-**Value:** [IReadOnlyDictionary&lt;string, object&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
-
 <a id="E2E_Engine_EngineExtension_App_"></a>
 <a id="E2E_Engine_EngineExtension_App"></a>
 

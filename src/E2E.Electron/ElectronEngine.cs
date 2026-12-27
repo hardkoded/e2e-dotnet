@@ -20,9 +20,6 @@ public static class ElectronEngine
     /// <summary>The engine's name. Upstream's <c>name</c>.</summary>
     public const string Name = "electron";
 
-    /// <summary>The name of the fixture the engine contributes, <see cref="Electron"/>. Upstream's <c>fixtures: { electron }</c>.</summary>
-    public const string FixtureName = "electron";
-
     /// <summary>The platform the engine drives. Upstream's <c>platform</c>.</summary>
     public const string Platform = "electron";
 

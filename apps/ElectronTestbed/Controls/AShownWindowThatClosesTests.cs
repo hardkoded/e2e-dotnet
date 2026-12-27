@@ -18,7 +18,7 @@ public sealed class AShownWindowThatClosesTests : TestbedTest
         await ScreenContext.WaitForScreenAsync(() => Screen.GetByRole("button", "Open settings").TapAsync());
         // `Electron.Locator` reads the active window, which is what falls back; `Screen` stays on the first window throughout.
         await Expect.That(Context.Screen.Members<ElectronScreenMembers>().Locator("#dark")).ToBeVisibleAsync();
-        await ElectronContext.EvaluateAsync(
+        await ElectronApp.EvaluateAsync(
             """
             ({ BrowserWindow }) => {
               BrowserWindow.getAllWindows().find((window) => window.getTitle() === 'Settings')?.destroy();

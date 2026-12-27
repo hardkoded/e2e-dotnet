@@ -36,7 +36,7 @@ public sealed class AppLogsTests : TestbedTest
                 }
                 """
             );
-        await ElectronContext.EvaluateAsync("() => console.warn('main warned')");
+        await ElectronApp.EvaluateAsync("() => console.warn('main warned')");
         var settings = await ScreenContext.WaitForScreenAsync(() =>
             screen.GetByRole("button", "Open settings").TapAsync()
         );

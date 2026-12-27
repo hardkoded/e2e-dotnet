@@ -10,51 +10,17 @@ namespace E2E.Engine;
 /// </summary>
 public static class EngineResults
 {
-    /// <summary>The deprecated top-level fixtures an engine may keep, each the object tests read before its members moved onto <c>context</c>. Upstream's <c>DEPRECATED_CONTEXT_ALIASES</c>.</summary>
-    internal static readonly IReadOnlyList<string> DeprecatedContextAliases =
-    [
-        "browser",
-        "device",
-        "electron",
-        "desktop",
-    ];
-
     /// <summary>
-    /// An <c>Extend</c> result held to its shape, so a wrong one fails where the engine built it, not as a missing member later: an alias must
-    /// be one of <see cref="DeprecatedContextAliases"/>, and an object. Upstream's <c>checkExtension</c>.
+    /// An <c>Extend</c> result held to its shape, so a wrong one fails where the engine built it, not as a missing member later. Upstream's
+    /// <c>checkExtension</c>.
     /// </summary>
     /// <exception cref="EngineException"><c>ENGINE_FAILURE</c>: the result is not a valid extension.</exception>
-    public static EngineExtension CheckExtension(EngineExtension? value, string engineName)
-    {
-        if (value is null)
-        {
-            throw new EngineException(
-                EngineErrorCodes.EngineFailure,
-                $"engine {engineName}: extend() must return an extension of {{ Context, Metadata, Screen, AgentTools, Aliases }}"
-            );
-        }
-
-        foreach (var (name, alias) in value.Aliases ?? new Dictionary<string, object>())
-        {
-            if (!DeprecatedContextAliases.Contains(name, StringComparer.Ordinal))
-            {
-                throw new EngineException(
-                    EngineErrorCodes.EngineFailure,
-                    $"engine {engineName}: extend() aliases.{name} is not a deprecated fixture; aliases takes {string.Join(", ", DeprecatedContextAliases)}"
-                );
-            }
-
-            if (alias is null)
-            {
-                throw new EngineException(
-                    EngineErrorCodes.EngineFailure,
-                    $"engine {engineName}: extend() aliases.{name} must be an object"
-                );
-            }
-        }
-
-        return value;
-    }
+    public static EngineExtension CheckExtension(EngineExtension? value, string engineName) =>
+        value
+        ?? throw new EngineException(
+            EngineErrorCodes.EngineFailure,
+            $"engine {engineName}: extend() must return an extension of {{ Context, Metadata, App, Screen, Keyboard, AgentTools }}"
+        );
 
     /// <summary>
     /// Wraps the steps of each screen and keyboard of <paramref name="extension"/> with <paramref name="wrap"/>; every other member is the
