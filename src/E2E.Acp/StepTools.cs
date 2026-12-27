@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -189,8 +191,57 @@ internal static class StepTools
                     })
             )
         );
-        return tools;
+        return [.. tools.Select(tool => Transcribed(slot, tool))];
     }
+
+    // Upstream's MAX_CALL_CHARS, MAX_REPLY_CHARS, MAX_TRANSCRIPT_CHARS and MAX_NOTE_CHARS.
+    private const int MaxCallChars = 400;
+    private const int MaxReplyChars = 600;
+    private const int MaxTranscriptChars = 262_144;
+    private const int MaxNoteChars = MaxTranscriptChars / 2;
+
+    // Compact and unescaped, as upstream's JSON.stringify writes the arguments, so the redactor meets a value as written.
+    private static readonly JsonSerializerOptions TranscriptJson = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    /// <summary>
+    /// Adds a line to the step's transcript and attaches what there is, so a step cut short mid-turn keeps it. Upstream's
+    /// <c>note</c>.
+    /// </summary>
+    public static void Note(ActiveStep active, string line) =>
+        active.Append(Clip(line, MaxNoteChars), transcript =>
+            active.Context.AttachTranscript(Clip(transcript, MaxTranscriptChars))
+        );
+
+    /// <summary>Redacted before it is cut: a cut can split a secret in two. Upstream's <c>clip</c>.</summary>
+    private static string Clip(string text, int max) => TurnLog.Truncate(ProviderKeys.RedactSecrets(text), max);
+
+    /// <summary><paramref name="tool"/>, writing each call and its reply to the active step's transcript. Upstream's <c>transcribed</c>.</summary>
+    private static ServedTool Transcribed(StepSlot slot, ServedTool tool) =>
+        tool with
+        {
+            RunAsync = async (arguments, token) =>
+            {
+                if (slot.Active is not { } active)
+                {
+                    return await tool.RunAsync(arguments, token).ConfigureAwait(false);
+                }
+
+                var call = Redact(active.Context, JsonSerializer.Serialize(arguments, TranscriptJson));
+                Note(active, $"tool call: {tool.Name}({Clip(call, MaxCallChars)})");
+                var result = await tool.RunAsync(arguments, token).ConfigureAwait(false);
+                var shown = result.Image is { } image
+                    ? $"{result.Text}\n[screenshot, {Convert.FromBase64String(image.Data).Length.ToString(CultureInfo.InvariantCulture)} bytes]"
+                    : result.Text;
+                Note(
+                    active,
+                    $"[{tool.Name}] {(result.IsError ? "error: " : "")}{Clip(Redact(active.Context, shown), MaxReplyChars)}"
+                );
+                return result;
+            },
+        };
 
     /// <summary>
     /// Why an MCP server cannot list a tool with this input schema, with what to do about it; null when it can. Upstream's <c>unlistable</c>.
@@ -304,16 +355,28 @@ internal static class StepTools
                 .ConfigureAwait(false)
         ).Content;
 
-    /// <summary>The listed tools the active step does not offer, by the reason it would give. Upstream's <c>missingTools</c>.</summary>
-    public static IReadOnlyList<string> MissingTools(ActiveStep active, IReadOnlyList<ServedTool> listed)
+    /// <summary>
+    /// What the step message says about the listed tools the active step does not offer: the ones that work when they are the
+    /// fewer, else the ones that do not. Null when the step offers them all. Upstream's <c>toolsNote</c>.
+    /// </summary>
+    public static string? ToolsNote(ActiveStep active, IReadOnlyList<ServedTool> listed)
     {
         var own = ToolsOf(active);
-        return
-        [
-            .. listed
-                .Where(tool => tool.Name != VerdictTool.Name && !own.ContainsKey(tool.Name))
-                .Select(tool => $"{tool.Name} ({Unavailable(tool.Name)})"),
-        ];
+        var names = listed.Select(tool => tool.Name).Where(name => name != VerdictTool.Name).ToList();
+        var missing = names.Where(name => !own.ContainsKey(name)).ToList();
+        if (missing.Count == 0)
+        {
+            return null;
+        }
+
+        var offered = names.Where(own.ContainsKey).ToList();
+        if (offered.Count < missing.Count)
+        {
+            return $"Only these tools work in this step: {string.Join(", ", offered.Append(VerdictTool.Name))}.";
+        }
+
+        var named = missing.Select(name => Undeclared(name) is { } why ? $"{name} ({why})" : name);
+        return $"Not offered in this step: {string.Join(", ", named)}.";
     }
 
     /// <summary>The verdict the agent concluded the step with, if it did. Upstream's <c>verdictOf</c>.</summary>
@@ -401,7 +464,7 @@ internal static class StepTools
         ActiveStep? active = null;
         try
         {
-            active = Current(slot, name);
+            active = Current(slot);
             return await body(active).ConfigureAwait(false);
         }
         catch (E2EException error) when (active is not null && StepExecutors.IsRuntimeHardStop(error))
@@ -496,7 +559,7 @@ internal static class StepTools
         throw new InvalidOperationException("invalid input: " + string.Join("; ", issues));
     }
 
-    private static ActiveStep Current(StepSlot slot, string name)
+    private static ActiveStep Current(StepSlot slot)
     {
         var active = slot.Active;
         if (active is null || Stopped(active))
@@ -504,16 +567,17 @@ internal static class StepTools
             throw new InvalidOperationException("No step is active. Wait for the next instruction.");
         }
 
-        active.Record(name);
         return active;
     }
 
-    private static string Unavailable(string name) =>
+    private static string Unavailable(string name) => Undeclared(name) ?? $"{name} is not available in this step";
+
+    private static string? Undeclared(string name) =>
         name switch
         {
             "type_param" => "this step declares no fresh inputs",
             "type_secret" => "this step declares no secrets",
-            _ => $"{name} is not available in this step",
+            _ => null,
         };
 
     private static ModelToolCall CallOf(string name, JsonElement arguments) =>
@@ -537,7 +601,8 @@ internal static class StepTools
 internal sealed class ActiveStep
 {
     private readonly Lock _gate = new();
-    private readonly List<string> _calls = [];
+    private readonly Lock _transcriptGate = new();
+    private readonly List<string> _transcript = [];
     private Exception? _halted;
     private string? _denied;
 
@@ -593,23 +658,16 @@ internal sealed class ActiveStep
         }
     }
 
-    /// <summary>Tool names in call order, for the transcript.</summary>
-    public IReadOnlyList<string> Calls
+    /// <summary>
+    /// Adds a line to the transcript and hands the whole of it to <paramref name="attach"/>, one line at a time, so the last
+    /// attach holds every line. Upstream's <c>transcript</c>.
+    /// </summary>
+    public void Append(string line, Action<string> attach)
     {
-        get
+        lock (_transcriptGate)
         {
-            lock (_gate)
-            {
-                return [.. _calls];
-            }
-        }
-    }
-
-    public void Record(string name)
-    {
-        lock (_gate)
-        {
-            _calls.Add(name);
+            _transcript.Add(line);
+            attach(string.Join('\n', _transcript));
         }
     }
 

@@ -448,6 +448,81 @@ public sealed class AcpTests : IDisposable
     }
 
     [Fact]
+    public async Task Keeps_a_transcript_of_each_tool_call_with_its_arguments_and_reply_masked_and_clipped_for_a_step_that_is_cut_short()
+    {
+        // The web engine takes the screenshot. The configured secret is one only the step's own redactor knows.
+        using var site = PixelSite.Start("<!doctype html><title>t</title><input aria-label=\"Title\">");
+        var root = Path.Combine(_directory, "project");
+        var title = IdOf("Title");
+        var agent = Scripted(
+            _directory,
+            Turns([
+                Call("type", new { target = title, value = $"pin 482910 {new string('x', 500)}" }),
+                Call("type_param", new { target = title, param = "/title" }),
+                Call("screenshot"),
+                new { hang = true },
+            ])
+        );
+        await using var session = await StartAsync(
+            agent.Executor,
+            new TodoPage().World(),
+            debug: true,
+            projectRoot: root,
+            engine: new WebEngineAdapter(headless: true),
+            baseUrl: site.Url
+        );
+        session.Remember([Secret.Create("pin", "482910")]);
+        using var abort = new CancellationTokenSource();
+
+        var run = session.Agent.ActAsync("add a todo", null, abort.Token);
+        await EventuallyAsync(() =>
+            Assert.Contains(agent.Log(), entry => entry["call"]?.GetValue<string>() == "screenshot")
+        );
+        await abort.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+
+        var transcript = Transcripts(root, session);
+        Assert.Contains("> ", transcript, StringComparison.Ordinal);
+        Assert.Matches("tool call: type\\(\\{\"target\":\"[^\"]+\",\"value\":\"pin <secret:pin> xxx", transcript);
+        Assert.DoesNotContain("482910", transcript, StringComparison.Ordinal);
+        Assert.Matches("x…\\[truncated\\]\\)\n\\[type\\] Typed into", transcript);
+        Assert.Matches(
+            "tool call: type_param\\(\\{\"target\":\"[^\"]+\",\"param\":\"/title\"\\}\\)\n\\[type_param\\] error: type_param failed: this step declares no fresh inputs",
+            transcript
+        );
+        Assert.Matches("\\[screenshot, [1-9][0-9]* bytes\\]", transcript);
+    }
+
+    [Fact]
+    public async Task Partial_Tells_a_step_that_only_verifies_which_tools_work_and_why_the_replay_stopped_and_asks_a_recorded_one_for_verify()
+    {
+        // Partial: the port has no verify-only step and no recorded verify checks yet (#4486), so upstream's verify-only step is two
+        // steps here: an act handed an end-mismatch prefix, and an assertion, which also offers only the reading tools.
+        var agent = Scripted(_directory, Turns([Pass], [Pass]));
+        var prefixed = new PrefixingExecutor(
+            agent.Executor,
+            new ReplayedPrefix(["tap button \"Add\""], 1, ReplayHandOffReason.EndMismatch)
+        );
+        await using var session = await StartAsync(prefixed, new TodoPage().World());
+
+        await session.Agent.ActAsync("add a todo");
+        await session.Agent.AssertAsync("the list shows a todo");
+
+        var prompts = agent.Prompts();
+        Assert.Contains(
+            "tap button \"Add\". Every recorded action ran, but the runner could not confirm the recorded outcome. Continue from the current screen; do not redo them.",
+            prompts[0],
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "Only these tools work in this step: observe, scroll_to, scroll, screenshot, complete_step.",
+            prompts[1],
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain("Not offered in this step", prompts[1], StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Stops_a_step_whose_agent_runs_a_tool_of_its_own_without_asking_before_it_acts_on_what_it_read()
     {
         var root = Path.Combine(_directory, "project");
@@ -1354,7 +1429,7 @@ public sealed class AcpTests : IDisposable
 
         var prompt = Assert.Single(agent.Prompts());
         Assert.Contains(
-            "A cached replay started this step and stopped (action-uncertain) before any recorded action completed.",
+            "A cached replay started this step, and no recorded action completed. It stopped because the next recorded action failed, and it may still have taken effect.",
             prompt,
             StringComparison.Ordinal
         );
@@ -1482,7 +1557,7 @@ public sealed class AcpTests : IDisposable
         Assert.Single(sessions);
         Assert.Contains("seedCart", sessions[0]);
         Assert.Contains(
-            "type_param (this step declares no fresh inputs), seedCart (seedCart is not available in this step).",
+            "type_param (this step declares no fresh inputs), seedCart.",
             agent.Prompts()[2],
             StringComparison.Ordinal
         );
