@@ -667,6 +667,10 @@ internal static partial class Runner
                 : null
         );
         var workers = new WorkerFixturePool(workerTarget);
+        // What the tests and their hooks write is the run's, told as `output` (upstream's worker captures it while a reporter or viewer listens).
+        using var captured = RunEvents.HasSubscribers
+            ? OutputCapture.CaptureOutput(workerTarget.Name, config.AllSecrets)
+            : null;
         string ResultIdOf(InMemoryTest test, string title, int repeat = 0) =>
             AttemptReport.ResultId(
                 test.File ?? options.Tests.File,
@@ -732,7 +736,7 @@ internal static partial class Runner
             }
 
             var redact = Redactor.For(config.AllSecrets).Redact;
-            Console.Error.WriteLine($"e2e: {redact(failure.Message)}");
+            E2E.OutputCapture.Error.WriteLine($"e2e: {redact(failure.Message)}");
             strayBetweenErrors.Enqueue(
                 (
                     ReportError.Of(ErrorSerializer.Serialize(failure, config.ProjectRoot, redact)),
@@ -765,7 +769,7 @@ internal static partial class Runner
         var suiteAttempts = new SuiteAttemptContext(
             new InMemorySuiteAttemptHost(workerTarget, workers, (phase, failure) =>
             {
-                Console.Error.WriteLine(
+                E2E.OutputCapture.Error.WriteLine(
                     phase == "cleanup"
                         ? $"e2e: worker fixture teardown failed: {Redactor.For(config.AllSecrets).Redact(failure.Message)}"
                         : $"e2e: {phase} failed: {Redactor.For(config.AllSecrets).Redact(failure.Message)}"
@@ -1641,7 +1645,7 @@ internal static partial class Runner
                 Env = options.Env ?? PreparedEngines.ProcessEnvironment(),
                 CleanupTimeout = E2EDefaults.CleanupTimeout,
                 Notice = (target, line) =>
-                    Console.Error.WriteLine($"e2e: {target}: {Redactor.For(config.AllSecrets).Redact(line)}"),
+                    E2E.OutputCapture.Error.WriteLine($"e2e: {target}: {Redactor.For(config.AllSecrets).Redact(line)}"),
                 OnFailure = failure =>
                 {
                     // The targets finish concurrently.
@@ -1862,7 +1866,9 @@ internal static partial class Runner
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Console.Error.WriteLine("e2e: the trace pages could not be written: " + redactor.Redact(ex.Message));
+            E2E.OutputCapture.Error.WriteLine(
+                "e2e: the trace pages could not be written: " + redactor.Redact(ex.Message)
+            );
         }
     }
 
@@ -1955,7 +1961,9 @@ internal static partial class Runner
             yield break;
         }
 
-        Console.Error.WriteLine($"e2e: afterAll failed: {Redactor.For(config.AllSecrets).Redact(failure.Message)}");
+        E2E.OutputCapture.Error.WriteLine(
+            $"e2e: afterAll failed: {Redactor.For(config.AllSecrets).Redact(failure.Message)}"
+        );
         yield return ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category);
     }
 
@@ -3210,6 +3218,6 @@ internal static partial class Runner
             name = reporter.GetType().Name;
         }
 
-        Console.Error.WriteLine($"e2e: reporter \"{name}\" {detail}");
+        E2E.OutputCapture.Error.WriteLine($"e2e: reporter \"{name}\" {detail}");
     }
 }

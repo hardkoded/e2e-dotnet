@@ -13,6 +13,9 @@ internal sealed record PublishedAttempt
     /// <summary>The attempt's id.</summary>
     public required string AttemptId { get; init; }
 
+    /// <summary>Where what the attempt writes to the console goes (upstream's <c>pairInFlight</c>); null for an attempt that reports no events.</summary>
+    public E2E.AttemptOutput? Output { get; init; }
+
     /// <summary>
     /// Moves this attempt's timeout to what the update makes of the one in force (upstream's <c>setTimeout(update)</c>); false once the attempt ended or
     /// its timeout fired. Null where the attempt has no timeout to move, as in a hosted session.

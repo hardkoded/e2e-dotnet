@@ -79,7 +79,7 @@ internal interface IClosingHandoff
 internal static class HostLifecycle
 {
     /// <summary>The process warning channel for a message with no listener. Upstream's <c>process.emitWarning()</c>.</summary>
-    public static void WarnToProcess(string message) => Console.Error.WriteLine("e2e: [warning] " + message);
+    public static void WarnToProcess(string message) => E2E.OutputCapture.Error.WriteLine("e2e: [warning] " + message);
 
     /// <summary>
     /// Runs <paramref name="open"/> with the host's output directory: <paramref name="given"/>, else a fresh temporary one named after

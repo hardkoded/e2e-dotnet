@@ -40,6 +40,7 @@ internal sealed class ReporterRunKit : IDisposable
         ResolvedConfig? config = null,
         bool serialGroup = false,
         string? method = null,
+        bool offersGuests = false,
         int repeat = 0
     ) =>
         await E2ESession.StartAsync(
@@ -58,6 +59,7 @@ internal sealed class ReporterRunKit : IDisposable
                 Config = config,
                 SerialGroup = serialGroup,
                 TestMethod = method,
+                OffersGuests = offersGuests,
                 Repeat = repeat,
             }
         );

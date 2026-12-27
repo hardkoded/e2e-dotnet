@@ -348,7 +348,7 @@ public sealed class PollExpectation<T>
 
             if (Interlocked.Exchange(ref s_warnedInterval, 1) == 0)
             {
-                Console.Error.WriteLine(
+                E2E.OutputCapture.Error.WriteLine(
                     "e2e: [warning] expect.poll interval is deprecated. Pass Intervals with one pause."
                 );
             }

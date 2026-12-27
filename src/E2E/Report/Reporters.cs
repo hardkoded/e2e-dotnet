@@ -113,7 +113,7 @@ internal static class Reporters
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                Console.Error.WriteLine(
+                E2E.OutputCapture.Error.WriteLine(
                     $"e2e: reporter \"{entry.Name}\" could not be created: {(ex is TargetInvocationException { InnerException: { } inner } ? inner : ex).Message}"
                 );
             }
