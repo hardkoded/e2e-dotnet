@@ -190,7 +190,7 @@ public void Slow(bool condition = true, string? reason = null)
 Triples the running test's timeout in force when `condition` holds, as Playwright's `test.slow()` does (upstream's
 `test.slow(condition, reason)`): once per attempt, so a second call does nothing, and a retry is slowed again. After
 [SetTimeout(TimeSpan)](#E2E_NUnit_E2ETest_SetTimeout_System_TimeSpan_) it triples that timeout. `reason` is not reported. It follows [SetTimeout(TimeSpan)](#E2E_NUnit_E2ETest_SetTimeout_System_TimeSpan_)'s rules: a call from a
-teardown, a hosted session, or code the test left running after it ended is a test error, `INVALID_ARGUMENT`, and a call outside a test throws
+teardown or code the test left running after it ended is a test error, `INVALID_ARGUMENT`, and a call outside a test throws
 [InvalidOperationException](https://learn.microsoft.com/dotnet/api/system.invalidoperationexception) where upstream has `COLLECTION_ERROR`.
 
 **Parameters**

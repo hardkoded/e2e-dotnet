@@ -145,7 +145,7 @@ public sealed class StepRecorderGroupTests
     public async Task Redacts_a_provider_key_its_body_set_and_then_quoted_in_the_error_it_threw()
     {
         const string key = "sk-step-body-4c1e9a7f2b6d8035e1";
-        var steps = new StepRecorder("a", new StepRecorderOptions { Redact = global::E2E.OpenSession.Redact });
+        var steps = new StepRecorder("a", new StepRecorderOptions { Redact = Secrecy.Redact });
         var before = Environment.GetEnvironmentVariable("OPENAI_API_KEY");
         try
         {

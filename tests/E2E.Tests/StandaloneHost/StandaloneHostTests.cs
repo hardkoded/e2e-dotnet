@@ -8,7 +8,7 @@ using E2E.Tests.ReportJson;
 namespace E2E.Tests.StandaloneHost;
 
 /// <summary>
-/// .NET-only: upstream tests its standalone host through <c>openHost</c> (<c>open-host-lifecycle</c>, <c>engine-target</c>), and has no
+/// .NET-only: upstream tested its standalone host through <c>openHost</c> (<c>open-host-lifecycle</c>, <c>engine-target</c>), and has no
 /// <c>it</c> for the end of the process, for the environment prepare hands the worker, for a caller who cancels while a hook that
 /// ignores its token is still leasing, or for the blocked reservation it leaves until it settles. A hosted device bills until it is released,
 /// so each way an attempt can end must finish the engine once.

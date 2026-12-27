@@ -68,7 +68,7 @@ internal sealed class AttemptOutput(string target, OutputPair pair)
 /// </summary>
 internal sealed class LedgeredStream(Func<Redactor> own)
 {
-    private readonly StreamRedactor _process = new(OpenSession.CurrentRedactor);
+    private readonly StreamRedactor _process = new(Secrecy.CurrentRedactor);
     private readonly StreamRedactor _own = new(own);
 
     public string Push(string text) => _own.Push(_process.Push(text));

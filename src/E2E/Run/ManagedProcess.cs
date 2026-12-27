@@ -1097,7 +1097,7 @@ internal sealed partial class ManagedProcess : IAsyncDisposable
     /// <summary>Every secret value the process knows: the process ledger's own values, plus the ones the sessions beside it share.</summary>
     private static IEnumerable<(string Name, string Value)> ProcessSecretEntries()
     {
-        foreach (var entry in OpenSession.Entries())
+        foreach (var entry in Secrecy.ProcessEntries())
         {
             yield return entry;
         }

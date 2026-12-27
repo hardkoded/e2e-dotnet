@@ -810,7 +810,7 @@ public E2EConfig WithTarget(string name, EngineHandle engine)
 A copy of the config whose target `name` runs the engine handle, in place of the target of the same name (which keeps its app, trace, and
 video) or after the others when none has it (upstream's `engine` of a target, `defineEngine(...)`).
 .NET-only: the config file cannot hold an engine, so code puts one in a target. The runner, `E2EFixture`,
-`E2EHost.OpenAsync`, explore, mcp, and doctor run a handle target as it is. The target's platform is the
+explore, mcp, and doctor run a handle target as it is. The target's platform is the
 handle's, which every engine declares.
 
 **Parameters**

@@ -726,7 +726,6 @@ internal sealed class MadeContexts : IContextMaker
             FailOnAppErrorFromTest = false,
             Overrides = overrides,
             HoldSecrets = holdSecrets,
-            PublishesAttempt = false,
             LaunchesSerialGroup = false,
             EmitRunEvents = false,
             OnProgress = null,

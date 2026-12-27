@@ -556,7 +556,7 @@ public static class Launch
                                     OnStartupCleanup = onStartupCleanup,
                                     Notice = onEvent is null
                                         ? null
-                                        : (_, message) => onEvent(new SessionEvent.Notice(OpenSession.Redact(message))),
+                                        : (_, message) => onEvent(new SessionEvent.Notice(Secrecy.Redact(message))),
                                 }
                             )
                             .ConfigureAwait(false);
@@ -775,7 +775,7 @@ public sealed class PreparedEngine : IAsyncDisposable
             }
         }
 
-        if (name is not null && !string.Equals(OpenSession.Redact(name), name, StringComparison.Ordinal))
+        if (name is not null && !string.Equals(Secrecy.Redact(name), name, StringComparison.Ordinal))
         {
             throw new TestException("INVALID_ARGUMENT", "launch() name must not contain a secret");
         }

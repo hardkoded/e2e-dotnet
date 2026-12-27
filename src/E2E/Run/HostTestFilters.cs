@@ -555,7 +555,7 @@ internal static class HostTestFilters
             config.Credentials
         );
         // The needs check runs with the other load checks, so a target with a need that is not a service fails here too, even on a
-        // runtime config path that the config resolver did not run (E2EHost, the mcp session, programmatic services).
+        // runtime config path that the config resolver did not run (the mcp session, programmatic services).
         ResolvedConfig.CheckTargetNeeds(config);
         return new()
         {
