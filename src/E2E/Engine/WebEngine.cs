@@ -12140,7 +12140,35 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
             var frame = await PageWorld.OwnerFrameAsync(element).ConfigureAwait(false);
             budget.ThrowIfExpired();
-            if (frame is null || !await LiesOverFrameAsync(element, frame).ConfigureAwait(false))
+            if (frame is null)
+            {
+                return false;
+            }
+
+            // A display: contents element has no box of its own, and Playwright's click neither scrolls its content into view nor always
+            // aims at content that is drawn: it is pressed where upstream's <c>actionableTarget</c> aims it.
+            if (
+                position is null
+                && await PageWorld
+                    .ElementEvaluateAsync<bool>(
+                        element,
+                        "(element) => element.ownerDocument.defaultView.getComputedStyle(element).display === 'contents'"
+                    )
+                    .ConfigureAwait(false)
+            )
+            {
+                var aimed = await WebTouch
+                    .ActionableTargetAsync(Page, element, budget, enabled: true, scroll: true, () =>
+                        _dialogs.HasOpenDialog
+                    )
+                    .ConfigureAwait(false);
+                budget.ThrowIfExpired();
+                await Page.Mouse.MoveAsync((float)aimed.Point.X, (float)aimed.Point.Y).ConfigureAwait(false);
+                await PressAsync(Page, press, budget).ConfigureAwait(false);
+                return true;
+            }
+
+            if (!await LiesOverFrameAsync(element, frame).ConfigureAwait(false))
             {
                 return false;
             }
