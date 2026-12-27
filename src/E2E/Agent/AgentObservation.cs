@@ -442,7 +442,7 @@ internal static partial class AgentObservation
 
     private static string? RootIdOf(SessionObservation observation)
     {
-        if (observation.Tree is { } root && !EngineHandleAdapter.IsAddedRoot(root))
+        if (observation.Tree is { IsAddedRoot: false } root)
         {
             return root.Ref.Id;
         }

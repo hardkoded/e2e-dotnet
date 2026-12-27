@@ -25,7 +25,7 @@ internal static class SessionObservations
         observation.Tree switch
         {
             null => [],
-            var tree when EngineHandleAdapter.IsAddedRoot(tree) => tree.Children ?? [],
+            { IsAddedRoot: true } tree => tree.Children ?? [],
             var tree => [tree],
         };
 
