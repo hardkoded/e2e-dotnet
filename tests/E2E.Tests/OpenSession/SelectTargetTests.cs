@@ -4,7 +4,7 @@
 
 namespace E2E.Tests.OpenSession;
 
-/// <summary>.NET-only: upstream has no test of <c>selectTarget</c> (<c>run/select-target.ts</c>) of its own; its behavior is checked through <c>openHost</c>.</summary>
+/// <summary>.NET-only: upstream has no test of <c>selectTarget</c> (<c>mcp/attempt.ts</c>) of its own.</summary>
 public sealed class SelectTargetTests
 {
     private static TargetConfig Target(string name) =>
@@ -19,11 +19,11 @@ public sealed class SelectTargetTests
     public void Needs_a_name_when_the_config_declares_several_targets()
     {
         var error = Assert.Throws<ConfigurationException>(() =>
-            SelectTarget.Select([Target("one"), Target("two")], null, "pass `target` to openHost")
+            SelectTarget.Select([Target("one"), Target("two")], null, "pass target to open_session")
         );
         Assert.Equal("TARGET_REQUIRED", error.Code);
         Assert.Contains("\"one\", \"two\"", error.Message, StringComparison.Ordinal);
-        Assert.Contains("pass `target` to openHost", error.Message, StringComparison.Ordinal);
+        Assert.Contains("pass target to open_session", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]

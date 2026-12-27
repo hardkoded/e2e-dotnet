@@ -49,9 +49,7 @@ internal sealed class HostOutput
                 if (attempt >= RemoveRetries)
                 {
                     _warn(
-                        OpenSession.Redact(
-                            $"Could not remove temporary artifacts directory \"{Dir}\" ({cause.Message})"
-                        )
+                        Secrecy.Redact($"Could not remove temporary artifacts directory \"{Dir}\" ({cause.Message})")
                     );
                     return;
                 }

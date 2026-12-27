@@ -108,7 +108,7 @@ public abstract class E2ETest : E2EFixture, ITestEndEventReceiver, ITestRegister
     /// Triples the running test's timeout in force when <paramref name="condition"/> holds, as Playwright's <c>test.slow()</c> does (upstream's
     /// <c>test.slow(condition, reason)</c>): once per attempt, so a second call does nothing, and a retry is slowed again. After
     /// <see cref="SetTimeout"/> it triples that timeout. <paramref name="reason"/> is not reported. It follows <see cref="SetTimeout"/>'s rules: a call from a
-    /// teardown, a hosted session, or code the test left running after it ended is a test error, <c>INVALID_ARGUMENT</c>, and a call outside a test throws
+    /// teardown or code the test left running after it ended is a test error, <c>INVALID_ARGUMENT</c>, and a call outside a test throws
     /// <see cref="InvalidOperationException"/> where upstream has <c>COLLECTION_ERROR</c>.
     /// </summary>
     public void Slow(bool condition = true, string? reason = null)

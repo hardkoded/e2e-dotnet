@@ -212,7 +212,7 @@ public sealed class TheSessionSeamTests
                 text =>
                 {
                     Secrecy.RegisterProviderKeys();
-                    return global::E2E.OpenSession.Redact(text);
+                    return Secrecy.Redact(text);
                 }
             );
             Assert.DoesNotContain(

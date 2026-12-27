@@ -126,7 +126,7 @@ public sealed class TheProviderKeyVariablesTheRunRedactsTests : IDisposable
     {
         var key = $"key-for-{name.ToLowerInvariant()}-0123456789";
         ProviderKeys.RegisterProviderKeys(new Dictionary<string, string?> { [name] = key });
-        Assert.Equal($"rejected <secret:{name}>", global::E2E.OpenSession.Redact($"rejected {key}"));
+        Assert.Equal($"rejected <secret:{name}>", Secrecy.Redact($"rejected {key}"));
     }
 
     [Theory]
@@ -135,7 +135,7 @@ public sealed class TheProviderKeyVariablesTheRunRedactsTests : IDisposable
     {
         var key = $"key-for-{name.ToLowerInvariant()}-0123456789";
         ProviderKeys.RegisterProviderKeys(new Dictionary<string, string?> { [name] = key });
-        Assert.Equal($"<secret:{name}>", global::E2E.OpenSession.Redact(key));
+        Assert.Equal($"<secret:{name}>", Secrecy.Redact(key));
     }
 
     [Theory]
@@ -144,7 +144,7 @@ public sealed class TheProviderKeyVariablesTheRunRedactsTests : IDisposable
     {
         var value = $"value-of-{name.ToLowerInvariant()}-0123456789";
         ProviderKeys.RegisterProviderKeys(new Dictionary<string, string?> { [name] = value });
-        Assert.Equal(value, global::E2E.OpenSession.Redact(value));
+        Assert.Equal(value, Secrecy.Redact(value));
     }
 
     [Fact]

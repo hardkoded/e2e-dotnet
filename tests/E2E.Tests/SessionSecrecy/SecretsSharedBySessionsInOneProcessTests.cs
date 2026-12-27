@@ -118,7 +118,7 @@ public sealed class SecretsSharedBySessionsInOneProcessTests : IDisposable
         Assert.Equal($"saw {value}", before.Redactor.Redact($"saw {value}"));
         Assert.Equal($"saw {value}", after.Redactor.Redact($"saw {value}"));
         // Text the process emits stays covered: the process ledger keeps every value it met.
-        Assert.Equal("log <secret:invite>", global::E2E.OpenSession.Redact($"log {value}"));
+        Assert.Equal("log <secret:invite>", Secrecy.Redact($"log {value}"));
     }
 
     [Fact]
@@ -141,7 +141,7 @@ public sealed class SecretsSharedBySessionsInOneProcessTests : IDisposable
         release.SetResult();
         Assert.Equal(value, (await pending).Value);
         Assert.Equal("<secret:token>", own.Redactor.Redact(value));
-        Assert.Equal("<secret:token>", global::E2E.OpenSession.Redact(value));
+        Assert.Equal("<secret:token>", Secrecy.Redact(value));
         Assert.Equal(value, other.Redactor.Redact(value));
         Assert.Equal(value, Secrecy.SessionLedger(NewSession(), new List<Secret>()).Redactor.Redact(value));
     }
@@ -151,7 +151,7 @@ public sealed class SecretsSharedBySessionsInOneProcessTests : IDisposable
     {
         const string value = "declared-by-the-run-9902";
         var before = NewSession();
-        global::E2E.OpenSession.RegisterStaticSecrets([Secret.Create("run", value)]);
+        Secrecy.RegisterStaticSecrets([Secret.Create("run", value)]);
         Assert.Equal("<secret:run>", before.Redactor.Redact(value));
         Assert.Equal("<secret:run>", NewSession().Redactor.Redact(value));
     }
@@ -178,7 +178,7 @@ public sealed class SecretsSharedBySessionsInOneProcessTests : IDisposable
     [Fact]
     public void Rebuilds_a_ledger_only_when_a_value_appears_or_disappears_not_when_one_more_owner_shares_a_value_already_there()
     {
-        global::E2E.OpenSession.RegisterStaticSecrets([Secret.Create("token", "shared-by-every-session-4471")]);
+        Secrecy.RegisterStaticSecrets([Secret.Create("token", "shared-by-every-session-4471")]);
         var watching = NewSession();
         _ = watching.Redactor.Redact("warm");
         var built = watching.Redactor;
@@ -203,7 +203,6 @@ public sealed class SecretsSharedBySessionsInOneProcessTests : IDisposable
             var assembly = other.LoadFromAssemblyPath(typeof(Secrecy).Assembly.Location);
             Assert.NotSame(typeof(Secrecy).Assembly, assembly);
             var copySecrecy = assembly.GetType("E2E.Secrecy")!;
-            var copyOpenSession = assembly.GetType("E2E.OpenSession")!;
             var copySecret = assembly.GetType("E2E.Secret")!;
             Assert.NotSame(typeof(Secrecy), copySecrecy);
 
@@ -218,7 +217,7 @@ public sealed class SecretsSharedBySessionsInOneProcessTests : IDisposable
             secrets.SetValue(secret, 0);
             var withdraw = (Action)shareStatic.Invoke(null, [secrets])!;
             Assert.Equal("<secret:other>", mine.Redactor.Redact(fromCopy));
-            Assert.Equal("<secret:other>", global::E2E.OpenSession.Redact(fromCopy));
+            Assert.Equal("<secret:other>", Secrecy.Redact(fromCopy));
             withdraw();
             Assert.Equal(fromCopy, mine.Redactor.Redact(fromCopy));
 
@@ -227,8 +226,8 @@ public sealed class SecretsSharedBySessionsInOneProcessTests : IDisposable
             var theirs = Activator.CreateInstance(copyScope)!;
             copyScope.GetProperty("SharesSecrets")!.SetValue(theirs, true);
             const string fromHere = "declared-in-this-copy-7245";
-            global::E2E.OpenSession.RegisterStaticSecrets([Secret.Create("here", fromHere)]);
-            var copyRedact = copyOpenSession.GetMethod(
+            Secrecy.RegisterStaticSecrets([Secret.Create("here", fromHere)]);
+            var copyRedact = copySecrecy.GetMethod(
                 "Redact",
                 BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic
             )!;

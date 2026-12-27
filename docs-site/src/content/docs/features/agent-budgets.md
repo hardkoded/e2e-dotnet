@@ -5,7 +5,7 @@ sidebar:
   label: "Observation limits"
 ---
 
-The agent sends the model a redacted text snapshot of the screen plus your `context`. Three limits keep that request inside the model's window. Set them under `agents.<name>` in `e2e.config.json`; `AgentOptions`, `E2ESessionOptions`, and the fixture take the same values as `MaxObservationBytes`, `MaxInputTokens`, and `MaxContextBytes`.
+The agent sends the model a redacted text snapshot of the screen plus your `context`. Three limits keep that request inside the model's window. Set them under `agents.<name>` in `e2e.config.json`; `AgentOptions` and the fixture take the same values as `MaxObservationBytes`, `MaxInputTokens`, and `MaxContextBytes`.
 
 | Limit | Default | What it caps |
 | --- | ---: | --- |

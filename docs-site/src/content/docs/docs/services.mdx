@@ -3,7 +3,7 @@ title: Services
 description: "Start dependencies such as an email API before your app runs with e2e services, and use them from your .NET tests."
 ---
 
-A service starts something your tests need, like an email API, a database, an OAuth provider, a tunnel, or your app itself. Build your own with `Define.DefineService`, or use [`Define.Server`](#run-a-server-as-a-service) for a server you start with a command. Services start before the tests and stop after them. You can use them in a test run and `e2e explore`, and in [`e2e mcp` and `E2EHost.OpenAsync`](#services-in-e2e-mcp-and-e2ehostopenasync). This ports upstream's `defineService`, `services`, and the `services` fixture (`docs/services.mdx`).
+A service starts something your tests need, like an email API, a database, an OAuth provider, a tunnel, or your app itself. Build your own with `Define.DefineService`, or use [`Define.Server`](#run-a-server-as-a-service) for a server you start with a command. Services start before the tests and stop after them. You can use them in a test run and `e2e explore`, and in [`e2e mcp`](#services-in-e2e-mcp). This ports upstream's `defineService`, `services`, and the `services` fixture (`docs/services.mdx`).
 
 A service is code, so the config file cannot hold one. Set it on the config in code, as you set a secret provider.
 
@@ -256,13 +256,13 @@ A service that's slow to start or stop might need more time. Pass the timeouts a
 - `Start` does not reach its yield within `startupTimeout`.
 - Another service fails to start while this one is still starting.
 - Ctrl+C is pressed during startup in a test run, `e2e explore`, or `e2e mcp`.
-- The `open_session` call, or the token passed to `E2EHost.OpenAsync`, is cancelled during startup, and no other session is waiting for the same service.
+- The `open_session` call is cancelled during startup, and no other session is waiting for the same service.
 - The code after the yield does not finish within `shutdownTimeout`.
 - Ctrl+C is pressed a second time in a test run or `e2e explore`, during the tests or while services are stopping.
 
 A `Define.Server` service stops once its process has exited, so its port is free again.
 
-`context` also has `ProjectRoot`, `Env` (the environment of the run: a fixture's `RunEnvironment`, `OpenHostOptions.Env`, or the process's), `Notice(message)` to print a progress line with the service's name in front, and `Fail(cause)` to report that the service broke after it yielded. Runs in one process with different environments do not share a service: each starts its own.
+`context` also has `ProjectRoot`, `Env` (the environment of the run: a fixture's `RunEnvironment`, or the process's), `Notice(message)` to print a progress line with the service's name in front, and `Fail(cause)` to report that the service broke after it yielded. Runs in one process with different environments do not share a service: each starts its own.
 
 For the context members, see [`ServiceStartContext`](/api/E2E/ServiceStartContext/).
 
@@ -275,9 +275,9 @@ The [error reference](/reference/errors) lists the failure codes:
 - `SERVICE_STOP_FAILED`: the code after the yield threw, yielded a second time, or did not finish within `shutdownTimeout`. It is a cleanup error. A service that fails to stop never skips the ones before it.
 - Runtime crash via `context.Fail(cause)`: after the yield, the targets that depend on the service run no more tests (`APP_UNREACHABLE` for errors that are not e2e errors). See [When a server exits during a run](#when-a-server-exits-during-a-run). In `e2e mcp` it logs a warning, and the next session starts the service again.
 
-## Services in `e2e mcp` and `E2EHost.OpenAsync`
+## Services in `e2e mcp`
 
-`e2e mcp` starts each service that a session's target sees or needs with the first session that needs it, shares that service with the sessions that need it, and stops it after the last one closes. A service with `autoStart: false` starts when the first session opens for a target that lists it in `needs`, and stops when the last session using it closes. A session's opening text names only the services it sees. An app command holds the services its `env` function read until the command stops, so closing a session never stops a service a command running for another session still uses. If you edit the config while sessions are open, the running services don't change: a new session joins a running service as it is, and your changes to it apply after the last session using it closes and a new one opens. Each host `E2EHost.OpenAsync` opens starts its own service instance, and `Close` stops the app, then the services. A session reads the values through its test context.
+`e2e mcp` starts each service that a session's target sees or needs with the first session that needs it, shares that service with the sessions that need it, and stops it after the last one closes. A service with `autoStart: false` starts when the first session opens for a target that lists it in `needs`, and stops when the last session using it closes. A session's opening text names only the services it sees. An app command holds the services its `env` function read until the command stops, so closing a session never stops a service a command running for another session still uses. If you edit the config while sessions are open, the running services don't change: a new session joins a running service as it is, and your changes to it apply after the last session using it closes and a new one opens. A session reads the values through its test context.
 
 ## What you can build with services
 

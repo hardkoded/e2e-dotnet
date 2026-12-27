@@ -4,7 +4,7 @@
 
 namespace E2E;
 
-/// <summary>The target a session opens: named, or the only one the config declares. Upstream's <c>run/select-target.ts</c>.</summary>
+/// <summary>The target a session opens: named, or the only one the config declares. Upstream's <c>selectTarget</c> (<c>mcp/attempt.ts</c>).</summary>
 internal static class SelectTarget
 {
     /// <summary>

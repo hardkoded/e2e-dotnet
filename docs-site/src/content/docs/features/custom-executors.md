@@ -35,9 +35,8 @@ of other keys or that cuts or keeps text before the run sees it:
 | `ProviderKeys.RedactProviderKeys(text)` | Text the run already redacted, such as an `AnswerAsync` question, right before it leaves: only the provider keys known now. |
 | `ProviderKeys.RedactStepText(context, text)` | Text you send your agent that the run did not build, such as a prompt with your own `System`: the step's secrets and the provider keys known now, and no value an earlier test learned. Call it right before the text leaves. |
 
-Set one as `AgentOptions.Executor` for a named agent,
-`E2ESessionOptions.AgentExecutor` for the default agent, or override
-`AgentExecutor` in the fixture. A config file cannot hold one:
+Set one as `AgentOptions.Executor` for a named agent, or override
+`AgentExecutor` in the fixture for the default agent. A config file cannot hold one:
 `E2EConfig.WithExecutor(executor, agent)` puts one on a loaded config. The
 entry still takes `Model`, `Judge`, `Context`, and the budgets, and refuses
 `System` and `Tools` beside an executor (`INVALID_CONFIG`): pass those to the

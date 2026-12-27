@@ -750,7 +750,7 @@ internal sealed class EngineSessions
                 // The process ledger learns them too, so a restore failure quoting one is sanitized at the launch boundary, as a resolved secret's is.
                 foreach (var (secretName, secretValue) in saved.Secrets)
                 {
-                    OpenSession.Learned(secretName, secretValue);
+                    Secrecy.Learned(secretName, secretValue);
                 }
                 await LaunchStep("restoring the session", signal, launchSignal =>
                         target.RestoreState!(

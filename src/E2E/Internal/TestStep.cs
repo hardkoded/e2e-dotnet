@@ -9,7 +9,7 @@ internal static class TestStep
 {
     /// <summary>
     /// Runs <paramref name="body"/> as one named step of the running test and returns what it returns (upstream's <c>runTestStep</c>). Where no report
-    /// takes steps (a worker fixture, a hosted session), <paramref name="body"/> just runs. Outside a test the call throws
+    /// takes steps (a worker fixture), <paramref name="body"/> just runs. Outside a test the call throws
     /// <see cref="InvalidOperationException"/> where upstream has <c>COLLECTION_ERROR</c>, and from work a test left running it is cancelled.
     /// </summary>
     internal static async Task<T> RunAsync<T>(string title, Func<Task<T>> body)
