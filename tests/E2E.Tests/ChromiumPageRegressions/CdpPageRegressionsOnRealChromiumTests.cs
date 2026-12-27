@@ -521,6 +521,102 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData("/flees-pointer")]
+    public async Task Partial_Presses_nothing_on_a_button_that_keeps_refusing_the_pointer_as_it_enters(string route)
+    {
+        await using var own = await TabAsync(route);
+        var button = await own.OnlyAsync(ByRole("button", "Save"));
+
+        var error = await Assert.ThrowsAsync<EngineException>(() =>
+            own.PerformAsync(button, new LocatorAction.Tap(), timeoutMs: 1_000)
+        );
+
+        Assert.Equal("NOT_ACTIONABLE", error.Code);
+        Assert.Equal(0, await own.Page.EvaluateAsync<int>("globalThis.taps"));
+
+        // Upstream reads the buttons its CDP mouse holds. Here the page reads them off the next move.
+        await own.Page.EvaluateAsync(
+            "() => addEventListener('mousemove', (event) => { globalThis.held = event.buttons; }, true)"
+        );
+        await own.Page.Mouse.MoveAsync(1, 1);
+        Assert.Equal(0, await own.Page.EvaluateAsync<int>("globalThis.held"));
+    }
+
+    [Theory]
+    [InlineData("tap")]
+    [InlineData("doubleTap")]
+    public async Task Partial_Presses_once_on_a_x_when_a_window_capture_pointerdown_handler_disables_the_button_for_the_press(
+        string kind
+    )
+    {
+        await using var own = await TabAsync("/plain");
+        await own.SetBodyAsync("<button>Place order</button>");
+        await own.Page.EvaluateAsync(
+            """
+            () => {
+              globalThis.orders = 0;
+              window.addEventListener('pointerdown', (event) => {
+                const button = event.target.closest('button');
+                if (!button || button.disabled) return;
+                globalThis.orders += 1;
+                button.disabled = true;
+                setTimeout(() => { button.disabled = false; }, 1_000);
+              }, true);
+            }
+            """
+        );
+        var button = await own.OnlyAsync(ByRole("button", "Place order"));
+
+        await own.PerformAsync(
+            button,
+            kind == "tap" ? new LocatorAction.Tap() : new LocatorAction.DoubleTap(),
+            timeoutMs: 3_000
+        );
+
+        Assert.Equal(1, await own.Page.EvaluateAsync<int>("globalThis.orders"));
+    }
+
+    [Fact]
+    public async Task Fills_an_editing_host_whose_focus_handler_moves_focus_to_an_editable_block_inside_it_but_not_to_a_non_editable_control_or_a_nested_field_inside_it()
+    {
+        await using var own = await TabAsync("/plain");
+        await own.SetBodyAsync(
+            """<input id="other"><div id="editor" contenteditable onfocus="line.focus()"><p id="line" tabindex="0">Draft</p></div><div id="widget" contenteditable onfocus="pick.focus()"><button id="pick" contenteditable="false">Pick</button>Draft</div><div id="embed" contenteditable onfocus="field.focus()">Draft<input id="field"></div>"""
+        );
+        Task<string> ReadAsync(string expression) => own.Page.EvaluateAsync<string>("() => String(" + expression + ")");
+        async Task FocusOtherAsync() => await own.Page.EvaluateAsync("() => document.querySelector('#other').focus()");
+        async Task RefusesAsync(string selector, string value)
+        {
+            var node = await own.OnlyAsync(selector);
+            var error = await Assert.ThrowsAsync<EngineException>(() =>
+                own.PerformAsync(node, new LocatorAction.Fill(value, false))
+            );
+            Assert.Equal("NOT_ACTIONABLE", error.Code);
+        }
+
+        await own.PerformAsync(await own.OnlyAsync("#editor"), new LocatorAction.Fill("New", false));
+        Assert.Equal(
+            "New,",
+            await ReadAsync("[document.querySelector('#editor').textContent, document.querySelector('#other').value]")
+        );
+
+        await FocusOtherAsync();
+        await RefusesAsync("#widget", "New");
+        Assert.Equal("PickDraft", await ReadAsync("document.querySelector('#widget').textContent"));
+
+        foreach (var value in new[] { "New", "" })
+        {
+            await FocusOtherAsync();
+            await RefusesAsync("#embed", value);
+        }
+
+        Assert.Equal(
+            "Draft,",
+            await ReadAsync("[document.querySelector('#embed').textContent, document.querySelector('#field').value]")
+        );
+    }
+
+    [Theory]
     [InlineData("/busy-on-hover", null)]
     [InlineData("/busy-on-hover-frame", "#f")]
     public async Task Still_taps_a_button_that_marks_itself_aria_disabled_as_the_pointer_enters(
