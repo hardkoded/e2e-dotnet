@@ -329,11 +329,9 @@ public static partial class DesktopEngine
                 new EngineFixtureContext(
                     focused,
                     () =>
-                        OperationContext.Test with
-                        {
-                            Timeout = focused.ActionTimeout,
-                            Signal = focused.Steps?.PhaseSignal ?? default,
-                        },
+                        (OperationContext.Test with { Timeout = focused.ActionTimeout }).WithSignal(
+                            focused.Steps?.PhaseSignal ?? default
+                        ),
                     held.AttemptId ?? ""
                 ),
             focused.ActionTimeout
