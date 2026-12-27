@@ -31,6 +31,7 @@
     <InternalsVisibleTo Include="E2E.TUnit.Tests" />
     <InternalsVisibleTo Include="E2E.XUnit.V3.Tests" />
     <InternalsVisibleTo Include="E2E.Cli.Tests" />
+    <InternalsVisibleTo Include="E2E.MobileExperimental" />
     <InternalsVisibleTo Include="E2E.Mobile" />
     <InternalsVisibleTo Include="E2E.Mobile.Tests" />
     <InternalsVisibleTo Include="E2E.Mobile.NUnit" />
