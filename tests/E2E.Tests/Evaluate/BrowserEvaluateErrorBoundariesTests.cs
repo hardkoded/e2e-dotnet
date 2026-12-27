@@ -380,16 +380,19 @@ public sealed class BrowserEvaluateErrorBoundariesTests
         });
     }
 
+    // Upstream's 'keeps evaluating and locating once the page replaced Map and deleted other built-ins' (e2e-inc/e2e#3954): the
+    // engine's scripts and selector engines run in the isolated world on Chromium, so the replaced and deleted globals do not reach them.
     [Fact]
-    public async Task Keeps_evaluating_and_fails_a_locate_as_EVALUATE_FAILED_once_the_page_replaced_Map()
+    public async Task Keeps_evaluating_and_locating_once_the_page_replaced_Map_and_deleted_other_built_ins()
     {
         await AttemptAsync(async session =>
         {
-            await SetContentAsync(session, "<div>cart</div><script>window.Map = 1;</script>");
-            // Test code runs through a boundary that needs no page built-in; the reader does need Map.
+            await SetContentAsync(
+                session,
+                """<div>cart</div><script>window.Map = 1; for (const name of ["Set", "WeakMap", "WeakRef", "Symbol", "Array", "JSON", "Element"]) delete window[name];</script>"""
+            );
             Assert.Equal("number", await session.Web().EvaluateAsync<string>("() => typeof window.Map"));
-            var locate = await Assert.ThrowsAsync<TestException>(() => session.Web().Locator("div").CountAsync());
-            Assert.Equal("EVALUATE_FAILED", locate.Code);
+            Assert.Equal(1, await session.Web().Locator("div").CountAsync());
         });
     }
 

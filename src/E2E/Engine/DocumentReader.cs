@@ -21,6 +21,16 @@ internal static partial class DocumentReader
     /// <summary>What one read calls on the compiled handle with its options (upstream's <c>reader.evaluateHandle((read, readOptions) => read(readOptions), options)</c>).</summary>
     public const string ReadExpression = "(read, options) => read(options)";
 
+    /// <summary>
+    /// Compiles the reader in <paramref name="frame"/>'s engine world (the isolated utility world on Chromium, Playwright's main world
+    /// elsewhere). The default of the engine's compile seam, and what .NET-only tests call to stand in for it.
+    /// </summary>
+    public static Task<IJSHandle> CompileAsync(IFrame frame) => PageWorld.CompileFunctionAsync(frame, ReaderSource);
+
+    /// <summary>Runs a compiled reader on its document with <paramref name="options"/>. The default of the engine's read seam.</summary>
+    public static Task<IJSHandle> RunAsync(IJSHandle reader, object options) =>
+        PageWorld.CallHandleAsync(reader, ReadExpression, options);
+
     private static readonly ConditionalWeakTable<IPage, PageReaders> s_pageReaders = new();
 
     [GeneratedRegex(

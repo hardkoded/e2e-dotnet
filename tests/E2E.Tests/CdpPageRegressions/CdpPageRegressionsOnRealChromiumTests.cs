@@ -12,8 +12,8 @@ namespace E2E.Tests.CdpPageRegressions;
 /// <summary>
 /// Upstream's <c>describe('CdpPage regressions on real Chromium')</c> of <c>packages/web/tests/unit/chromium-page.test.ts</c> is
 /// direct-CDP (<c>chrome</c> in COMPATIBILITY.md), so only the masks-popover regression, which runs the shared
-/// <see cref="Masks.PlaceMasks"/> script on the same real Chromium and checks the captured pixels, and the library-override case, which
-/// runs through the public API, are ported here.
+/// <see cref="Masks.PlaceMasks"/> script on the same real Chromium and checks the captured pixels, is ported here. The library-override
+/// case and the other regressions of e2e-inc/e2e#3954 run through the public API in <c>ChromiumPageRegressions</c>.
 /// </summary>
 [Collection(BrowserCollection.Name)]
 public sealed class CdpPageRegressionsOnRealChromiumTests(ChromiumPage chromium) : IClassFixture<ChromiumPage>
@@ -43,25 +43,6 @@ public sealed class CdpPageRegressionsOnRealChromiumTests(ChromiumPage chromium)
         Assert.Equal(new byte[] { 0, 255, 0, 255 }, PixelAt(image, 400, 300));
         await page.EvaluateAsync<MaskState>(Masks.RemoveMasks, "input[type=password i]");
     }
-
-    private const string LibraryPage =
-        "<label>Note <input id=\"note\"></label><input type=\"password\" value=\"hunter2\"><button onclick=\"this.textContent = 'Saved'\">Save</button>";
-
-    private const string MooTools = """
-        Array.from = (item) => item == null ? [] : Array.isArray(item) ? item : [item];
-        Array.prototype.erase = function (item) { for (let i = this.length; i--;) if (this[i] === item) this.splice(i, 1); return this; };
-        Array.prototype.append = function (items) { this.push.apply(this, items); return this; };
-        Function.prototype.bind = function (that, args) { const self = this; return function () { return self.apply(that, args || arguments); }; };
-        window.Element = window.Document = window.Event = function (tag) { return typeof tag === 'string' ? document.createElement(tag) : tag; };
-        window.Element.prototype = HTMLElement.prototype;
-        Object.assign(HTMLElement.prototype, {
-          get(name) { return this.getAttribute(name); },
-          set(name, value) { this.setAttribute(name, value); return this; },
-          contains() { return false; },
-          getComputedStyle() { return null; },
-          match() { return true; },
-        });
-        """;
 
     private const string PageClasses = """
         <script>
@@ -146,23 +127,42 @@ public sealed class CdpPageRegressionsOnRealChromiumTests(ChromiumPage chromium)
         Assert.Equal("\"Saved\"", result?.GetRawText());
     }
 
-    // Upstream also runs it on a Prototype 1.7.3 page, which replaces window.Element: the port's main-world reader fails there (#4499).
+    // Upstream's 'reaches a closed shadow root an opener attaches in a popup that is still paused at its start' (e2e-inc/e2e#3954):
+    // the popup document runs its hook before the engine's isolated world exists there, so the hook keeps the closed root's
+    // announcement until the engine installs its receiver and replays.
     [Fact]
-    public async Task Partial_Locates_fills_taps_and_captures_on_a_page_whose_library_overrides_globals_and_prototypes() =>
-        await RunWithScreenAsync($"<script>{MooTools}</script>{LibraryPage}", async session =>
+    public async Task Reaches_a_closed_shadow_root_an_opener_attaches_in_a_popup_that_is_still_paused_at_its_start()
+    {
+        using var site = await TinySite.StartAsync("<!DOCTYPE html><html><body><p>Plain</p></body></html>");
+        await using var session = await new WebEngineAdapter(new WebEngineOptions { Headless = true }).StartAsync(
+            new EngineStartOptions { BaseUrl = site.Url, ActionTimeout = TimeSpan.FromSeconds(10) },
+            CancellationToken.None
+        );
+        await session.OpenAsync(site.Url, CancellationToken.None);
+        await ((IBrowserSession)session).EvaluateAsync(
+            """
+            (() => {
+              const popup = window.open('about:blank');
+              const host = popup.document.createElement('div');
+              popup.document.body.append(host);
+              host.attachShadow({ mode: 'closed' }).innerHTML = '<button>Pay</button>';
+              return 0;
+            })()
+            """,
+            null,
+            hasArg: false,
+            CancellationToken.None
+        );
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while ((await session.ObserveAsync(CancellationToken.None)).Tabs?.Count != 2 && DateTime.UtcNow < deadline)
         {
-            await session.Screen.GetByRole("textbox", "Note").FillAsync("ship it");
-            await session.Screen.GetByRole("button", "Save").TapAsync();
-            Assert.Equal(
-                "ship itSaved",
-                await session
-                    .Web()
-                    .EvaluateAsync<string>(
-                        "document.querySelector(\"#note\").value + document.querySelector(\"button\").textContent"
-                    )
-            );
-            Assert.True(new FileInfo(await session.Screen.ScreenshotAsync()).Length > 0);
-        });
+            await Task.Delay(50);
+        }
+
+        await session.SwitchTabAsync(1, OperationContext.Test, CancellationToken.None);
+        var observation = await session.ObserveAsync(CancellationToken.None);
+        Assert.Contains(Flatten(observation.Roots), node => node.Role == "button" && node.Name == "Pay");
+    }
 
     private static byte[] PixelAt(RgbaImage image, int x, int y)
     {

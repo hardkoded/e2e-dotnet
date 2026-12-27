@@ -129,6 +129,8 @@ public sealed class LocatorMisc2Tests : PlaywrightTest
         await promise;
     }
 
+    // Upstream's `{ fail: ... }` marker was removed when its Chromium engine moved to an isolated world (e2e-inc/e2e#3954); the port's
+    // locate and reads run in Playwright's utility world there too, so the page's replaced `Map` no longer breaks them.
     [Test]
     public async Task Locator_count_should_work_with_deleted_Map_in_main_world()
     {

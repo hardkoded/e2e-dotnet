@@ -854,7 +854,18 @@ internal static partial class ReadSelector
 
     // A JavaScript condition, true in a main world that recorded a closed shadow root and has no bridge to the utility world.
     private static string UnbridgedClosedShadowRoots =>
-        $$"""((globalThis[Symbol.for("{{DocumentScripts.ClosedShadowRootsKey}}")]?.count ?? 0) > 0 && !(Symbol.for("{{DocumentScripts.ClosedShadowRootsBridgeKey}}") in globalThis))""";
+        $$"""
+            ((() => {
+              const roots = globalThis[Symbol.for("{{DocumentScripts.ClosedShadowRootsKey}}")];
+              // A record the engine's isolated reader keeps (hooked) or a bridge receiver keeps (receiver) lives in this world, where the
+              // selector engines and the reads can search it; only the main world's own record without a bridge is out of reach.
+              return roots !== undefined
+                && (roots.count ?? 0) > 0
+                && roots.receiver !== true
+                && roots.hooked !== true
+                && !(Symbol.for("{{DocumentScripts.ClosedShadowRootsBridgeKey}}") in globalThis);
+            })())
+            """;
 
     /// <summary>
     /// Whether the document of the element it is evaluated on recorded a closed shadow root that the utility world cannot search: one

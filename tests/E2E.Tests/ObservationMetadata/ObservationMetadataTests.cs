@@ -93,26 +93,29 @@ public sealed class ObservationMetadataTests
     internal static string? Prefix(JsonElement answer) =>
         answer.ValueKind == JsonValueKind.String ? answer.GetString()![..2] : null;
 
+    // On Chromium the reader runs in the isolated world (e2e-inc/e2e#3954), so the page's replaced serializer and encoders never reach the
+    // transfer: the non-ASCII name always goes as base64 from the native built-ins. The fallbacks to structured data and JSON text still
+    // stand on Firefox and WebKit, where the reader runs in the page's main world.
     [Theory]
     [InlineData("", "base64")]
-    [InlineData("""JSON.stringify = () => '{"nodes":[],"ids":[],"truncated":false}';""", "structured")]
-    [InlineData("JSON.stringify = (() => 'not JSON').bind(null);", "structured")]
+    [InlineData("""JSON.stringify = () => '{"nodes":[],"ids":[],"truncated":false}';""", "base64")]
+    [InlineData("JSON.stringify = (() => 'not JSON').bind(null);", "base64")]
     [InlineData(
         "Object.defineProperty(Object.prototype, 'toJSON', { value: () => 'not metadata', configurable: true });",
-        "structured"
+        "base64"
     )]
     [InlineData(
         "Object.defineProperty(Array.prototype, 'toJSON', { value: () => 'not metadata', configurable: true });",
-        "structured"
+        "base64"
     )]
-    [InlineData("Function.prototype.toString = () => { throw new Error('disabled'); };", "structured")]
-    [InlineData("delete Uint8Array.prototype.toBase64;", "json")]
-    [InlineData("Uint8Array.prototype.toBase64 = function toBase64() { return 'forged'; };", "json")]
-    [InlineData("globalThis.TextEncoder = class { encode() { return new Uint8Array([1]); } };", "json")]
-    [InlineData("TextEncoder.prototype.encode = function encode() { return new Uint8Array([1]); };", "json")]
+    [InlineData("Function.prototype.toString = () => { throw new Error('disabled'); };", "base64")]
+    [InlineData("delete Uint8Array.prototype.toBase64;", "base64")]
+    [InlineData("Uint8Array.prototype.toBase64 = function toBase64() { return 'forged'; };", "base64")]
+    [InlineData("globalThis.TextEncoder = class { encode() { return new Uint8Array([1]); } };", "base64")]
+    [InlineData("TextEncoder.prototype.encode = function encode() { return new Uint8Array([1]); };", "base64")]
     [InlineData(
         "Object.defineProperty(Uint8Array.prototype, 'toBase64', { get() { throw new Error('disabled'); }, configurable: true });",
-        "json"
+        "base64"
     )]
     public async Task Captures_live_refs_when_the_page_overrides(string script, string sent)
     {
@@ -165,10 +168,11 @@ public sealed class ObservationMetadataTests
         Assert.Equal("{\"", Prefix(Assert.Single(answers)));
     }
 
-    // .NET-only (no upstream it): Playwright for .NET tags each object it returns with `$id`, which the engine drops (#3498).
+    // .NET-only (no upstream it): Playwright for .NET tags each object it returns with `$id`, which the engine drops (#3498). On
+    // Chromium's isolated reader the page's replaced `JSON.stringify` never reaches the transfer, so pure-ASCII metadata stays JSON text.
     [Theory]
     [InlineData("", "{\"")]
-    [InlineData("JSON.stringify = (() => 'not JSON').bind(null);", null)]
+    [InlineData("JSON.stringify = (() => 'not JSON').bind(null);", "{\"")]
     public async Task Keeps_a_page_attribute_named_id_apart_from_the_reference_tag(string script, string? prefix)
     {
         var answers = new List<JsonElement>();

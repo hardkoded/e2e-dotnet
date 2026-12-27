@@ -506,6 +506,7 @@ public sealed class SurfaceLifecycleTests
                 return Task.CompletedTask;
             };
             var (frame, frameFake) = Fake<IFrame>.New();
+            frameFake.Members["get_Page"] = _ => target.Page;
             frameFake.Members["EvaluateAsync"] = _ => world.FocusAsync();
             var (session, sessionFake) = Fake<ICDPSession>.New();
             sessionFake.Members["SendAsync"] = args =>

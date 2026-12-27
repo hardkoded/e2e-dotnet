@@ -523,12 +523,7 @@ public sealed class NestedFrameLocatorsTests
             """
             (kind) => new Promise((resolve) => {
               const frame = document.querySelector('iframe');
-              const html = `<button>Save</button><script>
-                onmessage = () => {
-                  const button = document.querySelector('button');
-                  parent.postMessage(Symbol.for('e2e.locate.reads') in button || Symbol.for('e2e.observation.ref') in button, '*');
-                };
-              <\/script>`;
+              const html = '<button>Save</button>';
               frame.addEventListener('load', () => resolve(), { once: true });
               if (kind === 'srcdoc') frame.srcdoc = html;
               else {
@@ -539,13 +534,16 @@ public sealed class NestedFrameLocatorsTests
             """,
             destination
         );
+        // As upstream asks in its engine's isolated world: on Chromium the reader's marks on an element are not visible to the page's
+        // own scripts (e2e-inc/e2e#3954). On Firefox and WebKit the engine's world is the page's, so the same check runs there.
         Task<bool> WasRead() =>
-            host.Page.EvaluateAsync<bool>(
+            PageWorld.FrameEvaluateAsync<bool>(
+                host.Page.Frames.First(frame => frame != host.Page.MainFrame),
                 """
-                () => new Promise((resolve) => {
-                  window.addEventListener('message', (event) => resolve(event.data), { once: true });
-                  document.querySelector('iframe').contentWindow.postMessage('check', '*');
-                })
+                () => {
+                  const button = document.querySelector('button');
+                  return Symbol.for('e2e.locate.reads') in button || Symbol.for('e2e.observation.ref') in button;
+                }
                 """
             );
         Assert.Empty(await host.Session.LocateAsync(probe, Timeout, CancellationToken.None));

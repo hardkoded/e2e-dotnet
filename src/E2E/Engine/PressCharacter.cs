@@ -73,6 +73,12 @@ internal static class CharacterPressing
                 .Locator.FocusAsync(new LocatorFocusOptions { Timeout = operation.PlaywrightTimeout })
                 .ConfigureAwait(false);
         }
+        else if (await PageWorld.HasCustomFocusAsync(((ElementTarget)target).Element).ConfigureAwait(false))
+        {
+            await PageWorld
+                .FocusCustomAsync(((ElementTarget)target).Element, resetSelection: true)
+                .ConfigureAwait(false);
+        }
         else
         {
             await ((ElementTarget)target).Element.FocusAsync().ConfigureAwait(false);

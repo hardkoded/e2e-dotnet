@@ -25,7 +25,7 @@ public sealed class ObservationTests
         await session.OpenAsync("about:blank", CancellationToken.None);
         var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         await page.SetContentAsync("<button onclick=\"this.textContent = 'Clicked'\">Click me</button>");
-        var metadata = await page.EvaluateHandleAsync("() => []");
+        var metadata = await PageWorld.EvaluateHandleAsync(page, "() => []");
         reads.Intercept = async (_, read) =>
         {
             var captured = await read();

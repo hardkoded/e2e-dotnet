@@ -548,12 +548,11 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         static (page, options) => page.ScreenshotAsync(options);
 
     /// <summary>What compiles the page's reader in a frame (upstream's <c>host.evaluateHandle(readerSource)</c> in <c>document-reader.ts</c>); .NET-only seam, so tests that count or fail a compilation replace it as upstream's spy on <c>page.evaluateHandle</c>.</summary>
-    internal Func<IFrame, Task<IJSHandle>> CompileReader { get; init; } =
-        static frame => frame.EvaluateHandleAsync(DocumentReader.ReaderSource);
+    internal Func<IFrame, Task<IJSHandle>> CompileReader { get; init; } = DocumentReader.CompileAsync;
 
     /// <summary>What runs a frame's compiled reader on its document (upstream's <c>reader.evaluateHandle</c>, which its tests intercept per host with <c>interceptDocumentReads</c>); .NET-only seam, so tests that stall or fail the semantic read replace it.</summary>
     internal Func<IFrame, IJSHandle, object, Task<IJSHandle>> ReadFrame { get; init; } =
-        static (_, reader, arguments) => reader.EvaluateHandleAsync(DocumentReader.ReadExpression, arguments);
+        static (_, reader, arguments) => DocumentReader.RunAsync(reader, arguments);
 
     /// <summary>What names the URL the browser shows for a frame (upstream's <c>frame.url()</c>); .NET-only seam, so tests make a frame show another URL as upstream's tests replace <c>frame.url</c>.</summary>
     internal Func<IFrame, string> FrameUrl { get; init; } = static frame => frame.Url;
@@ -1069,7 +1068,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 // The connection's acquire registers them for a shared browser.
                 if (connect is not null && !shared)
                 {
-                    await BrowserConnection.RegisterSelectorEnginesAsync(playwright).ConfigureAwait(false);
+                    await BrowserConnection
+                        .RegisterSelectorEnginesAsync(playwright, _options.BrowserName)
+                        .ConfigureAwait(false);
                 }
 
                 var credentials = options.BasicAuth is { } basicAuth
@@ -3054,7 +3055,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     && observed is null
                     && (inUtilityWorld ?? ReadSelector.ReadsOffPage(expression))
                     && !await HasClosedShadowRootsAsync(expression, budget, locateFrame).ConfigureAwait(false);
-                var shadowed = PageWorld.IsPageShadowed(Page);
+                var engineWorld = PageWorld.UsesEngineWorld(Page);
                 var projected = WebLocators.ProjectExpression(
                     Page,
                     expression,
@@ -3080,7 +3081,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             .ConfigureAwait(false);
                     }
 
-                    var group = shadowed && offPage ? PageWorld.NewGroup() : null;
+                    var group = engineWorld ? PageWorld.NewGroup() : null;
                     var query = (
                         group is null ? reading : reading.Locator(PageWorld.StashSelector(group))
                     ).ElementHandlesAsync();
@@ -3121,6 +3122,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         observed is not null
                         || nativeState
                         || offPage
+                        || engineWorld
                         || projected.DisplayValue is not null
                         || projected.Name is not null
                     )
@@ -3234,12 +3236,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
                 var reads = taken.Select(raw => raw!).ToList();
                 // Outside a probe and a predicate, its matches are still acted on through the locator, as every other selector's are.
-                if (
-                    (nativeState || offPage)
-                    && observed is null
-                    && projected is { DisplayValue: null, Name: null }
-                    && !shadowed
-                )
+                if ((nativeState || offPage) && observed is null && projected is { DisplayValue: null, Name: null })
                 {
                     foreach (var handle in handles ?? [])
                     {
@@ -3307,13 +3304,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     {
                         return hits.Count == 1
                             && await budget
-                                .WithinAsync(
-                                    hits[0]
-                                        .EvaluateAsync<bool>(
-                                            "(hit, selected) => hit === selected",
-                                            handles![candidate.Index]
-                                        )
-                                )
+                                .WithinAsync(PageWorld.SameElementsAsync([hits[0]], [handles![candidate.Index]]))
                                 .ConfigureAwait(false);
                     }
                     finally
@@ -3337,9 +3328,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     // The probe holds only if the observed element is among the matches; the finally releases every handle otherwise.
                     var elements = matches.Select(match => handles[match.Index]).ToList();
                     var found = await budget
-                        .WithinAsync(
-                            observed.Target.EvaluateAsync<bool>("(target, hits) => hits.includes(target)", elements)
-                        )
+                        .WithinAsync(PageWorld.ContainsElementAsync(observed.Target, elements))
                         .ConfigureAwait(false);
                     if (!found)
                     {
@@ -3369,11 +3358,14 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     // acting on whichever element is first.
                     ActionTarget target = handles is not null
                         ? new ElementTarget(handles[index])
-                        : new LocatorTarget(reads.Count == 1 ? projected.Locator : projected.Locator.Nth(index));
+                        : new LocatorTarget(
+                            reads.Count == 1 ? projected.Locator : projected.Locator.Nth(index),
+                            locateFrame
+                        );
                     var id = Refs.StoreLocated(target);
                     reads[index].Ref = id;
                     var stored = ToNode(reads[index], _testIdAttribute, located: true);
-                    if ((handles is null || shadowed) && reads.Count == 1)
+                    if (handles is null && reads.Count == 1)
                     {
                         _strict.Set(stored.Ref.Id, expression, offPage);
                     }
@@ -3566,17 +3558,25 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             var handles = new List<IElementHandle>();
             try
             {
+                var currentFrame = Page.MainFrame;
                 foreach (var frameElement in frameElements)
                 {
                     var elementHandles = await budget
-                        .WithinAsync(frameElement.ElementHandlesAsync())
+                        .WithinAsync(PageWorld.QueryHandlesAsync(frameElement, currentFrame))
                         .ConfigureAwait(false);
                     if (elementHandles.Count != 1)
                     {
+                        foreach (var extra in elementHandles)
+                        {
+                            WebSupport.DisposeQuietly(extra);
+                        }
+
                         return new FrameScope(hidden, InFrame: true, Content: null, Bounds: null);
                     }
 
                     handles.Add(elementHandles[0]);
+                    currentFrame = await budget.WithinAsync(elementHandles[0].ContentFrameAsync()).ConfigureAwait(false)
+                        ?? currentFrame;
                 }
 
                 return await FrameGeometryAsync(handles, hidden, budget).ConfigureAwait(false);
@@ -3777,8 +3777,14 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                 else
                                 {
                                     // A strict locator that matches anything but one element no longer names the node it located.
+                                    var located = (LocatorTarget)target;
                                     var handles = await budget
-                                        .WithinAsync(((LocatorTarget)target).Locator.ElementHandlesAsync())
+                                        .WithinAsync(
+                                            PageWorld.QueryHandlesAsync(
+                                                located.Locator,
+                                                located.Frame ?? Page.MainFrame
+                                            )
+                                        )
                                         .ConfigureAwait(false);
                                     if (handles.Count != 1)
                                     {
@@ -4038,8 +4044,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 var (target, pin) = await budget.WithinAsync(lookup).ConfigureAwait(false);
                 if (target is LocatorTarget located)
                 {
-                    var resolving = located.Locator.ElementHandleAsync(
-                        new LocatorElementHandleOptions { Timeout = budget.PlaywrightTimeout }
+                    var resolving = PageWorld.LocatorElementHandleAsync(
+                        located.Locator,
+                        located.Frame ?? Page.MainFrame,
+                        budget.PlaywrightTimeout
                     );
                     try
                     {
@@ -4208,9 +4216,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             {
                 var same =
                     await PageWorld.OwnerFrameAsync(found).ConfigureAwait(false) == frame
-                    && await found
-                        .EvaluateAsync<bool>("(node, other) => node === other", element)
-                        .ConfigureAwait(false);
+                    && await PageWorld.SameElementsAsync([found], [element]).ConfigureAwait(false);
                 if (!same)
                 {
                     throw new EngineException(
@@ -5232,8 +5238,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 bool editable;
                 try
                 {
-                    editable = await frame
-                        .EvaluateAsync<bool>(PageScript.HasEditableFocus, replacing)
+                    editable = await PageWorld
+                        .FrameEvaluateAsync<bool>(frame, PageScript.HasEditableFocus, replacing)
                         .ConfigureAwait(false);
                 }
                 catch (Exception ex) when (WebErrors.IsPlaywright(ex))
@@ -8984,6 +8990,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         }
 
         /// <summary>Whether the document <paramref name="expression"/> searches recorded a closed shadow root. .NET-only.</summary>
+        [SlopwatchSuppress(
+            "SW003",
+            "A frame that goes away under the read is waited on; a closed page's failure is reported"
+        )]
         private async Task<bool> HasClosedShadowRootsAsync(
             LocatorExpression expression,
             OperationBudget budget,
@@ -8991,54 +9001,68 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         )
         {
             var frames = WebLocators.FrameSelectors(expression);
+            if (PageWorld.UsesEngineWorld(Page))
+            {
+                // On Chromium the engine's isolated reader keeps the document's closed roots in the same world the selector engines and
+                // the reads run in, fed from the main-world hook: no closed root is out of their reach (e2e-inc/e2e#3954).
+                return false;
+            }
+
             // A plain evaluate where it can reach the document: Playwright's selector engines do not run in a main world whose built-ins
             // the page replaced.
-            if (frames.Count == 0 || (frame is not null && PageWorld.IsPageShadowed(Page)))
+            if (frames.Count == 0)
             {
-                return await budget
-                    .WithinAsync(
-                        PageWorld.FrameEvaluateAsync<bool>(
-                            frame ?? Page.MainFrame,
-                            ReadSelector.HasClosedShadowRootsFrameFunction
-                        )
-                    )
-                    .ConfigureAwait(false);
-            }
-
-            try
-            {
-                return await budget
-                    .WithinAsync(
-                        WebLocators
-                            .DocumentElement(Page, frames)
-                            .EvaluateAllAsync<bool>(ReadSelector.HasClosedShadowRootsFunction)
-                    )
-                    .ConfigureAwait(false);
-            }
-            catch (PlaywrightException ex)
-                when ((frame is not null || frames.Count == 0)
-                    && PageWorld.IsChromium(Page)
-                    && (
-                        WebErrors.IsPageUtilityFailure(ex)
-                        || WebErrors.Message(ex).Contains("Class constructor Symbol", StringComparison.Ordinal)
-                    )
-                )
-            {
-                if (!await PageWorld.IsShadowingBuiltinsAsync(Page).ConfigureAwait(false))
+                // A frame the page remounts takes a new IFrame and utility world: resolve it again until the budget runs out.
+                while (true)
                 {
-                    throw;
-                }
+                    budget.ThrowIfExpired();
+                    var targetFrame = frame;
+                    if (targetFrame is null || targetFrame.IsDetached)
+                    {
+                        targetFrame =
+                            frames.Count == 0
+                                ? Page.MainFrame
+                                : (await FrameOfAsync(frames, budget).ConfigureAwait(false)).Frame;
+                    }
 
-                PageWorld.MarkShadowed(Page);
-                return await budget
-                    .WithinAsync(
-                        PageWorld.FrameEvaluateAsync<bool>(
-                            frame ?? Page.MainFrame,
-                            ReadSelector.HasClosedShadowRootsFrameFunction
-                        )
-                    )
-                    .ConfigureAwait(false);
+                    if (targetFrame is not null && !targetFrame.IsDetached)
+                    {
+                        try
+                        {
+                            return await budget
+                                .WithinAsync(
+                                    PageWorld.FrameEvaluateAsync<bool>(
+                                        targetFrame,
+                                        ReadSelector.HasClosedShadowRootsFrameFunction
+                                    )
+                                )
+                                .ConfigureAwait(false);
+                        }
+                        catch (Exception ex)
+                            when (ex is PlaywrightException or EngineException
+                                && ex is not EngineException { Code: EngineErrorCodes.OperationTimeout }
+                            )
+                        {
+                            if (Page.IsClosed)
+                            {
+                                throw;
+                            }
+
+                            // The frame went away under the read; wait for the frame that replaces it.
+                        }
+                    }
+
+                    await budget.DelayAsync(TimeSpan.FromMilliseconds(20)).ConfigureAwait(false);
+                }
             }
+
+            return await budget
+                .WithinAsync(
+                    WebLocators
+                        .DocumentElement(Page, frames)
+                        .EvaluateAllAsync<bool>(ReadSelector.HasClosedShadowRootsFunction)
+                )
+                .ConfigureAwait(false);
         }
 
         /// <summary>
@@ -9327,9 +9351,19 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     break;
                 case LocatorAction.Press press:
                     Keys.RequirePlaywrightChord(press.Key, "keyboard.press");
-                    await element
-                        .PressAsync(press.Key, new ElementHandlePressOptions { Timeout = budget.PlaywrightTimeout })
-                        .ConfigureAwait(false);
+                    if (await PageWorld.HasCustomFocusAsync(element).ConfigureAwait(false))
+                    {
+                        // A custom element's own focus() lives in the page's main world: focus there, then press on what holds focus.
+                        await PageWorld.FocusCustomAsync(element, resetSelection: true).ConfigureAwait(false);
+                        await budget.WithinAsync(Page.Keyboard.PressAsync(press.Key)).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await element
+                            .PressAsync(press.Key, new ElementHandlePressOptions { Timeout = budget.PlaywrightTimeout })
+                            .ConfigureAwait(false);
+                    }
+
                     break;
                 case LocatorAction.Select select:
                     var chosen = new ElementHandleSelectOptionOptions { Timeout = budget.PlaywrightTimeout };
@@ -9371,7 +9405,15 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     await FillElementAsync(element, "", budget).ConfigureAwait(false);
                     break;
                 case LocatorAction.Focus:
-                    await element.FocusAsync().ConfigureAwait(false);
+                    if (await PageWorld.HasCustomFocusAsync(element).ConfigureAwait(false))
+                    {
+                        await PageWorld.FocusCustomAsync(element, resetSelection: false).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await element.FocusAsync().ConfigureAwait(false);
+                    }
+
                     break;
                 case LocatorAction.Blur:
                     if (!await PageWorld.ElementEvaluateAsync<bool>(element, PageScript.Blur).ConfigureAwait(false))
@@ -9643,7 +9685,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         {
             try
             {
-                var element = await frame.FrameElementAsync().ConfigureAwait(false);
+                var element = await PageWorld.FrameElementAsync(frame).ConfigureAwait(false);
                 await using var dispose = element.ConfigureAwait(false);
                 var owner = await PageWorld
                     .ElementEvaluateAsync<string?>(element, PageScript.RefOf)
@@ -9661,10 +9703,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         {
             try
             {
-                var element = await frame.FrameElementAsync().ConfigureAwait(false);
+                var element = await PageWorld.FrameElementAsync(frame).ConfigureAwait(false);
                 await using var dispose = element.ConfigureAwait(false);
-                return await element
-                    .EvaluateAsync<string?>(PageScript.FrameSelector, testIdAttribute)
+                return await PageWorld
+                    .ElementEvaluateAsync<string?>(element, PageScript.FrameSelector, testIdAttribute)
                     .ConfigureAwait(false);
             }
             catch (PlaywrightException)
@@ -9844,30 +9886,11 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 testIdAttribute = _testIdAttribute,
                 publish = walk.Publish,
             };
-            if (PageWorld.IsPageShadowed(Page))
-            {
-                return await ReadDocumentFallbackAsync(frame, walk, readOptions, budget).ConfigureAwait(false);
-            }
-
-            IJSHandle result;
-            try
-            {
-                result = await DocumentReader
-                    .ReadDocumentAsync(frame, readOptions, budget, _seams.CompileReader, _seams.ReadFrame, () =>
-                        _scope.Value?.Check()
-                    )
-                    .ConfigureAwait(false);
-            }
-            catch (PlaywrightException ex) when (PageWorld.IsChromium(Page) && WebErrors.IsPageUtilityFailure(ex))
-            {
-                if (!await PageWorld.IsShadowingBuiltinsAsync(Page).ConfigureAwait(false))
-                {
-                    throw;
-                }
-
-                PageWorld.MarkShadowed(Page);
-                return await ReadDocumentFallbackAsync(frame, walk, readOptions, budget).ConfigureAwait(false);
-            }
+            var result = await DocumentReader
+                .ReadDocumentAsync(frame, readOptions, budget, _seams.CompileReader, _seams.ReadFrame, () =>
+                    _scope.Value?.Check()
+                )
+                .ConfigureAwait(false);
 
             IJSHandle? elements = null;
             try
@@ -9914,57 +9937,6 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
                 WebSupport.DisposeQuietly(result);
             }
-        }
-
-        private async Task<(WebObservation? Observation, ElementList? List)> ReadDocumentFallbackAsync(
-            IFrame frame,
-            FrameWalk walk,
-            object readOptions,
-            OperationBudget budget
-        )
-        {
-            var collecting = PageWorld.CollectDocumentAsync(
-                frame,
-                readOptions,
-                walk.Publish,
-                Transfer.PrefersBase64Transfer(_options.BrowserName)
-            );
-            (System.Text.Json.JsonElement Sent, ElementList? List) collected;
-            try
-            {
-                collected = await budget.WithinAsync(collecting).ConfigureAwait(false);
-            }
-            catch
-            {
-                _ = collecting.ContinueWith(
-                    static done =>
-                    {
-                        if (done.IsCompletedSuccessfully)
-                        {
-                            done.Result.List?.Dispose();
-                        }
-                        else
-                        {
-                            _ = done.Exception;
-                        }
-                    },
-                    CancellationToken.None,
-                    TaskContinuationOptions.ExecuteSynchronously,
-                    TaskScheduler.Default
-                );
-                throw;
-            }
-
-            var (sent, list) = collected;
-            var dto = Transfer.DecodeJsonTransfer<WebObservation>(sent, JsonDefaults.Options);
-            DropReferenceTags(dto?.Roots, sent.ValueKind != JsonValueKind.String);
-            if (dto is null || !walk.Publish)
-            {
-                list?.Dispose();
-                return (dto, null);
-            }
-
-            return (dto, list);
         }
 
         /// <summary>
@@ -10143,6 +10115,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// </summary>
         private async Task ConfigureAsync(IBrowserContext context, bool leaveOutEarlier = false)
         {
+            PageWorld.MarkEngineContext(context);
             // What a page logs before it joins the tabs waits for its screen. A page that opens while the attempt reads
             // which tabs are already open and configures the context, as another client's tab may, waits until then to
             // be sorted.
@@ -10167,11 +10140,27 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 await LeaveOutEarlierTabsAsync(context).ConfigureAwait(false);
             }
 
-            foreach (var script in DocumentScripts.ReaderInitScripts)
+            if (PageWorld.UsesEngineWorld(context))
             {
-                await context.AddInitScriptAsync(script).ConfigureAwait(false);
+                // The reader's records live in the engine's isolated world on Chromium, fed by this main-world hook (upstream's
+                // isolatedReaderScripts); the page never sees them. The frame channel lets the engine world's frame waits follow the
+                // page clock while it runs (e2e-inc/e2e#3954).
+                await context.AddInitScriptAsync(DocumentScripts.IsolatedReaderHook).ConfigureAwait(false);
+                await context.AddInitScriptAsync(DocumentScripts.FrameChannelListener).ConfigureAwait(false);
             }
-            await context.AddInitScriptAsync(DocumentScripts.ClosedShadowRootsBridgeInitScript).ConfigureAwait(false);
+            else
+            {
+                foreach (var script in DocumentScripts.ReaderInitScripts)
+                {
+                    await context.AddInitScriptAsync(script).ConfigureAwait(false);
+                }
+
+                // Where the reader stays in the main world (Firefox and WebKit), the utility-world selector engines reach its closed
+                // shadow roots through the bridge; on Chromium's engine world the isolated reader keeps them where the engines run.
+                await context
+                    .AddInitScriptAsync(DocumentScripts.ClosedShadowRootsBridgeInitScript)
+                    .ConfigureAwait(false);
+            }
             // A fresh context has no document yet, so a clock call only registers the clock's script and its log.
             foreach (var setup in _documentSetup.ToArray())
             {
@@ -10288,7 +10277,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             SessionBinding binding;
             try
             {
-                await BrowserConnection.RegisterSelectorEnginesAsync(playwright).ConfigureAwait(false);
+                await BrowserConnection
+                    .RegisterSelectorEnginesAsync(playwright, engineOptions.BrowserName)
+                    .ConfigureAwait(false);
 
                 // As upstream, attaching a persistent attempt has the browser launch budget.
                 binding = await AttachWithinAsync(
@@ -11003,6 +10994,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 // Playwright seeds custom selectors only in new contexts, so the default context a CDP attach rides needs its own.
                 await seams.RegisterCdpSelectors(context, remaining(), token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
+                // The recovered page is checked in the engine's world, as the document that changed while disconnected is caught there.
+                PageWorld.MarkEngineContext(context);
 
                 if (previous?.Target is not { } original)
                 {

@@ -20,6 +20,10 @@ internal static class FrameDocument
     /// itself fails, the frame counts as readable, so the caller's own read of it decides. <paramref name="owner"/> is the frame's element
     /// when the caller already holds it.
     /// </remarks>
+    [SlopwatchSuppress(
+        "SW003",
+        "A handle the page navigated away from is gone; the read's failure is the one to report"
+    )]
     public static async Task<bool> HasReadableDocumentAsync(IFrame frame, IElementHandle? owner = null)
     {
         if (frame.Url != "" || frame.ParentFrame is null)
@@ -35,7 +39,7 @@ internal static class FrameDocument
         IElementHandle fetched;
         try
         {
-            fetched = await frame.FrameElementAsync().ConfigureAwait(false);
+            fetched = await PageWorld.FrameElementAsync(frame).ConfigureAwait(false);
         }
         catch (PlaywrightException)
         {
@@ -69,8 +73,11 @@ internal static class FrameDocument
     {
         try
         {
-            return await owner
-                .EvaluateAsync<bool>("element => 'contentDocument' in element && element.contentDocument !== null")
+            return await PageWorld
+                .ElementEvaluateAsync<bool>(
+                    owner,
+                    "element => 'contentDocument' in element && element.contentDocument !== null"
+                )
                 .ConfigureAwait(false);
         }
         catch (PlaywrightException)

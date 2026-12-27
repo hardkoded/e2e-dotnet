@@ -15,7 +15,8 @@ internal static class SelectorEngines
     /// (a content script) instead of the page's main world. A content-script engine leaves the query it is in on Playwright's isolated
     /// side, whose DOM reads no getter the page defines; the port's main-world engines (<c>e2e-closed</c>, <c>e2e-read</c> and
     /// <c>e2e-state</c>) keep the query in the main world. Upstream <c>SELECTOR_ENGINES</c>, with the content-script choice .NET-only
-    /// because Playwright picks the world from the engines a selector uses.
+    /// because Playwright picks the world from the engines a selector uses. On Chromium contexts the web engine configures, #4499 runs
+    /// every engine in its isolated engine world (Playwright's utility world), so all of them are content scripts there.
     /// </summary>
     public static readonly IReadOnlyList<(string Name, string Source, bool ContentScript)> All =
     [
@@ -31,8 +32,8 @@ internal static class SelectorEngines
     ];
 
     /// <summary>
-    /// The .NET-only engines that run in Playwright's utility world (content scripts) instead of the page's main world: the
-    /// element bridge <see cref="PageWorld"/> uses when a page declares classes that shadow built-ins.
+    /// The .NET-only engines that always run in Playwright's utility world (content scripts): the element bridge
+    /// <see cref="PageWorld"/> uses to exchange elements with the engine's isolated world.
     /// </summary>
     public static readonly IReadOnlyList<(string Name, string Source)> ContentScripts =
     [
