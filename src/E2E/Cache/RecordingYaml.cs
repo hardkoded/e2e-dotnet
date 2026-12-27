@@ -434,8 +434,11 @@ internal static partial class RecordingYaml
         var parts = RecordingTitle(entry)?.Split("::") ?? [];
         var title = parts.Length > 0 ? parts[0] : "";
 
-        // A `file::title` id is named by the file without its folders and extensions; a plain title is kept whole.
-        if (parts.Length > 1)
+        // A `file::title` id, or a bare path, is named by the file without its folders and extensions; a plain title is kept whole.
+        if (
+            parts.Length > 1
+            || (title.Contains('/', StringComparison.Ordinal) && !title.Contains(' ', StringComparison.Ordinal))
+        )
         {
             var fileName = title[(title.LastIndexOf('/') + 1)..].Split('.')[0];
             title = string.Join(' ', new[] { fileName }.Concat(parts.Skip(1)));
