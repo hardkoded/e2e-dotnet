@@ -2,28 +2,66 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Engine;
+
 namespace E2E.Tests.TraceCacheReplay;
 
 // Upstream's trace-cache-replay.test.ts, describe 'trace cache: --repeat-each records on the first repeat and replays on the second'.
 public sealed class TraceCacheRepeatEachRecordsOnTheFirstRepeatAndReplaysOnTheSecondTests
 {
     [Fact]
-    public async Task Partial_Serves_the_second_repeat_from_the_entry_the_first_one_confirmed()
+    public async Task Serves_the_second_repeat_from_the_entry_the_first_one_confirmed()
     {
-        // PARTIAL: the port has no runner and no `--repeat-each`, so the two repeats are two sessions of one
-        // test over one cache directory. Upstream runs them as one run with two results.
-        var directory = ConfigTests.TempCache();
+        var project = RunProject.CreateProject();
+        try
+        {
+            var calls = 0;
+            var model = new ScriptedModel(request =>
+            {
+                var text = string.Join('\n', request.Messages.Select(message => message.Content));
+                if (text.Contains("Decide whether the instruction is true", StringComparison.Ordinal))
+                {
+                    return text.Contains("Prorated", StringComparison.Ordinal)
+                        ? ModelResponses.Done("passed", "The invoice is prorated.")
+                        : ModelResponses.Done("failed", "No prorated amount.", "ASSERTION_FAILED");
+                }
 
-        var (first, firstCalls) = await TraceCacheReplayHarness.RunTargetAsync(directory, null);
-        Assert.True(firstCalls > 0);
-        Assert.Equal("missed", first.Cache?.Mode);
-        Assert.Equal("no-entry", first.Cache?.Reason);
-
-        var (second, calls) = await TraceCacheReplayHarness.RunTargetAsync(directory, null);
-        Assert.Equal(0, calls);
-        Assert.Equal("self-finalized", second.Cache?.Mode);
-        Assert.Equal(0, second.ModelCalls);
-        Assert.Equal(1, second.Actions);
-        Assert.Single(Directory.GetFiles(directory));
+                calls++;
+                return text.Contains("Tapped", StringComparison.Ordinal)
+                    ? ModelResponses.Done("passed", "Upgraded to Pro.")
+                    : ModelResponses.Tap("button", "Upgrade to Pro");
+            });
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    EngineDefinition = DocumentEngine.Create(BillingWorld.Create()),
+                    Config = """{ "cache": { "mode": "read-write", "dir": "cache" } }""",
+                    Agents = new Dictionary<string, AgentOptions> { ["default"] = new AgentOptions { Model = model } },
+                    RepeatEach = 2,
+                    Tests = [new InMemoryTest("billing > upgrades", session => ConfigTests.UpgradeAsync(session))],
+                }
+            );
+            Assert.Equal(0, outcome.ExitCode);
+            Assert.Equal(2, calls);
+            var results = outcome.Report.Run.Results.OrderBy(result => result.Repeat).ToList();
+            Assert.Equal([0, 1], results.Select(result => result.Repeat));
+            Assert.All(results, result => Assert.Equal(E2E.Reports.ResultStatus.Passed, result.Status));
+            var first = results[0].Attempts[0].Steps.Single(step => step.Api == "agent.act");
+            Assert.Equal(E2E.Reports.CacheMode.Missed, first.Cache?.Mode);
+            Assert.Equal(E2E.Reports.CacheMissReason.NoEntry, first.Cache?.Reason);
+            Assert.Equal(0, first.Cache?.ReplayedActions);
+            Assert.True(first.Metrics?.ModelCalls > 0);
+            var second = results[1].Attempts[0].Steps.Single(step => step.Api == "agent.act");
+            Assert.Equal(E2E.Reports.CacheMode.SelfFinalized, second.Cache?.Mode);
+            Assert.Equal(1, second.Cache?.ReplayedActions);
+            Assert.Equal(1, second.Cache?.TotalActions);
+            Assert.Equal(0, second.Metrics?.ModelCalls);
+            Assert.Single(Directory.GetFiles(Path.Combine(project.Dir, "cache")));
+        }
+        finally
+        {
+            project.Cleanup();
+        }
     }
 }

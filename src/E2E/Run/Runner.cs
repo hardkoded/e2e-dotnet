@@ -303,6 +303,13 @@ internal sealed record RunOptions
     /// <summary>Stops the run once this many tests have failed (upstream's <c>maxFailures</c>): the tests not yet run are skipped with the cause <c>failure-limit</c>, and the worker's fixtures end with no attempt opened for them.</summary>
     public int? MaxFailures { get; init; }
 
+    /// <summary>
+    /// Runs every selected ordinary test this many times (upstream's <c>repeatEach</c>, <c>--repeat-each</c>), each run its own result with
+    /// <c>Repeat</c> from 0 through <c>n - 1</c>. Setup tests run once, as do tests the run leaves out or skips at selection. With the trace
+    /// cache on, the first run records and the later ones replay; pair it with <see cref="NoCache"/> to exercise the model each time.
+    /// </summary>
+    public int? RepeatEach { get; init; }
+
     /// <summary>The results directory for this run (<c>--output</c>), relative to the project root, over the config's <c>output</c>.</summary>
     public string? Output { get; init; }
 
@@ -484,6 +491,14 @@ internal static partial class Runner
             );
         }
 
+        if (options.RepeatEach is < 1)
+        {
+            throw new ConfigurationException(
+                "INVALID_CONFIG",
+                $"repeatEach must be a positive safe integer, got {options.RepeatEach}"
+            );
+        }
+
         var root = Path.GetFullPath(options.Cwd ?? Directory.GetCurrentDirectory());
         var env = options.Env;
 
@@ -631,14 +646,20 @@ internal static partial class Runner
         var workers = new WorkerFixturePool(workerTarget);
         // What the tests and their hooks write is the run's, told as `output` (upstream's worker captures it while a reporter or viewer listens).
         using var captured = RunEvents.HasSubscribers ? OutputCapture.CaptureOutput(workerTarget.Name) : null;
-        string ResultIdOf(InMemoryTest test, string title) =>
+        string ResultIdOf(InMemoryTest test, string title, int repeat = 0) =>
             AttemptReport.ResultId(
                 test.File ?? options.Tests.File,
                 title,
-                options.TargetScopedResults ? workerTarget.Name : null
+                options.TargetScopedResults ? workerTarget.Name : null,
+                repeat
             );
 
-        void AddInterrupted(InMemoryTest test, int index, IReadOnlyList<ReportAttempt>? attempts = null) =>
+        void AddInterrupted(
+            InMemoryTest test,
+            int index,
+            IReadOnlyList<ReportAttempt>? attempts = null,
+            int repeat = 0
+        ) =>
             AddSkipped(
                 new ReportResult
                 {
@@ -650,6 +671,7 @@ internal static partial class Runner
                     Platform = workerTarget.Platform,
                     Status = ResultStatus.Interrupted,
                     Attempts = attempts ?? [],
+                    Repeat = repeat,
                 }
             );
         // Failures that belong to no test, in the order they happened: a launch failure or a failed teardown (upstream's runErrors, recorded by its runError).
@@ -838,7 +860,7 @@ internal static partial class Runner
         var serialOf = serialUnits
             .SelectMany(unit => unit.Value.Select(pair => (pair.Test.DeclarationIndex, unit.Key)))
             .ToDictionary(entry => entry.DeclarationIndex, entry => entry.Key);
-        var ranUnits = new HashSet<string>(StringComparer.Ordinal);
+        var ranUnits = new HashSet<(string SerialId, int Repeat)>();
         var serialGroups = new List<ReportSerialGroup>();
         try
         {
@@ -1002,9 +1024,10 @@ internal static partial class Runner
             // The setup tests the tests list the sessions of run first, in declaration order, and the setup tests nothing lists do not run (upstream schedules a
             // `test.setup` ahead of the tests that declare its session).
             var order = ScheduleSetups(options.Tests.Tests);
+            var repeatEach = options.RepeatEach ?? 1;
             // The sessions whose setup test did not pass, with that test's id, for the skip of the tests that list them (upstream's `setupFailedSkip`).
             var failedSetups = new Dictionary<string, string>(StringComparer.Ordinal);
-            void SkipForSetup(InMemoryTest test, int index, string session)
+            void SkipForSetup(InMemoryTest test, int index, string session, int repeat = 0)
             {
                 // The session its setup test was to save is not there: the test is left out, as one that starts from that session is.
                 var skip = Units.SetupFailedSkip(session, failedSetups[session]);
@@ -1019,6 +1042,7 @@ internal static partial class Runner
                         Platform = workerTarget.Platform,
                         Status = ResultStatus.Skipped,
                         Skip = new ReportSkip(skip.Cause, skip.Reason, null, skip.RelatedId),
+                        Repeat = repeat,
                     }
                 );
             }
@@ -1033,510 +1057,534 @@ internal static partial class Runner
                 var test = options.Tests.Tests[index];
                 var following = order.Skip(turn + 1).Select(next => registeredTests[next]).ToList();
                 cancellationToken.ThrowIfCancellationRequested();
-                if (
-                    InMemoryRegistration.TargetsOptionOf(test) is { } declaredTargets
-                    && !declaredTargets.Contains(workerTarget.Name, StringComparer.Ordinal)
-                )
+                var declaredTargets = InMemoryRegistration.TargetsOptionOf(test);
+                var offTarget =
+                    declaredTargets is not null && !declaredTargets.Contains(workerTarget.Name, StringComparer.Ordinal);
+                var repetitions = !offTarget && test.Saves is null ? repeatEach : 1;
+                for (var repeat = 0; repeat < repetitions; repeat++)
                 {
-                    AddSkipped(
-                        new ReportResult
-                        {
-                            Id = ResultIdOf(test, test.Title),
-                            File = test.File ?? options.Tests.File,
-                            TitlePath = [test.Title],
-                            DeclarationIndex = index,
-                            TargetId = workerTarget.Name,
-                            Platform = workerTarget.Platform,
-                            Selected = false,
-                            Status = ResultStatus.Skipped,
-                            Skip = new ReportSkip(
-                                "target-unavailable",
-                                Selector.OffTargetReason("targets", declaredTargets)
-                            ),
-                        }
-                    );
-                    continue;
-                }
+                    if (offTarget)
+                    {
+                        AddSkipped(
+                            new ReportResult
+                            {
+                                Id = ResultIdOf(test, test.Title),
+                                File = test.File ?? options.Tests.File,
+                                TitlePath = [test.Title],
+                                DeclarationIndex = index,
+                                TargetId = workerTarget.Name,
+                                Platform = workerTarget.Platform,
+                                Selected = false,
+                                Status = ResultStatus.Skipped,
+                                Skip = new ReportSkip(
+                                    "target-unavailable",
+                                    Selector.OffTargetReason("targets", declaredTargets!)
+                                ),
+                            }
+                        );
+                        continue;
+                    }
 
-                if (serialOf.TryGetValue(index, out var serialId) && ranUnits.Contains(serialId))
-                {
-                    // The unit ran with its first member.
-                    continue;
-                }
+                    if (serialOf.TryGetValue(index, out var serialId) && ranUnits.Contains((serialId, repeat)))
+                    {
+                        // The unit ran with its first member.
+                        continue;
+                    }
 
-                // A run stopped by an interrupt or its failure limit leaves its tests out for that reason, below.
-                if (
-                    !interrupt.IsCancellationRequested
-                    && !options.InterruptSignal.IsCancellationRequested
-                    && targetFailures.SkipReasonFor(targetName) is { } unavailable
-                )
-                {
-                    AddSkipped(
-                        new ReportResult
-                        {
-                            Id = Guid.CreateVersion7().ToString(),
-                            File = test.File ?? options.Tests.File,
-                            TitlePath = [test.Title],
-                            DeclarationIndex = index,
-                            TargetId = workerTarget.Name,
-                            Platform = workerTarget.Platform,
-                            Status = ResultStatus.Skipped,
-                            Skip = new ReportSkip("infrastructure-unavailable", unavailable),
-                        }
-                    );
-                    continue;
-                }
-
-                if (
-                    serialOf.ContainsKey(index)
-                    && !options.InterruptSignal.IsCancellationRequested
-                    && !interrupt.IsCancellationRequested
-                )
-                {
-                    ranUnits.Add(serialOf[index]);
-                    var members = serialUnits[serialOf[index]].Select(pair => pair.Test.DeclarationIndex).ToList();
+                    // A run stopped by an interrupt or its failure limit leaves its tests out for that reason, below.
                     if (
-                        members
-                            .SelectMany(member => ConsumedBy(options.Tests.Tests[member]))
-                            .FirstOrDefault(failedSetups.ContainsKey) is
-                        { } failedForUnit
+                        !interrupt.IsCancellationRequested
+                        && !options.InterruptSignal.IsCancellationRequested
+                        && targetFailures.SkipReasonFor(targetName) is { } unavailable
                     )
                     {
-                        // A group runs as one unit: a member that lists a session whose setup failed leaves the whole group out.
-                        foreach (var member in members)
+                        AddSkipped(
+                            new ReportResult
+                            {
+                                Id = Guid.CreateVersion7().ToString(),
+                                File = test.File ?? options.Tests.File,
+                                TitlePath = [test.Title],
+                                DeclarationIndex = index,
+                                TargetId = workerTarget.Name,
+                                Platform = workerTarget.Platform,
+                                Status = ResultStatus.Skipped,
+                                Skip = new ReportSkip("infrastructure-unavailable", unavailable),
+                                Repeat = repeat,
+                            }
+                        );
+                        continue;
+                    }
+
+                    if (
+                        serialOf.ContainsKey(index)
+                        && !options.InterruptSignal.IsCancellationRequested
+                        && !interrupt.IsCancellationRequested
+                    )
+                    {
+                        var unitSerialId = serialOf[index];
+                        ranUnits.Add((unitSerialId, repeat));
+                        var unit = serialUnits[unitSerialId].Select(pair => pair with { Repeat = repeat }).ToList();
+                        var members = unit.Select(pair => pair.Test.DeclarationIndex).ToList();
+                        if (
+                            members
+                                .SelectMany(member => ConsumedBy(options.Tests.Tests[member]))
+                                .FirstOrDefault(failedSetups.ContainsKey) is
+                            { } failedForUnit
+                        )
                         {
-                            SkipForSetup(options.Tests.Tests[member], member, failedForUnit);
+                            // A group runs as one unit: a member that lists a session whose setup failed leaves the whole group out.
+                            foreach (var member in members)
+                            {
+                                SkipForSetup(options.Tests.Tests[member], member, failedForUnit, repeat);
+                            }
+
+                            continue;
+                        }
+
+                        var unitErrors = new List<Exception>();
+                        var host = new InMemorySerialHost(
+                            config,
+                            options,
+                            prepared,
+                            reservations,
+                            serialTarget,
+                            realms,
+                            workers,
+                            workerTarget,
+                            resultsRoot,
+                            // The serial host's interrupt signal: the run's abort (a model failure) and the failure limit cancel it, so the
+                            // unit stops admitting members and group retries. The member in flight keeps its own step signal.
+                            targetInterrupt.Token,
+                            targetStopped.Token,
+                            TargetCut,
+                            () =>
+                                targetFailures.SkipReasonFor(targetName) is { } reason
+                                    ? new SkipInfo("infrastructure-unavailable", reason)
+                                    : null,
+                            AddSkipped,
+                            group =>
+                            {
+                                serialGroups.Add(group);
+                                if (RunEvents.HasSubscribers)
+                                {
+                                    SessionEvents.Emit(() =>
+                                        EventWire.Group(group, resultsRoot, EventRedaction(config))
+                                    );
+                                }
+                            },
+                            (document, resolved, failure, cleanup) =>
+                            {
+                                first ??= document;
+                                resolvedConfig ??= resolved;
+                                if (failure is not null)
+                                {
+                                    unitErrors.Add(failure);
+                                }
+
+                                exitCodes.AddRange(
+                                    cleanup.Select(each =>
+                                        ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(each).Category)
+                                    )
+                                );
+                            }
+                        );
+                        ReportSerialGroup group;
+                        try
+                        {
+                            group = await Serial
+                                .RunSerialUnitAsync(
+                                    host,
+                                    unit,
+                                    new FileRef(options.Tests.File, Path.Combine(root, options.Tests.File))
+                                )
+                                .ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException)
+                            when ((options.InterruptSignal.IsCancellationRequested || TargetCut())
+                                && !cancellationToken.IsCancellationRequested
+                            )
+                        {
+                            // The interrupt, or the target's failure, cut the group short: its members that had no result end interrupted.
+                            interrupted |= options.InterruptSignal.IsCancellationRequested;
+                            foreach (
+                                var member in unit.Where(pair =>
+                                    !results.Exists(result => result.TestId == pair.Test.Id && result.Repeat == repeat)
+                                )
+                            )
+                            {
+                                AddInterrupted(
+                                    options.Tests.Tests[member.Test.DeclarationIndex],
+                                    member.Test.DeclarationIndex,
+                                    repeat: repeat
+                                );
+                            }
+
+                            continue;
+                        }
+
+                        interrupted |= group.Status == ResultStatus.Interrupted && !TargetCut();
+                        // A group that passed on a retry is flaky, not failed: the attempts before the last are not the run's failures.
+                        if (group.Status is ResultStatus.Passed or ResultStatus.Flaky)
+                        {
+                            unitErrors.Clear();
+                        }
+
+                        errors.AddRange(unitErrors);
+                        exitCodes.AddRange(
+                            unitErrors.Select(failure =>
+                                failure is E2EException known
+                                    ? ExitCodeOf(known)
+                                    : ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category)
+                            )
+                        );
+                        if (group.Status is ResultStatus.Failed or ResultStatus.TimedOut)
+                        {
+                            if (unitErrors.Count == 0)
+                            {
+                                // A hook or a launch failed the group with no member's error behind it.
+                                exitCodes.Add(1);
+                            }
+
+                            failed += Math.Max(1, unitErrors.Count);
+                            if (options.MaxFailures is { } groupLimit && failed >= groupLimit)
+                            {
+                                interrupt.Cancel();
+                            }
                         }
 
                         continue;
                     }
 
-                    var unitErrors = new List<Exception>();
-                    var host = new InMemorySerialHost(
-                        config,
-                        options,
-                        prepared,
-                        reservations,
-                        serialTarget,
-                        realms,
-                        workers,
-                        workerTarget,
-                        resultsRoot,
-                        // The serial host's interrupt signal: the run's abort (a model failure) and the failure limit cancel it, so the
-                        // unit stops admitting members and group retries. The member in flight keeps its own step signal.
-                        targetInterrupt.Token,
-                        targetStopped.Token,
-                        TargetCut,
-                        () =>
-                            targetFailures.SkipReasonFor(targetName) is { } reason
-                                ? new SkipInfo("infrastructure-unavailable", reason)
-                                : null,
-                        AddSkipped,
-                        group =>
-                        {
-                            serialGroups.Add(group);
-                            if (RunEvents.HasSubscribers)
-                            {
-                                SessionEvents.Emit(() => EventWire.Group(group, resultsRoot, EventRedaction(config)));
-                            }
-                        },
-                        (document, resolved, failure, cleanup) =>
-                        {
-                            first ??= document;
-                            resolvedConfig ??= resolved;
-                            if (failure is not null)
-                            {
-                                unitErrors.Add(failure);
-                            }
+                    if (options.InterruptSignal.IsCancellationRequested)
+                    {
+                        // The run was interrupted before the test started: it ends interrupted, with no attempt.
+                        interrupted = true;
+                        AddInterrupted(test, index, repeat: repeat);
+                        continue;
+                    }
 
-                            exitCodes.AddRange(
-                                cleanup.Select(each =>
-                                    ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(each).Category)
-                                )
-                            );
+                    if (Volatile.Read(ref runAborted) != 0)
+                    {
+                        // A model failure aborted the run: the test ends interrupted, and the run's exit code is the failure's, not 130 (upstream's `abortRun`).
+                        AddInterrupted(test, index, repeat: repeat);
+                        continue;
+                    }
+
+                    if (interrupt.IsCancellationRequested)
+                    {
+                        // The limit stopped the run: the test is left out, not run (upstream's `failure-limit` skip).
+                        AddSkipped(
+                            new ReportResult
+                            {
+                                Id = Guid.CreateVersion7().ToString(),
+                                File = test.File ?? options.Tests.File,
+                                TitlePath = [test.Title],
+                                DeclarationIndex = index,
+                                TargetId = workerTarget.Name,
+                                Platform = workerTarget.Platform,
+                                Status = ResultStatus.Skipped,
+                                Skip = new ReportSkip(
+                                    "failure-limit",
+                                    $"run stopped after {options.MaxFailures} failures (--max-failures {options.MaxFailures})"
+                                ),
+                                Repeat = repeat,
+                            }
+                        );
+                        continue;
+                    }
+
+                    if (
+                        test.Saves is null
+                        && ConsumedBy(test).FirstOrDefault(failedSetups.ContainsKey) is { } failedSession
+                    )
+                    {
+                        SkipForSetup(test, index, failedSession, repeat);
+                        continue;
+                    }
+
+                    // Until the setup test passes, the sessions it saves are not there (a hook that skips it or a plan that fails it leaves no result to read).
+                    if (test.Saves is { } setupSaves)
+                    {
+                        foreach (var name in setupSaves)
+                        {
+                            failedSetups[name] = Ids.SetupTestId(test.File ?? options.Tests.File, [test.Title]);
                         }
-                    );
-                    var unit = serialUnits[serialOf[index]];
-                    ReportSerialGroup group;
+                    }
+
+                    // A test that fails is run again while the config allows retries; the last attempt's error is the test's, and every attempt's cleanup failure is the run's.
+                    Report1Document? report = null;
+                    var attempts = new List<ReportAttempt>();
+                    var attemptNodes = new List<JsonObject>();
+                    Exception? error = null;
+                    Exception? hookSkip = null;
+                    var cutShort = false;
                     try
                     {
-                        group = await Serial
-                            .RunSerialUnitAsync(
-                                host,
-                                unit,
-                                new FileRef(options.Tests.File, Path.Combine(root, options.Tests.File))
+                        for (var attempt = 1; attempt <= (test.Retries ?? config.Retries) + 1; attempt++)
+                        {
+                            if (attempt > 1 && Volatile.Read(ref runAborted) != 0)
+                            {
+                                // A model failure aborted the run: a retry opens no attempt.
+                                break;
+                            }
+
+                            var fixture = new InMemoryFixture(
+                                config,
+                                options,
+                                test.File ?? options.Tests.File,
+                                prepared,
+                                reservations,
+                                test
                             )
-                            .ConfigureAwait(false);
+                            {
+                                DeclarationIndex = index,
+                                Repeat = repeat,
+                            };
+                            IReadOnlyList<Exception> cleanup;
+                            // A scope's beforeAll runs once per instance of it: before the first test that sits in it, and again for a test that follows a failure.
+                            var hookFailure = await realms
+                                .EnterScopesAsync(realm, registeredTests[index], targetStopped.Token)
+                                .ConfigureAwait(false);
+                            if (hookFailure is not null && TargetCut())
+                            {
+                                // The hook failed because its target did: the test ends interrupted by that, not left out by the hook.
+                                targetStopped.Token.ThrowIfCancellationRequested();
+                            }
+
+                            if (hookFailure is not null)
+                            {
+                                // The failure is a run error of its scope; the tests in the scope are left out with it, and no attempt ran (upstream's `hook-failed` skip).
+                                hookSkip = hookFailure;
+                                break;
+                            }
+
+                            (_, report, var attemptNode, var resolved, error, cleanup) = await fixture
+                                .RunAsync(
+                                    test,
+                                    attempt,
+                                    new AttemptHooks(
+                                        realms.HooksFor(realm, registeredTests[index], "beforeEach"),
+                                        realms.HooksFor(realm, registeredTests[index], "afterEach")
+                                    ),
+                                    workers,
+                                    workerTarget,
+                                    targetStopped.Token
+                                )
+                                .ConfigureAwait(false);
+
+                            // A session's report holds its own attempt only; the test's result holds them all, as upstream's does.
+                            attempts.AddRange(report?.Run.Results.SelectMany(result => result.Attempts) ?? []);
+                            resolvedConfig ??= resolved;
+                            if (attemptNode is not null)
+                            {
+                                attemptNodes.Add(attemptNode);
+                            }
+
+                            // A body that returned while the session failed (a soft failure, a teardown) still failed the attempt.
+                            if (
+                                error is null
+                                && report?.Run.Results.SelectMany(result => result.Attempts).LastOrDefault()
+                                    is {
+                                        Status: not (Internal.AttemptStatus.Passed or Internal.AttemptStatus.Skipped),
+                                        Error: { } sessionError
+                                    }
+                            )
+                            {
+                                error = new TestException(sessionError.Code, sessionError.Message);
+                            }
+
+                            // A failed test discards the suite instance: its afterAll runs now, and the next test enters a fresh one.
+                            exitCodes.AddRange(
+                                FailureCodes(
+                                    error is null
+                                        ? await realms.LeaveFinishedAsync(realm, following).ConfigureAwait(false)
+                                        : await realms.LeaveAsync(realm).ConfigureAwait(false),
+                                    config
+                                )
+                            );
+
+                            exitCodes.AddRange(
+                                cleanup.Select(failure =>
+                                    ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category)
+                                )
+                            );
+                            if (error is null)
+                            {
+                                break;
+                            }
+
+                            // An attempt the target's failure broke ends interrupted, and is not retried.
+                            if (TargetCut())
+                            {
+                                // The attempt just recorded is the one the failure broke.
+                                if (attempts.Count > 0)
+                                {
+                                    attempts[^1] = attempts[^1] with { Status = Internal.AttemptStatus.Interrupted };
+                                }
+
+                                AddInterrupted(test, index, [.. attempts], repeat);
+                                cutShort = true;
+                                break;
+                            }
+                        }
+                    }
+                    catch (OperationCanceledException) when (TargetCut())
+                    {
+                        // The attempts that finished before it stay on the result.
+                        AddInterrupted(test, index, [.. attempts, InterruptedAttempt()], repeat);
+                        continue;
                     }
                     catch (OperationCanceledException)
-                        when ((options.InterruptSignal.IsCancellationRequested || TargetCut())
+                        when (options.InterruptSignal.IsCancellationRequested
                             && !cancellationToken.IsCancellationRequested
                         )
                     {
-                        // The interrupt, or the target's failure, cut the group short: its members that had no result end interrupted.
-                        interrupted |= options.InterruptSignal.IsCancellationRequested;
-                        foreach (
-                            var member in unit.Where(pair => !results.Exists(result => result.TestId == pair.Test.Id))
-                        )
+                        // The interrupt cut the attempt short (a service had not started, a hook was waiting): the test ends interrupted, and the run finishes after its teardown.
+                        interrupted = true;
+                        AddInterrupted(test, index, repeat: repeat);
+                        continue;
+                    }
+
+                    if (cutShort)
+                    {
+                        continue;
+                    }
+
+                    if (hookSkip is not null)
+                    {
+                        AddSkipped(
+                            new ReportResult
+                            {
+                                Id = Guid.CreateVersion7().ToString(),
+                                File = test.File ?? options.Tests.File,
+                                TitlePath = [test.Title],
+                                DeclarationIndex = index,
+                                TargetId = workerTarget.Name,
+                                Platform = workerTarget.Platform,
+                                Status = ResultStatus.Skipped,
+                                Repeat = repeat,
+                                Skip = new ReportSkip(
+                                    "hook-failed",
+                                    Redactor
+                                        .For(config.AllSecrets)
+                                        .Redact(RealmManager.HookFailureMessage("beforeAll", hookSkip))
+                                ),
+                            }
+                        );
+                        exitCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(hookSkip).Category));
+                        // The skipped test leaves its scopes too, so an afterAll no remaining test needs runs now.
+                        exitCodes.AddRange(
+                            FailureCodes(
+                                await realms.LeaveFinishedAsync(realm, following).ConfigureAwait(false),
+                                config
+                            )
+                        );
+                        // An attempt that failed before its retry's beforeAll did still counts toward the limit.
+                        if (error is not null)
                         {
-                            AddInterrupted(
-                                options.Tests.Tests[member.Test.DeclarationIndex],
-                                member.Test.DeclarationIndex
-                            );
+                            failed += 1;
+                            if (options.MaxFailures is { } skipLimit && failed >= skipLimit)
+                            {
+                                interrupt.Cancel();
+                            }
                         }
 
                         continue;
                     }
 
-                    interrupted |= group.Status == ResultStatus.Interrupted && !TargetCut();
-                    // A group that passed on a retry is flaky, not failed: the attempts before the last are not the run's failures.
-                    if (group.Status is ResultStatus.Passed or ResultStatus.Flaky)
+                    if (report is { Run.Results: [var only] })
                     {
-                        unitErrors.Clear();
-                    }
-
-                    errors.AddRange(unitErrors);
-                    exitCodes.AddRange(
-                        unitErrors.Select(failure =>
-                            failure is E2EException known
-                                ? ExitCodeOf(known)
-                                : ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category)
-                        )
-                    );
-                    if (group.Status is ResultStatus.Failed or ResultStatus.TimedOut)
-                    {
-                        if (unitErrors.Count == 0)
-                        {
-                            // A hook or a launch failed the group with no member's error behind it.
-                            exitCodes.Add(1);
-                        }
-
-                        failed += Math.Max(1, unitErrors.Count);
-                        if (options.MaxFailures is { } groupLimit && failed >= groupLimit)
-                        {
-                            interrupt.Cancel();
-                        }
-                    }
-
-                    continue;
-                }
-
-                if (options.InterruptSignal.IsCancellationRequested)
-                {
-                    // The run was interrupted before the test started: it ends interrupted, with no attempt.
-                    interrupted = true;
-                    AddInterrupted(test, index);
-                    continue;
-                }
-
-                if (Volatile.Read(ref runAborted) != 0)
-                {
-                    // A model failure aborted the run: the test ends interrupted, and the run's exit code is the failure's, not 130 (upstream's `abortRun`).
-                    AddInterrupted(test, index);
-                    continue;
-                }
-
-                if (interrupt.IsCancellationRequested)
-                {
-                    // The limit stopped the run: the test is left out, not run (upstream's `failure-limit` skip).
-                    AddSkipped(
-                        new ReportResult
-                        {
-                            Id = Guid.CreateVersion7().ToString(),
-                            File = test.File ?? options.Tests.File,
-                            TitlePath = [test.Title],
-                            DeclarationIndex = index,
-                            TargetId = workerTarget.Name,
-                            Platform = workerTarget.Platform,
-                            Status = ResultStatus.Skipped,
-                            Skip = new ReportSkip(
-                                "failure-limit",
-                                $"run stopped after {options.MaxFailures} failures (--max-failures {options.MaxFailures})"
-                            ),
-                        }
-                    );
-                    continue;
-                }
-
-                if (
-                    test.Saves is null
-                    && ConsumedBy(test).FirstOrDefault(failedSetups.ContainsKey) is { } failedSession
-                )
-                {
-                    SkipForSetup(test, index, failedSession);
-                    continue;
-                }
-
-                // Until the setup test passes, the sessions it saves are not there (a hook that skips it or a plan that fails it leaves no result to read).
-                if (test.Saves is { } setupSaves)
-                {
-                    foreach (var name in setupSaves)
-                    {
-                        failedSetups[name] = Ids.SetupTestId(test.File ?? options.Tests.File, [test.Title]);
-                    }
-                }
-
-                // A test that fails is run again while the config allows retries; the last attempt's error is the test's, and every attempt's cleanup failure is the run's.
-                Report1Document? report = null;
-                var attempts = new List<ReportAttempt>();
-                var attemptNodes = new List<JsonObject>();
-                Exception? error = null;
-                Exception? hookSkip = null;
-                var cutShort = false;
-                try
-                {
-                    for (var attempt = 1; attempt <= (test.Retries ?? config.Retries) + 1; attempt++)
-                    {
-                        if (attempt > 1 && Volatile.Read(ref runAborted) != 0)
-                        {
-                            // A model failure aborted the run: a retry opens no attempt.
-                            break;
-                        }
-
-                        var fixture = new InMemoryFixture(
-                            config,
-                            options,
-                            test.File ?? options.Tests.File,
-                            prepared,
-                            reservations,
-                            test
-                        )
-                        {
-                            DeclarationIndex = index,
-                        };
-                        IReadOnlyList<Exception> cleanup;
-                        // A scope's beforeAll runs once per instance of it: before the first test that sits in it, and again for a test that follows a failure.
-                        var hookFailure = await realms
-                            .EnterScopesAsync(realm, registeredTests[index], targetStopped.Token)
-                            .ConfigureAwait(false);
-                        if (hookFailure is not null && TargetCut())
-                        {
-                            // The hook failed because its target did: the test ends interrupted by that, not left out by the hook.
-                            targetStopped.Token.ThrowIfCancellationRequested();
-                        }
-
-                        if (hookFailure is not null)
-                        {
-                            // The failure is a run error of its scope; the tests in the scope are left out with it, and no attempt ran (upstream's `hook-failed` skip).
-                            hookSkip = hookFailure;
-                            break;
-                        }
-
-                        (_, report, var attemptNode, var resolved, error, cleanup) = await fixture
-                            .RunAsync(
-                                test,
-                                attempt,
-                                new AttemptHooks(
-                                    realms.HooksFor(realm, registeredTests[index], "beforeEach"),
-                                    realms.HooksFor(realm, registeredTests[index], "afterEach")
-                                ),
-                                workers,
-                                workerTarget,
-                                targetStopped.Token
-                            )
-                            .ConfigureAwait(false);
-
-                        // A session's report holds its own attempt only; the test's result holds them all, as upstream's does.
-                        attempts.AddRange(report?.Run.Results.SelectMany(result => result.Attempts) ?? []);
-                        resolvedConfig ??= resolved;
-                        if (attemptNode is not null)
-                        {
-                            attemptNodes.Add(attemptNode);
-                        }
-
-                        // A body that returned while the session failed (a soft failure, a teardown) still failed the attempt.
-                        if (
-                            error is null
-                            && report?.Run.Results.SelectMany(result => result.Attempts).LastOrDefault()
-                                is {
-                                    Status: not (Internal.AttemptStatus.Passed or Internal.AttemptStatus.Skipped),
-                                    Error: { } sessionError
-                                }
-                        )
-                        {
-                            error = new TestException(sessionError.Code, sessionError.Message);
-                        }
-
-                        // A failed test discards the suite instance: its afterAll runs now, and the next test enters a fresh one.
-                        exitCodes.AddRange(
-                            FailureCodes(
-                                error is null
-                                    ? await realms.LeaveFinishedAsync(realm, following).ConfigureAwait(false)
-                                    : await realms.LeaveAsync(realm).ConfigureAwait(false),
-                                config
-                            )
-                        );
-
-                        exitCodes.AddRange(
-                            cleanup.Select(failure =>
-                                ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category)
-                            )
-                        );
-                        if (error is null)
-                        {
-                            break;
-                        }
-
-                        // An attempt the target's failure broke ends interrupted, and is not retried.
-                        if (TargetCut())
-                        {
-                            // The attempt just recorded is the one the failure broke.
-                            if (attempts.Count > 0)
+                        report = new Report1Document(
+                            report.Run with
                             {
-                                attempts[^1] = attempts[^1] with { Status = Internal.AttemptStatus.Interrupted };
+                                Results =
+                                [
+                                    only with
+                                    {
+                                        Attempts = attempts,
+                                        Status = Enum.Parse<ResultStatus>(
+                                            Retry
+                                                .RetryVerdict([
+                                                    .. attempts.Select(each => new RetryAttempt(each.Status)),
+                                                ])
+                                                .ToString()
+                                        ),
+                                    },
+                                ],
                             }
+                        );
+                    }
 
-                            AddInterrupted(test, index, [.. attempts]);
-                            cutShort = true;
-                            break;
+                    first ??= report;
+                    results.AddRange(
+                        report?.Run.Results.Select(each =>
+                            each with
+                            {
+                                File = test.File ?? options.Tests.File,
+                                DeclarationIndex = index,
+                                // The session named the test after the file it found on the stack; the registration names it, as the run's events do.
+                                TestId = Ids.TestId(test.File ?? options.Tests.File, registeredTests[index].TitlePath),
+                                Repeat = repeat,
+                            }
+                        )
+                            ?? []
+                    );
+                    if (
+                        test.Saves is { } saved
+                        && report is { Run.Results: [{ Status: ResultStatus.Passed or ResultStatus.Flaky }] }
+                    )
+                    {
+                        // A setup that passed, on a retry too, left its sessions in the store.
+                        foreach (var name in saved)
+                        {
+                            failedSetups.Remove(name);
                         }
                     }
-                }
-                catch (OperationCanceledException) when (TargetCut())
-                {
-                    // The attempts that finished before it stay on the result.
-                    AddInterrupted(test, index, [.. attempts, InterruptedAttempt()]);
-                    continue;
-                }
-                catch (OperationCanceledException)
-                    when (options.InterruptSignal.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
-                {
-                    // The interrupt cut the attempt short (a service had not started, a hook was waiting): the test ends interrupted, and the run finishes after its teardown.
-                    interrupted = true;
-                    AddInterrupted(test, index);
-                    continue;
-                }
 
-                if (cutShort)
-                {
-                    continue;
-                }
-
-                if (hookSkip is not null)
-                {
-                    AddSkipped(
-                        new ReportResult
-                        {
-                            Id = Guid.CreateVersion7().ToString(),
-                            File = test.File ?? options.Tests.File,
-                            TitlePath = [test.Title],
-                            DeclarationIndex = index,
-                            TargetId = workerTarget.Name,
-                            Platform = workerTarget.Platform,
-                            Status = ResultStatus.Skipped,
-                            Skip = new ReportSkip(
-                                "hook-failed",
-                                Redactor
-                                    .For(config.AllSecrets)
-                                    .Redact(RealmManager.HookFailureMessage("beforeAll", hookSkip))
-                            ),
-                        }
-                    );
-                    exitCodes.Add(ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(hookSkip).Category));
-                    // The skipped test leaves its scopes too, so an afterAll no remaining test needs runs now.
-                    exitCodes.AddRange(
-                        FailureCodes(await realms.LeaveFinishedAsync(realm, following).ConfigureAwait(false), config)
-                    );
-                    // An attempt that failed before its retry's beforeAll did still counts toward the limit.
-                    if (error is not null)
+                    if (report is { Run.Results: [var kept] } && attemptNodes.Count > 0)
                     {
+                        // The result's node is the last attempt's, with every attempt the test had and the verdict over them.
+                        var node = (JsonObject)attemptNodes[^1].DeepClone();
+                        node["attempts"] = new JsonArray([
+                            .. attemptNodes.SelectMany(each =>
+                                (each["attempts"] as JsonArray ?? []).Select(attempt => attempt?.DeepClone())
+                            ),
+                        ]);
+                        // Each attempt of the test is numbered by its place among them, and the test by its place in the file.
+                        foreach (
+                            var (attempt, position) in ((JsonArray)node["attempts"]!).Select((each, at) => (each, at))
+                        )
+                        {
+                            attempt!["index"] = position;
+                        }
+
+                        node["declarationIndex"] = index;
+                        node["testId"] = Ids.TestId(test.File ?? options.Tests.File, registeredTests[index].TitlePath);
+                        node["status"] = ReportWire.ResultStatusName(kept.Status);
+                        node["file"] = ReportWire
+                            .Result(kept with { File = test.File ?? options.Tests.File }, "web", resultsRoot)["file"]
+                            ?.DeepClone();
+                        nodes[kept.Id] = node;
+                    }
+
+                    // A test that skipped itself ended with its skip, which is no failure of the run.
+                    var failure = error is SkipException ? null : error;
+                    if (failure is not null)
+                    {
+                        errors.Add(failure);
                         failed += 1;
-                        if (options.MaxFailures is { } skipLimit && failed >= skipLimit)
+                        if (options.MaxFailures is { } limit && failed >= limit)
                         {
                             interrupt.Cancel();
                         }
                     }
 
-                    continue;
-                }
-
-                if (report is { Run.Results: [var only] })
-                {
-                    report = new Report1Document(
-                        report.Run with
-                        {
-                            Results =
-                            [
-                                only with
-                                {
-                                    Attempts = attempts,
-                                    Status = Enum.Parse<ResultStatus>(
-                                        Retry
-                                            .RetryVerdict([.. attempts.Select(each => new RetryAttempt(each.Status))])
-                                            .ToString()
-                                    ),
-                                },
-                            ],
-                        }
+                    exitCodes.Add(
+                        failure is null ? 0
+                        : failure is E2EException known ? ExitCodeOf(known)
+                        : ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category)
                     );
                 }
-
-                first ??= report;
-                results.AddRange(
-                    report?.Run.Results.Select(each =>
-                        each with
-                        {
-                            File = test.File ?? options.Tests.File,
-                            DeclarationIndex = index,
-                            // The session named the test after the file it found on the stack; the registration names it, as the run's events do.
-                            TestId = Ids.TestId(test.File ?? options.Tests.File, registeredTests[index].TitlePath),
-                        }
-                    )
-                        ?? []
-                );
-                if (
-                    test.Saves is { } saved
-                    && report is { Run.Results: [{ Status: ResultStatus.Passed or ResultStatus.Flaky }] }
-                )
-                {
-                    // A setup that passed, on a retry too, left its sessions in the store.
-                    foreach (var name in saved)
-                    {
-                        failedSetups.Remove(name);
-                    }
-                }
-
-                if (report is { Run.Results: [var kept] } && attemptNodes.Count > 0)
-                {
-                    // The result's node is the last attempt's, with every attempt the test had and the verdict over them.
-                    var node = (JsonObject)attemptNodes[^1].DeepClone();
-                    node["attempts"] = new JsonArray([
-                        .. attemptNodes.SelectMany(each =>
-                            (each["attempts"] as JsonArray ?? []).Select(attempt => attempt?.DeepClone())
-                        ),
-                    ]);
-                    // Each attempt of the test is numbered by its place among them, and the test by its place in the file.
-                    foreach (var (attempt, position) in ((JsonArray)node["attempts"]!).Select((each, at) => (each, at)))
-                    {
-                        attempt!["index"] = position;
-                    }
-
-                    node["declarationIndex"] = index;
-                    node["testId"] = Ids.TestId(test.File ?? options.Tests.File, registeredTests[index].TitlePath);
-                    node["status"] = ReportWire.ResultStatusName(kept.Status);
-                    node["file"] = ReportWire
-                        .Result(kept with { File = test.File ?? options.Tests.File }, "web", resultsRoot)["file"]
-                        ?.DeepClone();
-                    nodes[kept.Id] = node;
-                }
-
-                // A test that skipped itself ended with its skip, which is no failure of the run.
-                var failure = error is SkipException ? null : error;
-                if (failure is not null)
-                {
-                    errors.Add(failure);
-                    failed += 1;
-                    if (options.MaxFailures is { } limit && failed >= limit)
-                    {
-                        interrupt.Cancel();
-                    }
-                }
-
-                exitCodes.Add(
-                    failure is null ? 0
-                    : failure is E2EException known ? ExitCodeOf(known)
-                    : ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category)
-                );
             }
         }
         finally
@@ -1783,7 +1831,11 @@ internal static partial class Runner
             {
                 if (pages.TryGetValue(result.Id, out var page))
                 {
-                    ReportFile.SetTrace(resultsRoot, AttemptReport.ResultId(result.File, result.TitlePath[^1]), page);
+                    ReportFile.SetTrace(
+                        resultsRoot,
+                        AttemptReport.ResultId(result.File, result.TitlePath[^1], repeat: result.Repeat),
+                        page
+                    );
                 }
             }
         }
@@ -2228,6 +2280,9 @@ internal static partial class Runner
         /// <summary>The test's place among the registered ones (upstream's <c>declarationIndex</c>).</summary>
         public int DeclarationIndex { get; init; }
 
+        /// <summary>Which run of the test this is under repeat-each, 0 for the first (upstream's <c>pair.repeat</c>).</summary>
+        public int Repeat { get; init; }
+
         /// <summary>The member's serial group (upstream's <c>serialId</c>); null for a test outside one.</summary>
         public string? SerialId { get; init; }
 
@@ -2290,7 +2345,8 @@ internal static partial class Runner
             CancellationToken cancellationToken
         )
         {
-            await StartSessionAsync(title, attempt, null, () => false, cancellationToken).ConfigureAwait(false);
+            await StartSessionAsync(title, attempt, null, () => false, cancellationToken, repeat: Repeat)
+                .ConfigureAwait(false);
             var session = TakeSession()!;
             // The group's own timeouts bound what runs in it: the members' tests and the hooks.
             _ = session.SetAttemptTimeout(Timeout.InfiniteTimeSpan);
@@ -2493,7 +2549,8 @@ internal static partial class Runner
             CancellationToken cancellationToken
         )
         {
-            await StartSessionAsync(SuiteHooksTitle, 1, null, () => false, cancellationToken).ConfigureAwait(false);
+            await StartSessionAsync(SuiteHooksTitle, 1, null, () => false, cancellationToken, repeat: Repeat)
+                .ConfigureAwait(false);
             var session = TakeSession()!;
             // The hook's own timeout bounds what runs in it, the short attempt's included, and moves with test.setTimeout.
             _ = session.SetAttemptTimeout(Timeout.InfiniteTimeSpan);
@@ -2565,7 +2622,7 @@ internal static partial class Runner
                         [.. registered.AfterEach.Select(WithFixtures)]
                     )
                 );
-                await StartSessionAsync(test.Title, attempt, null, () => false, cancellationToken)
+                await StartSessionAsync(test.Title, attempt, null, () => false, cancellationToken, repeat: Repeat)
                     .ConfigureAwait(false);
                 current = TakeSession();
                 // An expected-failure mark the in-memory test sets is settled with the verdict, as an adapter sets its framework's mark.

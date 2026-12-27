@@ -11,7 +11,8 @@ namespace E2E;
 /// The run events of one session (.NET-only: upstream's runner emits them for the pairs it dispatches; a .NET test run has no runner, so each
 /// session, which is one attempt of a test, reports its own start, its steps, and its end to the process's events, see <see cref="RunEvents"/>).
 /// A test that retries emits <c>test-started</c> and <c>test-finished</c> once per attempt; the later result holds every attempt so far. The
-/// port has no repeat-each and no test declaration order, so <c>Repeat</c> and <c>DeclarationIndex</c> are 0.
+/// session knows which repeat of a repeated test it is (upstream's <c>pair.repeat</c>); the port has no test declaration order, so
+/// <c>DeclarationIndex</c> is 0 where a session names its own test.
 /// </summary>
 internal sealed class SessionEvents
 {
@@ -24,6 +25,7 @@ internal sealed class SessionEvents
     private readonly string _target;
     private readonly string? _serialId;
     private readonly int _attemptIndex;
+    private readonly int _repeat;
     private readonly TestIdentity? _identity;
     private readonly string? _groupAttemptId;
 
@@ -35,6 +37,7 @@ internal sealed class SessionEvents
         string? serialId,
         string? method,
         int attemptIndex,
+        int repeat,
         TestIdentity? identity,
         string? groupAttemptId
     )
@@ -42,6 +45,7 @@ internal sealed class SessionEvents
         _groupAttemptId = groupAttemptId;
         _identity = identity;
         _attemptIndex = attemptIndex;
+        _repeat = repeat;
         _serialId = serialId;
         _file = file;
         _title = title;
@@ -49,7 +53,7 @@ internal sealed class SessionEvents
         _target = target;
         // A serial member is reported under its method, as the group's report names it.
         _testId = identity?.Id ?? Ids.TestId(file, [serialId is null ? title : method ?? title]);
-        Output = new AttemptOutput(target, new OutputPair(_testId, agent, 0));
+        Output = new AttemptOutput(target, new OutputPair(_testId, agent, repeat));
     }
 
     /// <summary>What the attempt writes to the console, told as <c>output</c>.</summary>
@@ -71,6 +75,7 @@ internal sealed class SessionEvents
                     : null,
                 options.TestMethod,
                 options.Attempt - 1,
+                options.Repeat,
                 options.EventIdentity,
                 options.Shared?.AttemptId
             )
@@ -79,11 +84,11 @@ internal sealed class SessionEvents
     /// <summary>The attempt began executing (<c>test-started</c>).</summary>
     public void Started()
     {
-        Emit(new TestStartedEvent(_testId, _agent, 0, _title, _file, _serialId, _target));
+        Emit(new TestStartedEvent(_testId, _agent, _repeat, _title, _file, _serialId, _target));
         // A serial group's members report through the group, not through attempts of their own.
         if (_serialId is null)
         {
-            Emit(new AttemptStartedEvent(_testId, _agent, 0, _target, _attemptIndex));
+            Emit(new AttemptStartedEvent(_testId, _agent, _repeat, _target, _attemptIndex));
         }
     }
 
@@ -92,8 +97,8 @@ internal sealed class SessionEvents
     {
         var testId = Ids.TestId(_file, [method ?? title]);
         // An unfinished line leaves with the member that wrote it.
-        Output.HandOver(new OutputPair(testId, _agent, 0));
-        Emit(new TestStartedEvent(testId, _agent, 0, title, _file, _serialId, _target));
+        Output.HandOver(new OutputPair(testId, _agent, _repeat));
+        Emit(new TestStartedEvent(testId, _agent, _repeat, title, _file, _serialId, _target));
     }
 
     /// <summary>Feeds each step's progress to the events (<c>step</c>), then to <paramref name="inner"/>, the progress the session's own caller listens to.</summary>
@@ -111,7 +116,7 @@ internal sealed class SessionEvents
                             Identity = identity with { AttemptId = attemptId },
                         }
                         : progress;
-                Emit(() => EventWire.Step(told, _testId, _agent, _target));
+                Emit(() => EventWire.Step(told, _testId, _agent, _target, _repeat));
             }
         };
 
@@ -145,7 +150,13 @@ internal sealed class SessionEvents
             if (_serialId is null && finished.Attempts.Count > 0)
             {
                 RunEvents.Emit(
-                    new AttemptFinishedEvent(_testId, _agent, 0, _target, RunEventAttempt.Of(finished.Attempts[^1]))
+                    new AttemptFinishedEvent(
+                        _testId,
+                        _agent,
+                        _repeat,
+                        _target,
+                        RunEventAttempt.Of(finished.Attempts[^1])
+                    )
                 );
             }
 

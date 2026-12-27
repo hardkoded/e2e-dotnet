@@ -101,10 +101,11 @@ public sealed class EngineErrorTests
             );
             Assert.Equal("NODE_STALE", stale.Code);
 
-            var unreachable = await Assert.ThrowsAsync<EngineException>(() =>
+            // A navigation the browser failed is ACTION_FAILED, as upstream's NavigationError is.
+            var unreachable = await Assert.ThrowsAsync<TestException>(() =>
                 session.OpenAsync("http://127.0.0.1:1/", CancellationToken.None)
             );
-            Assert.Equal("ENGINE_FAILURE", unreachable.Code);
+            Assert.Equal("ACTION_FAILED", unreachable.Code);
         }
     }
 

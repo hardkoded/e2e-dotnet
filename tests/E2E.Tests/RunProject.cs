@@ -71,6 +71,9 @@ internal sealed record RunProjectOptions
     /// <summary>Upstream's <c>runOptions.maxFailures</c>.</summary>
     public int? MaxFailures { get; init; }
 
+    /// <summary>Upstream's <c>runOptions.repeatEach</c>.</summary>
+    public int? RepeatEach { get; init; }
+
     /// <summary>The <c>--action-timeout</c> flag, in milliseconds.</summary>
     public double? ActionTimeout { get; init; }
 
@@ -122,6 +125,7 @@ internal static class RunProject
                 CacheDir = options.CacheDir,
                 StrictCache = options.StrictCache,
                 MaxFailures = options.MaxFailures,
+                RepeatEach = options.RepeatEach,
                 ActionTimeout = options.ActionTimeout,
                 AssertionTimeout = options.AssertionTimeout,
                 Engine = options.Engine,

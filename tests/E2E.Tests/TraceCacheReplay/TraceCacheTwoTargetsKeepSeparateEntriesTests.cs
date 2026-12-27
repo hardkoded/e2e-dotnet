@@ -5,7 +5,7 @@
 namespace E2E.Tests.TraceCacheReplay;
 
 // Upstream's trace-cache-replay.test.ts, describe 'trace cache: two targets keep separate entries'.
-// The port has no runner, so each target is one session over the shared cache directory.
+// Partial: each target is one session over the shared cache directory, since this seam runs one target per session.
 public sealed class TraceCacheTwoTargetsKeepSeparateEntriesTests
 {
     [Fact]

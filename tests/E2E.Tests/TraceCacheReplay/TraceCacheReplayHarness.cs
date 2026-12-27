@@ -5,8 +5,8 @@
 namespace E2E.Tests.TraceCacheReplay;
 
 /// <summary>
-/// .NET-only: the port has no runner, so the two-targets and repeat-each describes of upstream's
-/// <c>trace-cache-replay.test.ts</c> run one test body per session over a shared cache directory. Each body is the
+/// .NET-only: the two-targets describe of upstream's <c>trace-cache-replay.test.ts</c> runs one test body per
+/// session over a shared cache directory, since the port runs one target per session here. Each body is the
 /// billing flow's one act step, in the session <see cref="ConfigTests.StartAsync"/> opens.
 /// </summary>
 internal static class TraceCacheReplayHarness

@@ -139,6 +139,29 @@ public sealed class HostRunTests
     }
 
     [Fact]
+    public void Plans_a_repeated_test_once_in_collected_and_counts_each_run_in_the_plan()
+    {
+        var facts = Listen(out var listening);
+        using (listening)
+        {
+            HostRun.Planned(
+                "web",
+                [Found("CartTests", "Adds_an_item") with { Repeat = 2 }, Found("CartTests", "Removes_an_item")],
+                new Dictionary<string, string>()
+            );
+        }
+
+        var plan = Assert.IsType<PlanEvent>(facts[0]);
+        var collected = Assert.IsType<CollectedEvent>(facts[1]);
+        Assert.Equal(3, plan.Total);
+        Assert.Equal([("App.Tests.CartTests", "web", 3)], plan.Files);
+        Assert.Equal(2, collected.RepeatEach);
+        Assert.Equal(plan.Files, collected.Files);
+        Assert.Equal(2, collected.Tests.Count);
+        Assert.Equal("App.Tests.CartTests::Adds_an_item", collected.Tests[0].TestId);
+    }
+
+    [Fact]
     public void Warns_once_that_a_retry_only_mode_records_nothing_for_the_tests_the_framework_does_not_retry()
     {
         var config = E2EConfig.Parse(
