@@ -1421,6 +1421,7 @@ internal sealed class StepTraceSession
         };
     }
 
+    [SlopwatchSuppress("SW003", "The cache is disposable: a store that cannot delete leaves the entry unconfirmed")]
     private async Task EvictAsync()
     {
         try

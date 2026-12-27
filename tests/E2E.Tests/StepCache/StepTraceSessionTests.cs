@@ -26,6 +26,10 @@ public sealed class StepTraceSessionTests
         return copy;
     }
 
+    [SlopwatchSuppress(
+        "SW003",
+        "The recursive lookup throws for a subtree that lacks the node and the caller continues"
+    )]
     private static SemanticNode FindNode(IReadOnlyList<SemanticNode> nodes, string id)
     {
         foreach (var node in nodes)
