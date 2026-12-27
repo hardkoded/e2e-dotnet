@@ -117,9 +117,16 @@ internal static class OutputCapture
     {
         lock (Gate)
         {
-            if (_installed++ == 0)
+            _installed++;
+
+            // A writer set over ours since, such as one that collects a run's console, is wrapped in its turn.
+            if (_out is not { } standard || !ReferenceEquals(Console.Out, standard.Ours))
             {
                 _out = Replace(Console.Out, OutputStream.Stdout, Console.SetOut, () => Console.Out);
+            }
+
+            if (_error is not { } error || !ReferenceEquals(Console.Error, error.Ours))
+            {
                 _error = Replace(Console.Error, OutputStream.Stderr, Console.SetError, () => Console.Error);
             }
         }
