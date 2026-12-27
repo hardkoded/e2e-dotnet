@@ -1988,7 +1988,11 @@ internal static class PageScript
             return host;
           };
           if (!editable(target) || target.matches("input, textarea, select")) return true;
-          if (!target.checkVisibility({ visibilityProperty: true }) || target.closest('[inert], [aria-disabled="true"], [aria-readonly="true"]') !== null) return true;
+          if (!target.checkVisibility({ visibilityProperty: true })) return true;
+          // A shadow host's inert, disabled or read-only state covers what it holds, which closest() does not reach.
+          for (let at = target; at !== null; at = at.assignedSlot ?? at.parentElement ?? at.getRootNode().host ?? null) {
+            if (at.matches('[inert], [aria-disabled="true" i], [aria-readonly="true" i]')) return true;
+          }
           const host = editingHost(target);
           if (getComputedStyle(host).display === "contents") return true;
           let took = false;
