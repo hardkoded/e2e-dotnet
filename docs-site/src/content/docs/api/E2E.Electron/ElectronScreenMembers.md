@@ -128,7 +128,7 @@ public Task<string> UrlAsync(CancellationToken cancellationToken = default)
 ```
 
 
-The window's page's current URL. Rejects with `ACTION_FAILED` once the window has closed, and on `screen` while the app has no open window or is not running, as `title()` does. Upstream's `url()`.
+The window's page's current URL. Rejects with `ACTION_FAILED` once the window has closed, and on `screen` while the app has no open window; an app that is not running is `APP_NOT_OPEN`. Upstream's `url()`.
 
 **Parameters**
 

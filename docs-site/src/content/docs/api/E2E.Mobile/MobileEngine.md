@@ -75,7 +75,7 @@ public static Engine<MobileResource> Create(MobileOptions options)
 Creates one agent-device engine: one device per worker; a test launches the pinned app with `app.open()`. Upstream's
 `mobile(options)`. Core opens it through `Prepare`, which binds one device per worker slot and hands each worker its
 [MobileResource](/api/E2E.Mobile/MobileResource/), and `Start`, whose `EngineWorker.Open` returns one attempt's `EngineSessionHandle`. Its
-`Extend` adds the device members on `context` the metadata naming the device, the app's
+`Extend` adds the device members on `context`, the metadata naming the device, the app's
 builds, the screen's viewport and selector, and the keyboard's `IsShownAsync`. A device keeps permissions, keychain, and installed apps
 from one attempt to the next. Contract v2 has no manifest `selectsDevice`, `grantsAllPermissions`, `isolation`, or
 `workers` fact: `Prepare` reports the workers it bound and their limit, the pool reads `E2E_DEVICE` itself, and the app's
