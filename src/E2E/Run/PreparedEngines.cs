@@ -1128,6 +1128,7 @@ internal sealed class PreparedEngines
                     {
                         RunId = scope.RunId,
                         TargetName = targetName,
+                        Env = scope.Env,
                         ProjectRoot = scope.ProjectRoot,
                         MaxWorkers = slots,
                         App = app,

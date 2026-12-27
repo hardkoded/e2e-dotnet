@@ -919,13 +919,13 @@ never started a session.
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_E2EFixture_StartSessionAsync_"></a>
-<a id="E2E_E2EFixture_StartSessionAsync_System_String_System_Int32_System_Action_E2E_TestException__System_Func_System_Boolean__System_Threading_CancellationToken_System_Reflection_MethodBase_"></a>
+<a id="E2E_E2EFixture_StartSessionAsync_System_String_System_Int32_System_Action_E2E_TestException__System_Func_System_Boolean__System_Threading_CancellationToken_System_Reflection_MethodBase_System_Int32_"></a>
 
-### `StartSessionAsync(string, int, Action<TestException>?, Func<bool>, CancellationToken, MethodBase?)`
+### `StartSessionAsync(string, int, Action<TestException>?, Func<bool>, CancellationToken, MethodBase?, int)`
 
 
 ```csharp
-protected Task StartSessionAsync(string title, int attempt, Action<TestException>? onSoftFailure, Func<bool> testFailed, CancellationToken cancellationToken, MethodBase? testMethod = null)
+protected Task StartSessionAsync(string title, int attempt, Action<TestException>? onSoftFailure, Func<bool> testFailed, CancellationToken cancellationToken, MethodBase? testMethod = null, int repeat = 0)
 ```
 
 
@@ -934,6 +934,7 @@ Starts the session for one test. `title` is the cache identity,
 an `Expect.Soft` failure to the framework (null keeps them on the session), and
 `testFailed` says whether the framework already failed the test.
 `testMethod` is the test's method, which carries its [AgentAttribute](/api/E2E/AgentAttribute/) and [AgentContextAttribute](/api/E2E/AgentContextAttribute/).
+`repeat` is which run of the test this is under the framework's `[Repeat]`, 0 for the first; upstream's `pair.repeat`.
 
 **Parameters**
 
@@ -945,6 +946,7 @@ an `Expect.Soft` failure to the framework (null keeps them on the session), and
 | `testFailed` | [Func&lt;bool&gt;](https://learn.microsoft.com/dotnet/api/system.func-1) |  |
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 | `testMethod` | [MethodBase](https://learn.microsoft.com/dotnet/api/system.reflection.methodbase) |  |
+| `repeat` | [int](https://learn.microsoft.com/dotnet/api/system.int32) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 

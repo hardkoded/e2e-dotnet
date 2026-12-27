@@ -64,13 +64,15 @@ public sealed record BrowserRequest
 
 /// <summary>
 /// What <c>Prepare</c> of the web engine hands one worker when a browser provider leases for it: the run, the target, and the worker's slot.
-/// Upstream's <c>WebResource</c> (<c>provider.ts</c>).
+/// Upstream's <c>WebResource</c> (<c>provider.ts</c>), the worker data of <see cref="Engine{TWorkerData}"/> <c>Engine&lt;WebResource&gt;</c>.
+/// .NET-only: upstream's <c>WebResource</c> has a public <c>lease</c> field; here the provider lease travels in the internal <see cref="Env"/>
+/// hand-off, the way the in-tree <see cref="IEngine"/> path hands it to a worker.
 /// </summary>
 /// <param name="RunId">The run the leases belong to.</param>
 /// <param name="TargetName">The target being run.</param>
 /// <param name="Slot">The worker's slot, <c>0</c> to <paramref name="Slots"/> minus one.</param>
 /// <param name="Slots">Worker slots the run uses for the target, in all.</param>
-internal sealed record WebResource(string RunId, string TargetName, int Slot, int Slots)
+public sealed record WebResource(string RunId, string TargetName, int Slot, int Slots)
 {
     /// <summary>.NET-only: names the prepare the leases came from, so two hosts of one target never read each other's.</summary>
     internal string HostId { get; init; } = "";

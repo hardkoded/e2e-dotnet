@@ -207,6 +207,7 @@ of either cancels the other, is a run error, and no test runs.
 - **Sharing a runtime:** `await using var prepared = Launch.Prepare(engine, new PrepareOptions { App = ... })`, then
   `Launch.LaunchAsync(prepared, new ContextOptions { Name, Storage, Signal, Overrides })` per client. Nothing starts
   before the first launch, closing a context leaves the runtime up, and disposing `prepared` closes everything.
+- **Web engine:** `WebEngine.Create(options)` returns the contract-v2 `Engine<WebResource>` (upstream's `web()`), for `Launch.LaunchAsync`, `Launch.Prepare`, and `E2EConfig.WithTarget`; `WebResource` is public (the run, target, slot and slots; the provider lease travels in its internal `Env`). `new WebEngineAdapter(options)` is the in-tree `IEngine` that `Launch`, `CreateEngine`, and the test base classes still take. The v2 engine's browser provider reads the run's `Env` (`LaunchOptions.Env`, `RunOptions.Env`, or a fixture's `RunEnvironment`, else the process environment, as upstream's `process.env`); `WebEngineAdapter` on the in-tree `Launch` path reads `LaunchOptions.Env` and otherwise the process environment.
 - **Live Playwright:** `WebEngine.SurfaceOf(context)` gives `Page()` and `Context()` of a Firefox or WebKit context, and
   `null` on Chromium. It bypasses action authorization and replay.
 - **Storage:** `Context.Context!.Storage` (`GetAsync()`, `SetAsync(blob)`, `ClearAsync()`) reads, restores, or clears the context's cookies and

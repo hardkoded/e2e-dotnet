@@ -14326,18 +14326,19 @@ internal static partial class WebErrors
 }
 
 /// <summary>
-/// The web engine for e2e. <see cref="Create"/> is upstream's <c>web()</c> (<c>web/engine.ts</c>): an engine handle built by
-/// <see cref="EngineManifest.DefineEngine"/>. <see cref="WebEngineAdapter"/> holds its implementation, and is what the
-/// <see cref="IEngine"/> paths (<c>Launch</c>, a test fixture's <c>CreateEngine</c>) take until <see cref="IEngine"/> is removed.
+/// The web engine for e2e. <see cref="Create"/> is upstream's <c>web()</c> (<c>web/engine.ts</c>): the contract-v2 engine.
+/// <see cref="WebEngineAdapter"/> holds its implementation, and is what the <see cref="IEngine"/> paths (<c>Launch</c>, a test fixture's
+/// <c>CreateEngine</c>) take until <see cref="IEngine"/> is removed.
 /// </summary>
 public static class WebEngine
 {
     /// <summary>
-    /// Creates one web engine handle. It declares what <see cref="WebEngineAdapter"/> declares, and serves one attempt at a time.
+    /// Creates one web engine on contract v2, as upstream's <c>web()</c> does: its <c>Prepare</c> and <c>Start</c> drive a browser through
+    /// <see cref="WebEngineAdapter"/>, serving one attempt per handle.
     /// </summary>
     /// <param name="options">The engine's options.</param>
-    public static EngineHandle Create(WebEngineOptions? options = null) =>
-        EngineHandleAdapter.ToHandle(new WebEngineAdapter(options ?? new WebEngineOptions()));
+    public static Engine<WebResource> Create(WebEngineOptions? options = null) =>
+        WebDefinition.DefineWebEngine(options ?? new WebEngineOptions());
 
     /// <summary>
     /// The live Playwright surface bound to a Firefox or WebKit web context, or null. Upstream's <c>surfaceOf</c>

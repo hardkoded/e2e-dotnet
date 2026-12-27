@@ -377,16 +377,21 @@ internal sealed class Dialer
     public Exception? Failure { get; set; }
 
     /// <summary>The engine of a provider, attaching to the fakes this dialer hands out.</summary>
-    public WebEngineAdapter Engine(IBrowserProvider provider, IReadOnlyList<WebInitScript>? initScripts = null)
-    {
-        return new WebEngineAdapter(
+    public WebEngineAdapter Engine(IBrowserProvider provider, IReadOnlyList<WebInitScript>? initScripts = null) =>
+        Engine(
             new WebEngineOptions
             {
                 Browser = provider,
                 Viewport = new WebViewport(320, 200),
                 InitScripts = initScripts,
             }
-        )
+        );
+
+    /// <summary>The engine of <paramref name="options"/>, attaching to the fakes this dialer hands out.</summary>
+    public WebEngineAdapter Engine(WebEngineOptions options)
+    {
+        var provider = options.Browser!;
+        return new WebEngineAdapter(options)
         {
             CreatePlaywright = FakeRemote.Playwright,
             ConnectCdp = (playwright, target, timeout, cancellationToken) =>

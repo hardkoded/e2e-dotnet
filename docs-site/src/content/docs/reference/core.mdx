@@ -16,7 +16,7 @@ Console.WriteLine(await context.Screen.GetByTestId("sale-price").TextContentAsyn
 
 ## LaunchAsync
 
-Prepares an engine, starts a worker on it, and returns the first context. The first launch of `WebEngineAdapter` downloads a browser. It takes an `IEngine`, an `IEngine<TFixtures>` (the context then holds the fixtures as `context.Members<TFixtures>()`), or an `EngineHandle`.
+Prepares an engine, starts a worker on it, and returns the first context. The first launch of `WebEngineAdapter` downloads a browser. It takes an `IEngine`, an `IEngine<TFixtures>` (the context then holds the fixtures as `context.Members<TFixtures>()`), an `EngineHandle`, or an `Engine<TWorkerData>` (such as the engine `WebEngine.Create` returns).
 
 `LaunchAsync` runs independently of the test runner, even inside a test: the test does not close the context or include its steps, screenshots, or videos in the report. Close each context with `await using` or `CloseAsync()`. For automatic cleanup and reporting, call [`CreateAsync`](/reference/context/#createasync) on the test's own context.
 

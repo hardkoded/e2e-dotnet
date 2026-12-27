@@ -1,6 +1,6 @@
 ---
 title: "WebEngine"
-description: "The web engine for e2e. Create(WebEngineOptions) is upstream's web() (web/engine.ts): an engine handle built by DefineEngine(EngineSpec). WebEngineAdapter ho..."
+description: "The web engine for e2e. Create(WebEngineOptions) is upstream's web() (web/engine.ts): the contract-v2 engine. WebEngineAdapter holds its implementation, and..."
 editUrl: false
 prev: false
 next: false
@@ -19,9 +19,9 @@ public static class WebEngine
 ```
 
 
-The web engine for e2e. [Create(WebEngineOptions)](#E2E_Engine_WebEngine_Create_E2E_Engine_WebEngineOptions_) is upstream's `web()` (`web/engine.ts`): an engine handle built by
-[DefineEngine(EngineSpec)](/api/E2E.Engine/EngineManifest/#E2E_Engine_EngineManifest_DefineEngine_E2E_Engine_EngineSpec_). [WebEngineAdapter](/api/E2E.Engine/WebEngineAdapter/) holds its implementation, and is what the
-[IEngine](/api/E2E.Engine/IEngine/) paths (`Launch`, a test fixture's `CreateEngine`) take until [IEngine](/api/E2E.Engine/IEngine/) is removed.
+The web engine for e2e. [Create(WebEngineOptions)](#E2E_Engine_WebEngine_Create_E2E_Engine_WebEngineOptions_) is upstream's `web()` (`web/engine.ts`): the contract-v2 engine.
+[WebEngineAdapter](/api/E2E.Engine/WebEngineAdapter/) holds its implementation, and is what the [IEngine](/api/E2E.Engine/IEngine/) paths (`Launch`, a test fixture's
+`CreateEngine`) take until [IEngine](/api/E2E.Engine/IEngine/) is removed.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -36,11 +36,12 @@ The web engine for e2e. [Create(WebEngineOptions)](#E2E_Engine_WebEngine_Create_
 
 
 ```csharp
-public static EngineHandle Create(WebEngineOptions? options = null)
+public static Engine<WebResource> Create(WebEngineOptions? options = null)
 ```
 
 
-Creates one web engine handle. It declares what [WebEngineAdapter](/api/E2E.Engine/WebEngineAdapter/) declares, and serves one attempt at a time.
+Creates one web engine on contract v2, as upstream's `web()` does: its `Prepare` and `Start` drive a browser through
+[WebEngineAdapter](/api/E2E.Engine/WebEngineAdapter/), serving one attempt per handle.
 
 **Parameters**
 
@@ -48,7 +49,7 @@ Creates one web engine handle. It declares what [WebEngineAdapter](/api/E2E.Engi
 | --- | --- | --- |
 | `options` | [WebEngineOptions](/api/E2E.Engine/WebEngineOptions/) | The engine's options. |
 
-**Returns:** [EngineHandle](/api/E2E.Engine/EngineHandle/)
+**Returns:** `Engine<WebResource>`
 
 <a id="E2E_Engine_WebEngine_SurfaceOf_"></a>
 <a id="E2E_Engine_WebEngine_SurfaceOf_System_Object_"></a>

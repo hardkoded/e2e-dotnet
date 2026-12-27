@@ -116,6 +116,22 @@ public sealed class BrowserProviderTests
     }
 
     [Fact]
+    public async Task Passes_the_launch_environment_to_the_browser_provider_of_an_in_tree_web_engine()
+    {
+        var cloud = new ToyCloud();
+        var dialer = new Dialer();
+        await using var context = await Launch.LaunchAsync(
+            dialer.Engine(cloud),
+            new LaunchOptions
+            {
+                App = new LaunchApp { Url = "http://127.0.0.1:1/" },
+                Env = new Dictionary<string, string?> { ["BROWSER_TOKEN"] = "launch-token" },
+            }
+        );
+        Assert.Equal("launch-token", Assert.Single(cloud.Acquired).Env["BROWSER_TOKEN"]);
+    }
+
+    [Fact]
     public async Task Offers_no_downloads_when_the_provider_has_none()
     {
         var leases = await WorkerAsync(new ToyCloud());

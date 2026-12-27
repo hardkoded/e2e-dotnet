@@ -7,22 +7,23 @@ using E2E.Engine;
 namespace E2E.Tests.WebEngineHandle;
 
 /// <summary>
-/// .NET-only: upstream's <c>web()</c> is the engine itself, so no upstream <c>it</c> covers the port's handle over
-/// <see cref="WebEngineAdapter"/>.
+/// .NET-only: upstream's <c>web()</c> is the engine itself, so no upstream <c>it</c> covers the port's contract-v2 engine over
+/// <see cref="WebEngineAdapter"/>; the type test of upstream's <c>web/tests/types/engine.ts</c> has no C# counterpart.
 /// </summary>
 [Collection(BrowserCollection.Name)]
 public sealed class WebEngineHandleTests
 {
     [Fact]
-    public async Task The_handle_keeps_what_the_web_engine_declares_and_runs_an_attempt()
+    public async Task Create_returns_the_v2_engine_over_the_public_worker_data_and_runs_an_attempt()
     {
-        var engine = WebEngine.Create(new WebEngineOptions { Headless = true });
+        Engine<WebResource> engine = WebEngine.Create(new WebEngineOptions { Headless = true });
 
         Assert.Equal("web", engine.Name);
-        Assert.Equal(WebEngineAdapter.WebActionKinds, engine.Actions);
-        Assert.Equal(EngineActionKinds.Pointer, engine.PointerActions);
-        Assert.True(engine.Logs);
-        Assert.True(engine.Errors);
+        Assert.Equal("web", engine.Platform);
+        Assert.NotNull(engine.AppIdentity);
+        Assert.NotNull(engine.Validate);
+        Assert.NotNull(engine.Prepare);
+        Assert.NotNull(engine.Start);
 
         await using var context = await Launch.LaunchAsync(
             engine,
