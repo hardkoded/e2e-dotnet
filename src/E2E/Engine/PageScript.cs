@@ -1974,6 +1974,41 @@ internal static class PageScript
         }
         """;
 
+    // Focuses a contenteditable editing host, then the target, and answers whether the input stays with the host: focus on an
+    // editable element of the same host counts, a non-editable control or a field, frame or shadow host does not (upstream's
+    // editingHost, focusInHost and takesOwnInput in node-ops.ts). An element that is not ready is left to the fill, which waits
+    // for it, and so is a display: contents host, which takes no focus, and a host that gets no focus event.
+    public const string FocusInHost = """
+        async (target) => {
+          const editable = (el) => el instanceof HTMLElement && el.isContentEditable;
+          const editingHost = (el) => {
+            let host = el;
+            const root = el.ownerDocument.documentElement;
+            for (let parent = host.parentElement; parent?.isContentEditable === true && parent !== root; parent = host.parentElement) host = parent;
+            return host;
+          };
+          if (!editable(target) || target.matches("input, textarea, select")) return true;
+          if (!target.checkVisibility({ visibilityProperty: true }) || target.closest('[inert], [aria-disabled="true"], [aria-readonly="true"]') !== null) return true;
+          const host = editingHost(target);
+          if (getComputedStyle(host).display === "contents") return true;
+          let took = false;
+          const onFocus = () => { took = true; };
+          host.addEventListener("focus", onFocus, { once: true });
+          HTMLElement.prototype.focus.call(host);
+          if (target !== host) HTMLElement.prototype.focus.call(target);
+          host.removeEventListener("focus", onFocus);
+          // A focus handler may move focus a few microtasks later.
+          for (let turn = 0; turn < 5; turn++) await null;
+          if (!took || !host.isConnected) return true;
+          const active = host.getRootNode().activeElement;
+          if (active === host) return true;
+          const roots = globalThis[Symbol.for("e2e.closedShadowRoots")];
+          if (active === null || !editable(active) || active.matches("input, textarea, iframe, frame, webview")) return false;
+          if ((active.shadowRoot ?? roots?.get(active))?.activeElement) return false;
+          return editingHost(active) === host;
+        }
+        """;
+
     // Watches whether the app replaces the element as it takes focus, before any input is committed: the focus listener runs after the
     // page's own and a focusin on a focused replacement catches a microtask upgrade. Pair with StopFocusWatch. .NET-only.
     public const string StartFocusWatch = """

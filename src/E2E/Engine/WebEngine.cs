@@ -9779,6 +9779,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             var replaced = false;
             try
             {
+                await RequireFocusInHostAsync(element, budget).ConfigureAwait(false);
                 await element
                     .FillAsync(value, new ElementHandleFillOptions { Timeout = budget.PlaywrightTimeout })
                     .ConfigureAwait(false);
@@ -9819,6 +9820,27 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             {
                 throw failure;
             }
+        }
+
+        /// <summary>
+        /// Refuses a fill or clear of an editor that moves focus to a control or field inside or outside it, before any input is sent
+        /// (upstream's <c>lostFocus</c>). Playwright would report success, or write into the field that took focus.
+        /// </summary>
+        private static async Task RequireFocusInHostAsync(IElementHandle element, OperationBudget budget)
+        {
+            budget.ThrowIfExpired();
+            var check = PageWorld.ElementEvaluateAsync<bool>(element, PageScript.FocusInHost);
+            await budget.WithinAsync(check).ConfigureAwait(false);
+            if (!await check.ConfigureAwait(false))
+            {
+                throw new EngineException(
+                    EngineErrorCodes.NotActionable,
+                    "the element did not keep keyboard focus (the app moved it), so the input would reach another element",
+                    retryable: false
+                );
+            }
+
+            budget.ThrowIfExpired();
         }
 
         private static async Task StartFocusWatchAsync(IElementHandle element, string token)
