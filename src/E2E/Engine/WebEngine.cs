@@ -12689,16 +12689,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
         private static async Task PressAsync(IPage page, MousePress press, OperationBudget budget)
         {
-            var held = new List<string>();
             var presses = PressInputs.Of(page);
-            try
+            async Task ClicksAsync()
             {
-                foreach (var modifier in press.Modifiers ?? [])
-                {
-                    held.Add(modifier.ToString());
-                    await page.Keyboard.DownAsync(held[^1]).ConfigureAwait(false);
-                }
-
                 for (var click = 1; click <= press.Count; click++)
                 {
                     budget.ThrowIfExpired();
@@ -12731,10 +12724,22 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     await presses.SendPressInputAsync(1, () => page.Mouse.UpAsync(up)).ConfigureAwait(false);
                 }
             }
-            finally
+
+            if (press.Modifiers?.ToList() is not { Count: > 0 } modifiers)
             {
-                await Task.WhenAll(held.Select(key => page.Keyboard.UpAsync(key))).ConfigureAwait(false);
+                await ClicksAsync().ConfigureAwait(false);
+                return;
             }
+
+            // Upstream's <c>withModifiers</c> with <c>replace</c>: a modifier the caller already holds stays down afterwards.
+            await WebTouch
+                .WithModifiersAsync(
+                    page,
+                    modifiers.ConvertAll(static modifier => Enum.Parse<KeyModifier>(modifier.ToString())),
+                    replace: true,
+                    ClicksAsync
+                )
+                .ConfigureAwait(false);
         }
 
         private const string TwoFrames =

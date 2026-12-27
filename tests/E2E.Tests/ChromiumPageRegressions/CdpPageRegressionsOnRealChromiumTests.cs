@@ -639,6 +639,30 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         Assert.Equal(1, await own.Page.EvaluateAsync<int>("() => globalThis.taps"));
     }
 
+    // .NET-only: the port's keyboard.down is its own record of held keys, and its click presses modifiers on two paths.
+    [Theory]
+    [InlineData("/busy-on-hover", null)]
+    [InlineData("/busy-on-hover-frame", "#f")]
+    public async Task Keeps_a_modifier_the_caller_holds_down_after_a_tap_that_asks_for_it(string route, string? frame)
+    {
+        await using var own = await TabAsync(route);
+        var reserve = ByRole("button", "Reserve");
+        var button = await own.OnlyAsync(frame is null ? reserve : WebLocators.FrameNode(frame, reserve));
+        await ((IBrowserSession)own.Session).KeyboardDownAsync("Shift", CancellationToken.None);
+        await own.PerformAsync(button, new LocatorAction.Tap([KeyModifier.Shift]));
+        // The tap can leave the focus in the frame, which then gets the key.
+        foreach (var each in own.Page.Frames)
+        {
+            await each.EvaluateAsync(
+                "() => addEventListener('keydown', (event) => { (top ?? window).shift = event.shiftKey; })"
+            );
+        }
+
+        await own.Page.Keyboard.PressAsync("a");
+
+        Assert.True(await own.Page.EvaluateAsync<bool>("() => globalThis.shift === true"));
+    }
+
     [Theory]
     [InlineData("visible", false)]
     [InlineData("hidden", false)]
