@@ -17,7 +17,7 @@ namespace E2E.Cli;
 internal static class BrowserTargets
 {
     /// <summary>Builds the web engine of <paramref name="target"/> on the hosted browser <paramref name="provider"/> names. A browser is leased when the session opens, not here.</summary>
-    public static IEngine Create(TargetConfig target, ProviderCall provider, bool headless) =>
+    public static IEngineDefinition Create(TargetConfig target, ProviderCall provider, bool headless) =>
         TargetEngines.Create(
             target,
             headless,

@@ -58,8 +58,8 @@ run: only reported issues fail the verdict.
 `Explore.ExploreAsync(new ExploreOptions { Goal = ..., MaxSteps = 4 })` returns
 an `ExploreOutcome`; read `outcome.Explore.Findings`, `outcome.Report`, and
 `outcome.ReportPath`. `OnEvent` hears its run events, `run-finished` last. It finds the nearest
-`e2e.config.json` from `Cwd` (or reads `ConfigPath`), drives a `WebEngineAdapter`
-unless `Engine`, `EngineHandle` or `EngineDefinition` names another, and runs as the config's `default` agent, or the
+`e2e.config.json` from `Cwd` (or reads `ConfigPath`), drives `WebEngine.Create()`
+for a `web` target unless `Engine`, `EngineHandle` or `EngineDefinition` names another, and runs as the config's `default` agent, or the
 one `Agent` names. An unknown agent or target, a goal over 2000 characters, a
 budget out of range, and an agent with no model throw before anything starts.
 One exploration runs at a time in a process: a second call, a call while an

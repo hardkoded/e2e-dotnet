@@ -42,7 +42,7 @@ A session is `E2ESession`, with `RunId`, `AttemptId`, `Target`, `ArtifactsDir`,
 | `Env` | The variables the config and the engine read. Default: the process environment |
 | `Headed` | A visible window for a `web` target |
 | `OnNotice` | `(target, line)` for provisioning, leases, and app processes. It must not throw |
-| `EngineFactory` | .NET-only. Builds the engine of the selected target. A config file holds no engine, so a `web` target gets a `WebEngineAdapter` and any other platform, or a test engine, comes from here |
+| `EngineFactory` | .NET-only. Builds the engine of the selected target. A config file holds no engine, so a `web` target gets `WebEngine.Create()` and any other platform, or a test engine, comes from here |
 
 `OpenSessionOptions`: `Name` (required; untrusted text, never a raw path),
 `Timeout` (counted from open; default the config's `timeout`; zero, negative,

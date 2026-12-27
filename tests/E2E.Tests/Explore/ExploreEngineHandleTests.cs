@@ -70,4 +70,34 @@ public sealed class ExploreEngineHandleTests
         Assert.Contains(scene.Performs, perform => perform.Id == "increment" && perform.Action is LocatorAction.Tap);
         Assert.True(scene.Observations > 0);
     }
+
+    // .NET-only: a config target declares no engine, so the port builds its web engine, which must be started with the app's URL.
+    [Fact]
+    public async Task Opens_the_app_of_a_target_that_declares_no_engine_on_the_web_engine_it_builds()
+    {
+        using var site = await TinySite.StartAsync("<!doctype html><button>Increment</button>");
+        var model = new ExploreModel(
+            _ => ExploreModel.Step("Counter", "Look at the home page"),
+            _ => ExploreModel.Done("passed", "The button is there")
+        );
+        var root = TempRoot();
+        var options = new ExploreOptions
+        {
+            Cwd = root,
+            RawConfig = E2EConfig.Parse(
+                "{ \"targets\": [{ \"name\": \"web\", \"platform\": \"web\", \"app\": { \"url\": \""
+                    + site.Url
+                    + "\" } }] }",
+                root
+            ),
+            Agents = new Dictionary<string, AgentOptions> { ["default"] = new AgentOptions { Model = model.Model } },
+            Goal = "Explore the home page",
+            MaxSteps = 1,
+            Timeout = TimeSpan.FromMinutes(3),
+            Notice = _ => { },
+        };
+        var outcome = await Explorer.ExploreAsync(options);
+        Assert.Null(outcome.Error);
+        Assert.Contains("Increment", Everything(model.LoopCalls), StringComparison.Ordinal);
+    }
 }

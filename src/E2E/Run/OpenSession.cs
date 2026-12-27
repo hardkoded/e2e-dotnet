@@ -39,7 +39,7 @@ public sealed record OpenHostOptions
 
     /// <summary>
     /// .NET-only: builds the engine of the selected target. Upstream's config holds a live engine handle; <c>e2e.config.json</c> names a platform
-    /// instead, so the host would build a <see cref="WebEngineAdapter"/> for a <c>web</c> target and fail for the others. A device or Windows target, or a
+    /// instead, so the host would build <see cref="WebEngine.Create"/> for a <c>web</c> target and fail for the others. A device or Windows target, or a
     /// test engine, comes from here, and a factory builds a fresh engine for each host.
     /// </summary>
     public Func<TargetConfig, IEngine>? EngineFactory { get; init; }
@@ -159,12 +159,14 @@ public sealed class E2EHost : IAsyncDisposable
             }
 
             var handle = declared.EngineHandle;
-            var definition = declared.Engine is { } declaredEngine ? EngineDefinitions.Of(declaredEngine) : null;
-            var engine =
-                handle is null && definition is null
-                    ? options.EngineFactory?.Invoke(declared)
-                        ?? TargetEngines.Create(declared, options.Headed ? false : null)
-                    : null;
+            var engine = handle is null && declared.Engine is null ? options.EngineFactory?.Invoke(declared) : null;
+            var declaredEngine = declared.Engine
+                ?? (
+                    handle is null && engine is null
+                        ? TargetEngines.Create(declared, options.Headed ? false : null)
+                        : null
+                );
+            var definition = declaredEngine is null ? null : EngineDefinitions.Of(declaredEngine);
             var where = $"target \"{declared.Name}\" app";
             if (definition is not null)
             {

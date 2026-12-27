@@ -49,27 +49,19 @@ internal sealed class SessionHostOptions
     /// </summary>
     public Func<TargetConfig, bool, EngineHandle?>? CreateEngineHandle { get; init; }
 
-    /// <summary>Creates the engine of one session: the target's, and whether the session shows its UI. The platform of the target picks the engine.</summary>
-    public Func<TargetConfig, bool, IEngine> CreateEngine
-    {
-        get => _createEngine ?? DefaultCreateEngine;
-        init => _createEngine = value;
-    }
-
-    private Func<TargetConfig, bool, IEngine>? _createEngine;
-
-    /// <summary>Whether a caller injected <see cref="CreateEngine"/>, which then stands ahead of the engine the target's platform picks. .NET-only.</summary>
-    internal bool HasCustomCreateEngine => _createEngine is not null;
-
-    private static IEngine DefaultCreateEngine(TargetConfig target, bool headed) =>
-        TargetEngines.Create(target, !headed);
+    /// <summary>
+    /// Creates the engine of one session in place of the engine the target's platform picks: the target's, and whether the session shows its
+    /// UI. Null picks the platform's. .NET-only.
+    /// </summary>
+    public Func<TargetConfig, bool, IEngine>? CreateEngine { get; init; }
 
     /// <summary>Creates the device engine of a session whose <c>engine.options.device</c> names a hosted provider (<c>limrun</c> or <c>devflow</c>).</summary>
     public Func<TargetConfig, ProviderCall?, IEngineDefinition> CreateDeviceEngine { get; init; } =
         static (target, device) => device is null ? DeviceTargets.Create(target) : DeviceTargets.Create(target, device);
 
     /// <summary>Creates the web engine of a session whose <c>engine.options.browser</c> names a hosted browser provider (<c>kernel</c> or <c>testmu</c>).</summary>
-    public Func<TargetConfig, ProviderCall, bool, IEngine> CreateBrowserEngine { get; init; } = BrowserTargets.Create;
+    public Func<TargetConfig, ProviderCall, bool, IEngineDefinition> CreateBrowserEngine { get; init; } =
+        BrowserTargets.Create;
 
     /// <summary>The credentials of the hosted device services the session may lease from, redacted wherever the server returns or logs text.</summary>
     public Func<IReadOnlyList<Secret>> Credentials { get; init; } = DeviceTargets.Credentials;
@@ -689,7 +681,7 @@ internal class SessionHost : IDisposable
                 if (
                     handle is null
                     && definition is null
-                    && !_options.HasCustomCreateEngine
+                    && _options.CreateEngine is null
                     && target is { Engine: null, EngineHandle: null, Platform: "windows" }
                 )
                 {
@@ -709,7 +701,7 @@ internal class SessionHost : IDisposable
                     if (
                         desktopOptions is not null
                         || (
-                            !_options.HasCustomCreateEngine
+                            _options.CreateEngine is null
                             && target is { Engine: null, EngineHandle: null, Platform: "macos" }
                         )
                     )
@@ -733,7 +725,7 @@ internal class SessionHost : IDisposable
                     && (
                         provider is not null
                         || (
-                            !_options.HasCustomCreateEngine
+                            _options.CreateEngine is null
                             && target is { Engine: null, EngineHandle: null, Platform: "ios" or "android" }
                         )
                     )
@@ -743,12 +735,24 @@ internal class SessionHost : IDisposable
                     TargetApps.CheckTargetApp(target, definition);
                 }
 
-                engine =
-                    handle is not null || definition is not null ? null
-                    : source.Engine is { } hosted
-                    && Config.BrowserProviderOf(hosted.Engine, _hints.Gateway) is { } browser
-                        ? _options.CreateBrowserEngine(target, browser, !headed)
-                    : _options.CreateEngine(target, headed);
+                // A web target, and one whose engine names a hosted browser provider, runs on the v2 web engine.
+                if (handle is null && definition is null)
+                {
+                    var browser = source.Engine is { } hosted
+                        ? Config.BrowserProviderOf(hosted.Engine, _hints.Gateway)
+                        : null;
+                    if (browser is not null)
+                    {
+                        definition = EngineDefinitions.Of(_options.CreateBrowserEngine(target, browser, !headed));
+                        TargetApps.CheckTargetApp(target, definition);
+                    }
+                    else if (_options.CreateEngine is null)
+                    {
+                        definition = EngineDefinitions.Of(TargetEngines.Create(target, !headed));
+                    }
+                }
+
+                engine = handle is not null || definition is not null ? null : _options.CreateEngine!(target, headed);
                 // A v2 engine's capabilities are known once its session is open, where the claim is made below; a device target is known to
                 // run one app, so it is claimed before its services and device are.
                 if (
@@ -784,6 +788,16 @@ internal class SessionHost : IDisposable
                             Registry = config.Secrets,
                             Config = HostTestFilters.Resolve(config, [], target: target),
                             BaseUrl = target.App.Url,
+                            // What a handle or v2 engine is started with: its base URL, as the runner's and E2EHost's get it.
+                            HookApp = engine is null
+                                ? TargetApps.EngineAppInfoOf(
+                                    TargetApps.ResolveTargetApp(
+                                        target.Name,
+                                        target.App,
+                                        environment: target.Environment
+                                    )
+                                )
+                                : null,
                             BasicAuth = target.App.BasicAuth,
                             Permissions = target.App.Permissions,
                             AllPermissions = target.App.AllPermissions,

@@ -48,6 +48,12 @@ internal sealed record StandaloneHostOptions
     /// <summary>What a handle's hooks are told about the target's app. Upstream's <c>engineAppInfo(target.app)</c>.</summary>
     public EngineAppInfo? App { get; init; }
 
+    /// <summary>
+    /// <see cref="App"/> for the worker's start, when it is known only once the target's services run: prepare does not wait for it.
+    /// .NET-only.
+    /// </summary>
+    public Func<Task<EngineAppInfo?>>? StartApp { get; init; }
+
     public required string ProjectRoot { get; init; }
 
     /// <summary>Set by a <c>launch()</c> host, for its engine; the target is held by one host.</summary>
@@ -163,6 +169,7 @@ internal static class Standalone
                     Engine = options.Engine,
                     EngineHandle = options.EngineHandle,
                     Definition = options.Definition,
+                    App = options.HookApp,
                     TargetName = target,
                     ProjectRoot = Path.GetFullPath(
                         string.IsNullOrEmpty(options.ProjectRoot)
@@ -480,6 +487,7 @@ internal sealed class StandaloneHost
         // The engine's later hosts see what this one's prepare reserved and its target's limit until this host closes.
         CommitAllocation(new HostAllocation(_engines.ReservedResources(engineName), prepared?.Limit));
 
+        var startApp = _options.StartApp is { } resolve ? await resolve().ConfigureAwait(false) : _options.App;
         if (_options.Definition is { } started)
         {
             WorkerData = prepared?.Workers?[0];
@@ -489,7 +497,7 @@ internal sealed class StandaloneHost
                     _options.TargetName,
                     scope,
                     _workerEnv ?? _env,
-                    _options.App,
+                    startApp,
                     WorkerData,
                     _options.LaunchTimeout,
                     _options.CleanupTimeout,
@@ -506,7 +514,7 @@ internal sealed class StandaloneHost
                     _options.TargetName,
                     scope,
                     _workerEnv ?? _env,
-                    _options.App,
+                    startApp,
                     _options.LaunchTimeout,
                     _options.CleanupTimeout,
                     _signal
