@@ -10,14 +10,138 @@ using E2E.Tests.ScreenTree;
 namespace E2E.Tests.RunEvents;
 
 /// <summary>
-/// Upstream's <c>describe('run events: run lifecycle hygiene')</c>. Not ported: the two <c>output</c> events tests ("a test’s console output
-/// arrives as output events attributed to it, and never on the runner’s streams" and "a serial member’s unfinished line leaves with the member
-/// that wrote it, not the one after"), since nothing in the port emits <c>output</c> (#4604), and "a junit-write failure is one stderr line and leaves
-/// the outcome, the report, and run-finished alone", since the port has no <c>junit</c> reporter.
+/// Upstream's <c>describe('run events: run lifecycle hygiene')</c>. Not ported: "a junit-write failure is one stderr line and leaves
+/// the outcome, the report, and run-finished alone", since the port has no <c>junit</c> reporter. .NET-only shapes: the streams are
+/// <see cref="Console.Out"/> and <see cref="Console.Error"/>, and a suite hook stands for upstream's top-level line of a test file.
 /// </summary>
 [Collection(nameof(ConsoleCollection))]
 public sealed class RunEventsRunLifecycleHygieneTests
 {
+    [Fact]
+    public async Task A_tests_console_output_arrives_as_output_events_attributed_to_it_and_never_on_the_runners_streams()
+    {
+        var project = RunProject.CreateProject();
+        var group = new InMemoryScope(
+            [
+                new SuiteHook
+                {
+                    Kind = "beforeAll",
+                    Fn = _ =>
+                    {
+                        Console.Write("top level\n");
+                        return Task.CompletedTask;
+                    },
+                },
+            ],
+            []
+        );
+        var original = Console.Out;
+        await using var written = new StringWriter();
+        Console.SetOut(written);
+        try
+        {
+            using var capture = new NoticeCapture();
+
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    Tests = [new InMemoryTest("talks", _ =>
+                        {
+                            Console.WriteLine("hello from the test");
+                            Console.Error.WriteLine("careful");
+                            Console.Out.Write("token sk_live_generic_4242 leaked");
+                            Console.Out.Write(" twice sk_live_generic_4242\n");
+                            Console.Out.Write("split sk_live_gen");
+                            Console.Out.Write("eric_4242 across writes\n");
+                            return Task.CompletedTask;
+                        }) { Scopes = [group] }],
+                    Config = """{ "secrets": { "stripe-key": "sk_live_generic_4242" } }""",
+                    EngineDefinition = DocumentEngine.Create(CounterPage.World()),
+                }
+            );
+
+            Assert.Equal(E2E.ReportRunStatus.Passed, outcome.Report.Run.Status);
+            var events = capture.Events.Select(each => each.Fact).ToList();
+            var output = events.OfType<OutputEvent>().ToList();
+            var started = events.OfType<TestStartedEvent>().First();
+            var inTest = output.Where(said => said.Pair?.TestId == started.TestId).ToList();
+            string Joined(OutputStream stream) =>
+                string.Concat(inTest.Where(said => said.Stream == stream).Select(said => said.Text));
+            Assert.Equal(OutputStream.Stdout, inTest[0].Stream);
+            Assert.Equal("hello from the test" + Environment.NewLine, inTest[0].Text);
+            Assert.Equal("careful" + Environment.NewLine, Joined(OutputStream.Stderr));
+            Assert.Equal(
+                "hello from the test"
+                    + Environment.NewLine
+                    + "token <secret:stripe-key> leaked twice <secret:stripe-key>\nsplit <secret:stripe-key> across writes\n",
+                Joined(OutputStream.Stdout)
+            );
+            Assert.DoesNotContain(output, said =>
+                said.Text.Contains("sk_live", StringComparison.Ordinal)
+                || said.Text.Contains("eric_4242", StringComparison.Ordinal)
+            );
+            Assert.All(inTest, said =>
+            {
+                Assert.Equal(started.Target, said.Target);
+                Assert.Equal("default", said.Pair!.Agent);
+            });
+            Assert.Contains(output, said => said.Pair is null && said.Text == "top level\n");
+            Assert.DoesNotContain("hello", written.ToString(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            Console.SetOut(original);
+            project.Cleanup();
+        }
+    }
+
+    [Fact]
+    public async Task A_serial_members_unfinished_line_leaves_with_the_member_that_wrote_it_not_the_one_after()
+    {
+        var project = RunProject.CreateProject();
+        var shared = new InMemoryScope([], [], "shared") { Serial = true };
+        try
+        {
+            using var capture = new NoticeCapture();
+
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    Tests = [new InMemoryTest("first", _ =>
+                        {
+                            Console.Write("progress");
+                            return Task.CompletedTask;
+                        }) { Scopes = [shared] }, new InMemoryTest("second", _ =>
+                        {
+                            Console.Write(" done\n");
+                            return Task.CompletedTask;
+                        }) { Scopes = [shared] }],
+                    Config = """{ "secrets": { "stripe-key": "sk_live_generic_4242" } }""",
+                    EngineDefinition = DocumentEngine.Create(CounterPage.World()),
+                }
+            );
+
+            Assert.Equal(E2E.ReportRunStatus.Passed, outcome.Report.Run.Status);
+            var events = capture.Events.Select(each => each.Fact).ToList();
+            var started = events.OfType<TestStartedEvent>().ToDictionary(each => each.Title, each => each.TestId);
+            List<string> OutputOf(string title) =>
+                [
+                    .. events
+                        .OfType<OutputEvent>()
+                        .Where(said => said.Pair?.TestId == started[title])
+                        .Select(said => said.Text),
+                ];
+            Assert.Equal(["progress"], OutputOf("first"));
+            Assert.Equal([" done\n"], OutputOf("second"));
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
     [Fact]
     public async Task A_report_write_failure_fails_the_run_withholds_reportPath_and_precedes_run_finished()
     {

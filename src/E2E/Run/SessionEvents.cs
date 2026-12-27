@@ -49,7 +49,11 @@ internal sealed class SessionEvents
         _target = target;
         // A serial member is reported under its method, as the group's report names it.
         _testId = identity?.Id ?? Ids.TestId(file, [serialId is null ? title : method ?? title]);
+        Output = new AttemptOutput(target, new OutputPair(_testId, agent, 0));
     }
+
+    /// <summary>What the attempt writes to the console, told as <c>output</c>.</summary>
+    public AttemptOutput Output { get; }
 
     /// <summary>The events of the session <paramref name="options"/> starts on <paramref name="target"/>; null for a session that does not emit them.</summary>
     public static SessionEvents? For(E2ESessionOptions options, string target) =>
@@ -84,8 +88,13 @@ internal sealed class SessionEvents
     }
 
     /// <summary>A later member of the serial group began executing on the shared session (<c>test-started</c> with the group's id, so the list reporter holds only this member).</summary>
-    public void MemberStarted(string title, string? method) =>
-        Emit(new TestStartedEvent(Ids.TestId(_file, [method ?? title]), _agent, 0, title, _file, _serialId, _target));
+    public void MemberStarted(string title, string? method)
+    {
+        var testId = Ids.TestId(_file, [method ?? title]);
+        // An unfinished line leaves with the member that wrote it.
+        Output.HandOver(new OutputPair(testId, _agent, 0));
+        Emit(new TestStartedEvent(testId, _agent, 0, title, _file, _serialId, _target));
+    }
 
     /// <summary>Feeds each step's progress to the events (<c>step</c>), then to <paramref name="inner"/>, the progress the session's own caller listens to.</summary>
     public Action<StepProgress>? Progress(Action<StepProgress>? inner) =>
@@ -117,6 +126,7 @@ internal sealed class SessionEvents
         TestIdentity? identity = null
     )
     {
+        Output.Flush();
         // A serial member a run registered is told by the run, after its group.
         if (!RunEvents.HasSubscribers || (_identity is not null && _serialId is not null))
         {
@@ -165,7 +175,7 @@ internal sealed class SessionEvents
         catch (Exception ex) when (ex is not OperationCanceledException)
 #pragma warning restore CA1031
         {
-            Console.Error.WriteLine("[e2e] could not emit a run event: " + ex.Message);
+            E2E.OutputCapture.Error.WriteLine("[e2e] could not emit a run event: " + ex.Message);
         }
     }
 

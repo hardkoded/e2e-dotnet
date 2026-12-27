@@ -862,7 +862,9 @@ public abstract class E2EFixture
             Notice = (name, line, level) => HostRun.PrepareNotice(Config.AllSecrets, name, line, level),
             WorkerNotice = (name, line) => HostRun.WorkerNotice(Config.AllSecrets, name, line),
             FinishNotice = (name, line) =>
-                Console.Error.WriteLine($"e2e: {name}: {E2E.Internal.Redactor.For(Config.AllSecrets).Redact(line)}"),
+                E2E.OutputCapture.Error.WriteLine(
+                    $"e2e: {name}: {E2E.Internal.Redactor.For(Config.AllSecrets).Redact(line)}"
+                ),
             ReserveHost = Reservations.Reserve,
         };
         try

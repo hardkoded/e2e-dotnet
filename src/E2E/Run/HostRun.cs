@@ -51,6 +51,7 @@ internal sealed class HostRun : IDisposable
 
     private readonly IReadOnlyList<Reporter> _reporters;
     private readonly List<IDisposable> _subscriptions = [];
+    private readonly IDisposable? _output;
     private (E2EConfig Config, HostSelection Selection)? _selected;
 
     private HostRun(IReadOnlyList<Reporter> reporters)
@@ -63,6 +64,11 @@ internal sealed class HostRun : IDisposable
                     new RunEventSubscriber(NameOf(reporter), reporter.OnEvent) { Viewer = ShowsRunOf(reporter) }
                 )
             );
+        }
+
+        if (reporters.Count > 0)
+        {
+            _output = OutputCapture.Install();
         }
     }
 
@@ -79,7 +85,7 @@ internal sealed class HostRun : IDisposable
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Console.Error.WriteLine($"e2e: reporters failed: {ex.Message}");
+            E2E.OutputCapture.Error.WriteLine($"e2e: reporters failed: {ex.Message}");
             return new HostRun([]);
         }
     }
@@ -112,8 +118,8 @@ internal sealed class HostRun : IDisposable
                 Env = PreparedEngines.ProcessEnvironment(),
                 CleanupTimeout = E2EDefaults.CleanupTimeout,
                 Notice = (target, line) =>
-                    Console.Error.WriteLine($"e2e: {target}: {Volatile.Read(ref _redactEngineLine)(line)}"),
-                OnFailure = failure => Console.Error.WriteLine($"e2e: cleanup failed: {failure.Message}"),
+                    E2E.OutputCapture.Error.WriteLine($"e2e: {target}: {Volatile.Read(ref _redactEngineLine)(line)}"),
+                OnFailure = failure => E2E.OutputCapture.Error.WriteLine($"e2e: cleanup failed: {failure.Message}"),
             }
         );
 
@@ -218,7 +224,7 @@ internal sealed class HostRun : IDisposable
     {
         if (!RunEvents.ShowsRun)
         {
-            Console.Error.WriteLine($"e2e: {target}: {Redacted(secrets, line)}");
+            E2E.OutputCapture.Error.WriteLine($"e2e: {target}: {Redacted(secrets, line)}");
         }
     }
 
@@ -337,7 +343,7 @@ internal sealed class HostRun : IDisposable
         catch (Exception ex) when (ex is not OperationCanceledException)
 #pragma warning restore CA1031
         {
-            Console.Error.WriteLine("[e2e] could not emit a run event: " + ex.Message);
+            E2E.OutputCapture.Error.WriteLine("[e2e] could not emit a run event: " + ex.Message);
         }
     }
 
@@ -384,13 +390,13 @@ internal sealed class HostRun : IDisposable
                 );
                 foreach (var row in rows)
                 {
-                    Console.Out.WriteLine($"{row.Label}  {row.Text}");
+                    E2E.OutputCapture.Out.WriteLine($"{row.Label}  {row.Text}");
                 }
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Console.Error.WriteLine($"e2e: reporters failed: {ex.Message}");
+            E2E.OutputCapture.Error.WriteLine($"e2e: reporters failed: {ex.Message}");
         }
 
         PrintFailedErrors();
@@ -409,7 +415,7 @@ internal sealed class HostRun : IDisposable
 
         foreach (var error in finished.Report.Run.Errors)
         {
-            Console.Error.Write(TerminalFormat.FailureLine(error.Code, error.Message));
+            E2E.OutputCapture.Error.Write(TerminalFormat.FailureLine(error.Code, error.Message));
             lock (FailedErrors)
             {
                 FailedErrors.RemoveAll(kept => kept.Code == error.Code && kept.Message == error.Message);
@@ -437,7 +443,7 @@ internal sealed class HostRun : IDisposable
 
         foreach (var error in kept)
         {
-            Console.Error.Write(TerminalFormat.FailureLine(error.Code, error.Message));
+            E2E.OutputCapture.Error.Write(TerminalFormat.FailureLine(error.Code, error.Message));
         }
     }
 
@@ -505,6 +511,7 @@ internal sealed class HostRun : IDisposable
     /// <summary>Stops the reporters listening to the run's events.</summary>
     public void Dispose()
     {
+        _output?.Dispose();
         foreach (var subscription in _subscriptions)
         {
             subscription.Dispose();

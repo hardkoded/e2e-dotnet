@@ -26,7 +26,22 @@ internal sealed partial class RunEventEmitter
     private readonly Lock _gate = new();
     private readonly List<RunEventSubscriber> _subscribers = [];
     private readonly HashSet<RunEventSubscriber> _quarantined = [];
+    private readonly System.Collections.Concurrent.ConcurrentQueue<(
+        RunEventFact Fact,
+        ExecutionContext? Flow
+    )> _posted = new();
     private long _seq;
+
+    /// <summary>Set while a sink handles an event, and so in any work it starts there.</summary>
+    private static readonly AsyncLocal<bool> Handling = new();
+
+    private int _scheduled;
+
+    /// <summary>Whether this flow is inside a sink, or was started by one.</summary>
+    public static bool InSink => Handling.Value;
+
+    /// <summary>Whether this thread is inside this emitter, so what it prints now is a sink's own.</summary>
+    public bool Delivering => _gate.IsHeldByCurrentThread;
 
     /// <summary>Whether anyone listens, so a producer can skip building a fact nobody reads.</summary>
     public bool HasSubscribers
@@ -74,37 +89,88 @@ internal sealed partial class RunEventEmitter
         }
     }
 
-    /// <summary>Stamps the fact and hands it to every sink that has not been quarantined.</summary>
+    /// <summary>Stamps the fact and hands it to every sink that has not been quarantined, after the facts posted before it.</summary>
     public void Emit(RunEventFact fact)
     {
         ArgumentNullException.ThrowIfNull(fact);
         lock (_gate)
         {
-            if (_subscribers.Count == 0)
+            DeliverPosted();
+            Deliver(fact);
+        }
+    }
+
+    /// <summary>
+    /// <see cref="Emit"/> that only queues: the fact is delivered on a pool thread, or by the next to emit or unsubscribe, in the order posted.
+    /// .NET-only: a write to <see cref="Console.Out"/> holds the writer's lock, under which no sink may run, since a sink may wait for a thread
+    /// that is printing. The sinks see the poster's flow.
+    /// </summary>
+    public void Post(RunEventFact fact)
+    {
+        ArgumentNullException.ThrowIfNull(fact);
+        _posted.Enqueue((fact, ExecutionContext.Capture()));
+        if (Interlocked.Exchange(ref _scheduled, 1) == 0)
+        {
+            ThreadPool.UnsafeQueueUserWorkItem(static emitter => emitter.Drain(), this, preferLocal: false);
+        }
+    }
+
+    private void Drain()
+    {
+        Volatile.Write(ref _scheduled, 0);
+        lock (_gate)
+        {
+            DeliverPosted();
+        }
+    }
+
+    private void DeliverPosted()
+    {
+        while (_posted.TryDequeue(out var posted))
+        {
+            if (posted.Flow is null)
             {
-                return;
+                Deliver(posted.Fact);
+            }
+            else
+            {
+                ExecutionContext.Run(posted.Flow, _ => Deliver(posted.Fact), null);
+            }
+        }
+    }
+
+    private void Deliver(RunEventFact fact)
+    {
+        if (_subscribers.Count == 0)
+        {
+            return;
+        }
+
+        var runEvent = new RunEvent(++_seq, DateTimeOffset.UtcNow, fact);
+        foreach (var subscriber in _subscribers.ToArray())
+        {
+            if (_quarantined.Contains(subscriber))
+            {
+                continue;
             }
 
-            var runEvent = new RunEvent(++_seq, DateTimeOffset.UtcNow, fact);
-            foreach (var subscriber in _subscribers.ToArray())
+            var handling = Handling.Value;
+            try
             {
-                if (_quarantined.Contains(subscriber))
-                {
-                    continue;
-                }
-
-                try
-                {
-                    subscriber.OnEvent(runEvent);
-                }
-                catch (Exception cause)
-                {
-                    // Several events may fail at one sink; the first names it, the rest find it quarantined.
-                    _quarantined.Add(subscriber);
-                    Console.Error.WriteLine(
-                        $"e2e: reporter \"{subscriber.Name}\" threw on {EventType(fact)}: {cause.Message}; ignoring it for the rest of the run"
-                    );
-                }
+                Handling.Value = true;
+                subscriber.OnEvent(runEvent);
+            }
+            catch (Exception cause)
+            {
+                // Several events may fail at one sink; the first names it, the rest find it quarantined.
+                _quarantined.Add(subscriber);
+                E2E.OutputCapture.Error.WriteLine(
+                    $"e2e: reporter \"{subscriber.Name}\" threw on {EventType(fact)}: {cause.Message}; ignoring it for the rest of the run"
+                );
+            }
+            finally
+            {
+                Handling.Value = handling;
             }
         }
     }
@@ -132,6 +198,8 @@ internal sealed partial class RunEventEmitter
         {
             lock (owner._gate)
             {
+                // What was posted while it listened is still its own.
+                owner.DeliverPosted();
                 owner._subscribers.Remove(subscriber);
                 owner._quarantined.Remove(subscriber);
             }
@@ -156,6 +224,12 @@ internal static class RunEvents
 
     /// <summary>Writes a fact to the process's events. A fact nobody listens to costs nothing; a sink that throws is quarantined.</summary>
     public static void Emit(RunEventFact fact) => Bus.Emit(fact);
+
+    /// <summary>Writes a fact without waiting for a delivery in flight on another thread (<see cref="RunEventEmitter.Post"/>).</summary>
+    public static void Post(RunEventFact fact) => Bus.Post(fact);
+
+    /// <summary>Whether this thread is delivering an event of the process's.</summary>
+    public static bool Delivering => Bus.Delivering;
 
     /// <summary>Stamps a fact with the process's next place in the order, without handing it to any sink (.NET-only).</summary>
     public static RunEvent Stamp(RunEventFact fact) => Bus.Stamp(fact);

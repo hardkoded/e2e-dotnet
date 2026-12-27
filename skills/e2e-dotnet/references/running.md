@@ -100,6 +100,10 @@ Full reference: docs/features/caching.md, docs/reference/environment.mdx.
   `AttemptFinishedEvent` around each ordinary attempt (serial members report
   through `SerialGroupEvent`). A `RunEvent` survives `System.Text.Json` with
   its default options, `type` naming the fact, so it can be written out as is.
+- What a test writes to `Console.Out` or `Console.Error` while a reporter
+  listens reaches `OnEvent` as `OutputEvent` (`Stream`, `Text`, and the `Pair`
+  that names the test), redacted; the test framework still gets the text as
+  written. `TestContext.Out`, `ITestOutputHelper` and loggers are not told.
 - A `NoticeEvent` has `Level` (`Info` or `Warning`), `Source` (such as
   `ServiceNoticeSource(Name)`, `FilterNoticeSource(Name)`,
   `PrepareNoticeSource(Target)`, `WorkerNoticeSource(Target)` or

@@ -808,6 +808,7 @@ public sealed class E2ESession : IAsyncDisposable
             Secrecy.AdoptSecrets(scope, ledger);
             // Published once the session's ledger holds what the engine registered while it started.
             Volatile.Write(ref hearing[0], scope);
+            events?.Output.Adopt(() => scope.Redactor);
 
             // A screen is read once, when its step ends, redacted with what the attempt knows by then.
             screens.Route(screen =>
@@ -1356,6 +1357,7 @@ public sealed class E2ESession : IAsyncDisposable
                     session._publishedAttempt = new PublishedAttempt
                     {
                         AttemptId = scope.AttemptId,
+                        Output = events?.Output,
                         SetTimeout = options.OffersGuests ? session.SetTimeoutOf(attemptTimeout) : null,
                         Step = options.OffersGuests ? session.AttemptStep : null,
                         ToPass = options.Config?.ToPass,
@@ -2535,6 +2537,9 @@ public sealed class E2ESession : IAsyncDisposable
             commitFailure = ex;
         }
 
+        // After the body and its teardown: what the attempt printed last has no end of line to wait for.
+        _events?.Output.Flush();
+
         try
         {
             await ReleaseAsync().ConfigureAwait(false);
@@ -2877,7 +2882,9 @@ public sealed class E2ESession : IAsyncDisposable
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Console.Error.WriteLine("[e2e] could not record the AI trace " + scope.AiTracePath + ": " + ex.Message);
+            E2E.OutputCapture.Error.WriteLine(
+                "[e2e] could not record the AI trace " + scope.AiTracePath + ": " + ex.Message
+            );
         }
     }
 
@@ -3043,7 +3050,7 @@ public sealed class E2ESession : IAsyncDisposable
             catch (Exception ex) when (ex is not OperationCanceledException)
 #pragma warning restore CA1031
             {
-                Console.Error.WriteLine(
+                E2E.OutputCapture.Error.WriteLine(
                     "[e2e] could not write "
                         + ReportFile.FileName
                         + " for "
@@ -3088,7 +3095,7 @@ public sealed class E2ESession : IAsyncDisposable
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
                     // A page that cannot be removed is stale, not a failure of the test.
-                    Console.Error.WriteLine(
+                    E2E.OutputCapture.Error.WriteLine(
                         "[e2e] could not remove the stale trace page of "
                             + _scope.TestTitle
                             + ": "
@@ -3099,7 +3106,7 @@ public sealed class E2ESession : IAsyncDisposable
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Console.Error.WriteLine(
+            E2E.OutputCapture.Error.WriteLine(
                 "[e2e] could not write the trace page for "
                     + _scope.TestTitle
                     + ": "
@@ -3137,7 +3144,7 @@ public sealed class E2ESession : IAsyncDisposable
         catch (Exception ex) when (ex is not OperationCanceledException)
 #pragma warning restore CA1031
         {
-            Console.Error.WriteLine(
+            E2E.OutputCapture.Error.WriteLine(
                 "[e2e] could not write " + ReportFile.FileName + " for " + _scope.TestTitle + ": " + Redact(ex.Message)
             );
         }
@@ -3199,7 +3206,7 @@ public sealed class E2ESession : IAsyncDisposable
         }
         catch (OperationCanceledException) when (bound.IsCancellationRequested)
         {
-            Console.Error.WriteLine(
+            E2E.OutputCapture.Error.WriteLine(
                 "[e2e] the artifacts of " + _scope.TestTitle + " were not all stored within the cleanup timeout."
             );
         }

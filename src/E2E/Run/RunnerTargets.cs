@@ -162,7 +162,9 @@ internal static partial class Runner
                         Env = options.Env ?? PreparedEngines.ProcessEnvironment(),
                         CleanupTimeout = E2EDefaults.CleanupTimeout,
                         Notice = (target, line) =>
-                            Console.Error.WriteLine($"e2e: {target}: {Redactor.For(config.AllSecrets).Redact(line)}"),
+                            E2E.OutputCapture.Error.WriteLine(
+                                $"e2e: {target}: {Redactor.For(config.AllSecrets).Redact(line)}"
+                            ),
                         OnFailure = failure =>
                         {
                             // The targets finish concurrently.
@@ -483,7 +485,7 @@ internal static partial class Runner
                 Env = options.Env ?? PreparedEngines.ProcessEnvironment(),
                 CleanupTimeout = config.CleanupTimeout,
                 Notice = (target, line) =>
-                    Console.Error.WriteLine($"e2e: {target}: {Redactor.For(config.AllSecrets).Redact(line)}"),
+                    E2E.OutputCapture.Error.WriteLine($"e2e: {target}: {Redactor.For(config.AllSecrets).Redact(line)}"),
                 OnFailure = recordFailure,
             };
             _ = settled.ContinueWith(
@@ -526,7 +528,7 @@ internal static partial class Runner
                 Notice = (name, line, level) => HostRun.PrepareNotice(config.AllSecrets, name, line, level),
                 WorkerNotice = (name, line) => HostRun.WorkerNotice(config.AllSecrets, name, line),
                 FinishNotice = (name, line) =>
-                    Console.Error.WriteLine($"e2e: {name}: {Redactor.For(config.AllSecrets).Redact(line)}"),
+                    E2E.OutputCapture.Error.WriteLine($"e2e: {name}: {Redactor.For(config.AllSecrets).Redact(line)}"),
                 ReserveHost = reservations.Reserve,
                 Signal = signal,
             };

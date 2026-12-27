@@ -362,3 +362,28 @@ A reporter that shows the run to a person in the terminal overrides
 `OnEvent`. The run then prints no run error itself. Without one, the run prints
 each run error to stderr as `CODE: message`, so a run that stopped before its
 tests, such as on `NO_TESTS`, still says why.
+
+### Console output
+
+What a test writes to `Console.Out` or `Console.Error` while a reporter listens
+reaches `OnEvent` as an `OutputEvent`, redacted:
+
+```csharp
+public override void OnEvent(RunEvent runEvent)
+{
+    if (runEvent.Fact is OutputEvent output)
+    {
+        // output.Pair names the test, output.Stream is Stdout or Stderr.
+        socket.Send(output.Text);
+    }
+}
+```
+
+- An event is one write, which may end mid-line. A write that ends partway
+  through a secret is held until the rest of it, or the end of the attempt.
+- The test framework still gets the text as written, so test results show it as
+  before. That copy is not redacted.
+- Only writes made inside a test with an e2e session are told. Writes through
+  `TestContext.Out`, `ITestOutputHelper`, a logger, or
+  `Console.OpenStandardOutput()` are not.
+- What a reporter prints while it handles an event never comes back as one.

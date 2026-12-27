@@ -427,7 +427,7 @@ internal static class HostTestFilters
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Console.Error.WriteLine(
+            E2E.OutputCapture.Error.WriteLine(
                 "[e2e] could not write " + ReportFile.FileName + " for the tests the filters left out: " + ex.Message
             );
         }
