@@ -60,22 +60,51 @@ public sealed class PointLocator(StepExecutorContext ctx, AskDecision ask, Gates
     private const int ZoomCells = 8;
 
     /// <summary>Points that landed, by path and the control the text model named.</summary>
-    private readonly Dictionary<string, Point> _landed = new(StringComparer.Ordinal);
+    private Dictionary<string, Point>? _landed = new(StringComparer.Ordinal);
 
     /// <summary>The last point tap, settled against the next observation.</summary>
     private (string Key, Point Point, string? Before)? _pending;
 
     /// <summary>A point already known for this control on this page.</summary>
     public Point? Known(string path, string wanted, Aim aim) =>
-        _landed.TryGetValue(KeyOf(path, wanted, aim), out var point) ? point : null;
+        _landed is not null && _landed.TryGetValue(KeyOf(path, wanted, aim), out var point) ? point : null;
 
     /// <summary>Records a point tap, to be settled by the next observation.</summary>
-    public void Tapped(string path, string wanted, Aim aim, Point point, Screenshot screenshot) =>
-        _pending = (KeyOf(path, wanted, aim), point, Overlay.RegionHash(screenshot, point, ZoomBoxes[0]));
+    public void Tapped(string path, string wanted, Aim aim, Point point, Screenshot screenshot)
+    {
+        if (_landed is not null)
+        {
+            _pending = (KeyOf(path, wanted, aim), point, Overlay.RegionHash(screenshot, point, ZoomBoxes[0]));
+        }
+    }
+
+    /// <summary>Forgets the last point tap and where it landed: its action failed. Upstream's <c>discardPending</c>.</summary>
+    internal void DiscardPending()
+    {
+        if (_pending is { } pending)
+        {
+            _landed?.Remove(pending.Key);
+            _pending = null;
+        }
+    }
 
     /// <summary>Settles the last point tap against the newest pixels: changed means it landed.</summary>
-    public void Settle(Screenshot? screenshot)
+    public void Settle(Screenshot? screenshot) => Settle(screenshot, keyboardVisible: false);
+
+    /// <summary>
+    /// <see cref="Settle(Screenshot?)"/>, knowing whether the keyboard shows. While it does, controls move as it opens and closes, so
+    /// no point is remembered or reused. Upstream's <c>settle</c>.
+    /// </summary>
+    internal void Settle(Screenshot? screenshot, bool keyboardVisible)
     {
+        if (keyboardVisible)
+        {
+            _landed = null;
+            _pending = null;
+            return;
+        }
+
+        _landed ??= new(StringComparer.Ordinal);
         if (_pending is not { } pending)
         {
             return;

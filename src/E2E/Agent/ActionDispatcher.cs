@@ -903,6 +903,10 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                 )
                 .ConfigureAwait(false);
         }
+        catch (Exception cause) when (MarkIfUnconfirmed(cause))
+        {
+            throw;
+        }
         catch (Exception) when (CheckStep())
         {
             throw;
@@ -962,6 +966,21 @@ internal sealed partial class ActionDispatcher : IExecutorActions
                 new AgentException("POLICY_DENIED", "agent.assert cannot perform " + name, blocked: true)
             );
         }
+    }
+
+    // Upstream's catch in runActionNow: a failure that may have reached the app leaves the step unrecorded. Never catches.
+    private bool MarkIfUnconfirmed(Exception? cause)
+    {
+        for (var depth = 0; depth < 16 && cause is not null; depth++, cause = cause.InnerException)
+        {
+            if (cause is E2EException { Code: "ACTION_MAY_HAVE_COMMITTED" or "ENGINE_FAILURE" })
+            {
+                _accounting.ActionUnconfirmed?.Invoke();
+                break;
+            }
+        }
+
+        return false;
     }
 
     // Throws the step's hard stop when the clock or the cancel ended it. Otherwise the action's own failure goes through.

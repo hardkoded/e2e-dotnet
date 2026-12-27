@@ -222,21 +222,21 @@ public sealed class VisionDetailsTests
     }
 
     [Fact]
-    public async Task Replays_a_landed_point_for_the_same_control_on_the_same_page_and_relocates_one_that_missed()
+    public async Task Reuses_a_landed_point_but_relocates_after_a_refusal_or_a_miss()
     {
-        // Two screenshots that differ only inside the tapped region.
         ExecutorPixels FramePixels(bool dot) => new(Frame(dot), "image/png", 800, 600, 1, 0);
-        var (model, requests) = ScriptedDecision(
-            (id, keys, call) =>
+        var look = 0;
+        var (model, _) = ScriptedDecision(
+            (id, keys, _) =>
                 id switch
                 {
-                    "operation" => new ScriptedAnswer(call < 12 ? "tap_at" : "blocked"),
-                    "x" or "y" => new ScriptedAnswer("1"),
+                    "operation" => new ScriptedAnswer(look <= 4 ? "tap_at" : "blocked"),
+                    "x" or "y" => new ScriptedAnswer(look is 2 or 3 ? "4" : "1"),
                     _ => new ScriptedAnswer(keys.FirstOrDefault() ?? ""),
                 },
             Both
         );
-        var text = Targets(12, "the 1 key");
+        var text = Targets(4, "the 1 key");
         var fixture = Context(
             new FixtureOptions
             {
@@ -245,22 +245,49 @@ public sealed class VisionDetailsTests
                 Model = text,
             }
         );
-        // The first tap changes the pixels under it for good; the second changes nothing.
-        fixture.ObserveWith = index => Look(index + 1, Buttons, FramePixels(index + 1 >= 2));
+        fixture.Actions.Fail = (verb, nth) =>
+            verb == "tapAt" && nth == 1 ? new AgentException("ACTION_FAILED", "Cannot check keyboard coverage.") : null;
+        fixture.ObserveWith = _ => Look(++look, Buttons, FramePixels(look == 2));
 
         await Run(Build(model, text), fixture);
 
-        var kinds = requests.Select(request => string.Join('+', request.Questions.Keys)).ToList();
-        // Tap 1 locates (three looks) and lands; tap 2 replays the point with no looks; tap 2 misses, so tap 3 locates again.
-        Assert.Equal(
-            ["operation", "x+y", "x+y", "x+y", "operation", "operation", "x+y", "x+y", "x+y", "operation"],
-            kinds.Take(10)
-        );
-        // Level 1 of 10 over 800px and of 8 over 600px is (120, 113); the 400px zoom around it clamps to the corner,
-        // and level 1 of its 8 cells is (150, 150) at 2x, so (75, 75); the 200px zoom clamps too, and its level 1 is (38, 38).
-        Assert.Equal(new Point(38, 38), TapPoint(fixture, 0));
-        Assert.Equal(new Point(38, 38), TapPoint(fixture, 1));
+        Assert.Equal([38d, 38d, 376d, 38d], TapRows(fixture));
     }
+
+    [Fact]
+    public async Task Locates_the_exposed_part_again_when_a_control_moves_above_the_keyboard_and_after_dismissal()
+    {
+        var look = 0;
+        var (model, _) = ScriptedDecision(
+            (id, _, _) =>
+                id == "operation"
+                    ? new ScriptedAnswer(look <= 5 ? "tap_at" : "blocked")
+                    : new ScriptedAnswer(id == "y" && look != 3 && look != 5 ? "4" : "1"),
+            Both
+        );
+        var text = Targets(5, "the visible part of Save");
+        var fixture = Context(new FixtureOptions { Tree = Buttons, Model = text });
+        var pixels = WhitePixels();
+        var (width, height, data) = PngHelpers.RgbaOf(pixels.Data);
+        for (var i = 0; i < data.Length; i += 4)
+        {
+            data[i] = 0;
+        }
+
+        var shifted = new ExecutorPixels(PngHelpers.PngOf(width, height, data), "image/png", 800, 600, 1, 0);
+        fixture.ObserveWith = _ =>
+        {
+            look++;
+            return Look(look, Buttons, look % 2 == 0 ? shifted : pixels) with { KeyboardVisible = look is 3 or 4 };
+        };
+
+        await Run(Build(model, text), fixture);
+
+        Assert.Equal([376d, 376d, 38d, 376d, 38d], TapRows(fixture));
+    }
+
+    private static List<double> TapRows(Fixture fixture) =>
+        [.. fixture.Actions.Of("tapAt").Select(args => ((Point)args[0]!).Y)];
 
     [Fact]
     public async Task Counts_a_pixel_change_as_a_page_change_under_vision_so_a_drawn_control_is_progress()

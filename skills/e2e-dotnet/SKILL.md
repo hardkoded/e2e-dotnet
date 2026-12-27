@@ -162,7 +162,8 @@ of either cancels the other, is a run error, and no test runs.
   whole (web and Electron); `Mask` there also covers a hidden match that keeps
   its box, outside frames. `MaskRegions` paints over rectangles no locator
   reaches, measured as `Clip` is. `Expect.Soft(locator)` keeps `LOCATOR_AMBIGUOUS` too
-  (topic `writing-tests`).
+  (topic `writing-tests`). A kept soft failure fails the test, also when an NUnit test
+  calls `Assert.Pass`, `Assert.Ignore`, or `Assert.Inconclusive` after it.
 - **Popups and windows:** `Screen` and `App` stay on the first tab or window. On a desktop engine, `Screen` stays with the first window even if it briefly disappears from `ScreensAsync()`; a call that names the first screen fails with `ACTION_FAILED` (the first screen, the one `screen` stays on, has closed; `context.screens()` lists the open ones) while the first window is missing, and it works again when the same window id returns. Use `WaitForScreenAsync` (title) to work with another window.
   A popup or a second window is a screen from `Context.Context`
   (`WaitForScreenAsync`, `ScreensAsync`, `NewScreenAsync`); each tab keeps its
@@ -179,7 +180,8 @@ of either cancels the other, is a run error, and no test runs.
   `JsonElement`, `object`, or `JsonNode`; a typed target is bounded at 512
   levels, so a result nested deeper fails with `EVALUATE_FAILED`. A class
   instance or an object with a custom prototype is `INVALID_ARGUMENT`: copy the
-  fields you need into a plain object. A
+  fields you need into a plain object. A lone surrogate in an argument, also
+  inside a parsed `JsonNode` or `JsonElement`, reaches the page as it is. A
   `WaitForRequestAsync` result, and a tracked request once it settles, change to
   the request a route's `ContinueAsync` sent. After a local Chromium crash,
   `App.OpenAsync()` or `Screen.NavigateAsync()` launches a fresh browser with

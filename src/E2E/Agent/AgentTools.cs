@@ -364,7 +364,7 @@ public static class AgentTools
             "tap_at",
             ExecutorVerb.TapAt,
             ExecutorVerb.Tap,
-            "Tap a point in the latest screenshot, given as pixel coordinates in that image (x from the left edge, y from the top edge). Aim for the center of the target. The bare point is tapped",
+            "Tap a point in the latest screenshot, given as pixel coordinates in that image (x from the left edge, y from the top edge). Aim for the center of the visible part of the target. The bare point is tapped",
             "tap it by id"
         ),
         (
@@ -1373,7 +1373,12 @@ public static class AgentTools
                         + (bare ? "." : ", which this engine cannot do: the point must land on a listed control.")
                         + " Last resort: when the screen lists the target, "
                         + byId
-                        + ".",
+                        + "."
+                        + (
+                            tool == "tap_at" && bare && verbs.Contains(ExecutorVerb.DismissKeyboard)
+                                ? " If the keyboard blocks the tap by id and you cannot dismiss it or scroll the target clear, tap an exposed part only if you can clearly see it in a fresh screenshot."
+                                : ""
+                        ),
                     PointXY
                 )
             );

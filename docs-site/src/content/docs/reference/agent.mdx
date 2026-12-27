@@ -22,6 +22,9 @@ The built-in agent can replay recorded `ActAsync` steps without a model. The fir
   `drag_at`, `swipe_at`, `type_at`, `press_at`, and `select_at` take pixels of
   the latest screenshot, for a target the tree does not list (a shape on a
   canvas, a pin on a map). A listed control under the point is acted on by id.
+  If the keyboard blocks a tap by id and dismissal or scrolling cannot clear
+  the control, the agent can use `tap_at` on a part clearly visible in a fresh
+  screenshot. This requires bare-point taps.
   `swipe_at` moves a finger between two bare points (a row action, a card, a
   sheet) and is offered only on an engine with the `swipeTo` pointer kind and no
   `dragTo` one, such as a device. A recorded swipe places its start inside the

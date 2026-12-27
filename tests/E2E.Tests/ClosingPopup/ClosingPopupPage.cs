@@ -31,21 +31,7 @@ internal static class ClosingPopupPage
             """,
         ["/cleanup"] = """
             <!doctype html>
-            <script>
-              const active = new Set();
-              window.changeListeners = () => active.size;
-              const add = window.addEventListener.bind(window);
-              const remove = window.removeEventListener.bind(window);
-              window.addEventListener = (type, listener, options) => {
-                if (type === 'change') active.add(listener);
-                return add(type, listener, options);
-              };
-              window.removeEventListener = (type, listener, options) => {
-                if (type === 'change') active.delete(listener);
-                return remove(type, listener, options);
-              };
-            </script>
-            <label><input type="checkbox" onclick="event.preventDefault(); window.during = changeListeners(); this.type = 'text'">Turns</label>
+            <label><input type="checkbox" onclick="event.preventDefault(); window.during = Number(document.documentElement.dataset.listeners); this.type = 'text'">Turns</label>
             """,
         ["/covered"] = """
             <!doctype html>

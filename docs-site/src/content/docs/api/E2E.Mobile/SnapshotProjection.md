@@ -81,11 +81,10 @@ public static Rect? KeyboardBand(IReadOnlyList<RawNode> nodes, string? kind, Rec
 
 
 The band the soft keyboard covers: the frame the capture's producer measured or derived, else the keyboard elements
-in the tree (the keys and the suggestion strip above them), from the highest one's top edge to the bottom of the
-screen, since the dock under the keys is the keyboard's too. agent-device's iOS simulator capture publishes no frame,
-only the elements. A producer that saw no docked keyboard (`absent`, a rejected tree, a probe that says hidden)
-leaves no band, whatever the tree holds. `kind`, `frame` and `visible`
-are the capture's keyboard fact: its kind, its frame, and what a `visibility-only` probe says.
+in the tree, stretched over the dock under them. A producer that saw no docked keyboard (`absent`, or a probe or
+rejected tree that says hidden) leaves no band, whatever the tree holds. `kind`,
+`frame` and `visible` are the capture's keyboard fact: its kind, its frame, and what
+a `visibility-only` probe says.
 
 **Parameters**
 
@@ -110,8 +109,8 @@ public static double? KeyboardElementsTop(IReadOnlyList<RawNode> nodes, Viewport
 ```
 
 
-The top edge of the highest keyboard element drawn on `viewport`, the suggestion strip included, so a
-drag that starts above it starts on neither the keys nor the strip; null when there is none.
+The top edge of the highest keyboard element drawn on `viewport`, the suggestion strip included and the
+dock left out, so a drag that starts above it starts on neither the keys nor the strip; null when there is none.
 
 **Parameters**
 
@@ -133,10 +132,11 @@ public static bool KeyboardOnScreen(IReadOnlyList<RawNode> nodes, ViewportSize? 
 ```
 
 
-Whether the tree lists the soft keyboard drawn on screen: a keyboard or a key with a nonzero frame that overlaps the
-screen. The suggestion strip alone is not one: with a hardware keyboard, XCTest lists the strip and no keys. A keyboard
-left in the tree off screen after it was dismissed is not one either, and with no viewport and no window to bound the
-screen nothing counts, since the tree's own extent would hold the keyboard it is asked about.
+Whether the tree lists the soft keyboard drawn on screen: a keyboard, a key or a dock button with a nonzero frame that
+overlaps the screen. The suggestion strip alone is not one: with a hardware keyboard, XCTest lists the strip and no keys.
+A keyboard left in the tree off screen after it was dismissed is not one either, and with no viewport and no window to
+bound the screen nothing counts, since the tree's own extent would hold the keyboard it is asked about. Upstream's
+`keyboardOnScreen`.
 
 **Parameters**
 
@@ -189,9 +189,10 @@ agent-device published with the snapshot; a producer that measured none leaves i
 `refsGeneration` is the capture the refs were issued from.
 Android's system bars are left out with their children, see `IsSystemBar`.
 `keyboard` is the band the soft keyboard covers. A node the keyboard draws over is hidden, as one
-scrolled off screen is: its centre is in the band and none of its children shows. Exempt are the keyboard's own
-nodes (see `KeyboardSide`) and the focused node, the field the keyboard types into: the platform keeps
-it above the keyboard, and on iOS its reported frame can lag behind where it moved to.
+scrolled off screen is: the keyboard covers all of its on-screen part (on Android, its centre) and none of its
+children shows. Exempt are the keyboard's own nodes (see `KeyboardSide`) and the focused node, the field
+the keyboard types into: the platform keeps it above the keyboard, and on iOS its reported frame can lag behind where
+it moved to.
 
 **Parameters**
 

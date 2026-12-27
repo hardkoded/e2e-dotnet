@@ -1924,7 +1924,7 @@ internal static class WebTouch
     internal static async Task<string?> BoxAsync(IElementHandle target, OperationBudget budget)
     {
         var box = await OpAsync<JsonElement?>(target, "box", [], budget).ConfigureAwait(false);
-        return box?.GetRawText();
+        return box is { ValueKind: not JsonValueKind.Null } measured ? measured.GetRawText() : null;
     }
 
     /// <summary>
@@ -1988,7 +1988,7 @@ internal static class WebTouch
     {
         args["op"] = op;
         args["closedRootsKey"] = DocumentScripts.ClosedShadowRootsKey;
-        return budget.WithinAsync(element.EvaluateAsync<T>(PageScript.TouchProbe, args));
+        return budget.WithinAsync(PageWorld.ElementEvaluateAsync<T>(element, PageScript.TouchProbe, args));
     }
 
     internal static async Task<ActionableTarget> DropTargetAsync(

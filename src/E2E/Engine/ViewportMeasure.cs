@@ -8,9 +8,9 @@ using Microsoft.Playwright;
 namespace E2E.Engine;
 
 /// <summary>
-/// Upstream's <c>viewport-measure.ts</c>, and its <c>measureCdpViewportIntersection</c> (<c>web/src/chromium/read.ts</c>). Upstream measures
-/// in an isolated world on Chromium. Playwright for .NET reaches none, so the port asks the page's own world first and opens one over CDP
-/// only when no answer comes: an iframe sandboxed without <c>allow-scripts</c> delivers no <c>IntersectionObserver</c> entry there.
+/// Upstream's <c>viewport-measure.ts</c>, and its <c>measureCdpViewportIntersection</c> (<c>web/src/chromium/read.ts</c>). The port asks
+/// the engine world first (<see cref="PageWorld"/>) and opens a world of its own over CDP only when no answer comes: an iframe sandboxed
+/// without <c>allow-scripts</c> delivers no <c>IntersectionObserver</c> entry there.
 /// </summary>
 internal static class ViewportMeasure
 {
@@ -26,7 +26,9 @@ internal static class ViewportMeasure
         if (page.Context.Browser?.BrowserType.Name != "chromium")
         {
             return await budget
-                .WithinAsync(element.EvaluateAsync<JsonElement>(PageScript.MeasureViewportIntersection))
+                .WithinAsync(
+                    PageWorld.ElementEvaluateAsync<JsonElement>(element, PageScript.MeasureViewportIntersection)
+                )
                 .ConfigureAwait(false);
         }
 
@@ -36,7 +38,9 @@ internal static class ViewportMeasure
         try
         {
             return await first
-                .WithinAsync(element.EvaluateAsync<JsonElement>(PageScript.MeasureViewportIntersection))
+                .WithinAsync(
+                    PageWorld.ElementEvaluateAsync<JsonElement>(element, PageScript.MeasureViewportIntersection)
+                )
                 .ConfigureAwait(false);
         }
         catch (EngineException ex) when (ex.Code == EngineErrorCodes.OperationTimeout && !budget.Expired)
@@ -52,7 +56,8 @@ internal static class ViewportMeasure
         OperationBudget budget
     )
     {
-        var owner = await budget.WithinAsync(element.OwnerFrameAsync()).ConfigureAwait(false) ?? throw Detached();
+        var owner = await budget.WithinAsync(PageWorld.OwnerFrameAsync(element)).ConfigureAwait(false)
+            ?? throw Detached();
         var (session, root) = await FrameUpright.OpenSessionWithinAsync(page, owner, budget).ConfigureAwait(false);
         try
         {

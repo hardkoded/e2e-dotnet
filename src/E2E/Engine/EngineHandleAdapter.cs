@@ -344,18 +344,19 @@ public static class EngineHandleAdapter
                 (int)Math.Round((observation.Viewport?.Height ?? 0) * pixels.Scale)
             );
 
-    /// <summary>Whether <paramref name="node"/> is the root <see cref="ToSnapshot"/> puts over an observation's roots. .NET-only.</summary>
-    internal static bool IsAddedRoot(SemanticNode node) =>
-        node.Ref.Id == RootId && node is { Role: "root" or null, Name: null };
-
     /// <summary>Maps an observation to the snapshot an engine hands the session: the roots under one root node, every ref minted from the engine's.</summary>
     internal static EngineSnapshot ToSnapshot(Observation observation, Func<SemanticNode, string> keep)
     {
         var children = observation.Roots.Select(root => Rekey(root, keep)).ToArray();
 
-        var rootNode = observation.TreeUnavailable
-            ? new SemanticNode(new NodeRef(RootId, ""), Children: children)
-            : new SemanticNode(new NodeRef(RootId, ""), Role: "root", Children: children);
+        var rootNode = new SemanticNode(
+            new NodeRef(RootId, ""),
+            Role: observation.TreeUnavailable ? null : "root",
+            Children: children
+        )
+        {
+            IsAddedRoot = true,
+        };
         return new EngineSnapshot(
             rootNode,
             new ViewportSize { Width = observation.Viewport?.Width ?? 0, Height = observation.Viewport?.Height ?? 0 }

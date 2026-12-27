@@ -4,6 +4,7 @@
 
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -45,7 +46,9 @@ internal sealed record NodeBinding(
     int Ordinal,
     int Lookalikes,
     ScreenRead Read,
-    LocatorExpression? LocatedBy
+    LocatorExpression? LocatedBy,
+    TapBlock? TapBlock = null,
+    TapBlock? ControlTapBlock = null
 );
 
 /// <summary>
@@ -58,9 +61,35 @@ internal sealed record ScreenRead(
     int Action,
     bool Complete,
     string Layout,
-    bool KeyboardVisible,
+    bool? KeyboardVisible,
+    bool KeyboardSettling,
+    CaptureBlock? KeyboardBlock,
     double? KeyboardTop
 );
+
+/// <summary>
+/// Why a capture does not let a tap go out; <paramref name="AllowPress"/> when a plain press by ref may, since the driver
+/// hit-tests it. Upstream's <c>CaptureBlock</c>.
+/// </summary>
+internal sealed record CaptureBlock(string Message, bool AllowPress = false);
+
+/// <summary>
+/// What keeps a tap off a node: the keyboard covers it (<see cref="Covered"/>, upstream's <c>'covered'</c>), or what
+/// <see cref="Capture"/> says. Upstream's <c>TapBlock</c>.
+/// </summary>
+internal sealed record TapBlock(CaptureBlock? Capture)
+{
+    /// <summary>The keyboard covers the node.</summary>
+    public static TapBlock Covered { get; } = new((CaptureBlock?)null);
+}
+
+/// <summary>The commands that tap a node's ref. Upstream's <c>TapMethod</c>.</summary>
+internal enum TapMethod
+{
+    Press,
+    LongPress,
+    Fill,
+}
 
 internal sealed partial class MobileSurface
 {
@@ -84,6 +113,13 @@ internal sealed partial class MobileSurface
     /// <summary>What a test does instead when the engine cannot send the keyboard away.</summary>
     private const string KeyboardAlternatives =
         "Tap the app's own Done or close control, or press Enter on the field when submitting is what you want.";
+
+    /// <summary>Why a tap the soft keyboard covers is refused. Upstream's <c>KEYBOARD_COVER</c>.</summary>
+    private const string KeyboardCover =
+        "The soft keyboard covers the tap point. Use screen.keyboard.dismiss(), the app's Done button, or scroll the target above the keyboard";
+
+    /// <summary>The <see cref="Exception.Data"/> key of the refusal <see cref="KeyboardCoverError"/> builds. .NET-only: <see cref="EngineException"/> is sealed, so upstream's <c>KeyboardCoverError</c> subclass is a marker.</summary>
+    private const string KeyboardCoverMarker = "E2E.Mobile.KeyboardCover";
 
     /// <summary>How many located bindings a session keeps; the oldest goes first. Upstream's <c>MAX_LOCATED_REFS</c>.</summary>
     private const int MaxLocatedRefs = 2048;
@@ -308,7 +344,15 @@ internal sealed partial class MobileSurface
             }
         }
 
-        return [.. matches.Select(entry => SnapshotProjection.WithEmptyState(entry.Node))];
+        return
+        [
+            .. matches.Select(entry =>
+            {
+                var node = SnapshotProjection.WithEmptyState(entry.Node);
+                // A box read while the keyboard moves is not where the node ends up.
+                return projected.Read.KeyboardSettling ? node with { Rect = null } : node;
+            }),
+        ];
     }
 
     /// <summary>
@@ -534,11 +578,12 @@ internal sealed partial class MobileSurface
     )
     {
         var placed = LookalikesIn(snapshot.Index).Places.TryGetValue(entry, out var place);
+        var control = ControlOf(entry, snapshot.Index);
         return new(
             entry.Id,
             entry.Ref,
             entry.Node,
-            ControlOf(entry, snapshot.Index).Ref,
+            control.Ref,
             entry.States,
             snapshot.RefsGeneration,
             SnapshotProjection.MayTakeText(entry.Node),
@@ -547,8 +592,30 @@ internal sealed partial class MobileSurface
             placed ? place.Ordinal : -1,
             placed ? place.Group.Count : 0,
             snapshot.Read,
-            locatedBy
+            locatedBy,
+            TapBlockOf(entry, snapshot),
+            TapBlockOf(control, snapshot)
         );
+    }
+
+    /// <summary>
+    /// What keeps a tap off a node in this read. A key or button of the keyboard itself, with a ref and a box, is tapped whatever
+    /// the capture could not tell. Upstream's <c>tapBlock</c>.
+    /// </summary>
+    private static TapBlock? TapBlockOf(ProjectedNode entry, ProjectedSnapshot snapshot)
+    {
+        if (entry.KeyboardCovered)
+        {
+            return TapBlock.Covered;
+        }
+
+        var measured = entry.Node.Rect is { Width: > 0, Height: > 0 };
+        if (entry.OnKeyboard && entry.Ref.Length > 0 && measured)
+        {
+            return null;
+        }
+
+        return snapshot.Read.KeyboardBlock is { } block ? new TapBlock(block) : null;
     }
 
     private static (string? Role, string? TestId, string? Name, string? Text) LookalikeKey(SemanticNode node) =>
@@ -885,7 +952,7 @@ internal sealed partial class MobileSurface
     /// </summary>
     internal bool RetriesCover(Exception? cause, OperationContext operation, InputBudget input, TimeSpan nextTry) =>
         operation.Origin == OperationOrigin.Test
-        && DeviceErrors.IsCoveredRefusal(cause)
+        && (cause?.Data[KeyboardCoverMarker] is true || DeviceErrors.IsCoveredRefusal(cause))
         && !input.Sent
         && input.Remaining > CoverPoll + nextTry;
 
@@ -1164,7 +1231,9 @@ internal sealed partial class MobileSurface
             return;
         }
 
-        await DeviceActions.PressAsync(this, client, field, settle, [], input, cancellationToken).ConfigureAwait(false);
+        await DeviceActions
+            .PressAsync(this, client, field, context, settle, [], input, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1329,6 +1398,15 @@ internal sealed partial class MobileSurface
     {
         var raw = await SnapshotOrEmptyAsync(false, input, cancellationToken).ConfigureAwait(false);
         var projected = Project(raw);
+        if (entry.Read.KeyboardSettling && !projected.Read.KeyboardSettling)
+        {
+            throw new EngineException(
+                EngineErrorCodes.NodeStale,
+                $"keyboard settled after locating node {entry.Id}; re-resolve",
+                retryable: true
+            );
+        }
+
         var found = pick is null ? Refind(entry, projected.Index) : pick(projected.Index);
         if (forInput && (raw.Truncated || raw.Sparse || found is null || SecurityFactsChanged(entry.Node, found.Node)))
         {
@@ -1546,6 +1624,16 @@ internal sealed partial class MobileSurface
             );
         var container = SnapshotProjection.ScrollBoxOf(found.Parent);
         var rect = found.Node.Rect;
+        if (
+            Options.Platform == MobilePlatform.Ios
+            && container is null
+            && found.KeyboardCovered
+            && found.Node.States?.Hidden == true
+        )
+        {
+            throw DeviceSupport.NotActionable(KeyboardCover);
+        }
+
         if (container is not { } box || rect is not { } node || projected.OriginUnknown)
         {
             return false;
@@ -1658,7 +1746,7 @@ internal sealed partial class MobileSurface
             throw DeviceSupport.NotActionable($"{target} has no bounds on screen to scroll within");
         }
 
-        if (read.KeyboardTop is null && read.KeyboardVisible)
+        if (read.KeyboardTop is null && read.KeyboardVisible == true)
         {
             throw DeviceSupport.NotActionable(
                 "the soft keyboard is up and its bounds are unknown, so a drag could land on it; dismiss it first"
@@ -1712,15 +1800,6 @@ internal sealed partial class MobileSurface
     /// <summary>Whether the capture is a partial screen (cut, or a sparse tree the app is still publishing). Upstream's <c>isTruncated</c>.</summary>
     private static bool IsTruncated(RawSnapshot raw) => raw.Truncated || raw.Sparse;
 
-    /// <summary>Whether the capture's producer measured the soft keyboard on screen: null when it did not look or could not.</summary>
-    private static bool? MeasuredKeyboard(RawSnapshot raw) =>
-        raw.KeyboardKind switch
-        {
-            "visible" => true,
-            "absent" => false,
-            _ => null,
-        };
-
     /// <summary>
     /// Whether the soft keyboard is on screen, from a capture taken again while the tree is sparse or the keyboard is still
     /// moving (see <see cref="KeyboardReadingAsync"/>): see <see cref="Keyboard.KeyboardShownIn"/>. A capture that cannot
@@ -1743,7 +1822,8 @@ internal sealed partial class MobileSurface
     /// </summary>
     private async Task<(RawSnapshot Raw, KeyboardAnswer Answer)> KeyboardReadingAsync(
         InputBudget input,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        CaptureMode mode = CaptureMode.Settle
     )
     {
         (RawSnapshot Raw, KeyboardAnswer Answer)? reading = null;
@@ -1763,13 +1843,13 @@ internal sealed partial class MobileSurface
             }
 
             var startedAt = _runtime.Clock.GetTimestamp();
-            var raw = await SnapshotAsync(false, input, cancellationToken).ConfigureAwait(false);
+            var raw = await SnapshotAsync(false, input, cancellationToken, mode).ConfigureAwait(false);
             Project(raw, keyboardCheck: true);
             // Drop the cached capture: a keyboard check is not a read a screen swipe places itself on.
             _unchangedCapture = null;
             captured = _runtime.Clock.GetElapsedTime(startedAt);
             reading = (raw, Keyboard.KeyboardShownIn(raw, IsTruncated(raw)));
-            if (reading.Value.Answer.Unknown is not { Settling: true })
+            if (mode == CaptureMode.Point || reading.Value.Answer.Unknown is not { Settling: true })
             {
                 return reading.Value;
             }
@@ -1795,33 +1875,114 @@ internal sealed partial class MobileSurface
     {
         RequireApp();
         var before = _latestScreen;
+
+        // Each step that may send something keeps the input unsent when its failure proves nothing reached the device.
+        Task Dispatch(Func<IDeviceClient, CancellationToken, Task> run) =>
+            input.AttemptAsync(
+                () =>
+                    CommandAsync(
+                        "keyboard.dismiss",
+                        async (client, token) =>
+                        {
+                            await run(client, token).ConfigureAwait(false);
+                            return true;
+                        },
+                        cancellationToken,
+                        input.TimeoutSignal,
+                        () => input.Sent
+                    ),
+                error => DeviceErrors.DismissalRefused(error, cancellationToken)
+            );
+
         try
         {
-            await CommandAsync(
-                    "keyboard.dismiss",
-                    (client, token) =>
-                        SendInputAsync(
-                            input,
-                            () =>
-                                client.CallAsync(
-                                    DeviceMethods.CommandKeyboard,
-                                    DeviceArgs.Of(("action", JsonValue.Create("dismiss"))),
-                                    token
-                                ),
-                            token
-                        ),
-                    cancellationToken,
-                    input.TimeoutSignal,
-                    () => input.Sent
-                )
-                .ConfigureAwait(false);
+            try
+            {
+                await Dispatch(
+                        (client, token) =>
+                            SendInputAsync(
+                                input,
+                                () =>
+                                    client.CallAsync(
+                                        DeviceMethods.CommandKeyboard,
+                                        DeviceArgs.Of(("action", JsonValue.Create("dismiss"))),
+                                        token
+                                    ),
+                                token
+                            )
+                    )
+                    .ConfigureAwait(false);
+            }
+            catch (EngineException cause) when (cause.Code == EngineErrorCodes.UnsupportedCapability)
+            {
+                if (input.Sent && Options.Platform != MobilePlatform.Android)
+                {
+                    throw;
+                }
+
+                await DismissKeyboardByGestureAsync(input, Dispatch, cancellationToken).ConfigureAwait(false);
+            }
         }
-        catch (EngineException cause) when (cause.Code == EngineErrorCodes.UnsupportedCapability)
+        catch (Exception caught)
         {
-            await DismissKeyboardByGestureAsync(input, cancellationToken).ConfigureAwait(false);
+            if (input.Sent)
+            {
+                MarkAction(before);
+            }
+
+            // A capture between two gestures reports a cancel as .NET's own exception; upstream's reads report the engine's.
+            var error =
+                caught is OperationCanceledException && cancellationToken.IsCancellationRequested
+                    ? Timing.CallAborted(cancellationToken, input.TimeoutSignal, "keyboard dismiss")
+                    : caught;
+
+            if (
+                !input.Sent
+                || error is not EngineException failure
+                || failure.Code == EngineErrorCodes.ActionMayHaveCommitted
+            )
+            {
+                // Nothing went out: the failure, a cancel included, is the caller's as it was thrown.
+                ExceptionDispatchInfo.Throw(caught);
+                throw;
+            }
+
+            // Something reached the device, so the screen may have moved: the failure keeps its code and says so in its cause.
+            var committed = new EngineException(
+                EngineErrorCodes.ActionMayHaveCommitted,
+                "Check the screen before repeating the dismissal gesture.",
+                retryable: false,
+                failure
+            );
+            throw new EngineException(failure.Code, failure.Message, retryable: false, committed);
         }
 
         MarkAction(before);
+    }
+
+    /// <summary>A keyboard reading for a dismissal, which on iOS refuses to drag on a screen it cannot read or place. Upstream's <c>dismissalCapture</c>.</summary>
+    private async Task<(RawSnapshot Raw, KeyboardAnswer Answer)> DismissalCaptureAsync(
+        InputBudget input,
+        CancellationToken cancellationToken
+    )
+    {
+        var reading = await KeyboardReadingAsync(input, cancellationToken).ConfigureAwait(false);
+        if (Options.Platform == MobilePlatform.Ios)
+        {
+            if (reading.Answer.Unknown is { Code: EngineErrorCodes.EngineFailure } unknown)
+            {
+                throw new EngineException(unknown.Code, unknown.Message, retryable: false);
+            }
+
+            if (reading.Answer.Shown == true && reading.Raw.Warnings?.Contains(DeviceErrors.OriginWarning) == true)
+            {
+                throw DeviceSupport.Unsupported(
+                    $"Cannot drag to dismiss the keyboard. The {DeviceErrors.OriginUnknownBounds}"
+                );
+            }
+        }
+
+        return reading;
     }
 
     /// <summary>
@@ -1831,76 +1992,39 @@ internal sealed partial class MobileSurface
     /// each gesture starts where the latest capture shows none, see <see cref="Keyboard.KeyboardDragStart"/>, and a screen with no such
     /// point is refused rather than touched. The simulator's "Speed up your typing" tip goes through its Continue button first. Each look
     /// is the observation's own capture, sparse-tree retries included: a one-node tree has no keys and would pass for a dismissed keyboard.
+    /// Upstream's <c>dismissKeyboardByGesture</c>.
     /// </summary>
-    private async Task DismissKeyboardByGestureAsync(InputBudget input, CancellationToken cancellationToken)
+    private async Task DismissKeyboardByGestureAsync(
+        InputBudget input,
+        Func<Func<IDeviceClient, CancellationToken, Task>, Task> dispatch,
+        CancellationToken cancellationToken
+    )
     {
-        var reading = await KeyboardReadingAsync(input, cancellationToken).ConfigureAwait(false);
-        if (await DismissKeyboardTipAsync(reading.Raw, input, cancellationToken).ConfigureAwait(false))
+        var reading = await DismissalCaptureAsync(input, cancellationToken).ConfigureAwait(false);
+        if (
+            reading.Answer.Shown != false
+            && await DismissKeyboardTipAsync(reading, input, dispatch).ConfigureAwait(false)
+        )
         {
-            reading = await KeyboardReadingAsync(input, cancellationToken).ConfigureAwait(false);
-        }
-
-        if (reading.Answer.Shown != true)
-        {
-            return;
+            reading = await DismissalCaptureAsync(input, cancellationToken).ConfigureAwait(false);
         }
 
         foreach (var gesture in new[] { "horizontal", "vertical", "interactive" })
         {
-            var raw = reading.Raw;
-            var projected = SnapshotProjection.ProjectSnapshot(raw.Nodes, () => "keyboard", raw.Viewport);
-            var viewport = await ViewportForAsync(
-                    LearnScreen(projected.Viewport, raw.Viewport is not null).Screen,
-                    input,
-                    cancellationToken
-                )
-                .ConfigureAwait(false);
-            var top = KeyboardTop(raw, viewport)
-                ?? throw new EngineException(
-                    EngineErrorCodes.UnsupportedCapability,
-                    $"keyboard dismissal failed: agent-device reports the keyboard up without a frame or any keyboard element on screen, so a drag could start on the keyboard. {KeyboardAlternatives}",
-                    retryable: false
-                );
-            var from = Keyboard.KeyboardDragStart(projected, viewport, top, Options.Platform)
-                ?? throw new EngineException(
-                    EngineErrorCodes.UnsupportedCapability,
-                    $"keyboard dismissal failed: the keyboard has no dismiss key, and every point above it (in a scroll view, when the screen has one) is on a control, so a drag would press one. {KeyboardAlternatives}",
-                    retryable: false
-                );
-            var point = from.Point;
-            if (gesture == "interactive" || from.OnRow)
+            if (reading.Answer.Shown != true)
             {
-                if (Options.Platform != MobilePlatform.Ios || !from.InScrollView)
-                {
-                    break;
-                }
+                return;
+            }
 
-                // agent-device clips swipes at the keyboard. A timed pan can follow it halfway down.
-                var dy = ((top + viewport.Height) / 2) - point.Y;
-                await CommandAsync(
-                        "keyboard.dismiss",
-                        (client, token) =>
-                            SendInputAsync(
-                                input,
-                                () =>
-                                    client.CallAsync(
-                                        DeviceMethods.InteractionsPan,
-                                        DeviceArgs.Of(
-                                            ("x", JsonValue.Create(point.X)),
-                                            ("y", JsonValue.Create(point.Y)),
-                                            ("dx", JsonValue.Create(0)),
-                                            ("dy", JsonValue.Create(dy)),
-                                            ("durationMs", JsonValue.Create(KeyboardPan.TotalMilliseconds))
-                                        ),
-                                        token
-                                    ),
-                                token,
-                                KeyboardPan,
-                                swipe: true
-                            ),
-                        cancellationToken
-                    )
-                    .ConfigureAwait(false);
+            var panned = await DragKeyboardAsync(reading.Raw, gesture, input, dispatch, cancellationToken)
+                .ConfigureAwait(false);
+            if (panned is not { } pan)
+            {
+                break;
+            }
+
+            if (pan)
+            {
                 if (await KeyboardShownAsync(cancellationToken, input).ConfigureAwait(false))
                 {
                     break;
@@ -1909,79 +2033,302 @@ internal sealed partial class MobileSurface
                 return;
             }
 
-            var to =
-                gesture == "horizontal"
-                    ? new Point(point.X - (viewport.Width * KeyboardDragRatio), point.Y)
-                    : new Point(point.X, point.Y - (viewport.Height * KeyboardDragRatio));
-            await CommandAsync(
-                    "keyboard.dismiss",
+            reading = await DismissalCaptureAsync(input, cancellationToken).ConfigureAwait(false);
+        }
+
+        throw DeviceSupport.Unsupported(
+            $"keyboard dismissal failed: the keyboard stayed up after dragging. {KeyboardAlternatives}"
+        );
+    }
+
+    /// <summary>
+    /// Sends one dismissing gesture: <c>false</c> after a swipe, <c>true</c> after a pan (upstream's <c>'swipe' | 'pan'</c>), and
+    /// null when this gesture has no place to start on this screen. Upstream's <c>dragKeyboard</c>.
+    /// </summary>
+    private async Task<bool?> DragKeyboardAsync(
+        RawSnapshot raw,
+        string gesture,
+        InputBudget input,
+        Func<Func<IDeviceClient, CancellationToken, Task>, Task> dispatch,
+        CancellationToken cancellationToken
+    )
+    {
+        var projected = SnapshotProjection.ProjectSnapshot(raw.Nodes, () => "keyboard", raw.Viewport);
+        var viewport = await ViewportForAsync(
+                LearnScreen(projected.Viewport, raw.Viewport is not null).Screen,
+                input,
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+        var top = KeyboardTop(raw, viewport)
+            ?? throw DeviceSupport.Unsupported(
+                $"keyboard dismissal failed: the top of the keyboard is unknown, so a drag could start on a key. {KeyboardAlternatives}"
+            );
+        var from = Keyboard.KeyboardDragStart(projected, viewport, top, Options.Platform)
+            ?? throw DeviceSupport.Unsupported(
+                $"keyboard dismissal failed: every point above the keyboard (in a scroll view, when the screen has one) is on a control, so a drag would press one. {KeyboardAlternatives}"
+            );
+        var point = from.Point;
+        if (gesture == "interactive" || from.OnRow)
+        {
+            if (Options.Platform != MobilePlatform.Ios || !from.InScrollView)
+            {
+                return null;
+            }
+
+            // agent-device clips swipes at the keyboard. A timed pan can follow it halfway down.
+            var dy = ((top + viewport.Height) / 2) - point.Y;
+            await dispatch(
                     (client, token) =>
                         SendInputAsync(
                             input,
                             () =>
                                 client.CallAsync(
-                                    DeviceMethods.InteractionsSwipe,
-                                    DeviceArgs.Of(("from", PointNode(point)), ("to", PointNode(to))),
+                                    DeviceMethods.InteractionsPan,
+                                    DeviceArgs.Of(
+                                        ("x", JsonValue.Create(point.X)),
+                                        ("y", JsonValue.Create(point.Y)),
+                                        ("dx", JsonValue.Create(0)),
+                                        ("dy", JsonValue.Create(dy)),
+                                        ("durationMs", JsonValue.Create(KeyboardPan.TotalMilliseconds))
+                                    ),
                                     token
                                 ),
                             token,
+                            KeyboardPan,
                             swipe: true
-                        ),
-                    cancellationToken
+                        )
                 )
                 .ConfigureAwait(false);
-            reading = await KeyboardReadingAsync(input, cancellationToken).ConfigureAwait(false);
-            if (reading.Answer.Shown != true)
-            {
-                return;
-            }
+            return true;
         }
 
-        throw new EngineException(
-            EngineErrorCodes.UnsupportedCapability,
-            $"keyboard dismissal failed: the keyboard has no dismiss key and stayed up after dragging. {KeyboardAlternatives}",
-            retryable: false
-        );
+        var to =
+            gesture == "horizontal"
+                ? new Point(point.X - (viewport.Width * KeyboardDragRatio), point.Y)
+                : new Point(point.X, point.Y - (viewport.Height * KeyboardDragRatio));
+        await dispatch(
+                (client, token) =>
+                    SendInputAsync(
+                        input,
+                        () =>
+                            client.CallAsync(
+                                DeviceMethods.InteractionsSwipe,
+                                DeviceArgs.Of(("from", PointNode(point)), ("to", PointNode(to))),
+                                token
+                            ),
+                        token,
+                        swipe: true
+                    )
+            )
+            .ConfigureAwait(false);
+        return false;
     }
 
     /// <summary>
-    /// The simulator shows a "Speed up your typing" tip over the keyboard the first time it appears. Its Continue
+    /// The iOS simulator shows a "Speed up your typing" tip over the keyboard the first time it appears. Its Continue
     /// button is the only way past it, and Maestro's <c>hideKeyboard</c> presses it too. Answers whether it pressed.
+    /// Upstream's <c>dismissKeyboardTip</c>.
     /// </summary>
     private async Task<bool> DismissKeyboardTipAsync(
-        RawSnapshot raw,
+        (RawSnapshot Raw, KeyboardAnswer Answer) reading,
         InputBudget input,
-        CancellationToken cancellationToken
+        Func<Func<IDeviceClient, CancellationToken, Task>, Task> dispatch
     )
     {
+        if (Options.Platform != MobilePlatform.Ios)
+        {
+            return false;
+        }
+
+        var (raw, answer) = reading;
+
+        // Without a reading that the keyboard is up, only the whole sentence of the tip says it is the tip.
+        var prompt =
+            answer.Shown == true
+                ? "Speed up your typing"
+                : "Speed up your typing by sliding your finger across the letters to compose a word";
         var tip = raw.Nodes.FirstOrDefault(node =>
-            (node.Label ?? node.Value ?? "").StartsWith("Speed up your typing", StringComparison.Ordinal)
+            (node.Label ?? node.Value ?? "").StartsWith(prompt, StringComparison.Ordinal)
         );
         if (tip?.Rect is not { } tipRect)
         {
             return false;
         }
 
-        var button = raw.Nodes.FirstOrDefault(node =>
-            node.Label == "Continue" && node.Rect is { } rect && rect.Y > tipRect.Y
-        );
-        if (button?.Rect is not { } buttonRect)
+        var buttons = raw
+            .Nodes.Where(node => node.Label == "Continue" && node.Rect is { } rect && rect.Y > tipRect.Y)
+            .ToList();
+        if (buttons.Count > 1)
+        {
+            throw DeviceSupport.Unsupported(
+                "Cannot identify the typing tip button. More than one Continue control appears below the tip."
+            );
+        }
+
+        if (buttons.Count == 0 || buttons[0].Rect is not { } buttonRect)
         {
             return false;
         }
 
+        if (raw.Warnings?.Contains(DeviceErrors.OriginWarning) == true)
+        {
+            throw DeviceSupport.Unsupported(
+                $"Cannot press Continue on the typing tip. The {DeviceErrors.OriginUnknownBounds}"
+            );
+        }
+
         var centre = new Point(buttonRect.X + (buttonRect.Width / 2), buttonRect.Y + (buttonRect.Height / 2));
-        await CommandAsync(
-                "keyboard.dismiss",
+        await dispatch(
                 (client, _) =>
                     input.PressAsync(
                         client,
                         DeviceArgs.Of(("x", JsonValue.Create(centre.X)), ("y", JsonValue.Create(centre.Y)))
-                    ),
-                cancellationToken
+                    )
             )
             .ConfigureAwait(false);
         return true;
+    }
+
+    // --- taps and the keyboard ---
+
+    /// <summary>Why this capture does not let a tap go out; null when it does. Upstream's <c>tapCaptureBlock</c>.</summary>
+    private static CaptureBlock? TapCaptureBlock(RawSnapshot raw, KeyboardAnswer shown)
+    {
+        if (shown.Shown == false)
+        {
+            return null;
+        }
+
+        if (raw.Sparse)
+        {
+            return new CaptureBlock(
+                "The iOS screen capture was incomplete. Wait for the screen to settle and check the tap point again."
+            );
+        }
+
+        if (raw.Truncated && raw.KeyboardKind != "visible")
+        {
+            return new CaptureBlock(
+                "iOS could not determine whether the soft keyboard covers this point. Call screen.keyboard.dismiss() or wait for a complete capture and check the point again.",
+                AllowPress: shown.Shown != true
+            );
+        }
+
+        return
+            shown.Shown == true
+            && raw.KeyboardKind is not ("visible" or "derived")
+            && !SnapshotProjection.KeyboardOnScreen(raw.Nodes, raw.Viewport, bodyOnly: true)
+            ? new CaptureBlock(
+                "The soft keyboard is up but its bounds are unknown. Wait for a complete capture or call screen.keyboard.dismiss() before tapping."
+            )
+            : null;
+    }
+
+    /// <summary>The message <paramref name="block"/> refuses a tap with; a null <paramref name="method"/> is a tap at a point. Upstream's <c>captureRefusal</c>.</summary>
+    private static string? CaptureRefusal(CaptureBlock? block, TapMethod? method) =>
+        method == TapMethod.Press && block?.AllowPress == true ? null : block?.Message;
+
+    /// <summary>The refusal of a tap on a covered node, which a test's own action waits out. Upstream's <c>KeyboardCoverError</c>.</summary>
+    private static EngineException KeyboardCoverError()
+    {
+        var error = DeviceSupport.NotActionable(KeyboardCover);
+        error.Data[KeyboardCoverMarker] = true;
+        return error;
+    }
+
+    /// <summary>
+    /// The ref a tap on an iOS node goes to, once the read it was bound from shows the keyboard clear of it. A read that could
+    /// not tell is taken again, and the action re-resolves. Upstream's <c>tapTarget</c>.
+    /// </summary>
+    internal async Task<(string Key, JsonNode? Value)> TapTargetAsync(
+        NodeBinding target,
+        OperationContext operation,
+        InputBudget input,
+        TapMethod method,
+        CancellationToken cancellationToken,
+        bool control = false
+    )
+    {
+        if (Options.Platform != MobilePlatform.Ios)
+        {
+            return ActionTarget(target, control);
+        }
+
+        if (
+            operation.Origin == OperationOrigin.Agent
+            && target.Read.Action != _actions
+            && (target.Read.KeyboardVisible is not null || _latestScreen?.Read.KeyboardVisible == true)
+        )
+        {
+            throw new EngineException(
+                EngineErrorCodes.NodeStale,
+                $"an action followed the keyboard check for node {target.Id}; re-resolve",
+                retryable: true
+            );
+        }
+
+        var blocked = control ? target.ControlTapBlock : target.TapBlock;
+        var covered = blocked == TapBlock.Covered;
+        if (target.Read.KeyboardSettling || (!covered && CaptureRefusal(blocked?.Capture, method) is not null))
+        {
+            await TapSnapshotAsync(input, method, null, cancellationToken).ConfigureAwait(false);
+            throw new EngineException(
+                EngineErrorCodes.NodeStale,
+                $"keyboard refreshed after locating node {target.Id}; re-resolve",
+                retryable: true
+            );
+        }
+
+        return covered ? throw KeyboardCoverError() : ActionTarget(target, control);
+    }
+
+    /// <summary>Reads the screen again before a tap at a point, and refuses a point the keyboard covers or may cover. Upstream's <c>tapSnapshot</c>.</summary>
+    internal Task TapSnapshotAsync(InputBudget input, Point point, CancellationToken cancellationToken) =>
+        TapSnapshotAsync(input, null, point, cancellationToken);
+
+    /// <summary>Upstream's <c>tapSnapshot</c>, for a <paramref name="method"/> on a node or else a <paramref name="point"/>.</summary>
+    private async Task TapSnapshotAsync(
+        InputBudget input,
+        TapMethod? method,
+        Point? point,
+        CancellationToken cancellationToken
+    )
+    {
+        var mode = point is null ? CaptureMode.Settle : CaptureMode.Point;
+        var (raw, shown) = await KeyboardReadingAsync(input, cancellationToken, mode).ConfigureAwait(false);
+        if (shown.Unknown is { Settling: true })
+        {
+            throw DeviceSupport.NotActionable(
+                "The soft keyboard is moving. Wait for it to settle or call screen.keyboard.dismiss(), then read the target again before tapping."
+            );
+        }
+
+        var keyboard = point is null ? null : SnapshotProjection.KeyboardBand(raw.Nodes, raw.Keyboard, raw.Viewport);
+        if (keyboard is not null && raw.Warnings?.Contains(DeviceErrors.OriginWarning) == true)
+        {
+            throw DeviceSupport.NotActionable(
+                $"Cannot place the keyboard on screen. The {DeviceErrors.OriginUnknownBounds} Wait for a new capture and check the point again."
+            );
+        }
+
+        if (CaptureRefusal(TapCaptureBlock(raw, shown), method) is { } blocked)
+        {
+            throw DeviceSupport.NotActionable(blocked);
+        }
+
+        if (point is not { } at || keyboard is null)
+        {
+            return;
+        }
+
+        if (
+            (keyboard.Body is { } body && DeviceSupport.Contains(body, at))
+            || keyboard.Accessories.Any(region => DeviceSupport.Contains(region, at))
+        )
+        {
+            throw DeviceSupport.NotActionable(KeyboardCover);
+        }
     }
 
     internal static JsonObject PointNode(Point point) => new() { ["x"] = point.X, ["y"] = point.Y };

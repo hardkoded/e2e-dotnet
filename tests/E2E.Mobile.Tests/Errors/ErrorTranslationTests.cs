@@ -195,6 +195,12 @@ public sealed class ErrorTranslationTests
 
     // Each refusal as agent-device 0.21.36 sends it when something else is drawn where the touch would land.
     [Theory]
+    [InlineData("target_not_hittable", "@e12 cannot receive a tap", "Scroll the target into view.")]
+    [InlineData(
+        "target_receiver_unconfirmed",
+        "Could not confirm the receiver of a tap on @e12",
+        "Take a fresh snapshot and retry."
+    )]
     [InlineData(
         "target_covered",
         "@e12 is covered by another visible element and cannot be tapped safely",

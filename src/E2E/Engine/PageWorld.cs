@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using E2E.Internal;
@@ -795,6 +796,101 @@ internal sealed class PageWorld
     }
 
     /// <summary>
+    /// Runs an element script in its engine world and answers a handle to whatever it returns, such as a watch object the engine
+    /// reads later (upstream holds these in its isolated world). Untracked handles fall back to Playwright.
+    /// </summary>
+    public static async Task<IJSHandle> ElementEvaluateJsHandleAsync(
+        IElementHandle element,
+        string script,
+        object? arg = null
+    )
+    {
+        if (s_refs.TryGetValue(element, out var elementRef) && UsesEngineWorld(elementRef.Frame.Page))
+        {
+            var world = elementRef.World;
+            var target = await world.TargetForAsync(elementRef.Frame).ConfigureAwait(false);
+            var objectId = await world.EngineObjectIdAsync(elementRef).ConfigureAwait(false);
+
+            // Not disposed: the object id is the element's own cached one, released with its lease.
+            var self = new EngineHandle(
+                world,
+                elementRef.Frame,
+                target,
+                objectId,
+                value: null,
+                elementRef.EngineContextId
+            );
+            return await self.EvaluateHandleAsync(script, arg).ConfigureAwait(false);
+        }
+
+        return arg is null
+            ? await element.EvaluateHandleAsync(script).ConfigureAwait(false)
+            : await element.EvaluateHandleAsync(script, arg).ConfigureAwait(false);
+    }
+
+    /// <summary>Whether <paramref name="element"/> is a handle the engine world can reach.</summary>
+    public static bool IsTracked(IElementHandle element) =>
+        s_refs.TryGetValue(element, out var elementRef) && UsesEngineWorld(elementRef.Frame.Page);
+
+    /// <summary>
+    /// Sets a tracked file input to local paths with CDP's <c>DOM.setFileInputFiles</c> (upstream's <c>attach</c>, <c>actions.ts</c>).
+    /// A directory is listed after the call returns, so the wait is for the event that says it was.
+    /// </summary>
+    [SlopwatchSuppress("SW003", "Listeners went away with their document, so there is none to remove")]
+    public static async Task SetFileInputFilesAsync(IElementHandle element, IReadOnlyList<string> paths, bool directory)
+    {
+        var elementRef = s_refs.TryGetValue(element, out var found) ? found : throw StaleElement();
+        var world = elementRef.World;
+        var target = await world.TargetForAsync(elementRef.Frame).ConfigureAwait(false);
+        var objectId = await world.EngineObjectIdAsync(elementRef).ConfigureAwait(false);
+
+        // As upstream, the input is given a user gesture first.
+        await target
+            .Session.SendAsync(
+                "Runtime.callFunctionOn",
+                new Dictionary<string, object>
+                {
+                    ["objectId"] = objectId,
+                    ["functionDeclaration"] = "function () {}",
+                    ["userGesture"] = true,
+                }
+            )
+            .ConfigureAwait(false);
+        var done = directory
+            ? await ElementEvaluateJsHandleAsync(element, PageScript.WatchFileInput).ConfigureAwait(false)
+            : null;
+        try
+        {
+            await target
+                .Session.SendAsync(
+                    "DOM.setFileInputFiles",
+                    new Dictionary<string, object> { ["files"] = paths, ["objectId"] = objectId }
+                )
+                .ConfigureAwait(false);
+            if (done is not null)
+            {
+                await done.EvaluateAsync<bool>("(watch) => watch.promise").ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            if (done is not null)
+            {
+                try
+                {
+                    await done.EvaluateAsync<object?>("(watch) => watch.stop()").ConfigureAwait(false);
+                }
+                catch (PlaywrightException)
+                {
+                    // The document that held the listeners went away, and they with it.
+                }
+
+                await done.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>
     /// Whether a tracked handle still belongs to its frame's current document on Chromium: false once the frame loaded another document,
     /// where the element cannot be found again and a query would only read the new one.
     /// </summary>
@@ -1038,19 +1134,27 @@ internal sealed class PageWorld
     /// Evaluates an expression that answers a handle in a page's engine world on Chromium and in Playwright's main world elsewhere
     /// (.NET-only: lets the tests' reader seams hold handles in the world the handle's own evaluation runs in).
     /// </summary>
-    public static async Task<IJSHandle> EvaluateHandleAsync(IPage page, string expression, object? arg = null)
+    public static Task<IJSHandle> EvaluateHandleAsync(IPage page, string expression, object? arg = null)
     {
-        if (!UsesEngineWorld(page))
+        return UsesEngineWorld(page) ? EvaluateHandleAsync(page.MainFrame, expression, arg)
+            : arg is null ? page.EvaluateHandleAsync(expression)
+            : page.EvaluateHandleAsync(expression, arg);
+    }
+
+    /// <summary><see cref="EvaluateHandleAsync(IPage, string, object?)"/> in one frame.</summary>
+    public static async Task<IJSHandle> EvaluateHandleAsync(IFrame frame, string expression, object? arg = null)
+    {
+        if (!UsesEngineWorld(frame.Page))
         {
             return arg is null
-                ? await page.EvaluateHandleAsync(expression).ConfigureAwait(false)
-                : await page.EvaluateHandleAsync(expression, arg).ConfigureAwait(false);
+                ? await frame.EvaluateHandleAsync(expression).ConfigureAwait(false)
+                : await frame.EvaluateHandleAsync(expression, arg).ConfigureAwait(false);
         }
 
         var source = arg is null
             ? expression
             : "() => (" + expression + ")(" + JsonSerializer.Serialize(arg, JsonDefaults.Options) + ")";
-        return await CompileFunctionAsync(page.MainFrame, source).ConfigureAwait(false);
+        return await CompileFunctionAsync(frame, source).ConfigureAwait(false);
     }
 
     /// <summary>Invokes <c>expression</c> on a handle from the document reader's compile seam. The default of its read seam.</summary>
@@ -1072,27 +1176,37 @@ internal sealed class PageWorld
                 .ConfigureAwait(false);
         }
 
-        await locator
-            .WaitForAsync(
-                new Microsoft.Playwright.LocatorWaitForOptions
-                {
-                    State = Microsoft.Playwright.WaitForSelectorState.Attached,
-                    Timeout = timeoutMs,
-                }
-            )
-            .ConfigureAwait(false);
-        var matches = await QueryHandlesAsync(locator, frame).ConfigureAwait(false);
-        if (matches.Count == 0)
+        var started = Stopwatch.GetTimestamp();
+        while (true)
         {
-            throw new PlaywrightException($"Timeout {timeoutMs}ms exceeded");
-        }
+            // Strict, as Playwright's ElementHandleAsync is: a second match throws here.
+            var left = timeoutMs - (float)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            await locator
+                .WaitForAsync(
+                    new Microsoft.Playwright.LocatorWaitForOptions
+                    {
+                        State = Microsoft.Playwright.WaitForSelectorState.Attached,
+                        Timeout = timeoutMs == 0 ? 0 : Math.Max(1, left),
+                    }
+                )
+                .ConfigureAwait(false);
+            var matches = await QueryHandlesAsync(locator, frame).ConfigureAwait(false);
+            if (matches.Count == 1)
+            {
+                return matches[0];
+            }
 
-        for (var index = 1; index < matches.Count; index++)
-        {
-            WebSupport.DisposeQuietly(matches[index]);
-        }
+            // The page changed between the wait and the query (an app that renders the element again), so both run again.
+            foreach (var match in matches)
+            {
+                WebSupport.DisposeQuietly(match);
+            }
 
-        return matches[0];
+            if (timeoutMs != 0 && left <= 0)
+            {
+                throw new System.TimeoutException($"Timeout {timeoutMs}ms exceeded");
+            }
+        }
     }
 
     /// <summary>

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E.Engine;
+using E2E.Tests.AgentAct;
 using E2E.Tests.Core;
 
 namespace E2E.Tests.CoreLaunchLifecycle;
@@ -65,6 +66,132 @@ public sealed class ContextAgentCacheTests : IAsyncLifetime
         var result = await session.Agent.ActAsync("checkout with the coupon", new ActOptions { Agent = agent });
         await session.Screen.GetByRole("status", "Paid").WaitForAsync();
         return result.Cache?.Mode;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ReplaysTheRecoveryTapAfterARefusedDismissalAndStopsAfterAnUnverifiedOne(bool refused)
+    {
+        var taps = new List<string>();
+        var engine = new Engine<object>
+        {
+            Name = "keyboard-drag",
+            Version = "1",
+            Platform = "fixture",
+            AppIdentity = (_, _) => "keyboard-drag",
+            Start = _ =>
+                Task.FromResult(
+                    new EngineWorker
+                    {
+                        Open = _ => Task.FromResult(KeyboardHandle(refused, taps)),
+                        Dispose = _ => Task.CompletedTask,
+                    }
+                ),
+        };
+        var executor = new TestExecutor("keyboard-recovery", async (context, _) =>
+        {
+            var failure = await Assert.ThrowsAnyAsync<Exception>(() => context.Actions.DismissKeyboardAsync());
+            Assert.Contains(
+                refused ? "no safe drag point" : "keyboard still open after drag",
+                failure.Message,
+                StringComparison.Ordinal
+            );
+            Assert.Contains("Exposed", (await context.ObserveAsync()).Text, StringComparison.Ordinal);
+            await context.Actions.TapAtAsync(new Point(100, 720));
+            return new StepVerdict(
+                StepVerdictStatus.Passed,
+                "submitted",
+                Verify:
+                [
+                    new ReplayCheck
+                    {
+                        Role = "status",
+                        Name = "Submitted",
+                        Check = "visible",
+                    },
+                ]
+            );
+        });
+        var cacheDir = Path.Combine(_dir, "cache");
+
+        foreach (var replay in new[] { false, true })
+        {
+            var strict = replay && refused;
+            await using var session = await Host(
+                engine,
+                new LaunchOptions
+                {
+                    Cache = new CacheConfig
+                    {
+                        Directory = cacheDir,
+                        Mode = CacheMode.ReadWrite,
+                        Strict = strict,
+                    },
+                    Agents = new Dictionary<string, AgentOptions>
+                    {
+                        ["default"] = new AgentOptions { Executor = executor },
+                    },
+                }
+            );
+            var result = await session.Agent.ActAsync("submit");
+            await session.Screen.GetByRole("status", "Submitted").WaitForAsync();
+            if (strict)
+            {
+                Assert.Equal("self-finalized", result.Cache?.Mode);
+            }
+            else
+            {
+                Assert.Equal("no-entry", result.Cache?.Reason);
+            }
+        }
+
+        Assert.Equal(["Exposed", "Exposed"], taps);
+    }
+
+    // A form whose Submit sits under the keyboard: a refused dismissal changes nothing, an unverified one uncovers it.
+    private static EngineSessionHandle KeyboardHandle(bool refused, List<string> taps)
+    {
+        var state = refused ? "Exposed" : "Covered";
+        SemanticNode Status() => new(new NodeRef("status", ""), "status", state);
+        return new EngineSessionHandle
+        {
+            Observe = (_, _) =>
+                Task.FromResult(
+                    new EngineSnapshot(Status(), new E2E.Reports.ViewportSize { Width = 390, Height = 844 })
+                    {
+                        Location = "fixture:form",
+                    }
+                ),
+            Locate = (_, _) => Task.FromResult<IReadOnlyList<SemanticNode>>(state == "Submitted" ? [Status()] : []),
+            PointerActions = new EnginePointerActions { Kinds = ["tap"] },
+            PerformAt = (_, _, _) =>
+            {
+                taps.Add(state);
+                state = "Submitted";
+                return Task.CompletedTask;
+            },
+            Keyboard = new EngineKeyboard
+            {
+                Type = (_, _) => Task.CompletedTask,
+                Press = (_, _) => Task.CompletedTask,
+                Dismiss = _ =>
+                {
+                    if (refused)
+                    {
+                        throw new EngineException("UNSUPPORTED_CAPABILITY", "no safe drag point", retryable: false);
+                    }
+
+                    state = "Exposed";
+                    throw new EngineException(
+                        "UNSUPPORTED_CAPABILITY",
+                        "keyboard still open after drag",
+                        retryable: false,
+                        new EngineException("ACTION_MAY_HAVE_COMMITTED", "drag sent", retryable: false)
+                    );
+                },
+            },
+        };
     }
 
     [Fact]

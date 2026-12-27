@@ -106,7 +106,9 @@ public sealed class DeviceTests : BenchmarkTest
         await Screen.GetByTestId("email-input").FillAsync("jane@example.com");
         var continueButton = Screen.GetByTestId("continue-button");
         await Expect.That(continueButton).ToBeHiddenAsync();
-        var error = await Assert.ThrowsAsync<TestException>(async () => await continueButton.TapAsync());
+        var error = await Assert.ThrowsAsync<TestException>(async () =>
+            await continueButton.TapAsync(new TapOptions { Timeout = TimeSpan.FromSeconds(3) })
+        );
         Assert.That(error?.Code, Is.EqualTo("ACTION_FAILED"));
         Assert.That(error?.Message, Does.Contain("keyboard"));
         await Expect.That(Screen.GetByTestId("email-input")).ToHaveValueAsync("jane@example.com");

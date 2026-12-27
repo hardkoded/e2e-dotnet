@@ -159,10 +159,16 @@ public sealed class WebInitScript
                     var member = 0;
                     foreach (var property in value.EnumerateObject())
                     {
-                        var key = System.Text.Json.JsonSerializer.Serialize(property.Name);
+                        // The name as written: System.Text.Json cannot decode one that holds a lone surrogate.
+                        var name = System.Text.Encoding.UTF8.GetString(
+                            System.Runtime.InteropServices.JsonMarshal.GetRawUtf8PropertyName(property)
+                        );
+                        var proto =
+                            !LoneSurrogateJavaScriptEncoder.HoldsLoneSurrogateEscape(name)
+                            && property.NameEquals("__proto__");
                         literal
                             .Append(member++ == 0 ? "" : ",")
-                            .Append(property.Name == "__proto__" ? "[" + key + "]" : key)
+                            .Append(proto ? "[\"" + name + "\"]" : "\"" + name + "\"")
                             .Append(':');
                         Write(property.Value);
                     }
@@ -3535,6 +3541,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             IFrameLocator? scope = null;
             var hidden = false;
             var frameElements = new List<ILocator>();
+            var parentFrame = Page.MainFrame;
             foreach (var selector in frames)
             {
                 element = scope is null ? Page.Locator(selector) : scope.Locator(selector);
@@ -3554,15 +3561,42 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 }
 
                 // A selector counts one element; only an iframe or a frameset's frame is a frame boundary. Read without waiting for the element: an iframe that went since the count is no frame, not an element to wait for.
-                var isFrame = await budget
-                    .WithinAsync(element.EvaluateAllAsync<bool[]>(PageScript.AreFrameElements))
+                var owners = await budget
+                    .WithinAsync(PageWorld.QueryHandlesAsync(element, parentFrame))
                     .ConfigureAwait(false);
-                if (isFrame.Length == 0)
+                bool isFrame;
+                try
                 {
-                    throw NoFrame(selector);
+                    if (owners.Count == 0)
+                    {
+                        throw NoFrame(selector);
+                    }
+
+                    try
+                    {
+                        isFrame = await budget
+                            .WithinAsync(PageWorld.ElementEvaluateAsync<bool>(owners[0], PageScript.IsFrameElement))
+                            .ConfigureAwait(false);
+                    }
+                    catch (EngineException ex) when (ex.Code == EngineErrorCodes.NodeStale)
+                    {
+                        throw NoFrame(selector);
+                    }
+                    if (isFrame)
+                    {
+                        parentFrame = await budget.WithinAsync(owners[0].ContentFrameAsync()).ConfigureAwait(false)
+                            ?? parentFrame;
+                    }
+                }
+                finally
+                {
+                    foreach (var owner in owners)
+                    {
+                        WebSupport.DisposeQuietly(owner);
+                    }
                 }
 
-                if (!isFrame[0])
+                if (!isFrame)
                 {
                     throw new TestException(
                         "INVALID_LOCATOR",
@@ -4150,8 +4184,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             {
                 var resolved = locator is null
                     ? element
-                    : await locator
-                        .ElementHandleAsync(new LocatorElementHandleOptions { Timeout = budget.PlaywrightTimeout })
+                    : await PageWorld
+                        .LocatorElementHandleAsync(locator, frame, budget.PlaywrightTimeout)
                         .ConfigureAwait(false);
                 var shown = false;
                 try
@@ -4369,8 +4403,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 var htmlDrag = true;
                 try
                 {
-                    htmlDrag = await source
-                        .EvaluateAsync<bool>(
+                    htmlDrag = await PageWorld
+                        .ElementEvaluateAsync<bool>(
+                            source,
                             PageScript.StartsHtmlDrag,
                             new Dictionary<string, object?>
                             {
@@ -4381,7 +4416,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         )
                         .ConfigureAwait(false);
                 }
-                catch (Exception ex) when (WebErrors.IsPlaywright(ex)) { }
+                catch (Exception ex)
+                    when (WebErrors.IsPlaywright(ex) || ex is EngineException { Code: EngineErrorCodes.NodeStale }) { }
 
                 if (!htmlDrag)
                 {
@@ -4534,11 +4570,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     var found = targetLocator is null
                         ? null
                         : new ShownElement(
-                            await targetLocator
-                                .ElementHandleAsync(
-                                    new LocatorElementHandleOptions { Timeout = budget.PlaywrightTimeout }
-                                )
-                                .ConfigureAwait(false)
+                            await ResolveAgainAsync(targetLocator, target, budget).ConfigureAwait(false)
                         );
                     var element = found?.Element ?? target;
                     try
@@ -4760,13 +4792,30 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             try
             {
                 return await budget
-                    .WithinAsync(element.EvaluateAsync<DragPreview>(PageScript.DragTargetPreview))
+                    .WithinAsync(PageWorld.ElementEvaluateAsync<DragPreview>(element, PageScript.DragTargetPreview))
                     .ConfigureAwait(false);
             }
-            catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+            catch (Exception ex)
+                when (WebErrors.IsPlaywright(ex) || ex is EngineException { Code: EngineErrorCodes.NodeStale })
             {
                 return null;
             }
+        }
+
+        /// <summary>
+        /// The element <paramref name="locator"/> matches now, in the frame <paramref name="previous"/> was found in, tracked for the engine
+        /// world on Chromium.
+        /// </summary>
+        private async Task<IElementHandle> ResolveAgainAsync(
+            ILocator locator,
+            IElementHandle previous,
+            OperationBudget budget
+        )
+        {
+            var frame = await PageWorld.OwnerFrameAsync(previous).ConfigureAwait(false) ?? Page.MainFrame;
+            return await PageWorld
+                .LocatorElementHandleAsync(locator, frame, budget.PlaywrightTimeout)
+                .ConfigureAwait(false);
         }
 
         /// <summary>
@@ -4800,11 +4849,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
                 using var found = targetLocator is null
                     ? null
-                    : new ShownElement(
-                        await targetLocator
-                            .ElementHandleAsync(new LocatorElementHandleOptions { Timeout = budget.PlaywrightTimeout })
-                            .ConfigureAwait(false)
-                    );
+                    : new ShownElement(await ResolveAgainAsync(targetLocator, target, budget).ConfigureAwait(false));
                 var element = found?.Element ?? target;
                 if (await DragTargetPreviewAsync(element, budget).ConfigureAwait(false) is not { Box: { } box } preview)
                 {
@@ -5842,7 +5887,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             {
                 return await budget
                     .WithinAsync(
-                        page.EvaluateHandleAsync(
+                        PageWorld.EvaluateHandleAsync(
+                            page,
                             "() => { const state = { popped: false }; "
                                 + "addEventListener('popstate', () => { state.popped = true; }, { capture: true, once: true }); "
                                 + "return state; }"
@@ -5850,7 +5896,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     )
                     .ConfigureAwait(false);
             }
-            catch (PlaywrightException)
+            catch (Exception ex)
+                when (ex is PlaywrightException or EngineException { Code: EngineErrorCodes.NodeStale })
             {
                 return null;
             }
@@ -9779,6 +9826,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             var replaced = false;
             try
             {
+                await RequireFocusInHostAsync(element, budget).ConfigureAwait(false);
                 await element
                     .FillAsync(value, new ElementHandleFillOptions { Timeout = budget.PlaywrightTimeout })
                     .ConfigureAwait(false);
@@ -9819,6 +9867,27 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             {
                 throw failure;
             }
+        }
+
+        /// <summary>
+        /// Refuses a fill or clear of an editor that moves focus to a control or field inside or outside it, before any input is sent
+        /// (upstream's <c>lostFocus</c>). Playwright would report success, or write into the field that took focus.
+        /// </summary>
+        private static async Task RequireFocusInHostAsync(IElementHandle element, OperationBudget budget)
+        {
+            budget.ThrowIfExpired();
+            var check = PageWorld.ElementEvaluateAsync<bool>(element, PageScript.FocusInHost);
+            await budget.WithinAsync(check).ConfigureAwait(false);
+            if (!await check.ConfigureAwait(false))
+            {
+                throw new EngineException(
+                    EngineErrorCodes.NotActionable,
+                    "the element did not keep keyboard focus (the app moved it), so the input would reach another element",
+                    retryable: false
+                );
+            }
+
+            budget.ThrowIfExpired();
         }
 
         private static async Task StartFocusWatchAsync(IElementHandle element, string token)
@@ -9966,8 +10035,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         {
             try
             {
-                return await element
-                    .EvaluateHandleAsync(
+                return await PageWorld
+                    .ElementEvaluateJsHandleAsync(
+                        element,
                         """
                         (el) => {
                           const roots = globalThis[Symbol.for("e2e.closedShadowRoots")];
@@ -9983,7 +10053,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     )
                     .ConfigureAwait(false);
             }
-            catch (Exception ex) when (WebErrors.IsPlaywright(ex))
+            catch (Exception ex)
+                when (WebErrors.IsPlaywright(ex) || ex is EngineException { Code: EngineErrorCodes.NodeStale })
             {
                 return null;
             }
@@ -11562,7 +11633,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 element,
                 budget,
                 options => element.SetInputFilesAsync(paths, options),
-                (chooser, options) => chooser.SetFilesAsync(paths, options)
+                (chooser, options) => chooser.SetFilesAsync(paths, options),
+                () => AttachAsync(element, paths, null, budget)
             );
         }
 
@@ -11584,22 +11656,129 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 element,
                 budget,
                 options => element.SetInputFilesAsync(payloads, options),
-                (chooser, options) => chooser.SetFilesAsync(payloads, options)
+                (chooser, options) => chooser.SetFilesAsync(payloads, options),
+                () => AttachAsync(element, null, payloads, budget)
             );
+        }
+
+        /// <summary>
+        /// Sets a file input from the engine world (upstream's <c>attach</c>, <c>actions.ts</c>), for a page whose built-in names break
+        /// Playwright's own upload. Answers false, with nothing set, where the port has no way to: outside Chromium's engine world, and for
+        /// paths given to a browser on another machine, which cannot read them.
+        /// </summary>
+        private async Task<bool> AttachAsync(
+            IElementHandle element,
+            IReadOnlyList<string>? paths,
+            IReadOnlyList<Microsoft.Playwright.FilePayload>? payloads,
+            OperationBudget budget
+        )
+        {
+            if (!PageWorld.IsTracked(element))
+            {
+                return false;
+            }
+
+            if (paths is { Count: > 0 } && (_options.Connect is not null || _options.Browser is not null))
+            {
+                return false;
+            }
+
+            var directory = paths is { Count: > 0 } && Directory.Exists(paths[0]);
+
+            using var input = new ShownElement(
+                await PageWorld.ElementEvaluateHandleAsync(element, PageScript.FileInputOf).ConfigureAwait(false)
+                    ?? throw new EngineException(
+                        EngineErrorCodes.NodeStale,
+                        "setInputFiles: element is not attached to the DOM",
+                        retryable: true
+                    )
+            );
+            var count = paths?.Count ?? payloads!.Count;
+            budget.ThrowIfExpired();
+            if (count == 0)
+            {
+                await PageWorld
+                    .ElementEvaluateAsync<object?>(input.Element, PageScript.ClearFiles)
+                    .ConfigureAwait(false);
+                return true;
+            }
+
+            var kind = await PageWorld
+                .ElementEvaluateAsync<JsonElement>(input.Element, PageScript.FileInputKind)
+                .ConfigureAwait(false);
+            var takesDirectory = kind.GetProperty("directory").GetBoolean();
+            if (count > 1 && !kind.GetProperty("multiple").GetBoolean() && !takesDirectory)
+            {
+                throw new TestException(
+                    "INVALID_ARGUMENT",
+                    "setInputFiles: Non-multiple file input can only accept single file"
+                );
+            }
+
+            if (directory && !takesDirectory)
+            {
+                throw new TestException(
+                    "INVALID_ARGUMENT",
+                    "setInputFiles: File input does not support directories, pass individual files instead"
+                );
+            }
+
+            if (!directory && takesDirectory)
+            {
+                throw new TestException(
+                    "INVALID_ARGUMENT",
+                    "setInputFiles: [webkitdirectory] input requires passing a path to a directory"
+                );
+            }
+
+            if (paths is not null)
+            {
+                await budget
+                    .WithinAsync(
+                        PageWorld.SetFileInputFilesAsync(input.Element, [.. paths.Select(Path.GetFullPath)], directory)
+                    )
+                    .ConfigureAwait(false);
+                return true;
+            }
+
+            var files = payloads!.Select(file => new
+            {
+                name = file.Name,
+                mimeType = file.MimeType,
+                base64 = Convert.ToBase64String(file.Buffer),
+            });
+            await PageWorld
+                .ElementEvaluateAsync<object?>(input.Element, PageScript.SetFiles, files.ToList())
+                .ConfigureAwait(false);
+            return true;
         }
 
         private async Task UploadAsync(
             IElementHandle element,
             OperationBudget budget,
             Func<ElementHandleSetInputFilesOptions, Task> setOnInput,
-            Func<IFileChooser, FileChooserSetFilesOptions, Task> setOnChooser
+            Func<IFileChooser, FileChooserSetFilesOptions, Task> setOnChooser,
+            Func<Task<bool>> attach
         )
         {
             if (await PageWorld.ElementEvaluateAsync<bool>(element, PageScript.IsFileInput).ConfigureAwait(false))
             {
                 budget.ThrowIfExpired();
-                await setOnInput(new ElementHandleSetInputFilesOptions { Timeout = budget.PlaywrightTimeout })
-                    .ConfigureAwait(false);
+                try
+                {
+                    await setOnInput(new ElementHandleSetInputFilesOptions { Timeout = budget.PlaywrightTimeout })
+                        .ConfigureAwait(false);
+                }
+                catch (PlaywrightException ex) when (WebErrors.IsPageUtilityFailure(ex))
+                {
+                    // Playwright's ElementHandle upload runs in the page's main world, which the page's own built-in names broke before
+                    // any file was set.
+                    if (!await attach().ConfigureAwait(false))
+                    {
+                        throw;
+                    }
+                }
+
                 return;
             }
 
@@ -11830,8 +12009,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
                 // In script: Playwright's scroll first waits for the element to be stable, which a frame the browser does not draw while it is off
                 // screen never is. The page's own `scrollIntoView` is not the browser's.
-                await element
-                    .EvaluateAsync(
+                await PageWorld
+                    .ElementEvaluateAsync<object?>(
+                        element,
+                        // Wrapped for Firefox and WebKit, where this runs in the page's own world.
                         OwnBuiltins.WithOwnBuiltins(
                             "(element) => Element.prototype.scrollIntoView.call(element, { block: 'nearest', inline: 'nearest', behavior: 'instant' })"
                         )
@@ -11869,7 +12050,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     .ConfigureAwait(false);
 
                 // The parent hears of the pointer after the frame does: give it two frames to show what it shows.
-                await parent.EvaluateAsync(TwoFrames).ConfigureAwait(false);
+                await PageWorld.FrameRunAsync(parent, TwoFrames).ConfigureAwait(false);
                 var hovered = await element.BoundingBoxAsync().ConfigureAwait(false);
                 // With no layer, the press is Playwright's, unless the pointer's arrival disabled the element: it takes the press it had accepted,
                 // as upstream's <c>moveOverNode</c> then presses without reading its state again.
@@ -11888,8 +12069,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     || now is null
                     || (now.X, now.Y, now.Width, now.Height) != (hovered.X, hovered.Y, hovered.Width, hovered.Height)
                     || (await HitTestAsync(watches).ConfigureAwait(false)).Covered
-                    || !await element
-                        .EvaluateAsync<bool>(
+                    || !await PageWorld
+                        .ElementEvaluateAsync<bool>(
+                            element,
                             """
                             (element, at) => {
                               const rect = element.getBoundingClientRect();
@@ -12209,14 +12391,15 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             var y = box.Y + (position?.Y ?? box.Height / 2);
             for (var child = frame; child.ParentFrame is not null; child = child.ParentFrame)
             {
-                var owner = await child.FrameElementAsync().ConfigureAwait(false);
+                var owner = await PageWorld.FrameElementAsync(child).ConfigureAwait(false);
                 try
                 {
                     if (await owner.BoundingBoxAsync().ConfigureAwait(false) is { Width: > 0, Height: > 0 } drawn)
                     {
                         watches.Add(
-                            await owner
-                                .EvaluateHandleAsync(
+                            await PageWorld
+                                .ElementEvaluateJsHandleAsync(
+                                    owner,
                                     OwnBuiltins.WithOwnBuiltins(
                                         """
                                         (frame, at) => {
@@ -12379,16 +12562,16 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         private async Task SetCheckedAsync(IElementHandle element, bool @checked, OperationBudget budget)
         {
             var verb = @checked ? "check" : "uncheck";
-            IJSHandle? control = null;
+            IElementHandle? control = null;
             IJSHandle? watch = null;
             var settled = false;
             try
             {
-                control = await element.EvaluateHandleAsync(PageScript.CheckControl).ConfigureAwait(false);
+                control = await CheckControlAsync(element, verb).ConfigureAwait(false);
                 async Task<(bool Checked, string? Radio)> ReadAsync()
                 {
-                    var state = await control!
-                        .EvaluateAsync<System.Text.Json.JsonElement>(PageScript.CheckedState)
+                    var state = await PageWorld
+                        .ElementEvaluateAsync<System.Text.Json.JsonElement>(control!, PageScript.CheckedState)
                         .ConfigureAwait(false);
                     if (state.ValueKind == System.Text.Json.JsonValueKind.String)
                     {
@@ -12434,7 +12617,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     await ClickControlAsync(element, verb, budget, null, trial: true).ConfigureAwait(false);
 
                     // The app can point a label at another control while the click waits, so the reads follow the one it names now.
-                    var named = await element.EvaluateHandleAsync(PageScript.CheckControl).ConfigureAwait(false);
+                    var named = await CheckControlAsync(element, verb).ConfigureAwait(false);
                     WebSupport.DisposeQuietly(control);
                     control = named;
                     (var now, radio) = await ReadAsync().ConfigureAwait(false);
@@ -12466,8 +12649,12 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     }
 
                     settled = false;
-                    watch = await control
-                        .EvaluateHandleAsync(PageScript.WatchChange, Math.Max(1, budget.Left.TotalMilliseconds))
+                    watch = await PageWorld
+                        .ElementEvaluateJsHandleAsync(
+                            control!,
+                            PageScript.WatchChange,
+                            Math.Max(1, budget.Left.TotalMilliseconds)
+                        )
                         .ConfigureAwait(false);
                     var reading = ReadReportAsync(watch);
                     report = reading;
@@ -12527,9 +12714,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                 async () =>
                                 {
                                     // As after the trial click above: a label may name another control by the time it is actionable.
-                                    var named = await element
-                                        .EvaluateHandleAsync(PageScript.CheckControl)
-                                        .ConfigureAwait(false);
+                                    var named = await CheckControlAsync(element, verb).ConfigureAwait(false);
                                     WebSupport.DisposeQuietly(control);
                                     control = named;
                                     await WatchControlAsync().ConfigureAwait(false);
@@ -12574,7 +12759,12 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                     page,
                                     ex,
                                     budget,
-                                    first && inChildFrame && WebErrors.IsNavigationRace(ex)
+                                    first
+                                        && inChildFrame
+                                        && (
+                                            WebErrors.IsNavigationRace(ex)
+                                            || ex is EngineException { Code: EngineErrorCodes.NodeStale }
+                                        )
                                 )
                                 .ConfigureAwait(false)
                         )
@@ -12588,7 +12778,12 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             return;
                         }
 
-                        if (!WebErrors.IsDetached(ex) && !WebErrors.IsNavigationRace(ex))
+                        // The engine world says an element whose document went away is stale.
+                        if (
+                            !WebErrors.IsDetached(ex)
+                            && !WebErrors.IsNavigationRace(ex)
+                            && ex is not EngineException { Code: EngineErrorCodes.NodeStale }
+                        )
                         {
                             throw;
                         }
@@ -12625,6 +12820,17 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     WebSupport.DisposeQuietly(control);
                 }
             }
+        }
+
+        /// <summary>The control a check or uncheck of <paramref name="element"/> acts on (upstream's <c>checkControl</c>).</summary>
+        private static async Task<IElementHandle> CheckControlAsync(IElementHandle element, string verb)
+        {
+            return await PageWorld.ElementEvaluateHandleAsync(element, PageScript.CheckControl).ConfigureAwait(false)
+                ?? throw new EngineException(
+                    EngineErrorCodes.NodeStale,
+                    verb + ": element is not attached to the DOM",
+                    retryable: true
+                );
         }
 
         /// <summary>The state the watch reports, or null when its box never changed in time, was not a native box, or the page is gone (upstream's <c>report</c>).</summary>

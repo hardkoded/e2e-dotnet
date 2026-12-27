@@ -138,6 +138,8 @@ public static partial class DeviceErrors
     {
         ["target_covered"] = null,
         ["tap_keyboard_occludes_target"] = null,
+        ["target_not_hittable"] = null,
+        ["target_receiver_unconfirmed"] = null,
         ["window-origin-unknown"] =
             $"Nothing was sent. The {OriginUnknownBounds} For a tap, tap a screen point with screen.tapAt(), not one taken from those bounds.",
     };
@@ -414,6 +416,36 @@ public static partial class DeviceErrors
             || (details.GetValueOrDefault("reason") is string reason && UnreadReplyReasons.Contains(reason))
             ? true
             : null;
+    }
+
+    /// <summary>
+    /// Whether a failed step of a keyboard dismissal proved that nothing reached the device: not a cancelled or possibly
+    /// committed one, not one the budget cut off, and not a failure that left the request sent. Upstream's <c>dismissalRefused</c>.
+    /// </summary>
+    internal static bool DismissalRefused(Exception error, CancellationToken signal)
+    {
+        if (
+            error
+            is OperationCanceledException
+                or EngineException { Code: EngineErrorCodes.Cancelled or EngineErrorCodes.ActionMayHaveCommitted }
+        )
+        {
+            return false;
+        }
+
+        if (signal.IsCancellationRequested && error is EngineException { Code: EngineErrorCodes.OperationTimeout })
+        {
+            return false;
+        }
+
+        if (DaemonRequestSent(error) is { } sent)
+        {
+            return !sent;
+        }
+
+        return error is not EngineException { Code: EngineErrorCodes.EngineFailure }
+            || Details(error.InnerException).GetValueOrDefault("dispatched") is "no"
+            || IsDaemonUnavailable(error);
     }
 
     /// <summary>

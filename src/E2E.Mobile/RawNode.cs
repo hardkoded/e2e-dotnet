@@ -124,6 +124,9 @@ public sealed class ProjectedNode
     /// <summary>Whether the node is the soft keyboard or part of it. Upstream's <c>onKeyboard</c>.</summary>
     internal bool OnKeyboard { get; init; }
 
+    /// <summary>Whether the soft keyboard draws over the node's centre or all of it. Upstream's <c>keyboardCovered</c>.</summary>
+    internal bool KeyboardCovered { get; init; }
+
     /// <summary>The node as the contract reports it. Set once its children are projected.</summary>
     public SemanticNode Node { get; internal set; } = null!;
 }

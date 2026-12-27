@@ -58,9 +58,8 @@ public static class DefaultAgent
         + "tap_at, hover_at, and drag_at act on the bare points where the engine can, and on the listed controls under them by id where it cannot; "
         + "swipe_at moves a finger between two bare points; "
         + "type_at, press_at, and select_at act on a listed control under the point by its id. "
-        + "Prefer ids: tap, type, press, and select by id whenever the screen lists the target, "
-        + "use the point tools only for a target the screen does not list, "
-        + "and take a screenshot before guessing a point rather than aiming from memory or from what you expect to be drawn.";
+        + "Prefer ids for listed targets. Use point tools only for unlisted targets unless tap_at explicitly allows a tap beside the keyboard. "
+        + "Always take a screenshot before guessing a point.";
 
     /// <summary>
     /// Assertion-specific rules (upstream's <c>ASSERT_RULES</c>): they allow evidence gathered across several viewports. The verdict tool is <c>complete_step</c>,

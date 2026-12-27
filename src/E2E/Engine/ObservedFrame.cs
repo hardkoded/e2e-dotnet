@@ -66,7 +66,7 @@ internal static class ObservedFrame
             for (var index = 0; index < selectors.Count; index++)
             {
                 var matches = await budget
-                    .WithinAsync(frame.Locator(selectors[index]).ElementHandlesAsync())
+                    .WithinAsync(PageWorld.QueryHandlesAsync(frame.Locator(selectors[index]), frame))
                     .ConfigureAwait(false);
                 frames.AddRange(matches);
                 if (matches.Count != 1)

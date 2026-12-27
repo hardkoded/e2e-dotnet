@@ -183,7 +183,14 @@ public sealed record SemanticNode(
     string? Selector = null,
     IReadOnlyList<string>? FramePath = null,
     int? ChildrenOutOfView = null
-);
+)
+{
+    /// <summary>
+    /// Whether this is the root <see cref="EngineHandleAdapter.ToSnapshot"/> puts over an observation's roots, which stands for no node of the
+    /// screen. .NET-only: the port's observations carry a list of roots, where upstream's have the one tree root. A <c>with</c> copy keeps it.
+    /// </summary>
+    internal bool IsAddedRoot { get; init; }
+}
 
 /// <summary>
 /// What an engine call carries about the call itself, as the contract-v2 handle takes it last (upstream's <c>EngineCall</c>,
@@ -245,7 +252,7 @@ public sealed record EngineSnapshot(SemanticNode Root, ViewportSize Viewport)
     /// <summary>Where the surface was when captured, when the platform has a location.</summary>
     public string? Location { get; init; }
 
-    /// <summary>Whether an on-screen keyboard is showing, when the engine measured it.</summary>
+    /// <summary>Whether an on-screen keyboard is showing. Null when unknown; false only when the platform confirms it is absent.</summary>
     public bool? KeyboardVisible { get; init; }
 
     /// <summary>
@@ -309,7 +316,7 @@ public sealed record SessionObservation
     /// <summary>True when the tree was cut short to stay within the engine's budget.</summary>
     public bool Truncated { get; init; }
 
-    /// <summary>Whether an on-screen keyboard is showing, when the engine measured it.</summary>
+    /// <summary>Whether an on-screen keyboard is showing. Null when unknown; false only when the platform confirms it is absent.</summary>
     public bool? KeyboardVisible { get; init; }
 
     /// <summary>The screenshot, only when its masked regions cover every secure node.</summary>

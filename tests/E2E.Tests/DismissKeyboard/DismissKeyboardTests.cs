@@ -30,8 +30,29 @@ public sealed class DismissKeyboardTests
             results.AddRange(
                 request.Messages.Where(message => message.Role == "tool").Select(message => message.Content ?? "")
             );
-            return request.Messages.Count(message => message.Role == "tool") == 0
-                ? ModelResponses.Call("dismiss_keyboard", new { })
+            if (request.Messages.Count(message => message.Role == "tool") == 0)
+            {
+                return ModelResponses.Call("dismiss_keyboard", new { });
+            }
+
+            return request.System.Contains("Return verify", StringComparison.Ordinal)
+                ? ModelResponses.Call(
+                    VerdictTool.Name,
+                    new
+                    {
+                        status = "passed",
+                        summary = "ok",
+                        verify = new object[]
+                        {
+                            new
+                            {
+                                role = "status",
+                                name = "Ready",
+                                check = "visible",
+                            },
+                        },
+                    }
+                )
                 : ModelResponses.Done("passed", "ok");
         });
         var events = new List<ActionEvent>();
@@ -80,7 +101,7 @@ public sealed class DismissKeyboardTests
         var run = await RunAsync(null);
         Assert.Contains("dismiss_keyboard", run.Tools);
         Assert.Equal(1, run.Dismissed);
-        Assert.Contains("Dismissed the keyboard.", run.Results, StringComparison.Ordinal);
+        Assert.Contains("Requested keyboard dismissal.", run.Results, StringComparison.Ordinal);
         var action = Assert.Single(run.Events);
         Assert.Equal(ActionName.DismissKeyboard, action.ActionName);
         Assert.Equal("dismiss the keyboard", action.Summary);
@@ -195,6 +216,10 @@ public sealed class DismissKeyboardTests
                         Rect: new BoundingBox(0, 500, 400, 300)
                     )
                 );
+            }
+            else
+            {
+                children.Add(new SemanticNode(new NodeRef("ready", ""), Role: "status", Name: "Ready"));
             }
 
             return new Observation

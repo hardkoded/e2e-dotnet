@@ -64,7 +64,7 @@ public bool? KeyboardVisible { get; init; }
 ```
 
 
-Whether an on-screen keyboard is showing, when the engine measured it.
+Whether an on-screen keyboard is showing. Null when unknown; false only when the platform confirms it is absent.
 
 **Value:** [bool?](https://learn.microsoft.com/dotnet/api/system.boolean)
 

@@ -54,6 +54,15 @@ internal sealed class LooksBeforeTeardownAttribute : Attribute, IWrapTestMethod
                 NoteNotAwaited(context, thrown);
                 Settle(context);
                 Look(context, ex);
+                // Swallowed, so a derived [TearDown] sees the test as failed, as after a body that returned.
+                if (
+                    thrown is SuccessException
+                    && (context.TestObject as E2ETest)?.FailPassedAfterSoftFailure(passed: true) == true
+                )
+                {
+                    return context.CurrentResult;
+                }
+
                 throw;
             }
 

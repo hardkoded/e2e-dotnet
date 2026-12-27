@@ -293,6 +293,30 @@ internal sealed class InputBudget(
     private Func<Exception>? _firstSendFailure;
 
     /// <summary>
+    /// Runs one step that may send an input. A failure <paramref name="refused"/> says reached nothing leaves <see cref="Sent"/>
+    /// as it was before the step. Upstream's <c>attempt</c>.
+    /// </summary>
+    public async Task AttemptAsync(Func<Task> run, Func<Exception, bool> refused)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        ArgumentNullException.ThrowIfNull(refused);
+        var previous = _sent;
+        try
+        {
+            await run().ConfigureAwait(false);
+        }
+        catch (Exception error)
+        {
+            if (refused(error))
+            {
+                _sent = previous;
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>
     /// Reserves <paramref name="ms"/> of the budget for the first send of a covered retry, so a retry whose capture left too little
     /// time for another attempt as slow as the one that timed out fails with <paramref name="failure"/> instead of sending. Upstream's
     /// <c>reserveFirstSend</c>.

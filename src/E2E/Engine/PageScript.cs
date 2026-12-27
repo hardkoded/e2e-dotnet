@@ -1974,6 +1974,45 @@ internal static class PageScript
         }
         """;
 
+    // Focuses a contenteditable editing host, then the target, and answers whether the input stays with the host: focus on an
+    // editable element of the same host counts, a non-editable control or a field, frame or shadow host does not (upstream's
+    // editingHost, focusInHost and takesOwnInput in node-ops.ts). An element that is not ready is left to the fill, which waits
+    // for it, and so is a display: contents host, which takes no focus, and a host that gets no focus event.
+    public const string FocusInHost = """
+        async (target) => {
+          const editable = (el) => el instanceof HTMLElement && el.isContentEditable;
+          const editingHost = (el) => {
+            let host = el;
+            const root = el.ownerDocument.documentElement;
+            for (let parent = host.parentElement; parent?.isContentEditable === true && parent !== root; parent = host.parentElement) host = parent;
+            return host;
+          };
+          if (!editable(target) || target.matches("input, textarea, select")) return true;
+          if (!target.checkVisibility({ visibilityProperty: true })) return true;
+          // A shadow host's inert, disabled or read-only state covers what it holds, which closest() does not reach.
+          for (let at = target; at !== null; at = at.assignedSlot ?? at.parentElement ?? at.getRootNode().host ?? null) {
+            if (at.matches('[inert], [aria-disabled="true" i], [aria-readonly="true" i]')) return true;
+          }
+          const host = editingHost(target);
+          if (getComputedStyle(host).display === "contents") return true;
+          let took = false;
+          const onFocus = () => { took = true; };
+          host.addEventListener("focus", onFocus, { once: true });
+          HTMLElement.prototype.focus.call(host);
+          if (target !== host) HTMLElement.prototype.focus.call(target);
+          host.removeEventListener("focus", onFocus);
+          // A focus handler may move focus a few microtasks later.
+          for (let turn = 0; turn < 5; turn++) await null;
+          if (!took || !host.isConnected) return true;
+          const active = host.getRootNode().activeElement;
+          if (active === host) return true;
+          const roots = globalThis[Symbol.for("e2e.closedShadowRoots")];
+          if (active === null || !editable(active) || active.matches("input, textarea, iframe, frame, webview")) return false;
+          if ((active.shadowRoot ?? roots?.get(active))?.activeElement) return false;
+          return editingHost(active) === host;
+        }
+        """;
+
     // Watches whether the app replaces the element as it takes focus, before any input is committed: the focus listener runs after the
     // page's own and a focusin on a focused replacement catches a microtask upgrade. Pair with StopFocusWatch. .NET-only.
     public const string StartFocusWatch = """
@@ -2213,6 +2252,55 @@ internal static class PageScript
         }
         """;
 
+    // The file input an upload sets: the node itself, else the control of the label around it.
+    public const string FileInputOf = """
+        (node) => node instanceof HTMLInputElement ? node : (node.closest("label")?.control ?? null)
+        """;
+
+    // What a file input takes (upstream's fileInputKind, node-ops.ts).
+    public const string FileInputKind = """
+        (input) => ({ directory: input.webkitdirectory === true, multiple: input.multiple === true })
+        """;
+
+    // Empties a file input and fires what a picker fires (upstream's clearFiles, node-ops.ts).
+    public const string ClearFiles = """
+        (input) => {
+          if (!input.isConnected) throw new Error("Node is detached: it is no longer in the document");
+          input.files = new DataTransfer().files;
+          input.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+          input.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        """;
+
+    // Sets a file input to files carried as contents, then fires what a picker fires (upstream's setFiles, node-ops.ts).
+    public const string SetFiles = """
+        (input, files) => {
+          if (!input.isConnected) throw new Error("Node is detached: it is no longer in the document");
+          const transfer = new DataTransfer();
+          for (const file of files) {
+            const bytes = Uint8Array.from(atob(file.base64), (character) => character.charCodeAt(0));
+            transfer.items.add(new File([bytes], file.name, { type: file.mimeType }));
+          }
+          input.files = transfer.files;
+          input.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+          input.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+        """;
+
+    // Resolves at the event a file input fires once a directory set on it was listed.
+    public const string WatchFileInput = """
+        (input) => {
+          const events = ["input", "change", "cancel"];
+          let stop = () => {};
+          const promise = new Promise((resolve) => {
+            const done = () => { stop(); resolve(true); };
+            stop = () => { for (const type of events) input.removeEventListener(type, done, true); };
+            for (const type of events) input.addEventListener(type, done, true);
+          });
+          return { promise, stop };
+        }
+        """;
+
     // Removes focus from the node and answers whether it is still attached (upstream's blur dispatch in actions.ts). The prototype's blur
     // is called on the node, so an override on the instance is bypassed; an override on the prototype still applies in the page world.
     public const string Blur = """
@@ -2352,9 +2440,9 @@ internal static class PageScript
         (el) => el[Symbol.for("e2e.observation.ref")] ?? null
         """;
 
-    // Whether each element is a frame, the only element a frame locator can enter. An element gone since the count lists nothing.
-    public const string AreFrameElements = """
-        (els) => els.map((el) => el.tagName === "IFRAME" || el.tagName === "FRAME")
+    // Whether an element is a frame, the only element a frame locator can enter.
+    public const string IsFrameElement = """
+        (el) => el.tagName === "IFRAME" || el.tagName === "FRAME"
         """;
 
     // The selector of one iframe (upstream's frameSelectorOf over read-semantics.ts pathTo): an anchored path where something

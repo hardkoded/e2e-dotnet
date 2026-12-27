@@ -763,7 +763,10 @@ internal static class Replay
                         ReplayHandOffReason.ActionUncertain,
                         Partial(),
                         host.Redact.Redact(FirstLine(cause.Message)),
-                        summary
+                        // A recorded summary can be edited; a dismissal is named as the executor reads it.
+                        action.Kind == "dismissKeyboard"
+                            ? AgentActions.DismissKeyboardSummary
+                            : summary
                     );
                 }
 

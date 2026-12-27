@@ -169,6 +169,31 @@ public sealed class APopupTabACheckboxClosesTests : IAsyncLifetime
 
         await using var session = await StartSessionAsync(_site, browser: browser);
         await session.Screen.NavigateAsync("/cleanup");
+
+        // The engine listens from the world its scripts run in (an isolated one on Chromium), so the listeners are counted there and
+        // published on the document, which the page's own world reads too.
+        await PageWorld.PageRunAsync(
+            WebEngineAdapter.SurfaceOf(session.Engine)!.Page(),
+            """
+            () => {
+              const active = new Set();
+              const publish = () => { document.documentElement.dataset.listeners = String(active.size); };
+              const add = window.addEventListener.bind(window);
+              const remove = window.removeEventListener.bind(window);
+              window.addEventListener = (type, listener, options) => {
+                if (type === 'change') active.add(listener);
+                publish();
+                return add(type, listener, options);
+              };
+              window.removeEventListener = (type, listener, options) => {
+                if (type === 'change') active.delete(listener);
+                publish();
+                return remove(type, listener, options);
+              };
+              publish();
+            }
+            """
+        );
         Assert.Equal(
             "ACTION_FAILED",
             await FailureCodeAsync(() =>
@@ -180,7 +205,7 @@ public sealed class APopupTabACheckboxClosesTests : IAsyncLifetime
         var listeners = await session
             .Screen.Members<WebScreenMembers>()
             .EvaluateAsync<System.Text.Json.JsonElement>(
-                "({ during: window.during, after: window.changeListeners() })"
+                "({ during: window.during, after: Number(document.documentElement.dataset.listeners) })"
             );
         Assert.Equal(1, listeners.GetProperty("during").GetInt32());
         Assert.Equal(0, listeners.GetProperty("after").GetInt32());

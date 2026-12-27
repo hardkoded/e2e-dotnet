@@ -104,11 +104,7 @@ public sealed partial class AgentActPixelVerbsTests
             Assert.Contains(first.Tools, tool => tool.Name == verb);
         }
 
-        Assert.Contains(
-            "use the point tools only for a target the screen does not list",
-            first.System,
-            StringComparison.Ordinal
-        );
+        Assert.Contains("Prefer ids for listed targets", first.System, StringComparison.Ordinal);
         Assert.Contains("take a screenshot before guessing a point", first.System, StringComparison.Ordinal);
     }
 
