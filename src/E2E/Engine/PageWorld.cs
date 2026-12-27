@@ -836,6 +836,7 @@ internal sealed class PageWorld
     /// Sets a tracked file input to local paths with CDP's <c>DOM.setFileInputFiles</c> (upstream's <c>attach</c>, <c>actions.ts</c>).
     /// A directory is listed after the call returns, so the wait is for the event that says it was.
     /// </summary>
+    [SlopwatchSuppress("SW003", "Listeners went away with their document, so there is none to remove")]
     public static async Task SetFileInputFilesAsync(IElementHandle element, IReadOnlyList<string> paths, bool directory)
     {
         var elementRef = s_refs.TryGetValue(element, out var found) ? found : throw StaleElement();
