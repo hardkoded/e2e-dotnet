@@ -50,6 +50,23 @@ The app the target declares, as upstream's `EngineStartOptions.app`: what an eng
 
 **Value:** [EngineAppInfo](/api/E2E.Engine/EngineAppInfo/)
 
+<a id="E2E_Engine_EngineStartOptions_1_Env_"></a>
+<a id="E2E_Engine_EngineStartOptions_1_Env"></a>
+
+### Env
+
+
+```csharp
+public IReadOnlyDictionary<string, string?>? Env { get; init; }
+```
+
+
+The run's environment: the run's own variables (`LaunchOptions.Env`, `RunOptions.Env`, `E2EFixture.RunEnvironment`), or the
+process environment when the run sets none. The web engine's worker hands it to its browser provider when it starts on its own, as
+upstream's `process.env`. .NET-only: upstream's `EngineStartOptions` carries no environment.
+
+**Value:** [IReadOnlyDictionary&lt;string, string&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
+
 <a id="E2E_Engine_EngineStartOptions_1_GetReservedResources_"></a>
 <a id="E2E_Engine_EngineStartOptions_1_GetReservedResources"></a>
 

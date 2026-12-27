@@ -995,6 +995,109 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         Assert.Equal(["mousedown"], await own.Page.EvaluateAsync<string[]>("() => globalThis.sourceEvents"));
     }
 
+    // No upstream `it`: a long press at a point, held and released through Playwright.
+    [Fact]
+    public async Task Releases_a_long_press_at_a_point_cut_short_without_a_click()
+    {
+        await using var own = await TabAsync("/drop-locks-on-press");
+
+        var failure = await Assert.ThrowsAsync<EngineException>(async () =>
+            await own.Session.PerformAtAsync(
+                await CardCentreAsync(own),
+                new PointerAction.LongPress(TimeSpan.FromSeconds(5)),
+                OperationContext.Test with
+                {
+                    Timeout = TimeSpan.FromMilliseconds(900),
+                },
+                CancellationToken.None
+            )
+        );
+
+        Assert.Equal("ACTION_MAY_HAVE_COMMITTED", failure.Code);
+        Assert.Equal(0, await own.PressedButtonsAsync());
+        Assert.Equal(["mousedown"], await own.Page.EvaluateAsync<string[]>("() => globalThis.sourceEvents"));
+    }
+
+    // No upstream `it`: Playwright's click takes no cancellation token, so the port releases its press itself.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Releases_a_long_press_the_caller_cancels_at_once_without_a_click(bool atPoint)
+    {
+        await using var own = await TabAsync("/drop-locks-on-press");
+        var card = await own.OnlyAsync("#card");
+        await own.Page.EvaluateAsync(
+            "() => addEventListener('mouseup', () => { globalThis.released = true; }, { capture: true, once: true })"
+        );
+        using var caller = new CancellationTokenSource();
+        var hold = TimeSpan.FromSeconds(20);
+        var press = atPoint
+            ? own.Session.PerformAtAsync(
+                await CardCentreAsync(own),
+                new PointerAction.LongPress(hold),
+                OperationContext.Test with
+                {
+                    Timeout = TimeSpan.FromSeconds(30),
+                },
+                caller.Token
+            )
+            : own.Session.PerformAsync(
+                card,
+                new LocatorAction.LongPress(hold),
+                OperationContext.Test with
+                {
+                    Timeout = TimeSpan.FromSeconds(30),
+                },
+                caller.Token
+            );
+        await own.Page.WaitForFunctionAsync("() => globalThis.sourceEvents.includes('mousedown')");
+
+        await caller.CancelAsync();
+
+        var failure = await Assert.ThrowsAsync<EngineException>(() => press);
+        Assert.IsAssignableFrom<OperationCanceledException>(failure.InnerException);
+        await own.Page.WaitForFunctionAsync(
+            "() => globalThis.released === true",
+            null,
+            new PageWaitForFunctionOptions { Timeout = 5_000 }
+        );
+        Assert.DoesNotContain("click", await own.Page.EvaluateAsync<string[]>("() => globalThis.sourceEvents"));
+    }
+
+    // No upstream `it`: a cancel before the button goes down leaves nothing that presses later.
+    [Fact]
+    public async Task Presses_nothing_after_a_long_press_the_caller_cancels_before_its_target_can_take_it()
+    {
+        await using var own = await TabAsync("/drop-locks-on-press");
+        var card = await own.OnlyAsync("#card");
+        await own.Page.EvaluateAsync("() => { document.querySelector('#card').disabled = true; }");
+        using var caller = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+
+        await Assert.ThrowsAsync<EngineException>(() =>
+            own.Session.PerformAsync(
+                card,
+                new LocatorAction.LongPress(),
+                OperationContext.Test with
+                {
+                    Timeout = TimeSpan.FromSeconds(30),
+                },
+                caller.Token
+            )
+        );
+
+        await own.Page.EvaluateAsync("() => { document.querySelector('#card').disabled = false; }");
+        await Task.Delay(1_000);
+        Assert.Empty(await own.Page.EvaluateAsync<string[]>("() => globalThis.sourceEvents"));
+    }
+
+    private static async Task<Point> CardCentreAsync(Tab own)
+    {
+        var box = Assert.IsType<ElementHandleBoundingBoxResult>(
+            await (await own.Page.QuerySelectorAsync("#card"))!.BoundingBoxAsync()
+        );
+        return new Point(box.X + (box.Width / 2), box.Y + (box.Height / 2));
+    }
+
     [Fact]
     public async Task Ends_a_drag_whose_drop_failed_through_the_target_when_the_source_left_the_document()
     {

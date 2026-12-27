@@ -412,6 +412,13 @@ public sealed record EnginePrepareOptions
     /// <summary>The app the target declares, as upstream's <c>EnginePrepareOptions.app</c>.</summary>
     public EngineAppInfo? App { get; init; }
 
+    /// <summary>
+    /// The run's environment: the run's own variables (<c>LaunchOptions.Env</c>, <c>RunOptions.Env</c>, <c>E2EFixture.RunEnvironment</c>), or the
+    /// process environment when the run sets none. The web engine's <c>Prepare</c> hands it to its browser provider, as upstream's
+    /// <c>process.env</c>. .NET-only: upstream's <c>EnginePrepareOptions</c> carries no environment.
+    /// </summary>
+    public IReadOnlyDictionary<string, string?>? Env { get; init; }
+
     /// <summary>Directory relative paths in options resolve against.</summary>
     public string? ProjectRoot { get; init; }
 
@@ -467,6 +474,13 @@ public sealed record EngineStartOptions<TWorkerData>
 {
     /// <summary>The app the target declares, as upstream's <c>EngineStartOptions.app</c>: what an engine shared by two targets reads its target's build from.</summary>
     public EngineAppInfo? App { get; init; }
+
+    /// <summary>
+    /// The run's environment: the run's own variables (<c>LaunchOptions.Env</c>, <c>RunOptions.Env</c>, <c>E2EFixture.RunEnvironment</c>), or the
+    /// process environment when the run sets none. The web engine's worker hands it to its browser provider when it starts on its own, as
+    /// upstream's <c>process.env</c>. .NET-only: upstream's <c>EngineStartOptions</c> carries no environment.
+    /// </summary>
+    public IReadOnlyDictionary<string, string?>? Env { get; init; }
 
     /// <summary>Directory relative paths in options resolve against.</summary>
     public string? ProjectRoot { get; init; }
@@ -597,6 +611,7 @@ public sealed record Engine<TWorkerData> : IEngineDefinition, IErasedEngine
                         new EngineStartOptions<TWorkerData>
                         {
                             App = options.App,
+                            Env = options.Env,
                             ProjectRoot = options.ProjectRoot,
                             Worker = options.Worker is TWorkerData worker ? worker : default,
                             Headed = options.Headed,

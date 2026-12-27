@@ -213,6 +213,7 @@ of either cancels the other, is a run error, and no test runs.
 - **Sharing a runtime:** `await using var prepared = Launch.Prepare(engine, new PrepareOptions { App = ... })`, then
   `Launch.LaunchAsync(prepared, new ContextOptions { Name, Storage, Signal, Overrides })` per client. Nothing starts
   before the first launch, closing a context leaves the runtime up, and disposing `prepared` closes everything.
+- **Web engine:** `WebEngine.Create(options)` returns the contract-v2 `Engine<WebResource>` (upstream's `web()`), for `Launch.LaunchAsync`, `Launch.Prepare`, and `E2EConfig.WithTarget`; `WebResource` is public (the run, target, slot and slots; the provider lease travels in its internal `Env`). `new WebEngineAdapter(options)` is the in-tree `IEngine` that `Launch`, `CreateEngine`, and the test base classes still take. The v2 engine's browser provider reads the run's `Env` (`LaunchOptions.Env`, `RunOptions.Env`, or a fixture's `RunEnvironment`, else the process environment, as upstream's `process.env`); `WebEngineAdapter` on the in-tree `Launch` path reads `LaunchOptions.Env` and otherwise the process environment.
 - **Live Playwright:** `WebEngine.SurfaceOf(context)` gives `Page()` and `Context()` of a Firefox or WebKit context, and
   `null` on Chromium. It bypasses action authorization and replay.
 - **Storage:** `Context.Context!.Storage` (`GetAsync()`, `SetAsync(blob)`, `ClearAsync()`) reads, restores, or clears the context's cookies and
@@ -270,6 +271,9 @@ of either cancels the other, is a run error, and no test runs.
   document's external async scripts to settle while counting the page's own
   history changes from `DOMContentLoaded` on; `Screen.BackAsync()`,
   `WebContext.ForwardAsync()`, and `WebContext.ReloadAsync()` wait for `load`.
+  A web screen's own tab is reloaded, moved forward, or sent pointer input with
+  `screen.Members<WebScreenMembers>()`: `ReloadAsync()`, `ForwardAsync()`, and
+  `Mouse`, whichever tab is active.
   When the tab has no page in that direction, `Screen.BackAsync()` and
   `WebContext.ForwardAsync()` fail and stay on the current URL. A new tab
   keeps `about:blank` in its history, so back from the first loaded page goes
@@ -316,7 +320,8 @@ of either cancels the other, is a run error, and no test runs.
   `MaxSteps` or `MaxModelCalls` budget, or a step boundary (topic `agent`). On
   mobile, a replayed `scroll_to({ text })` caps a repeat screen swipe's
   transition wait at 500 ms once a complete screen read shows a new page of
-  content (topic `mobile`).
+  content (topic `mobile`). The ACP and decision executors record checks too
+  (topic `agent`).
 - **Secrets:** never in test code. Declare them under `secrets` or
   `credentials` (in a program, `LaunchOptions.Secrets`, where a `null` entry reads `E2E_SECRET_<NAME>`, or `SecretProviders` for a value computed at fill time, read with `context.Secrets.Get(name)`) and hand `Secrets.Get(name)` or `Credentials.User(name)` only
   to `FillAsync` or `ActOptions.Params`.

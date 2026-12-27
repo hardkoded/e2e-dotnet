@@ -6,8 +6,7 @@ namespace E2E.Engine;
 
 /// <summary>
 /// Assembles the v2 web engine, as upstream's <c>definition.ts</c> and the <c>prepareWeb</c> of its <c>worker.ts</c>. .NET-only holder name:
-/// C# has no free functions. <see cref="WebEngineAdapter"/> holds the implementation of each member. .NET-only, temporary: <see cref="WebEngine.Create"/>
-/// still returns the in-tree handle (#4615).
+/// C# has no free functions. <see cref="WebEngineAdapter"/> holds the implementation of each member; <see cref="WebEngine.Create"/> returns it.
 /// </summary>
 internal static class WebDefinition
 {
@@ -54,7 +53,9 @@ internal static class WebDefinition
         await adapter.ProvisionAsync(options.ProjectRoot, options.Headed, options.Signal).ConfigureAwait(false);
         // Two hosts of one target must never read each other's leases.
         var hostId = Guid.NewGuid().ToString("n");
-        var environment = WebEngineAdapter.ProcessEnvironment();
+        // The run's own environment (LaunchOptions.Env, RunOptions.Env, E2EFixture.RunEnvironment), or the process environment when it sets none,
+        // as upstream's process.env.
+        var environment = options.Env ?? WebEngineAdapter.ProcessEnvironment();
         var prepared = await adapter
             .PrepareAsync(
                 new EnginePrepareInfo

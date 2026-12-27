@@ -74,7 +74,7 @@ public sealed class ContextTrackRequestsAndRouteTimesTests
                 new E2E.RouteOptions { Times = 1 }
             );
             await routes.FetchTextAsync("/api/echo");
-            var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => routes.SettleAsync());
+            var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => routes.FlushAsync());
             Assert.Equal("one-shot boom", failure.Message);
 
             Assert.Equal("network:/api/echo", await routes.FetchTextAsync("/api/echo"));

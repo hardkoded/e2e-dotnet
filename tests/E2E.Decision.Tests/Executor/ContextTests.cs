@@ -224,14 +224,103 @@ public sealed class ContextTests
                     : keys[0]
                 )
         );
-        var fixture = Context(new FixtureOptions { Tree = tree });
-        await Run(model, fixture);
+        var verify = new[]
+        {
+            new ReplayCheck
+            {
+                Role = "status",
+                Name = "Greeting",
+                Check = "exact",
+                Expected = "Welcome back, admin!",
+            },
+        };
+        var proposals = new List<string>();
+        var fixture = Context(
+            new FixtureOptions
+            {
+                Tree = tree,
+                RecordChecks = proposal =>
+                {
+                    proposals.Add(proposal!.ToJsonString());
+                    return new ReplayCheckDecision(verify);
+                },
+            }
+        );
+        var verdict = await Run(model, fixture);
+        Assert.Equal(verify, verdict.Verify);
+        Assert.Equal(
+            ["[{\"node\":\"greeting\",\"expected\":\"Welcome back, admin!\",\"check\":\"exact\"}]"],
+            proposals
+        );
         var check = VerdictRequest(requests);
         Assert.Contains(
             "Greeting text=\"Welcome back, admin!\"",
             check.State.GetProperty("page").GetProperty("text").GetString(),
             StringComparison.Ordinal
         );
+    }
+
+    [Fact]
+    public async Task Offers_a_heading_and_test_ID_text_after_live_regions_as_recordable_results()
+    {
+        var tree = new[]
+        {
+            new ExecutorNode
+            {
+                Id = "title",
+                Role = "heading",
+                Name = "Your cart",
+            },
+            new ExecutorNode
+            {
+                Id = "count",
+                TestId = "cart-count",
+                Text = "1 item",
+            },
+            new ExecutorNode
+            {
+                Id = "price",
+                TestId = "cart-price",
+                Text = "$25",
+            },
+            new ExecutorNode { Id = "hint", Text = "Free shipping over $50" },
+            new ExecutorNode
+            {
+                Id = "toast",
+                Role = "status",
+                Text = "Added to cart",
+            },
+        };
+        var (model, requests) = ScriptedDecision(
+            (id, _, _) =>
+                new ScriptedAnswer(
+                    id == "operation" ? "done"
+                    : id == "result" ? "3"
+                    : "holds"
+                )
+        );
+        var proposals = new List<string>();
+        var fixture = Context(
+            new FixtureOptions
+            {
+                Tree = tree,
+                RecordChecks = proposal =>
+                {
+                    proposals.Add(proposal!.ToJsonString());
+                    return ReplayCheckDecision.Reject("rejected");
+                },
+            }
+        );
+
+        await Run(model, fixture);
+
+        var result = VerdictRequest(requests).Questions["result"];
+        Assert.Equal(["1", "2", "3", "none"], result.Keys);
+        Assert.Equal(
+            ["Added to cart", "Your cart", "1 item"],
+            result.Choices!.Take(3).Select(choice => choice.Description!.Text!)
+        );
+        Assert.Equal(["[{\"node\":\"count\",\"expected\":\"1 item\",\"check\":\"exact\"}]"], proposals);
     }
 
     [Fact]

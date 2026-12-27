@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using E2E.Engine;
@@ -173,6 +175,13 @@ public sealed class ActionSpace
     /// <summary>Live regions (status, alert, log) as <c>name: text</c>, the lines a completion check reads first.</summary>
     public IReadOnlyList<string> Statuses { get; init; } = [];
 
+    /// <summary>
+    /// Texts a passed step can be recorded against, keyed by the choice that names each: live regions first, then headings and text on
+    /// elements with a test ID. Empty when the step is not recorded. Upstream's <c>results</c>.
+    /// </summary>
+    public IReadOnlyDictionary<string, (string Node, string Expected)> Results { get; init; } =
+        new Dictionary<string, (string Node, string Expected)>();
+
     /// <summary>Stable hash of path, tree content with node ids removed, and which nodes are in view.</summary>
     public string Fingerprint { get; init; } = "";
 
@@ -188,6 +197,7 @@ public sealed class ActionSpace
         int omitted,
         string pageText,
         IReadOnlyList<string> statuses,
+        IReadOnlyDictionary<string, (string Node, string Expected)> results,
         string fingerprint,
         bool keyboardVisible
     ) =>
@@ -202,6 +212,7 @@ public sealed class ActionSpace
             Omitted = omitted,
             PageText = pageText,
             Statuses = statuses,
+            Results = results,
             Fingerprint = fingerprint,
             KeyboardVisible = keyboardVisible,
             ByIndex = elements.ToDictionary(element => element.Index, StringComparer.Ordinal),
@@ -246,6 +257,9 @@ public static partial class Elements
 
     private const int MaxStatuses = 20;
     private const int MaxStatusLength = 300;
+    private const int MaxResultLength = 240;
+    private const int MaxShownResults = 10;
+    private const int MaxShownResultLength = 120;
 
     private static readonly HashSet<string> Tappable =
     [
@@ -327,6 +341,50 @@ public static partial class Elements
         var rows = new List<Row>();
         var pageText = new List<string>();
         var statuses = new List<string>();
+        var results = new Dictionary<string, (string Node, string Expected)>(StringComparer.Ordinal);
+        var shown = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        // Upstream's collectText: the page line of a node that is no control, what its live region reports, and the texts a check can name.
+        void CollectText(ExecutorNode node, string role, bool checkedRadio)
+        {
+            var line = PageLine(node);
+            // A checked radio leaves the table, so its state rides on the page text.
+            if (line != "")
+            {
+                pageText.Add(checkedRadio ? line + " (checked)" : line);
+            }
+
+            var text = Whitespace().Replace(node.Text ?? "", " ").Trim();
+            var recordable = ctx.RecordChecks is not null && node.States?.Secure != true;
+            if (LiveRegions.Contains(role))
+            {
+                if (text == "" || statuses.Count >= MaxStatuses)
+                {
+                    return;
+                }
+
+                var name = (node.Name ?? "").Trim();
+                statuses.Add(Clip((name == "" ? role : name) + ": " + text, MaxStatusLength));
+                if (recordable && text.Length <= MaxResultLength)
+                {
+                    results[statuses.Count.ToString(CultureInfo.InvariantCulture)] = (node.Id, text);
+                }
+
+                return;
+            }
+
+            var label = role == "heading" && text == "" ? Whitespace().Replace(node.Name ?? "", " ").Trim() : text;
+            if (!recordable || (role != "heading" && node.TestId is null))
+            {
+                return;
+            }
+
+            // Upstream's /\p{L}/u: a letter outside the BMP is two chars, so read runes.
+            if (label.EnumerateRunes().Any(Rune.IsLetter) && label.Length <= MaxShownResultLength)
+            {
+                shown.TryAdd(label, node.Id);
+            }
+        }
 
         // Walks the tree, collecting interactive rows and page text.
         void Visit(ExecutorNode node, bool underNativeSelect)
@@ -442,22 +500,7 @@ public static partial class Elements
 
                 if (!interactive)
                 {
-                    var line = PageLine(node);
-                    // A checked radio leaves the table, so its state rides on the page text.
-                    if (line != "")
-                    {
-                        pageText.Add(checkedRadio ? line + " (checked)" : line);
-                    }
-
-                    if (LiveRegions.Contains(role) && statuses.Count < MaxStatuses)
-                    {
-                        var text = Whitespace().Replace(node.Text ?? "", " ").Trim();
-                        if (text != "")
-                        {
-                            var name = (node.Name ?? "").Trim();
-                            statuses.Add(Clip((name == "" ? role : name) + ": " + text, MaxStatusLength));
-                        }
-                    }
+                    CollectText(node, role, checkedRadio);
                 }
             }
 
@@ -468,6 +511,12 @@ public static partial class Elements
         }
 
         Visit(observation.Tree, false);
+        var reportedTexts = results.Values.Select(result => result.Expected).ToHashSet(StringComparer.Ordinal);
+        var shownResults = shown.Where(pair => !reportedTexts.Contains(pair.Key)).Take(MaxShownResults);
+        foreach (var (position, (expected, node)) in shownResults.Index())
+        {
+            results[(statuses.Count + position + 1).ToString(CultureInfo.InvariantCulture)] = (node, expected);
+        }
 
         // Controls before passive rows, viewport nodes first within each, then tree order; drop the rest past the cap so the model can
         // scroll to them, and never block on a large screen. A control below the fold still outranks any amount of visible prose.
@@ -626,6 +675,7 @@ public static partial class Elements
             omitted,
             Clip(string.Join('\n', pageText), 6000),
             statuses,
+            results,
             Fingerprint(observation),
             keyboardVisible
         );

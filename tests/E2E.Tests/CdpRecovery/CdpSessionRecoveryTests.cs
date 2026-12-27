@@ -941,10 +941,11 @@ public sealed class CdpSessionRecoveryTests
         var y = point.GetProperty("y").GetSingle();
         Assert.Equal(320, x);
         Assert.Equal(1, reconnected);
-        await browser.MouseMoveAsync(x, y, None);
-        await browser.MouseDownAsync(None);
-        await browser.MouseUpAsync(None);
-        await browser.MouseWheelAsync(0, 25, None);
+        var shown = WebEngineAdapter.PageMembersOf(session)!;
+        await shown.TabMouseMoveAsync(x, y, OperationContext.Test, None);
+        await shown.TabMouseDownAsync(OperationContext.Test, None);
+        await shown.TabMouseUpAsync(OperationContext.Test, None);
+        await shown.TabMouseWheelAsync(0, 25, OperationContext.Test, None);
         var wheel = await PollAsync(
             () => EvaluateAsync<string?>(session, "() => document.body.dataset['wheel'] ?? null"),
             "25"

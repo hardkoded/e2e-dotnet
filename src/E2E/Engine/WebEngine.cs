@@ -5064,7 +5064,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             var sent = false;
             try
             {
-                await DispatchPointerActionAsync(point, action, cancellationToken, () => sent = !page.IsClosed)
+                await DispatchPointerActionAsync(point, action, budget, cancellationToken, () => sent = !page.IsClosed)
                     .ConfigureAwait(false);
             }
             catch (Exception ex) when (sent && WebErrors.IsPlaywright(ex) && !cancellationToken.IsCancellationRequested)
@@ -5095,7 +5095,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 case PointerAction.Tap tap:
                     if (tap.Pointer == TapPointer.Mouse)
                     {
-                        await DispatchPointerActionAsync(at, tap, cancellationToken).ConfigureAwait(false);
+                        await DispatchPointerActionAsync(at, tap, budget, cancellationToken).ConfigureAwait(false);
                         return;
                     }
 
@@ -5121,7 +5121,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     await WebTouch.SwipePointAsync(page, at, swipe, budget, DialogOpen).ConfigureAwait(false);
                     break;
                 default:
-                    await DispatchPointerActionAsync(at, action, cancellationToken).ConfigureAwait(false);
+                    await DispatchPointerActionAsync(at, action, budget, cancellationToken).ConfigureAwait(false);
                     break;
             }
         }
@@ -5142,7 +5142,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         {
             var budget = Budget(label, cancellationToken, timeout);
             using var ended = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            var drag = DispatchPointerActionAsync(point, action, ended.Token);
+            var drag = DispatchPointerActionAsync(point, action, budget, ended.Token);
             Exception failure;
             try
             {
@@ -5169,6 +5169,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         private async Task DispatchPointerActionAsync(
             Point at,
             PointerAction action,
+            OperationBudget budget,
             CancellationToken cancellationToken,
             Action? onInputSent = null
         )
@@ -5198,11 +5199,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         .ConfigureAwait(false);
                     break;
                 case PointerAction.LongPress press:
-                    var held = new MouseClickOptions
-                    {
-                        Delay = (float)(press.Duration ?? DefaultLongPress).TotalMilliseconds,
-                    };
-                    await presses.SendPressInputAsync(2, () => mouse.ClickAsync(x, y, held)).ConfigureAwait(false);
+                    // Upstream's <c>longPress</c>: the press is held here, so on Chromium one cut short is released without a click.
+                    await mouse.MoveAsync(x, y).ConfigureAwait(false);
+                    await PressAsync(Page, new(null, Hold: press.Duration ?? DefaultLongPress), budget)
+                        .ConfigureAwait(false);
                     break;
                 case PointerAction.Hover:
                     await mouse.MoveAsync(x, y).ConfigureAwait(false);
@@ -5405,7 +5405,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         public Task TabPressAsync(string key, OperationContext context, CancellationToken cancellationToken)
         {
             Keys.RequirePlaywrightChord(key, "screen.keyboard.press");
-            return TabKeyAsync(
+            return TabInputAsync(
                 "keyboard.press",
                 budget =>
                 {
@@ -5440,7 +5440,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
         /// <summary>Holds one key on a tab until <see cref="TabUpAsync"/>. Upstream's <c>tabKeyboard.down</c>.</summary>
         public Task TabDownAsync(string key, OperationContext context, CancellationToken cancellationToken) =>
-            TabKeyAsync(
+            TabInputAsync(
                 "keyboard.down",
                 async _ =>
                 {
@@ -5455,7 +5455,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
         /// <summary>Releases a key held on a tab. Upstream's <c>tabKeyboard.up</c>.</summary>
         public Task TabUpAsync(string key, OperationContext context, CancellationToken cancellationToken) =>
-            TabKeyAsync(
+            TabInputAsync(
                 "keyboard.up",
                 async _ =>
                 {
@@ -5469,10 +5469,34 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
         /// <summary>Inserts text on a tab as an input method's commit would: an <c>input</c> event and no key events. Upstream's <c>tabKeyboard.insertText</c>.</summary>
         public Task TabInsertTextAsync(string text, OperationContext context, CancellationToken cancellationToken) =>
-            TabKeyAsync("keyboard.insertText", _ => Page.Keyboard.InsertTextAsync(text), context, cancellationToken);
+            TabInputAsync("keyboard.insertText", _ => Page.Keyboard.InsertTextAsync(text), context, cancellationToken);
 
-        // One keyboard input to a tab, with no observation (upstream's `tabInput`): acted(guard(onTab(send))).
-        private Task TabKeyAsync(
+        /// <summary>Moves a tab's pointer. Upstream's <c>tabMouse.move</c>.</summary>
+        public Task TabMouseMoveAsync(
+            float x,
+            float y,
+            OperationContext context,
+            CancellationToken cancellationToken
+        ) => TabInputAsync("mouse.move", _ => Page.Mouse.MoveAsync(x, y), context, cancellationToken);
+
+        /// <summary>Scrolls a tab's pointer wheel. Upstream's <c>tabMouse.wheel</c>.</summary>
+        public Task TabMouseWheelAsync(
+            float deltaX,
+            float deltaY,
+            OperationContext context,
+            CancellationToken cancellationToken
+        ) => TabInputAsync("mouse.wheel", _ => Page.Mouse.WheelAsync(deltaX, deltaY), context, cancellationToken);
+
+        /// <summary>Presses the primary button on a tab. Upstream's <c>tabMouse.down</c>.</summary>
+        public Task TabMouseDownAsync(OperationContext context, CancellationToken cancellationToken) =>
+            TabInputAsync("mouse.down", _ => Page.Mouse.DownAsync(), context, cancellationToken);
+
+        /// <summary>Releases the primary button on a tab. Upstream's <c>tabMouse.up</c>.</summary>
+        public Task TabMouseUpAsync(OperationContext context, CancellationToken cancellationToken) =>
+            TabInputAsync("mouse.up", _ => Page.Mouse.UpAsync(), context, cancellationToken);
+
+        // One keyboard or pointer input to a tab, with no observation (upstream's `tabInput`): acted(guard(onTab(send))).
+        private Task TabInputAsync(
             string name,
             Func<OperationBudget, Task> send,
             OperationContext context,
@@ -5606,14 +5630,24 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         public Task ResizeAsync(TraceViewport size, OperationContext context, CancellationToken cancellationToken) =>
             ActedAsync(cancellationToken, () => SetViewportAsync(size.Width, size.Height, context, cancellationToken));
 
-        public Task ForwardAsync(CancellationToken cancellationToken) =>
+        public Task ForwardAsync(CancellationToken cancellationToken) => ForwardOnTabAsync(null, cancellationToken);
+
+        /// <summary><see cref="ForwardAsync(CancellationToken)"/> on the tab <paramref name="context"/> names, within its timeout: upstream's <c>screen.forward</c>.</summary>
+        public Task ForwardAsync(OperationContext context, CancellationToken cancellationToken) =>
+            OnTabAsync(
+                context,
+                () => ActedAsync(cancellationToken, () => ForwardOnTabAsync(context.Timeout, cancellationToken)),
+                cancellationToken: cancellationToken
+            );
+
+        private Task ForwardOnTabAsync(TimeSpan? timeout, CancellationToken cancellationToken) =>
             GuardAsync("forward", cancellationToken, async () =>
             {
                 try
                 {
                     await NavigatingAsync(async () =>
                         {
-                            var budget = Budget("forward", cancellationToken);
+                            var budget = Budget("forward", cancellationToken, timeout);
                             await SettlePendingErrorAsync(Page, budget, cancellationToken).ConfigureAwait(false);
                             var target = await HistoryTargetAsync(1, "forward", budget, cancellationToken)
                                 .ConfigureAwait(false);
@@ -5702,12 +5736,14 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var requestUrl = target?.Split('#')[0];
             EventHandler<IFrame>? onNavigated = null;
+            // Captured for the handlers: an event does not carry the call's tab (_scope).
+            var page = Page;
             EventHandler<IRequest>? onRequestFailed = null;
             if (target is not null)
             {
                 onNavigated = (_, frame) =>
                 {
-                    if (ReferenceEquals(frame, Page.MainFrame) && frame.Url == target)
+                    if (ReferenceEquals(frame, page.MainFrame) && frame.Url == target)
                     {
                         reached.TrySetResult();
                     }
@@ -5719,10 +5755,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         failed.TrySetResult();
                     }
                 };
-                Page.FrameNavigated += onNavigated;
-                Page.RequestFailed += onRequestFailed;
+                page.FrameNavigated += onNavigated;
+                page.RequestFailed += onRequestFailed;
             }
-            var page = Page;
+
             var navigated = false;
             var requested = false;
             IJSHandle? popped = null;
@@ -5836,7 +5872,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             {
                 if (onNavigated is not null)
                 {
-                    Page.FrameNavigated -= onNavigated;
+                    page.FrameNavigated -= onNavigated;
                 }
                 if (onRequestFailed is not null)
                 {
@@ -6076,18 +6112,28 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 }
             });
 
+        public Task ReloadAsync(CancellationToken cancellationToken) => ReloadOnTabAsync(null, cancellationToken);
+
+        /// <summary><see cref="ReloadAsync(CancellationToken)"/> on the tab <paramref name="context"/> names, within its timeout: upstream's <c>screen.reload</c>.</summary>
+        public Task ReloadAsync(OperationContext context, CancellationToken cancellationToken) =>
+            OnTabAsync(
+                context,
+                () => ActedAsync(cancellationToken, () => ReloadOnTabAsync(context.Timeout, cancellationToken)),
+                cancellationToken: cancellationToken
+            );
+
         [SlopwatchSuppress(
             "SW003",
             "Documented Chromium error-page reload while offline resolves, as upstream catches and ignores"
         )]
-        public Task ReloadAsync(CancellationToken cancellationToken) =>
+        private Task ReloadOnTabAsync(TimeSpan? timeout, CancellationToken cancellationToken) =>
             GuardAsync("reload", cancellationToken, async () =>
             {
                 try
                 {
                     await NavigatingAsync(async () =>
                         {
-                            var budget = Budget("reload", cancellationToken);
+                            var budget = Budget("reload", cancellationToken, timeout);
                             var page = Page;
                             var pendingError =
                                 _options.BrowserName == BrowserName.Chromium
@@ -9743,7 +9789,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     }
 
                     if (
-                        !await MoveOverNodeAsync(
+                        await MoveOverNodeAsync(
                                 element,
                                 longClick.Position,
                                 new(null, Hold: press.Duration ?? DefaultLongPress),
@@ -9752,22 +9798,27 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             .ConfigureAwait(false)
                     )
                     {
-                        longClick.Timeout = budget.PlaywrightTimeout;
-                        try
-                        {
-                            await element.ClickAsync(longClick).ConfigureAwait(false);
-                        }
-                        catch (Exception ex)
-                            when (WebErrors.IsPlaywright(ex)
-                                && WebErrors.DispatchedInput(ex)
-                                && PageWorld.IsChromium(Page)
-                            )
-                        {
-                            // Playwright sends no mouseup for a click it gave up on: release it as upstream's <c>holding</c> does.
-                            await ReleaseGivenUpPressAsync(Page).ConfigureAwait(false);
-                            throw;
-                        }
+                        break;
                     }
+
+                    if (PageWorld.IsChromium(Page))
+                    {
+                        // Upstream's <c>longPressNode</c>, not Playwright's click with a delay: that click takes no cancellation
+                        // token, so a cancelled call could still press, hold and click.
+                        var held = await WebTouch
+                            .ActionableTargetAsync(Page, element, budget, enabled: true, scroll: true, () =>
+                                _dialogs.HasOpenDialog
+                            )
+                            .ConfigureAwait(false);
+                        budget.ThrowIfExpired();
+                        await Page.Mouse.MoveAsync((float)held.Point.X, (float)held.Point.Y).ConfigureAwait(false);
+                        await PressAsync(Page, new(null, Hold: press.Duration ?? DefaultLongPress), budget)
+                            .ConfigureAwait(false);
+                        break;
+                    }
+
+                    longClick.Timeout = budget.PlaywrightTimeout;
+                    await element.ClickAsync(longClick).ConfigureAwait(false);
                     break;
                 case LocatorAction.Hover:
                     await HoverElementAsync(element, budget).ConfigureAwait(false);
@@ -12700,15 +12751,16 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     if (press.Hold > TimeSpan.Zero)
                     {
                         // Upstream's <c>longPress</c>: a hold the budget cuts short is released without a click.
-                        var time = TimeSpan.FromTicks(Math.Min(press.Hold.Ticks, budget.PollWindowLeft.Ticks));
                         try
                         {
+                            // Read inside the try: it throws on a cancel, with the button already down.
+                            var time = TimeSpan.FromTicks(Math.Min(press.Hold.Ticks, budget.PollWindowLeft.Ticks));
                             await budget.DelayAsync(time).ConfigureAwait(false);
                             if (time < press.Hold)
                             {
                                 throw new EngineException(
                                     EngineErrorCodes.OperationTimeout,
-                                    "the press was released before its duration: the step's timeout ran out",
+                                    $"the press was released after {Math.Round(time.TotalMilliseconds).ToString(System.Globalization.CultureInfo.InvariantCulture)}ms of {Math.Round(press.Hold.TotalMilliseconds).ToString(System.Globalization.CultureInfo.InvariantCulture)}ms: the step's timeout ran out",
                                     retryable: false
                                 );
                             }
@@ -14493,18 +14545,19 @@ internal static partial class WebErrors
 }
 
 /// <summary>
-/// The web engine for e2e. <see cref="Create"/> is upstream's <c>web()</c> (<c>web/engine.ts</c>): an engine handle built by
-/// <see cref="EngineManifest.DefineEngine"/>. <see cref="WebEngineAdapter"/> holds its implementation, and is what the
-/// <see cref="IEngine"/> paths (<c>Launch</c>, a test fixture's <c>CreateEngine</c>) take until <see cref="IEngine"/> is removed.
+/// The web engine for e2e. <see cref="Create"/> is upstream's <c>web()</c> (<c>web/engine.ts</c>): the contract-v2 engine.
+/// <see cref="WebEngineAdapter"/> holds its implementation, and is what the <see cref="IEngine"/> paths (<c>Launch</c>, a test fixture's
+/// <c>CreateEngine</c>) take until <see cref="IEngine"/> is removed.
 /// </summary>
 public static class WebEngine
 {
     /// <summary>
-    /// Creates one web engine handle. It declares what <see cref="WebEngineAdapter"/> declares, and serves one attempt at a time.
+    /// Creates one web engine on contract v2, as upstream's <c>web()</c> does: its <c>Prepare</c> and <c>Start</c> drive a browser through
+    /// <see cref="WebEngineAdapter"/>, serving one attempt per handle.
     /// </summary>
     /// <param name="options">The engine's options.</param>
-    public static EngineHandle Create(WebEngineOptions? options = null) =>
-        EngineHandleAdapter.ToHandle(new WebEngineAdapter(options ?? new WebEngineOptions()));
+    public static Engine<WebResource> Create(WebEngineOptions? options = null) =>
+        WebDefinition.DefineWebEngine(options ?? new WebEngineOptions());
 
     /// <summary>
     /// The live Playwright surface bound to a Firefox or WebKit web context, or null. Upstream's <c>surfaceOf</c>

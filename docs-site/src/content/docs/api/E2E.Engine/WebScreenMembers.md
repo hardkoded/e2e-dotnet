@@ -1,6 +1,6 @@
 ---
 title: "WebScreenMembers"
-description: "What each screen of a web target adds to PageMembers: WaitForURLAsync, the engine's own queries on it, Locator and FrameLocator(string). Read as screen.Membe..."
+description: "What each screen of a web target adds to PageMembers: WaitForURLAsync, the tab's history, ReloadAsync and ForwardAsync, its Mouse, and the engine's own queri..."
 editUrl: false
 prev: false
 next: false
@@ -20,7 +20,8 @@ public sealed class WebScreenMembers : PageMembers
 
 
 What each `screen` of a web target adds to [PageMembers](/api/E2E.Engine/PageMembers/): `WaitForURLAsync`,
-the engine's own queries on it, `Locator` and [FrameLocator(string)](#E2E_Engine_WebScreenMembers_FrameLocator_System_String_). Read as `screen.Members<WebScreenMembers>()`.
+the tab's history, `ReloadAsync` and `ForwardAsync`,
+its [Mouse](#E2E_Engine_WebScreenMembers_Mouse), and the engine's own queries on it, `Locator` and [FrameLocator(string)](#E2E_Engine_WebScreenMembers_FrameLocator_System_String_). Read as `screen.Members<WebScreenMembers>()`.
 Upstream's `WebScreenMembers` (`fixtures.ts`), whose `screenMembers` (`page-members.ts`) builds them.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object) → [PageMembers](/api/E2E.Engine/PageMembers/)
@@ -28,6 +29,21 @@ Upstream's `WebScreenMembers` (`fixtures.ts`), whose `screenMembers` (`page-memb
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Engine/PageMembers.cs)
 
 ## Properties
+
+<a id="E2E_Engine_WebScreenMembers_Mouse_"></a>
+<a id="E2E_Engine_WebScreenMembers_Mouse"></a>
+
+### Mouse
+
+
+```csharp
+public WebMouse Mouse { get; }
+```
+
+
+Direct pointer input on this tab, independent of agent observations, whether or not it is the active one. Upstream's `screen.mouse`.
+
+**Value:** [WebMouse](/api/E2E.Engine/WebMouse/)
 
 <a id="E2E_Engine_WebScreenMembers_WebMcp_"></a>
 <a id="E2E_Engine_WebScreenMembers_WebMcp"></a>
@@ -45,6 +61,50 @@ The tools this tab's page registers through WebMCP, listed and called from test 
 **Value:** [WebMcp](/api/E2E.Engine/WebMcp/)
 
 ## Methods
+
+<a id="E2E_Engine_WebScreenMembers_ForwardAsync_"></a>
+<a id="E2E_Engine_WebScreenMembers_ForwardAsync_E2E_ActionOptions_System_Threading_CancellationToken_"></a>
+
+### ForwardAsync(ActionOptions?, CancellationToken)
+
+
+```csharp
+public Task ForwardAsync(ActionOptions? options = null, CancellationToken cancellationToken = default)
+```
+
+
+Navigates this tab's history forward once. The default timeout is the navigation timeout. A tab with no page to go forward to fails.
+Upstream's `screen.forward`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `options` | [ActionOptions](/api/E2E/ActionOptions/) | The options of the call: [Timeout](/api/E2E/ActionOptions/#E2E_ActionOptions_Timeout) bounds it. |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) | Cancels the call. |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_Engine_WebScreenMembers_ForwardAsync_System_Threading_CancellationToken_"></a>
+
+### ForwardAsync(CancellationToken)
+
+
+```csharp
+public Task ForwardAsync(CancellationToken cancellationToken = default)
+```
+
+
+Navigates this tab's history forward once. The default timeout is the navigation timeout. A tab with no page to go forward to fails.
+Upstream's `screen.forward`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) | Cancels the call. |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_Engine_WebScreenMembers_FrameLocator_"></a>
 <a id="E2E_Engine_WebScreenMembers_FrameLocator_System_String_"></a>
@@ -101,6 +161,48 @@ A locator for a CSS or XPath selector in this screen's tab, for a control no rol
 | Type | Condition |
 | --- | --- |
 | [TestException](/api/E2E/TestException/) | `INVALID_LOCATOR`: `selector` is empty, or [Within](/api/E2E/BrowserLocatorOptions/#E2E_BrowserLocatorOptions_Within) belongs to another screen. |
+
+<a id="E2E_Engine_WebScreenMembers_ReloadAsync_"></a>
+<a id="E2E_Engine_WebScreenMembers_ReloadAsync_E2E_ActionOptions_System_Threading_CancellationToken_"></a>
+
+### ReloadAsync(ActionOptions?, CancellationToken)
+
+
+```csharp
+public Task ReloadAsync(ActionOptions? options = null, CancellationToken cancellationToken = default)
+```
+
+
+Reloads this tab's document and waits for its `load` event. The default timeout is the navigation timeout. Upstream's `screen.reload`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `options` | [ActionOptions](/api/E2E/ActionOptions/) | The options of the call: [Timeout](/api/E2E/ActionOptions/#E2E_ActionOptions_Timeout) bounds it. |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) | Cancels the call. |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
+<a id="E2E_Engine_WebScreenMembers_ReloadAsync_System_Threading_CancellationToken_"></a>
+
+### ReloadAsync(CancellationToken)
+
+
+```csharp
+public Task ReloadAsync(CancellationToken cancellationToken = default)
+```
+
+
+Reloads this tab's document and waits for its `load` event. The default timeout is the navigation timeout. Upstream's `screen.reload`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) | Cancels the call. |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
 <a id="E2E_Engine_WebScreenMembers_WaitForURLAsync_"></a>
 <a id="E2E_Engine_WebScreenMembers_WaitForURLAsync_System_String_System_Nullable_System_TimeSpan__System_Threading_CancellationToken_"></a>
