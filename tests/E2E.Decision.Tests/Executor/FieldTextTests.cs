@@ -28,6 +28,29 @@ public sealed class FieldTextTests
     }
 
     [Fact]
+    public async Task Types_the_value_the_instruction_names_when_the_text_model_keeps_its_full_stop()
+    {
+        var scripted = ScriptedDecision(Script(call => call == 0 ? "type" : "done"));
+        var text = ScriptedText("Buy coffee.");
+        var fixture = Context(
+            new FixtureOptions
+            {
+                Tree = Field,
+                Model = text,
+                Instruction = "Add a todo named Buy coffee.",
+            }
+        );
+        await RunAsync(scripted.Model, fixture);
+        Assert.Equal(["name", "Buy coffee"], fixture.Actions.Of("type").Single());
+        var check = scripted.Requests.Find(request => request.Questions.ContainsKey("verdict"));
+        Assert.Contains(
+            "1. type into textbox \"Name\" = \"Buy coffee\"",
+            check?.Questions["verdict"].Instructions,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
     public async Task Passes_an_explicit_fresh_field_reference_through_to_the_runner()
     {
         var scripted = ScriptedDecision(Script(call => call == 0 ? "type" : "done"));

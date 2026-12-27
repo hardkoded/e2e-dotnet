@@ -350,6 +350,8 @@ internal static class Helpers
     {
         public ExecutorStepKind Kind { get; init; } = ExecutorStepKind.Act;
 
+        public string Instruction { get; init; } = "Do the thing";
+
         public IReadOnlyList<ExecutorNode>? Tree { get; init; }
 
         /// <summary>Changes the observation a look returns (upstream's <c>observation</c> overrides).</summary>
@@ -603,7 +605,7 @@ internal static class Helpers
             {
                 Kind = options.Kind,
                 Index = 0,
-                Instruction = "Do the thing",
+                Instruction = options.Instruction,
                 Params = options.Params,
                 InputParams = options.InputParams,
                 Secrets = options.Secrets ?? [new ExecutorSecret("password", "password")],
