@@ -137,6 +137,13 @@ public sealed record EngineArtifacts
 /// </summary>
 public sealed record EngineSessionHandle
 {
+    /// <summary>
+    /// The browser behind a web handle (upstream's <c>WEB_SURFACE</c>, which <c>extend</c> puts on the members it returns): core builds the
+    /// <see cref="WebContext"/> and its members over it. .NET-only shape: a C# object takes no members at run time, so <see cref="WebContext"/>
+    /// declares them and only needs the browser they act on.
+    /// </summary>
+    internal WebSurface? WebSurface { get; init; }
+
     /// <summary>One fresh semantic snapshot of the surface.</summary>
     public Func<ObserveOptions?, EngineCall, Task<EngineSnapshot>>? Observe { get; init; }
 

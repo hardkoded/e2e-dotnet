@@ -1850,6 +1850,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
     internal static IPageMembers? PageMembersOf(IEngineSession session) =>
         EngineSession.Unwrap(session) as IPageMembers;
 
+    /// <summary>The device scale factor a web session's viewport has (upstream's <c>surface.settings.deviceScaleFactor ?? 1</c>).</summary>
+    internal static double DeviceScaleFactorOf(IEngineSession session) =>
+        ((WebSession)EngineSession.Unwrap(session)).DeviceScaleFactor;
+
     /// <summary>Whether what a page logs is left out of the attempt (upstream's <c>AttemptSession.isLeftOut</c>), for tests.</summary>
     internal static bool IsLeftOut(IEngineSession session, IPage page) =>
         ((WebSession)EngineSession.Unwrap(session)).IsLeftOut(page);
@@ -2391,6 +2395,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         private Task<IPage>? _pendingPage;
         private ViewportSize? _viewport;
         private readonly double? _captureDeviceScaleFactor;
+
+        internal double DeviceScaleFactor => _captureDeviceScaleFactor ?? 1;
 
         // The media features every page the attempt opens emulates: the configured ones, until EmulateMediaAsync changes them.
         private WebMedia _media;

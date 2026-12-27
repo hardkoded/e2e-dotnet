@@ -1054,8 +1054,10 @@ public sealed class E2ESession : IAsyncDisposable
                 }
             }
 
+            // A contract-v2 web handle builds no fixtures: its browser is on the handle, and its members record through the steps `Extend` gets.
+            var webSurface = launched.Handle.WebSurface;
             var browser = new Browser(
-                browserSurface,
+                webSurface?.Session ?? browserSurface,
                 options.EnginePlatform,
                 baseUrl,
                 projectRoot,
@@ -1067,6 +1069,10 @@ public sealed class E2ESession : IAsyncDisposable
             )
             {
                 Steps = scope.Steps,
+                StepFactory = webSurface is null
+                    ? null
+                    : EngineSteps.Factory(scope.Steps, locatorEngine, lifecycleFallback),
+                DeviceScaleFactor = webSurface?.DeviceScaleFactor ?? 1,
                 Pending = launched.Pending,
             };
             // A made context's are the test's, which already reports them by the test's redactor and record.
@@ -1145,7 +1151,7 @@ public sealed class E2ESession : IAsyncDisposable
                 Context = (
                     addressable
                         ? (
-                            browserSurface is not null
+                            browser.Session is not null
                                 ? new WebContext(
                                     options.ContextOwner?.Name ?? E2E.Context.DefaultName,
                                     string.IsNullOrWhiteSpace(options.TargetName)

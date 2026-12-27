@@ -7,8 +7,7 @@ namespace E2E.Engine;
 /// <summary>
 /// Assembles the v2 web engine, as upstream's <c>definition.ts</c> and the <c>prepareWeb</c> of its <c>worker.ts</c>. .NET-only holder name:
 /// C# has no free functions. <see cref="WebEngineAdapter"/> holds the implementation of each member. .NET-only, temporary: <see cref="WebEngine.Create"/>
-/// still returns the in-tree handle, because this engine's handle does not yet add the <c>browser</c> fixture, its context members, and the
-/// metadata through <see cref="EngineSessionHandle.Extend"/>.
+/// still returns the in-tree handle (#4615).
 /// </summary>
 internal static class WebDefinition
 {
