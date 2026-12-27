@@ -88,6 +88,58 @@ public sealed class AgentToolPackTests
     }
 
     [Fact]
+    public async Task Keeps_the_hinge_in_a_pack_of_its_own_which_folds_the_running_device_to_the_pose()
+    {
+        var duo = Harness.Create(options => options with { Device = "iPhone Duo" });
+        Assert.DoesNotContain("fold", MobileTools.Create(duo.Engine.Definition).Keys);
+        var tools = MobileTools.FoldTools(duo.Engine.Definition);
+        Assert.Equal(["fold"], tools.Keys);
+        Assert.Equal(["ios"], tools["fold"].Platforms);
+        Assert.True(tools["fold"].Mutates);
+        var foreign = Assert.Throws<EngineException>(() => MobileTools.FoldTools(ForeignEngine()));
+        Assert.Equal("INVALID_STATE", foreign.Code);
+
+        var idle = await Assert.ThrowsAsync<EngineException>(() => Run(tools, "fold", """{"pose":"open"}"""));
+        Assert.Equal("INVALID_STATE", idle.Code);
+
+        var session = await duo.Boot("ios");
+        var before = duo.Fake.Calls.Count;
+        Assert.Equal(
+            "Unfolded the device flat; the app is on the inner display.",
+            await Run(tools, "fold", """{"pose":"open"}""")
+        );
+        Assert.Equal(
+            "Folded the device half-open; the app is on the inner display.",
+            await Run(tools, "fold", """{"pose":"half-open"}""")
+        );
+        Assert.Equal(
+            "Folded the device closed; the app is on the outer display.",
+            await Run(tools, "fold", """{"pose":"closed"}""")
+        );
+        const string selection = "\"platform\":\"ios\",\"device\":\"iPhone Duo\"";
+        var folds = duo.Fake.Calls.Skip(before).Where(call => call.Method == DeviceMethods.CommandFold).ToList();
+        Assert.Collection(
+            folds,
+            call => JsonAssert.Args("{" + selection + ",\"pose\":\"open\"}", call.Args),
+            call => JsonAssert.Args("{" + selection + ",\"pose\":\"half-open\"}", call.Args),
+            call => JsonAssert.Args("{" + selection + ",\"pose\":\"closed\"}", call.Args)
+        );
+
+        // .NET-only: upstream's zod schema refuses another pose before execute runs.
+        var count = duo.Fake.Calls.Count;
+        var invalid = await Assert.ThrowsAsync<TestException>(() => Run(tools, "fold", """{"pose":"tent"}"""));
+        Assert.Equal("INVALID_ARGUMENT", invalid.Code);
+        Assert.Equal(count, duo.Fake.Calls.Count);
+
+        duo.Fake.Respond(DeviceMethods.CommandFold, _ =>
+            throw new AgentDeviceError("UNSUPPORTED_OPERATION", "fold is not supported on this device")
+        );
+        var refused = await Assert.ThrowsAsync<EngineException>(() => Run(tools, "fold", """{"pose":"open"}"""));
+        Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
+        await session.CloseAsync(TimeSpan.FromSeconds(5), CancellationToken.None);
+    }
+
+    [Fact]
     public async Task Dispatches_to_the_engine_with_a_handle_open_and_refuses_with_none()
     {
         var iosHarness = Harness.Create();

@@ -55,6 +55,30 @@ in the same app.
 
 **Returns:** [IReadOnlyDictionary&lt;string, AgentTool&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
 
+<a id="E2E_Mobile_MobileTools_FoldTools_"></a>
+<a id="E2E_Mobile_MobileTools_FoldTools_E2E_Engine_IEngineDefinition___"></a>
+
+### FoldTools(params IEngineDefinition[])
+
+
+```csharp
+public static IReadOnlyDictionary<string, AgentTool> FoldTools(params IEngineDefinition[] handles)
+```
+
+
+The hinge as an agent tool, for engines that drive a foldable: the iPhone Duo simulator or a foldable Android emulator. Pass it
+the same engines as `Create` and merge the two. It is a pack of its own, so a config with no foldable offers no hinge.
+Tools are offered by platform: when a device without a hinge shares the foldable's platform, put the pack on a named agent that
+the foldable tests select, since that device answers `UNSUPPORTED_CAPABILITY`. Upstream's `foldTools`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `handles` | `IEngineDefinition[]` |  |
+
+**Returns:** [IReadOnlyDictionary&lt;string, AgentTool&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlydictionary-2)
+
 <a id="E2E_Mobile_MobileTools_TvTools_"></a>
 <a id="E2E_Mobile_MobileTools_TvTools_E2E_Engine_IEngineDefinition___"></a>
 
