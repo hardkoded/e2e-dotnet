@@ -854,11 +854,11 @@ internal static class ReadSemantics
               return true;
             }
           };
-          // True when an element or one in its light tree hosts an open shadow root.
-          const holdsOpenShadow = memoized((el) => {
-            if (openShadowOf(el) !== null) return true;
+          // True when an element or one in its light tree hosts an open shadow root, or is a select whose innerText leaves out its options.
+          const holdsWalkedText = memoized((el) => {
+            if (openShadowOf(el) !== null || dropsOptionText(el)) return true;
             for (let child = firstElChild(el); child !== null; child = nextElSibling(child)) {
-              if (holdsOpenShadow(child)) return true;
+              if (holdsWalkedText(child)) return true;
             }
             return false;
           });
@@ -885,6 +885,19 @@ internal static class ReadSemantics
             layOutSkippedContent();
             return rawInnerText !== undefined ? rawInnerText.call(el) : el.innerText;
           };
+          // The text of a select's options, one per line, as upstream's optionTextOf reads them.
+          const optionTextOf = (el) => Array.from(el.options, (option) => option.text).filter((text) => text !== "").join("\n");
+          // Whether a select holds option or optgroup children, so a walk gives it a line break as innerText does.
+          const listsOptions = (el) => {
+            for (let child = firstElChild(el); child !== null; child = nextElSibling(child)) {
+              if (localOf(child) === "option" || localOf(child) === "optgroup") return true;
+            }
+            return false;
+          };
+          // True for a rendered, visible select whose browser innerText leaves out its options (Firefox).
+          const dropsOptionText = memoized((el) =>
+            el instanceof HTMLSelectElement && !isUnrendered(el) && styleOf(el)?.visibility === "visible" && textOf(el) === "" && optionTextOf(el) !== ""
+          );
           // Upstream's wordSegmenterOf: Chromium's word breaks for a language, null where Intl has no segmenter.
           const wordSegmenters = new Map();
           const wordSegmenterOf = (lang) => {
@@ -1132,8 +1145,9 @@ internal static class ReadSemantics
             /^(inline|contents|ruby|block|list-item|flow-root)$/.test(style.display) && style.float === "none" && style.position !== "absolute" && style.position !== "fixed";
           const walkedTextWith = (el, inherited) => {
             if (!(el instanceof HTMLElement) || isUnrendered(el)) return { text: textOf(el), shadow: false };
+            if (dropsOptionText(el)) return { text: optionTextOf(el), shadow: true };
             const skipped = isInSkippedAutoContent(el) || holdsSkippedAutoContent(el);
-            if (!skipped && !holdsOpenShadow(el)) return { text: textOf(el), shadow: false };
+            if (!skipped && !holdsWalkedText(el)) return { text: textOf(el), shadow: false };
             layOutSkippedContent();
             let text = "";
             let shadow = false;
@@ -1176,9 +1190,10 @@ internal static class ReadSemantics
                 add(style.visibility === "visible" ? "\n" : "");
                 return;
               }
+              if (localOf(node) === "select" && style.visibility !== "visible") return;
               const inner = firstLetter !== undefined && inheritsFirstLetter(style) ? walkedTextWith(node, firstLetter) : walkedTextOf(node);
               shadow ||= inner.shadow;
-              const block = isBlockLevel(style) && style.visibility === "visible" && !skipsContents(node, style);
+              const block = (localOf(node) === "select" ? listsOptions(node) : isBlockLevel(style)) && style.visibility === "visible" && !skipsContents(node, style);
               if (block || (!inner.shadow && edgeBreakOf(node, false))) text += "\n";
               add(inner.text);
               if (style.display === "table-cell" && nextBoxOf(node) === "table-cell") text += "\t";
@@ -1283,7 +1298,7 @@ internal static class ReadSemantics
             for (const target of targets) {
               contributions.push(contentNameOf(target, styleOf(target), {
                 inReference: true,
-                hiddenAllowed: walk.hiddenAllowed || isReferenceHidden(target),
+                hiddenAllowed: target === el ? walk.hiddenAllowed : isReferenceHidden(target),
                 visited: walk.visited,
                 accessible: walk.accessible,
                 fromContent: false,
@@ -1343,17 +1358,39 @@ internal static class ReadSemantics
             }
             return role === "menu" ? "" : null;
           };
+          // Whether el is a child with no box inside an option of a native select or datalist, which only gives its plain text to the option's name.
+          const isUndrawnOptionPart = (el) => {
+            const parent = parentElOf(el);
+            return parent !== null && elClosest(parent, "select option, datalist option") !== null && clientRectsOf(el).length === 0;
+          };
+          // The plain text under el: its own text nodes, and those of children not hidden from a name, without alt, aria-label, title, or SVG content.
+          const plainTextOf = (el) => {
+            if (el instanceof SVGElement || nameOpaqueTags.has(tagOf(el))) return "";
+            let out = "";
+            for (let child = firstChildOf(el); child !== null; child = nextSiblingOf(child)) {
+              if (child.nodeType === 3) out += child.nodeValue ?? "";
+              else if (child instanceof Element && !isNameHidden(child, styleOf(child))) out += plainTextOf(child);
+            }
+            return out;
+          };
           // What one element contributes to a name computed through another, as
           // an aria-labelledby target (2B) or a descendant read for name from
           // content (2F): its references, its value as an embedded control, its
           // aria-label, its alt or svg title, its children, then its title.
           const contentNameOf = (el, style, walk) => {
             if (walk.visited.has(el)) return "";
-            walk.visited.add(el);
             // A display: contents element has no box of its own to be hidden by: only aria-hidden takes it out of a name.
             const contentsRoot = style.display === "contents" && !ariaHidden(el);
-            if (!walk.hiddenAllowed && (isFoldedAway(el) || (contentsRoot ? shadowOf(el) === null && isHiddenForAria(el) : isNameHidden(el, style)))) return "";
+            if (!walk.hiddenAllowed && (isFoldedAway(el) || (contentsRoot ? shadowOf(el) === null && isHiddenForAria(el) : isNameHidden(el, style)))) {
+              walk.visited.add(el);
+              return "";
+            }
+            if (!walk.hiddenAllowed && !contentsRoot && isUndrawnOptionPart(el)) {
+              walk.visited.add(el);
+              return plainTextOf(el);
+            }
             const referenced = referencedNamesOf(el, walk);
+            walk.visited.add(el);
             if (referenced !== null) return referenced.join(" ");
             const embedded = walk.accessible ? embeddedControlNameOf(el, walk) : null;
             if (embedded !== null) return embedded;
@@ -1640,7 +1677,8 @@ internal static class ReadSemantics
             if (alternative !== null) return alternative;
             const caption = localOf(el) === "table" || labelledByTargetsOf(el) === null ? namingChildOf(el) : undefined;
             const captionText = caption === undefined ? "" : readsAccname(caption) ? accnameOf(caption) : nameTextOf(caption, true, el, false, hiddenAllowed);
-            if (captionText !== "") return captionText;
+            // A rendered <caption> names its table even when empty; a hidden one is skipped, so the title can name it.
+            if (captionText !== "" || (caption !== undefined && tagOf(el).toLowerCase() === "table" && !isReferenceHidden(caption))) return captionText;
             if (caption === undefined && tagOf(el).toLowerCase() === "table") {
               const summary = getAttr(el, "summary");
               if (summary !== null && summary !== "") return summary.trim();
