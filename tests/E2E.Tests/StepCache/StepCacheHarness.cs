@@ -20,13 +20,16 @@ internal static class StepCacheHarness
     public static SemanticNode SavedMarker { get; } =
         new SemanticNode(new NodeRef("m1", ""), Role: "status", Name: "Marker", Text: "saved");
 
-    public static RecordedTarget SavedAnchor { get; } =
+    public static ReplayCheck SavedCheck { get; } =
         new()
         {
             Role = "status",
             Name = "Marker",
-            Text = "saved",
+            Check = "exact",
+            Expected = "saved",
         };
+
+    public static ReplayCheck SavedCheckOf(string expected) => SavedCheck with { Expected = expected };
 
     /// <summary>The step every session here runs, as an entry records it.</summary>
     public static CacheEntry ExampleStep =>
@@ -41,10 +44,10 @@ internal static class StepCacheHarness
             Agent = "default",
         };
 
-    public static StepHost MakeHost(string[] paths, params SemanticNode[][] screens) => new(paths, screens);
+    public static StepHost MakeHost(string?[] paths, params SemanticNode[][] screens) => new(paths, screens);
 
     /// <summary>A host on <paramref name="time"/>, which a test fakes as upstream fakes its timers.</summary>
-    public static StepHost MakeHost(TimeProvider time, string[] paths, params SemanticNode[][] screens) =>
+    public static StepHost MakeHost(TimeProvider time, string?[] paths, params SemanticNode[][] screens) =>
         new(paths, screens, time);
 
     private static AgentCacheStrict? StrictContext(CacheContext context) =>
@@ -64,9 +67,15 @@ internal static class StepCacheHarness
         IReadOnlyDictionary<string, object?>? parameters = null,
         CacheEntry? step = null,
         int? stepIndex = null,
-        string? appOrigin = null
+        string? appOrigin = null,
+        string? instruction = null,
+        TimeSpan? assertionTimeout = null,
+        Func<IReadOnlyList<SemanticNode>?>? getSettledAlerts = null,
+        Action<IReadOnlyList<SemanticNode>?>? setSettledAlerts = null,
+        Action<bool>? replaying = null
     )
     {
+        var text = instruction ?? "open billing";
         return new StepTraceSession(
             host,
             new StepCacheOptions
@@ -78,20 +87,24 @@ internal static class StepCacheHarness
                 RecordAdvice = StrictContext(context)?.RecordAdvice ?? "",
                 ReplayEligible = context.ReplayEligible,
                 Claim = new ClaimedKey(Key, step ?? ExampleStep),
-                Instruction = "open billing",
+                Instruction = text,
                 Params = parameters,
-                Inputs = InputsOf(parameters),
+                Inputs = InputsOf(parameters, text),
                 Recorder = host.Recorder,
                 Step = stepIndex is { } index ? new TraceStep { Index = index } : null,
                 AppOrigin = appOrigin,
+                AssertionTimeout = assertionTimeout ?? E2EDefaults.AssertionTimeout,
+                GetSettledAlerts = getSettledAlerts,
+                SetSettledAlerts = setSettledAlerts,
+                Replaying = replaying,
             }
         );
     }
 
-    private static StepInputs InputsOf(IReadOnlyDictionary<string, object?>? parameters)
+    private static StepInputs InputsOf(IReadOnlyDictionary<string, object?>? parameters, string instruction)
     {
         var (projected, templates) = ActParams.ValidateParams(parameters, "agent.act");
-        return new StepInputs(templates, "open billing", projected);
+        return new StepInputs(templates, instruction, projected);
     }
 
     public static CacheContext FakeContext(Func<CacheLookup> read) => new(new StubCache(read));
@@ -102,10 +115,8 @@ internal static class StepCacheHarness
     public static CacheContext EntryContext(
         string? startPath = null,
         string? endPath = null,
-        RecordedTarget[]? endAnchors = null,
-        RecordedTarget[]? goneAnchors = null,
+        IReadOnlyList<ReplayCheck>? verify = null,
         RecordedAction[]? actions = null,
-        int? endWaitMs = null,
         bool truncated = false,
         string? summary = null
     )
@@ -116,11 +127,9 @@ internal static class StepCacheHarness
             Summary = summary ?? "opened the customers page",
             Route = startPath,
             EndRoute = endPath,
-            EndWaitMs = endWaitMs,
             Truncated = truncated ? true : null,
+            Verify = [.. verify ?? [SavedCheck]],
             Actions = [.. actions ?? [Navigate("/customers")]],
-            Appeared = [.. endAnchors ?? []],
-            Gone = [.. goneAnchors ?? []],
         };
         return FakeContext(() => new CacheLookup { Entry = entry });
     }
@@ -133,6 +142,19 @@ internal static class StepCacheHarness
             Kind = "tap",
             Role = role,
             Name = name,
+        };
+
+    /// <summary>A tap as the act records it for <paramref name="node"/>, named as the node is.</summary>
+    public static RecordedAction TapOf(SemanticNode node, string? summary = null) =>
+        new()
+        {
+            Kind = "tap",
+            Summary = summary ?? $"tap {node.Role} \"{node.Name}\"",
+            Role = node.Role,
+            Name = node.Name,
+            TestId = node.TestId,
+            Text = node.Text,
+            Value = node.Value,
         };
 
     public static SemanticNode Node(string reference, string role, string name, string? text = null) =>
@@ -233,18 +255,20 @@ internal sealed class StubCache(Func<CacheLookup> read) : IStepCache
 /// <summary>A scripted host for one step: its looks, its grammar, and the actions the replay committed.</summary>
 internal sealed class StepHost : IStepCacheHost
 {
-    private readonly Queue<string> _paths;
+    private readonly Queue<string?> _paths;
     private readonly Queue<SemanticNode[]> _screens;
-    private string _path = "/";
+    private string? _path;
     private SemanticNode[] _nodes = [];
+    private Redactor _redact = Redactor.None;
 
-    public StepHost(string[] paths, SemanticNode[][] screens, TimeProvider? time = null)
+    public StepHost(IEnumerable<string?> paths, IEnumerable<SemanticNode[]> screens, TimeProvider? time = null)
     {
-        _paths = new Queue<string>(paths);
+        _paths = new Queue<string?>(paths);
         _screens = new Queue<SemanticNode[]>(screens);
         Time = time ?? TimeProvider.System;
-        Recorder = new(() => Redactor.None, Time);
+        Recorder = new(() => Redact);
         Actions = new Grammar(this);
+        Remaining = 50;
     }
 
     public E2E.Cache.TraceRecorder Recorder { get; }
@@ -255,8 +279,23 @@ internal sealed class StepHost : IStepCacheHost
     /// <summary>Runs for each tap the replay performs; a throw is the action's failure.</summary>
     public Action? OnTap { get; set; }
 
+    /// <summary>Runs for each tap the replay performs, with the target it resolved; a throw is the action's failure.</summary>
+    public Action<ExecutorTarget>? OnTapTarget { get; set; }
+
+    /// <summary>Runs for each pressKey the replay performs; a throw is the action's failure.</summary>
+    public Action<string>? OnPressKey { get; set; }
+
+    /// <summary>Runs for each scroll the replay performs; a throw is the action's failure.</summary>
+    public Action<ExecutorTarget?, ScrollDirection, int>? OnScroll { get; set; }
+
+    /// <summary>Runs for each scrollUntil the replay performs; a throw is the action's failure.</summary>
+    public Action<string, ScrollDirection>? OnScrollUntil { get; set; }
+
     /// <summary>How far each look asked to settle, in order.</summary>
     public List<SettleMode> Looks { get; } = [];
+
+    /// <summary>Runs before each scripted look, as upstream's test wraps <c>host.observe</c>.</summary>
+    public Action? BeforeObserve { get; set; }
 
     /// <summary>When set, every look is this one, whatever the script says.</summary>
     public Func<SettleMode, Observation>? Capture { get; set; }
@@ -268,46 +307,111 @@ internal sealed class StepHost : IStepCacheHost
 
     public CancellationToken Signal => CancellationToken.None;
 
-    public Redactor Redact { get; set; } = Redactor.None;
+    /// <summary>When set, the redactor is read at every use, as the step's ledger is when a secret is registered mid-step.</summary>
+    public Func<Redactor>? RedactSource { get; set; }
 
-    /// <summary>Short enough that a missing anchor is not waited for: the end check takes one look.</summary>
-    public TimeSpan ReplayTimeout { get; set; } = TimeSpan.Zero;
+    public Redactor Redact
+    {
+        get => RedactSource?.Invoke() ?? _redact;
+        set
+        {
+            _redact = value;
+            RedactSource = null;
+        }
+    }
 
-    /// <summary>What is left of the step's clock. Zero leaves no room to wait for a recording's end wait.</summary>
+    /// <summary>Upstream's <c>RETRY_TIMEOUT_MS</c>: how long a replayed target waits to show.</summary>
+    public TimeSpan ReplayTimeout { get; set; } = TimeSpan.FromSeconds(15);
+
+    /// <summary>What is left of the step's clock. Upstream's <c>makeHost</c> default: 50 ms.</summary>
     public int Remaining { get; set; }
 
     public int RemainingMs() => Remaining;
 
     public TimeProvider Time { get; }
 
-    public PreparedObservation? Latest { get; private set; }
+    public PreparedObservation? Latest { get; set; }
 
     public PreparedObservation? FirstActedOn { get; private set; }
 
     public Task<PreparedObservation> ObserveAsync(SettleMode mode)
     {
         Looks.Add(mode);
+        BeforeObserve?.Invoke();
         if (Capture is { } capture)
         {
-            return Task.FromResult(Latest = global::E2E.Tests.TraceReplay.TestHost.Prepare(capture(mode), Redact));
+            var observed = capture(mode);
+            return Task.FromResult(
+                Latest = global::E2E.Tests.TraceReplay.TestHost.Prepare(
+                    new Observation
+                    {
+                        Route = observed.Route,
+                        Location = observed.Location,
+                        Roots = UniqueRoots(observed.Roots),
+                        Viewport = observed.Viewport,
+                    },
+                    Redact
+                )
+            );
         }
 
-        if (_paths.Count > 0)
-        {
-            _path = _paths.Dequeue();
-        }
-
-        if (_screens.Count > 0)
-        {
-            _nodes = _screens.Count > 1 ? _screens.Dequeue() : _screens.Peek();
-        }
+        _path = _paths.Count > 0 ? _paths.Dequeue() : null;
+        _nodes =
+            _screens.Count > 0
+                ? _screens.Count > 1
+                    ? _screens.Dequeue()
+                    : _screens.Peek()
+                : [];
 
         return Task.FromResult(
             Latest = global::E2E.Tests.TraceReplay.TestHost.Prepare(
-                new Observation { Route = _path, Roots = [.. (_nodes).Select(n => n)] },
+                new Observation { Route = _path ?? "", Roots = UniqueRoots(_nodes) },
                 Redact
             )
         );
+    }
+
+    // Upstream's test host indexes a screen's nodes into a map by ref id, so a child also passed at the top level is one
+    // entry. The port prepares a tree, so the same node twice would be two candidates to relocation; keep each ref once,
+    // in its nested place.
+    private static SemanticNode[] UniqueRoots(IReadOnlyList<SemanticNode> roots)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        void Collect(SemanticNode node)
+        {
+            if (node.Children is { } children)
+            {
+                foreach (var child in children)
+                {
+                    Collect(child);
+                }
+            }
+
+            seen.Add(node.Ref.Id);
+        }
+
+        var unique = new List<SemanticNode>(roots.Count);
+        foreach (var root in roots)
+        {
+            if (seen.Contains(root.Ref.Id))
+            {
+                continue;
+            }
+
+            Collect(root);
+            unique.Add(root);
+        }
+
+        return [.. unique];
+    }
+
+    /// <summary>Drops the next scripted screen, as a scroll action upstream mutating the shared screen list does.</summary>
+    public void ShiftScreen()
+    {
+        if (_screens.Count > 0)
+        {
+            _ = _screens.Dequeue();
+        }
     }
 
     public bool TryReserve() => true;
@@ -341,6 +445,7 @@ internal sealed class StepHost : IStepCacheHost
         )
         {
             host.OnTap?.Invoke();
+            host.OnTapTarget?.Invoke(target);
             return Task.CompletedTask;
         }
 
@@ -395,7 +500,11 @@ internal sealed class StepHost : IStepCacheHost
             CancellationToken cancellationToken = default
         ) => Task.CompletedTask;
 
-        public Task PressKeyAsync(string key, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task PressKeyAsync(string key, CancellationToken cancellationToken = default)
+        {
+            host.OnPressKey?.Invoke(key);
+            return Task.CompletedTask;
+        }
 
         public Task SelectAsync(ExecutorTarget target, string value, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
@@ -435,14 +544,22 @@ internal sealed class StepHost : IStepCacheHost
             ScrollDirection direction,
             ExecutorTarget? list = null,
             CancellationToken cancellationToken = default
-        ) => Task.CompletedTask;
+        )
+        {
+            host.OnScrollUntil?.Invoke(text, direction);
+            return Task.CompletedTask;
+        }
 
         public Task ScrollAsync(
             ExecutorTarget? list,
             ScrollDirection direction,
             int times = 1,
             CancellationToken cancellationToken = default
-        ) => Task.CompletedTask;
+        )
+        {
+            host.OnScroll?.Invoke(list, direction, times);
+            return Task.CompletedTask;
+        }
 
         public Task NavigateAsync(string url, CancellationToken cancellationToken = default)
         {

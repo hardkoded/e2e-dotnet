@@ -16,11 +16,7 @@ public sealed class FlushPipelineTests
     {
         var directory = BillingSession.TempCache();
         await using (
-            var recording = await BillingSession.StartAsync(
-                directory,
-                new NamedModel(BillingSession.UpgradeModel(() => { }), "test/A"),
-                attempt: 1
-            )
+            var recording = await StartAsync(directory, new NamedModel(BillingModel(() => { }), "test/A"), attempt: 1)
         )
         {
             await BillingSession.UpgradeAsync(recording);
@@ -35,11 +31,7 @@ public sealed class FlushPipelineTests
 
         // A retry under another model runs live and records the same flow again: nothing a replay reads changed.
         await using (
-            var session = await BillingSession.StartAsync(
-                directory,
-                new NamedModel(BillingSession.UpgradeModel(() => { }), "test/B"),
-                attempt: 2
-            )
+            var session = await StartAsync(directory, new NamedModel(BillingModel(() => { }), "test/B"), attempt: 2)
         )
         {
             await BillingSession.UpgradeAsync(session);
@@ -50,7 +42,7 @@ public sealed class FlushPipelineTests
         Assert.Equal(written, await File.ReadAllTextAsync(file));
 
         // One more tap is a different flow, and the entry follows it.
-        await using (var session = await BillingSession.StartAsync(directory, TapsTwice(), attempt: 2))
+        await using (var session = await StartAsync(directory, TapsTwice(), attempt: 2))
         {
             await BillingSession.UpgradeAsync(session);
             session.Complete();
@@ -78,6 +70,16 @@ public sealed class FlushPipelineTests
                 Agent = "default",
                 Route = "/e/iframe-form",
                 EndRoute = "/e/iframe-form",
+                Verify =
+                [
+                    new ReplayCheck
+                    {
+                        Role = "status",
+                        Name = "Coupon",
+                        Check = "exact",
+                        Expected = "applied",
+                    },
+                ],
                 Actions =
                 [
                     new RecordedAction
@@ -137,6 +139,16 @@ public sealed class FlushPipelineTests
             Agent = "default",
             Route = "/",
             EndRoute = "/",
+            Verify =
+            [
+                new ReplayCheck
+                {
+                    Role = "status",
+                    Name = "State",
+                    Check = "exact",
+                    Expected = "saved",
+                },
+            ],
             Actions =
             [
                 new RecordedAction
@@ -170,6 +182,98 @@ public sealed class FlushPipelineTests
         Assert.Equal(CacheWrite.Saved, Outcome(FileStepCache.MaxCacheWireBytes));
     }
 
+    private static object ProCheck =>
+        new
+        {
+            role = "status",
+            name = "Pro",
+            check = "exact",
+            expected = "Pro",
+        };
+
+    private static object Pro2Check =>
+        new
+        {
+            role = "status",
+            name = "Pro 2",
+            check = "exact",
+            expected = "Pro 2",
+        };
+
+    private static ModelResponse UpgradedWithVerify(object check) =>
+        ModelResponses.Call(
+            "complete_step",
+            new
+            {
+                status = "passed",
+                summary = "Upgraded to Pro.",
+                verify = new[] { check },
+            }
+        );
+
+    private static async Task<E2ESession> StartAsync(string directory, IAgentModel model, int attempt)
+    {
+        var taps = 0;
+        var world = new E2E.Engine.DocumentWorld()
+            .Map("/", page => page.Heading("Home"))
+            .Map("/home", page => page.Heading("Welcome"))
+            .Map("/settings/billing", page =>
+            {
+                page.Heading("Billing");
+                var status = page.Status("Pro", hidden: true);
+                var invoice = page.Paragraph("Invoice preview");
+                page.Button("Upgrade to Pro", () =>
+                {
+                    if (taps++ == 0)
+                    {
+                        status.Hidden = false;
+                        invoice.Text = "Prorated amount: $12";
+                    }
+                    else
+                    {
+                        status.Name = status.Text = "Pro 2";
+                    }
+                });
+            });
+        return await E2ESession.StartAsync(
+            new E2ESessionOptions
+            {
+                Definition = E2E.Engine.DocumentEngine.Create(world),
+                Model = model,
+                BaseUrl = "https://billing.test",
+                Cache = new FileStepCache(directory),
+                CacheEnabled = true,
+                TestTitle = "billing > upgrades",
+                Attempt = attempt,
+                ActionTimeout = TimeSpan.FromMilliseconds(300),
+                ReplayTimeout = TimeSpan.FromMilliseconds(300),
+            }
+        );
+    }
+
+    /// <summary>A model that taps Upgrade to Pro once, concludes with its checks, and judges the invoice by its prorated amount.</summary>
+    private static ScriptedModel BillingModel(Action onAct)
+    {
+        return new ScriptedModel(request =>
+        {
+            var text = string.Join('\n', request.Messages.Select(message => message.Content));
+            if (text.Contains("Decide whether the instruction is true", StringComparison.Ordinal))
+            {
+                return text.Contains("Prorated", StringComparison.Ordinal)
+                    ? ModelResponses.Done("passed", "The invoice is prorated.")
+                    : ModelResponses.Done("failed", "No prorated amount.", "ASSERTION_FAILED");
+            }
+
+            onAct();
+            if (text.Contains("Tapped", StringComparison.Ordinal))
+            {
+                return UpgradedWithVerify(ProCheck);
+            }
+
+            return ModelResponses.Tap("button", "Upgrade to Pro");
+        });
+    }
+
     /// <summary>A model that taps Upgrade to Pro twice before it concludes, and passes the judgment.</summary>
     private static ScriptedModel TapsTwice()
     {
@@ -184,9 +288,7 @@ public sealed class FlushPipelineTests
             var taps = request.Messages.Count(message =>
                 message.Role == "tool" && (message.Content ?? "").StartsWith("Tapped", StringComparison.Ordinal)
             );
-            return taps >= 2
-                ? ModelResponses.Done("passed", "Upgraded to Pro.")
-                : ModelResponses.Tap("button", "Upgrade to Pro");
+            return taps >= 2 ? UpgradedWithVerify(Pro2Check) : ModelResponses.Tap("button", "Upgrade to Pro");
         });
     }
 }

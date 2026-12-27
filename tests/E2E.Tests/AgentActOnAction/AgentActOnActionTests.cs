@@ -14,8 +14,9 @@ namespace E2E.Tests.AgentActOnAction;
 /// <summary>
 /// Upstream's <c>describe('agent.act onAction')</c> of <c>agent-act-on-action.test.ts</c>: the hook runs after each action on the
 /// settled screen, for model-chosen and replayed actions alike; a throw from it fails the step without touching the step's
-/// recording; and a verification inside it never confirms the step it runs in. Upstream's hook takes a screenshot with
-/// <c>screen.screenshot</c>, which the port does not have, so each hook here records its event, and the text it reads, in a list.
+/// recording; and a replay whose own checks confirm it ends without the executor, even when only assertions inside the hook verify it.
+/// Upstream's hook takes a screenshot with <c>screen.screenshot</c>, which the port does not have, so each hook here records its event,
+/// and the text it reads, in a list.
 /// </summary>
 public sealed class AgentActOnActionTests
 {
@@ -32,7 +33,7 @@ public sealed class AgentActOnActionTests
                 await context.Actions.TapAsync(TargetFor(observation.Text, "button \"Increment\""), token);
             }
 
-            return Passed("tapped Increment twice");
+            return Passed("tapped Increment twice", StatusExact("Counter", "2"));
         }) { Version = "test" };
 
     private static Task<E2ESession> StartAsync(string directory, IStepExecutor executor, DocumentWorld? world = null) =>
@@ -121,7 +122,7 @@ public sealed class AgentActOnActionTests
             await context.Actions.DragAtAsync(new Point(300.4, 60.4), new Point(200.4, 100.4), token);
             // On a document platform a swipe along a path is a pointer drag, so it moves the pin again.
             await context.Actions.SwipeAtAsync(new Point(200.4, 100.4), new Point(120.4, 140.4), token);
-            return Passed("hovered, tapped, dragged, and swiped the pin");
+            return Passed("hovered, tapped, dragged, and swiped the pin", StatusExact("Hit", "moved red to 120,140"));
         }) { Version = "test" };
 
         async Task<List<ActionEvent>> RunPointsAsync()
@@ -185,7 +186,7 @@ public sealed class AgentActOnActionTests
     }
 
     [Fact]
-    public async Task Never_confirms_the_step_it_runs_in_with_a_check_of_its_own()
+    public async Task Replays_a_verified_step_when_the_only_assertions_run_inside_the_hook()
     {
         var directory = TwoTapCounter.NewDirectory();
         var calls = 0;
@@ -200,8 +201,43 @@ public sealed class AgentActOnActionTests
             session.Complete();
         }
 
-        Assert.Equal(2, calls);
-        Assert.Empty(BillingSession.Entries(directory));
+        Assert.Equal(1, calls);
+        Assert.Single(BillingSession.Entries(directory));
+    }
+
+    [Fact]
+    public async Task Fails_the_replay_when_the_final_hook_rejects_a_visible_success_without_trying_the_action_again()
+    {
+        var directory = TwoTapCounter.NewDirectory();
+        await using (var session = await StartAsync(directory, TwoTapExecutor()))
+        {
+            await RunAsync(session, _ => Task.CompletedTask);
+            await Expect.That(session.Screen.GetByRole("status")).ToHaveTextAsync("2");
+            session.Complete();
+        }
+
+        Assert.Single(BillingSession.Entries(directory));
+        var replayCalls = 0;
+        await using (var session = await StartAsync(directory, TwoTapExecutor(() => replayCalls++)))
+        {
+            var error = await Assert.ThrowsAsync<AgentException>(() => RunAsync(session, async e =>
+                {
+                    if (e.Index != 2)
+                    {
+                        return;
+                    }
+
+                    await Expect.That(session.Screen.GetByRole("status")).ToHaveTextAsync("2");
+                    if (e.Source == ActionSource.Replay)
+                    {
+                        throw new InvalidOperationException("Server committed three increments");
+                    }
+                }));
+            session.Complete(error);
+            Assert.Contains("Server committed three increments", error.Message, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(0, replayCalls);
     }
 
     [Fact]

@@ -22,7 +22,19 @@ public sealed class TraceCacheABarePointTapReplaysLikeACoordinateDrivenToolTests
             onRun();
             await context.ObserveAsync(cancellationToken: token);
             var tapped = await context.Actions.TapAtAsync(new Point(300, 60), token);
-            return Passed(tapped.Summary);
+            return Passed(tapped.Summary) with
+            {
+                Verify =
+                [
+                    new ReplayCheck
+                    {
+                        Role = "status",
+                        Name = "Hit",
+                        Check = "exact",
+                        Expected = "red",
+                    },
+                ],
+            };
         }) { Version = "test" };
 
     private static async Task<(ActResult Result, IReadOnlyList<StepRecord> Steps)> RunAsync(
@@ -69,7 +81,16 @@ public sealed class TraceCacheABarePointTapReplaysLikeACoordinateDrivenToolTests
         Assert.Equal("tapAt", action.Kind);
         Assert.Equal(new Point(300, 60), action.Point);
         Assert.Equal(new TraceViewport(1280, 720), action.Viewport);
-        Assert.Contains(entry.Appeared, anchor => anchor is { Role: "status", Name: "Hit", Text: "red" });
+        Assert.Contains(
+            new ReplayCheck
+            {
+                Role = "status",
+                Name = "Hit",
+                Check = "exact",
+                Expected = "red",
+            },
+            entry.Verify!
+        );
 
         runs = 0;
         var (result, _) = await RunAsync(directory, pages.Url, () => runs++);

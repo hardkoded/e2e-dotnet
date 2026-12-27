@@ -17,8 +17,6 @@ public sealed class AgentActGrammarVerbsRecordThenZeroTurnReplayTests(
     AgentActGrammarVerbsRecordThenZeroTurnReplayTests.Runs runs
 ) : IClassFixture<AgentActGrammarVerbsRecordThenZeroTurnReplayTests.Runs>
 {
-    private const string RoundTrip = "opens a page and comes back";
-
     [Fact]
     public void Records_every_verb_on_the_first_run()
     {
@@ -34,12 +32,18 @@ public sealed class AgentActGrammarVerbsRecordThenZeroTurnReplayTests(
     public void Replays_hover_drag_check_upload_and_scroll_into_view_without_a_model_call_and_runs_a_round_trip_that_changed_nothing_live()
     {
         // Every second-run flow passed its check: RunFlowAsync fails the fixture otherwise.
-        // A round trip leaves the screen and the route as it found them: nothing a
-        // replay could check, so it is never recorded and the model runs it again.
-        var roundTrip = runs.Second[RoundTrip];
-        Assert.Equal(("missed", "no-entry"), (roundTrip.Cache?.Mode, roundTrip.Cache?.Reason));
-        Assert.Equal(runs.Second.Values.Sum(result => result.ModelCalls), roundTrip.ModelCalls);
-        foreach (var flow in ReplayFlows.Where(entry => entry.Title != RoundTrip))
+        // A flow whose check the recording cannot use (a round trip, a resize, a second check that flips nothing) is not recorded,
+        // so the model runs it again.
+        var liveOnly = ReplayFlows.Where(flow => flow.LiveOnly).ToList();
+        var expectedLiveCalls = liveOnly.Sum(flow => runs.Second[flow.Title].ModelCalls);
+        Assert.Equal(expectedLiveCalls, runs.Second.Values.Sum(result => result.ModelCalls));
+        foreach (var flow in liveOnly)
+        {
+            var step = runs.Second[flow.Title];
+            Assert.Equal(("missed", "no-entry"), (step.Cache?.Mode, step.Cache?.Reason));
+        }
+
+        foreach (var flow in ReplayFlows.Where(entry => !entry.LiveOnly))
         {
             var step = runs.Second[flow.Title];
             Assert.Equal("self-finalized", step.Cache?.Mode);

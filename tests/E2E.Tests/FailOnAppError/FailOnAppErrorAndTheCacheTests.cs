@@ -77,7 +77,16 @@ public sealed class FailOnAppErrorAndTheCacheTests
                                     ExecutorKit.TargetFor(observation.Text, "button \"More\""),
                                     cancellationToken
                                 );
-                                return ExecutorKit.Passed("tapped More");
+                                return ExecutorKit.Passed(
+                                    "tapped More",
+                                    new ReplayCheck
+                                    {
+                                        Role = "status",
+                                        Name = "Count",
+                                        Check = "exact",
+                                        Expected = "1",
+                                    }
+                                );
                             }) { Version = "test" },
                         },
                     },

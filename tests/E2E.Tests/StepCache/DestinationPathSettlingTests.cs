@@ -8,68 +8,86 @@ using static E2E.Tests.StepCache.StepCacheHarness;
 
 namespace E2E.Tests.StepCache;
 
+/// <summary>Upstream's <c>describe('destination path settling')</c> of <c>step-cache.test.ts</c>.</summary>
 public sealed class DestinationPathSettlingTests
 {
-    /// <summary>Partial port of "self-finalizes when the recorded destination arrives after the replayed action": a replayed step's summary names no zero-turn replay.</summary>
     [Fact]
-    public async Task Self_finalizes_when_the_recorded_destination_arrives_late()
+    public async Task Allows_an_issued_number_in_a_verified_mobile_title_only_on_the_recorded_app()
     {
-        // Start on /pricing; the first read after the replay still sees /pricing (the navigation has not committed),
-        // the next sees the destination.
-        var host = MakeHost(["/pricing", "/pricing", "/customers"]);
-        host.ReplayTimeout = TimeSpan.FromSeconds(5);
-        host.Remaining = 60_000;
+        const string EndPath = "com.example / Order #4821";
+        Task<StepVerdict?> Replay(string path, string text, string? startPath = null)
+        {
+            startPath ??= "com.example / Cart";
+            return MakeSession(
+                    EntryContext(
+                        startPath: startPath,
+                        endPath: EndPath,
+                        verify:
+                        [
+                            new ReplayCheck
+                            {
+                                Role = "heading",
+                                Check = "pattern",
+                                Expected = "Order #{integer}",
+                            },
+                        ]
+                    ),
+                    MakeHost([startPath, path], [], [SavedMarker with { Role = "heading", Text = text }])
+                )
+                .BeginAsync();
+        }
 
-        var verdict = await MakeSession(EntryContext(endPath: "/customers"), host).BeginAsync();
-
-        Assert.Equal(StepVerdictStatus.Passed, verdict?.Status);
+        Assert.Equal(StepVerdictStatus.Passed, (await Replay("com.example / Order #4822", "Order #4822"))?.Status);
+        Assert.Null(await Replay("com.other / Order #4822", "Order #4822"));
+        Assert.Null(await Replay("com.example / Order #4822", "Order #4822", EndPath));
+        Assert.Null(await Replay("com.example / Order #4822", "Order #4823"));
+        Assert.Null(await Replay("com.example / Order #4822", "Order cancelled"));
     }
 
-    /// <summary>Upstream's "keeps looking past the backoff for a destination that commits late, up to the path timeout", on a fake clock.</summary>
     [Fact]
-    public async Task Keeps_looking_past_the_backoff_for_a_destination_that_commits_late_up_to_the_path_timeout()
+    public async Task Polls_for_a_late_destination_up_to_the_assertion_timeout_and_respects_a_tighter_step_budget()
     {
-        // The destination commits 8 s after the step starts: after the backoff's last listed delay, inside its 15 s bound.
-        StepHost Late(AutoAdvanceClock clock, TimeSpan arrives)
+        StepHost HostFor(AutoAdvanceClock clock, double arrivesMs, int remainingMs)
         {
-            var started = clock.GetUtcNow();
-            var host = MakeHost(clock, ["/pricing"]);
-            host.Capture = _ => new Observation
+            var start = clock.GetUtcNow();
+            var host = MakeHost(clock, []);
+            host.Capture = _ =>
             {
-                Route = clock.GetUtcNow() - started < arrives ? "/pricing" : "/customers",
-                Roots = [],
+                var elapsed = (clock.GetUtcNow() - start).TotalMilliseconds;
+                return new Observation
+                {
+                    Route = elapsed < arrivesMs ? "/pricing" : "/customers",
+                    Roots = elapsed < arrivesMs ? [] : [SavedMarker],
+                };
             };
-            host.ReplayTimeout = TimeSpan.FromSeconds(15);
-            host.Remaining = 60_000;
+            host.Remaining = remainingMs;
             return host;
         }
 
-        var verdict = await MakeSession(
+        var arrivedClock = new AutoAdvanceClock();
+        var arrived = await MakeSession(
                 EntryContext(endPath: "/customers"),
-                Late(new AutoAdvanceClock(), TimeSpan.FromSeconds(8))
+                HostFor(arrivedClock, 8_000, 60_000),
+                assertionTimeout: TimeSpan.FromSeconds(9)
             )
             .BeginAsync();
-        Assert.Equal(StepVerdictStatus.Passed, verdict?.Status);
+        Assert.Equal(StepVerdictStatus.Passed, arrived?.Status);
+        Assert.Contains("zero-turn", arrived?.Summary, StringComparison.Ordinal);
 
-        var never = new AutoAdvanceClock();
-        var neverStarted = never.GetUtcNow();
-        var session = MakeSession(EntryContext(endPath: "/customers"), Late(never, TimeSpan.MaxValue));
-        Assert.Null(await session.BeginAsync());
-        Assert.Equal(ReplayHandOffReason.EndMismatch, session.ReplayedPrefix?.StopReason);
-        Assert.True(never.GetUtcNow() - neverStarted > TimeSpan.FromSeconds(12));
-        Assert.True(never.GetUtcNow() - neverStarted <= TimeSpan.FromSeconds(15.1));
-    }
+        var neverClock = new AutoAdvanceClock();
+        var neverHost = HostFor(neverClock, double.PositiveInfinity, 60_000);
+        var neverStart = neverClock.GetUtcNow();
+        var timedOut = MakeSession(EntryContext(endPath: "/customers"), neverHost);
+        Assert.Null(await timedOut.BeginAsync());
+        Assert.Equal(ReplayHandOffReason.EndMismatch, timedOut.ReplayedPrefix?.StopReason);
+        Assert.Equal(TimeSpan.FromSeconds(5), neverClock.GetUtcNow() - neverStart);
 
-    [Fact]
-    public async Task Still_hands_off_when_the_destination_never_arrives_within_the_budget()
-    {
-        var host = MakeHost(["/pricing", "/pricing", "/pricing", "/pricing"]);
-        host.ReplayTimeout = TimeSpan.FromMilliseconds(250);
-        host.Remaining = 60_000;
-        var session = MakeSession(EntryContext(endPath: "/customers"), host);
-
-        Assert.Null(await session.BeginAsync());
-
-        Assert.Equal(ReplayHandOffReason.EndMismatch, session.ReplayedPrefix?.StopReason);
+        var tightClock = new AutoAdvanceClock();
+        var tightHost = HostFor(tightClock, double.PositiveInfinity, 250);
+        var tightStart = tightClock.GetUtcNow();
+        var tight = MakeSession(EntryContext(endPath: "/customers"), tightHost);
+        Assert.Null(await tight.BeginAsync());
+        Assert.Equal(ReplayHandOffReason.EndMismatch, tight.ReplayedPrefix?.StopReason);
+        Assert.True(tightClock.GetUtcNow() - tightStart < TimeSpan.FromSeconds(1));
     }
 }

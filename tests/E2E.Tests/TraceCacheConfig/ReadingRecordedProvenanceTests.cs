@@ -39,6 +39,7 @@ public sealed class ReadingRecordedProvenanceTests
             Route = "/",
             EndRoute = "/customers",
             Actions = [new RecordedAction { Kind = "navigate", Url = "/customers" }],
+            Verify = [new ReplayCheck { Text = "Done", Check = "visible" }],
         };
         var document = JsonSerializer.SerializeToNode(entry, JsonDefaults.Options)!.AsObject();
         Assert.NotNull(TraceRead.ReadTraceEntry(document));

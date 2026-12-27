@@ -26,7 +26,8 @@ internal sealed record TraceCacheKey(
     string Agent,
     string AgentContextDigest,
     string PolicyVersion,
-    string? Actor = null
+    string? Actor = null,
+    string? PreviousKey = null
 )
 {
     /// <summary>The key as the JSON object that is hashed.</summary>
@@ -55,6 +56,12 @@ internal sealed record TraceCacheKey(
         if (Actor is not null)
         {
             json["actor"] = Actor;
+        }
+
+        // The hash of the previous act's key in the attempt, so changing an earlier prompt invalidates later recordings.
+        if (PreviousKey is not null)
+        {
+            json["previousKey"] = PreviousKey;
         }
 
         return json;
@@ -88,8 +95,11 @@ internal sealed record TraceCacheKeyParts(
 /// </summary>
 internal static class Identity
 {
-    /// <summary>Upstream's <c>TraceCacheKind</c>: only <c>act</c> is cached.</summary>
+    /// <summary>Upstream's <c>TraceCacheKind</c>: only <c>act</c> is cached; an assertion recording is a second kind an assertion cache reads.</summary>
     public const string ActKind = "act";
+
+    /// <summary>Upstream's <c>TraceCacheKind</c> for an assertion recording.</summary>
+    public const string AssertKind = "assert";
 
     /// <summary>
     /// Normalizes one instruction before digesting it: CRLF and CR become LF, the text is NFC-normalized, and leading and trailing
@@ -146,8 +156,8 @@ internal static class Identity
         };
     }
 
-    /// <summary>Assembles one key.</summary>
-    public static TraceCacheKey BuildTraceCacheKey(TraceCacheKeyParts parts) =>
+    /// <summary>Assembles one key. <paramref name="previousKey"/> is the hash of the previous act's key in the attempt, when there was one.</summary>
+    public static TraceCacheKey BuildTraceCacheKey(TraceCacheKeyParts parts, string? previousKey = null) =>
         new(
             "0.1",
             Trace.TraceSchemaVersion,
@@ -164,7 +174,8 @@ internal static class Identity
             parts.Agent.Name,
             Ids.Sha256Hex(parts.Agent.Context ?? ""),
             parts.PolicyVersion,
-            parts.Actor
+            parts.Actor,
+            previousKey
         );
 
     /// <summary>SHA-256/JCS of one key, used as both the entry digest and its file name.</summary>
@@ -198,8 +209,57 @@ internal static class Identity
     };
 
     /// <summary>
+    /// Upstream's <c>callDigest</c>: one opaque digest naming a recorded call for a store that keeps only its human labels, or null when the
+    /// entry is too old to name its call. A source entry stores the digest itself.
+    /// </summary>
+    public static string? CallDigest(CacheEntry? step)
+    {
+        if (step is null)
+        {
+            return null;
+        }
+
+        if (step.CallDigest is not null)
+        {
+            return step.CallDigest;
+        }
+
+        if (step.Instruction is null || step.ParamsDigest is null || step.CallIndex is null || step.Agent is null)
+        {
+            return null;
+        }
+
+        return Ids.CanonicalDigest(
+            new JsonArray(
+                step.Test,
+                step.TargetId,
+                InstructionDigest(step.Instruction),
+                step.ParamsDigest,
+                step.CallIndex.Value,
+                step.Agent,
+                step.IdentityDigest,
+                step.Actor
+            )
+        );
+    }
+
+    /// <summary>
+    /// Upstream's <c>contextFingerprint</c>: a short fingerprint of each key context field, one 8-character hash each, as a store's own
+    /// context field keeps it.
+    /// </summary>
+    public static string ContextFingerprint(TraceKeyContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return string.Concat(
+            Trace.KeyContextFields.Select(field =>
+                Ids.Sha256Hex(Convert.ToString(field.Get(context), CultureInfo.InvariantCulture) ?? "")[..8]
+            )
+        );
+    }
+
+    /// <summary>
     /// What differs between the context an entry was recorded under and this run's: <c>the engine (web -> mobile)</c>, <c>the app's
-    /// identity ...</c>. Empty when nothing differs or the entry recorded no context.
+    /// identity ...</c>. Empty when nothing differs or the entry recorded no context. A fingerprint string names fields without their values.
     /// </summary>
     public static IReadOnlyList<string> KeyContextChanges(TraceKeyContext? recorded, TraceKeyContext now)
     {
@@ -220,6 +280,26 @@ internal static class Identity
 
             var (name, shown) = KeyContextWords[field];
             changes.Add(shown ? string.Create(CultureInfo.InvariantCulture, $"{name} ({before} -> {after})") : name);
+        }
+
+        return changes;
+    }
+
+    /// <summary>Upstream's <c>keyContextChanges</c> for a context stored as a fingerprint string.</summary>
+    public static IReadOnlyList<string> KeyContextChanges(string recordedFingerprint, TraceKeyContext now)
+    {
+        var current = ContextFingerprint(now);
+        var changes = new List<string>();
+        for (var index = 0; index < Trace.KeyContextFields.Count; index++)
+        {
+            var from = index * 8;
+            if (
+                recordedFingerprint.Length < from + 8
+                || recordedFingerprint.Substring(from, 8) != current.Substring(from, 8)
+            )
+            {
+                changes.Add(KeyContextWords[Trace.KeyContextFields[index].Field].Name);
+            }
         }
 
         return changes;

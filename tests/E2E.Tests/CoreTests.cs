@@ -8,6 +8,17 @@ namespace E2E.Tests;
 
 public sealed class CoreTests
 {
+    private static ModelResponse DoneWithVerify(string summary, params object[] verify) =>
+        ModelResponses.Call(
+            E2E.VerdictTool.Name,
+            new
+            {
+                status = "passed",
+                summary,
+                verify,
+            }
+        );
+
     [Fact]
     public async Task Role_and_name_match_one_button()
     {
@@ -272,7 +283,15 @@ public sealed class CoreTests
                 actCalls++;
                 if (text.Contains("Tapped", StringComparison.Ordinal))
                 {
-                    return ModelResponses.Done("passed", "Upgraded to Pro.");
+                    return DoneWithVerify(
+                        "Upgraded to Pro.",
+                        new
+                        {
+                            role = "status",
+                            name = "Pro",
+                            check = "visible",
+                        }
+                    );
                 }
 
                 return ModelResponses.Tap("button", "Upgrade to Pro");
@@ -298,39 +317,44 @@ public sealed class CoreTests
     }
 
     [Fact]
-    public async Task A_key_press_on_the_focused_control_replays()
+    public async Task A_key_press_on_a_control_replays()
     {
         var directory = TempCache();
         static DocumentWorld World() => new DocumentWorld().Map("/todos", page =>
             {
-                var status = page.Status("Empty");
-                page.Roots.Add(
-                    new DocumentElement
-                    {
-                        Role = "textbox",
-                        Name = "New todo",
-                        OnFill = value => status.Name = status.Text = "Typed " + value,
-                    }
-                );
+                var status = page.Status("Not saved");
+                page.Button("Save", () => status.Name = status.Text = "Saved");
             });
-        var model = new ScriptedModel(request =>
-        {
-            var text = string.Join('\n', request.Messages.Select(message => message.Content));
-            if (text.Contains("Pressed Enter", StringComparison.Ordinal))
+        var turn = 0;
+        var model = new ScriptedModel(_ =>
+            turn++ switch
             {
-                return ModelResponses.Done("passed", "Added.");
+                0 => ModelResponses.Call(
+                    "press",
+                    new
+                    {
+                        role = "button",
+                        name = "Save",
+                        key = "Enter",
+                    }
+                ),
+                _ => DoneWithVerify(
+                    "Saved.",
+                    new
+                    {
+                        role = "status",
+                        name = "Saved",
+                        check = "visible",
+                    }
+                ),
             }
-
-            return text.Contains("Typed into", StringComparison.Ordinal)
-                ? ModelResponses.Call("press", new { key = "Enter" })
-                : ModelResponses.Fill("textbox", "New todo", "Buy milk");
-        });
+        );
 
         async Task Body(TestContext ctx)
         {
             await ctx.Screen.NavigateAsync("/todos");
-            await ctx.Agent.ActAsync("add the todo Buy milk");
-            await Expect.That(ctx.Screen.GetByRole("status")).ToHaveTextAsync("Typed Buy milk");
+            await ctx.Agent.ActAsync("save the todo");
+            await Expect.That(ctx.Screen.GetByRole("status")).ToHaveTextAsync("Saved");
         }
 
         var first = await RunAsync(Body, World(), model, directory);
@@ -409,7 +433,15 @@ public sealed class CoreTests
         {
             var text = string.Join('\n', request.Messages.Select(message => message.Content));
             return text.Contains("Tapped", StringComparison.Ordinal)
-                ? ModelResponses.Done("passed", "Added.")
+                ? DoneWithVerify(
+                    "Added.",
+                    new
+                    {
+                        role = "status",
+                        name = "Added two",
+                        check = "visible",
+                    }
+                )
                 : ModelResponses.Tap("button", "Add two");
         });
 
@@ -451,7 +483,15 @@ public sealed class CoreTests
         {
             var text = string.Join('\n', request.Messages.Select(message => message.Content));
             return text.Contains("Double-tapped", StringComparison.Ordinal)
-                ? ModelResponses.Done("passed", "Editing.")
+                ? DoneWithVerify(
+                    "Editing.",
+                    new
+                    {
+                        role = "status",
+                        name = "Editing Buy milk",
+                        check = "visible",
+                    }
+                )
                 : ModelResponses.Call("double_tap", new { role = "button", name = "Buy milk" });
         });
 
@@ -504,7 +544,15 @@ public sealed class CoreTests
             modelCalls++;
             var text = string.Join('\n', request.Messages.Select(message => message.Content));
             return text.Contains("Tapped", StringComparison.Ordinal)
-                ? ModelResponses.Done("passed", "Upgraded to Pro.")
+                ? DoneWithVerify(
+                    "Upgraded to Pro.",
+                    new
+                    {
+                        role = "status",
+                        name = "Pro",
+                        check = "visible",
+                    }
+                )
                 : ModelResponses.Tap("button", "Upgrade to Pro");
         });
 
@@ -686,7 +734,16 @@ public sealed class CoreTests
                 var text = string.Join('\n', request.Messages.Select(message => message.Content));
                 if (text.Contains("Typed into", StringComparison.Ordinal))
                 {
-                    return ModelResponses.Done("passed", "filled");
+                    return DoneWithVerify(
+                        "filled",
+                        new
+                        {
+                            role = "textbox",
+                            name = "Email",
+                            check = "value",
+                            expected = email,
+                        }
+                    );
                 }
 
                 return ModelResponses.Call(
@@ -808,19 +865,31 @@ public sealed class CoreTests
             finish.Hidden = true;
         });
         var actCalls = 0;
-        var model = new ScriptedModel(request =>
-        {
-            actCalls++;
-            var text = string.Join('\n', request.Messages.Select(message => message.Content));
-            if (text.Contains("Tapped", StringComparison.Ordinal))
+        var model = new ScriptedModel(_ =>
+            actCalls++ switch
             {
-                return ModelResponses.Done("passed", "advanced");
+                0 => ModelResponses.Tap("button", "Next"),
+                1 => DoneWithVerify(
+                    "advanced",
+                    new
+                    {
+                        role = "button",
+                        name = "Finish",
+                        check = "visible",
+                    }
+                ),
+                2 => ModelResponses.Tap("button", "Finish"),
+                _ => DoneWithVerify(
+                    "advanced",
+                    new
+                    {
+                        role = "status",
+                        name = "Done",
+                        check = "visible",
+                    }
+                ),
             }
-
-            return text.Contains("button \"Next\"", StringComparison.Ordinal)
-                ? ModelResponses.Tap("button", "Next")
-                : ModelResponses.Tap("button", "Finish");
-        });
+        );
 
         async Task Body(TestContext ctx)
         {

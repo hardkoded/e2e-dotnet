@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using E2E.Engine;
 
 namespace E2E;
@@ -119,6 +120,28 @@ public class StepExecutorContext
 
     /// <summary>Present when a cached replay ran part of this step before it handed the step over.</summary>
     public ReplayedPrefix? ReplayedPrefix { get; init; }
+
+    /// <summary>
+    /// When recording, turns the model's observations into durable replay checks. A rejection names what to fix, so the agent can
+    /// correct it. Null when the step is not recorded.
+    /// </summary>
+    public RecordChecksDelegate? RecordChecks { get; init; }
+
+    private readonly bool _verifyOnly;
+
+    /// <summary>
+    /// True when a cached replay already ran this step's actions and its checks did not confirm the outcome, or when a recording step's
+    /// verify proposal was rejected: the executor judges, without acting, whether the step's outcome holds on the current screen. The
+    /// harness refuses every mutating action of such a step.
+    /// </summary>
+    public bool VerifyOnly
+    {
+        get => VerifyOnlyNow();
+        init => _verifyOnly = value;
+    }
+
+    /// <summary>The live answer of <see cref="VerifyOnly"/>: a cache session may begin rejecting actions after the context was built.</summary>
+    protected virtual bool VerifyOnlyNow() => _verifyOnly;
 
     /// <summary>The model the agent's entry is configured with, or the one the executor brought. Null when there is none.</summary>
     public IAgentModel? Model { get; init; }
@@ -927,7 +950,30 @@ internal static class ReplayHandOffReasons
 /// <param name="Status">How the step ended.</param>
 /// <param name="Summary">What happened, in a sentence or two. Never empty.</param>
 /// <param name="ErrorCode">The agent error code, such as <c>ASSERTION_FAILED</c>. A passed verdict carries none.</param>
-public readonly record struct StepVerdict(StepVerdictStatus Status, string Summary, string? ErrorCode = null);
+/// <param name="Verify">
+/// Passed <c>act</c> verdicts on a step with <see cref="StepExecutorContext.RecordChecks"/> only: up to six checks of the screen the
+/// step ended on, which a cached replay of the step must pass. The harness validates them and caches no replay when they are missing or
+/// invalid; the verdict itself stands either way.
+/// </param>
+public readonly record struct StepVerdict(
+    StepVerdictStatus Status,
+    string Summary,
+    string? ErrorCode = null,
+    IReadOnlyList<ReplayCheck>? Verify = null
+);
+
+/// <summary>
+/// What a <see cref="StepExecutorContext.RecordChecks"/> proposal answers: the checks it accepted, or why the proposal was rejected
+/// (upstream's <c>ReplayCheck[] | string</c>).
+/// </summary>
+public readonly record struct ReplayCheckDecision(IReadOnlyList<ReplayCheck>? Checks, string? Rejection = null)
+{
+    /// <summary>A proposal the session rejected, with the reason the agent reads.</summary>
+    public static ReplayCheckDecision Reject(string rejection) => new(null, rejection);
+}
+
+/// <summary>Upstream's <c>StepExecutorContext['recordChecks']</c>: turns a proposed verify list into durable checks, or a rejection.</summary>
+public delegate ReplayCheckDecision RecordChecksDelegate(JsonNode? proposal);
 
 /// <summary>Upstream's <c>StepVerdict.status</c>.</summary>
 public enum StepVerdictStatus

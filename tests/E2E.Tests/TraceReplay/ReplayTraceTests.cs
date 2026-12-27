@@ -44,31 +44,91 @@ public sealed class ReplayTraceTests
     }
 
     [Fact]
-    public async Task Looks_at_the_screen_before_a_free_action_that_follows_another_one_only_while_the_caller_asks()
+    public async Task Honors_an_edited_path_before_a_first_key_press()
     {
-        RecordedAction[] free =
-        [
-            new() { Kind = "navigate", Url = "/newsletter" },
+        var host = MakeHost();
+        host.Remaining = 50;
+        var recorded = new RecordedAction
+        {
+            Kind = "pressKey",
+            Key = "Enter",
+            Summary = "submit",
+            OnPath = "/checkout",
+        };
+
+        var outcome = await Replay.ReplayTrace(
+            host,
+            [recorded],
+            new ReplayOptions { Initial = Prepare(Screen([], route: "/other"), global::E2E.Internal.Redactor.None) }
+        );
+
+        Assert.False(outcome.Completed);
+        Assert.Empty(host.Calls);
+    }
+
+    [Fact]
+    public async Task Waits_through_a_redirect_and_only_acts_on_the_record_this_run_started_on()
+    {
+        var taps = new List<object?>();
+        var host = MakeHost(
+            onAction: (name, detail) =>
+            {
+                if (name == "tap")
+                {
+                    taps.Add(detail);
+                }
+            }
+        );
+        var tap = new RecordedAction
+        {
+            Kind = "tap",
+            Summary = "tap button \"Upgrade\"",
+            Role = "button",
+            Name = "Upgrade",
+            OnPath = "/accounts/41",
+        };
+        var current = Screen([Upgrade], route: "/accounts/42");
+        var previous = Screen(
+            [new SemanticNode(new NodeRef("other", ""), Role: "button", Name: "Upgrade")],
+            route: "/accounts/41"
+        );
+        var screens = new Queue<Observation>([previous, current]);
+        host.Capture = () => screens.Count > 0 ? screens.Dequeue() : current;
+        var result = await Replay.ReplayTrace(
+            host,
+            [new RecordedAction { Kind = "back", Summary = "return to account" }, tap],
+            new ReplayOptions
+            {
+                Initial = Prepare(current, global::E2E.Internal.Redactor.None),
+                StartPath = "/accounts/41",
+            }
+        );
+        Assert.True(result.Completed);
+        Assert.Equal(new object?[] { "n1" }, taps);
+
+        screens.Enqueue(current);
+        screens.Enqueue(previous);
+        var explicitActions = new RecordedAction[]
+        {
             new()
             {
-                Kind = "typeText",
-                Value = "a@b.c",
-                Replace = false,
+                Kind = "navigate",
+                Summary = "open account 41",
+                Url = "/accounts/41",
             },
-            new() { Kind = "pressKey", Key = "Enter" },
-        ];
-        var asking = MakeHost();
-        var asked = 0;
-
-        // The caller has seen its route after the first look, and asks no more.
-        await Replay.ReplayTrace(asking, free, new ReplayOptions { LooksBeforeFree = () => ++asked == 1 });
-
-        Assert.Equal(["navigate", "typeText", "pressKey"], asking.Calls);
-        Assert.Single(asking.Looks);
-        Assert.Equal(2, asked);
-        var silent = MakeHost();
-        await Replay.ReplayTrace(silent, free);
-        Assert.Empty(silent.Looks);
+            tap,
+        };
+        var redirected = await Replay.ReplayTrace(
+            host,
+            explicitActions,
+            new ReplayOptions
+            {
+                Initial = Prepare(current, global::E2E.Internal.Redactor.None),
+                StartPath = "/accounts/41",
+            }
+        );
+        Assert.True(redirected.Completed);
+        Assert.Equal(new object?[] { "n1", "other" }, taps);
     }
 
     [Fact]
@@ -111,6 +171,7 @@ public sealed class ReplayTraceTests
                 SettleMode.HeldStill,
                 SettleMode.HeldStill,
                 SettleMode.AfterChange,
+                SettleMode.HeldStill,
                 SettleMode.AfterChange,
                 SettleMode.HeldStill,
                 SettleMode.HeldStill,
@@ -368,6 +429,23 @@ public sealed class ReplayTraceTests
     }
 
     [Fact]
+    public async Task Does_not_tap_a_target_first_seen_after_the_relocation_deadline()
+    {
+        var host = MakeHost();
+        host.Capture = () =>
+        {
+            ((AutoAdvanceClock)host.Time).AdvanceBy(TimeSpan.FromMilliseconds(15_001));
+            return Screen([Upgrade]);
+        };
+
+        var outcome = await Replay.ReplayTrace(host, [TapUpgrade]);
+
+        Assert.False(outcome.Completed);
+        Assert.Equal(0, outcome.Executed);
+        Assert.Empty(host.Calls);
+    }
+
+    [Fact]
     public async Task Diverges_with_target_not_found_when_relocation_never_matches()
     {
         var host = MakeHost([Email]);
@@ -378,7 +456,7 @@ public sealed class ReplayTraceTests
         Assert.Equal(0, outcome.Executed);
         Assert.Equal(ReplayHandOffReason.TargetNotFound, outcome.StopReason);
         // One look, then a retry after each backoff delay until the 15 s relocation deadline.
-        Assert.Equal(33, host.Observations);
+        Assert.Equal(32, host.Observations);
     }
 
     [Fact]

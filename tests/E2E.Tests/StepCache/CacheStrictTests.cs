@@ -15,24 +15,29 @@ public sealed class CacheStrictTests
     private static CacheContext Strict(CacheContext context) => context.Under(strict: true);
 
     [Fact]
-    public async Task Fails_a_step_whose_recording_diverged_instead_of_handing_it_off_and_keeps_the_cache_detail()
+    public async Task Fails_diverged_malformed_and_wrong_context_recordings_with_REPLAY_STALE_and_missed_cacheInfo()
     {
-        var context = Strict(EntryContext(endPath: "/customers", endAnchors: [SavedAnchor]));
-        var session = MakeSession(context, MakeHost(["/pricing", "/customers"]));
-
-        var error = await Assert.ThrowsAsync<AgentException>(session.BeginAsync);
-
+        var diverged = MakeSession(
+            Strict(EntryContext(endPath: "/customers", verify: [SavedCheck])),
+            MakeHost(["/pricing", "/customers"])
+        );
+        var error = await Assert.ThrowsAsync<AgentException>(diverged.BeginAsync);
         Assert.Equal("REPLAY_STALE", error.Code);
         Assert.Equal(
             ("missed", "end-mismatch", 1),
-            (session.CacheInfo?.Mode, session.CacheInfo?.Reason, session.CacheInfo?.ReplayedActions)
+            (diverged.CacheInfo?.Mode, diverged.CacheInfo?.Reason, diverged.CacheInfo?.ReplayedActions)
         );
-    }
 
-    [Fact]
-    public async Task Fails_an_entry_it_cannot_read_and_a_recording_made_on_another_screen()
-    {
-        var malformed = new CacheEntry { Schema = FileStepCache.SchemaVersion, Actions = [] };
+        var navigate = 0;
+        var satisfiedHost = MakeHost(["/customers"], [SavedMarker]);
+        satisfiedHost.OnNavigate = _ => navigate++;
+        var satisfied = MakeSession(Strict(EntryContext(endPath: "/customers")), satisfiedHost);
+        Assert.Equal("REPLAY_STALE", (await Assert.ThrowsAsync<AgentException>(satisfied.BeginAsync)).Code);
+        Assert.Equal("end-mismatch", satisfied.CacheInfo?.Reason);
+        Assert.Equal(0, satisfied.CacheInfo?.ReplayedActions);
+        Assert.Equal(0, navigate);
+
+        var malformed = new CacheEntry { Schema = 1, Actions = [] };
         var unreadable = MakeSession(Strict(FakeContext(() => new CacheLookup { Entry = malformed })), MakeHost(["/"]));
         Assert.Equal("REPLAY_STALE", (await Assert.ThrowsAsync<AgentException>(unreadable.BeginAsync)).Code);
 
@@ -45,29 +50,14 @@ public sealed class CacheStrictTests
     }
 
     [Fact]
-    public async Task Fails_a_step_with_no_recording_saying_how_to_record_it()
+    public async Task Fails_truncated_and_gap_recordings_with_REPLAY_MISSING_rewrite_advice_and_partial_progress()
     {
-        var session = MakeSession(Strict(FakeContext(() => new CacheLookup { Reason = "no-entry" })), MakeHost(["/"]));
-
-        var error = await Assert.ThrowsAsync<AgentException>(session.BeginAsync);
-
-        Assert.Equal("REPLAY_MISSING", error.Code);
-        Assert.Contains(
-            "this step has no recording, and cache.strict hands no step to the agent; record it",
-            error.Message,
-            StringComparison.Ordinal
-        );
-        Assert.Equal(("missed", "no-entry"), (session.CacheInfo?.Mode, session.CacheInfo?.Reason));
-    }
-
-    [Fact]
-    public async Task Fails_a_recording_that_never_replays_whole_saying_to_rewrite_the_step_rather_than_record_it_again()
-    {
+        var tapUpgrade = Tap("button", "Upgrade");
         var truncated = MakeSession(
             Strict(
                 EntryContext(
                     startPath: "/pricing",
-                    actions: [.. Enumerable.Range(0, 50).Select(_ => Tap("button", "Upgrade"))],
+                    actions: [.. Enumerable.Range(0, 50).Select(_ => tapUpgrade)],
                     truncated: true
                 )
             ),
@@ -78,56 +68,32 @@ public sealed class CacheStrictTests
         Assert.Contains("split the step into smaller goals", cut.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("record it", cut.Message, StringComparison.Ordinal);
 
-        var gap = MakeSession(
+        var gapSession = MakeSession(
             Strict(
                 EntryContext(
                     startPath: "/pricing",
-                    actions: [new RecordedAction { Kind = "tool", Summary = "call create_invoice" }]
+                    actions:
+                    [
+                        Navigate("/customers"),
+                        new RecordedAction { Kind = "tool", Summary = "call create_invoice" },
+                    ]
                 )
             ),
-            MakeHost(["/pricing"])
+            MakeHost(["/pricing", "/customers"])
         );
-        var stopped = await Assert.ThrowsAsync<AgentException>(gap.BeginAsync);
+        var stopped = await Assert.ThrowsAsync<AgentException>(gapSession.BeginAsync);
         Assert.Equal("REPLAY_MISSING", stopped.Code);
         Assert.Contains("reaches an action that never replays (gap)", stopped.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("record it", stopped.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task Reports_a_replay_that_stopped_partway_as_missed_with_how_far_it_got_since_no_agent_took_over()
-    {
-        var context = Strict(
-            EntryContext(
-                startPath: "/pricing",
-                actions: [Navigate("/customers"), new RecordedAction { Kind = "tool", Summary = "call create_invoice" }]
-            )
-        );
-        var session = MakeSession(context, MakeHost(["/pricing", "/customers"]));
-
-        var error = await Assert.ThrowsAsync<AgentException>(session.BeginAsync);
-
-        Assert.Equal("REPLAY_MISSING", error.Code);
         Assert.Equal(
             ("missed", "gap", 1, 2),
             (
-                session.CacheInfo?.Mode,
-                session.CacheInfo?.Reason,
-                session.CacheInfo?.ReplayedActions,
-                session.CacheInfo?.TotalActions
+                gapSession.CacheInfo?.Mode,
+                gapSession.CacheInfo?.Reason,
+                gapSession.CacheInfo?.ReplayedActions,
+                gapSession.CacheInfo?.TotalActions
             )
         );
-    }
-
-    [Fact]
-    public async Task Keeps_the_stale_entry_it_failed_on_so_the_next_strict_run_fails_on_it_too()
-    {
-        var context = Strict(EntryContext(endPath: "/customers", endAnchors: [SavedAnchor]));
-        var session = MakeSession(context, MakeHost(["/pricing", "/customers"]));
-
-        await Assert.ThrowsAsync<AgentException>(session.BeginAsync);
-        await session.ConcludeAsync(StepOutcome.Failed);
-
-        Assert.Empty(context.Deleted);
     }
 
     [Fact]
@@ -150,11 +116,39 @@ public sealed class CacheStrictTests
     }
 
     [Fact]
+    public async Task Fails_a_step_with_no_recording_saying_how_to_record_it()
+    {
+        var session = MakeSession(Strict(NoEntry()), MakeHost(["/"]));
+
+        var error = await Assert.ThrowsAsync<AgentException>(session.BeginAsync);
+
+        Assert.Equal("REPLAY_MISSING", error.Code);
+        Assert.Contains(
+            "this step has no recording, and cache.strict hands no step to the agent; record it",
+            error.Message,
+            StringComparison.Ordinal
+        );
+        Assert.Equal(("missed", "no-entry"), (session.CacheInfo?.Mode, session.CacheInfo?.Reason));
+    }
+
+    [Fact]
+    public async Task Keeps_the_stale_entry_it_failed_on_so_the_next_strict_run_fails_on_it_too()
+    {
+        var context = Strict(EntryContext(endPath: "/customers", verify: [SavedCheck]));
+        var session = MakeSession(context, MakeHost(["/pricing", "/customers"]));
+
+        await Assert.ThrowsAsync<AgentException>(session.BeginAsync);
+        await session.ConcludeAsync(StepOutcome.Failed);
+
+        Assert.Empty(context.Deleted);
+    }
+
+    [Fact]
     public async Task Replays_a_recording_that_still_holds_as_it_always_does()
     {
-        var context = Strict(EntryContext(endPath: "/customers", endAnchors: [SavedAnchor]));
+        var context = Strict(EntryContext(endPath: "/customers", verify: [SavedCheck]));
 
-        var verdict = await MakeSession(context, MakeHost(["/pricing", "/customers"], [SavedMarker])).BeginAsync();
+        var verdict = await MakeSession(context, MakeHost(["/pricing", "/customers"], [], [SavedMarker])).BeginAsync();
 
         Assert.Equal(StepVerdictStatus.Passed, verdict?.Status);
     }

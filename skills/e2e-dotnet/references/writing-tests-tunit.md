@@ -57,13 +57,14 @@ public sealed class BillingTests : E2ETest
 - TUnit builds a new instance of the class for each test. A before-test hook
   of `E2ETest` starts one engine session, so every test gets a fresh browser
   context. An after-test hook commits the replay cache from the TUnit result:
-  a pass or a skip records verified acts, a failure evicts the unverified
-  ones, and a cancelled test leaves the cache alone.
+  a pass or a skip records the completed acts whose replay checks passed, a
+  failure evicts the unconfirmed ones, and a cancelled test leaves the cache
+  alone.
 - Your own `[Before(Test)]` hook runs after the session starts, and your own
   `[After(Test)]` hook runs before the session is committed. A check in an
-  `[After(Test)]` hook after a failure verifies nothing. When the body passes
+  `[After(Test)]` hook after a failure confirms nothing. When the body passes
   and your `[After(Test)]` hook throws, TUnit fails the test, and the session
-  is committed with that failure (the unverified acts are evicted), as in the
+  is committed with that failure (the unconfirmed acts are evicted), as in the
   other adapters. The commit waits for TUnit's end-of-test event, because the
   hook's failure is in the test result only then.
 - The first attempt can replay. The attempts of `[Retry]` run live and still

@@ -89,7 +89,7 @@ Hard wire ceiling on one entry, on both the read and the write path (upstream's 
 
 
 ```csharp
-public const int SchemaVersion = 1
+public const int SchemaVersion = 2
 ```
 
 

@@ -5,6 +5,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using E2E.Engine;
+using E2E.Internal;
 using static E2E.Tests.StepCache.StepCachePipelineTests;
 
 namespace E2E.Tests.TraceTemplate;
@@ -30,17 +31,12 @@ public sealed class TemplateTraceAndExpandTraceTests
 
     private static Dictionary<string, SemanticNode> NoNodes => new(StringComparer.Ordinal);
 
-    private static Dictionary<string, SemanticNode> Nodes(params SemanticNode[] nodes) =>
-        nodes.ToDictionary(node => node.Ref.Id, StringComparer.Ordinal);
-
     private static SemanticNode Node(
         string id,
         string? role = null,
         string? name = null,
         string? text = null,
-        string? value = null,
         string? testId = null,
-        string? placeholder = null,
         params SemanticNode[] children
     ) =>
         new(
@@ -48,33 +44,9 @@ public sealed class TemplateTraceAndExpandTraceTests
             Role: role,
             Name: name,
             Text: text,
-            Value: value,
             TestId: testId,
-            Attributes: placeholder is null ? null : new Dictionary<string, string> { ["placeholder"] = placeholder },
             Children: children.Length == 0 ? null : children
         );
-
-    private static RecordedTarget Target(
-        string? role = null,
-        string? name = null,
-        string? text = null,
-        string? value = null,
-        string? testId = null,
-        string? placeholder = null,
-        string? within = null,
-        List<string>? states = null
-    ) =>
-        new()
-        {
-            Role = role,
-            Name = name,
-            Text = text,
-            Value = value,
-            TestId = testId,
-            Placeholder = placeholder,
-            Within = within,
-            States = states,
-        };
 
     private static RecordedAction Fill(string role, string name, string? param = null, string? within = null) =>
         new()
@@ -124,19 +96,25 @@ public sealed class TemplateTraceAndExpandTraceTests
             Summary = $"created {name}",
             Route = "/companies",
             EndRoute = "/companies/123",
-            Appeared = [new RecordedTarget { Role = "heading", Name = name }],
+            Verify =
+            [
+                new ReplayCheck
+                {
+                    Role = "heading",
+                    Name = name,
+                    Check = "visible",
+                },
+            ],
         };
 
     private static CacheEntry With(
         CacheEntry entry,
-        List<RecordedTarget>? appeared = null,
-        List<RecordedTarget>? gone = null,
+        List<ReplayCheck>? verify = null,
         List<RecordedAction>? actions = null
     )
     {
         var copy = entry.Copy();
-        copy.Appeared = appeared ?? copy.Appeared;
-        copy.Gone = gone ?? copy.Gone;
+        copy.Verify = verify ?? copy.Verify;
         copy.Actions = actions ?? copy.Actions;
         return copy;
     }
@@ -150,8 +128,6 @@ public sealed class TemplateTraceAndExpandTraceTests
     private static CacheEntry? Expanded(CacheEntry entry, StepInputs inputs) =>
         CacheKeys.ExpandTrace(entry, inputs).Trace;
 
-    private static List<RecordedTarget> Appeared(CacheEntry entry) => entry.Appeared;
-
     [Fact]
     public void Keeps_the_verdict_literal_and_updates_only_new_evidence_for_the_bound_input()
     {
@@ -160,257 +136,24 @@ public sealed class TemplateTraceAndExpandTraceTests
         var recorded = Templated(company, Inputs("Acme Corp"))!;
 
         Assert.Equal(Json(company.Actions), Json(recorded.Actions));
-        Assert.Equal(Json(new[] { Target("heading", "{{param:/name}}") }), Json(recorded.Appeared));
+        Assert.Equal(
+            Json(
+                new[]
+                {
+                    new ReplayCheck
+                    {
+                        Role = "heading",
+                        Name = "{{param:/name}}",
+                        Check = "visible",
+                    },
+                }
+            ),
+            Json(recorded.Verify)
+        );
         var expected = Recording("Globex");
         expected.Summary = "created Acme Corp";
         Assert.Equal(Json(expected), Json(Expanded(recorded, Inputs("Globex"))));
         Assert.Null(Expanded(recorded, Inputs("Globex") with { Templates = [] }));
-    }
-
-    [Fact]
-    public void Rejects_a_save_that_leaves_the_current_or_original_pending_item_on_screen()
-    {
-        static SemanticNode Pending(string company) => Node("draft", text: "Pending " + company);
-        var saved = Node("result", "status", "Saved");
-        SemanticNode[] fields =
-        [
-            .. new[] { "Address", "Street", "Contact", "Company", "Country", "Region", "Postal code" }.Select(text =>
-                Node(text, text: text)
-            ),
-        ];
-        var start = Nodes([Pending("Alpha"), .. fields]);
-        var (appeared, gone) = Anchors.Describe(start, Nodes(saved), false);
-        var recording = Templated(With(Recording("Alpha"), appeared, gone), Inputs("Alpha"), start)!;
-        var entry = TraceRead.ReadTraceEntry(recording);
-        Assert.NotNull(entry);
-
-        var replay = Expanded(entry, Inputs("Beta"))!;
-        var before = Nodes([Pending("Beta"), .. fields]);
-
-        Assert.Null(Anchors.Mismatch(replay, Nodes(saved), before));
-        foreach (var company in (string[])["Beta", "Alpha"])
-        {
-            var mismatch = Anchors.Mismatch(replay, Nodes(saved, Pending(company)), before);
-            Assert.Equal(["Pending " + company], mismatch!.Present.Select(anchor => anchor.Text));
-        }
-    }
-
-    [Theory]
-    [InlineData("Alpha", "Alpha", "Alpha customers")]
-    [InlineData("Ada@Example.org", "ada@example.org", "Customers")]
-    [InlineData("Cafe\u0301", "Caf\u00e9", "Customers")]
-    public void Skips_a_receipt_when_its_text_cannot_be_reliably_bound(string value, string shown, string heading)
-    {
-        var start = Nodes(Node("title", "heading", heading));
-        var receipt = Target("alert", "Saved " + shown);
-
-        Assert.Null(Templated(With(Recording(value), [receipt]), Inputs(value), start));
-    }
-
-    [Theory]
-    [InlineData("link", "Client1234567", "Client7654321")]
-    [InlineData("button", "Alpha", "Beta")]
-    [InlineData("status", "Client1234567", "Client7654321")]
-    public void Requires_the_new_value_in_a_receipt_even_when_the_form_disappears(
-        string role,
-        string original,
-        string current
-    )
-    {
-        var start = Nodes(Node("submit", "button", "Save"));
-        Dictionary<string, SemanticNode> Receipt(string value, string time) =>
-            Nodes(Node("receipt", role, $"Saved {value} at {time}", testId: "receipt"));
-        var (appeared, gone) = Anchors.Describe(start, Receipt(original, "12:04:31"), false, Name(original));
-        var recorded = Templated(With(Recording(original), appeared, gone), Inputs(original), start)!;
-        var replay = Expanded(TraceRead.ReadTraceEntry(recorded)!, Inputs(current))!;
-        var live = Receipt(current, "12:05:12");
-
-        Assert.Null(Anchors.Mismatch(replay, live, start, Name(current)));
-        Assert.Equal(
-            Json(replay.Appeared),
-            Json(Anchors.Mismatch(replay, Receipt(original, "12:05:12"), start, Name(current))!.Missing)
-        );
-        Assert.False(Anchors.Evidenced(replay, live, [], Name(current)));
-    }
-
-    [Fact]
-    public void Requires_the_current_result_ID_even_when_the_old_result_has_the_same_label()
-    {
-        static RecordedTarget Result(string value) =>
-            Target("textbox", "Result", testId: "result-" + value, placeholder: "Search " + value);
-        var recorded = Templated(With(Recording("Alpha"), [Result("Alpha")]), Inputs("Alpha"))!;
-        var replay = Expanded(recorded, Inputs("Beta"))!;
-        Assert.Equal(Json(new[] { Result("Beta") }), Json(replay.Appeared));
-        var stale = Nodes(Node("1", "textbox", "Result", testId: "result-Alpha", placeholder: "Search Beta"));
-
-        Assert.Equal(Json(replay.Appeared), Json(Anchors.Mismatch(replay, stale, NoNodes, Name("Beta"))!.Missing));
-    }
-
-    [Fact]
-    public void Refuses_oversized_recordings_and_expansions_that_would_clip_the_outcome()
-    {
-        CacheEntry Title(string label) => With(Recording("Alpha"), [Target("heading", label)]);
-        Assert.Null(Templated(Title(new string('x', 290) + " Alpha"), Inputs("Alpha")));
-        var longPath = Recording("Alpha");
-        longPath.EndRoute = "/" + new string('x', 4086) + "/Alpha";
-        Assert.Null(Templated(longPath, Inputs("Alpha")));
-        var recorded = Templated(Title("Alpha was saved"), Inputs("Alpha"))!;
-        Assert.Null(Expanded(recorded, Inputs(new string('B', 300))));
-    }
-
-    [Fact]
-    public void Checks_bound_IDs_without_treating_sibling_buttons_or_clock_changes_as_evidence()
-    {
-        static RecordedTarget Edit(string company) => Target("button", "Edit", testId: "edit-" + company);
-        static RecordedTarget Created(string company, string time) =>
-            Target(testId: "created-" + company, text: "Today " + time);
-        var recorded = Templated(
-            With(Recording("Alpha"), [Created("Alpha", "10:18")], [Edit("Alpha")]),
-            Inputs("Alpha")
-        )!;
-        var replay = Expanded(recorded, Inputs("Beta"))!;
-        static Dictionary<string, SemanticNode> Screen(params string[] companies) =>
-            Nodes([
-                Node("created", testId: "created-Beta", text: "Today 10:42"),
-                .. companies.Select(id => Node(id, "button", "Edit", testId: "edit-" + id)),
-            ]);
-
-        Assert.Null(Anchors.Mismatch(replay, Screen("Other"), NoNodes, Name("Beta")));
-        foreach (var company in (string[])["Alpha", "Beta"])
-        {
-            Assert.Single(Anchors.Mismatch(replay, Screen(company), NoNodes, Name("Beta"))!.Present);
-        }
-    }
-
-    [Fact]
-    public void Binds_announcement_text_and_collapsed_field_values_without_changing_the_input()
-    {
-        static List<RecordedTarget> Result(string company) =>
-            [
-                Target("textbox", "Name", value: company),
-                Target("textbox", "Receipt", value: "Created " + company),
-                Target("alert", text: "Created " + company),
-                Target("alertdialog", "Created " + company),
-            ];
-        var form = With(Recording("Alpha Team"), Result("Alpha Team"));
-        var recorded = Templated(form, Inputs("Alpha  Team"))!;
-        Assert.Equal(Json(Result("Beta Team")), Json(Appeared(Expanded(recorded, Inputs("Beta   Team"))!)));
-        Assert.Null(Expanded(With(recorded, form.Appeared), Inputs("Beta Team")));
-        var plain = Templated(form, Inputs("Alpha Team"))!;
-        Assert.Equal(Json(Result("Beta Team")), Json(Appeared(Expanded(plain, Inputs("Beta   Team"))!)));
-    }
-
-    [Fact]
-    public void Rebinds_editable_text_and_search_results_when_the_new_value_overlaps_a_role()
-    {
-        static List<RecordedTarget> Echoes(string value) =>
-            [
-                Target("textbox", "Name", text: value, value: value),
-                Target("searchbox", "Filter results", value: value),
-                Target("combobox", "City results", value: value),
-            ];
-        var recorded = Templated(With(Recording("Alice"), Echoes("Alice")), Inputs("Alice"))!;
-
-        Assert.Equal(Json(Echoes("Bo")), Json(Appeared(Expanded(recorded, Inputs("Bo"))!)));
-        Assert.Null(Expanded(recorded, Inputs("Name")));
-    }
-
-    [Theory]
-    [InlineData("combobox")]
-    [InlineData("listbox")]
-    public void Keeps_the_fixed_selection_when_the_typed_city_changes(string role)
-    {
-        static RecordedTarget City(string? value = null) => Target("combobox", "City", value: value);
-        RecordedTarget Origin(string? value = null) => Target(role, "Origin", value: value);
-        var option = Target("option", "Warsaw", states: ["selected"]);
-        var previous = Target("option", "Berlin");
-        static StepInputs Step(string value) => Inputs(value, "Fill City with {name} and select Warsaw as Origin");
-        var form = With(
-            Recording("Warsaw"),
-            [City("Warsaw"), Origin("Warsaw"), option, previous],
-            [Target("option", "Berlin", states: ["selected"])],
-            [Fill("combobox", "City", "/name"), Select(role, "Origin", "Warsaw")]
-        );
-
-        var recorded = Templated(form, Step("Warsaw"))!;
-
-        Assert.NotNull(recorded);
-        var expected = Json(new[] { City("Paris"), Origin("Warsaw"), option, previous });
-        Assert.Equal(expected, Json(Expanded(recorded, Step("Paris"))!.Appeared));
-        var fromBerlin = Templated(With(form, [City("Berlin"), .. form.Appeared.Skip(1)]), Step("Berlin"))!;
-        Assert.Equal(expected, Json(Expanded(fromBerlin, Step("Paris"))!.Appeared));
-        var edited = With(recorded, [Origin("{{param:/name}}")]);
-        Assert.Null(Expanded(edited, Step("Paris")));
-    }
-
-    [Fact]
-    public void Verifies_each_Name_in_its_own_form_after_the_two_values_change()
-    {
-        static Dictionary<string, SemanticNode> Forms(string billing, string shipping)
-        {
-            var nodes = new List<SemanticNode>();
-            foreach (var scope in (string[])["Billing", "Shipping"])
-            {
-                var field = Node(scope, "textbox", "Name", value: scope == "Billing" ? billing : shipping);
-                var legend = Node(scope + "-legend", "text", text: scope);
-                var group = Node(scope + "-group", "group", scope, children: [legend, field]);
-                nodes.AddRange([group, legend, field]);
-            }
-
-            return Nodes([.. nodes]);
-        }
-
-        static StepInputs Step(string billing, string shipping) =>
-            new(
-                [new("/billing", billing), new("/shipping", shipping)],
-                "Fill Name in Billing with {billing} and Name in Shipping with {shipping}",
-                new JsonObject { ["billing"] = billing, ["shipping"] = shipping }
-            );
-        var start = Forms("", "");
-        var (appeared, _) = Anchors.Describe(start, Forms("Alpha", "Beta"), false, Step("Alpha", "Beta").Templates);
-        var recorded = Templated(
-            With(
-                Recording("Alpha"),
-                appeared,
-                actions:
-                [
-                    Fill("textbox", "Name", "/billing", "Billing"),
-                    Fill("textbox", "Name", "/shipping", "Shipping"),
-                ]
-            ),
-            Step("Alpha", "Beta"),
-            start
-        )!;
-        var replay = Expanded(recorded, Step("Gamma", "Delta"))!;
-
-        Assert.Null(Anchors.Mismatch(replay, Forms("Gamma", "Delta"), start));
-        Assert.Equal(2, Anchors.Mismatch(replay, Forms("Delta", "Gamma"), start)!.Missing.Count);
-    }
-
-    [Fact]
-    public void Keeps_the_form_scope_fixed_and_refuses_a_scope_the_step_never_named()
-    {
-        static List<RecordedTarget> Result(string value, string? within = null) =>
-            [Target("group", value), Target("textbox", "Name", value: value, within: within ?? value)];
-        var scoped = With(
-            Recording("Acme"),
-            Result("Acme"),
-            actions: [Fill("textbox", "Name", "/name", "Billing"), Recording("Acme").Actions[1]]
-        );
-        static StepInputs Billing(string value) =>
-            Inputs(value) with
-            {
-                Params = new JsonObject { ["name"] = value, ["form"] = "Billing" },
-            };
-
-        Assert.Null(Templated(scoped, Inputs("Acme")));
-        var recorded = Templated(scoped, Billing("Acme"))!;
-        // A container key is kept whole, past the 80 characters it was once cut at.
-        var company = new string('x', 79) + "AB";
-        var replay = Expanded(recorded, Billing(company))!;
-        Assert.Equal(Json(scoped.Actions), Json(replay.Actions));
-        Assert.Equal(Json(Result(company)), Json(replay.Appeared));
-        Assert.Null(Expanded(recorded, Billing("Billing")));
     }
 
     [Fact]
@@ -425,6 +168,88 @@ public sealed class TemplateTraceAndExpandTraceTests
         Assert.Null(Templated(With(form, actions: [copied]), Budget("20")));
         Assert.Null(Templated(With(form, actions: [.. form.Actions, choice]), Budget("20")));
         Assert.Null(Expanded(With(form, actions: [.. form.Actions, choice]), Budget("40")));
+    }
+
+    [Fact]
+    public void Binds_a_form_named_in_the_step_by_its_container_label_heading_or_row_text()
+    {
+        CacheEntry FormIn(string container, SemanticNode[] children, string? label = null)
+        {
+            var field = Node("f", role: "textbox", name: "Name");
+            var parent = Node("p", role: container, name: label, children: [.. children, field]);
+            List<SemanticNode> nodes = [parent, field, .. children];
+            var within = AgentActions.ContainerKey(field, AgentActions.ParentsOf(nodes), Redactor.None)!;
+            var form = Recording("Acme Corp");
+            form.Actions =
+            [
+                new RecordedAction
+                {
+                    Kind = "fill",
+                    Summary = "type",
+                    Role = "textbox",
+                    Name = "Name",
+                    Within = within,
+                    Param = "/name",
+                },
+            ];
+            return form;
+        }
+
+        var billing = FormIn("region", [Node("h", role: "heading", name: "Billing Address")], "Billing");
+        var line = FormIn("row", [Node("t", role: "text", text: "Line 1"), Node("b", role: "button", name: "Remove")]);
+        StepInputs Naming(string instruction) => Inputs("Acme Corp") with { Instruction = instruction };
+        foreach (
+            var (form, instruction) in new[]
+            {
+                (billing, "Enter {name} under Billing"),
+                (line, "Enter {name} on Line 1"),
+            }
+        )
+        {
+            var recorded = Templated(form, Naming(instruction));
+            Assert.NotNull(recorded);
+            Assert.Equal(Json(form.Actions), Json(recorded!.Actions));
+            Assert.Null(Templated(form, Naming("Enter {name}")));
+        }
+    }
+
+    private static CacheEntry Saved(string value)
+    {
+        var entry = Recording(value);
+        var second = entry.Actions[1].Copy();
+        second.OnPath = $"/drafts/{value}";
+        entry.Actions = [entry.Actions[0], second];
+        entry.Verify =
+        [
+            new ReplayCheck
+            {
+                Role = "status",
+                Check = "exact",
+                Expected = $"Created {value}!",
+            },
+        ];
+        return entry;
+    }
+
+    [Theory]
+    [InlineData("User-9f3a1c2e", "User-4b7d2e9a")]
+    [InlineData("Acme-3f9a2b1c", "Acme-7c1d5e8f")]
+    [InlineData("Acme-1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed", "Acme-7d444840-9dc0-41d1-b245-5ffdce74fad2")]
+    public void Replays_a_unique_value_that_looks_like_a_token(string first, string next)
+    {
+        var recorded = Templated(Saved(first), Inputs(first))!;
+        Assert.DoesNotContain(
+            first,
+            Json(new object?[] { recorded.Actions, recorded.Verify }),
+            StringComparison.Ordinal
+        );
+        Assert.Equal(Json(recorded.Verify), Json(Checks.ReadChecks(recorded.Verify)));
+        var replayed = Expanded(recorded, Inputs(next))!;
+        Assert.Equal(Json(Saved(next).Actions), Json(replayed.Actions));
+        Assert.Equal(Json(Saved(next).Verify), Json(replayed.Verify));
+        var leaked = Saved(first);
+        leaked.Verify = [new ReplayCheck { Text = $"{first} aB3dE6gH9jK2", Check = "visible" }];
+        Assert.Null(Templated(leaked, Inputs(first)));
     }
 
     [Fact]
@@ -595,42 +420,5 @@ public sealed class TemplateTraceAndExpandTraceTests
 
         Assert.Null(shown.Error);
         Assert.Empty(Directory.Exists(anchored) ? Directory.GetFiles(anchored, "*.json") : []);
-    }
-
-    /// <summary>No upstream <c>it</c>: upstream's <c>readTraceEntry</c> shapes the entry, and the port reads it as JSON, where a list can hold a null.</summary>
-    [Fact]
-    public async Task Misses_an_entry_whose_anchor_list_holds_a_null()
-    {
-        var world = new DocumentWorld()
-            .Map("/home", page => page.Heading("Home"))
-            .Map("/companies/create", page => page.Status("Company form"));
-        static Task Form(TestContext ctx) =>
-            Expect.That(ctx.Screen.GetByRole("status", "Company form")).ToBeVisibleAsync();
-        var directory = CoreTests.TempCache();
-        var recorded = await StepAsync(
-            world,
-            new FileStepCache(directory),
-            "/home",
-            Form,
-            Script(ModelResponses.Call("navigate", new { url = "/companies/create" })),
-            null
-        );
-        Assert.Null(recorded.Error);
-        var file = Assert.Single(Directory.GetFiles(directory, "*.json"));
-        var json = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!.AsObject();
-        json["appeared"] = new System.Text.Json.Nodes.JsonArray((System.Text.Json.Nodes.JsonNode?)null);
-        File.WriteAllText(file, json.ToJsonString());
-
-        var replay = await StepAsync(
-            world,
-            new FileStepCache(directory),
-            "/home",
-            Form,
-            Script(ModelResponses.Call("navigate", new { url = "/companies/create" })),
-            null
-        );
-
-        Assert.Null(replay.Error);
-        Assert.Equal(("missed", "invalid-entry"), (replay.Cache?.Mode, replay.Cache?.Reason));
     }
 }

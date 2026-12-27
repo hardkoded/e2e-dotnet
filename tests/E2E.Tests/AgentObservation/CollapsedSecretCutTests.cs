@@ -20,12 +20,12 @@ public sealed class CollapsedSecretCutTests
     private static string Json<T>(T value) => System.Text.Json.JsonSerializer.Serialize(value, Relaxed);
 
     /// <summary>
-    /// Upstream <c>it.each</c> "keeps no part of it when the cut falls %s, in the text, the tree, or the anchors" in <c>describe.each</c> "a secret of %s an engine collapsed, then cut at the name and text limits" (6 secrets x 3 cut positions = 18 cases).
-    /// The anchors are projected from the prepared (redacted) tree with <c>Anchors.Project</c>, where upstream's <c>describeDelta</c> reads the node index.
+    /// Upstream <c>it.each</c> "keeps no part of it when the cut falls %s, in the text, the tree, or the prepared nodes" (6 secrets x 3 cut positions = 18 cases).
+    /// The prepared nodes replace upstream's <c>describeDelta</c> anchors, which are now replay checks.
     /// </summary>
     [Theory]
     [MemberData(nameof(CollapsedSecretCuts))]
-    public void Keeps_no_part_of_it_when_the_cut_falls_in_the_text_the_tree_or_the_anchors(
+    public void Keeps_no_part_of_it_when_the_cut_falls_in_the_text_the_tree_or_the_prepared_nodes(
         string kind,
         string lead,
         string separator,
@@ -53,19 +53,14 @@ public sealed class CollapsedSecretCutTests
             (new Observation { Route = "/", Roots = [tree] }).ToSession(),
             new PrepareObservationOptions { Redactor = redactor, MaxBytes = 16_384 }
         );
-        var anchors = Anchors.Describe(new Dictionary<string, SemanticNode>(), prepared.Nodes, false).Appeared;
-        Assert.True(
-            string.Join(' ', anchors.Select(anchor => anchor.Name ?? anchor.Text))
-                .Contains("<secret:multi>", StringComparison.Ordinal),
-            label + ": the anchors lose the secret's name"
-        );
+        var nodes = prepared.Nodes.Values.ToList();
         string[] fragments = [lead, lead[..8], collapsed[..30], tail[..8]];
         foreach (
             var shown in new[]
             {
                 prepared.Text,
                 Json(global::E2E.AgentObservation.ProjectTree(prepared.Tree, redactor, null)),
-                Json(anchors),
+                Json(nodes),
             }
         )
         {

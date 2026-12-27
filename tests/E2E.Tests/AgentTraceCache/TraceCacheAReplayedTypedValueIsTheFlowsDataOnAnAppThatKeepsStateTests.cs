@@ -29,7 +29,19 @@ public sealed class TraceCacheAReplayedTypedValueIsTheFlowsDataOnAnAppThatKeepsS
             await context.Actions.TapAsync(TargetFor(observation.Text, "button \"Add\""), token);
             observation = await context.ObserveAsync(cancellationToken: token);
             return Regex.IsMatch(observation.Text, "status \"Result\"[^\n]*text=\"added\"")
-                ? Passed("the list shows Buy milk")
+                ? Passed("the list shows Buy milk") with
+                {
+                    Verify =
+                    [
+                        new ReplayCheck
+                        {
+                            Role = "status",
+                            Name = "Result",
+                            Check = "exact",
+                            Expected = "added",
+                        },
+                    ],
+                }
                 : Failed("the todo was not added");
         }) { Version = "test" };
 

@@ -184,8 +184,8 @@ internal sealed partial class FlowsApp : IDisposable
                   result.textContent = {{(receipt ? "'Saved ' + result.dataset.name" : "'Saved'")}};
                 }
               </script>
-              <ul><li data-testid="r1"><span>r1</span> <button onclick="this.parentElement.remove()">Delete</button></li>
-                  <li data-testid="r2"><span>r2</span> <button onclick="this.parentElement.remove()">Delete</button></li></ul>
+              <ul><li data-testid="r1"><span>r1</span> <button onclick="document.querySelector('output').textContent='Deleted '+this.parentElement.dataset.testid; this.parentElement.remove()">Delete</button></li>
+                  <li data-testid="r2"><span>r2</span> <button onclick="document.querySelector('output').textContent='Deleted '+this.parentElement.dataset.testid; this.parentElement.remove()">Delete</button></li></ul>
             </body>
             </html>
             """;

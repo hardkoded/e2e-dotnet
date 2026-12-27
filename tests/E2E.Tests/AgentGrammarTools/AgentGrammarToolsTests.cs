@@ -173,6 +173,39 @@ public sealed class AgentGrammarToolsTests
     }
 
     [Fact]
+    public async Task Offers_a_verify_only_step_its_looks_and_read_only_project_tools_and_tells_it_not_to_act_even_when_no_action_was_replayed()
+    {
+        var schema = new JsonObject { ["type"] = "object", ["properties"] = new JsonObject() };
+        var tools = new Dictionary<string, AgentTool>
+        {
+            ["read_status"] = new AgentTool("reads", schema, mutates: false, (_, _) => Task.FromResult("read")),
+            ["write_status"] = new AgentTool("writes", schema, mutates: true, (_, _) => Task.FromResult("wrote")),
+        };
+        var model = new ScriptedModel(_ => ModelResponses.Done("passed", "the counter shows 1"));
+        var context = AgentStepContextFactory.Create(
+            tools: tools,
+            observe: CounterShowsOne,
+            verifyOnly: () => true,
+            model: model
+        );
+        var verdict = await DefaultAgent
+            .CreateBuiltInAgent(new BuiltInAgentOptions { Tools = tools })
+            .RunStepAsync(context, CancellationToken.None);
+
+        Assert.Equal(StepVerdictStatus.Passed, verdict.Status);
+        Assert.Equal(
+            ["complete_step", "observe", "read_status", "screenshot"],
+            model.Requests[0].Tools.Select(tool => tool.Name).Order(StringComparer.Ordinal)
+        );
+        var prompt = model.Requests[0].Messages[0].Content!;
+        Assert.Contains("Judge, without acting, whether this test step took effect", prompt, StringComparison.Ordinal);
+        Assert.Contains("Do not act", prompt, StringComparison.Ordinal);
+    }
+
+    private static ExecutorObservation CounterShowsOne() =>
+        new("#n1 status \"Counter\" \"1\"") { Revision = "1", Viewport = new E2E.Engine.TraceViewport(800, 600) };
+
+    [Fact]
     public void Drops_an_inconclusive_code_from_an_act_verdict_and_keeps_it_on_an_assertion()
     {
         var arguments = Call(
