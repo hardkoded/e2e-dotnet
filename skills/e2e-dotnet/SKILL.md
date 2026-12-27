@@ -99,6 +99,9 @@ before the first target runs, so a guest opened on another target
 prepare reserved. Each target is prepared and finished on its own, even when two
 targets run on one engine object, and its worker shuts down after its tests.
 
+A run and `e2e explore` prepare the engines while the services start. A failure
+of either cancels the other, is a run error, and no test runs.
+
 ## Workflow
 
 1. Look at what exists: `e2e.config.json`, a test project that references

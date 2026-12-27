@@ -37,19 +37,19 @@ internal static partial class Runner
         var betweenTargets = new System.Collections.Concurrent.ConcurrentQueue<E2EException>();
         var next = 0;
         DateTimeOffset? plannedAt = null;
-        // The cleanup failures of the engines' preparation (upstream's `recordFailure(cause, 'cleanup')`).
-        var prepareCleanup = new System.Collections.Concurrent.ConcurrentQueue<(ReportError Error, int ExitCode)>();
-        void RecordPrepareCleanup(Exception failure)
+        // What failed as the run started, and the cleanup failures of that (upstream's `recordFailure`).
+        var startErrors = new System.Collections.Concurrent.ConcurrentQueue<(ReportError Error, int ExitCode)>();
+        void RecordRunError(Exception failure, string? phase)
         {
             var configured = Redactor.For(config.AllSecrets);
             var error = ReportError.Of(
                 ErrorSerializer.Serialize(failure, config.ProjectRoot, text =>
                     Secrecy.RedactError(configured.Redact(text))
                 ),
-                "cleanup"
+                phase
             );
             RunEvents.Emit(new RunErrorEvent(EventWire.Error(error)));
-            prepareCleanup.Enqueue(
+            startErrors.Enqueue(
                 (error, ErrorSerializer.ExitCodeForCategory(ErrorSerializer.Classify(failure).Category))
             );
         }
@@ -71,27 +71,27 @@ internal static partial class Runner
             // Before any service or prepare, as upstream's runner says them once the run is planned.
             EmitRunNotices(options, config, config.Targets);
 
+            // Upstream's `startup` controller. It lives as long as the run: a prepared engine may keep watching its signal.
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(
                 cancellationToken,
                 options.InterruptSignal
             );
-            var provisioning = ProvisionedAsync(
-                options,
-                config,
-                prepared,
-                reservations,
-                stop.Token,
-                RecordPrepareCleanup
-            );
-            await ((Task)provisioning).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-            // A run interrupted while an engine prepared goes on: each target's run ends as interrupted (upstream's `runner.ts`).
-            if (!options.InterruptSignal.IsCancellationRequested || cancellationToken.IsCancellationRequested)
-            {
-                await provisioning.ConfigureAwait(false);
-            }
+            using var startup = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+            var startupFailed = await StartRunAsync(
+                    options,
+                    config,
+                    prepared,
+                    reservations,
+                    services,
+                    targetFailures,
+                    RecordRunError,
+                    startup
+                )
+                .ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
 
             plannedAt = DateTimeOffset.UtcNow;
-            if (!options.InterruptSignal.IsCancellationRequested)
+            if (!options.InterruptSignal.IsCancellationRequested && !startupFailed)
             {
                 EmitPlan(options, config.Targets);
             }
@@ -122,7 +122,7 @@ internal static partial class Runner
                     TargetScopedResults = true,
                     FailuresBefore = failed,
                     SharedPrepared = prepared,
-                    SharedServices = services,
+                    StartupFailed = startupFailed,
                     SharedReservations = reservations,
                 };
                 Volatile.Write(ref next, index);
@@ -200,7 +200,7 @@ internal static partial class Runner
             }
         }
 
-        foreach (var (error, code) in prepareCleanup)
+        foreach (var (error, code) in startErrors)
         {
             runErrors.Add(error);
             finishCodes.Add(code);
@@ -299,6 +299,136 @@ internal static partial class Runner
             Failures = failed,
             ReportPath = reportPath,
         };
+    }
+
+    /// <summary>
+    /// Starts the services of every target with tests while the engines are prepared, under one <c>startup</c> signal: the first failure of
+    /// either cancels the other and is the run's (upstream's <c>runner.ts</c>). Returns whether one failed. The holds on the services join
+    /// <paramref name="services"/>, the run's to stop.
+    /// </summary>
+    [SlopwatchSuppress(
+        "SW003",
+        "The other start failure or the interrupt cut this one short: neither is the run's error."
+    )]
+    private static async Task<bool> StartRunAsync(
+        RunOptions options,
+        E2EConfig config,
+        PreparedEngines prepared,
+        HostReservations reservations,
+        List<IAppProcesses> services,
+        TargetFailures targetFailures,
+        Action<Exception, string?> recordFailure,
+        CancellationTokenSource startup
+    )
+    {
+        var gate = new Lock();
+        var failed = false;
+        // A failure after the signal fired is not the run's (upstream's `failed`).
+        void Failed(Exception failure, string? phase)
+        {
+            lock (gate)
+            {
+                if (failed || startup.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                failed = true;
+                recordFailure(failure, phase);
+            }
+
+            startup.Cancel();
+        }
+
+        void CleanupFailed(Exception failure) => recordFailure(failure, "cleanup");
+
+        var planned = config.Targets.Where(target => TargetIsPlanned(options, target)).ToList();
+        ServiceValues? started = null;
+        async Task StartRunServicesAsync()
+        {
+            if (planned.Count == 0 || startup.IsCancellationRequested)
+            {
+                return;
+            }
+
+            try
+            {
+                var (hold, values) = await RunApps
+                    .HoldServicesAsync(
+                        config,
+                        planned,
+                        startup.Token,
+                        targetFailures.ServiceFailed,
+                        options.ForceSignal,
+                        options.ServiceEnv,
+                        CleanupFailed,
+                        failure => Failed(failure, null)
+                    )
+                    .ConfigureAwait(false);
+                services.Add(hold);
+                started = values;
+            }
+            catch (OperationCanceledException) when (startup.IsCancellationRequested)
+            {
+                // The other start's failure, or the interrupt, cut this one short.
+            }
+            catch (E2EException failure)
+            {
+                Failed(failure, null);
+            }
+        }
+
+        async Task ProvisionRunEnginesAsync()
+        {
+            try
+            {
+                await ProvisionedAsync(options, config, prepared, reservations, startup.Token, CleanupFailed)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (startup.IsCancellationRequested)
+            {
+                // A run interrupted while an engine prepared goes on: each target's run ends as interrupted.
+            }
+#pragma warning disable CA1031 // Upstream's `recordFailure(cause, 'launch')` takes whatever a prepare throws.
+            catch (Exception failure) when (failure is not OperationCanceledException)
+#pragma warning restore CA1031
+            {
+                Failed(failure, "launch");
+            }
+        }
+
+        var starting = StartRunServicesAsync();
+        await Task.WhenAll(starting, ProvisionRunEnginesAsync()).ConfigureAwait(false);
+        if (startup.IsCancellationRequested || started is null)
+        {
+            return failed;
+        }
+
+        // Once services and engines are up, the factories are called with each target's view, before any target runs (upstream's
+        // `checkAgentTools` in `runner.ts`).
+        try
+        {
+            var agents = config.Agents.ToDictionary(
+                pair => pair.Key,
+                pair => pair.Value.CreateOptions(),
+                StringComparer.Ordinal
+            );
+            foreach (var pair in options.Agents ?? new Dictionary<string, AgentOptions>())
+            {
+                agents[pair.Key] = pair.Value;
+            }
+
+            foreach (var view in RunApps.ViewsOf(config, planned, started))
+            {
+                ResolvedAgent.CheckAgentTools(agents, view);
+            }
+        }
+        catch (E2EException failure)
+        {
+            Failed(failure, null);
+        }
+
+        return failed;
     }
 
     /// <summary>
@@ -585,53 +715,6 @@ internal static partial class Runner
         )
         {
             HostRun.Notice(config.AllSecrets, new RunNotice(new RunNoticeSource(), NoticeLevel.Warning, message));
-        }
-    }
-
-    // Upstream's runner starts the services of every target with tests before the first test, so a context another target's test makes
-    // finds them. A target run starts its own, and every service that starts on its own; only the opt-in ones of the other targets are
-    // missing, and those are held here for the run. Each target's are held on their own, so one that fails releases no other's.
-    private static async Task HoldOptInServicesAsync(
-        RunOptions options,
-        E2EConfig config,
-        List<IAppProcesses> holds,
-        TargetFailures targetFailures,
-        CancellationToken cancellationToken
-    )
-    {
-        var optIn = config
-            .ServiceEntries.Where(entry => !entry.Service.StartsOnItsOwn)
-            .Select(entry => entry.Name)
-            .ToHashSet(StringComparer.Ordinal);
-        foreach (var target in options.AllTargets ?? [])
-        {
-            if (!TargetIsPlanned(options, target) || !target.Needs.Any(optIn.Contains))
-            {
-                continue;
-            }
-
-            try
-            {
-                holds.Add(
-                    await RunApps
-                        .HoldServicesAsync(
-                            config,
-                            [target],
-                            cancellationToken,
-                            targetFailures.ServiceFailed,
-                            options.ForceSignal,
-                            options.ServiceEnv
-                        )
-                        .ConfigureAwait(false)
-                );
-            }
-            catch (E2EException cause)
-            {
-                // The target that needs the service starts it again in its own run, which reports the failure as its own.
-                Console.Error.WriteLine(
-                    $"e2e: target \"{target.Name}\": {Redactor.For(config.AllSecrets).Redact(cause.Message)}"
-                );
-            }
         }
     }
 
