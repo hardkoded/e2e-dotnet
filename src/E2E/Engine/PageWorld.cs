@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using E2E.Internal;
@@ -1174,27 +1175,37 @@ internal sealed class PageWorld
                 .ConfigureAwait(false);
         }
 
-        await locator
-            .WaitForAsync(
-                new Microsoft.Playwright.LocatorWaitForOptions
-                {
-                    State = Microsoft.Playwright.WaitForSelectorState.Attached,
-                    Timeout = timeoutMs,
-                }
-            )
-            .ConfigureAwait(false);
-        var matches = await QueryHandlesAsync(locator, frame).ConfigureAwait(false);
-        if (matches.Count == 0)
+        var started = Stopwatch.GetTimestamp();
+        while (true)
         {
-            throw new PlaywrightException($"Timeout {timeoutMs}ms exceeded");
-        }
+            // Strict, as Playwright's ElementHandleAsync is: a second match throws here.
+            var left = timeoutMs - (float)Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            await locator
+                .WaitForAsync(
+                    new Microsoft.Playwright.LocatorWaitForOptions
+                    {
+                        State = Microsoft.Playwright.WaitForSelectorState.Attached,
+                        Timeout = timeoutMs == 0 ? 0 : Math.Max(1, left),
+                    }
+                )
+                .ConfigureAwait(false);
+            var matches = await QueryHandlesAsync(locator, frame).ConfigureAwait(false);
+            if (matches.Count == 1)
+            {
+                return matches[0];
+            }
 
-        for (var index = 1; index < matches.Count; index++)
-        {
-            WebSupport.DisposeQuietly(matches[index]);
-        }
+            // The page changed between the wait and the query (an app that renders the element again), so both run again.
+            foreach (var match in matches)
+            {
+                WebSupport.DisposeQuietly(match);
+            }
 
-        return matches[0];
+            if (timeoutMs != 0 && left <= 0)
+            {
+                throw new System.TimeoutException($"Timeout {timeoutMs}ms exceeded");
+            }
+        }
     }
 
     /// <summary>

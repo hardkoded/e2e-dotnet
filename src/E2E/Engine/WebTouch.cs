@@ -1924,7 +1924,7 @@ internal static class WebTouch
     internal static async Task<string?> BoxAsync(IElementHandle target, OperationBudget budget)
     {
         var box = await OpAsync<JsonElement?>(target, "box", [], budget).ConfigureAwait(false);
-        return box?.GetRawText();
+        return box is { ValueKind: not JsonValueKind.Null } measured ? measured.GetRawText() : null;
     }
 
     /// <summary>

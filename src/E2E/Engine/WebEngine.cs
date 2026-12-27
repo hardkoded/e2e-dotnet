@@ -3566,9 +3566,16 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         throw NoFrame(selector);
                     }
 
-                    isFrame = await budget
-                        .WithinAsync(PageWorld.ElementEvaluateAsync<bool>(owners[0], PageScript.IsFrameElement))
-                        .ConfigureAwait(false);
+                    try
+                    {
+                        isFrame = await budget
+                            .WithinAsync(PageWorld.ElementEvaluateAsync<bool>(owners[0], PageScript.IsFrameElement))
+                            .ConfigureAwait(false);
+                    }
+                    catch (EngineException ex) when (ex.Code == EngineErrorCodes.NodeStale)
+                    {
+                        throw NoFrame(selector);
+                    }
                     if (isFrame)
                     {
                         parentFrame = await budget.WithinAsync(owners[0].ContentFrameAsync()).ConfigureAwait(false)
@@ -11977,7 +11984,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 await PageWorld
                     .ElementEvaluateAsync<object?>(
                         element,
-                        "(element) => Element.prototype.scrollIntoView.call(element, { block: 'nearest', inline: 'nearest', behavior: 'instant' })"
+                        // Wrapped for Firefox and WebKit, where this runs in the page's own world.
+                        OwnBuiltins.WithOwnBuiltins(
+                            "(element) => Element.prototype.scrollIntoView.call(element, { block: 'nearest', inline: 'nearest', behavior: 'instant' })"
+                        )
                     )
                     .ConfigureAwait(false);
                 await WatchPointerAsync(element, frame, position, watches).ConfigureAwait(false);
@@ -12362,18 +12372,20 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             await PageWorld
                                 .ElementEvaluateJsHandleAsync(
                                     owner,
-                                    """
-                                    (frame, at) => {
-                                      const covered = () => {
-                                        const rect = frame.getBoundingClientRect();
-                                        const hit = frame.getRootNode().elementFromPoint(rect.left + at.x * rect.width, rect.top + at.y * rect.height);
-                                        return hit !== null && hit !== frame;
-                                      };
-                                      const watch = { shown: false, covered, observer: new MutationObserver(() => { watch.shown ||= covered(); }) };
-                                      watch.observer.observe(frame.getRootNode(), { subtree: true, childList: true, attributes: true });
-                                      return watch;
-                                    }
-                                    """,
+                                    OwnBuiltins.WithOwnBuiltins(
+                                        """
+                                        (frame, at) => {
+                                          const covered = () => {
+                                            const rect = frame.getBoundingClientRect();
+                                            const hit = frame.getRootNode().elementFromPoint(rect.left + at.x * rect.width, rect.top + at.y * rect.height);
+                                            return hit !== null && hit !== frame;
+                                          };
+                                          const watch = { shown: false, covered, observer: new MutationObserver(() => { watch.shown ||= covered(); }) };
+                                          watch.observer.observe(frame.getRootNode(), { subtree: true, childList: true, attributes: true });
+                                          return watch;
+                                        }
+                                        """
+                                    ),
                                     new { x = (x - drawn.X) / drawn.Width, y = (y - drawn.Y) / drawn.Height }
                                 )
                                 .ConfigureAwait(false)
@@ -12719,7 +12731,12 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                     page,
                                     ex,
                                     budget,
-                                    first && inChildFrame && WebErrors.IsNavigationRace(ex)
+                                    first
+                                        && inChildFrame
+                                        && (
+                                            WebErrors.IsNavigationRace(ex)
+                                            || ex is EngineException { Code: EngineErrorCodes.NodeStale }
+                                        )
                                 )
                                 .ConfigureAwait(false)
                         )
