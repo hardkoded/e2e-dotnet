@@ -114,7 +114,9 @@ internal static class AttemptReport
         var steps = scope.Steps.All();
         var targetScope = scope.TargetScopedResults ? scope.TargetName : null;
         var id = ResultId(scope.TestFile, scope.TestTitle, targetScope);
-        var located = steps.Select(step => step.Source).OfType<SourceLocation>().FirstOrDefault();
+        // The declaring line (upstream's `serializeResult`); the line of the first step stands in for a host that knows none.
+        var located = BuildReport.ProjectSource(scope.ProjectRoot, scope.TestSource, scope.TestFile ?? "unknown")
+            ?? steps.Select(step => step.Source).OfType<SourceLocation>().FirstOrDefault();
         var directory = Path.GetFileName(output.TestDir);
         var attemptSegment = output.AttemptPath;
         var failed = error is not null && status != AttemptStatus.Passed;
@@ -337,7 +339,8 @@ internal static class AttemptReport
             .Select(entry =>
             {
                 var (memberStatus, skip) = Serial.MemberVerdict(group, entry.Member.TestId);
-                var located = entry.Member.Steps.Select(step => step.Source).OfType<SourceLocation>().FirstOrDefault();
+                var located = BuildReport.ProjectSource(scope.ProjectRoot, entry.Source, file)
+                    ?? entry.Member.Steps.Select(step => step.Source).OfType<SourceLocation>().FirstOrDefault();
                 return new ReportResult
                 {
                     Id = ResultId(scope.TestFile, entry.Title, scope.TargetScopedResults ? scope.TargetName : null),

@@ -103,6 +103,17 @@ public sealed class RunSelectionTests
     }
 
     [Test]
+    public async Task Finds_the_line_that_declares_a_test()
+    {
+        var found = E2E
+            .TUnit.RunSelection.Discover(typeof(RunSelectionTests).Assembly)
+            .Single(test => test.Key == KeyOf(nameof(DiscoveredFixture.Is_found_by_reflection)));
+
+        var lines = File.ReadAllLines(found.Source!.File);
+        await Assert.That(lines[found.Source.Line - 1].Trim()).StartsWith("[Test]");
+    }
+
+    [Test]
     public async Task Finds_how_often_a_test_is_retried()
     {
         var found = E2E

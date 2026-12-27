@@ -772,6 +772,7 @@ public sealed class E2ESession : IAsyncDisposable
                 TestTitle = options.TestTitle,
                 TestFile = options.TestFile,
                 TestMethod = options.TestMethod,
+                TestSource = options.TestSource,
                 ProjectRoot = projectRoot,
                 RedactThrown = options.RedactThrown,
                 RetainSteps = options.RetainSteps,
@@ -2054,6 +2055,7 @@ public sealed class E2ESession : IAsyncDisposable
         string? method,
         Exception? error,
         bool predecessorFailed,
+        SourceLocation? source,
         CancellationToken cancellationToken
     )
     {
@@ -2131,7 +2133,7 @@ public sealed class E2ESession : IAsyncDisposable
                 ),
             ],
         };
-        _serialMembers.Add(new SerialMemberEntry(title, method, member));
+        _serialMembers.Add(new SerialMemberEntry(title, method, member, source));
 
         // A skip the member made is its own: the next member starts without it.
         RuntimeSkip = null;
@@ -3877,6 +3879,9 @@ public sealed record E2ESessionOptions
 
     /// <summary>The name of the test's method (.NET-only). With <see cref="TestFile"/> it is the test's id in the report (<see cref="Ids.TestId"/>), shared by every row of a parameterized test.</summary>
     internal string? TestMethod { get; init; }
+
+    /// <summary>The line that declares the test (upstream's <c>source</c> of a registered test).</summary>
+    internal SourceLocation? TestSource { get; init; }
 
     public TimeSpan TestTimeout { get; init; } = E2EDefaults.TestTimeout;
 

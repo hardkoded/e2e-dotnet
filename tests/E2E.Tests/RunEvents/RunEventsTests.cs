@@ -46,9 +46,8 @@ public sealed class RunEventsTests(RunEventsTests.Lifecycle lifecycle) : IClassF
         Assert.True(types.IndexOf(typeof(StepProgressEvent)) < types.IndexOf(typeof(TestFinishedEvent)));
     }
 
-    /// <summary>Partial: a test registered in memory has no declaration line, so the collected test carries no <c>source</c> (#4606).</summary>
     [Fact]
-    public void Partial_Lists_every_test_before_the_first_one_starts_and_names_the_line_each_step_was_called_from()
+    public void Lists_every_test_before_the_first_one_starts_and_names_the_line_each_step_was_called_from()
     {
         var collected = Events.Select(each => each.Fact).OfType<CollectedEvent>().First();
         Assert.Equal((1, 1), (collected.Total, collected.RepeatEach));
@@ -61,6 +60,12 @@ public sealed class RunEventsTests(RunEventsTests.Lifecycle lifecycle) : IClassF
         );
         Assert.Equal(["increments once"], test.TitlePath);
         Assert.Empty(test.Tags);
+        var declared = Outcome.Report.Run.Results[0].Source;
+        Assert.Equal("RunEvents/RunEventsTests.cs", declared.File);
+        Assert.Equal(
+            (declared.File, declared.Line, declared.Column),
+            (test.Source!.File, test.Source.Line, test.Source.Column)
+        );
         Assert.True(
             Events.First(each => each.Fact is CollectedEvent).Seq
                 < Events.First(each => each.Fact is TestStartedEvent).Seq

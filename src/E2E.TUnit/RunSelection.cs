@@ -176,7 +176,8 @@ internal static class RunSelection
                             ?? type.GetCustomAttribute<RetryAttribute>(true)
                             ?? assembly.GetCustomAttribute<RetryAttribute>()
                         )?.Times
-                            ?? 0
+                            ?? 0,
+                        Source: SourceOf(method)
                     )
                 );
             }
@@ -184,6 +185,12 @@ internal static class RunSelection
 
         return found;
     }
+
+    /// <summary>The line of the test's <c>[Test]</c>, which the compiler told the attribute.</summary>
+    internal static E2E.Internal.SourceLocation? SourceOf(MethodBase? method) =>
+        method?.GetCustomAttribute<BaseTestAttribute>(true) is { } test
+            ? E2E.Internal.Source.Declared(test.File, test.Line)
+            : null;
 
     // A type that fails to load (a missing optional dependency) is not a test the run could start.
     private static IEnumerable<Type> LoadableTypes(Assembly assembly)

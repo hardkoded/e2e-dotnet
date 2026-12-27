@@ -48,7 +48,8 @@ public sealed class HostRunTests
                     Found("LoginTests", "Signs_in"),
                     Found("Outer+Inner", "Nests", @namespace: "App.Tests"),
                 ],
-                new Dictionary<string, string> { ["App.Tests.CartTests.Is_left_out"] = "did not change" }
+                new Dictionary<string, string> { ["App.Tests.CartTests.Is_left_out"] = "did not change" },
+                AppContext.BaseDirectory
             );
         }
 

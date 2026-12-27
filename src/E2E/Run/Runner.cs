@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Runtime.CompilerServices;
 using System.Text.Json.Nodes;
 using E2E.Engine;
 using E2E.Internal;
@@ -13,8 +14,16 @@ namespace E2E;
 /// One test registered in memory: its title and its body. Upstream's <c>RegisteredTest</c> (<c>collect/registry.ts</c>), with the body
 /// taking the session the test's fixtures come from (.NET-only: a test has no <c>{ app, agent, screen }</c> object to destructure).
 /// </summary>
-internal sealed record InMemoryTest(string Title, Func<E2ESession, Task> Body)
+internal sealed record InMemoryTest(
+    string Title,
+    Func<E2ESession, Task> Body,
+    [CallerFilePath] string? SourceFile = null,
+    [CallerLineNumber] int SourceLine = 0
+)
 {
+    /// <summary>The line that registered the test (<c>RegisteredTest.source</c>).</summary>
+    public SourceLocation? Source => E2E.Internal.Source.Declared(SourceFile, SourceLine);
+
     /// <summary>The file the test is registered in, in place of <see cref="InMemoryTests.File"/> (upstream runs one module per file; a closure has no module, so the file is named here).</summary>
     public string? File { get; init; }
 
@@ -185,6 +194,7 @@ internal static class InMemoryRegistration
                     Title = tests[index].Title,
                     TitlePath = [.. Registry.GroupTitles(chain).Where(title => title.Length > 0), tests[index].Title],
                     DeclarationIndex = index,
+                    Source = tests[index].Source,
                     Group = chain,
                     Fn = _ => Task.CompletedTask,
                 }
@@ -581,6 +591,19 @@ internal static partial class Runner
         var (registration, registeredTests) = InMemoryRegistration.Build(options.Tests.Tests);
         void AddSkipped(ReportResult skipped)
         {
+            // A test that did not run is still reported at the line that declares it (upstream's `serializeResult`).
+            if (
+                BuildReport.ProjectSource(
+                    config.ProjectRoot,
+                    registeredTests[skipped.DeclarationIndex].Source,
+                    skipped.File
+                ) is
+                { } declaredAt
+            )
+            {
+                skipped = skipped with { Source = declaredAt };
+            }
+
             results.Add(skipped);
             var node = ReportWire.Result(skipped, runPlatform, resultsRoot);
             ReportWire.Redact(node, Redactor.For(config.AllSecrets).Redact);
@@ -994,7 +1017,7 @@ internal static partial class Runner
             if (options.SharedPrepared is null && factoryFailure is null && !launchFailed && !interrupted)
             {
                 plannedAt = DateTimeOffset.UtcNow;
-                EmitPlan(options, config.Targets.Count > 0 ? [config.Targets[0]] : []);
+                EmitPlan(options, config.ProjectRoot, config.Targets.Count > 0 ? [config.Targets[0]] : []);
             }
 
             // The setup tests the tests list the sessions of run first, in declaration order, and the setup tests nothing lists do not run (upstream schedules a
@@ -2044,6 +2067,8 @@ internal static partial class Runner
                     {
                         Id = Guid.CreateVersion7().ToString(),
                         File = test.Namespace.Length == 0 ? test.TypeName : test.Namespace,
+                        Source = BuildReport.ProjectSource(config.ProjectRoot, test.Source, test.TypeName)
+                            ?? new SourceLocation("unknown", 0, 0),
                         TestId = test.Key,
                         TitlePath = [.. test.TypeName.Split('+'), test.Title],
                         Selected = !skipped,
@@ -2127,6 +2152,8 @@ internal static partial class Runner
                     {
                         Id = Guid.CreateVersion7().ToString(),
                         File = test.Namespace.Length == 0 ? test.TypeName : test.Namespace,
+                        Source = BuildReport.ProjectSource(config.ProjectRoot, test.Source, test.TypeName)
+                            ?? new SourceLocation("unknown", 0, 0),
                         TestId = test.Key,
                         TitlePath = [.. test.TypeName.Split('+'), test.Title],
                         Selected = true,
@@ -2314,6 +2341,8 @@ internal static partial class Runner
         protected override bool TargetScopedResults => options.TargetScopedResults;
 
         internal override string? TestFile => file;
+
+        internal override SourceLocation? TestSourceOf(System.Reflection.MethodBase? testMethod) => registered.Source;
 
         // A run given an environment resolves CI against it, not against the process's, as its other settings do.
         internal override bool? Ci =>

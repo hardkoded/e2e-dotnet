@@ -248,7 +248,8 @@ internal sealed class HostRun : IDisposable
     public static void Planned(
         string target,
         IReadOnlyList<DiscoveredTest> discovered,
-        IReadOnlyDictionary<string, string> excluded
+        IReadOnlyDictionary<string, string> excluded,
+        string projectRoot
     )
     {
         ArgumentNullException.ThrowIfNull(discovered);
@@ -260,14 +261,15 @@ internal sealed class HostRun : IDisposable
             .ToList();
         var total = files.Sum(file => file.Tests);
         RunEvents.Emit(new PlanEvent(total, files));
-        RunEvents.Emit(new CollectedEvent(total, files, 1, CollectedOf(target, discovered, excluded)));
+        RunEvents.Emit(new CollectedEvent(total, files, 1, CollectedOf(target, discovered, excluded, projectRoot)));
     }
 
     // Upstream's `collectedTests`, from what reflection found.
     private static List<CollectedTestInfo> CollectedOf(
         string target,
         IReadOnlyList<DiscoveredTest> discovered,
-        IReadOnlyDictionary<string, string> excluded
+        IReadOnlyDictionary<string, string> excluded,
+        string projectRoot
     ) =>
         [
             .. discovered.Select(test =>
@@ -282,6 +284,9 @@ internal sealed class HostRun : IDisposable
                     Title = test.Title,
                     TitlePath = [test.TypeName, test.Title],
                     Tags = [.. test.Tags.Distinct(StringComparer.Ordinal)],
+                    Source = StepProgressWire.SourceOf(
+                        BuildReport.ProjectSource(projectRoot, test.Source, FileOf(test))
+                    ),
                     SerialId = test.Serial ? AttemptReport.SerialIdOf(FileOf(test)) : null,
                     Disposition =
                         filtered is not null ? Disposition.Filtered
