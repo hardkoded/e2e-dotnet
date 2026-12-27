@@ -315,7 +315,14 @@ public abstract partial class E2ETest : E2EFixture
             if (discovered is not null)
             {
                 await HostTestFilters
-                    .ReportSetupFailedAsync(Config, discovered, failure, ResultsDirectory, cancellationToken)
+                    .ReportSetupFailedAsync(
+                        Config,
+                        discovered,
+                        failure,
+                        DeclaredTarget,
+                        ResultsDirectory,
+                        cancellationToken
+                    )
                     .ConfigureAwait(false);
             }
 
@@ -377,7 +384,9 @@ public abstract partial class E2ETest : E2EFixture
             .FirstOrDefault(test => test.Fixme && test.Title == method.Name);
         if (discovered is not null)
         {
-            await HostTestFilters.ReportFixmeAsync(Config, discovered, ResultsDirectory, token).ConfigureAwait(false);
+            await HostTestFilters
+                .ReportFixmeAsync(Config, discovered, DeclaredTarget, ResultsDirectory, token)
+                .ConfigureAwait(false);
         }
 
         Assert.Ignore(E2E.Internal.Skip.FixmeReason(fixme.Reason));

@@ -160,6 +160,8 @@ internal static class RunSelection
                         ),
                         Saves: SessionAttributes.Saves(method),
                         Session: SessionAttributes.Restore(type, method),
+                        Fixture: type,
+                        Method: method,
                         Source: E2E.Internal.Source.Declared(fact.SourceFilePath, fact.SourceLineNumber ?? 0)
                     )
                 );

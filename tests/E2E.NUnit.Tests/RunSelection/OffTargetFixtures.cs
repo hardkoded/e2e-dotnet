@@ -70,6 +70,31 @@ public sealed class OffTargetFixture : E2ETest
     public void Unknown_target() => throw new InvalidOperationException("must never run");
 }
 
+// A fixture on the config's second target, so nothing about it can be judged from the run's own target.
+[Explicit("Run by OffTargetTests")]
+public sealed class SecondTargetFixture : E2ETest
+{
+    // Read from a field, so the run fixture has to construct the class to ask it.
+    private readonly string _target = "other";
+
+    protected override E2EConfig Config => OffTargetResults.Config;
+
+    protected override string TargetName => _target;
+
+    protected override string? ResultsDirectory => OffTargetResults.Of(GetType());
+
+    [Test]
+    public void Runs_here() => Assert.Pass();
+
+    [Test]
+    [Fixme]
+    public void Fixme_here() => throw new InvalidOperationException("must never run");
+
+    [Test]
+    [Targets("web")]
+    public void Kept_off() => throw new InvalidOperationException("must never run");
+}
+
 [Explicit("Run by OffTargetTests")]
 [Serial]
 [Platforms("ios")]

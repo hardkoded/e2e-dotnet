@@ -83,7 +83,9 @@ public class E2ERunFixture : IAsyncLifetime
         try
         {
             await HostRun.StartedAsync(config).ConfigureAwait(false);
-            var discovered = HostRun.Collect(() => RunSelection.Discover(testAssembly));
+            var discovered = await E2EFixture
+                .PlaceAsync(HostRun.Collect(() => RunSelection.Discover(testAssembly)), config)
+                .ConfigureAwait(false);
             IReadOnlyDictionary<string, string> excluded = new Dictionary<string, string>(StringComparer.Ordinal);
             var changedSince = HostTestFilters.ResolveChangedSince(ChangedSince);
             var lastFailed = HostTestFilters.ResolveLastFailed(LastFailed);
@@ -119,7 +121,7 @@ public class E2ERunFixture : IAsyncLifetime
             }
 
             HostRun.RunNotices(config, discovered, excluded);
-            HostRun.Planned(config.Target.Name, discovered, excluded, config.ProjectRoot);
+            HostRun.Planned(HostTestFilters.DefaultTarget(config).Name, discovered, excluded, config.ProjectRoot);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
