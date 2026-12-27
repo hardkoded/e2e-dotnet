@@ -306,6 +306,10 @@ internal static partial class Runner
     /// either cancels the other and is the run's (upstream's <c>runner.ts</c>). Returns whether one failed. The holds on the services join
     /// <paramref name="services"/>, the run's to stop.
     /// </summary>
+    [SlopwatchSuppress(
+        "SW003",
+        "The other start failure or the interrupt cut this one short: neither is the run's error."
+    )]
     private static async Task<bool> StartRunAsync(
         RunOptions options,
         E2EConfig config,
