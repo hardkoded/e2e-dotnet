@@ -1352,7 +1352,16 @@ public sealed class BrowserRouteAndWaitForResponseDecisionsTests
                                 TimeSpan.FromSeconds(10),
                                 CancellationToken.None
                             );
-                            session.TargetSession.ThrowPending();
+                            try
+                            {
+                                session.TargetSession.ThrowPending();
+                            }
+                            catch
+                            {
+                                // Upstream's reportedFailure expects exactly one error event.
+                                Assert.Null(Record.Exception(session.TargetSession.ThrowPending));
+                                throw;
+                            }
                         }
                     )
                 );
