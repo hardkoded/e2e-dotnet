@@ -49,6 +49,34 @@ public sealed class OffTargetFixture : E2ETest
     public void Is_off_target() { }
 }
 
+/// <summary>A serial group the run fixture builds to plan; its tests only run when asked for.</summary>
+[Serial]
+public sealed class PlannedSerialFixture : E2ETest
+{
+    public static readonly E2EConfig TwoTargets = E2EConfig.Parse(
+        """
+        {
+          "targets": [
+            { "name": "web", "platform": "web", "app": { "url": "https://web.test" } },
+            { "name": "other", "platform": "web", "app": { "url": "https://other.test" } }
+          ]
+        }
+        """,
+        AppContext.BaseDirectory,
+        _ => null
+    );
+
+    protected override E2EConfig Config => TwoTargets;
+
+    protected override string TargetName => "other";
+
+    [Fact(Explicit = true)]
+    public void First() { }
+
+    [Fact(Explicit = true)]
+    public void Second() { }
+}
+
 /// <summary>
 /// .NET-only (upstream collects tests by running test files): finding the tests of an assembly by reflection, and the test that skips itself
 /// when the filters left it out.
@@ -57,6 +85,24 @@ public sealed class OffTargetFixture : E2ETest
 public sealed class RunSelectionTests
 {
     private static string KeyOf(string method) => $"{typeof(DiscoveredFixture).FullName}.{method}";
+
+    [Fact]
+    public async Task Planning_a_serial_class_counts_no_member_of_its_group()
+    {
+        var discovered = E2E.XUnit.V3.RunSelection.Discover(
+            [typeof(PlannedSerialFixture)],
+            typeof(PlannedSerialFixture).Assembly,
+            includeExplicit: true
+        );
+
+        var placed = await E2EFixture.PlaceAsync(discovered, PlannedSerialFixture.TwoTargets);
+
+        Assert.All(placed, test => Assert.Equal("other", test.Target?.Name));
+        // A group planning had touched would have its two members and one of them finished.
+        var group = E2E.Serial.GroupOf(typeof(PlannedSerialFixture), () => 99);
+        Assert.Equal((99, 0), (group.Members, group.Finished));
+        E2E.Serial.Take(typeof(PlannedSerialFixture));
+    }
 
     [Fact]
     public void Finds_the_tests_of_the_assembly_with_their_categories_and_skip_reason()

@@ -697,6 +697,12 @@ public abstract class E2ETest : E2EFixture, IAsyncLifetime
     public virtual async ValueTask DisposeAsync()
     {
         GC.SuppressFinalize(this);
+        if (BuiltToPlan)
+        {
+            // No test ran on it, and a serial group must not count it as a member.
+            return;
+        }
+
         if (Xunit.TestContext.Current.Test is { } running)
         {
             // The look removes it when the test method ran. A test that never got there (a failed setup) leaves it here.

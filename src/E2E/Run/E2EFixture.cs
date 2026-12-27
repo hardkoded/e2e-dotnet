@@ -395,6 +395,9 @@ public abstract class E2EFixture
     internal TargetConfig DeclaredTarget =>
         SelectTarget.Select(Config.Targets, TargetName, "override E2EFixture.TargetName");
 
+    /// <summary>Whether <see cref="PlaceAsync"/> built this instance to ask it where its tests run; it runs none, so its disposal ends no test.</summary>
+    internal bool BuiltToPlan { get; private set; }
+
     /// <summary>
     /// Each test with the target its fixture runs it on, and why its <c>[Platforms]</c> or <c>[Targets]</c> keep it off that one (upstream's
     /// collection pairs a test with its targets, and <c>select</c> leaves an off-target pair out of the plan). Only a config with several
@@ -424,12 +427,18 @@ public abstract class E2EFixture
                 continue;
             }
 
-            foreach (var index in tests)
+            fixture.BuiltToPlan = true;
+            try
             {
-                placed[index] = Ask(fixture, placed[index]);
+                foreach (var index in tests)
+                {
+                    placed[index] = Ask(fixture, placed[index]);
+                }
             }
-
-            await DisposeAsync(fixture).ConfigureAwait(false);
+            finally
+            {
+                await DisposeAsync(fixture, config).ConfigureAwait(false);
+            }
         }
 
         return placed;
@@ -469,7 +478,7 @@ public abstract class E2EFixture
         }
     }
 
-    private static async Task DisposeAsync(E2EFixture fixture)
+    private static async Task DisposeAsync(E2EFixture fixture, E2EConfig config)
     {
         try
         {
@@ -486,7 +495,8 @@ public abstract class E2EFixture
         catch (Exception ex) when (ex is not OperationCanceledException)
 #pragma warning restore CA1031
         {
-            Console.Error.WriteLine($"e2e: could not dispose {fixture.GetType().Name} after planning: {ex.Message}");
+            var message = Redactor.For(config.AllSecrets).Redact(ex.Message);
+            Console.Error.WriteLine($"e2e: could not dispose {fixture.GetType().Name} after planning: {message}");
         }
     }
 
