@@ -523,10 +523,26 @@ internal static partial class ReadSelector
         {{ReadSemantics.Prelude}}
             return { matchedNameOf };
           };
+          // Playwright calls queryAll once for each candidate of one query, so the candidates share a reader, and with it one label
+          // index, as upstream reads once per query. A query is synchronous: the reader is dropped at the next microtask, before the
+          // page or a later query runs. A native await takes that microtask, past a queueMicrotask or a then the page replaced.
+          let readers;
+          const dropReaders = async () => {
+            await null;
+            readers = undefined;
+          };
+          // One reader for each selector body: what a reader memoizes may depend on includeHidden.
+          const readerFor = (selector) => {
+            if (readers === undefined) {
+              readers = Object.create(null);
+              dropReaders();
+            }
+            return (readers[selector] ??= readerOf());
+          };
           const normalize = (text) => text.replace(/[\u200b\u00ad]/gu, "").trim().replace(/\s+/gu, " ");
           const queryAll = (root, selector) => {
             if (root.nodeType !== 1) return [];
-            const reader = readerOf();
+            const reader = readerFor(selector);
             const body = JSON.parse(selector);
             const includeHidden = body.includeHidden === true;
             const name = normalize(reader.matchedNameOf(root, body.role, includeHidden, body.glyphless === true) ?? "");
