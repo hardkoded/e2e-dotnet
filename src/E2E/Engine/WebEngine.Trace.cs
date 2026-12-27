@@ -303,7 +303,9 @@ public sealed partial class WebEngineAdapter
             }
 
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(cause.Left < ConnectionProbeTimeout ? cause.Left : ConnectionProbeTimeout);
+            // At least a millisecond, as upstream's probe gets one past its deadline.
+            var bound = TimeSpan.FromMilliseconds(Math.Max(1, cause.Left.TotalMilliseconds));
+            timeout.CancelAfter(bound < ConnectionProbeTimeout ? bound : ConnectionProbeTimeout);
             var problem = await Reachability.ConnectionProblemAsync(cause.Url, timeout.Token).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             if (problem is { Unreachable: false })

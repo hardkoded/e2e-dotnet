@@ -146,7 +146,9 @@ Opens the app: its base URL on the web, the pinned app on a device. A running ap
 `NavigateAsync`. Upstream's `app.open`.
 Throws `APP_URL_REQUIRED` when the test declares no base URL, and `APP_UNREACHABLE`, naming the URL, when the network refused
 the navigation because nothing answers there (a refused connection, a name that does not resolve, an unreachable host, or a connection
-that timed out); any other failed navigation is `ENGINE_FAILURE`. On a device with no `app.bundleId`, throws
+that timed out); any other failed navigation is `ENGINE_FAILURE` on a
+device and `ACTION_FAILED` on the web, where Firefox and WebKit also name what the address answered, such as
+`DEPTH_ZERO_SELF_SIGNED_CERT`. On a device with no `app.bundleId`, throws
 `UNSUPPORTED_CAPABILITY` until the target's build is installed with `Device.InstallAppAsync`.
 
 **Parameters**

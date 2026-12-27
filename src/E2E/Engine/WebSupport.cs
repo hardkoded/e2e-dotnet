@@ -342,17 +342,18 @@ internal sealed class NavigationError(PlaywrightException cause, string url, Tim
         }
         catch (PlaywrightException cause) when (IsNavigationFailure(cause))
         {
-            throw new NavigationError(cause, url, budget.Remaining());
+            throw new NavigationError(cause, url, budget.Left);
         }
     }
 
+    // Each is Playwright's own wording, with spaces no URL in the message has: a URL such as /crash-reports must not match.
     private static bool IsNavigationFailure(PlaywrightException cause)
     {
         var text = WebErrors.Message(cause);
         return !WebErrors.IsTargetClosed(cause)
-            && !text.Contains("crash", StringComparison.OrdinalIgnoreCase)
-            && !text.Contains("Protocol error", StringComparison.Ordinal)
-            && !text.Contains("invalid URL", StringComparison.OrdinalIgnoreCase)
-            && !text.Contains("was detached", StringComparison.OrdinalIgnoreCase);
+            && !text.Contains("page crashed", StringComparison.OrdinalIgnoreCase)
+            && !text.Contains("Protocol error (", StringComparison.Ordinal)
+            && !text.Contains("Cannot navigate to invalid URL", StringComparison.Ordinal)
+            && !text.Contains("frame was detached", StringComparison.OrdinalIgnoreCase);
     }
 }

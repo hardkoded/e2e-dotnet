@@ -203,7 +203,7 @@ public sealed class WebBrowserTests
         await using var client = await LaunchAsync(browser, site.Url);
         var screen = client.Screen;
         var web = Assert.IsType<WebContext>(client);
-        await web.GotoAsync("/");
+        await client.Screen.NavigateAsync("/");
         var field = screen.GetByRole("textbox", new() { Name = "Name" });
         async Task<string?> PressAsync(params string[] keys)
         {
@@ -248,7 +248,7 @@ public sealed class WebBrowserTests
         using var site = await StartSiteAsync();
         await using var client = await LaunchAsync(browser, site.Url, onEvent: events.Enqueue);
         var web = Assert.IsType<WebContext>(client);
-        await web.GotoAsync("/");
+        await client.Screen.NavigateAsync("/");
         await web.EvaluateAsync<object>(
             """
             async () => {
@@ -294,7 +294,7 @@ public sealed class WebBrowserTests
         var web = Assert.IsType<WebContext>(client);
         for (var round = 0; round < 10; round++)
         {
-            await web.GotoAsync("/");
+            await client.Screen.NavigateAsync("/");
             await web.EvaluateAsync<object>(
                 "(target) => { window.location.href = target; }",
                 $"{site.Url.TrimEnd('/')}/echo?{round}"
@@ -342,7 +342,7 @@ public sealed class WebBrowserTests
         {
             await using var client = await LaunchAsync(browser, site.Url, userAgent);
             var web = Assert.IsType<WebContext>(client);
-            await web.GotoAsync("/");
+            await client.Screen.NavigateAsync("/");
             var agents = await web.EvaluateAsync<string>(
                 "async () => JSON.stringify([navigator.userAgent, await fetch('/agent').then((response) => response.text()), 'userAgentData' in navigator])"
             );
