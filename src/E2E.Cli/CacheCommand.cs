@@ -10,8 +10,8 @@ namespace E2E.Cli;
 
 /// <summary>
 /// Upstream's <c>cli/cache.ts</c>, <c>e2e cache</c>: what is in the replay cache, and how to get rid of it. The store is a directory of
-/// digest-named files, so a committed cache is unreadable without a reader: <c>ls</c> prints each entry's provenance (the test, the target,
-/// the instruction digest, its age, and how many actions it would replay), <c>stats</c> sizes the store, and <c>clear</c> empties it.
+/// <c>*.replay.yaml</c> recordings: <c>ls</c> prints each one (the test, the target, its age, how many steps it would replay, and its
+/// file), <c>stats</c> sizes the store, and <c>clear</c> empties it.
 /// Every command works on files only. The port's config file cannot name a <c>cache.store</c>, so upstream's refusal of a custom store has
 /// nothing to refuse here.
 /// </summary>
@@ -29,9 +29,9 @@ internal static partial class CacheCommand
         Read the replay cache the runs write, under .e2e/cache by default: what a committed cache holds, how much room it takes, and how to empty it. Reads the same config as e2e explore, so --cache-dir, E2E_CACHE_DIR, cache.dir, and --config decide which store is meant.
 
         Commands:
-          ls      list the cached traces: one row per entry with the test and target it was recorded for, the digest of its instruction, its age, and how many actions a replay would run
-          clear   delete every cached trace: the cache files and the directory itself; files the runner never wrote are left alone
-          stats   print the entry count and size: the store directory, how many readable entries it holds, and how many bytes they take
+          ls      list the cached recordings: one row per recording with the test and target it was recorded for, its age, how many steps a replay would run, and its .replay.yaml file, marked (edited) when changed by hand
+          clear   delete every cached recording (including hand edits), interrupted replacements, and JSON entries from earlier releases; recovery backups and unrelated files stay in the directory
+          stats   print the cache directory, the count and size of readable recordings, and counts of edited or unreadable recordings, legacy entries, and recovery backups
 
         Options:
           --config <path>      config file (default: the nearest e2e.config.json)
@@ -43,16 +43,9 @@ internal static partial class CacheCommand
           e2e cache clear
         """;
 
-    /// <summary>Digest prefix printed instead of the full 64 hex characters.</summary>
-    private const int DigestPrefixChars = 12;
-
-    /// <summary>Store file names: the key digest, as <see cref="FileStepCache"/> writes them (upstream's <c>ENTRY_FILE</c>).</summary>
-    [GeneratedRegex(@"^([a-f0-9]{64})\.json\z", RegexOptions.CultureInvariant)]
-    private static partial Regex EntryFile();
-
-    /// <summary>A crashed writer's leftover; a store file for cleanup purposes (upstream's <c>TEMPORARY_FILE</c>).</summary>
-    [GeneratedRegex(@"^[a-f0-9]{64}\.json\.[a-f0-9]{16}\.tmp\z", RegexOptions.CultureInvariant)]
-    private static partial Regex TemporaryFile();
+    /// <summary>A writer lock of the store, left by a writer that did not finish.</summary>
+    [GeneratedRegex(@"^\.[a-f0-9]{16}\.lock\z", RegexOptions.CultureInvariant)]
+    private static partial Regex WriterLock();
 
     /// <summary>
     /// Runs one <c>e2e cache</c> command against the configured store directory (upstream's <c>cache</c>). Returns the process exit code: 2 for a file <c>clear</c> could not delete or a
@@ -98,7 +91,7 @@ internal static partial class CacheCommand
 
         try
         {
-            var contents = ReadContents(directory);
+            var contents = ReadContents(directory, stderr);
             return parsed.Command switch
             {
                 "ls" => List(
@@ -157,18 +150,16 @@ internal static partial class CacheCommand
 
     /// <summary>
     /// Every file in the store directory, classified (upstream's <c>readContents</c>). Reads go through the store itself, so a file this CLI calls an
-    /// entry is exactly one a run would replay: an oversized or unparseable file is unreadable here and a miss there. A directory that does not
-    /// exist is an empty store.
+    /// entry is exactly one a run would replay: an oversized or unparseable recording is unreadable here and a miss there. A directory that does
+    /// not exist is an empty store.
     /// </summary>
-    private static CacheContents ReadContents(string directory)
+    private static CacheContents ReadContents(string directory, TextWriter stderr)
     {
         var store = new FileStepCache(directory, FileStepCache.MaxCacheWireBytes, writable: false);
-        var entries = new List<CacheEntrySummary>();
-        var unreadable = new List<string>();
-        var foreign = new List<string>();
+        var contents = new CacheContents(directory, [], [], [], [], [], [], []);
         if (!Directory.Exists(directory))
         {
-            return new CacheContents(directory, entries, unreadable, foreign);
+            return contents;
         }
 
         foreach (
@@ -178,51 +169,60 @@ internal static partial class CacheCommand
                 .Order(StringComparer.Ordinal)
         )
         {
-            if (EntryFile().Match(name) is not { Success: true } match)
+            switch (FileStepCache.StoreFileKind(name))
             {
-                if (!TemporaryFile().IsMatch(name))
-                {
-                    foreign.Add(name);
-                }
+                case null when WriterLock().IsMatch(name):
+                    stderr.WriteLine(
+                        $"Cache writer lock {name} in {directory} blocks writes for this key. Remove it only after all writers exit."
+                    );
+                    break;
+                case null:
+                    contents.Foreign.Add(name);
+                    break;
+                case FileKind.Backup:
+                    contents.Backups.Add(name);
+                    break;
+                case var kind:
+                    contents.Removable.Add(name);
+                    if (kind == FileKind.Legacy)
+                    {
+                        contents.Legacy.Add(name);
+                    }
+                    else if (kind == FileKind.Replacing)
+                    {
+                        contents.Replacing.Add(name);
+                    }
 
+                    break;
+            }
+        }
+
+        foreach (var recording in store.Recordings())
+        {
+            if (recording.Read.Entry is not { } entry)
+            {
+                contents.Unreadable.Add(recording.Read.Detail!);
                 continue;
             }
 
-            var keyHash = match.Groups[1].Value;
-            if (store.Read(keyHash).Entry is not { } entry)
-            {
-                unreadable.Add(name);
-                continue;
-            }
-
-            var file = new FileInfo(Path.Combine(directory, name));
-            if (!file.Exists)
-            {
-                // Removed since it was read: a concurrent run or clear. Not an entry any more.
-                continue;
-            }
-
-            entries.Add(
+            contents.Entries.Add(
                 new CacheEntrySummary(
-                    keyHash,
-                    file.Length,
-                    file.LastWriteTimeUtc,
+                    recording.Name,
+                    recording.Read.Bytes ?? 0,
+                    entry.CreatedAt ?? "",
                     entry.Actions.Count,
                     entry.Truncated == true,
-                    entry.Test,
-                    entry.TargetId,
-                    entry.Instruction is null ? null : Identity.InstructionDigest(entry.Instruction)
+                    recording.Read.Edited,
+                    RecordingYaml.RecordingTitle(entry),
+                    entry.TargetId
                 )
             );
         }
 
-        return new CacheContents(directory, entries, unreadable, foreign);
+        return contents;
     }
 
-    /// <summary>
-    /// Prints one row per entry, sorted by test, so a reviewer reads a committed cache test by test. Provenance an entry does not carry, one
-    /// recorded before entries described themselves, prints as <c>-</c>.
-    /// </summary>
+    /// <summary>Prints one row per recording, sorted by test, so a reviewer reads a committed cache test by test.</summary>
     private static int List(CacheContents contents, TextWriter stdout, TextWriter stderr, Colors colors)
     {
         if (contents.Entries.Count == 0)
@@ -232,23 +232,23 @@ internal static partial class CacheCommand
             return 0;
         }
 
-        var now = DateTime.UtcNow;
+        var now = DateTimeOffset.UtcNow;
         var rows = contents
             .Entries.OrderBy(entry => entry.TestId ?? "", StringComparer.InvariantCulture)
             .ThenBy(entry => entry.TargetId ?? "", StringComparer.InvariantCulture)
-            .ThenBy(entry => entry.CreatedAt)
+            .ThenBy(entry => entry.CreatedAt, StringComparer.Ordinal)
             .Select(entry =>
                 new[]
                 {
                     entry.TestId ?? "-",
                     entry.TargetId ?? "-",
-                    entry.InstructionDigest is { } digest ? digest[..Math.Min(DigestPrefixChars, digest.Length)] : "-",
                     FormatAge(entry.CreatedAt, now),
                     entry.Actions.ToString(CultureInfo.InvariantCulture) + (entry.Truncated ? " (truncated)" : ""),
+                    entry.Name + (entry.Edited ? " (edited)" : ""),
                 }
             )
             .ToList();
-        string[] header = ["TEST", "TARGET", "INSTRUCTION", "AGE", "ACTIONS"];
+        string[] header = ["TEST", "TARGET", "AGE", "STEPS", "FILE"];
         var widths = header
             .Select(
                 (title, column) =>
@@ -276,7 +276,7 @@ internal static partial class CacheCommand
         return 0;
     }
 
-    /// <summary>Prints the store's size: where it is, how many entries, how many bytes.</summary>
+    /// <summary>Prints the store's size: where it is, how many recordings, how many bytes.</summary>
     private static int Stats(CacheContents contents, TextWriter stdout, TextWriter stderr)
     {
         var bytes = contents.Entries.Sum(entry => entry.Bytes);
@@ -286,11 +286,18 @@ internal static partial class CacheCommand
             ("entries", contents.Entries.Count.ToString(CultureInfo.InvariantCulture)),
             ("size", FormatBytes.Format(bytes)),
         };
-        if (contents.Unreadable.Count > 0)
+        void Count(string label, int count)
         {
-            rows.Add(("unreadable", contents.Unreadable.Count.ToString(CultureInfo.InvariantCulture)));
+            if (count > 0)
+            {
+                rows.Add((label, count.ToString(CultureInfo.InvariantCulture)));
+            }
         }
 
+        Count("edited", contents.Entries.Count(entry => entry.Edited));
+        Count("unreadable", contents.Unreadable.Count);
+        Count("legacy", contents.Legacy.Count);
+        Count("backups", contents.Backups.Count);
         var width = rows.Max(row => row.Label.Length);
         foreach (var (label, value) in rows)
         {
@@ -302,9 +309,9 @@ internal static partial class CacheCommand
     }
 
     /// <summary>
-    /// Deletes the store's own files and the directory when nothing else is left in it. Files the store never wrote stay: <c>cache.dir</c> can
-    /// point anywhere, and a mistyped one must not take a project's files with it. A file that cannot be deleted is left in place and named,
-    /// the rest still go, and the exit code is 2.
+    /// Deletes the store's own files and the directory when nothing else is left in it. Recovery backups and files the store never wrote stay:
+    /// <c>cache.dir</c> can point anywhere, and a mistyped one must not take a project's files with it. A file that cannot be deleted is left
+    /// in place and named, the rest still go, and the exit code is 2.
     /// </summary>
     [SlopwatchSuppress(
         "SW003",
@@ -312,19 +319,14 @@ internal static partial class CacheCommand
     )]
     private static int Clear(CacheContents contents, TextWriter stdout, TextWriter stderr, Action<string> delete)
     {
-        // Leftover temporaries are neither entries nor foreign files; they go too.
-        var removable = contents
-            .Entries.Select(entry => entry.KeyHash + ".json")
-            .Concat(contents.Unreadable)
-            .Concat(Temporaries(contents.Directory));
-        var removed = 0;
+        var removed = new HashSet<string>(StringComparer.Ordinal);
         var kept = new List<string>();
-        foreach (var name in removable)
+        foreach (var name in contents.Removable)
         {
             try
             {
                 delete(Path.Combine(contents.Directory, name));
-                removed++;
+                removed.Add(name);
             }
             catch (DirectoryNotFoundException)
             {
@@ -336,7 +338,7 @@ internal static partial class CacheCommand
             }
         }
 
-        if (kept.Count == 0 && contents.Foreign.Count == 0)
+        if (kept.Count == 0 && contents.Foreign.Count == 0 && contents.Backups.Count == 0)
         {
             try
             {
@@ -348,10 +350,16 @@ internal static partial class CacheCommand
             }
         }
 
+        var edited = contents.Entries.Count(entry => entry.Edited && removed.Contains(entry.Name));
         stdout.WriteLine(
-            removed == 0 && kept.Count == 0
+            removed.Count == 0 && kept.Count == 0
                 ? "no replay cache entries to clear in " + contents.Directory
-                : "cleared " + removed.ToString(CultureInfo.InvariantCulture) + " file(s) from " + contents.Directory
+                : "cleared "
+                    + removed.Count.ToString(CultureInfo.InvariantCulture)
+                    + " file(s)"
+                    + (edited > 0 ? $", {edited.ToString(CultureInfo.InvariantCulture)} of them edited by hand," : "")
+                    + " from "
+                    + contents.Directory
         );
         if (kept.Count > 0)
         {
@@ -360,26 +368,9 @@ internal static partial class CacheCommand
             );
         }
 
-        WarnAboutSkipped(contents, stderr);
+        WarnAboutForeign(contents, stderr);
+        WarnAboutBackups(contents, stderr);
         return kept.Count > 0 ? 2 : 0;
-    }
-
-    private static string[] Temporaries(string directory)
-    {
-        try
-        {
-            return
-            [
-                .. Directory
-                    .EnumerateFiles(directory)
-                    .Select(path => Path.GetFileName(path))
-                    .Where(name => TemporaryFile().IsMatch(name)),
-            ];
-        }
-        catch (Exception)
-        {
-            return [];
-        }
     }
 
     /// <summary>Names what was left alone, so a surprising count has an explanation.</summary>
@@ -388,10 +379,44 @@ internal static partial class CacheCommand
         if (contents.Unreadable.Count > 0)
         {
             stderr.WriteLine(
-                $"{contents.Unreadable.Count} file(s) in {contents.Directory} are not readable trace-1 entries; a run treats each as a miss"
+                $"{contents.Unreadable.Count} recording(s) in {contents.Directory} cannot be replayed. Fix or delete the affected files."
+            );
+            foreach (var reason in contents.Unreadable)
+            {
+                stderr.WriteLine("  " + reason);
+            }
+        }
+
+        if (contents.Legacy.Count > 0)
+        {
+            stderr.WriteLine(
+                $"{contents.Legacy.Count} JSON entr{(contents.Legacy.Count == 1 ? "y" : "ies")} in {contents.Directory} came from an earlier release and no longer replay. Record those steps again and remove only the old JSON files"
             );
         }
 
+        if (contents.Replacing.Count > 0)
+        {
+            stderr.WriteLine(
+                $"Interrupted replacements in {contents.Directory} can block writes: {string.Join(", ", contents.Replacing)}. After all writers exit, recover any edits and remove the leftover .replacing files to resume writes."
+            );
+        }
+
+        WarnAboutForeign(contents, stderr);
+        WarnAboutBackups(contents, stderr);
+    }
+
+    private static void WarnAboutBackups(CacheContents contents, TextWriter stderr)
+    {
+        if (contents.Backups.Count > 0)
+        {
+            stderr.WriteLine(
+                $"Recovery backups in {contents.Directory} were left in place: {string.Join(", ", contents.Backups)}. Review or recover their recording data, then delete the .bak files manually."
+            );
+        }
+    }
+
+    private static void WarnAboutForeign(CacheContents contents, TextWriter stderr)
+    {
         if (contents.Foreign.Count > 0)
         {
             stderr.WriteLine(
@@ -401,9 +426,21 @@ internal static partial class CacheCommand
     }
 
     /// <summary>Coarse age of one entry: the unit a reviewer cares about, nothing finer.</summary>
-    private static string FormatAge(DateTime createdAt, DateTime now)
+    private static string FormatAge(string createdAt, DateTimeOffset now)
     {
-        var elapsed = now - createdAt;
+        if (
+            !DateTimeOffset.TryParse(
+                createdAt,
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal,
+                out var recorded
+            )
+        )
+        {
+            return "-";
+        }
+
+        var elapsed = now - recorded;
         // A future timestamp is a clock difference between two machines, not an age.
         if (elapsed < TimeSpan.FromMinutes(1))
         {
@@ -516,22 +553,26 @@ internal static partial class CacheCommand
         public string? CacheDir { get; init; }
     }
 
-    /// <summary>One entry as <c>ls</c> prints it (upstream's <c>CacheEntrySummary</c>). <c>CreatedAt</c> is the file's last write time: the port's entries carry no <c>createdAt</c>.</summary>
+    /// <summary>One entry as <c>ls</c> prints it (upstream's <c>CacheEntrySummary</c>).</summary>
     private sealed record CacheEntrySummary(
-        string KeyHash,
+        string Name,
         long Bytes,
-        DateTime CreatedAt,
+        string CreatedAt,
         int Actions,
         bool Truncated,
+        bool Edited,
         string? TestId,
-        string? TargetId,
-        string? InstructionDigest
+        string? TargetId
     );
 
     private sealed record CacheContents(
         string Directory,
-        IReadOnlyList<CacheEntrySummary> Entries,
-        IReadOnlyList<string> Unreadable,
-        IReadOnlyList<string> Foreign
+        List<CacheEntrySummary> Entries,
+        List<string> Unreadable,
+        List<string> Legacy,
+        List<string> Backups,
+        List<string> Replacing,
+        List<string> Foreign,
+        List<string> Removable
     );
 }

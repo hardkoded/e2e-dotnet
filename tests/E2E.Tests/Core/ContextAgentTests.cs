@@ -138,7 +138,7 @@ public sealed class ContextAgentTests : IAsyncLifetime
 
     private static string[] Recordings(string cacheDir) =>
         Directory.Exists(cacheDir)
-            ? [.. Directory.EnumerateFiles(cacheDir, "*.json", SearchOption.AllDirectories)]
+            ? [.. Directory.EnumerateFiles(cacheDir, RecordingFiles.Pattern, SearchOption.AllDirectories)]
             : [];
 
     private async Task<Context> HostOf(Engine<object> engine, LaunchOptions? options = null)
@@ -203,7 +203,7 @@ public sealed class ContextAgentTests : IAsyncLifetime
 
         Assert.Equal(1, calls());
         var entry = Assert.Single(Recordings(cacheDir));
-        Assert.Matches("\"targetId\":\\s*\"document\"", File.ReadAllText(entry));
+        Assert.Matches(@"(?m)^target: document\r?$", File.ReadAllText(entry));
     }
 
     [Fact]

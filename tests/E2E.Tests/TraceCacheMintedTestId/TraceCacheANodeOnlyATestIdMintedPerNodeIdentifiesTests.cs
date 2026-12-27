@@ -106,11 +106,7 @@ public sealed class TraceCacheANodeOnlyATestIdMintedPerNodeIdentifiesTests
         await RunSuiteAsync(directory, site.Url, () => runs++);
 
         Assert.Equal(2, runs);
-        var cache = new FileStepCache(directory);
-        var entries = Directory
-            .GetFiles(directory)
-            .Select(file => cache.Read(Path.GetFileNameWithoutExtension(file)).Entry!)
-            .ToList();
+        var entries = Directory.GetFiles(directory, RecordingFiles.Pattern).Select(RecordingFiles.ReadFile).ToList();
         var added = entries.Single(entry => entry.Actions.FirstOrDefault() is { Kind: "tap", Name: "Add node" });
         var verify = Assert.Single(added.Verify!);
         Assert.Equal(("status", "Node added", "visible"), (verify.Role, verify.Name, verify.Check));

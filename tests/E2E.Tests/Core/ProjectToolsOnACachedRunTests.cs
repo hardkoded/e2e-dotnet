@@ -266,7 +266,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
             '\n',
             Directory
                 .CreateDirectory(cacheDir)
-                .EnumerateFiles("*.json", SearchOption.AllDirectories)
+                .EnumerateFiles(RecordingFiles.Pattern, SearchOption.AllDirectories)
                 .Select(file => file.FullName)
                 .Order(StringComparer.Ordinal)
                 .Select(File.ReadAllText)
@@ -934,7 +934,7 @@ public sealed class ProjectToolsOnACachedRunTests : IAsyncLifetime
             _ => Tools(("read_code", readCode)),
             rounds: 1
         );
-        Assert.Single(Directory.GetFiles(cacheDir, "*.json", SearchOption.AllDirectories));
+        Assert.Single(Directory.GetFiles(cacheDir, RecordingFiles.Pattern, SearchOption.AllDirectories));
 
         inboxDown = true;
         var model = new FakeLoopModel(_ => ModelResponses.Done("failed", "no code arrived"));

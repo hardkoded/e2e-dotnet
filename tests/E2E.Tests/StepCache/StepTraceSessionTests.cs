@@ -1756,7 +1756,7 @@ public sealed class StepTraceSessionTests
     {
         var directory = CoreTests.TempCache();
         var store = new FileStepCache(directory);
-        string File() => Assert.Single(Directory.GetFiles(directory, "*.json"));
+        string File() => Assert.Single(Directory.GetFiles(directory, RecordingFiles.Pattern));
         (string Bytes, DateTime Written) Snapshot() =>
             (System.IO.File.ReadAllText(File()), System.IO.File.GetLastWriteTimeUtc(File()));
 
@@ -1832,7 +1832,7 @@ public sealed class StepTraceSessionTests
             passed: false
         );
         Assert.Equal("self-finalized", unconfirmed.CacheInfo?.Mode);
-        Assert.Empty(Directory.GetFiles(directory, "*.json"));
+        Assert.Empty(Directory.GetFiles(directory, RecordingFiles.Pattern));
     }
 
     [Fact]

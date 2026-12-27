@@ -65,7 +65,10 @@ public sealed class TraceCacheFreshInputsOnAReminderFormTests
         ExpectMissed(OnlyActStep(second, "delete a fixed row"), "no-entry", 0);
 
         entry.Actions[^1].TestId = "{{param:/reminders/0/name}}";
-        File.WriteAllText(file, JsonSerializer.Serialize(entry, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        // Written again as recorded, so the step evicts and records over it rather than keeping a hand edit.
+        var key = RecordingFiles.KeyOf(file);
+        File.Delete(file);
+        Assert.NotNull(new FileStepCache(Path.GetDirectoryName(file)!).Write(key, entry));
         var edited = await Run("Weekly", "r2");
         ExpectPassed(edited);
         ExpectMissed(OnlyActStep(edited, "save a reminder"), "invalid-entry", 0);

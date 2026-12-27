@@ -119,7 +119,7 @@ public sealed class AVerdictSentInTheSameTurnAsTheLastActionTests
             model.Requests[2].Tools.Select(tool => tool.Name).Order(StringComparer.Ordinal)
         );
         var file = Assert.Single(BillingSession.Entries(directory));
-        var entry = JsonSerializer.Deserialize<CacheEntry>(File.ReadAllText(file), JsonDefaults.Options)!;
+        var entry = RecordingFiles.ReadFile(file);
         var action = Assert.Single(entry.Actions);
         Assert.Equal("tap", action.Kind);
         var recorded = Assert.Single(entry.Verify!);

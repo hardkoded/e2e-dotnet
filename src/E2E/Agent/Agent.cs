@@ -1985,7 +1985,7 @@ public sealed class CacheInfo
     /// <summary><c>param-collision</c> when the step passed but its recording was not written, because a fresh <c>unique()</c> input overlaps another param, or the step cannot replay with it bound to its field fills alone.</summary>
     public string? NotRecorded { get; init; }
 
-    /// <summary>The step's cache key, which names its entry file (<c>&lt;directory&gt;/&lt;entry&gt;.json</c> in a <see cref="FileStepCache"/>).</summary>
+    /// <summary>The step's cache key, whose first 16 characters name its recording file (<c>&lt;directory&gt;/*.&lt;key&gt;.replay.yaml</c> in a <see cref="FileStepCache"/>).</summary>
     public string? Entry { get; init; }
 
     /// <summary>The configured model that recorded the entry a step replayed, as <see cref="IAgentModel.Name"/> spells it. Null for a step that read no entry, and for an entry with no attribution.</summary>

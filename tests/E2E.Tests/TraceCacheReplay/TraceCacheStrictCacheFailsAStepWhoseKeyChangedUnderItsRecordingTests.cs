@@ -67,7 +67,7 @@ public sealed class TraceCacheStrictCacheFailsAStepWhoseKeyChangedUnderItsRecord
         Assert.True(calls > 0);
         Assert.Equal("missed", lenient.Cache?.Mode);
         Assert.Equal("no-entry", lenient.Cache?.Reason);
-        Assert.Equal(2, Directory.GetFiles(directory).Length);
+        Assert.Equal(2, Directory.GetFiles(directory, RecordingFiles.Pattern).Length);
 
         calls = 0;
         var strict = await UpgradeAsync(directory, strict: true, () => calls++, Rekeyed);
@@ -83,12 +83,11 @@ public sealed class TraceCacheStrictCacheFailsAStepWhoseKeyChangedUnderItsRecord
     {
         var directory = ConfigTests.TempCache();
         var recorded = await RecordWithChecksAsync(directory);
-        Assert.Matches("^[a-f0-9]{64}$", recorded.ParamsDigest);
+        Assert.Matches("^[a-f0-9]{64}$", recorded.CallDigest);
         Assert.Equal(0, recorded.CallIndex);
-        Assert.Equal("default", recorded.Agent);
 
         var cache = new FileStepCache(directory);
-        var key = Path.GetFileNameWithoutExtension(Directory.GetFiles(directory).Single());
+        var key = RecordingFiles.KeyOf(Directory.GetFiles(directory, RecordingFiles.Pattern).Single());
         // The test's title reaches the prompt, not the context, so the key digests an empty context, as upstream's
         // keyedBy.agentContextDigest does, so the entry sits under the key of the step with no context at all.
         var expected = Identity.BuildTraceCacheKey(
@@ -108,12 +107,16 @@ public sealed class TraceCacheStrictCacheFailsAStepWhoseKeyChangedUnderItsRecord
             )
         );
         Assert.Equal(Identity.TraceCacheKeyHash(expected), key);
-        Assert.Equal(Identity.KeyContext(expected), cache.Read(key).Entry!.KeyedBy);
+        Assert.Equal(
+            Identity.ContextFingerprint(Identity.KeyContext(expected)),
+            cache.Read(key).Entry!.KeyedByFingerprint
+        );
         var legacy = cache.Read(key).Entry!;
         legacy.Engine = null;
         legacy.ParamsDigest = null;
         legacy.CallIndex = null;
         legacy.Agent = null;
+        legacy.CallDigest = null;
         cache.Write(key, legacy);
         var replayed = await UpgradeAsync(directory, strict: false, () => { });
         Assert.Equal("self-finalized", replayed.Cache?.Mode);
@@ -175,7 +178,7 @@ public sealed class TraceCacheStrictCacheFailsAStepWhoseKeyChangedUnderItsRecord
             session.Complete();
         }
 
-        var key = Path.GetFileNameWithoutExtension(Directory.GetFiles(directory).Single());
+        var key = RecordingFiles.KeyOf(Directory.GetFiles(directory, RecordingFiles.Pattern).Single());
         return new FileStepCache(directory).Read(key).Entry!;
     }
 

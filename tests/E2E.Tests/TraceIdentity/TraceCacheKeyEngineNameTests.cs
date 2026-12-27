@@ -58,10 +58,9 @@ public sealed class TraceCacheKeyEngineNameTests
             session.Complete();
         }
 
-        var keyedBy = new FileStepCache(directory)
-            .Read(Path.GetFileNameWithoutExtension(Directory.GetFiles(directory).Single()))
-            .Entry!.KeyedBy!;
-        Assert.Equal("mobile", keyedBy.EngineName);
-        Assert.Equal("ios", keyedBy.Platform);
+        // The file keeps the key context as one 8-character hash per field: the platform is the fourth, the engine name the fifth.
+        var keyedBy = RecordingFiles.Entry(directory).KeyedByFingerprint!;
+        Assert.Equal(E2E.Internal.Ids.Sha256Hex("ios")[..8], keyedBy.Substring(24, 8));
+        Assert.Equal(E2E.Internal.Ids.Sha256Hex("mobile")[..8], keyedBy.Substring(32, 8));
     }
 }

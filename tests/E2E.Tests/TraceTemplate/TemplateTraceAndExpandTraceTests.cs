@@ -419,6 +419,6 @@ public sealed class TemplateTraceAndExpandTraceTests
         );
 
         Assert.Null(shown.Error);
-        Assert.Empty(Directory.Exists(anchored) ? Directory.GetFiles(anchored, "*.json") : []);
+        Assert.Empty(Directory.Exists(anchored) ? Directory.GetFiles(anchored, RecordingFiles.Pattern) : []);
     }
 }

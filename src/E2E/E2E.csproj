@@ -19,6 +19,7 @@
     <PackageReference Include="Microsoft.Playwright" Version="1.66.0" />
     <PackageReference Include="SkiaSharp" Version="4.153.1" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.153.1" />
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
     <None Include="..\..\README.md" Pack="true" PackagePath="\" />
     <None Include="../../schema/*.schema.json" Pack="true" PackagePath="schema" />
     <InternalsVisibleTo Include="E2E.Tests" />

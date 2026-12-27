@@ -1291,10 +1291,10 @@ public sealed class CoreTests : IAsyncLifetime
 
             var file = Assert.Single(
                 Directory.Exists(cacheDir)
-                    ? Directory.EnumerateFiles(cacheDir, "*.json", SearchOption.AllDirectories)
+                    ? Directory.EnumerateFiles(cacheDir, RecordingFiles.Pattern, SearchOption.AllDirectories)
                     : []
             );
-            var entry = new FileStepCache(cacheDir).Read(Path.GetFileNameWithoutExtension(file)).Entry!;
+            var entry = RecordingFiles.ReadFile(file);
             Assert.Contains("ordinary checkout", entry.Test, StringComparison.Ordinal);
         }
         finally

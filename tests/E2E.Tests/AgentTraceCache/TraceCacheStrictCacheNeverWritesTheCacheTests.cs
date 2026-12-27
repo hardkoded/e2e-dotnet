@@ -49,7 +49,7 @@ public sealed class TraceCacheStrictCacheNeverWritesTheCacheTests
             );
             Assert.Equal(0, recording.ExitCode);
             var recorded = TwoTapCounter.FileState(cacheDirectory);
-            var entry = Path.GetFileNameWithoutExtension(Directory.GetFiles(cacheDirectory).Single());
+            var entry = RecordingFiles.KeyOf(Directory.GetFiles(cacheDirectory, RecordingFiles.Pattern).Single());
 
             await File.WriteAllTextAsync(failOnce, "");
             var strict = new TwoTapCounter.ExecutorRecord();

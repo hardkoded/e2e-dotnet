@@ -191,7 +191,7 @@ internal static class TwoTapCounter
         }
 
         var cache = new FileStepCache(directory);
-        var key = Path.GetFileNameWithoutExtension(Directory.GetFiles(directory).Single());
+        var key = RecordingFiles.KeyOf(Directory.GetFiles(directory, RecordingFiles.Pattern).Single());
         var entry = cache.Read(key).Entry!;
         Assert.Equal(["tap", "tap"], entry.Actions.Select(action => action.Kind));
         entry.Actions[1].Name = "No Such Button";
@@ -208,14 +208,14 @@ internal static class TwoTapCounter
 
     public static CacheEntry OnlyEntry(string directory)
     {
-        var key = Path.GetFileNameWithoutExtension(Directory.GetFiles(directory).Single());
+        var key = RecordingFiles.KeyOf(Directory.GetFiles(directory, RecordingFiles.Pattern).Single());
         return new FileStepCache(directory).Read(key).Entry!;
     }
 
     /// <summary>The one entry file's bytes and write time, to prove a run left it alone.</summary>
     public static (string Text, DateTime Written) FileState(string directory)
     {
-        var file = Directory.GetFiles(directory).Single();
+        var file = Directory.GetFiles(directory, RecordingFiles.Pattern).Single();
         return (File.ReadAllText(file), File.GetLastWriteTimeUtc(file));
     }
 }

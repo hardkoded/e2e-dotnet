@@ -9,12 +9,69 @@ using E2E.Tests.AgentAct;
 namespace E2E.Tests.AgentTraceCache;
 
 /// <summary>
-/// Partial port of upstream's <c>describe('trace cache: edited checks guard the original actions')</c> of
-/// <c>agent-trace-cache.test.ts</c>: the other <c>it</c>s of the describe belong to the edited-recording issue (#4493), while this one
-/// checks the built-in agent's verify-only hand-off after a full replay misses its end state.
+/// Upstream's <c>describe('trace cache: edited checks guard the original actions')</c> of <c>agent-trace-cache.test.ts</c>.
 /// </summary>
 public sealed class TraceCacheEditedChecksGuardTheOriginalActionsTests
 {
+    [Fact]
+    public async Task Asks_to_fix_or_delete_an_edited_recording_that_is_no_longer_valid_and_leaves_it_in_place()
+    {
+        var directory = TwoTapCounter.NewDirectory();
+        var world = new DocumentWorld().Map("/", page =>
+        {
+            var count = 0;
+            var counter = page.Status("Counter");
+            counter.Text = "0";
+            page.Button("Increment", () => counter.Text = (++count).ToString(CultureInfo.InvariantCulture));
+        });
+        async Task<(StepRecord Step, Exception? Error)> RunAsync(bool strict)
+        {
+            await using var session = await E2ESession.StartAsync(
+                new E2ESessionOptions
+                {
+                    Definition = DocumentEngine.Create(world),
+                    AgentExecutor = TwoTapCounter.Executor(new TwoTapCounter.ExecutorRecord()),
+                    BaseUrl = "https://counter.test",
+                    Cache = new FileStepCache(directory),
+                    CacheEnabled = true,
+                    CacheMode = CacheMode.ReadWrite,
+                    CacheStrict = strict,
+                    TestTitle = TwoTapCounter.Title,
+                    ActionTimeout = TimeSpan.FromMilliseconds(300),
+                    AssertionTimeout = TimeSpan.FromMilliseconds(300),
+                }
+            );
+            await session.Screen.NavigateAsync("/");
+            var error = await Record.ExceptionAsync(() => session.Agent.ActAsync(TwoTapCounter.Instruction));
+            if (error is null)
+            {
+                await Expect.That(session.Screen.GetByRole("status")).ToHaveTextAsync("2");
+                session.Complete();
+            }
+            else
+            {
+                session.Complete(error);
+            }
+
+            return (Assert.Single(session.StepRecords, step => step.Api == "agent.act"), error);
+        }
+
+        Assert.Null((await RunAsync(strict: false)).Error);
+        var file = Assert.Single(Directory.GetFiles(directory, RecordingFiles.Pattern));
+        var edited = File.ReadAllText(file).Replace("check: exact", "check: looks-right", StringComparison.Ordinal);
+        File.WriteAllText(file, edited);
+
+        var (step, failure) = await RunAsync(strict: true);
+        var stale = Assert.IsType<AgentException>(failure);
+        Assert.Equal("REPLAY_STALE", stale.Code);
+        Assert.Contains("fix or delete the edited recording", stale.Message, StringComparison.Ordinal);
+        Assert.Equal(("missed", "invalid-entry"), (step.Cache?.Mode, step.Cache?.Reason));
+        Assert.Contains("Edited recording preserved", step.Cache?.Detail, StringComparison.Ordinal);
+
+        Assert.Null((await RunAsync(strict: false)).Error);
+        Assert.Equal(edited, File.ReadAllText(file));
+    }
+
     [Fact]
     public async Task Lets_the_built_in_agent_only_inspect_the_screen_after_a_full_replay_misses_its_end_state()
     {
@@ -57,7 +114,7 @@ public sealed class TraceCacheEditedChecksGuardTheOriginalActionsTests
         }
 
         var cache = new FileStepCache(directory);
-        var key = Path.GetFileNameWithoutExtension(Directory.GetFiles(directory).Single());
+        var key = RecordingFiles.KeyOf(Directory.GetFiles(directory, RecordingFiles.Pattern).Single());
         var entry = cache.Read(key).Entry!;
         entry.Verify = [.. entry.Verify!.Select(check => check with { Expected = "3" })];
         cache.Write(key, entry);

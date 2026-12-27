@@ -167,14 +167,7 @@ public sealed class ScrollTests
             .ToList();
     }
 
-    internal static CacheEntry ReadEntry(string directory)
-    {
-        var file = Assert.Single(Directory.GetFiles(directory, "*.json"));
-        return System.Text.Json.JsonSerializer.Deserialize<CacheEntry>(
-            File.ReadAllText(file),
-            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)
-        )!;
-    }
+    internal static CacheEntry ReadEntry(string directory) => RecordingFiles.Entry(directory);
 
     internal static string TempCache()
     {

@@ -43,17 +43,16 @@ public sealed class Trace2EntryTests
         return store.Read(Key).Entry!;
     }
 
-    private static CacheLookup ReadJson(string json)
-    {
-        var directory = CoreTests.TempCache();
-        Directory.CreateDirectory(directory);
-        File.WriteAllText(Path.Combine(directory, Key + ".json"), json);
-        return new FileStepCache(directory).Read(Key);
-    }
+    private static CacheLookup ReadJson(string json) =>
+        TraceRead.ReadTraceEntry(System.Text.Json.Nodes.JsonNode.Parse(json)) is { } entry
+            ? new CacheLookup { Entry = entry }
+            : new CacheLookup { Reason = "invalid-entry" };
 
     private static CacheLookup ReadRecordedBy(string recordedBy) =>
         ReadJson(
-            "{\"actions\":[{\"kind\":\"back\"}],\"route\":\"/\",\"endRoute\":\"/\",\"recordedBy\":" + recordedBy + "}"
+            "{\"actions\":[{\"kind\":\"back\"}],\"route\":\"/\",\"endRoute\":\"/\",\"verify\":[{\"text\":\"Upgraded\",\"check\":\"visible\"}],\"recordedBy\":"
+                + recordedBy
+                + "}"
         );
 
     /// <summary>
@@ -249,35 +248,6 @@ public sealed class Trace2EntryTests
         Assert.Equal(startPath, read.Route);
         Assert.Equal("/settings", read.EndRoute);
         Assert.Equal(JsonSerializer.Serialize(verify, EntryJson), JsonSerializer.Serialize(read.Verify, EntryJson));
-    }
-
-    [Fact]
-    public void Drops_unknown_fields_instead_of_carrying_them()
-    {
-        var directory = CoreTests.TempCache();
-        var store = new FileStepCache(directory);
-        store.Write(
-            Key,
-            Entry(
-                new RecordedAction
-                {
-                    Kind = "tap",
-                    Role = "button",
-                    Name = "Save",
-                }
-            )
-        );
-        var path = Path.Combine(directory, Key + ".json");
-        var document = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!.AsObject();
-        document["extra"] = "x";
-        document["actions"]![0]!["extra"] = "x";
-        File.WriteAllText(path, document.ToJsonString());
-
-        var entry = store.Read(Key).Entry;
-        Assert.NotNull(entry);
-        store.Write(Key, entry);
-
-        Assert.DoesNotContain("\"extra\"", File.ReadAllText(path), StringComparison.Ordinal);
     }
 
     public static TheoryData<string, string> Rejected =>

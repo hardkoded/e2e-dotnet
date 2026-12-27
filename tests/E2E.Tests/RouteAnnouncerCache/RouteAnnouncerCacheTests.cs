@@ -65,7 +65,7 @@ public sealed class RouteAnnouncerCacheTests
         Assert.True(calls > 0);
         var entry = Assert.IsType<CacheEntry>(
             new FileStepCache(directory)
-                .Read(Path.GetFileNameWithoutExtension(Assert.Single(Directory.GetFiles(directory, "*.json"))))
+                .Read(RecordingFiles.KeyOf(Assert.Single(Directory.GetFiles(directory, RecordingFiles.Pattern))))
                 .Entry
         );
         Assert.Equal("/library", entry.EndRoute);

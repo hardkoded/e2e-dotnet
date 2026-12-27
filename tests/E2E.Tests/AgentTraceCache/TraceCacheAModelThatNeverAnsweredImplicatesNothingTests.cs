@@ -89,7 +89,7 @@ public sealed class TraceCacheAModelThatNeverAnsweredImplicatesNothingTests
 
         Assert.Equal("self-finalized", result.Cache?.Mode);
         Assert.Equal("MODEL_PROVIDER_FAILED", error.Code);
-        Assert.Empty(Directory.GetFiles(directory));
+        Assert.Empty(Directory.GetFiles(directory, RecordingFiles.Pattern));
     }
 
     private static async Task RecordAsync(string directory)

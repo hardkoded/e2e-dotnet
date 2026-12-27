@@ -98,15 +98,15 @@ public sealed class CacheStrictKeyChangedPipelineTests
 
     private static CacheEntry EntryOf(string directory)
     {
-        var key = Path.GetFileNameWithoutExtension(Directory.GetFiles(directory).Single());
+        var key = RecordingFiles.KeyOf(Directory.GetFiles(directory, RecordingFiles.Pattern).Single());
         return new FileStepCache(directory).Read(key).Entry!;
     }
 
     private static void Rekey(string directory, Action<CacheEntry> change)
     {
         var cache = new FileStepCache(directory);
-        var key = Path.GetFileNameWithoutExtension(Directory.GetFiles(directory).Single());
-        var entry = cache.Read(key).Entry!;
+        var key = RecordingFiles.KeyOf(Directory.GetFiles(directory, RecordingFiles.Pattern).Single());
+        var entry = RecordingFiles.WithCall(cache.Read(key).Entry!);
         change(entry);
         cache.Write(OldKey, entry);
         cache.Delete(key);
@@ -297,7 +297,13 @@ public sealed class CacheStrictKeyChangedPipelineTests
             session.Complete();
         }
 
-        Rekey(directory, entry => Assert.DoesNotContain("hunter2pw", entry.Test, StringComparison.Ordinal));
+        // Moved as it is stored: the file names the call only by its digest, which the params of this one are part of.
+        var cache = new FileStepCache(directory);
+        var key = RecordingFiles.KeyOf(Directory.GetFiles(directory, RecordingFiles.Pattern).Single());
+        var stored = cache.Read(key).Entry!;
+        Assert.DoesNotContain("hunter2pw", stored.Test, StringComparison.Ordinal);
+        cache.Write(OldKey, stored);
+        cache.Delete(key);
 
         await using (
             var session = await StartAsync(

@@ -96,17 +96,14 @@ public sealed class ACountTakenOnALookAnEarlierActionOfTheStepRanFromTests
 
         Assert.True(stored.Actions[0].CountedOnEarlierLook);
         Assert.NotEqual("invalid-entry", await HasTwinsFlagStore.ReasonAsync(stored));
-        var file = Directory.GetFiles(directory).Single();
-        var document = File.ReadAllText(file);
+        var document = System.Text.Json.JsonSerializer.Serialize(stored, E2E.Internal.JsonDefaults.Options);
 
         var bare = JsonNode.Parse(document)!;
         bare["actions"]![0]!.AsObject().Remove("position");
-        File.WriteAllText(file, bare.ToJsonString());
-        Assert.Equal("invalid-entry", await HasTwinsFlagStore.ReasonOfAsync(store));
+        Assert.Null(TraceRead.ReadTraceEntry(bare));
 
         var wrong = JsonNode.Parse(document)!;
         wrong["actions"]![0]!["countedOnEarlierLook"] = "yes";
-        File.WriteAllText(file, wrong.ToJsonString());
-        Assert.Equal("invalid-entry", await HasTwinsFlagStore.ReasonOfAsync(store));
+        Assert.Null(TraceRead.ReadTraceEntry(wrong));
     }
 }

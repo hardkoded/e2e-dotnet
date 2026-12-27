@@ -2,35 +2,29 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.RegularExpressions;
+
 namespace E2E.Tests.TraceStore;
 
+/// <summary>
+/// <c>describe('FileCacheStore')</c> of upstream <c>tests/unit/trace-store.test.ts</c>. Not ported: "names the field and the broken rule in a
+/// hand-edited check without printing its value" (e2e-inc/e2e#4228, issue #4493), and "accepts custom store provenance extensions but rejects
+/// extra action and target fields" (a .NET <see cref="CacheEntry"/> cannot hold a field it does not declare).
+/// </summary>
 public sealed class FileCacheStoreTests : IDisposable
 {
     private static readonly string Key = new('a', 64);
+
+    private static readonly string FileName = "billing-upgrades-the-plan." + new string('a', 16) + ".replay.yaml";
 
     private readonly string _directory = CoreTests.TempCache();
     private readonly FileStepCache _store;
 
     public FileCacheStoreTests()
     {
+        Directory.CreateDirectory(_directory);
         _store = new FileStepCache(_directory);
     }
-
-    private static CacheEntry Payload() =>
-        new()
-        {
-            Instruction = "upgrade the plan",
-            Route = "/settings",
-            Actions =
-            [
-                new RecordedAction
-                {
-                    Kind = "tap",
-                    Role = "button",
-                    Name = "Upgrade",
-                },
-            ],
-        };
 
     public void Dispose()
     {
@@ -40,45 +34,437 @@ public sealed class FileCacheStoreTests : IDisposable
         }
     }
 
-    [Fact]
-    public void Round_trips_one_entry_under_the_key_digest()
+    private static CacheEntry Payload(
+        string summary = "upgraded the plan",
+        string? test = "tests/billing.e2e.ts::upgrades%20the%20plan"
+    ) =>
+        new()
+        {
+            Test = test,
+            TargetId = "web",
+            Summary = summary,
+            Route = "/settings",
+            Verify =
+            [
+                new ReplayCheck
+                {
+                    TestId = "receipt",
+                    Check = "exact",
+                    Expected = "Paid",
+                },
+            ],
+            Actions =
+            [
+                new RecordedAction
+                {
+                    Kind = "tap",
+                    Summary = "tap button \"Upgrade\"",
+                    Role = "button",
+                    Name = "Upgrade",
+                },
+            ],
+        };
+
+    private string PathOf(string name) => Path.Combine(_directory, name);
+
+    private string[] Names() =>
+        [
+            .. Directory
+                .GetFileSystemEntries(_directory)
+                .Select(path => Path.GetFileName(path))
+                .Order(StringComparer.Ordinal),
+        ];
+
+    private string Recorded() => File.ReadAllText(PathOf(FileName));
+
+    private static Action<string, string> Once(Action<string, string> first)
     {
-        Assert.True(_store.Write(Key, Payload()) > 0);
-        Assert.Equal([Key + ".json"], Directory.GetFiles(_directory).Select(Path.GetFileName));
-        var read = _store.Read(Key).Entry;
-        Assert.NotNull(read);
-        Assert.Equal("upgrade the plan", read.Instruction);
-        Assert.Equal("/settings", read.Route);
-        var action = Assert.Single(read.Actions);
+        var called = false;
+        return (source, destination) =>
+        {
+            if (called)
+            {
+                File.Move(source, destination);
+                return;
+            }
+
+            called = true;
+            first(source, destination);
+        };
+    }
+
+    [Fact]
+    public void Round_trips_one_entry_as_a_flat_YAML_file_named_for_its_test_and_key()
+    {
+        var entry = Payload();
+        entry.Verify!.Add(
+            new ReplayCheck
+            {
+                Role = "heading",
+                Name = "Pro",
+                Check = "visible",
+            }
+        );
+        Assert.True(_store.Write(Key, entry) > 0);
+        Assert.Equal([FileName], Names());
+        var text = Recorded();
+        Assert.Contains(
+            "# Edit checks and steps here. Delete this file to record again.\n",
+            text,
+            StringComparison.Ordinal
+        );
+        Assert.Contains(
+            "\n\nverify:\n  - testId: receipt\n    check: exact\n    expected: Paid\n\n  - role: heading\n    name: Pro\n    check: visible\n\nsteps:\n  - name: tap\n",
+            text,
+            StringComparison.Ordinal
+        );
+        Assert.Contains("\nmetadata:\n  key: " + Key + "\n", text, StringComparison.Ordinal);
+        Assert.DoesNotMatch("recordedFor|executor|instructionDigest|keyedBy", text);
+        Assert.DoesNotMatch(@"[{}]", text);
+        var read = _store.Read(Key);
+        var stored = Assert.IsType<CacheEntry>(read.Entry);
+        var action = Assert.Single(stored.Actions);
         Assert.Equal(("tap", "button", "Upgrade"), (action.Kind, action.Role, action.Name));
+        Assert.Equal(entry.Verify, stored.Verify);
+        Assert.Equal(("upgraded the plan", "/settings"), (stored.Summary, stored.Route));
+        Assert.Equal(("tests/billing.e2e.ts::upgrades the plan", "web"), (stored.Test, stored.TargetId));
+        Assert.False(read.Edited);
+    }
+
+    [Fact]
+    public void Uses_portable_filenames_and_review_only_headers_for_assertion_and_gap_recordings()
+    {
+        var assertion = Payload(test: "tests/CON.ts");
+        assertion.Actions = [];
+        assertion.AssertionDigest = new string('c', 64);
+        _store.Write(Key, assertion);
+        var gap = Payload(test: "tests/lPt9.ts");
+        gap.Actions =
+        [
+            new RecordedAction
+            {
+                Kind = "tool",
+                Derived = DerivedReason.Date,
+                Summary = "used a date",
+            },
+        ];
+        gap.Verify = [];
+        _store.Write(new string('b', 64), gap);
+        var files = Names();
+        Assert.Equal(
+            ["step-con." + new string('a', 16) + ".replay.yaml", "step-lpt9." + new string('b', 16) + ".replay.yaml"],
+            files
+        );
+        foreach (var file in files)
+        {
+            Assert.StartsWith(
+                "# Review only. Delete this file to record again.\n",
+                File.ReadAllText(PathOf(file)),
+                StringComparison.Ordinal
+            );
+        }
+    }
+
+    // .NET-only: a session's test id is its plain title, which upstream's file-path rules must not cut.
+    [Fact]
+    public void Names_the_file_of_a_plain_title_by_the_whole_title()
+    {
+        _store.Write(Key, Payload(test: "Upgrades to v2.0 from /settings/billing"));
+        Assert.Equal(["upgrades-to-v2-0-from-settings-billing." + new string('a', 16) + ".replay.yaml"], Names());
+    }
+
+    [Fact]
+    public void Spells_letters_that_have_no_accent_to_strip_such_as_l_o_and_ss_in_the_filename()
+    {
+        var title = Uri.EscapeDataString("Zażółć gęślą jaźń: Straße, Køb æbler");
+        _store.Write(Key, Payload(test: "tests/koszyk.e2e.ts::" + title));
+        Assert.Equal(["koszyk-zazolc-gesla-jazn-strasse-kob-aebler." + new string('a', 16) + ".replay.yaml"], Names());
     }
 
     [Fact]
     public void Misses_on_an_absent_entry_and_rejects_a_malformed_key_hash()
     {
-        var miss = _store.Read(Key);
-        Assert.Null(miss.Entry);
-        Assert.Equal("no-entry", miss.Reason);
-        var malformed = _store.Read("../escape");
-        Assert.Null(malformed.Entry);
-        Assert.Equal("invalid-entry", malformed.Reason);
+        Assert.Equal("no-entry", _store.Read(Key).Reason);
+        Assert.Equal("invalid-entry", _store.Read("../escape").Reason);
         Assert.Null(_store.Write("../escape", Payload()));
-        Assert.False(Directory.Exists(_directory) && Directory.GetFiles(_directory).Length > 0);
-        Assert.False(File.Exists(Path.Combine(_directory, "..", "escape.json")));
     }
 
     [Fact]
-    public void Fails_closed_on_unreadable_and_oversized_entries()
+    public void Fails_closed_on_unparseable_aliased_oversized_and_misnamed_recordings()
     {
         var store = new FileStepCache(_directory, 4_096, true);
-        Directory.CreateDirectory(_directory);
-        var path = Path.Combine(_directory, Key + ".json");
-        File.WriteAllText(path, "{ torn");
-        Assert.Equal("invalid-entry", store.Read(Key).Reason);
-        File.WriteAllText(path, "{\"pad\":\"" + new string('x', 8_192) + "\"}");
-        var oversized = store.Read(Key);
-        Assert.Null(oversized.Entry);
-        Assert.Equal("invalid-entry", oversized.Reason);
+        store.Write(Key, Payload());
+        var recorded = Recorded();
+        string[] cases =
+        [
+            "steps: [torn",
+            recorded.Replace("summary: upgraded the plan", "summary: &summary upgraded the plan\nagain: *summary"),
+            recorded.Replace("format: ", "format: !custom "),
+            recorded + "pad: " + new string('x', 8_192) + "\n",
+            recorded.Replace("key: " + Key, "key: " + new string('a', 16) + new string('b', 48)),
+        ];
+        foreach (var text in cases)
+        {
+            File.WriteAllText(PathOf(FileName), text);
+            Assert.Equal("invalid-entry", store.Read(Key).Reason);
+        }
+    }
+
+    [Fact]
+    public void Ignores_a_JSON_entry_an_earlier_release_wrote_so_the_step_records_again()
+    {
+        File.WriteAllText(PathOf(Key + ".json"), """{ "schema": 2, "actions": [] }""");
+        Assert.Equal("no-entry", _store.Read(Key).Reason);
+        _store.Write(Key, Payload());
+        Assert.Equal(new[] { FileName, Key + ".json" }.Order(StringComparer.Ordinal), Names());
+    }
+
+    [Fact]
+    public void Replays_a_hand_edited_recording_but_never_overwrites_or_evicts_it()
+    {
+        _store.Write(Key, Payload());
+        var edited = Recorded().Replace("expected: Paid", "expected: Confirmed");
+        File.WriteAllText(PathOf(FileName), edited);
+
+        var read = _store.Read(Key);
+        Assert.NotNull(read.Entry);
+        Assert.True(read.Edited);
+        Assert.Null(_store.Write(Key, Payload("recorded again")));
+        Assert.Contains("kept", Assert.Throws<IOException>(() => _store.Delete(Key)).Message, StringComparison.Ordinal);
+        Assert.Equal(edited, Recorded());
+
+        File.WriteAllText(PathOf(FileName), "steps: [torn");
+        Assert.Null(_store.Write(Key, Payload()));
+        Assert.Contains("kept", Assert.Throws<IOException>(() => _store.Delete(Key)).Message, StringComparison.Ordinal);
+        Assert.Equal("steps: [torn", Recorded());
+    }
+
+    [Theory]
+    [InlineData("replace")]
+    [InlineData("evict")]
+    [InlineData("publish")]
+    [InlineData("save during eviction")]
+    public void Keeps_an_editor_save_racing_a_cache(string operation)
+    {
+        _store.Write(Key, Payload());
+        var edited = Recorded().Replace("summary: upgraded the plan", "summary: hand-edited plan");
+        _store.Rename = Once(
+            (source, destination) =>
+            {
+                var late = operation is "publish" or "save during eviction";
+                if (!late)
+                {
+                    File.WriteAllText(PathOf(FileName), edited);
+                }
+
+                File.Move(source, destination);
+                if (late)
+                {
+                    File.WriteAllText(PathOf(FileName), edited);
+                }
+            }
+        );
+        if (operation is "evict" or "save during eviction")
+        {
+            Assert.Contains(
+                "kept",
+                Assert.Throws<IOException>(() => _store.Delete(Key)).Message,
+                StringComparison.Ordinal
+            );
+        }
+        else
+        {
+            Assert.Null(_store.Write(Key, Payload()));
+        }
+
+        Assert.Equal(edited, Recorded());
+        Assert.Single(_store.Recordings());
+    }
+
+    [Fact]
+    public void Notices_a_second_recording_and_a_writer_lock_added_between_reads()
+    {
+        _store.Write(Key, Payload());
+        Assert.NotNull(_store.Read(Key).Entry);
+        var other = PathOf("another-" + FileName);
+        File.Copy(PathOf(FileName), other);
+        Assert.Equal("invalid-entry", _store.Read(Key).Reason);
+        Assert.Equal(
+            ["invalid-entry", "invalid-entry"],
+            _store.Recordings().Select(recording => recording.Read.Reason)
+        );
+        File.Delete(other);
+        var writerLock = PathOf("." + Key[..16] + ".lock");
+        File.Copy(PathOf(FileName), writerLock);
+        var locked = _store.Read(Key);
+        Assert.NotNull(locked.Entry);
+        Assert.True(locked.Locked);
+        Assert.Null(_store.Write(Key, Payload()));
+        Assert.Contains(
+            "writer lock",
+            Assert.Throws<IOException>(() => _store.Delete(Key)).Message,
+            StringComparison.Ordinal
+        );
+        File.Delete(writerLock);
+        _store.Delete(Key);
+        Assert.Equal("no-entry", _store.Read(Key).Reason);
+    }
+
+    [Fact]
+    public void Retains_the_first_editor_save_in_a_backup_when_a_second_save_prevents_restoration()
+    {
+        _store.Write(Key, Payload());
+        var original = Recorded();
+        var first = original.Replace("summary: upgraded the plan", "summary: first edit");
+        var second = original.Replace("summary: upgraded the plan", "summary: second edit");
+        _store.Rename = Once(
+            (source, destination) =>
+            {
+                File.WriteAllText(source, first);
+                File.Move(source, destination);
+                File.WriteAllText(source, second);
+            }
+        );
+        Assert.Null(_store.Write(Key, Payload()));
+        var backup = Names().Single(name => FileStepCache.StoreFileKind(name) == FileKind.Backup);
+        Assert.Matches(@"\.replay\.yaml\.[0-9a-f]{16}\.bak\z", backup);
+        Assert.Equal(first, File.ReadAllText(PathOf(backup)));
+        Assert.Equal(second, Recorded());
+        Assert.Equal([FileName], _store.Recordings().Select(recording => recording.Name));
+    }
+
+    [Fact]
+    public void Reads_a_recording_moved_between_the_size_check_and_the_content_read()
+    {
+        _store.Write(Key, Payload());
+        var replacing = "." + FileName + ".replacing";
+        var moved = false;
+        _store.SizeRead = _ =>
+        {
+            if (!moved)
+            {
+                moved = true;
+                File.Move(PathOf(FileName), PathOf(replacing));
+            }
+        };
+        Assert.Equal("upgraded the plan", _store.Read(Key).Entry?.Summary);
+        Assert.Equal([replacing], Names());
+    }
+
+    [Fact]
+    public void Lists_the_recovery_file_left_by_an_interrupted_writer_and_keeps_it_readable()
+    {
+        _store.Write(Key, Payload());
+        var replacing = "." + FileName + ".replacing";
+        File.Move(PathOf(FileName), PathOf(replacing));
+        var recording = Assert.Single(_store.Recordings());
+        Assert.Equal(replacing, recording.Name);
+        Assert.NotNull(recording.Read.Entry);
+        Assert.Null(_store.Write(Key, Payload()));
+        Assert.Equal([replacing], Names());
+    }
+
+    [Fact]
+    public void Keeps_the_displaced_recording_readable_and_blocks_a_second_writer_during_replacement()
+    {
+        _store.Write(Key, Payload());
+        _store.Rename = Once(
+            (source, destination) =>
+            {
+                File.Move(source, destination);
+                File.WriteAllText(
+                    destination,
+                    File.ReadAllText(destination).Replace("summary: upgraded the plan", "summary: hand-edited plan")
+                );
+                var other = new FileStepCache(_directory);
+                var read = other.Read(Key);
+                Assert.NotNull(read.Entry);
+                Assert.True(read.Edited);
+                Assert.Null(other.Write(Key, Payload()));
+            }
+        );
+        Assert.Null(_store.Write(Key, Payload()));
+        var after = _store.Read(Key);
+        Assert.NotNull(after.Entry);
+        Assert.True(after.Edited);
+    }
+
+    [Fact]
+    public void Retains_an_in_place_save_through_a_handle_held_across_two_replacements()
+    {
+        _store.Write(Key, Payload());
+        using var editor = new FileStream(
+            PathOf(FileName),
+            FileMode.Append,
+            FileAccess.Write,
+            FileShare.ReadWrite | FileShare.Delete
+        );
+        Assert.NotNull(_store.Write(Key, Payload("updated")));
+        var previous = Names().Single(name => name.EndsWith(".previous", StringComparison.Ordinal));
+        Assert.NotNull(_store.Write(Key, Payload("updated again")));
+        editor.Write("# manual change\n"u8);
+        editor.Flush();
+        Assert.Contains("# manual change", File.ReadAllText(PathOf(previous)), StringComparison.Ordinal);
+        Assert.Equal("updated again", _store.Read(Key).Entry?.Summary);
+    }
+
+    [Fact]
+    public void Rejects_an_edited_target_or_route_whose_misspelling_would_remove_a_replay_constraint()
+    {
+        var entry = Payload();
+        entry.EndRoute = "/billing";
+        _store.Write(Key, entry);
+        var yaml = Recorded();
+        string[] cases =
+        [
+            yaml.Replace("endPath:", "endpath:"),
+            yaml.Replace("role: button", "role: button\n      withIn: trial"),
+        ];
+        foreach (var changed in cases)
+        {
+            File.WriteAllText(PathOf(FileName), changed);
+            Assert.Equal("invalid-entry", _store.Read(Key).Reason);
+            Assert.Null(_store.Write(Key, Payload()));
+            Assert.Equal(changed, Recorded());
+        }
+    }
+
+    [Fact]
+    public void Does_not_count_reformatting_comments_or_converted_line_endings_as_an_edit()
+    {
+        _store.Write(Key, Payload());
+        var reformatted =
+            Recorded()
+                .Replace("expected: Paid", "expected: \"Paid\" # formatted")
+                .Replace("startPath: /billing", "startPath: \"/billing\"\n")
+                .Replace("\n", "\r\n") + "\r\n# reviewed\r\n";
+        File.WriteAllText(PathOf(FileName), reformatted);
+        var read = _store.Read(Key);
+        Assert.NotNull(read.Entry);
+        Assert.False(read.Edited);
+        Assert.NotNull(_store.Write(Key, Payload()));
+    }
+
+    [Fact]
+    public void Writes_no_line_that_ends_in_whitespace_so_a_tool_that_trims_them_leaves_the_recording_unedited()
+    {
+        const string note = "Dear team, \n\t\nthanks for the long and detailed review ";
+        var typed = Payload();
+        typed.Instruction = "Fill in the form with these values: \n- name: Ada\n  ";
+        typed.Actions =
+        [
+            new RecordedAction
+            {
+                Kind = "fill",
+                Summary = "type into textbox \"Note\"",
+                Role = "textbox",
+                Name = "Note",
+                Value = note,
+            },
+        ];
+        _store.Write(Key, typed);
+        Assert.DoesNotMatch(new Regex(@"[ \t]$", RegexOptions.Multiline), Recorded());
+        Assert.Equal(note, Assert.Single(_store.Read(Key).Entry!.Actions).Value);
     }
 
     [Fact]
@@ -94,7 +480,29 @@ public sealed class FileCacheStoreTests : IDisposable
     {
         var store = new FileStepCache(_directory, FileStepCache.MaxCacheWireBytes, false);
         Assert.Null(store.Write(Key, Payload()));
-        Assert.False(Directory.Exists(_directory) && Directory.GetFiles(_directory).Length > 0);
+        Assert.Empty(Names());
+    }
+
+    [Fact]
+    public void Reports_the_filesystem_code_and_cache_directory_advice_when_hard_links_are_unsupported()
+    {
+        var details = new List<string>();
+        var step = new TraceStep { Index = 0, ReportWriteFailure = details.Add };
+        var act = new PendingAct
+        {
+            Key = Key,
+            Completion = step,
+            Entry = Payload(),
+            Completed = true,
+            Verified = true,
+        };
+        _store.Link = (_, _) => throw new HardLinkException("ENOTSUP");
+
+        var writes = E2ESession.Flush(_store, [act], preserve: false);
+
+        Assert.Equal(CacheWrite.NotWritten, writes[step.Index]);
+        Assert.Matches("ENOTSUP.*E2E_CACHE_DIR", Assert.Single(details));
+        Assert.Empty(Names());
     }
 
     [Fact]
@@ -102,11 +510,11 @@ public sealed class FileCacheStoreTests : IDisposable
     {
         _store.Write(Key, Payload());
         _store.Delete(Key);
-        Assert.Empty(Directory.GetFiles(_directory));
+        Assert.Equal("no-entry", _store.Read(Key).Reason);
         _store.Delete(Key);
         var readOnly = new FileStepCache(_directory, FileStepCache.MaxCacheWireBytes, false);
         _store.Write(Key, Payload());
         readOnly.Delete(Key);
-        Assert.Equal([Key + ".json"], Directory.GetFiles(_directory).Select(Path.GetFileName));
+        Assert.NotNull(_store.Read(Key).Entry);
     }
 }

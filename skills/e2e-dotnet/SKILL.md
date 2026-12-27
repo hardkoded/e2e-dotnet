@@ -335,7 +335,7 @@ of either cancels the other, is a run error, and no test runs.
 - **MCP sessions:** with no config, `open_session {engine: "@e2e-dev/web",
   app: {url}}` still works (topic `mcp`).
 - **Output:** `.e2e/` is generated (`report.json`, `results/`, `cache/`): read
-  it, never edit it. Commit `.e2e/cache/` to share replays.
+  it, never edit it. Commit `.e2e/cache/*.replay.yaml` to share replays.
 - **Service options:** a service can be created with `autoStart: false`
   (`Define.DefineService(Start, null, null, false)`); it starts only for the
   targets that list its name in their `needs` (an object of service names in
