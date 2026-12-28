@@ -1154,12 +1154,7 @@ internal sealed class StepTraceSession
         var prior = RedactedNodes(last.Nodes);
         var opening = RedactedNodes(start.Nodes);
         var shown = TakeShownToHook();
-        if (
-            shown is not null
-            && new[] { opening, prior }.Any(before =>
-                Checks.UnexpectedAlert(trace.Verify, before, RedactedNodes(shown.Nodes))
-            )
-        )
+        if (shown is not null && Checks.UnexpectedAlert(trace.Verify, prior, RedactedNodes(shown.Nodes)))
         {
             return new EndStateCheck(false, "unexpected-alert");
         }
@@ -1170,19 +1165,15 @@ internal sealed class StepTraceSession
             var after = RedactedNodes(screen.Nodes);
             if (Checks.UnexpectedAlert(trace.Verify, opening, after))
             {
+                // An alert the last action answered may still be fading: wait for it to go.
                 mismatch = "unexpected-alert";
-                return ScreenHold.Reject;
+                return Checks.UnexpectedAlert(trace.Verify, prior, after) ? ScreenHold.Reject : ScreenHold.Wait;
             }
 
             if (!DestinationMatches(trace, ScreenPath(screen), null))
             {
-                if (!Checks.UnexpectedAlert(trace.Verify, prior, after))
-                {
-                    return ScreenHold.Wait;
-                }
-
-                mismatch = "unexpected-alert";
-                return ScreenHold.Reject;
+                mismatch = Checks.UnexpectedAlert(trace.Verify, prior, after) ? "unexpected-alert" : null;
+                return mismatch is null ? ScreenHold.Wait : ScreenHold.Reject;
             }
 
             var before = ScreenPath(last) == ScreenPath(screen) ? prior : opening;

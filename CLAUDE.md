@@ -30,7 +30,7 @@ This repo is a .NET port of [e2e-inc/e2e](https://github.com/e2e-inc/e2e). See C
 
 ## Mobile experimental engine
 
-The port of upstream's `@e2e-dev/mobile-experimental` engine is a separate, opt-in package (`E2E.MobileExperimental`); `E2E.Mobile` stays on `agent-device`. It ports `crates/e2e-mobile-core` as managed C# as `E2E.Desktop` ports `crates/e2e-desktop-napi`: no Rust build, no NAPI binding, and `crates/e2e-mobile-napi` is not ported. The work is split into slices, in this order: engine package and shared driver shell (#4646), Android (#4647), iOS simulators (#4648), iOS devices (#4649), and apksim (#4650). Upstream marks the package experimental; keep that warning in the docs. Skipped in every slice, with no follow-up issue: `crates/e2e-mobile-napi`, and upstream's `e2e init` scan of `e2e.config.ts` for the package (the port has no code configs).
+The port of upstream's `@e2e-dev/mobile-experimental` engine is a separate, opt-in package (`E2E.MobileExperimental`); `E2E.Mobile` stays on `agent-device`. It ports `crates/e2e-mobile-core` as managed C# as `E2E.Desktop` ports `crates/e2e-desktop-napi`: no Rust build, no NAPI binding, and `crates/e2e-mobile-napi` is not ported. The work is split into slices, in this order: engine package and shared driver shell (#4646), Android (#4647), iOS simulators (#4648, continued in #4732 to #4735), iOS devices (#4649), and apksim (#4650). Upstream marks the package experimental; keep that warning in the docs. Skipped in every slice, with no follow-up issue: `crates/e2e-mobile-napi`, and upstream's `e2e init` scan of `e2e.config.ts` for the package (the port has no code configs).
 
 ## No engine package loader
 

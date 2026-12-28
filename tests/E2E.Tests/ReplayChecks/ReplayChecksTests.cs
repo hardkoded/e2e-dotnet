@@ -350,6 +350,14 @@ public sealed class ReplayChecksTests
         Assert.Null(Checks.CheckFailure(checks, [], Reading("Download 16.03 Mbps")));
         Assert.True(Checks.ChecksHold(checks, Reading("Download 1,234.56 Mbps")));
         Assert.False(Checks.ChecksHold(checks, Reading("Download 1,23.4 Mbps")));
+        foreach (var text in new[] { "Download 1 234,56 Mbps", "Download 1.234,56 Mbps", "Download 1,23,456.00 Mbps" })
+        {
+            Assert.True(Checks.ChecksHold(checks, Reading(text)), text);
+        }
+
+        ReplayCheck[] order = [checks[0] with { Expected = "Order #{integer} placed" }];
+        Assert.True(Checks.ChecksHold(order, Reading("Order #1,012 placed")));
+        Assert.False(Checks.ChecksHold(order, Reading("Order #1,012.50 placed")));
         Assert.False(Checks.ChecksHold(checks, Reading("Download 0.00 Mbps")));
         Assert.False(Checks.ChecksHold(checks, Reading("Download unavailable, 0 Mbps")));
         Assert.Null(Checks.ReadChecks(new[] { checks[0] with { Expected = "Download {anything} Mbps" } }));

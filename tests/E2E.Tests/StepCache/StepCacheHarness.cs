@@ -405,6 +405,15 @@ internal sealed class StepHost : IStepCacheHost
         return [.. unique];
     }
 
+    /// <summary>Scripts <paramref name="path"/> for the next look when none is left, as upstream's test pushes to its paths.</summary>
+    public void PushPathWhenEmpty(string path)
+    {
+        if (_paths.Count == 0)
+        {
+            _paths.Enqueue(path);
+        }
+    }
+
     /// <summary>Drops the next scripted screen, as a scroll action upstream mutating the shared screen list does.</summary>
     public void ShiftScreen()
     {

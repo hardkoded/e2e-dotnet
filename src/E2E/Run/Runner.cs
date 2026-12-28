@@ -2412,13 +2412,21 @@ internal static partial class Runner
         internal override bool? Ci =>
             options.Env is { } env ? E2EConfig.IsCi(name => env.GetValueOrDefault(name)) : null;
 
-        protected override IEngine CreateEngine() =>
-            TargetRuntime?.Engine ?? options.Engine ?? TargetEngines.Create(Config.Target, null);
+        // Never asked for a config target that declares no engine: CreateEngineDefinition serves that one.
+        protected override IEngine CreateEngine() => TargetRuntime?.Engine ?? options.Engine ?? base.CreateEngine();
 
         protected override EngineHandle? CreateEngineHandle() => TargetRuntime?.Handle ?? options.EngineHandle;
 
         protected override IEngineDefinition? CreateEngineDefinition() =>
-            TargetRuntime?.Definition ?? options.EngineDefinition;
+            TargetRuntime?.Definition
+            ?? options.EngineDefinition
+            ?? (
+                Config.Target is { Engine: null, EngineHandle: null }
+                && TargetRuntime is null or { Engine: null, Handle: null, Definition: null }
+                && options is { Engine: null, EngineHandle: null }
+                    ? Prepared.PlatformEngine(Config.Target)
+                    : null
+            );
 
         private InMemoryTargetEngine? TargetRuntime
         {
@@ -2472,12 +2480,13 @@ internal static partial class Runner
                 );
             }
 
-            var definition = target.Engine is { } declaredEngine ? EngineDefinitions.Of(declaredEngine) : null;
+            var declaredEngine = target.Engine
+                ?? (target.EngineHandle is null ? Prepared.PlatformEngine(target) : null);
+            var definition = declaredEngine is null ? null : EngineDefinitions.Of(declaredEngine);
             var handle = definition is null ? target.EngineHandle : null;
-            var engine = handle is null && definition is null ? TargetEngines.Create(target, null) : null;
             return SessionTargetRuntime.Resolve(
                 target,
-                engine,
+                null,
                 handle,
                 definition,
                 config.ProjectRoot,
