@@ -46,7 +46,7 @@ public sealed class TargetEngineChoiceTests
             App = new AppConfig { Url = "http://localhost:3000" },
         };
         var engine = TargetEngines.Create(web, headless: true);
-        Assert.IsType<WebEngineAdapter>(engine);
+        Assert.IsType<Engine<WebResource>>(engine);
     }
 
     [Fact]

@@ -537,6 +537,8 @@ internal sealed class PreparedEngines
 
     // Cancels the shared prepares still running when the run ends. Upstream's prepare is cancelled by an interrupt of the run, which is the one caller there is.
     private readonly CancellationTokenSource _runEnd = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, IEngineDefinition> _platformEngines =
+        new(StringComparer.Ordinal);
     private readonly HashSet<TargetKey> _abandoned = [];
     private readonly List<CancellationTokenSource> _sharedStops = [];
 
@@ -560,6 +562,13 @@ internal sealed class PreparedEngines
             return _workers.GetValueOrDefault(new TargetKey(engine, targetName));
         }
     }
+
+    /// <summary>
+    /// The engine of a config target that declares none, built once per target, so the run's attempts share its worker as they share a
+    /// declared engine's. .NET-only: upstream's target holds its engine.
+    /// </summary>
+    public IEngineDefinition PlatformEngine(TargetConfig target) =>
+        _platformEngines.GetOrAdd(target.Name, static (_, declared) => TargetEngines.Create(declared, null), target);
 
     /// <summary>
     /// Runs one target's <c>prepare</c> hook for <paramref name="slots"/> worker slots, once per engine and target: a later call for the same two waits for the

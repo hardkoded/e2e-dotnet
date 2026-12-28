@@ -331,10 +331,12 @@ observation matches; a cache miss calls the judge even under `cache.strict`.
   still unchecked; steps that run after it can still be saved. If the engine
   couldn't confirm an action took effect, the step is left uncached.
 - A replay check can use `pattern` for a changing number inside a label
-  (`Order #{integer}`, `Download {positive} Mbps`), `exact` for a result
+  (`Order #{integer}`, `Download {positive} Mbps`; the number may have thousands
+  separators, such as `1,012`), `exact` for a result
   message, `withinTestId` for a count, and pair a disappearance or zero count
   with a positive result. On replay an alert seen during recording can appear
-  again before the same action; a new or changed alert stops replay. After the
+  again before the same action; a new or changed alert stops replay. Replay
+  waits for an alert the last action answered to fade. After the
   last action the destination and checks share `expect.timeout` (`5 s` by
   default). Outside `cache.strict`, replay reserves half the remaining step
   time (up to `20 s`) for the live agent.

@@ -104,6 +104,13 @@ A custom `IAgentModel` follows these rules:
 - A judgment sets `ModelRequest.Schema` (and `SchemaName`) and offers no tools:
   ask the provider for that JSON schema as structured output and return the one
   JSON object as `ModelResponse.Content`.
+- It says why the turn ended in `ModelResponse.FinishReason` (`stop`,
+  `length`, `tool-calls`, `content-filter`, `error`, or `other`) and may put the
+  provider's own word in `RawFinishReason`; null reads as `stop`. A structured
+  answer that ended with `tool-calls`, or with another reason than `stop` and no
+  content, is rejected as `model returned no structured output (finish reason:
+  ...)`. Under a forced `ToolChoice`, only a prose reply that ended with `stop`
+  switches the loop to `Auto`.
 - The act loop sets `ModelRequest.ToolChoice` (`Auto`, `Required`, or
   `Tool(name)`) on every turn; null means `Auto`. When a model answers a forced
   choice with an HTTP 4xx naming `tool_choice`, answers a forced turn in prose,
@@ -286,7 +293,8 @@ to change approach, five leave only `complete_step`; 6 consecutive `observe` or
   step's `Cache.Detail`.
 - A recording replays only when its checks hold on the recorded route. An alert
   seen during recording can appear again before the same action; a new or
-  changed alert stops replay. If the result already showed before the next
+  changed alert stops replay. An alert the last action answered may take a
+  moment to fade: replay waits for it, and fails if it stays. If the result already showed before the next
   action, replay stops before dispatching it. After a replayed action where the
   checks do not hold (`end-mismatch`), the executor runs in verify-only mode:
   it only observes and screenshots and judges whether the step took effect,

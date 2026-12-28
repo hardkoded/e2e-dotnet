@@ -728,6 +728,8 @@ internal static class PageScript
           const op = args.op;
           const doc = element.ownerDocument;
           const view = doc.defaultView ?? window;
+          // The frame's constructors, as kept before its page could replace them (window.Element = 1). .NET-only, see OwnBuiltins.
+          const realm = view.{{OwnBuiltins.KeptKey}} ?? view;
           const closedRoots = args.closedRootsKey ? globalThis[Symbol.for(args.closedRootsKey)] : undefined;
           const rawActive = () => document.activeElement;
           const shadowOf = (el) => el.shadowRoot ?? closedRoots?.get(el) ?? null;
@@ -763,8 +765,8 @@ internal static class PageScript
             return contentArea(el, (rect) => rect.x < width && rect.y < height && rect.x + rect.width > 0 && rect.y + rect.height > 0) ?? contentArea(el, () => true);
           };
           const childNodesOf = (container) => {
-            const assigned = container instanceof view.HTMLSlotElement ? container.assignedNodes() : [];
-            return assigned.length > 0 ? assigned : Array.from(Reflect.get(view.Node.prototype, "childNodes", container));
+            const assigned = container instanceof realm.HTMLSlotElement ? container.assignedNodes() : [];
+            return assigned.length > 0 ? assigned : Array.from(Reflect.get(realm.Node.prototype, "childNodes", container));
           };
           // Upstream's firstRenderedContent: the first element with a box or text drawn under `root`, through shadow roots and slots.
           const firstRenderedContent = (root) => {
@@ -778,7 +780,7 @@ internal static class PageScript
                   if (box !== null) return { kind: "text", box };
                   continue;
                 }
-                if (!(child instanceof view.Element)) continue;
+                if (!(child instanceof realm.Element)) continue;
                 const style = view.getComputedStyle(child);
                 if (style.display === "none") continue;
                 const hasArea = firstArea(child.getClientRects()) !== null;
@@ -861,7 +863,7 @@ internal static class PageScript
             if (style.display === "contents") {
               const container = shadowOf(el) ?? el;
               for (const child of childNodesOf(container)) {
-                if (child instanceof view.Element && visible(child)) return true;
+                if (child instanceof realm.Element && visible(child)) return true;
                 if (child.nodeType !== 3 || style.visibility !== "visible") continue;
                 const range = doc.createRange();
                 range.selectNode(child);
@@ -893,7 +895,7 @@ internal static class PageScript
           const hitTestFor = (target, x, y) => {
             const hit = deepAt(x, y);
             if (hit === null) return { ok: false, reason: "its centre is outside the window" };
-            const isField = matches(target, "input, textarea, select");
+            const isField = matches(target, "input, textarea, select") || target.isContentEditable === true;
             const control = isField ? target : (closest(target, "button, [role=button], a, [role=link]") ?? target);
             for (let at = hit; at !== null; at = parentOf(at)) {
               if (at === target || at === control) return { ok: true };
@@ -901,7 +903,10 @@ internal static class PageScript
             const INTERACTIVE = "a,button,input,select,textarea,summary,[contenteditable],[role=\"button\"],[role=\"link\"]";
             for (let at = hit; at !== null; at = parentOf(at)) {
               if (tagOf(at) === "label" && at.control) {
-                if (at.control === target) return { ok: true };
+                if (at.control === target && target.namespaceURI === "http://www.w3.org/1999/xhtml" && target.localName === "input") {
+                  const type = Reflect.get(HTMLInputElement.prototype, "type", target);
+                  if (type === "checkbox" || type === "radio") return { ok: true };
+                }
                 break;
               }
               if (matches(at, INTERACTIVE)) break;
@@ -1065,7 +1070,7 @@ internal static class PageScript
                 if (visualBox === "content-box") return outset - padding;
                 return outset;
               };
-              const { offsetWidth, offsetHeight } = parent instanceof view.HTMLElement ? parent : { offsetWidth: 0, offsetHeight: 0 };
+              const { offsetWidth, offsetHeight } = parent instanceof realm.HTMLElement ? parent : { offsetWidth: 0, offsetHeight: 0 };
               const span = (low, size, offset, client, clientLow, overflow, edges, snap) => {
                 const [borderLow = 0, borderHigh = 0, paddingLow = 0, paddingHigh = 0] = edges.map(px);
                 const scale = transform === "scaled" && offset > 0 ? size / (offset * zoom) : 1;
@@ -1127,8 +1132,8 @@ internal static class PageScript
           };
           const scrollScale = (at, bounds) => {
             const zoom = cssZoomOf(at);
-            const x = bounds !== null && at instanceof view.HTMLElement && at.offsetWidth > 0 ? (bounds.right - bounds.left) / at.offsetWidth : zoom;
-            const y = bounds !== null && at instanceof view.HTMLElement && at.offsetHeight > 0 ? (bounds.bottom - bounds.top) / at.offsetHeight : zoom;
+            const x = bounds !== null && at instanceof realm.HTMLElement && at.offsetWidth > 0 ? (bounds.right - bounds.left) / at.offsetWidth : zoom;
+            const y = bounds !== null && at instanceof realm.HTMLElement && at.offsetHeight > 0 ? (bounds.bottom - bounds.top) / at.offsetHeight : zoom;
             return { x: x > 0 ? x : 1, y: y > 0 ? y : 1 };
           };
           const nativeTimers = () => Reflect.get(view, "__pwClock")?.builtins ?? view;
@@ -1206,10 +1211,10 @@ internal static class PageScript
           let scrolled = false;
           // An element's own scroll methods may be the app's, so every scroll goes through Element.prototype, as upstream's raw and
           // isolated-world calls do.
-          const scrollBy = (at, options) => view.Element.prototype.scrollBy.call(at, options);
-          const scrollTo = (at, options) => view.Element.prototype.scrollTo.call(at, options);
+          const scrollBy = (at, options) => realm.Element.prototype.scrollBy.call(at, options);
+          const scrollTo = (at, options) => realm.Element.prototype.scrollTo.call(at, options);
           const scroll = (target, block, before = rectOf(target), inline = block, container = "all") => {
-            view.Element.prototype.scrollIntoView.call(target, { block, inline, behavior: "instant", container });
+            realm.Element.prototype.scrollIntoView.call(target, { block, inline, behavior: "instant", container });
             const after = rectOf(target);
             scrolled = before.left !== after.left || before.top !== after.top;
           };
@@ -1222,7 +1227,7 @@ internal static class PageScript
               if (block === "end") return pos + size - high;
               return pos + size / 2 - (low + (high - low) / 2);
             };
-            const isViewportFixed = (el) => !(el instanceof view.HTMLElement) || el.offsetParent === null;
+            const isViewportFixed = (el) => !(el instanceof realm.HTMLElement) || el.offsetParent === null;
             const anchorStyle = view.getComputedStyle(anchor);
             if (anchorStyle.display !== "contents" && anchorStyle.position === "fixed" && isViewportFixed(anchor)) return;
             for (let at = parentOf(anchor); at !== null; at = parentOf(at)) {
@@ -1283,7 +1288,7 @@ internal static class PageScript
             const target = laidOut(subject);
             if (target.getClientRects().length === 0) return;
             const rect = rectOf(target);
-            const native = view.Element.prototype.scrollIntoViewIfNeeded;
+            const native = realm.Element.prototype.scrollIntoViewIfNeeded;
             if (typeof native === "function" && !scrollsSmoothly(target)) {
               native.call(target, true);
               const after = rectOf(target);
@@ -1305,7 +1310,7 @@ internal static class PageScript
             scroll(target, block, rect, inline, "nearest");
             for (const [at, style] of clippingAncestors(target)) {
               if (at === root) break;
-              if (!(at instanceof view.HTMLElement) || at.offsetWidth === 0 || at.offsetHeight === 0) continue;
+              if (!(at instanceof realm.HTMLElement) || at.offsetWidth === 0 || at.offsetHeight === 0) continue;
               const outer = rectOf(at);
               const shown = rectOf(target);
               const scaleX = outer.width / at.offsetWidth;
@@ -1356,12 +1361,16 @@ internal static class PageScript
               scrolled = rect.left !== after.left || rect.top !== after.top;
             }
           };
-          const stableBox = async () => {
+          const stableBox = async (wait = true) => {
+            // A button's content may move inside a still button, as upstream's steady element.
+            const steady = matches(element, "input, textarea, select") || element.isContentEditable
+              ? element
+              : closest(element, "button, [role=button], [role=checkbox], [role=radio]") ?? element;
             const read = () => {
               const ownBox = firstContentArea(element) ?? contentsBox(element);
               if (!isClippedHiddenCheckbox(element)) {
                 if (ownBox === null) return null;
-                const r = rectOf(element);
+                const r = rectOf(steady);
                 return { own: ownBox, point: null, left: r.left, top: r.top, width: r.width, height: r.height };
               }
               if (ownBox !== null && ownPointReachable(element, ownBox)) {
@@ -1379,26 +1388,35 @@ internal static class PageScript
             };
             const initial = read();
             if (initial === null) return { box: null, moving: false };
+            const boxOf = (at, moving) => {
+              if (at.own !== null) return { box: at.own, moving };
+              const aimX = at.point?.x ?? Math.round(at.left + at.width / 2);
+              const aimY = at.point?.y ?? Math.round(at.top + at.height / 2);
+              return { box: { x: aimX - 0.5, y: aimY - 0.5, width: 1, height: 1 }, moving };
+            };
+            if (!wait) return boxOf(initial, false);
             const changed = (before, after) =>
               before === null || after === null ||
               before.left !== after.left || before.top !== after.top || before.width !== after.width || before.height !== after.height ||
-              before.own?.x !== after.own?.x || before.own?.y !== after.own?.y || before.own?.width !== after.own?.width || before.own?.height !== after.own?.height ||
-              before.point?.x !== after.point?.x || before.point?.y !== after.point?.y;
+              steady === element && (
+                ((before.width === 0 || before.height === 0) && (
+                  before.own?.x !== after.own?.x || before.own?.y !== after.own?.y ||
+                  before.own?.width !== after.own?.width || before.own?.height !== after.own?.height
+                )) ||
+                before.point?.x !== after.point?.x || before.point?.y !== after.point?.y
+              );
             await frame();
             let after = read();
             let moving = false;
-            if (scrolled || initial.own === null || changed(initial, after) || animated(element)) {
+            if (scrolled || initial.own === null || changed(initial, after) || animated(steady)) {
               const before = after;
-              const hadPending = pendingAnimation(element);
+              const hadPending = pendingAnimation(steady);
               const rendered = await frame();
               after = read();
-              moving = changed(before, after) || (rendered && (hadPending || pendingAnimation(element)));
+              moving = changed(before, after) || (rendered && (hadPending || pendingAnimation(steady)));
             }
             if (after === null) return { box: null, moving: false };
-            if (after.own !== null) return { box: after.own, moving };
-            const aimX = after.point?.x ?? Math.round(after.left + after.width / 2);
-            const aimY = after.point?.y ?? Math.round(after.top + after.height / 2);
-            return { box: { x: aimX - 0.5, y: aimY - 0.5, width: 1, height: 1 }, moving };
+            return boxOf(after, moving);
           };
           const aim = (box, within = { left: 0, top: 0, right: viewWidth(), bottom: viewHeight() }) => {
             const left = Math.max(within.left, box.x);
@@ -1406,9 +1424,16 @@ internal static class PageScript
             const right = Math.min(within.right, box.x + box.width);
             const bottom = Math.min(within.bottom, box.y + box.height);
             if (right <= left || bottom <= top) return { ok: false, reason: "it is outside the viewport", outside: true };
-            const centre = args.exact === true
-              ? { x: left + (right - left) / 2, y: top + (bottom - top) / 2 }
-              : { x: pixel(left, right), y: pixel(top, bottom) };
+            let centre = { x: left + (right - left) / 2, y: top + (bottom - top) / 2 };
+            if (args.at != null) {
+              // The caller's point, measured from the padding box as Playwright's `position` is: checked and pressed there.
+              const rect = rectOf(element);
+              const style = view.getComputedStyle(element);
+              centre = {
+                x: rect.left + (parseInt(style.borderLeftWidth, 10) || 0) + args.at.x,
+                y: rect.top + (parseInt(style.borderTopWidth, 10) || 0) + args.at.y,
+              };
+            }
             const hit = hitTestFor(element, centre.x, centre.y);
             if (!hit.ok) {
               return {
@@ -1438,7 +1463,7 @@ internal static class PageScript
             guards.delete(element);
             return { ok: guard?.verdict?.ok ?? true, reason: guard?.verdict?.reason ?? "", blocked: guard?.blocked ?? 0 };
           }
-          if (op === "guardPress") {
+          const guardPress = () => {
             // Upstream's guardPress (node-ops.ts): judges the first press event this document gets and keeps a missed press from
             // the app. `blocked` counts only the events at the press point, so another input elsewhere is not counted as this press's.
             const types = ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "auxclick", "dblclick", "contextmenu"];
@@ -1450,8 +1475,13 @@ internal static class PageScript
               return control !== null && matches(control, ":disabled") ? { ok: false, reason: "it is disabled" } : checkEnabled(false);
             };
             let enabled = readiness();
-            const at = element.getBoundingClientRect();
-            const press = { x: args.x ?? at.left + args.dx, y: args.y ?? at.top + args.dy };
+            if (args.x != null) {
+              // Upstream's checkPressable, in the same call as the guard: a page that re-renders its list on the next frames gets
+              // the press before it does.
+              const still = checkEnabled(true);
+              const under = still.ok ? hitTestFor(element, args.x, args.y) : still;
+              if (!under.ok) return under.reason;
+            }
             pressGuards().get(element)?.stop();
             const guard = { verdict: undefined, blocked: 0, stop: () => {
               for (const target of [view, element]) for (const type of moves) forget.call(target, type, approach);
@@ -1467,16 +1497,16 @@ internal static class PageScript
                 guard.verdict = ready.ok && !event.composedPath().includes(element) ? hitTestFor(element, event.clientX, event.clientY) : ready;
               }
               if (guard.verdict.ok) return;
-              if ((event.type === "pointerdown" || event.type === "pointerup")
-                && Math.abs(event.clientX - press.x) <= 2 && Math.abs(event.clientY - press.y) <= 2) guard.blocked += 1;
+              if (event.type === "pointerdown" || event.type === "pointerup") guard.blocked += 1;
               event.preventDefault();
               event.stopImmediatePropagation();
             };
             for (const target of [view, element]) for (const type of moves) listen.call(target, type, approach);
             for (const type of types) listen.call(view, type, judge, true);
             pressGuards().set(element, guard);
-            return true;
-          }
+            return "";
+          };
+          if (op === "guardPress") return guardPress();
           if (op === "enabled") return checkEnabled(args.enabled === true);
           if (op === "box") return element.isConnected ? firstContentArea(element) : null;
           if (op === "hitTest") return element.isConnected ? hitTestFor(element, args.x, args.y) : { ok: false, detached: true, reason: "Node is detached from document" };
@@ -1516,6 +1546,13 @@ internal static class PageScript
             });
             return shown === null ? { ok: false, reason: "it is outside the viewport" } : { ok: true, box: stable.box, shown };
           }
+          if (op === "stableBox") {
+            if (!element.isConnected) return { ok: false, detached: true, reason: "Node is detached from document" };
+            const still = await stableBox();
+            return still.box === null
+              ? { ok: false, reason: "it has no box on screen (hidden, or empty)" }
+              : still.moving ? { ok: false, reason: "it is still moving" } : { ok: true };
+          }
           // probe (actionableTarget)
           const ready = checkEnabled(args.enabled !== false);
           if (!ready.ok) return ready;
@@ -1524,15 +1561,16 @@ internal static class PageScript
           } else if (args.scroll !== false) {
             scrollIntoViewIfNeeded();
           }
-          const stable = await stableBox();
+          const stable = await stableBox(false);
           if (stable.box === null) return { ok: false, reason: "it has no box on screen (hidden, or empty)" };
-          if (stable.moving) return { ok: false, reason: "it is still moving" };
           const settled = checkEnabled(args.enabled !== false);
           if (!settled.ok) return settled;
           const aimed = aim(stable.box);
-          return aimed.ok && turnedOf(element) === "turned" && drawingLabel(element) === null
-            ? { ...aimed, turned: { width: viewWidth(), height: viewHeight() } }
-            : aimed;
+          if (aimed.ok && turnedOf(element) === "turned" && drawingLabel(element) === null) {
+            return { ...aimed, turned: { width: viewWidth(), height: viewHeight() } };
+          }
+          // The guard starts in the call that found the point, so no frame passes between the two.
+          return aimed.ok && args.guard === true ? { ...aimed, guarded: guardPress() === "" } : aimed;
         }
         """;
 
@@ -2048,10 +2086,10 @@ internal static class PageScript
           const replacedTags = new Set(['img', 'video', 'audio', 'canvas', 'iframe', 'embed', 'object', 'input', 'textarea', 'select', 'button', 'meter', 'progress']);
           const contentArea = (el, keep) => {
             const own = () => firstArea(Array.from(el.getClientRects()).filter(keep));
-            if (!(el instanceof view.HTMLElement) || replacedTags.has(el.tagName.toLowerCase()) || view.getComputedStyle(el).display !== 'inline') return own();
+            if (!(el instanceof realm.HTMLElement) || replacedTags.has(el.tagName.toLowerCase()) || view.getComputedStyle(el).display !== 'inline') return own();
             const visit = (container) => {
-              const assigned = container instanceof view.HTMLSlotElement ? container.assignedNodes() : [];
-              const nodes = assigned.length > 0 ? assigned : Array.from(Reflect.get(view.Node.prototype, 'childNodes', container));
+              const assigned = container instanceof realm.HTMLSlotElement ? container.assignedNodes() : [];
+              const nodes = assigned.length > 0 ? assigned : Array.from(Reflect.get(realm.Node.prototype, 'childNodes', container));
               for (const child of nodes) {
                 if (child.nodeType === 3) {
                   const parent = child.assignedSlot ?? child.parentElement;
@@ -2062,7 +2100,7 @@ internal static class PageScript
                   if (box !== null) return box;
                   continue;
                 }
-                if (!(child instanceof view.Element)) continue;
+                if (!(child instanceof realm.Element)) continue;
                 const style = view.getComputedStyle(child);
                 if (style.display === 'none' || style.float !== 'none' || style.position === 'absolute' || style.position === 'fixed') continue;
                 const box = style.display === 'contents' || style.visibility !== 'visible' ? visit(shadowOf(child) ?? child) : contentArea(child, keep);
@@ -2080,6 +2118,8 @@ internal static class PageScript
     public const string FirstContentPoint = $$"""
         (element) => {
           const view = element.ownerDocument.defaultView;
+          // The frame's constructors, as kept before its page could replace them (window.Element = 1). .NET-only, see OwnBuiltins.
+          const realm = view.{{OwnBuiltins.KeptKey}} ?? view;
           const shadowOf = (el) => el.shadowRoot;
           const ownStyle = view.getComputedStyle(element);
           if (ownStyle.display !== 'inline') return null;

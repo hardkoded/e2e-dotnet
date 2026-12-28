@@ -74,6 +74,23 @@ internal static partial class Snapshot
         "AXDisclosing",
     ];
 
+    /// <summary>
+    /// What one request reads of the window itself: its frame and title, then the title-bar buttons it names as its own, from
+    /// <see cref="WindowButtons"/> on.
+    /// </summary>
+    private static readonly string[] s_windowAttributes =
+    [
+        "AXPosition",
+        "AXSize",
+        "AXTitle",
+        "AXCloseButton",
+        "AXMinimizeButton",
+        "AXZoomButton",
+        "AXFullScreenButton",
+    ];
+
+    private const int WindowButtons = 3;
+
     /// <summary>What a snapshot is asked for.</summary>
     public sealed record Request(int Pid, int MaxDepth, bool Interactive, bool OffscreenItems, Instant Deadline);
 
@@ -119,6 +136,12 @@ internal static partial class Snapshot
         public bool HorizontalBar { get; init; }
 
         public int? HeadingLevel { get; init; }
+
+        /// <summary>
+        /// The node's children, when the request that read its attributes asked for them too; an error when the app gave one in their
+        /// place.
+        /// </summary>
+        public AxResult<List<Element>>? Children { get; init; }
     }
 
     /// <summary>Whether a failed read leaves a hole: the app did not answer in time (it stalled), so an element that is there was not read. Any other error is the element's own answer (gone, no such value, a SwiftUI element that answers <c>kAXErrorFailure</c>), which a read of it again would give too, so it is left out as before.</summary>
@@ -126,15 +149,37 @@ internal static partial class Snapshot
 
     private static string? Label(string? value) => string.IsNullOrWhiteSpace(value) ? null : value;
 
-    private static AxResult<Read> ReadElement(Element element)
+    /// <summary>
+    /// Reads a node's attributes, and <paramref name="withChildren"/> its children in the same request: one request fewer for every
+    /// node the walk goes into. Upstream's <c>read</c>.
+    /// </summary>
+    private static AxResult<Read> ReadElement(Element element, bool withChildren, bool retry)
     {
-        var attributes = element.Attributes(s_attributes);
-        if (!attributes.IsOk)
+        AxValue?[] values;
+        AxResult<List<Element>>? children = null;
+        var both = withChildren ? element.AttributesAndChildren(s_attributes) : default;
+        if (withChildren && both.IsOk)
         {
-            return AxResult<Read>.Err(attributes.Error);
+            (values, var listed) = both.Value;
+            children = listed;
+        }
+        // A request that stalled may have stalled on the children alone, as a list of very many rows can: `retry` asks for the
+        // attributes again without them, so the node stays and its children are read in parts.
+        else if (withChildren && !(both.Error == AxError.CannotComplete && retry))
+        {
+            return AxResult<Read>.Err(both.Error);
+        }
+        else
+        {
+            var attributes = element.Attributes(s_attributes);
+            if (!attributes.IsOk)
+            {
+                return AxResult<Read>.Err(attributes.Error);
+            }
+
+            values = attributes.Value!;
         }
 
-        var values = attributes.Value!;
         var axRole = values[0]?.Text ?? string.Empty;
         var subrole = values[1]?.Text;
         var bounds =
@@ -164,6 +209,7 @@ internal static partial class Snapshot
                 VerticalBar = values[15] is AxValue.ElementValue,
                 HorizontalBar = values[16] is AxValue.ElementValue,
                 HeadingLevel = LevelOf(values[17]),
+                Children = children,
             }
         );
     }
@@ -459,18 +505,21 @@ internal static partial class Snapshot
     public static RawSnapshot Take(Request request, uint id)
     {
         var window = Windows.Find(request.Pid, id);
-        var windowBounds = window.Frame() is { } frame
-            ? new Rect(frame.X, frame.Y, frame.Width, frame.Height)
-            : (Rect?)null;
-        var title = window.Text("AXTitle");
-        var chrome = WindowChrome(window);
-        var walk = Walk.Begin(request, Home.InWindow(id), chrome, chrome is null ? null : TitleBarBand(chrome));
 
         // The window must answer: one that does not is gone, or its app is.
-        var role = window.Attribute("AXRole");
-        if (!role.IsOk)
+        // One of them left unanswered is only missing, as when each was a request of its own.
+        var read = window.Batch(s_windowAttributes);
+        var own = new AxValue?[s_windowAttributes.Length];
+        if (read.IsOk)
         {
-            switch (role.Error)
+            for (var index = 0; index < own.Length; index++)
+            {
+                own[index] = read.Value![index].Value;
+            }
+        }
+        else
+        {
+            switch (read.Error)
             {
                 case AxError.InvalidElement:
                     throw Failure.Refused(Codes.WindowNotFound, $"window {id} closed");
@@ -483,7 +532,16 @@ internal static partial class Snapshot
             }
         }
 
-        var tree = walk.Node(window, 1, true, windowBounds);
+        // The title-bar buttons the window names as its own; none when it names none, so the walk falls back to their subrole.
+        var buttons = own.Skip(WindowButtons).Select(value => value?.Element).OfType<Element>().ToList();
+        var windowBounds =
+            own[0] is AxValue.PointValue point && own[1] is AxValue.SizeValue size
+                ? new Rect(point.X, point.Y, size.Width, size.Height)
+                : (Rect?)null;
+        var title = own[2]?.Text;
+        var chrome = buttons.Count == 0 ? null : buttons;
+        var walk = Walk.Begin(request, Home.InWindow(id), chrome, chrome is null ? null : TitleBarBand(chrome));
+        var tree = walk.Node(window, 1, true, windowBounds, false);
         if (tree is not null)
         {
             walk.Fill();
@@ -836,9 +894,36 @@ internal static partial class Snapshot
             return (output, axes);
         }
 
-        /// <summary>The children of an element, at most <see cref="MaxChildren"/>, and how many it has.</summary>
-        private (List<Element> Children, int Count) Children(Element element, string role)
+        /// <summary>
+        /// The children of an element, at most <see cref="MaxChildren"/>, and how many it has. <paramref name="listed"/> is what the
+        /// node's own read got of them, which then needs no request here.
+        /// </summary>
+        private (List<Element> Children, int Count) Children(
+            Element element,
+            string role,
+            AxResult<List<Element>>? listed
+        )
         {
+            if (listed is { } answer)
+            {
+                if (answer.IsOk)
+                {
+                    var all = answer.Value!;
+                    return (all.Take(MaxChildren).ToList(), all.Count);
+                }
+
+                // A long list that gave an error in their place is asked again below, for its count first.
+                if (!Roles.Large(role))
+                {
+                    if (Missed(answer.Error))
+                    {
+                        Lose();
+                    }
+
+                    return ([], 0);
+                }
+            }
+
             if (Roles.Large(role))
             {
                 var counted = element.Count("AXChildren");
@@ -864,14 +949,14 @@ internal static partial class Snapshot
                 }
                 else
                 {
-                    var listed = element.Elements("AXChildren", MaxChildren);
-                    if (listed.IsOk)
+                    var part = element.Elements("AXChildren", MaxChildren);
+                    if (part.IsOk)
                     {
-                        children = listed.Value!;
+                        children = part.Value!;
                     }
                     else
                     {
-                        if (Missed(listed.Error))
+                        if (Missed(part.Error))
                         {
                             Lose();
                         }
@@ -918,8 +1003,12 @@ internal static partial class Snapshot
         /// <summary>
         /// Reads one node and the levels under it. Null for a node an interactive read leaves out, or one that is gone.
         /// <paramref name="clip"/> is the part of the screen the node can show in: the window, cut by every scroll area above it.
+        /// <paramref name="apart"/> asks for the node's children in a request of their own, as the node of a long list needs. An item of
+        /// one (<see cref="Roles.Large"/>) is asked for them only once it is known to be drawn, since an undrawn row builds its cells when
+        /// they are read (<see cref="UndrawnRow"/>). What a scroll area holds is most often the long list itself, whose children are
+        /// counted first and read in part: all of a table of 100,000 rows in one answer takes half as long again.
         /// </summary>
-        public RawNode? Node(Element element, int level, bool root, Rect? clip)
+        public RawNode? Node(Element element, int level, bool root, Rect? clip, bool apart)
         {
             if (_nodes >= MaxNodes)
             {
@@ -929,7 +1018,8 @@ internal static partial class Snapshot
 
             _nodes++;
             Read read;
-            var readResult = ReadElement(element);
+            // Once the app has left a request unanswered a stall is the app's, not one node's children: no second try.
+            var readResult = ReadElement(element, level < MaxDepth && !apart, _lost == 0);
             if (readResult.IsOk)
             {
                 read = readResult.Value!;
@@ -1148,7 +1238,7 @@ internal static partial class Snapshot
             else
             {
                 var lost = _lost;
-                var (listed, count) = Children(element, role);
+                var (listed, count) = Children(element, role, read.Children);
                 if (_leftOut.Count > 0)
                 {
                     var before = listed.Count;
@@ -1184,7 +1274,7 @@ internal static partial class Snapshot
                         break;
                     }
 
-                    if (Node(child, level + 1, false, inner) is { } node)
+                    if (Node(child, level + 1, false, inner, Roles.Large(role) || role == "scrollarea") is { } node)
                     {
                         children.Add(node);
                         early.Add(index);

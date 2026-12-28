@@ -8,9 +8,15 @@ description: Writes, runs, and debugs end-to-end tests for web apps with the .NE
 An `E2ETest` opens the app in Chromium. `Agent.ActAsync` drives one goal with
 a model; `Agent.AssertAsync`, `Agent.WaitForAsync`, and `Agent.ExtractAsync`
 judge the screen. `Screen`, `App`, `WebContext`, and `Expect` make exact
+An `E2ETest` opens the app in Chromium. `Agent.ActAsync` drives one goal with
+a model; `Agent.AssertAsync`, `Agent.WaitForAsync`, and `Agent.ExtractAsync`
+judge the screen. `Screen`, `App`, `WebContext`, and `Expect` make exact
 interactions and checks without a model. A passing `Agent.ActAsync` step
 records its replay checks and replays without a model call when they hold; a
-passing assertion can reuse its checks when the observation matches.
+passing assertion can reuse its checks when the observation matches. A
+`pattern` check's `{integer}` or `{positive}` number may have thousands
+separators, such as `1,012`. Replay waits for an alert the last action
+answered to fade.
 
 ## Start here: pick the reference for the job
 

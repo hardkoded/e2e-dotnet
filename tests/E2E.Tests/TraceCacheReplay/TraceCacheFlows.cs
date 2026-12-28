@@ -422,6 +422,13 @@ internal static class TraceCacheFlows
             _ => throw new InvalidOperationException("no verify checks for flow instruction: " + key),
         };
 
+    // Upstream's paramsOf: the step parameters as the prompt gives them.
+    private static string ParamsOf(string prompt)
+    {
+        var match = Regex.Match(prompt, "^Step parameters:\n(.*)$", RegexOptions.Multiline, TimeSpan.FromSeconds(5));
+        return match.Success ? match.Groups[1].Value : "{}";
+    }
+
     private static ModelResponse Done(string summary, object[] verify) =>
         ModelResponses.Call(
             E2E.VerdictTool.Name,
@@ -447,7 +454,7 @@ internal static class TraceCacheFlows
                 .FirstOrDefault()
                 ?? throw new InvalidOperationException("unscripted instruction in:\n" + prompt);
             return request.Messages.Any(message => message.Role == "tool")
-                ? Done("done: " + key, VerifyFor(key, run))
+                ? Done("done: " + key + " with " + ParamsOf(prompt), VerifyFor(key, run))
                 : flow.Script[key](prompt, run);
         });
 

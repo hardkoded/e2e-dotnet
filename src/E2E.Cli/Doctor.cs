@@ -438,7 +438,6 @@ internal static partial class Doctor
         var declared = config
             .Targets.Select(target => new ResolvedTarget(target.Name, target.Platform, target.App))
             .ToList();
-        var create = options.CreateEngine ?? ((target, headed) => TargetEngines.Create(target, headed ? false : null));
         var items = new List<TargetItem>();
         foreach (var selected in Selector.SelectTargets(declared, options.Targets))
         {
@@ -482,9 +481,13 @@ internal static partial class Doctor
                     // TargetEngines.Create is not reached for a handle, so its app check is made here, as explore makes it.
                     TargetApps.CheckTargetApp(target, held);
                 }
-                else
+                else if (options.CreateEngine is { } create)
                 {
                     engine = create(target, options.Headed);
+                }
+                else
+                {
+                    definition = TargetEngines.Create(target, options.Headed ? false : null);
                 }
             }
 #pragma warning disable CA1031 // A target whose engine cannot be built is that target's failed engine check; the others still run.

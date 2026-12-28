@@ -163,7 +163,7 @@ internal static partial class Snapshot
                     }
 
                     var mark = MarkRead();
-                    var child = Node(element, job.Level, false, job.Clip);
+                    var child = Node(element, job.Level, false, job.Clip, true);
                     if (CutSince(mark))
                     {
                         Restore(mark);

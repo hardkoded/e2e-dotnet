@@ -406,19 +406,23 @@ public sealed class GoogleModel : IAgentModel, IDisposable
             Usage = usage,
             ReasoningItems = reasoning,
             ReasoningText = reasoningText,
-            FinishReason = ModelHttp.FinishReason(
-                finish,
-                "SAFETY",
-                "RECITATION",
-                "BLOCKLIST",
-                "PROHIBITED_CONTENT",
-                "SPII",
-                "IMAGE_SAFETY"
-            ),
+            FinishReason = MapGoogleFinishReason(finish, calls.Count > 0),
             RawFinishReason = finish,
             ResponseId = ModelHttp.OptionalString(root, "responseId"),
         };
     }
+
+    // The AI SDK's mapGoogleFinishReason.
+    private static string MapGoogleFinishReason(string? finishReason, bool hasToolCalls) =>
+        finishReason switch
+        {
+            "STOP" => hasToolCalls ? "tool-calls" : "stop",
+            "MAX_TOKENS" or "CONTINUATION" => "length",
+            "IMAGE_SAFETY" or "RECITATION" or "SAFETY" or "BLOCKLIST" or "PROHIBITED_CONTENT" or "SPII" =>
+                ModelResponse.ContentFilter,
+            "MALFORMED_FUNCTION_CALL" => ModelResponse.ErrorFinish,
+            _ => "other",
+        };
 }
 
 public sealed class GoogleModelOptions

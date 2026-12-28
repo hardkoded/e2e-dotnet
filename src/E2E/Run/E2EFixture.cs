@@ -219,12 +219,12 @@ public abstract class E2EFixture
             return null;
         }
 
-        var definition = target.Engine is { } declaredEngine ? EngineDefinitions.Of(declaredEngine) : null;
+        var declaredEngine = target.Engine ?? (target.EngineHandle is null ? Prepared.PlatformEngine(target) : null);
+        var definition = declaredEngine is null ? null : EngineDefinitions.Of(declaredEngine);
         var handle = definition is null ? target.EngineHandle : null;
-        var engine = handle is null && definition is null ? TargetEngines.Create(target, null) : null;
         return SessionTargetRuntime.Resolve(
             target,
-            engine,
+            null,
             handle,
             definition,
             ProjectRoot,

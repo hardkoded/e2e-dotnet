@@ -110,7 +110,9 @@ public Task<BoundingBox?> BoundingBoxAsync(CancellationToken cancellationToken =
 
 
 Waits up to the action timeout for one match, then reads its viewport-relative box once, or null when the node lays out no box
-(`display: none` on it or an ancestor, or any `display: contents` element) or the engine does not report one.
+(`display: none` on it or an ancestor, or any `display: contents` element) or the engine does not report one. On web, as
+in Playwright, the box of a stroked SVG shape includes its stroke, so a horizontal `<line>` with `stroke-width="12"` is 12
+pixels tall.
 
 **Parameters**
 
