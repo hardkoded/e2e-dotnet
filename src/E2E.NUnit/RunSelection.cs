@@ -199,9 +199,9 @@ internal static class RunSelection
         return found;
     }
 
-    // The arguments of each fixture NUnit builds of the class, from [TestFixture(...)] and [TestFixtureSource], which NUnit's own builders
-    // read; an ignored or explicit one runs no test here. No test case is built, so no [TestCaseSource] runs again.
-    private static IEnumerable<object?[]> ConstructionsOf(Type type) =>
+    // Each fixture NUnit builds of the class, from [TestFixture(...)] and [TestFixtureSource], which NUnit's own builders read, so a
+    // generic class comes closed; an ignored or explicit one runs no test here. No test case is built, so no [TestCaseSource] runs again.
+    private static IEnumerable<FixtureConstruction> ConstructionsOf(Type type) =>
         FixtureBuildersOf(type)
             .SelectMany(builder => builder.BuildFrom(new TypeWrapper(type), NoTestCases.Instance))
             // A source's fixtures come inside one suite for them all.
@@ -209,7 +209,7 @@ internal static class RunSelection
             .Where(suite =>
                 suite.RunState == RunState.Runnable || (suite.RunState == RunState.Explicit && IsExplicit(type))
             )
-            .Select(suite => suite.Arguments);
+            .Select(suite => new FixtureConstruction(suite.TypeInfo!.Type, suite.Arguments));
 
     // As NUnit's DefaultSuiteBuilder: the attributes of the nearest class that has any, so a base class's do not add to a derived one's.
     private static IEnumerable<IFixtureBuilder2> FixtureBuildersOf(Type type)

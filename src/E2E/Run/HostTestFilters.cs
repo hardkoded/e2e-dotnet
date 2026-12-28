@@ -9,6 +9,12 @@ using E2E.Reports;
 
 namespace E2E;
 
+/// <summary>One instance of a test class that the framework builds, as <see cref="E2EFixture.PlaceAsync"/> builds it too (.NET-only).</summary>
+/// <param name="Fixture">The class to build: the closed type of a generic test class.</param>
+/// <param name="Arguments">Its constructor arguments.</param>
+/// <param name="Placeholders">Whether a null or default among them stands for an object planning does not pass, so what the instance answers is only an estimate.</param>
+internal sealed record FixtureConstruction(Type Fixture, object?[] Arguments, bool Placeholders = false);
+
 /// <summary>
 /// A test a framework adapter found by reflection, as the host-side test filters read it. .NET-only: upstream collects tests by running the
 /// test files (<c>collectModule</c>), and a .NET assembly has no source file to run.
@@ -29,9 +35,10 @@ namespace E2E;
 /// <param name="Session">The saved session the test restores (<see cref="E2ESessionAttribute"/>; upstream's <c>session</c> option); null starts clean.</param>
 /// <param name="Fixture">The test class, from which <see cref="E2EFixture.PlaceAsync"/> reads where the test runs.</param>
 /// <param name="Method">The test method, of <paramref name="Fixture"/>.</param>
-/// <param name="Constructions">The constructor arguments of each instance of <paramref name="Fixture"/> the framework builds (NUnit <c>[TestFixture(...)]</c>, TUnit <c>[Arguments]</c>), which may name different targets; asked only when the test is placed, and answering null when the framework cannot list them all. Empty, or null here, when it passes none.</param>
+/// <param name="Constructions">Each instance of <paramref name="Fixture"/> the framework builds (NUnit <c>[TestFixture(...)]</c>, TUnit <c>[Arguments]</c> and data sources, xUnit fixtures), which may name different targets; asked only when the test is placed, and answering null when the adapter cannot list them all. Empty, or null here, when the framework passes no arguments.</param>
 /// <param name="Target">The target the test's fixture runs on; null until placed, or when the run has no need to tell (one target, no <c>[Platforms]</c> or <c>[Targets]</c>).</param>
 /// <param name="OffTarget">Why the test's <c>[Platforms]</c> or <c>[Targets]</c> keep it off <paramref name="Target"/>; null when it runs on it.</param>
+/// <param name="Estimated">Whether <paramref name="Target"/> was read from an instance built with stand-in arguments (<see cref="FixtureConstruction.Placeholders"/>): the plan shows it, and selection takes the test for one of unknown target.</param>
 /// <param name="Source">The line that declares the test (upstream's <c>source</c>); null when the framework and the symbols name none.</param>
 /// <param name="Repeat">How many times the test runs, from the framework's repeat attribute (NUnit <c>[Repeat(n)]</c>, TUnit <c>[Repeat(n)]</c>); 1 when it runs once (.NET-only: upstream's <c>--repeat-each</c> through the test framework).</param>
 internal sealed record DiscoveredTest(
@@ -53,9 +60,10 @@ internal sealed record DiscoveredTest(
     int Repeat = 1,
     Type? Fixture = null,
     MethodInfo? Method = null,
-    Func<IEnumerable<object?[]>?>? Constructions = null,
+    Func<IEnumerable<FixtureConstruction>?>? Constructions = null,
     TargetConfig? Target = null,
-    SkipInfo? OffTarget = null
+    SkipInfo? OffTarget = null,
+    bool Estimated = false
 )
 {
     /// <summary>Whether the test, or a fixture around it, carries <c>[Only]</c>.</summary>
@@ -170,6 +178,11 @@ internal static class HostTestFilters
         ArgumentNullException.ThrowIfNull(notice);
         // Refused before anything runs, as upstream's `validateRunOptions` does.
         var since = TestFilters.ChangeBase(changedSince, sinceLastRun);
+        // A target read with stand-in arguments may be another one in the run, so it leaves no test out here.
+        discovered =
+        [
+            .. discovered.Select(test => test.Estimated ? test with { Target = null, OffTarget = null } : test),
+        ];
         var targets = PlacedTargets(config, discovered);
         var resolved = Resolve(config, filters, targets: targets);
 

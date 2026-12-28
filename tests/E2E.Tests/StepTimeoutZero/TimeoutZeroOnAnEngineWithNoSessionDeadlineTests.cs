@@ -164,7 +164,7 @@ public sealed class TimeoutZeroOnAnEngineWithNoSessionDeadlineTests
                             await guest.Screen.GetByRole("button", "Increment").TapAsync(NoDeadline);
                             await Expect.That(guest.Screen.GetByRole("status", "Counter")).ToHaveTextAsync("1");
                         })],
-                    EngineHandle = EngineHandleAdapter.ToHandle(new WebEngineAdapter(headless: true)),
+                    EngineDefinition = WebEngine.Create(new WebEngineOptions { Headless = true }),
                     BaseUrl = site.Url,
                     Config = """{ "cache": { "mode": "off" }, "timeout": 60000 }""",
                 }
