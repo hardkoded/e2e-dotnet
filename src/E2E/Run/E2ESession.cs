@@ -1312,7 +1312,7 @@ public sealed class E2ESession : IAsyncDisposable
                         );
                         session._guests = guests;
 
-                        // The replay cache of each context's agent steps, keyed by the context's key, which settles with this attempt's own recordings.
+                        // The replay cache of each context's agent steps, keyed by the context's name, which settles with this attempt's own recordings.
                         if (cacheOn)
                         {
                             session._contextRecordings = new ContextRecordings(
