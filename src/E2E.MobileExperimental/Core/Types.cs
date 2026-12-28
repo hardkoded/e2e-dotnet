@@ -1014,6 +1014,9 @@ internal sealed record DriverFailure
 
     public static DriverFailure InvalidConfig(string message) => new(DriverErrorCode.InvalidConfig, message);
 
+    /// <summary>.NET-only: Rust writes <c>DriverFailure { message, ..failure }</c>.</summary>
+    public DriverFailure WithMessage(string message) => this with { Message = message };
+
     public DriverFailure WithHint(string hint) => this with { Hint = hint };
 
     /// <summary>The same failure after input may have reached the device. Upstream's <c>delivered</c>.</summary>

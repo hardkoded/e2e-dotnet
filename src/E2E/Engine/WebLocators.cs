@@ -580,7 +580,8 @@ internal static partial class WebLocators
     /// </summary>
     /// <remarks>
     /// Every semantic query searches its scope and the closed shadow roots under it (see <c>Candidates</c>), so a scope, a <c>has</c> filter,
-    /// and an index reach across a closed boundary. <see cref="ProjectionOptions.OffPage"/>, set only for a document with no closed root,
+    /// and an index reach across a closed boundary. <see cref="ProjectionOptions.OffPage"/>, set for a utility-world match, which the
+    /// engine drops for a main-world one where the document has a closed root that world cannot search,
     /// composes the queries onto the scope itself. Two compositions stay Playwright's own and stop at one: a <c>selector</c> expression is the
     /// platform's CSS or XPath, and <c>filter({ hasText, hasNotText })</c> reads an element's text as Playwright does, light DOM and open
     /// roots, so text inside a closed root does not count toward an element outside it.
