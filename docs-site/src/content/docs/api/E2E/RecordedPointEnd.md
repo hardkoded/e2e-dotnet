@@ -39,7 +39,7 @@ public Point? Point { get; set; }
 
 
 The point the end was placed at. Null when a stored end lost it: upstream's `readPointEnd` then reads the end as undefined, so
-`ReadTraceEntry(CacheEntry)` makes the entry a miss, where a 0,0 default would replay a point nobody recorded.
+`ReadTraceEntry` makes the entry a miss, where a 0,0 default would replay a point nobody recorded.
 
 **Value:** `Point?`
 

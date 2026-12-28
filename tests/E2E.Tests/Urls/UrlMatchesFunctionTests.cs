@@ -50,4 +50,13 @@ public sealed class UrlMatchesFunctionTests
             InternalUrls.UrlMatches(current, new Regex("billing$", RegexOptions.IgnoreCase), ignoreCase: false)
         );
     }
+
+    [Fact]
+    public void Preserves_a_callers_regex_match_timeout()
+    {
+        var timeout = TimeSpan.FromMilliseconds(123);
+        var expected = new Regex("billing$", RegexOptions.None, timeout);
+        Assert.Same(expected, InternalUrls.UrlRegex(expected));
+        Assert.Equal(timeout, InternalUrls.UrlRegex(expected, ignoreCase: true).MatchTimeout);
+    }
 }

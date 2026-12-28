@@ -6918,6 +6918,13 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 return Budget("title", cancellationToken).WithinAsync(Page.TitleAsync());
             });
 
+        /// <summary><see cref="GetTitleAsync(CancellationToken)"/> of the tab <paramref name="context"/> names (<see cref="OperationContext.Screen"/>), else the one shown (upstream's <c>readTab</c> for <c>title</c>).</summary>
+        public Task<string> GetTitleAsync(OperationContext context, CancellationToken cancellationToken) =>
+            OnTabAsync(context, () => GuardAsync("title", cancellationToken, () =>
+                    {
+                        return Budget("title", cancellationToken).WithinAsync(Page.TitleAsync());
+                    }), cancellationToken: cancellationToken, requireOpenTab: true);
+
         public Task<System.Text.Json.JsonElement?> EvaluateAsync(
             string expression,
             object? arg,

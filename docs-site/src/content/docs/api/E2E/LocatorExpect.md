@@ -448,6 +448,33 @@ Waits for the attribute to be present.
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
 
+<a id="E2E_LocatorExpect_ToHaveClassAsync_"></a>
+<a id="E2E_LocatorExpect_ToHaveClassAsync_E2E_TextMatch_System_Nullable_System_TimeSpan__System_Threading_CancellationToken_"></a>
+
+### ToHaveClassAsync(TextMatch, TimeSpan?, CancellationToken)
+
+
+```csharp
+public Task ToHaveClassAsync(TextMatch expected, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
+```
+
+
+Waits for the `class` attribute of the one match to equal `expected` after whitespace normalization, or to match it:
+a string is the whole class list and a [Regex](https://learn.microsoft.com/dotnet/api/system.text.regularexpressions.regex) is tested against it. An empty `class=""` is an empty class list; no
+`class` attribute is not. A node that is not there yet keeps the matcher polling, and a node that never arrives fails it as an
+assertion observing no node; several matches fail at once with `LOCATOR_AMBIGUOUS`. An engine that exposes no DOM classes is
+`UNSUPPORTED_CAPABILITY`, negated too. Upstream's `expect(locator).toHaveClass`.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `expected` | [TextMatch](/api/E2E/TextMatch/) |  |
+| `timeout` | [TimeSpan?](https://learn.microsoft.com/dotnet/api/system.timespan) |  |
+| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
+
+**Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
+
 <a id="E2E_LocatorExpect_ToHaveCountAsync_"></a>
 <a id="E2E_LocatorExpect_ToHaveCountAsync_System_Int32_System_Nullable_System_TimeSpan__System_Threading_CancellationToken_"></a>
 

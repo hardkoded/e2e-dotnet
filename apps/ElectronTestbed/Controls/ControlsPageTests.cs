@@ -408,15 +408,19 @@ public sealed class ControlsPageTests : TestbedTest
         );
         Assert.Equal("APP_NOT_OPEN", crashed.Code);
         Assert.Contains("renderer crashed", crashed.Message, StringComparison.Ordinal);
-        // The crashed window is still one of the app's windows; its document cannot answer, so its title is the OS window's.
+        // The crashed window is still one of the app's windows; its document cannot answer, so its listing title is the OS window's.
         var windows = await ScreenContext.ScreensAsync();
         var crashedWindow = Assert.Single(windows);
         Assert.True(await crashedWindow.IsActiveAsync());
-        Assert.Equal("Controls", await crashedWindow.TitleAsync());
+        _ = Assert.Single(await ScreenContext.ScreensAsync(new ScreenMatcher { Title = "Controls" }));
+        var firstTitle = await RefusedAsync(() => ScreenContext.Screen.TitleAsync());
+        Assert.Equal("APP_NOT_OPEN", firstTitle.Code);
+        Assert.Contains("renderer crashed", firstTitle.Message, StringComparison.Ordinal);
         await ElectronApp.EvaluateAsync(
             "({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.webContents.reload()"
         );
         await Expect.That(Screen.GetByRole("heading", "Controls")).ToBeVisibleAsync(timeout: Ms(5000));
+        Assert.Equal("Controls", await ScreenContext.Screen.TitleAsync());
     }
 
     [Fact]

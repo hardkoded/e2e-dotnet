@@ -52,6 +52,12 @@ internal sealed record FakeEngineBehavior
     /// <summary>Adds <c>Ping</c> to the context and <c>WhoAmI</c> to each screen (upstream's <c>members</c> of <c>context-fixture.test.ts</c>).</summary>
     public bool Members { get; init; }
 
+    /// <summary>Declares <c>domClasses</c>: located nodes are DOM elements and carry their attributes, which <c>toHaveClass</c> reads (upstream's <c>domClasses</c>).</summary>
+    public bool DomClasses { get; init; }
+
+    /// <summary>Runs before a locate answers, so a test can report an engine event that interrupts the read (upstream's <c>locate</c> callback emitting).</summary>
+    public Action<LocatorExpression>? BeforeLocate { get; init; }
+
     /// <summary>The engine's <c>extend</c> builds each screen's keyboard from core's, adding a recorded <c>screen.keyboard.down</c> (upstream's <c>extend</c> with <c>keyboard</c> in context-fixture.test.ts).</summary>
     public bool KeyboardExtension { get; init; }
 
@@ -395,6 +401,18 @@ internal sealed class FakeScreensEngine
     private readonly List<EngineAttemptContext> _started = [];
     private int _videos;
 
+    /// <summary>Reports one event to the attempt started <paramref name="index"/>th, through the <c>OnEvent</c> it opened with. Upstream's <c>fake.emit(index, event)</c>.</summary>
+    public void Emit(int index, EngineEvent engineEvent)
+    {
+        EngineAttemptContext started;
+        lock (_started)
+        {
+            started = _started[index];
+        }
+
+        started.OnEvent?.Invoke(engineEvent);
+    }
+
     /// <summary>
     /// Has the engine tell the attempt of its <paramref name="handle"/>th handle (0 is the test's own, 1 the first context it made) of a download the app
     /// finished (upstream's <c>emit(handle, { type: 'download', ... })</c>).
@@ -525,6 +543,7 @@ internal sealed class FakeScreensEngine
             Locate = (expression, operation) =>
             {
                 Record("locate", operation);
+                _behavior.BeforeLocate?.Invoke(expression);
                 return Task.FromResult<IReadOnlyList<SemanticNode>>(
                     _behavior.Locate?.Invoke(expression)
                         ?? (
@@ -742,6 +761,11 @@ internal sealed class FakeScreensEngine
         if (Windows is not null)
         {
             spec = spec with { Screens = Windows.Hooks };
+        }
+
+        if (_behavior.DomClasses)
+        {
+            spec = spec with { DomClasses = true };
         }
 
         if (_behavior.Logs)

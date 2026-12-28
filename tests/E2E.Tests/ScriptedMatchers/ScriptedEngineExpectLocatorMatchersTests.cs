@@ -267,7 +267,7 @@ public sealed class ScriptedEngineExpectLocatorMatchersTests
     }
 
     [Fact]
-    public async Task Honors_an_explicit_timeout_and_fails_an_ambiguous_locator_at_its_deadline()
+    public async Task Honors_an_explicit_timeout_and_fails_an_ambiguous_locator_at_once()
     {
         using var scene = ReferenceScene.Create();
         var screen = scene.Screen;
@@ -279,15 +279,15 @@ public sealed class ScriptedEngineExpectLocatorMatchersTests
         Assert.Contains("(match count 0)", timed.Message, StringComparison.Ordinal);
         Assert.True(watch.Elapsed >= TimeSpan.FromMilliseconds(250), watch.Elapsed.ToString());
 
-        // Upstream fails an ambiguous locator at once. The port waits out the matcher's timeout, then fails (COMPATIBILITY.md).
+        // Upstream fails an ambiguous locator at once.
         watch.Restart();
         var ambiguous = await Assert.ThrowsAsync<TestException>(() =>
-            Expect.That(screen.GetByText("Duplicated")).ToBeVisibleAsync(timeout: TimeSpan.FromMilliseconds(250))
+            Expect.That(screen.GetByText("Duplicated")).ToBeVisibleAsync(timeout: TimeSpan.FromSeconds(3))
         );
-        Assert.True(watch.Elapsed >= TimeSpan.FromMilliseconds(250), watch.Elapsed.ToString());
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(3), watch.Elapsed.ToString());
         Assert.Equal("LOCATOR_AMBIGUOUS", ambiguous.Code);
+        Assert.Contains("matched 2 nodes", ambiguous.Message, StringComparison.Ordinal);
         Assert.Contains("getByText(\"Duplicated\")", ambiguous.Message, StringComparison.Ordinal);
-        Assert.Contains("(match count 2)", ambiguous.Message, StringComparison.Ordinal);
         Assert.Equal(2, ambiguous.Details?.Matches);
         Assert.Equal("getByText(\"Duplicated\")", ambiguous.Details?.Locator);
 
@@ -295,7 +295,11 @@ public sealed class ScriptedEngineExpectLocatorMatchersTests
             Expect.That(screen.GetByText("Duplicated"), "the banner shows").ToBeVisibleAsync(timeout: Fast)
         );
         Assert.Equal("LOCATOR_AMBIGUOUS", labelled.Code);
-        Assert.StartsWith("the banner shows: expect.toBeVisible failed\n", labelled.Message, StringComparison.Ordinal);
+        Assert.StartsWith(
+            "the banner shows: locator matched 2 nodes, expected exactly one: getByText(\"Duplicated\")",
+            labelled.Message,
+            StringComparison.Ordinal
+        );
         Assert.Equal(ambiguous.Details?.Matches, labelled.Details?.Matches);
         Assert.Equal(ambiguous.Details?.Locator, labelled.Details?.Locator);
 

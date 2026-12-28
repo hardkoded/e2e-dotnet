@@ -169,11 +169,8 @@ public sealed class LocatorQueryTests : PlaywrightTest
     {
         await WebContext.GotoAsync(Content("""<div class="test"><h5>Title</h5> <h2><i>Text</i></h2></div>"""));
         await Expect
-            .That(WebContext)
-            .ToHaveClassAsync(
-                WebContext.Locator("div").Filter(hasText: new Regex("^title text$", RegexOptions.IgnoreCase)),
-                "test"
-            );
+            .That(WebContext.Locator("div").Filter(hasText: new Regex("^title text$", RegexOptions.IgnoreCase)))
+            .ToHaveClassAsync("test");
     }
 
     [Test]
@@ -181,7 +178,7 @@ public sealed class LocatorQueryTests : PlaywrightTest
     {
         await WebContext.GotoAsync(Content(@"<div class=""test""><h5>First/""and""</h5><h2><i>Second\</i></h2></div>"));
         var pattern = new Regex(@"^first/"".*""second\\$", RegexOptions.IgnoreCase | RegexOptions.Singleline);
-        await Expect.That(WebContext).ToHaveClassAsync(WebContext.Locator("div").Filter(hasText: pattern), "test");
+        await Expect.That(WebContext.Locator("div").Filter(hasText: pattern)).ToHaveClassAsync("test");
     }
 
     [Test]

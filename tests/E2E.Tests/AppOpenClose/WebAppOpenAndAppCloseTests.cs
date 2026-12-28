@@ -303,9 +303,9 @@ public sealed class WebAppOpenAndAppCloseTests : IAsyncLifetime
             // The second context is made beside the first, on the same worker (upstream's second `launch(browser)` on the prepared browser).
             other = Assert.IsType<WebContext>(await web.CreateAsync(new ContextOptions()));
             await other.App.OpenAsync();
-            await Expect.That(web).ToHaveClassAsync(web.Screen.GetByRole("heading"), "home");
-            await Expect.That(web).ToHaveClassAsync(popup.GetByRole("heading"), "popup");
-            await Expect.That(other).ToHaveClassAsync(other.Screen.GetByRole("heading"), "home");
+            await Expect.That(web.Screen.GetByRole("heading")).ToHaveClassAsync("home");
+            await Expect.That(popup.GetByRole("heading")).ToHaveClassAsync("popup");
+            await Expect.That(other.Screen.GetByRole("heading")).ToHaveClassAsync("home");
         }
         finally
         {

@@ -49,6 +49,9 @@ internal interface IPageMembers
     /// <summary>The tab's URL.</summary>
     Task<string> GetUrlAsync(OperationContext context, CancellationToken cancellationToken);
 
+    /// <summary>The tab's title.</summary>
+    Task<string> GetTitleAsync(OperationContext context, CancellationToken cancellationToken);
+
     /// <summary>Evaluates an expression or a function in the tab.</summary>
     Task<JsonElement?> EvaluateAsync(
         string expression,

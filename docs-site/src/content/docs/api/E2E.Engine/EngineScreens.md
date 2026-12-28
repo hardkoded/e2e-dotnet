@@ -89,3 +89,33 @@ public Func<EngineCall, Task<EngineScreen>>? Open { get; init; }
 Opens a blank screen, neither focused nor first. Absent where only the app opens screens.
 
 **Value:** [Func&lt;EngineCall, Task&lt;EngineScreen&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
+
+<a id="E2E_Engine_EngineScreens_Title_"></a>
+<a id="E2E_Engine_EngineScreens_Title"></a>
+
+### Title
+
+
+```csharp
+public Func<EngineCall, Task<string>>? Title { get; init; }
+```
+
+
+Read only the selected screen's title. Defaults to its title in [List](#E2E_Engine_EngineScreens_List). Upstream's `screens.title`.
+
+**Value:** [Func&lt;EngineCall, Task&lt;string&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
+
+<a id="E2E_Engine_EngineScreens_Url_"></a>
+<a id="E2E_Engine_EngineScreens_Url"></a>
+
+### Url
+
+
+```csharp
+public Func<EngineCall, Task<string>>? Url { get; init; }
+```
+
+
+Current URL of the selected screen. Supplying it adds `expect(screen).toHaveURL`. Upstream's `screens.url`.
+
+**Value:** [Func&lt;EngineCall, Task&lt;string&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)

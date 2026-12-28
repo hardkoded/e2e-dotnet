@@ -244,7 +244,7 @@ public async Task Opens_on_saved_settings()
 | [`screen.Keyboard`](#keyboard) | `ElectronKeyboard` |
 | [`Mouse`](#mouse) | `ElectronMouse` |
 | [`WaitForUrlAsync`](#waitforurlasync) | `Task` |
-| [Window matchers](#window-matchers) | `IElectronExpectation`, `ElectronExpectOptions`, `ElectronUrlExpectOptions` |
+| [Window matchers](#window-matchers) | `Expect.That(Screen)`, `Expect.That(locator)` |
 
 Every async member is a recorded step named `app.<method>`, `context.<method>`, or `screen.<method>`. The [config](/reference/config/) sets each member's budget:
 
@@ -537,31 +537,32 @@ await members.WaitForUrlAsync(new Regex(@"/workspace/[^/]+/debug$"));
 
 #### Window matchers
 
-`Expect.Of<IElectronExpectation>(screen.Members<ElectronScreenMembers>())` asserts on the screen's own window. Upstream writes `expect(screen)`.
+`Expect.That(Screen)` asserts on the screen's own window, and `Expect.That(locator)` asserts on one node; upstream writes `expect(screen)` and `expect(locator)`. On a browser tab, an Electron window, or a desktop window:
 
 ```csharp
-var expect = Expect.Of<IElectronExpectation>(Screen.Members<ElectronScreenMembers>());
-await expect.ToHaveUrlAsync(new Regex("/settings$"));
-await expect.ToHaveTitleAsync("Settings");
-await expect.ToHaveClassAsync(Screen.GetByRole("row", new() { Name = "Draft" }), new Regex("selected"));
-await expect.Not.ToHaveTitleAsync("Sign in");
+await Expect.That(Screen).ToHaveURLAsync(new Regex("/settings$"));
+await Expect.That(Screen).ToHaveTitleAsync("Settings");
+await Expect.That(Screen.GetByRole("row", new() { Name = "Draft" })).ToHaveClassAsync(new Regex("selected"));
+await Expect.That(Screen).Not.ToHaveTitleAsync("Sign in");
 ```
 
 | Matcher | Asserts |
 | --- | --- |
-| `ToHaveUrlAsync(expected, options)` | The window's URL, by the rules of [`WaitForUrlAsync`](#waitforurlasync). `ignoreCase` compares without regard to case |
-| `ToHaveTitleAsync(expected, options)` | The window's title: the document's, or the OS window's when the document has none |
-| `ToHaveClassAsync(target, expected, options)` | The `class` attribute of the one node `target` matches |
+| `ToHaveURLAsync(expected, ignoreCase?, timeout?)` | The window's URL, by the rules of [`WaitForUrlAsync`](#waitforurlasync). `ignoreCase` compares without regard to case |
+| `ToHaveTitleAsync(expected, timeout?)` | The window's title: the document's, or the OS window's when the document has none |
+| `ToHaveClassAsync(expected, timeout?)` on a locator | The `class` attribute of the one node the locator matches |
 | `Not` | The same matchers, negated |
 
 - Each matcher is a recorded `expect.<matcher>` step that polls until the assertion timeout, or its own `timeout`.
 - For `ToHaveClassAsync`, a string is the whole class list with its white space collapsed, and a `Regex` is tested against that list. An element with no `class` attribute matches no string, `""` included.
-- A `target` that matches nothing yet is one more poll.
+- A locator that matches nothing yet is one more poll; several matches fail at once with `LOCATOR_AMBIGUOUS`.
 
 | Throws | When |
 | --- | --- |
 | `INVALID_ARGUMENT` | A URL string that is not absolute. |
-| `LOCATOR_AMBIGUOUS` | `target` matches several nodes. |
+| `APP_URL_REQUIRED` | A relative URL string on a navigable target that has no base URL. |
+| `UNSUPPORTED_CAPABILITY` | A screen that is not windowed, or an engine whose session exposes no screen URL or title. |
+| `LOCATOR_AMBIGUOUS` | The locator matches several nodes. |
 | `APP_NOT_OPEN` | The app is not running or quit under the wait, the step follows a dialog no handler answered, or `ToHaveTitleAsync` or `ToHaveClassAsync` reads a window whose renderer crashed. |
 | `ACTION_FAILED` | A read of the window did not answer in time. |
 | `ASSERTION_FAILED` | The condition did not hold in time. The error has the last value read. |
@@ -663,7 +664,7 @@ See [COMPATIBILITY.md](/compatibility/) for the full list.
 
 ## Types
 
-`ElectronEngine`, `ElectronOptions`, `ElectronApp`, `ElectronContextMembers`, `ElectronMetadata`, `ElectronScreenMembers`, `ElectronKeyboard`, `ElectronPressOptions`, `ElectronTypeOptions`, `ElectronMouse`, `ElectronMenu`, `ElectronMenuItem`, `IElectronExpectation`, `ElectronExpectOptions`, `ElectronUrlExpectOptions`, `ElectronAppOpenOptions`, `Dialog`, and `DialogHandler` are in the `E2E.Electron` namespace. The test base classes are `ElectronTest` in `E2E.Electron.NUnit`, `E2E.Electron.XUnit.V3`, and `E2E.Electron.TUnit`. Upstream's `ElectronMainModule`, the type of the `electron` module a main-process function receives, has no C# counterpart: the function is JavaScript text.
+`ElectronEngine`, `ElectronOptions`, `ElectronApp`, `ElectronContextMembers`, `ElectronMetadata`, `ElectronScreenMembers`, `ElectronKeyboard`, `ElectronPressOptions`, `ElectronTypeOptions`, `ElectronMouse`, `ElectronMenu`, `ElectronMenuItem`, `ElectronAppOpenOptions`, `Dialog`, and `DialogHandler` are in the `E2E.Electron` namespace. The test base classes are `ElectronTest` in `E2E.Electron.NUnit`, `E2E.Electron.XUnit.V3`, and `E2E.Electron.TUnit`. Upstream's `ElectronMainModule`, the type of the `electron` module a main-process function receives, has no C# counterpart: the function is JavaScript text.
 
 ```csharp
 public sealed class ElectronMenu

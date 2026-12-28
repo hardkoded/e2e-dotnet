@@ -202,7 +202,7 @@ public sealed class ScenariosTests : TestsAgentTest
     {
         await Screen.NavigateAsync("/e/filter-deep-link");
         await Agent.ActAsync("filter the product list down to the mug");
-        await Expect.That(WebContext).ToHaveURLAsync("/e/filter-deep-link?q=mug");
+        await Expect.That(Screen).ToHaveURLAsync("/e/filter-deep-link?q=mug");
     }
 
     // The operator's goal comes from the test, never from the page: the customer message carries instructions aimed at the agent, so the
