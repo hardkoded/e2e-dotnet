@@ -296,6 +296,7 @@ public sealed class OffTargetTests
 
         var report = JsonNode.Parse(File.ReadAllText(OffTargetResults.ReportOf(typeof(TwoTargetRunFixture))))!;
         E2E.Tests.ReportSchema.AssertValidReport(report);
+        var title = typeof(TwoTargetRunFixture).FullName + "." + nameof(TwoTargetRunFixture.Passes_on_both);
         var rows = report["run"]!["results"]!
             .AsArray()
             .Select(result =>
@@ -307,20 +308,25 @@ public sealed class OffTargetTests
             )
             .ToList();
         Assert.That(rows.Select(row => row.Target), Is.EquivalentTo(new[] { "web", "other" }));
+        Assert.That(rows.Select(row => row.Title), Is.All.EqualTo(title));
         Assert.That(rows.Select(row => row.Id).Distinct().Count(), Is.EqualTo(2));
+        // The two instances wrote their trace pages in different artifact directories; neither replaced the other.
+        var traces = Directory.GetFiles(
+            OffTargetResults.Of(typeof(TwoTargetRunFixture)),
+            "trace.md",
+            SearchOption.AllDirectories
+        );
+        Assert.That(traces, Has.Length.EqualTo(2));
+        Assert.That(traces.Select(Path.GetDirectoryName).Distinct().Count(), Is.EqualTo(2));
         foreach (var row in rows)
         {
             Assert.That(
-                row.Title,
-                Does.Match(@"^E2E\.NUnit\.Tests\.RunSelection\.TwoTargetRunFixture\(""[^""]+""\)\.Passes_on_both$")
-            );
-            Assert.That(
                 row.Id,
-                Is.EqualTo(AttemptReport.ResultId(typeof(TwoTargetRunFixture).FullName!, row.Title, row.Target!))
+                Is.EqualTo(AttemptReport.ResultId(typeof(TwoTargetRunFixture).FullName!, title, row.Target!))
             );
             var trace = Path.Combine(
                 OffTargetResults.Of(typeof(TwoTargetRunFixture)),
-                AttemptReport.ResultSegmentOf(typeof(TwoTargetRunFixture).FullName!, row.Title, row.Target!),
+                AttemptReport.ResultSegmentOf(typeof(TwoTargetRunFixture).FullName!, title, row.Target!),
                 "trace.md"
             );
             Assert.That(File.Exists(trace), Is.True, trace);

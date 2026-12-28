@@ -261,6 +261,10 @@ public sealed class TwoTargetRunFixture(string target) : E2ETest
 
     protected override string TargetName => target;
 
+    // One title for both instances, so without target scoping their result and trace directory would be the same.
+    protected override string CacheTitle(global::NUnit.Framework.TestContext.TestAdapter test) =>
+        typeof(TwoTargetRunFixture).FullName + "." + nameof(Passes_on_both);
+
     protected override string? ResultsDirectory => OffTargetResults.Of(GetType());
 
     protected override IEngineDefinition? CreateEngineDefinition() =>
