@@ -147,7 +147,7 @@ await window.ReloadAsync();
 
 ## Wait and assert on the window
 
-`Expect.Of<IElectronExpectation>(screen.Members<ElectronScreenMembers>())` asserts on a screen's window and retries until the assertion timeout, as `Expect.That(Browser)` does on the web:
+`Expect.Of<IElectronExpectation>(screen.Members<ElectronScreenMembers>())` asserts on a screen's window and retries until the assertion timeout, as `Expect.That(WebContext)` does on the web:
 
 ```csharp
 var expect = Expect.Of<IElectronExpectation>(Screen.Members<ElectronScreenMembers>());

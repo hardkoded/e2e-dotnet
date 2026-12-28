@@ -167,7 +167,7 @@ A path resolves against the target's `app.url` the way `Screen.NavigateAsync` re
 
 - A leading `/` starts at the origin. With `app.url` set to `https://example.com/shop`, `/api/orders` goes to `https://example.com/api/orders`. To keep the base path, write `Request.GetAsync($"{App.BaseUrl}/api/orders")`.
 - The call runs in the test process, on the machine's network. An app the machine cannot reach, such as one inside a virtual machine the browser only drives, is out of reach for `Request` too.
-- The web engine's `Headers` and the app's `BasicAuth` apply to the browser only. Pass the same values in a call's `Headers`.
+- The web engine's `Headers` and the app's `app.basicAuth` apply to the browser only. Pass the same values in a call's `Headers`.
 
 | Throws | When |
 | --- | --- |

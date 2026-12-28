@@ -417,7 +417,7 @@ internal static class Typing
     private static List<Rune> Runes(string text) => [.. text.EnumerateRunes()];
 
     // Rust's `is_alphabetic` and `is_uppercase` are Unicode's properties, which .NET's categories alone do not give.
-    private static bool IsAlphabetic(Rune rune) => Rune.IsLetter(rune) || Contains(s_otherAlphabetic, rune.Value);
+    internal static bool IsAlphabetic(Rune rune) => Rune.IsLetter(rune) || Contains(s_otherAlphabetic, rune.Value);
 
     private static bool IsUppercase(Rune rune) => Rune.IsUpper(rune) || Contains(s_otherUppercase, rune.Value);
 

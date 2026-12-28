@@ -66,7 +66,7 @@ public sealed class SignInTests : E2ETest
         await Screen.GetByLabel("Username").FillAsync(admin.Username);
         await Screen.GetByLabel("Password").FillAsync(admin.Password);
         await Screen.GetByRole("button", "Sign in").TapAsync();
-        await Expect.That(Browser).ToHaveURLAsync("/dashboard");
+        await Expect.That(WebContext).ToHaveURLAsync("/dashboard");
         await Expect.That(Screen.GetByRole("status")).ToHaveTextAsync("Welcome back, admin!");
     }
 }
@@ -91,14 +91,14 @@ For xUnit v3, use `E2E.XUnit.V3` and `[Fact]`. The body is the same. Locator act
 | `.SendKeys(path)` on a file input, `new SelectElement(el).SelectByText` | `.SetInputFilesAsync(path)`, `.SelectOptionAsync(new SelectOption { Label = "label" })` |
 | `.Text`, `.Displayed`, `.GetDomAttribute(name)` | `.TextContentAsync()`, `.IsVisibleAsync()`, `.GetAttributeAsync(name)` |
 | `.GetAttribute("value")`, `.GetAttribute("checked")` | `.InputValueAsync()`, `.IsCheckedAsync()`. e2e's `.GetAttributeAsync()` reads the DOM attribute, not the property |
-| `wait.Until(ElementIsVisible(...))`, `d => el.Text == "x"`, `UrlContains(...)` | `Expect.That(locator).ToBeVisibleAsync()`, `.ToHaveTextAsync("x")`, `Expect.That(Browser).ToHaveURLAsync(new Regex("..."))` |
+| `wait.Until(ElementIsVisible(...))`, `d => el.Text == "x"`, `UrlContains(...)` | `Expect.That(locator).ToBeVisibleAsync()`, `.ToHaveTextAsync("x")`, `Expect.That(WebContext).ToHaveURLAsync(new Regex("..."))` |
 | `SwitchTo().Frame()`, `SwitchTo().Alert().Accept()` | `screen.FrameLocator("#frame")`, `await WebContext.OnDialogAsync(DialogHandler.Accept)` before the action |
 | `GetCapabilities().GetBrowserName()`, `GetBrowserVersion()` | [`WebContext.Metadata.Browser`](/reference/web/#name-version), which is `Chromium`, `Firefox`, or `Webkit` and never a brand, and `WebContext.Metadata.Version` |
 | `GetCapabilities().GetPlatformName()` | `RuntimeInformation.OSDescription` for a browser on the runner's machine; for a hosted one, `WebContext.EvaluateAsync<string>("() => navigator.platform")` |
 | `SwitchTo().Window(handle)`, `WindowHandles`, `SwitchTo().NewWindow()` | `tab.ActivateAsync()`, `WebContext.ScreensAsync()`, `WebContext.NewScreenAsync()`; `WebContext.WaitForScreenAsync(() => trigger)` for a tab the app opens |
 | `ExecuteScript(script, args)` | `WebContext.EvaluateAsync<T>(fn, arg)`, JSON in and out only |
 | `Manage().Logs.GetLog("browser")` | Call `SnapshotAsync()` on [`App.Logs`](/reference/context/#app-logs-and-errors) for console output and on `App.Errors` for uncaught errors. `SnapshotAsync()` keeps the stored entries |
-| Page objects | A class that takes `Screen` and `Browser`, or a goal for `Agent.ActAsync`, see [Migrating from Playwright .NET](/migrate/playwright/#port-page-objects) |
+| Page objects | A class that takes `Screen` and `WebContext`, or a goal for `Agent.ActAsync`, see [Migrating from Playwright .NET](/migrate/playwright/#port-page-objects) |
 
 ## What e2e doesn't have yet
 

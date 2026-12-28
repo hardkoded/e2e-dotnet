@@ -1336,6 +1336,24 @@ internal static partial class Runner
                         }
                     }
 
+                    // The test starts once, before its first attempt (upstream's `test-started`); a retry tells its own attempt events.
+                    if (RunEvents.HasSubscribers)
+                    {
+                        var eventFile = test.File ?? options.Tests.File;
+                        var testId = Ids.TestId(eventFile, registeredTests[index].TitlePath);
+                        SessionEvents.Emit(() =>
+                            new TestStartedEvent(
+                                testId,
+                                "default",
+                                repeat,
+                                test.Title,
+                                eventFile,
+                                null,
+                                workerTarget.Name
+                            )
+                        );
+                    }
+
                     // A test that fails is run again while the config allows retries; the last attempt's error is the test's, and every attempt's cleanup failure is the run's.
                     Report1Document? report = null;
                     var attempts = new List<ReportAttempt>();
@@ -1541,8 +1559,8 @@ internal static partial class Runner
                     }
 
                     first ??= report;
-                    results.AddRange(
-                        report?.Run.Results.Select(each =>
+                    var finishedResults = report
+                        ?.Run.Results.Select(each =>
                             each with
                             {
                                 File = test.File ?? options.Tests.File,
@@ -1552,8 +1570,13 @@ internal static partial class Runner
                                 Repeat = repeat,
                             }
                         )
-                            ?? []
-                    );
+                        .ToList();
+                    results.AddRange(finishedResults ?? []);
+                    foreach (var emitted in finishedResults ?? [])
+                    {
+                        // The test finishes once, after its last attempt (upstream's `test-finished`); attempts stay per attempt.
+                        EmitRecordedResult(emitted, registeredTests, resultsRoot, config);
+                    }
                     if (
                         test.Saves is { } saved
                         && report is { Run.Results: [{ Status: ResultStatus.Passed or ResultStatus.Flaky }] }
@@ -1971,7 +1994,7 @@ internal static partial class Runner
     /// Runs the tests a framework adapter discovered, as upstream's <c>run</c> runs the tests it collected (.NET-only shape: the adapter's host runs
     /// each test itself, so <paramref name="body"/> stands for that run). The selection is made first, as the host's does with none of those: a <c>.only</c> keeps only the
     /// focused tests and is refused in CI with <c>ONLY_IN_CI</c>, which ends the run with exit code 2 and the error in the report's <c>run.errors</c>.
-    /// Each test that is not left out passes when <paramref name="body"/> returns and fails (exit code 1) when it throws; a test left out is skipped and unselected, with the reason the selection gave. The selection is the host's with no filters, no changed-since and no last-failed.
+    /// Each test that is not left out passes when <paramref name="body"/> returns and fails (exit code 1) when it throws; a test left out is skipped and unselected, with the reason the selection gave. The selection is the host's with no filters, no changed-since and no last-failed unless <paramref name="filters"/> or <paramref name="changedSince"/> says otherwise; each test runs as many times as its <see cref="DiscoveredTest.Repeat"/> asks for an ordinary test, as the framework's repeat attribute repeats it, and a setup test once.
     /// The run's services resolve against <paramref name="env"/> when it is set, the process's otherwise.
     /// </summary>
     public static async Task<RunOutcome> RunDiscoveredAsync(
@@ -1980,7 +2003,9 @@ internal static partial class Runner
         Func<DiscoveredTest, Task> body,
         CancellationToken cancellationToken = default,
         CancellationToken forceToken = default,
-        IReadOnlyDictionary<string, string?>? env = null
+        IReadOnlyDictionary<string, string?>? env = null,
+        IReadOnlyList<ITestFilter>? filters = null,
+        string? changedSince = null
     )
     {
         ArgumentNullException.ThrowIfNull(config);
@@ -2006,7 +2031,7 @@ internal static partial class Runner
         try
         {
             var selection = await HostTestFilters
-                .ExcludeAsync(config, [], null, discovered, _ => { }, cancellationToken)
+                .ExcludeAsync(config, filters ?? [], changedSince, discovered, _ => { }, cancellationToken)
                 .ConfigureAwait(false);
             // Only targets with tests to run start the services they need (upstream's active targets).
             var activeTargets = (selection.Pairs ?? [])
@@ -2021,6 +2046,18 @@ internal static partial class Runner
                 .Where(pair => pair.Disposition == Disposition.Run)
                 .GroupBy(pair => selection.Keys![pair.Test.Id], StringComparer.Ordinal)
                 .ToDictionary(group => group.Key, group => group.First().Target.Name, StringComparer.Ordinal);
+            // The left-out result the selection built for each test, with the filter that left it out; the host reports those as they are.
+            var leftOut = new Dictionary<string, ReportResult>(StringComparer.Ordinal);
+            if (selection.Keys is not null)
+            {
+                foreach (var left in selection.Results)
+                {
+                    if (left.TestId is { } leftId && selection.Keys.TryGetValue(leftId, out var leftKey))
+                    {
+                        leftOut[leftKey] = left;
+                    }
+                }
+            }
             var finished = new HashSet<string>(StringComparer.Ordinal);
             var testsDone = false;
             // A target whose server exited, or whose service reported a failure, runs no more tests, and the failure is one run error, unless no
@@ -2086,78 +2123,109 @@ internal static partial class Runner
             foreach (var test in discovered)
             {
                 var skipped = selection.Excluded.TryGetValue(test.Key, out var reason);
-                // A test that had not started when the run was interrupted ends interrupted, without an attempt.
-                var cut = !skipped && Interrupted();
-                var target = targetOf.GetValueOrDefault(test.Key);
-                var unavailable = !skipped && !cut && target is not null ? targetFailures.SkipReasonFor(target) : null;
-                var exited = false;
-                ReportError? failed = null;
-                if (!skipped && !cut && unavailable is null)
+                if (skipped)
                 {
-                    var signal = target is null ? CancellationToken.None : targetFailures.SignalFor(target);
-                    try
+                    lock (finished)
                     {
-                        var running = body(test);
-                        // A body left behind by its target's failure is nobody's to observe.
-                        _ = running.ContinueWith(
-                            static task => _ = task.Exception,
-                            TaskContinuationOptions.OnlyOnFaulted
-                        );
-                        await running.WaitAsync(signal).ConfigureAwait(false);
-                        exited = signal.IsCancellationRequested;
+                        finished.Add(test.Key);
                     }
-                    catch (Exception) when (signal.IsCancellationRequested && !Interrupted())
+
+                    // A test left out is recorded once, with the filter that left it out when one did.
+                    results.Add(
+                        leftOut.GetValueOrDefault(test.Key)
+                            ?? new ReportResult
+                            {
+                                Id = Guid.CreateVersion7().ToString(),
+                                File = test.Namespace.Length == 0 ? test.TypeName : test.Namespace,
+                                Source = BuildReport.ProjectSource(config.ProjectRoot, test.Source, test.TypeName)
+                                    ?? new SourceLocation("unknown", 0, 0),
+                                TestId = test.Key,
+                                TitlePath = [.. test.TypeName.Split('+'), test.Title],
+                                Selected = false,
+                                Status = ResultStatus.Skipped,
+                                Skip = new ReportSkip("filtered", reason!),
+                                Attempts = [],
+                            }
+                    );
+                    continue;
+                }
+
+                var repeats = test.Saves is null ? Math.Max(1, test.Repeat) : 1;
+                for (var repeat = 0; repeat < repeats; repeat++)
+                {
+                    // A test that had not started when the run was interrupted ends interrupted, without an attempt.
+                    var cut = Interrupted();
+                    var target = targetOf.GetValueOrDefault(test.Key);
+                    var unavailable = !cut && target is not null ? targetFailures.SkipReasonFor(target) : null;
+                    var exited = false;
+                    ReportError? failed = null;
+                    if (!cut && unavailable is null)
                     {
-                        exited = true;
+                        var signal = target is null ? CancellationToken.None : targetFailures.SignalFor(target);
+                        try
+                        {
+                            var running = body(test);
+                            // A body left behind by its target's failure is nobody's to observe.
+                            _ = running.ContinueWith(
+                                static task => _ = task.Exception,
+                                TaskContinuationOptions.OnlyOnFaulted
+                            );
+                            await running.WaitAsync(signal).ConfigureAwait(false);
+                            exited = signal.IsCancellationRequested;
+                        }
+                        catch (Exception) when (signal.IsCancellationRequested && !Interrupted())
+                        {
+                            exited = true;
+                        }
+                        catch (Exception error) when (error is not OperationCanceledException)
+                        {
+                            failed = ReportError.Of(ErrorSerializer.Serialize(error, config.ProjectRoot, redact));
+                            failedAny = true;
+                        }
                     }
-                    catch (Exception error) when (error is not OperationCanceledException)
-                    {
-                        failed = ReportError.Of(ErrorSerializer.Serialize(error, config.ProjectRoot, redact));
-                        failedAny = true;
-                    }
+
+                    results.Add(
+                        new ReportResult
+                        {
+                            Id = Guid.CreateVersion7().ToString(),
+                            File = test.Namespace.Length == 0 ? test.TypeName : test.Namespace,
+                            Source = BuildReport.ProjectSource(config.ProjectRoot, test.Source, test.TypeName)
+                                ?? new SourceLocation("unknown", 0, 0),
+                            TestId = test.Key,
+                            TitlePath = [.. test.TypeName.Split('+'), test.Title],
+                            Repeat = repeat,
+                            Selected = true,
+                            Status =
+                                unavailable is not null ? ResultStatus.Skipped
+                                : cut || exited ? ResultStatus.Interrupted
+                                : failed is null ? ResultStatus.Passed
+                                : ResultStatus.Failed,
+                            Skip = unavailable is not null
+                                ? new ReportSkip("infrastructure-unavailable", unavailable)
+                                : null,
+                            Attempts =
+                                cut || unavailable is not null
+                                    ? []
+                                    :
+                                    [
+                                        new ReportAttempt
+                                        {
+                                            Id = Guid.CreateVersion7().ToString(),
+                                            Status =
+                                                exited ? Internal.AttemptStatus.Interrupted
+                                                : failed is null ? Internal.AttemptStatus.Passed
+                                                : Internal.AttemptStatus.Failed,
+                                            Error = failed,
+                                        },
+                                    ],
+                        }
+                    );
                 }
 
                 lock (finished)
                 {
                     finished.Add(test.Key);
                 }
-
-                results.Add(
-                    new ReportResult
-                    {
-                        Id = Guid.CreateVersion7().ToString(),
-                        File = test.Namespace.Length == 0 ? test.TypeName : test.Namespace,
-                        Source = BuildReport.ProjectSource(config.ProjectRoot, test.Source, test.TypeName)
-                            ?? new SourceLocation("unknown", 0, 0),
-                        TestId = test.Key,
-                        TitlePath = [.. test.TypeName.Split('+'), test.Title],
-                        Selected = !skipped,
-                        Status =
-                            skipped || unavailable is not null ? ResultStatus.Skipped
-                            : cut || exited ? ResultStatus.Interrupted
-                            : failed is null ? ResultStatus.Passed
-                            : ResultStatus.Failed,
-                        Skip =
-                            skipped ? new ReportSkip("filtered", reason!)
-                            : unavailable is not null ? new ReportSkip("infrastructure-unavailable", unavailable)
-                            : null,
-                        Attempts =
-                            skipped || cut || unavailable is not null
-                                ? []
-                                :
-                                [
-                                    new ReportAttempt
-                                    {
-                                        Id = Guid.CreateVersion7().ToString(),
-                                        Status =
-                                            exited ? Internal.AttemptStatus.Interrupted
-                                            : failed is null ? Internal.AttemptStatus.Passed
-                                            : Internal.AttemptStatus.Failed,
-                                        Error = failed,
-                                    },
-                                ],
-                    }
-                );
             }
 
             lock (finished)
@@ -2317,6 +2385,9 @@ internal static partial class Runner
 
         // Upstream emits no test events for the session that launches a serial group, or for a suite hook's short attempt.
         internal override bool EmitsRunEvents => RunsTestAttempt;
+
+        // The run emits an ordinary test's start and finish once per result, upstream's contract, so a retry is not another result.
+        internal override bool EmitsTestLifecycle => InGroup;
 
         internal override E2E.Reports.TestIdentity? EventIdentity
         {

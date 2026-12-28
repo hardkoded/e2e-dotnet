@@ -617,7 +617,9 @@ saved sessions it starts more contexts from, so their setup tests run first too.
 
 A second user in the same test is `Context.Context!.CreateAsync(...)`: another
 context of the test on a handle of its own, with its own cookies, `App`,
-`Screen`, and `Agent`.
+`Screen`, `Agent`, and engine members. On mobile it runs on another free
+device of the target's pool, and fails with `UNSUPPORTED_CAPABILITY` when none
+is free or the pool is leased; desktop has no second context.
 
 ```csharp
 [Test]

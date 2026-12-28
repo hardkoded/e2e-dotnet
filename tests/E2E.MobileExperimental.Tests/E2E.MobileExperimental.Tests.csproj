@@ -13,6 +13,10 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Upstream's `android/apksim/fixtures`: answers captured from apksim, read byte for byte. -->
+    <EmbeddedResource Include="Core/Android/Apksim/Fixtures/*.reply" LogicalName="apksim.%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../../src/E2E.MobileExperimental/E2E.MobileExperimental.csproj" />
   </ItemGroup>
 </Project>
