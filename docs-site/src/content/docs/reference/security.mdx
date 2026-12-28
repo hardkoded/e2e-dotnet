@@ -96,11 +96,11 @@ On macOS and Windows, Chromium launches with its OS sandbox on, which helps cont
 
 ### Attached desktop apps
 
-`DesktopOptions.Attach` (`options.attach` of `open_session {engine}`) lets an `e2e mcp` session drive a copy of a macOS app that you started. A test run never does.
+`DesktopOptions.Attach` (`options.attach` of `open_session {engine}`) lets a session or a test drive a copy of a macOS app that you started. Before this release, only an `e2e mcp` session that ran no test could.
 
 | Rule | Detail |
 | --- | --- |
-| Who may attach | Only a worker on macOS that serves an `e2e mcp` session that runs no test. In a test run (`e2e run`, `open_session {test}`), the worker fails to start with `INVALID_CONFIG`, so a test always starts from a copy the engine launched. |
+| Who may attach | A worker on macOS whose target sets `Attach`, in an `e2e mcp` session or a test run. On Windows the worker fails to start with `INVALID_CONFIG`. A test that attaches reads and changes the copy's data, so keep it out of CI. |
 | Which copy | Only one you started. A copy that another e2e run or session launched carries that run's launch token, and the engine never attaches to it, since that run quits it at its end. |
 | Quitting | The engine never quits an attached copy. Closing the session lets it go, `App.CloseAsync()` refuses with `UNSUPPORTED_CAPABILITY`, and no launch record names it, so no later run's cleanup ends it. |
 | Environment | The copy keeps the environment you started it with. Nothing of the run's environment reaches it, so the [environment rule](/reference/desktop/#environment) has nothing to cut. |
@@ -118,6 +118,12 @@ A target whose `app.url` is a `file:` URL has two more rules, because the agent 
 - No screenshot of a file app is sent to a model or kept on its own. `Agent.AssertAsync` and a failure keep none, `Vision = VisionMode.On` judges from the tree, and `VisionMode.Only` is `POLICY_DENIED`. A local page can embed another file in a frame, which the tree leaves out and pixels would show. The tree reads a frame only while the browser shows it blank or `srcdoc`, which includes a blank frame the page wrote into (Firefox shows such a frame at the page's URL, so there it stays out). The check applies to the document the engine read and to the frame's URL after the read, so a frame that moves to another file during the read stays out. Observations of a page on a site leave out child frames from other sites, and `data:` frames. An observation that read a local file the browser no longer shows reports that file as its location.
 - A video you turn on records the browser wherever it goes, a file outside the directory included.
 - The directory of the app's file is the whole readable scope. In a project root that includes `.env` and `.git`: keep the file in a folder that holds only the app.
+
+On a device target, the engine checks the scheme of a link. `Screen.NavigateAsync(path)` and the agent's `navigate` tool open `http:` and `https:` URLs, and with `app.linkBase` relative paths and absolute links on the link base's own scheme; every other scheme (`tel:`, `sms:`, another app's) is `POLICY_DENIED`, and so is a URL with credentials that the agent names.
+
+## Secrets in `app.basicAuth`
+
+The password in `app.basicAuth`, a `Secrets.Get(name)` handle or a plain string, isn't a fill. A plain string is registered at config load as the secret `<target>.basicAuth.password` and redacted like a configured one, so it must be at least 6 characters. The base64 `user:password` credential of the `Authorization` header it becomes is redacted too. The browser answers a `401` from the origin of `app.url` and the origins in `WebEngineOptions.CredentialOrigins` only.
 
 ## Tool calls
 

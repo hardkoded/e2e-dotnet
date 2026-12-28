@@ -74,7 +74,7 @@ On macOS only. A session or a test run takes it. `App.OpenAsync()` attaches to t
 | Throws | When |
 | --- | --- |
 | `INVALID_STATE` | `App.OpenAsync()`: several copies run and none is in front, or a copy runs and the target declares `launchArguments`, which a running copy cannot be given. |
-| `ENGINE_FAILURE` | `App.OpenAsync()`: the screen is locked, the copy quit while the session waited for its window, or the copy had 10 s to show a window accessibility can read and did not. |
+| `ENGINE_FAILURE` | `App.OpenAsync()`: the screen is locked, the copy quit while the session waited for its window, or a copy it launched, or one it attached to with windows open, had 10 s to show a window accessibility can read and did not. An attached copy with no window opens on an empty screen instead. |
 | `UNSUPPORTED_CAPABILITY` | `App.CloseAsync()` on a copy the session attached to. |
 
 The model reads what the attached copy shows, such as your messages and documents, as on any screen the agent observes. See [Security](/reference/security/#attached-desktop-apps).
@@ -137,9 +137,9 @@ The engine reports these doctor checks. `e2e doctor` runs them for a `macos` tar
 | `Keyboard` | `TypeAsync` and `PressAsync` into whatever has focus. A screen's `Keyboard` makes that screen's window the app's key window first. |
 | `Screens` | Each window is a [screen of the test's `Context`](/reference/context/): `ScreensAsync()` and `WaitForScreenAsync()`, and on each screen `TitleAsync`, `IsClosedAsync`, `IsActiveAsync`, `ActivateAsync`, and `CloseAsync`. No `NewScreenAsync`: only the app opens a window. |
 | Locate | Every `Screen` query except `GetByPlaceholder`. |
-| Session | `App.OpenAsync()` (with `Restart` for a fresh launch) and `App.CloseAsync()`. |
-| Artifacts | Screenshots, with password fields painted black. No video: it is refused when tests are collected. |
-| State | Not declared. A saved-session test is refused when tests are collected. |
+| `Restart` | The only navigation member. `App.OpenAsync()` is served with `Restart`, a fresh launch, and `App.CloseAsync()` ends the app. |
+| `Artifacts` | Screenshots, with password fields painted black. No video: a `video` mode set on the target or a test fails the attempt with `UNSUPPORTED_CAPABILITY`. |
+| `Storage` | Not declared. A setup test fails with `UNSUPPORTED_CAPABILITY` when it saves its session. |
 | Workers | One worker per desktop target. |
 
 ### The desktop context

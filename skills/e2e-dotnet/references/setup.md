@@ -151,7 +151,9 @@ framework owns both).
 
 - `targets` holds one or more entries (several need `E2E_TARGET` to pick one for a run), each with `name`, `platform` (`web`, `ios`, `android`,
   `windows`, or `macos`), and `app`. A web `app` takes `url` or
-  `service`; a device or Windows target takes `appPath` and `bundleId`; any
+  `service`, and `basicAuth` (`username`, `password`: a string of at least 6
+  characters, redacted as the secret `<target>.basicAuth.password`; in code a
+  `Secrets.Get` handle works too) for an HTTP Basic gate on `url`; a device or Windows target takes `appPath` and `bundleId`; any
   target takes `appIdentity` and `environment`; a device target takes
   `linkBase`; `launchArguments` and `permissions` as the platform allows. A
   URL without a scheme gets `https://` (`http://` for localhost); plain HTTP
@@ -321,7 +323,7 @@ Override `CreateEngineHandle()` instead to supply an `EngineHandle`, served as i
 `Touchscreen = true` emulates a touchscreen on Chromium (touch taps and
 gestures, `(pointer: coarse)`, `(hover: none)`; `UNSUPPORTED_CAPABILITY` on
 Firefox or WebKit, `INVALID_CONFIG` on a persistent context),
-`Headers`, `BasicAuth`, `Connect`, and `Browser` have their own rules, and `DeviceScaleFactor` (default 1, needs a `Viewport` size) renders at device pixels for `Screen.ScreenshotAsync()` only and sets the scale of a headed Chromium window launched for that viewport (so `1` looks soft on Retina; start a `Connect`ed Chromium with `--force-device-scale-factor` set to the same value, or clicks in nested cross-site iframes can miss)
+`Headers`, `app.basicAuth`, `Connect`, and `Browser` have their own rules, and `DeviceScaleFactor` (default 1, needs a `Viewport` size) renders at device pixels for `Screen.ScreenshotAsync()` only and sets the scale of a headed Chromium window launched for that viewport (so `1` looks soft on Retina; start a `Connect`ed Chromium with `--force-device-scale-factor` set to the same value, or clicks in nested cross-site iframes can miss)
 (docs/reference/web.mdx, "WebEngineAdapter options"). On Electron,
 `ElectronOptions.Touchscreen = true` emulates a touchscreen in every window and
 frame for touch taps and gestures. To test without a browser or

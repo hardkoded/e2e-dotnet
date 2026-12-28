@@ -33,6 +33,8 @@ the target; a device target also takes `app.launchArguments` (a list of strings,
 
 `targets` may list several entries, each with a unique `name` (default: its platform). A fixture names its target by overriding `E2EFixture.TargetName`, or a run names it with `E2E_TARGET=<name>` (upstream's `e2e run --target`, one name; `e2e init --ci` sets it in each pipeline job that runs one target); `e2e mcp` takes `--target`, and `e2e explore` takes `--target` or the first target. A host or an MCP session with several targets and no name fails with `TARGET_REQUIRED`.
 
+A web target answers HTTP Basic authentication with `app.basicAuth`: `{ "username": "preview", "password": "..." }` in `e2e.config.json`, or `AppConfig.BasicAuth = new EngineBasicAuth(username, Secrets.Get("previewPassword"))` in code. The browser answers a `401` challenge from the origin of `app.url`, and from the origins in `WebEngineOptions.CredentialOrigins`, with it. A plain string password is registered as the secret `<target>.basicAuth.password` and redacted like a configured one, so it must be at least 6 characters (a secret of the config with that name is `INVALID_CONFIG`); the base64 credential of the `Authorization` header it becomes is redacted too. A `Secrets.Get` handle is accepted for `app.basicAuth.password` only. `INVALID_CONFIG` is an app with no `url`, a `file:` URL, an empty `username` or one with `:`, an empty `password`, an unknown key, a `Secrets.Get` name no `secrets` entry has, or a plain password too short to redact. `WebEngineOptions.CredentialOrigins` needs `WebEngineOptions.Headers` or `app.basicAuth`, since it lists more origins that receive them.
+
 `App.BaseUrl` is the app's URL with no trailing slash, so
 `$"{App.BaseUrl}/api/users"` joins with one slash; it is `null` when the target
 declares no `app.url`. The base URL is the target's `app.url`: a relative `WebContext.GotoAsync` without it is `APP_URL_REQUIRED`. `Screen.NavigateAsync(path)` on a device without `app.url` uses `app.linkBase`, and `App.OpenAsync()` can launch a pinned mobile, Electron, or desktop app without a URL. The runner reads no `APP_URL` variable. `Screen.NavigateAsync("settings")` still resolves against the
@@ -78,6 +80,7 @@ The defaults of the matchers live under one `expect` key:
   value under 6 code points fails the fill with `SECRET_UNAVAILABLE` (a
   credential's password: `AUTH_CREDENTIAL_UNAVAILABLE`). The `E2E_SECRET_*`
   and `E2E_USER_*` variables still win over it.
+- The password of `app.basicAuth` may be a `Secrets.Get(name)` handle. It is the only app or engine option that takes one.
 
 ## Engines set in code
 

@@ -98,7 +98,7 @@ Text downloads are redacted only when they are UTF-8 without NUL bytes; other fi
 ## Engine failures and timeouts
 
 - A `WebContext` call, an `App` call, and a `MobileContext` call report an engine failure the same way, and a timeout names the call:
-  `operation timed out in browser.goto <url>`, `... in browser.waitForResponse "foo.css"`, or `... in app.open /orders`. A browser call on
+  `operation timed out in context.goto <url>`, `... in context.waitForResponse "foo.css"`, or `... in app.open /orders`. A browser call on
   an engine that has no browser, including `OnDialogAsync` and the download waits, is a `ConfigurationException`.
 - A locator reports an engine failure in the test's own codes, with the engine's
   error as `InnerException`: `NOT_ACTIONABLE`, `ACTION_MAY_HAVE_COMMITTED`, and
@@ -137,7 +137,7 @@ Text downloads are redacted only when they are UTF-8 without NUL bytes; other fi
   observation with the tree alone.
 
 - A test body that its timeout gave up on may keep running. An `App`,
-  `Browser`, or `Screen` call it makes after the cut — while a teardown hook
+  `WebContext`, or `Screen` call it makes after the cut — while a teardown hook
   runs, or in a later test — gets an already cancelled signal, is not recorded
   as a step, and fails with the reason of the cut or as cancelled. Its other
   code, such as an `HttpClient` call, still runs.
@@ -148,12 +148,12 @@ Text downloads are redacted only when they are UTF-8 without NUL bytes; other fi
   Playwright's URL glob grammar: `*` within one path segment, `**` across `/`, `{a,b}` for either, `\` to escape. `?` is a literal,
   so a query string reads as written, and a string with no wildcard matches that URL exactly. A relative glob resolves against
   `app.url`, and a glob matches a character the browser percent-encodes (non-ASCII text, a space, `"`, `<`, `>`, `` ` ``, `^`, `'`,
-  and an escaped `\{` or `\}`) written as itself. A nested or unbalanced `{` is `INVALID_ARGUMENT`. `Expect.That(Browser).ToHaveURLAsync`
+  and an escaped `\{` or `\}`) written as itself. A nested or unbalanced `{` is `INVALID_ARGUMENT`. `Expect.That(WebContext).ToHaveURLAsync`
   compares a string exactly and reads no glob.
 - End every test that runs an agent goal with a verifying check: a locator
   matcher (`Expect.That(locator)`, which reads at 0, 20, and 50 ms, then every
   100 ms from its start), an engine matcher
-  (`Expect.That(Browser).ToHaveURLAsync`), or `Agent.AssertAsync`. Each
+  (`Expect.That(WebContext).ToHaveURLAsync`), or `Agent.AssertAsync`. Each
   passing `ActAsync` records its own replay checks; a passing check keeps the
   recordings of the `ActAsync` calls that finished before it started, across
   all clients in the test, when a later step fails (await concurrent actions
@@ -339,7 +339,7 @@ A task the test body starts and never awaits fails the test when it faults, as u
   machine with no files of its own, `ignoreSnapshots` (or
   `E2E_IGNORE_SNAPSHOTS=1`) passes every call without comparing: the call
   still checks its arguments, `.Not` passes too, and nothing is written.
-- `Expect.That(Browser).ToHaveURLAsync("/about")` (a string, or a `Regex`) and
+- `Expect.That(WebContext).ToHaveURLAsync("/about")` (a string, or a `Regex`) and
   `ToHaveTitleAsync` poll the URL and the title. `ToHaveClassAsync(locator, "card active")`
   waits for the locator's `class` attribute: a string is the whole normalized
   class list, a `Regex` is tested against it.
@@ -401,16 +401,18 @@ any editable field, a rich-text editor included. A `Credentials.User` password
 is a password secret and needs a password field. A registered value passed as a
 plain string is not a handle, so pass the `Secret`. Redaction replaces a secret
 with `<secret:name>` in a failed matcher's quoted text (even when the page
-echoed it upper-cased), in `Expect.That(Browser)` and `ToHaveScreenshotAsync`
+echoed it upper-cased), in `Expect.That(WebContext)` and `ToHaveScreenshotAsync`
 failures, in `WaitForAsync` timeouts, and in the soft-failure aggregate. An
 `Expect.Poll` failure redacts the secrets of every live session in the process.
 
 Screenshots, the model's and the artifacts', mask secure fields only, after a
 secret fill too. A generic secret in a plain input, or a value the app shows
 anywhere else (a show-password toggle, a toast), is in the image and reaches
-the model provider: use test credentials. `new WebBasicAuth(username, secret)`
-in `WebEngineOptions.BasicAuth` redacts the password and the `Authorization`
-credential as text only; a plain string password is not redacted.
+the model provider: use test credentials. `app.basicAuth` on the target
+redacts the password and the `Authorization` credential as text only. A plain
+string password is registered as the secret `<target>.basicAuth.password` and
+redacted too, so it must be at least 6 characters; a `Secrets.Get(name)`
+handle is the other form.
 
 ## Start near the screen under test details
 

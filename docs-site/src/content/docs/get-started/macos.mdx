@@ -55,7 +55,7 @@ Set the target's `app.appPath` to a built `.app` bundle. Or set `app.bundleId` t
 
 The launched app gets only a minimal environment (`HOME`, `USER`, `LOGNAME`, `SHELL`, `PATH`, `TMPDIR`, `LANG`, `LC_*`, `__CF_USER_TEXT_ENCODING`, plus `E2E_DESKTOP_LAUNCH` for process tracking), so your secrets, model keys, and CI tokens never leak into it. macOS hides that variable in its own apps, in Apple's App Store apps (Numbers, Pages, Xcode), and in builds signed with the `restrict` flag, so those also get `-E2EDesktopLaunch=<token>` as their last launch argument. The engine tells App Store apps by their signature, so every Mac App Store app gets that argument.
 
-An `e2e mcp` session can work in the copy you already run instead, with `open_session {engine: {package: "@e2e-dev/desktop", options: {platform: "macos", attach: true}}}` (`DesktopOptions.Attach`, see [`Attach`](/reference/desktop/#attach)). Closing the session leaves that copy open. Test runs refuse the option.
+A session or a test can work in the copy you already run instead: an `e2e mcp` session with `open_session {engine: {package: "@e2e-dev/desktop", options: {platform: "macos", attach: true}}}` (`DesktopOptions.Attach`, see [`Attach`](/reference/desktop/#attach)). A test sets `DesktopOptions.Attach` in `CreateDesktopOptions()`. Closing the session or ending the test leaves that copy open.
 
 ## 3. Write a test
 
@@ -136,7 +136,7 @@ An app with no Dock icon opens on its status items alone, with no window. See [S
 | Web content | Browser windows, Electron apps, and web views aren't supported. Use `WebEngineAdapter` for web apps and [`ElectronEngine`](/get-started/electron/) for Electron apps. |
 | Workers | Limited to one worker per desktop target. If you run two desktop targets with `PhysicalInput`, set one worker so they don't fight over the cursor and keyboard. |
 | Scrolling | Edge scrolling isn't supported and fails with `UNSUPPORTED_CAPABILITY`. Use `ScrollUntilVisibleAsync` instead. |
-| State | `Context.Storage.ClearAsync()` and `Screen.BackAsync()` aren't supported yet. Video is refused when tests are collected, since the engine records none. |
+| State | `Context.Storage.ClearAsync()` and `Screen.BackAsync()` aren't supported yet. A `video` mode set on the target or a test fails the attempt with `UNSUPPORTED_CAPABILITY`, since the engine records none. |
 | Not supported | `GetByPlaceholder`, `ToBeInViewportAsync`, `ToBeEmptyAsync`, `BlurAsync`, `LongPressAsync`, `DragToAsync`, `SetInputFilesAsync`, tap modifiers, and `SelectOptionAsync` by index fail with a message that says so. |
 | Secrets | Password fields never expose their value and are painted black in screenshots. If a screenshot can't cover a password field, or the window is deeper than `MaxDepth` or larger than a read takes, it fails instead of saving. |
 
