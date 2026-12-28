@@ -245,7 +245,7 @@ using E2E.TUnit;
 public sealed class AppCommands : E2ERunFixture;
 ```
 
-- A test-session hook creates every such class of the test assembly and starts it before the first test. Another hook finishes it after the last. A project with no such class runs none of it.
+- A test-session hook creates every such class of the test assembly and starts it before the first test, once TUnit has built the tests, so your data sources have already run. Another hook finishes it after the last. A project with no such class runs none of it.
 - To leave out the tests a change cannot affect, override `Filters` (and `ChangedSince`, `LastFailed`, `Config`) in the derived class, or set `E2E_CHANGED_SINCE=origin/main`. See [Test filters](/docs/test-filters/).
 - The fixture finds the tests by reflection: every public method of a concrete `E2ETest` with a `[Test]`, not `[Explicit]`. A parameterized method is one test. `Tags` are the `[Category]` values of the method, its class, its enclosing classes, and the assembly. `--treenode-filter` does not narrow what the fixture judges.
 - A test the filters left out ends with `Skip.Test(reason)` before its session starts.

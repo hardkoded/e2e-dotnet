@@ -420,7 +420,7 @@ public abstract class E2EFixture
     /// Each test with the target its fixture runs it on, and why its <c>[Platforms]</c> or <c>[Targets]</c> keep it off that one (upstream's
     /// collection pairs a test with its targets, and <c>select</c> leaves an off-target pair out of the plan). Only a config with several
     /// targets, or a test that names platforms or targets, needs the fixture to be asked. A class is built once with each set of arguments
-    /// the framework passes it (<see cref="DiscoveredTest.Constructions"/>), and a test comes once for each target those name. With no
+    /// the framework builds (<see cref="DiscoveredTest.Constructions"/>), and a test comes once for each target those name. With no
     /// arguments, a class whose constructor takes anything but interfaces (which get null) cannot be built. When any instance cannot be
     /// listed, built or asked, its test stays unplaced, since the others name only some of its targets: on an unknown target, planned on the
     /// default one, selected on every one, and judged again as it starts. .NET-only.
@@ -441,6 +441,7 @@ public abstract class E2EFixture
             )
             .GroupBy(index => discovered[index].Fixture!);
         var unknown = new HashSet<int>();
+        var estimated = new HashSet<int>();
         foreach (var tests in asked)
         {
             if (ConstructionsOf(discovered[tests.First()]) is not { } constructions)
@@ -448,12 +449,17 @@ public abstract class E2EFixture
                 continue;
             }
 
-            foreach (var arguments in constructions)
+            foreach (var (type, arguments, placeholders) in constructions)
             {
-                if (Build(tests.Key, arguments) is not { } fixture)
+                if (Build(type, arguments) is not { } fixture)
                 {
                     unknown.UnionWith(tests);
                     continue;
+                }
+
+                if (placeholders)
+                {
+                    estimated.UnionWith(tests);
                 }
 
                 fixture.BuiltToPlan = true;
@@ -487,7 +493,8 @@ public abstract class E2EFixture
                 }
                 finally
                 {
-                    await DisposeAsync(fixture, config).ConfigureAwait(false);
+                    // A user's disposal may well miss an object a stand-in replaced.
+                    await DisposeAsync(fixture, config, quiet: placeholders).ConfigureAwait(false);
                 }
             }
         }
@@ -496,17 +503,20 @@ public abstract class E2EFixture
         [
             .. discovered.SelectMany(
                 (test, index) =>
-                    !unknown.Contains(index) && placed.TryGetValue(index, out var answers) ? answers : [test]
+                    unknown.Contains(index) || !placed.TryGetValue(index, out var answers) ? [test]
+                    : estimated.Contains(index) ? answers.Select(answer => answer with { Estimated = true })
+                    : answers
             ),
         ];
     }
 
-    // The arguments of each instance to build, null arguments where the framework passes none; null when it cannot list them all.
-    private static List<object?[]?>? ConstructionsOf(DiscoveredTest test)
+    // Each instance to build, with no arguments where the framework passes none; null when the adapter cannot list them all.
+    private static List<FixtureConstruction>? ConstructionsOf(DiscoveredTest test)
     {
+        FixtureConstruction plain = new(test.Fixture!, []);
         if (test.Constructions is null)
         {
-            return [null];
+            return [plain];
         }
 
         try
@@ -516,8 +526,8 @@ public abstract class E2EFixture
                 return null;
             }
 
-            List<object?[]?> constructions = [.. listed];
-            return constructions.Count > 0 ? constructions : [null];
+            List<FixtureConstruction> constructions = [.. listed];
+            return constructions.Count > 0 ? constructions : [plain];
         }
 #pragma warning disable CA1031 // The plan is an estimate: a data source that throws is the framework's to report.
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -528,11 +538,11 @@ public abstract class E2EFixture
     }
 
     // With no arguments, null for interfaces (xUnit's ITestOutputHelper): a value or a class a target is chosen from would answer wrong, not fail.
-    private static E2EFixture? Build(Type fixture, object?[]? arguments)
+    private static E2EFixture? Build(Type fixture, object?[] arguments)
     {
         try
         {
-            if (arguments is { Length: > 0 })
+            if (arguments.Length > 0)
             {
                 return Activator.CreateInstance(
                         fixture,
@@ -579,7 +589,7 @@ public abstract class E2EFixture
         }
     }
 
-    private static async Task DisposeAsync(E2EFixture fixture, E2EConfig config)
+    private static async Task DisposeAsync(E2EFixture fixture, E2EConfig config, bool quiet)
     {
         try
         {
@@ -596,8 +606,11 @@ public abstract class E2EFixture
         catch (Exception ex) when (ex is not OperationCanceledException)
 #pragma warning restore CA1031
         {
-            var message = Redactor.For(config.AllSecrets).Redact(ex.Message);
-            Console.Error.WriteLine($"e2e: could not dispose {fixture.GetType().Name} after planning: {message}");
+            if (!quiet)
+            {
+                var message = Redactor.For(config.AllSecrets).Redact(ex.Message);
+                Console.Error.WriteLine($"e2e: could not dispose {fixture.GetType().Name} after planning: {message}");
+            }
         }
     }
 

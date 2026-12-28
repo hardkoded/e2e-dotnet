@@ -162,6 +162,7 @@ internal static class RunSelection
                         Session: SessionAttributes.Restore(type, method),
                         Fixture: type,
                         Method: method,
+                        Constructions: () => ConstructionsOf(type),
                         Source: E2E.Internal.Source.Declared(fact.SourceFilePath, fact.SourceLineNumber ?? 0)
                     )
                 );
@@ -169,6 +170,34 @@ internal static class RunSelection
         }
 
         return found;
+    }
+
+    // xUnit passes a constructor its fixtures (class, collection, assembly) and its own helpers, or a parameter's default. Planning passes
+    // null for a fixture, so no fixture code of the user's runs a second time; a target read from a fixture then fails or is only an estimate.
+    private static IEnumerable<FixtureConstruction> ConstructionsOf(Type type)
+    {
+        if (type.GetConstructors() is not [var constructor])
+        {
+            return [];
+        }
+
+        var parameters = constructor.GetParameters();
+        return
+        [
+            new(
+                type,
+                [.. parameters.Select(parameter => parameter.HasDefaultValue ? parameter.DefaultValue : null)],
+                // A fixture is a class, and xUnit injects one even where the parameter has a default. Its helpers, such as ITestOutputHelper,
+                // are interfaces, and choose no target.
+                parameters.Any(parameter =>
+                    !parameter.ParameterType.IsInterface
+                    && (
+                        !parameter.HasDefaultValue
+                        || (parameter.ParameterType.IsClass && parameter.ParameterType != typeof(string))
+                    )
+                )
+            ),
+        ];
     }
 
     // A type that fails to load (a missing optional dependency) is not a test the run could start.
