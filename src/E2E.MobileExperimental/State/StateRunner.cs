@@ -138,9 +138,9 @@ internal sealed class DefaultStateCommandRunner : IStateCommandRunner
                     return null;
                 }
 
-                var detail = result.Stderr.Trim();
-                throw Failure(
-                    $"sqlite3 backup failed for \"{Path.GetFileName(dbPath)}\"{(detail.Length == 0 ? "" : ": " + detail)}"
+                throw StateRunner.CommandFailure(
+                    $"sqlite3 backup failed for \"{Path.GetFileName(dbPath)}\"",
+                    result.Stderr
                 );
             }
 
@@ -395,6 +395,17 @@ internal sealed class DefaultStateCommandRunner : IStateCommandRunner
 /// <summary>Hints the state code adds to a message. Upstream's <c>installBeforeRestoreHint</c>.</summary>
 internal static class StateRunner
 {
+    /// <summary>A failed host command, with what it wrote to stderr. Upstream's <c>commandFailure</c>.</summary>
+    public static EngineException CommandFailure(string text, string stderr)
+    {
+        var detail = stderr.Trim();
+        return new EngineException(
+            EngineErrorCodes.EngineFailure,
+            detail.Length == 0 ? text : $"{text}: {detail}",
+            retryable: false
+        );
+    }
+
     public static string InstallBeforeRestoreHint(bool? hasAppPath) =>
         hasAppPath == true
             ? "; session restore runs before fixtures that call app.install(), so install the app on each worker device beforehand"
