@@ -45,6 +45,7 @@ internal sealed class CdpRelay : IDisposable
         _stopped.Dispose();
     }
 
+    [SlopwatchSuppress("SW003", "Disposing the relay ends the accept loop; that is the normal end of a test")]
     private async Task AcceptAsync(string host, int port)
     {
         var token = _stopped.Token;
@@ -62,6 +63,7 @@ internal sealed class CdpRelay : IDisposable
         }
     }
 
+    [SlopwatchSuppress("SW003", "A closed connection on either side is how a relayed DevTools session ends")]
     private async Task RelayAsync(TcpClient client, string host, int port, CancellationToken token)
     {
         using var downstream = client;
