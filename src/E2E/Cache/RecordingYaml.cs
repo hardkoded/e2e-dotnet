@@ -367,9 +367,10 @@ internal static partial class RecordingYaml
         }
 
         CacheEntry? entry = null;
+        string? field = null;
         try
         {
-            entry = TraceRead.ReadTraceEntry(document.Deserialize<CacheEntry>(Strict));
+            entry = TraceRead.ReadTraceEntry(document.Deserialize<CacheEntry>(Strict), path => field = path);
         }
         catch (JsonException)
         {
@@ -388,11 +389,11 @@ internal static partial class RecordingYaml
             return (entry, null);
         }
 
-        return (null, entry is null ? InvalidField(document) : "metadata.context");
+        return (null, entry is null ? InvalidField(document, field) : "metadata.context");
     }
 
     [SlopwatchSuppress("SW003", "A step that cannot be read is the field this method names")]
-    private static string InvalidField(JsonObject document)
+    private static string InvalidField(JsonObject document, string? field)
     {
         if (document["actions"] is not JsonArray actions || actions.Count > Trace.MaxTraceActions)
         {
@@ -424,7 +425,18 @@ internal static partial class RecordingYaml
             return "steps";
         }
 
-        return "verify";
+        // A check of the wrong shape never becomes a typed entry, so its rule is read from the document, in the document's field order.
+        // A recording that stopped at a gap may hold an empty list, so an empty one there is not the fault.
+        var prefix =
+            document["truncated"]?.ToString() == "true"
+            || (actions.Count > 0 && actions[^1]?["kind"]?.ToString() == "tool");
+        string? problem = null;
+        if (!(prefix && document["verify"] is JsonArray { Count: 0 }))
+        {
+            _ = Checks.ReadChecks(document["verify"], new ReadChecksOptions(Invalid: broken => problem = broken));
+        }
+
+        return problem is null ? field ?? "verify" : "verify" + problem;
     }
 
     private static bool IsFingerprint(string? value) =>

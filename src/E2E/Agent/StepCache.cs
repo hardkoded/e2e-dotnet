@@ -870,9 +870,14 @@ internal sealed class StepTraceSession
         Pending.ReadEntry = true;
 
         // Any store can return a hit, so its shape is checked here, at the one read site, by TraceRead.ReadTraceEntry (upstream's readTraceEntry).
-        if (TraceRead.ReadTraceEntry(entry) is not { } valid)
+        string? field = null;
+        if (TraceRead.ReadTraceEntry(entry, path => field = path) is not { } valid)
         {
-            return new EntryRead(null, "invalid-entry", "the store returned a malformed recording");
+            return new EntryRead(
+                null,
+                "invalid-entry",
+                $"the store returned a malformed recording at {field ?? "payload"}"
+            );
         }
 
         if (valid.AssertionDigest is not null)

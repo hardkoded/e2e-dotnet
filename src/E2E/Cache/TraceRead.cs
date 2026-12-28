@@ -73,9 +73,10 @@ internal static class TraceRead
 
     /// <summary>
     /// Upstream's <c>readTraceEntry</c> over a stored entry: the entry when every field is one this runner writes, else null. Each action is
-    /// checked by its own <c>Has*</c> validator, and the entry by the ones that span its fields.
+    /// checked by its own <c>Has*</c> validator, and the entry by the ones that span its fields. <paramref name="invalidField"/> hears which
+    /// rule <c>verify</c> broke; a recording's other fields are named by <see cref="RecordingYaml.ReadEntry"/>, which holds the document.
     /// </summary>
-    internal static CacheEntry? ReadTraceEntry(CacheEntry? entry)
+    internal static CacheEntry? ReadTraceEntry(CacheEntry? entry, Action<string>? invalidField = null)
     {
         if (
             entry is null
@@ -99,19 +100,28 @@ internal static class TraceRead
         // Upstream's readChecks on verify: a truncated recording or one ending at a gap may hold an empty list.
         var last = entry.Actions.Count > 0 ? entry.Actions[^1] : null;
         var prefix = entry.Truncated == true || last?.Kind == "tool";
-        var verify = prefix && entry.Verify is { Count: 0 } ? new List<ReplayCheck>() : Checks.ReadChecks(entry.Verify);
+        var verify =
+            prefix && entry.Verify is { Count: 0 }
+                ? []
+                : Checks.ReadChecks(
+                    entry.Verify,
+                    new ReadChecksOptions(Invalid: problem => invalidField?.Invoke("verify" + problem))
+                );
         if (verify is null)
         {
             return null;
         }
 
-        if (!assertion && !prefix && !Checks.CanVerify(verify, entry.Actions))
+        var unproven = assertion || prefix ? null : Checks.UnprovenResult(verify, entry.Actions);
+        if (unproven is not null)
         {
+            invalidField?.Invoke("verify: " + unproven);
             return null;
         }
 
         if (assertion && verify.Any(check => check.Check is not ("exact" or "checked" or "unchecked")))
         {
+            invalidField?.Invoke("verify: an assertion recording takes only exact, checked and unchecked");
             return null;
         }
 

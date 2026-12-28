@@ -90,11 +90,21 @@ public sealed record ReplayCheck
     }
 }
 
-/// <summary>Upstream's <c>ReadChecksOptions</c>: whether credential-shaped text is rejected, and the step's own fresh values that are allowed.</summary>
-internal sealed record ReadChecksOptions(bool CheckCredentials = true, IReadOnlyList<string>? Exempt = null)
+/// <summary>
+/// Upstream's <c>ReadChecksOptions</c>: whether credential-shaped text is rejected, the step's own fresh values that are allowed, and who
+/// hears which rule a rejected list broke. <paramref name="Invalid"/> gets the text to put after <c>verify</c>, never a check's value.
+/// </summary>
+internal sealed record ReadChecksOptions(
+    bool CheckCredentials = true,
+    IReadOnlyList<string>? Exempt = null,
+    Action<string>? Invalid = null
+)
 {
     public IReadOnlyList<string> ExemptValues => Exempt ?? [];
 }
+
+/// <summary>Upstream's <c>CheckProblem</c>: the rule one check broke, and the field that broke it when one did.</summary>
+internal sealed record CheckProblem(string Rule, string? Field = null);
 
 /// <summary>Upstream's <c>RowTap</c>: a row a replay's tap came from, and the button it tapped.</summary>
 internal sealed record RowTap(SemanticNode Row, string Id, string? Path);
@@ -124,7 +134,7 @@ internal static partial class Checks
 
     private const int MaxFieldChars = 240;
 
-    private static readonly HashSet<string> Fields =
+    private static readonly string[] Fields =
     [
         "testId",
         "role",
@@ -339,39 +349,47 @@ internal static partial class Checks
         return rest;
     }
 
-    private static ReplayCheck? ReadCheck(JsonObject value, ReadChecksOptions options)
+    private static CheckProblem? CheckProblemOf(JsonNode? node, ReadChecksOptions options)
     {
-        foreach (var (key, field) in value)
+        if (node is not JsonObject value)
         {
-            if (
-                !Fields.Contains(key)
-                || field is not JsonValue scalar
-                || scalar.GetValueKind() != System.Text.Json.JsonValueKind.String
-            )
+            return new CheckProblem("must be a mapping");
+        }
+
+        string? Str(string key) =>
+            value[key] is JsonValue scalar && scalar.GetValueKind() == System.Text.Json.JsonValueKind.String
+                ? scalar.GetValue<string>()
+                : null;
+
+        foreach (var (key, _) in value)
+        {
+            if (!Fields.Contains(key, StringComparer.Ordinal))
             {
-                return null;
+                return new CheckProblem($"has an unknown field. A check takes {string.Join(", ", Fields)}");
             }
 
-            var text = scalar.GetValue<string>();
+            if (Str(key) is not { } text)
+            {
+                return new CheckProblem("must be a quoted string", key);
+            }
+
             if (text.Length > MaxFieldChars)
             {
-                return null;
+                return new CheckProblem(
+                    $"must be at most {MaxFieldChars.ToString(CultureInfo.InvariantCulture)} characters",
+                    key
+                );
             }
 
-            var checkKind =
-                value["check"] is JsonValue checkValue
-                && checkValue.GetValueKind() == System.Text.Json.JsonValueKind.String
-                    ? checkValue.GetValue<string>()
-                    : null;
-            var cleared = key == "expected" && checkKind == "value" && text == "";
+            var cleared = key == "expected" && Str("check") == "value" && text == "";
             if (!cleared && text.Trim().Length == 0)
             {
-                return null;
+                return new CheckProblem("must not be empty", key);
             }
 
             if (text.Contains("<secret:", StringComparison.Ordinal))
             {
-                return null;
+                return new CheckProblem("must not hold a secret placeholder", key);
             }
 
             if (
@@ -380,91 +398,92 @@ internal static partial class Checks
                 && ResemblesCredential(WithoutExempt(text, options.ExemptValues))
             )
             {
-                return null;
+                return new CheckProblem("looks like a credential, which a recording cannot hold", key);
             }
 
-            foreach (var character in text)
+            if (text.Any(character => character < 32 || character == 127))
             {
-                if (character < 32 || character == 127)
-                {
-                    return null;
-                }
+                return new CheckProblem("must not hold a tab, a line break or another control character", key);
             }
         }
 
         if (value["withinLabel"] is not null && value["withinTestId"] is null)
         {
-            return null;
+            return new CheckProblem("needs withinTestId", "withinLabel");
         }
 
         if (value["beforeLabel"] is not null && value["withinLabel"] is null)
         {
-            return null;
+            return new CheckProblem("needs withinLabel", "beforeLabel");
         }
 
-        string? Str(string name) =>
-            value[name] is JsonValue scalar && scalar.GetValueKind() == System.Text.Json.JsonValueKind.String
-                ? scalar.GetValue<string>()
-                : null;
-
-        var testId = Str("testId");
         var role = Str("role");
         var name = Str("name");
-        var textField = Str("text");
         var check = Str("check");
         var expected = Str("expected");
-        var expectedPresent = value["expected"] is not null;
-        if (
-            (!string.IsNullOrEmpty(testId) ? 1 : 0)
-                + (!string.IsNullOrEmpty(role) ? 1 : 0)
-                + (!string.IsNullOrEmpty(textField) ? 1 : 0)
-            != 1
-        )
+        if (new[] { Str("testId"), role, Str("text") }.Count(locator => !string.IsNullOrEmpty(locator)) != 1)
         {
-            return null;
+            return new CheckProblem("needs exactly one of testId, role or text");
         }
 
         if (name is not null && role is null)
         {
-            return null;
+            return new CheckProblem("needs role", "name");
         }
 
         if (check is null || !ReplayPredicates.Contains(check, StringComparer.Ordinal))
         {
-            return null;
+            return new CheckProblem($"must be one of {string.Join(", ", ReplayPredicates)}", "check");
         }
 
         if (check == "visible" && role is not null && name is null)
         {
-            return null;
+            return new CheckProblem("needs name to check that a role is visible");
         }
 
-        if (check == "pattern" && !(expected is not null && NumericSlotOf(expected) is not null))
+        if (check == "pattern")
+        {
+            return expected is not null && NumericSlotOf(expected) is not null
+                ? null
+                : new CheckProblem("needs text around exactly one {positive} or {integer} slot", "expected");
+        }
+
+        if (check == "count")
+        {
+            return expected is not null && IsCanonicalCount(expected)
+                ? null
+                : new CheckProblem("must be a whole number in quotes", "expected");
+        }
+
+        var takesExpected = check is "exact" or "contains" or "value";
+        if (takesExpected == (value["expected"] is not null))
         {
             return null;
         }
 
-        if (check == "count" && (expected is null || !IsCanonicalCount(expected)))
-        {
-            return null;
-        }
+        return new CheckProblem(
+            takesExpected
+                ? "is required by exact, contains and value"
+                : "is only used by exact, contains, pattern, value and count",
+            "expected"
+        );
+    }
 
-        if (check is not ("pattern" or "count") && (check is "exact" or "contains" or "value") != expectedPresent)
-        {
-            return null;
-        }
-
+    // A check with no problem holds only string fields.
+    private static ReplayCheck ToCheck(JsonNode value)
+    {
+        string? Str(string key) => value[key]?.GetValue<string>();
         return new ReplayCheck
         {
-            TestId = testId,
-            Role = role,
-            Name = name,
-            Text = textField,
+            TestId = Str("testId"),
+            Role = Str("role"),
+            Name = Str("name"),
+            Text = Str("text"),
             WithinTestId = Str("withinTestId"),
             WithinLabel = Str("withinLabel"),
             BeforeLabel = Str("beforeLabel"),
-            Check = check,
-            Expected = expected,
+            Check = Str("check")!,
+            Expected = Str("expected"),
         };
     }
 
@@ -484,26 +503,29 @@ internal static partial class Checks
         return count >= 0 && count <= 9_007_199_254_740_991 && count.ToString(CultureInfo.InvariantCulture) == expected;
     }
 
-    private static ReplayCheck? ReadCheck(JsonNode? value, ReadChecksOptions options) =>
-        value is JsonObject obj ? ReadCheck(obj, options) : null;
-
     /// <summary>Upstream's <c>readChecks</c> over a parsed JSON value: the checks it reads as, or null for anything else.</summary>
     public static List<ReplayCheck>? ReadChecks(JsonNode? value, ReadChecksOptions? options = null)
     {
+        var effective = options ?? new ReadChecksOptions();
         if (value is not JsonArray array || array.Count == 0 || array.Count > MaxVerifyChecks)
         {
+            effective.Invalid?.Invoke(
+                $": must be a list of 1 to {MaxVerifyChecks.ToString(CultureInfo.InvariantCulture)} checks"
+            );
             return null;
         }
 
         var read = new List<ReplayCheck>(array.Count);
-        foreach (var item in array)
+        for (var index = 0; index < array.Count; index++)
         {
-            if (ReadCheck(item, options ?? new ReadChecksOptions()) is not { } check)
+            if (CheckProblemOf(array[index], effective) is { } problem)
             {
+                var field = problem.Field is null ? "" : "." + problem.Field;
+                effective.Invalid?.Invoke($"[{index.ToString(CultureInfo.InvariantCulture)}]{field}: {problem.Rule}");
                 return null;
             }
 
-            read.Add(check);
+            read.Add(ToCheck(array[index]!));
         }
 
         return read;
@@ -512,30 +534,9 @@ internal static partial class Checks
     /// <summary>Upstream's <c>readChecks</c> over typed checks: the same checks when every one is valid, else null.</summary>
     public static List<ReplayCheck>? ReadChecks(IEnumerable<ReplayCheck?>? value, ReadChecksOptions? options = null)
     {
-        if (value is null)
-        {
-            return null;
-        }
-
-        var checks = value.ToList();
-        if (checks.Count == 0 || checks.Count > MaxVerifyChecks)
-        {
-            return null;
-        }
-
-        var read = new List<ReplayCheck>(checks.Count);
-        var effective = options ?? new ReadChecksOptions();
-        foreach (var check in checks)
-        {
-            if (check is null || ReadCheck(check.ToJson(), effective) is not { } valid)
-            {
-                return null;
-            }
-
-            read.Add(check);
-        }
-
-        return read;
+        var checks = value?.ToList();
+        var json = checks is null ? null : new JsonArray([.. checks.Select(check => check?.ToJson())]);
+        return ReadChecks(json, options) is null ? null : [.. checks!.Select(check => check!)];
     }
 
     /// <summary>Upstream's <c>bindRowChecks</c>: binds a check on a row the replay tapped to the row's prior label when the tap changed it.</summary>
@@ -812,37 +813,48 @@ internal static partial class Checks
 
     private static bool IsInput(ReplayCheck check) => check.Check is "value" or "checked" or "unchecked";
 
-    /// <summary>Upstream's <c>canVerify</c>: whether the checks can prove the outcome after the recorded actions.</summary>
-    public static bool CanVerify(IReadOnlyList<ReplayCheck> checks, IReadOnlyList<RecordedAction> actions)
+    /// <summary>Upstream's <c>unprovenResult</c>: why the checks cannot prove the outcome after the recorded actions, or null when they can.</summary>
+    public static string? UnprovenResult(IReadOnlyList<ReplayCheck> checks, IReadOnlyList<RecordedAction> actions)
     {
-        if (actions.Count == 0 || OutcomeChecks(checks).Count == 0)
+        if (actions.Count == 0)
         {
-            return false;
+            return "there is no step to verify";
+        }
+
+        if (OutcomeChecks(checks).Count == 0)
+        {
+            return "needs a positive check such as exact, because contains, hidden, and a count that is zero or has no withinTestId cannot verify a step alone";
         }
 
         if (!checks.All(IsInput))
         {
-            return true;
+            return null;
         }
 
         var last = actions.LastOrDefault(action => action.Kind != "callTool");
-        if (last is null)
+        if (last?.Kind is "fill" or "typeText" or "select")
         {
-            return false;
+            return checks.Any(check => check.Check == "value")
+                ? null
+                : "needs a value check, because the last step fills a control";
         }
 
-        if (last.Kind is "fill" or "typeText" or "select")
+        if (
+            last?.Kind is "check" or "uncheck"
+            || (last?.Kind == "tap" && last.Role is "checkbox" or "radio" or "switch")
+        )
         {
-            return checks.Any(check => check.Check == "value");
+            return checks.Any(check => check.Check is "checked" or "unchecked")
+                ? null
+                : "needs a checked or unchecked check, because the last step toggles a control";
         }
 
-        if (last.Kind is "check" or "uncheck" || (last.Kind == "tap" && last.Role is "checkbox" or "radio" or "switch"))
-        {
-            return checks.Any(check => check.Check is "checked" or "unchecked");
-        }
-
-        return false;
+        return "needs a positive check such as exact, because value, checked and unchecked alone only verify a last step that fills or toggles a control";
     }
+
+    /// <summary>Upstream's <c>canVerify</c>: whether the checks can prove the outcome after the recorded actions.</summary>
+    public static bool CanVerify(IReadOnlyList<ReplayCheck> checks, IReadOnlyList<RecordedAction> actions) =>
+        UnprovenResult(checks, actions) is null;
 
     private static List<ReplayCheck> OutcomeChecks(IReadOnlyList<ReplayCheck> checks)
     {

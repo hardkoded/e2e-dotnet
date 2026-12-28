@@ -466,7 +466,7 @@ public sealed class Trace2EntryTests
 
     /// <summary>
     /// Port of "rejects %s" for the target cases: a node action, a point's place, or an anchor whose descriptor names nothing or holds a field
-    /// over its budget. Read through <see cref="TraceRead.ReadTraceEntry(CacheEntry?)"/> directly, as upstream's <c>readTraceEntry</c> reads them.
+    /// over its budget. Read through <see cref="TraceRead.ReadTraceEntry(CacheEntry?, Action{string}?)"/> directly, as upstream's <c>readTraceEntry</c> reads them.
     /// Upstream's "tap without a target", "empty descriptor", and "empty anchor descriptor" are ported as they are; the others are .NET-only
     /// cases of the same rule (the descriptor's text budget, and a position that names no node).
     /// </summary>
