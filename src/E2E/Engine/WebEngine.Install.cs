@@ -21,6 +21,36 @@ public sealed partial class WebEngineAdapter
 
     private const string DownloadHostVariable = "PLAYWRIGHT_DOWNLOAD_HOST";
 
+    /// <summary>
+    /// Why this host cannot run a local launch of <paramref name="name"/> in the given mode, or null when it can (upstream's
+    /// <c>launchSupportProblem</c> of <c>install.ts</c>). A headed launch is Chromium only, and Linux WebKit cannot run as root.
+    /// <paramref name="platform"/> and <paramref name="uid"/> are .NET-only test seams for upstream's patched <c>process.platform</c> and
+    /// <c>process.getuid</c>; null reads the real host.
+    /// </summary>
+    internal static string? LaunchSupportProblem(
+        BrowserName name,
+        bool headed,
+        OSPlatform? platform = null,
+        int? uid = null
+    )
+    {
+        if (headed && name != BrowserName.Chromium)
+        {
+            return $"headed mode is not supported on local {BrowserConnection.NameOf(name)}; run headless or use browser: \"chromium\"";
+        }
+
+        if (
+            name == BrowserName.Webkit
+            && (platform ?? BrowserConnection.CurrentPlatform()) == OSPlatform.Linux
+            && (uid ?? BrowserConnection.CurrentUid()) == 0
+        )
+        {
+            return "Linux WebKit cannot run as root; run an unprivileged user";
+        }
+
+        return null;
+    }
+
     /// <summary>The message of a failed install of <paramref name="name"/> (upstream's <c>installFailure</c>).</summary>
     internal static string InstallFailure(
         BrowserName name,

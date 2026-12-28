@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Runtime.InteropServices;
 using System.Text.Json;
 
 namespace E2E.Engine;
@@ -46,7 +47,17 @@ public sealed partial class WebEngineAdapter : IDoctorEngine
             ];
         }
 
-        return [.. scripts, .. BrowserCheck(_options.BrowserName, info.Env, info.Headed || !_headless)];
+        return
+        [
+            .. scripts,
+            .. BrowserCheck(
+                _options.BrowserName,
+                info.Env,
+                info.Headed || !_headless,
+                platform: HostPlatform,
+                uid: HostUid
+            ),
+        ];
     }
 
     /// <summary>The <c>init-scripts</c> check of <c>e2e doctor</c>: none without scripts, else whether every file reads (upstream's <c>ConfiguredInitScripts.doctor</c>).</summary>
@@ -82,17 +93,25 @@ public sealed partial class WebEngineAdapter : IDoctorEngine
     }
 
     /// <summary>
-    /// The <c>browser</c> check of <c>e2e doctor</c>: whether the build a run launches is on disk, a <c>warn</c> when the first run will
-    /// download it, or none when <paramref name="env"/> points at another browser cache than this process loaded (upstream's <c>browserCheck</c>).
-    /// <paramref name="isInstalled"/> is a test seam.
+    /// The <c>browser</c> check of <c>e2e doctor</c>: a <c>fail</c> when this host cannot run the local launch, else whether the build a run
+    /// launches is on disk, a <c>warn</c> when the first run will download it, or none when <paramref name="env"/> points at another browser
+    /// cache than this process loaded (upstream's <c>browserCheck</c>). <paramref name="isInstalled"/>, <paramref name="platform"/>, and
+    /// <paramref name="uid"/> are test seams.
     /// </summary>
     internal static IReadOnlyList<EngineDoctorCheck> BrowserCheck(
         BrowserName name,
         IReadOnlyDictionary<string, string?> env,
         bool headed,
-        Func<BrowserName, bool?>? isInstalled = null
+        Func<BrowserName, bool?>? isInstalled = null,
+        OSPlatform? platform = null,
+        int? uid = null
     )
     {
+        if (LaunchSupportProblem(name, headed, platform, uid) is { } problem)
+        {
+            return [new EngineDoctorCheck("browser", EngineDoctorStatus.Fail, problem)];
+        }
+
         var installed = (isInstalled ?? (browser => IsBrowserInstalled(browser, env, headed)))(name);
         var browserName = BrowserConnection.NameOf(name);
         return installed switch
