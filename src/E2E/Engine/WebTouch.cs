@@ -50,6 +50,10 @@ internal static class WebTouch
     /// <summary>The alignments where a covered element is scrolled on each retry (upstream's <c>RETRY_ALIGNS</c>).</summary>
     private static readonly string[] RetryAligns = ["end", "center", "start"];
 
+    private static readonly string?[] CoveredAligns = [null, .. RetryAligns];
+
+    private static readonly int[] CoveredWaitsMs = [0, 20, 100, 100, 500];
+
     private static readonly ConditionalWeakTable<IPage, TouchPageState> States = new();
 
     private static TouchPageState StateOf(IPage page) =>
@@ -173,7 +177,7 @@ internal static class WebTouch
     private static Exception AsActionFailure(EngineException cut) =>
         new EngineException(EngineErrorCodes.NotActionable, cut.Message, retryable: false, cut);
 
-    private static EngineException NotActionable(string message) =>
+    internal static EngineException NotActionable(string message) =>
         new(EngineErrorCodes.NotActionable, message, retryable: false);
 
     // --- keyboard modifiers for touch gestures ---
@@ -220,7 +224,7 @@ internal static class WebTouch
     /// With <paramref name="replace"/>, any held modifiers not in <paramref name="modifiers"/> are temporarily released for the action and
     /// re-pressed afterward, matching Playwright <c>click({ modifiers })</c>.
     /// </summary>
-    private static async Task WithModifiersAsync(
+    internal static async Task WithModifiersAsync(
         IPage page,
         IReadOnlyList<KeyModifier>? modifiers,
         bool replace,
@@ -580,9 +584,10 @@ internal static class WebTouch
 
     /// <summary>
     /// Waits for a navigation the action starts to finish loading, bounded by the action's budget, stopping when a dialog opens or the tab closes
-    /// (upstream's <c>CdpPage.afterAction</c>). A navigation the action did not start returns at once after a short flush.
+    /// (upstream's <c>CdpPage.afterAction</c>). A navigation the action did not start returns at once after a short flush. True when a new
+    /// document loaded meanwhile.
     /// </summary>
-    private static async Task AfterActionAsync(
+    internal static async Task<bool> AfterActionAsync(
         IPage page,
         OperationBudget budget,
         Func<bool> dialogOpen,
@@ -591,13 +596,36 @@ internal static class WebTouch
     {
         var started = 0;
         var loaded = 0;
+        var replaced = 0;
+        IRequest? navigation = null;
 
         void OnRequest(object? sender, IRequest request)
         {
             if (request.IsNavigationRequest && ReferenceEquals(request.Frame, page.MainFrame))
             {
+                Volatile.Write(ref navigation, request);
                 Volatile.Write(ref started, 1);
                 Volatile.Write(ref loaded, 0);
+            }
+        }
+
+        // A download, a 204 and a cancelled navigation never load.
+        void OnFailed(object? sender, IRequest request)
+        {
+            // Only the latest one: a navigation the page replaced fails while its successor still loads.
+            if (ReferenceEquals(request, Volatile.Read(ref navigation)))
+            {
+                Volatile.Write(ref loaded, 1);
+            }
+        }
+
+        void OnDownload(object? sender, IDownload download) => Volatile.Write(ref loaded, 1);
+
+        void OnResponse(object? sender, IResponse response)
+        {
+            if (response.Status is 204 or 205)
+            {
+                OnFailed(sender, response.Request);
             }
         }
 
@@ -606,12 +634,16 @@ internal static class WebTouch
             if (Volatile.Read(ref started) == 1)
             {
                 Volatile.Write(ref loaded, 1);
+                Volatile.Write(ref replaced, 1);
             }
         }
 
         // Only a navigation request starts a wait: a same-document navigation (a hash link, pushState) makes none and fires no load, and
         // upstream's wait ends on its Page.navigatedWithinDocument.
         page.Request += OnRequest;
+        page.RequestFailed += OnFailed;
+        page.Response += OnResponse;
+        page.Download += OnDownload;
         page.Load += OnLoad;
         try
         {
@@ -622,7 +654,7 @@ internal static class WebTouch
             {
                 if (PageClosed(page) || dialogOpen())
                 {
-                    return;
+                    return Volatile.Read(ref replaced) == 1;
                 }
 
                 await Task.Delay(5).ConfigureAwait(false);
@@ -630,22 +662,28 @@ internal static class WebTouch
 
             if (Volatile.Read(ref started) == 0 || Volatile.Read(ref loaded) == 1)
             {
-                return;
+                return Volatile.Read(ref replaced) == 1;
             }
 
             while (Volatile.Read(ref loaded) == 0)
             {
-                if (PageClosed(page) || dialogOpen() || budget.Left <= TimeSpan.FromMilliseconds(1))
+                // The poll window keeps a lead, so a load that never ends does not time the action out (upstream's waits budget).
+                if (PageClosed(page) || dialogOpen() || budget.PollWindowLeft <= TimeSpan.Zero)
                 {
-                    return;
+                    return Volatile.Read(ref replaced) == 1;
                 }
 
-                await Task.Delay(10).ConfigureAwait(false);
+                await budget.DelayAsync(TimeSpan.FromMilliseconds(10)).ConfigureAwait(false);
             }
+
+            return Volatile.Read(ref replaced) == 1;
         }
         finally
         {
             page.Request -= OnRequest;
+            page.RequestFailed -= OnFailed;
+            page.Response -= OnResponse;
+            page.Download -= OnDownload;
             page.Load -= OnLoad;
         }
     }
@@ -676,6 +714,7 @@ internal static class WebTouch
         public TouchViewDto? Turned { get; set; }
         public bool? Detached { get; set; }
         public TouchPointDto? Point { get; set; }
+        public bool? Guarded { get; set; }
     }
 
     private sealed class TouchViewDto
@@ -723,7 +762,8 @@ internal static class WebTouch
         bool Mapped = true
     );
 
-    internal sealed record ActionableTarget(Point Point, Point Local);
+    /// <summary>Where to press. <c>Guarded</c>: upstream's <c>guardPress</c> already runs on the element. <c>Framed</c>: it is in a child frame.</summary>
+    internal sealed record ActionableTarget(Point Point, Point Local, bool Guarded = false, bool Framed = false);
 
     /// <summary>The page point Playwright's click should aim at for an element in a child frame, and whether the frame's drawn scale makes Playwright's own hit test unreliable (<c>Force</c>).</summary>
     internal sealed record SubframeClickPoint(Point Point, bool Scaled);
@@ -783,7 +823,7 @@ internal static class WebTouch
             IElementHandle? owner = null;
             try
             {
-                owner = await current.FrameElementAsync().ConfigureAwait(false);
+                owner = await PageWorld.FrameElementAsync(current).ConfigureAwait(false);
                 if (owner is null)
                 {
                     return null;
@@ -892,8 +932,7 @@ internal static class WebTouch
         double top,
         double right,
         double bottom,
-        bool pageOnly,
-        bool hundredths
+        bool pageOnly
     ) =>
         EvaluateProbeAsync(
             budget,
@@ -906,7 +945,6 @@ internal static class WebTouch
                 ["right"] = right,
                 ["bottom"] = bottom,
                 ["pageOnly"] = pageOnly,
-                ["exact"] = hundredths,
                 ["closedRootsKey"] = closedRootsKey,
             }
         );
@@ -922,8 +960,7 @@ internal static class WebTouch
         IFrame frame,
         TouchProbeDto probed,
         OperationBudget budget,
-        string closedRootsKey,
-        bool hundredths
+        string closedRootsKey
     )
     {
         if (frame.ParentFrame is null || probed.Turned is not null || (!probed.Ok && probed.Covered != true))
@@ -947,8 +984,7 @@ internal static class WebTouch
                 -offset.Point.Y,
                 viewport.Width - offset.Point.X,
                 viewport.Height - offset.Point.Y,
-                pageOnly: true,
-                hundredths
+                pageOnly: true
             )
             .ConfigureAwait(false);
         if (aimed is null || !aimed.Ok)
@@ -973,8 +1009,7 @@ internal static class WebTouch
         Point local,
         PlacedPoint first,
         OperationBudget budget,
-        string closedRootsKey,
-        bool hundredths
+        string closedRootsKey
     )
     {
         var viewport = await WebSupport.CurrentViewportAsync(page, budget).ConfigureAwait(false);
@@ -988,8 +1023,7 @@ internal static class WebTouch
                 -offsetY,
                 viewport.Width - offsetX,
                 viewport.Height - offsetY,
-                pageOnly: false,
-                hundredths
+                pageOnly: false
             )
             .ConfigureAwait(false);
         if (aimed is null || !aimed.Ok)
@@ -1010,8 +1044,8 @@ internal static class WebTouch
     /// <summary>
     /// Upstream's <c>aimAtQuads</c> (<c>web/src/chromium/actionability.ts</c>, e2e-inc/e2e#4031): the middle of the first content quad of the
     /// element whose clipped area is still a pixel, to hundredths, when that point hits the element through its frame's hit test. Returns the
-    /// point, or the hit test's reason when the point is covered, or neither when no quad remains in view. .NET-only: the quads come from
-    /// <see cref="PageScript.ContentQuads"/> because Playwright exposes no content quads.
+    /// point, or the hit test's reason when the point is covered, or neither when no quad remains in view. .NET-only: where the engine
+    /// has no DevTools session for the element's quads, they come from <see cref="PageScript.ContentQuads"/>, as Playwright exposes none.
     /// </summary>
     private static async Task<(Point? Point, string? Reason)> AimAtQuadsAsync(
         IElementHandle element,
@@ -1023,9 +1057,10 @@ internal static class WebTouch
         JsonElement? quads;
         try
         {
-            quads = await budget
-                .WithinAsync(PageWorld.ElementEvaluateAsync<JsonElement?>(element, PageScript.ContentQuads))
-                .ConfigureAwait(false);
+            quads = await budget.WithinAsync(PageWorld.ContentQuadsAsync(element)).ConfigureAwait(false)
+                ?? await budget
+                    .WithinAsync(PageWorld.ElementEvaluateAsync<JsonElement?>(element, PageScript.ContentQuads))
+                    .ConfigureAwait(false);
         }
         catch (PlaywrightException ex) when (WebErrors.IsDetached(ex) || WebErrors.IsNavigationRace(ex))
         {
@@ -1190,7 +1225,6 @@ internal static class WebTouch
                         ["enabled"] = true,
                         ["scroll"] = false,
                         ["align"] = null,
-                        ["exact"] = true,
                         ["closedRootsKey"] = closedRootsKey,
                     }
                 )
@@ -1200,15 +1234,7 @@ internal static class WebTouch
                 return null;
             }
 
-            var aimed = await AimFrameInPageAsync(
-                    page,
-                    element,
-                    frame,
-                    probed,
-                    attempt,
-                    closedRootsKey,
-                    hundredths: true
-                )
+            var aimed = await AimFrameInPageAsync(page, element, frame, probed, attempt, closedRootsKey)
                 .ConfigureAwait(false);
             Point? local = aimed?.Point is { } aimedPoint ? new Point(aimedPoint.X, aimedPoint.Y) : null;
             if (local is null)
@@ -1257,16 +1283,7 @@ internal static class WebTouch
 
             if (!first.Hit)
             {
-                var shown = await AimInPageViewAsync(
-                        page,
-                        element,
-                        frame,
-                        chosen,
-                        first,
-                        attempt,
-                        closedRootsKey,
-                        hundredths: true
-                    )
+                var shown = await AimInPageViewAsync(page, element, frame, chosen, first, attempt, closedRootsKey)
                     .ConfigureAwait(false);
                 if (shown is not null)
                 {
@@ -1287,6 +1304,35 @@ internal static class WebTouch
         }
     }
 
+    /// <summary>Waits before the <paramref name="retry"/>th look at a covered element, within the operation's time (upstream's <c>COVERED_WAITS_MS</c>).</summary>
+    internal static async Task CoveredPauseAsync(int retry, OperationBudget budget)
+    {
+        var wait = TimeSpan.FromMilliseconds(CoveredWaitsMs[Math.Min(retry, CoveredWaitsMs.Length) - 1]);
+        var rest = budget.PollWindowLeft;
+        if (wait > rest)
+        {
+            wait = rest;
+        }
+
+        if (wait > TimeSpan.Zero)
+        {
+            await budget.DelayAsync(wait).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Whether a point of the element's frame can be placed on the page. A frame drawn under a transform the port cannot follow (a
+    /// perspective) cannot: upstream maps it through the browser's content quads. .NET-only.
+    /// </summary>
+    internal static async Task<bool> MapsToPageAsync(IPage page, IElementHandle element, OperationBudget budget)
+    {
+        var frame = await ElementFrameAsync(element).ConfigureAwait(false);
+        return frame.ParentFrame is null
+            || await ToPageAsync(page, frame, new Point(0, 0), null, budget, DocumentScripts.ClosedShadowRootsKey)
+                .ConfigureAwait(false)
+                is not { Mapped: false };
+    }
+
     internal static async Task<ActionableTarget> ActionableTargetAsync(
         IPage page,
         IElementHandle element,
@@ -1294,7 +1340,9 @@ internal static class WebTouch
         bool enabled,
         bool scroll,
         Func<bool> dialogOpen,
-        bool hundredths = false
+        bool followFrame = false,
+        bool guard = false,
+        Position? position = null
     )
     {
         const string closedRootsKey = DocumentScripts.ClosedShadowRootsKey;
@@ -1308,149 +1356,160 @@ internal static class WebTouch
 
         var deadline = budget.PollWindowLeft;
         var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-        Point Rounded(Point point) => hundredths ? Hundredths(point) : Whole(point);
-        while (true)
+        try
         {
-            budget.ThrowIfCancellationRequested();
-            var align = covered && scroll ? RetryAligns[retries++ % RetryAligns.Length] : null;
-            covered = false;
-            var probed = await EvaluateProbeAsync(
-                    budget,
-                    element,
-                    new Dictionary<string, object?>
-                    {
-                        ["op"] = "probe",
-                        ["enabled"] = enabled,
-                        ["scroll"] = scroll,
-                        ["align"] = align,
-                        ["exact"] = hundredths,
-                        ["closedRootsKey"] = closedRootsKey,
-                    }
-                )
-                .ConfigureAwait(false);
-            if (probed is null || probed.Detached == true)
+            while (true)
             {
-                throw new EngineException(EngineErrorCodes.NodeStale, "the element left the page", retryable: true);
-            }
-
-            if (!probed.Ok && probed.Final == true)
-            {
-                throw NotActionable($"the element cannot take the action: {probed.Reason}");
-            }
-
-            var aimed = frame.ParentFrame is null
-                ? null
-                : await AimFrameInPageAsync(page, element, frame, probed, budget, closedRootsKey, hundredths)
-                    .ConfigureAwait(false);
-            TouchProbeDto? chosen = aimed;
-            if (chosen is null && probed.Ok)
-            {
-                chosen = probed;
-                if (probed.Turned is { } view)
+                budget.ThrowIfCancellationRequested();
+                string? align = null;
+                if (covered && scroll)
                 {
-                    var (quadPoint, quadReason) = await AimAtQuadsAsync(element, view, budget, closedRootsKey)
+                    await CoveredPauseAsync(++retries, budget).ConfigureAwait(false);
+                    if (budget.PollWindowLeft <= TimeSpan.Zero)
+                    {
+                        throw NotActionable($"the element cannot take the action: {reason}");
+                    }
+
+                    align = CoveredAligns[retries % CoveredAligns.Length];
+                }
+
+                covered = false;
+                TouchProbeDto? probed;
+                try
+                {
+                    var still = await EvaluateProbeAsync(
+                            budget,
+                            element,
+                            new Dictionary<string, object?>
+                            {
+                                ["op"] = "stableBox",
+                                ["closedRootsKey"] = closedRootsKey,
+                            }
+                        )
                         .ConfigureAwait(false);
-                    if (quadReason is not null)
-                    {
-                        covered = true;
-                        reason = quadReason;
-                        chosen = null;
-                    }
-                    else if (quadPoint is { } point)
-                    {
-                        chosen = new TouchProbeDto
-                        {
-                            Ok = true,
-                            Point = new TouchPointDto { X = point.X, Y = point.Y },
-                        };
-                    }
-                }
-            }
-            else if (chosen is null)
-            {
-                covered = probed.Covered == true || probed.Outside == true;
-                reason = probed.Reason ?? reason;
-                if (probed.Turned is { } view)
-                {
-                    var (quadPoint, _) = await AimAtQuadsAsync(element, view, budget, closedRootsKey)
-                        .ConfigureAwait(false);
-                    if (quadPoint is { } point)
-                    {
-                        covered = false;
-                        chosen = new TouchProbeDto
-                        {
-                            Ok = true,
-                            Point = new TouchPointDto { X = point.X, Y = point.Y },
-                        };
-                    }
-                }
-            }
-
-            if (chosen is not null)
-            {
-                var local = new Point(chosen.Point?.X ?? 0, chosen.Point?.Y ?? 0);
-                if (frame.ParentFrame is null)
-                {
-                    found = new ActionableTarget(Rounded(local), local);
-                }
-                else
-                {
-                    var first = await ToPageAsync(page, frame, local, null, budget, closedRootsKey)
-                        .ConfigureAwait(false)
-                        ?? throw new EngineException(
-                            EngineErrorCodes.NodeStale,
-                            "the frame the element is in went away",
-                            retryable: true
-                        );
-                    if (!first.Hit && (frameRetries > 0 || !scroll))
-                    {
-                        var shown = await AimInPageViewAsync(
-                                page,
-                                element,
-                                frame,
-                                local,
-                                first,
+                    probed = still is { Ok: false }
+                        ? still
+                        : await EvaluateProbeAsync(
                                 budget,
-                                closedRootsKey,
-                                hundredths
+                                element,
+                                new Dictionary<string, object?>
+                                {
+                                    ["op"] = "probe",
+                                    ["enabled"] = enabled,
+                                    ["scroll"] = scroll,
+                                    ["align"] = align,
+                                    ["guard"] = guard && frame.ParentFrame is null,
+                                    ["at"] = position is null ? null : new { x = position.X, y = position.Y },
+                                    ["closedRootsKey"] = closedRootsKey,
+                                }
                             )
                             .ConfigureAwait(false);
-                        if (shown is not null)
+                }
+                catch (Exception ex)
+                    when (ex is PlaywrightException or EngineException
+                        && (PageClosed(page) || WebErrors.IsTargetClosed(ex))
+                    )
+                {
+                    // Upstream's poll keeps the last reason when the tab closes under it: nothing was pressed.
+                    throw NotActionable($"the element cannot take the action: {reason}");
+                }
+
+                if (probed is null || probed.Detached == true)
+                {
+                    throw new EngineException(EngineErrorCodes.NodeStale, "the element left the page", retryable: true);
+                }
+
+                if (!probed.Ok && probed.Final == true)
+                {
+                    throw NotActionable($"the element cannot take the action: {probed.Reason}");
+                }
+
+                // A caller's own point is pressed as given: nothing below aims elsewhere on the element.
+                var aimed =
+                    frame.ParentFrame is null || position is not null
+                        ? null
+                        : await AimFrameInPageAsync(page, element, frame, probed, budget, closedRootsKey)
+                            .ConfigureAwait(false);
+                TouchProbeDto? chosen = aimed;
+                if (chosen is null && probed.Ok)
+                {
+                    chosen = probed;
+                    if (position is null && probed.Turned is { } view)
+                    {
+                        var (quadPoint, quadReason) = await AimAtQuadsAsync(element, view, budget, closedRootsKey)
+                            .ConfigureAwait(false);
+                        if (quadReason is not null)
                         {
-                            local = shown.Value.Local;
-                            first = shown.Value.Placed;
+                            covered = true;
+                            reason = quadReason;
+                            chosen = null;
+                        }
+                        else if (quadPoint is { } point)
+                        {
+                            chosen = new TouchProbeDto
+                            {
+                                Ok = true,
+                                Point = new TouchPointDto { X = point.X, Y = point.Y },
+                            };
                         }
                     }
-
-                    if (!first.Hit)
+                }
+                else if (chosen is null)
+                {
+                    covered = probed.Covered == true || probed.Outside == true;
+                    reason = probed.Reason ?? reason;
+                    if (position is null && probed.Turned is { } view)
                     {
-                        if (!scroll)
+                        var (quadPoint, _) = await AimAtQuadsAsync(element, view, budget, closedRootsKey)
+                            .ConfigureAwait(false);
+                        if (quadPoint is { } point)
                         {
-                            reason = "the frame it is in is hidden, or something covers the frame there";
+                            covered = false;
+                            chosen = new TouchProbeDto
+                            {
+                                Ok = true,
+                                Point = new TouchPointDto { X = point.X, Y = point.Y },
+                            };
                         }
-                        else
-                        {
-                            var frameAlign =
-                                frameRetries == 0 ? "center" : RetryAligns[(frameRetries - 1) % RetryAligns.Length];
-                            frameRetries++;
-                            await ToPageAsync(page, frame, local, frameAlign, budget, closedRootsKey)
-                                .ConfigureAwait(false);
-                            frameScrolled = true;
-                            reason = "the frame it is in is hidden, or something covers the frame there";
-                        }
+                    }
+                }
+
+                if (chosen is not null)
+                {
+                    var local = new Point(chosen.Point?.X ?? 0, chosen.Point?.Y ?? 0);
+                    if (frame.ParentFrame is null)
+                    {
+                        found = new ActionableTarget(Hundredths(local), local, chosen.Guarded == true);
                     }
                     else
                     {
-                        var framesToTick = new List<IFrame>(first.Ancestors) { frame };
-                        await WaitFramesAsync(framesToTick).ConfigureAwait(false);
-                        var second = await ToPageAsync(page, frame, local, null, budget, closedRootsKey)
+                        var first = await ToPageAsync(page, frame, local, null, budget, closedRootsKey)
                             .ConfigureAwait(false)
                             ?? throw new EngineException(
                                 EngineErrorCodes.NodeStale,
                                 "the frame the element is in went away",
                                 retryable: true
                             );
-                        if (!second.Hit)
+                        if (position is null && !first.Hit && (frameRetries > 0 || !scroll))
+                        {
+                            var shown = await AimInPageViewAsync(
+                                    page,
+                                    element,
+                                    frame,
+                                    local,
+                                    first,
+                                    budget,
+                                    closedRootsKey
+                                )
+                                .ConfigureAwait(false);
+                            if (shown is not null)
+                            {
+                                local = shown.Value.Local;
+                                first = shown.Value.Placed;
+                            }
+                        }
+
+                        if (!first.Hit)
                         {
                             if (!scroll)
                             {
@@ -1464,70 +1523,114 @@ internal static class WebTouch
                                 await ToPageAsync(page, frame, local, frameAlign, budget, closedRootsKey)
                                     .ConfigureAwait(false);
                                 frameScrolled = true;
+                                covered = true;
                                 reason = "the frame it is in is hidden, or something covers the frame there";
                             }
                         }
-                        else if (FrameMoved(first, second))
+                        else if (followFrame)
                         {
-                            reason = "the frame it is in is still moving";
+                            // The press follows a frame that moves, as upstream's clickNode reads it again just before pressing.
+                            found = new ActionableTarget(Hundredths(first.Point), local, Framed: true);
                         }
                         else
                         {
-                            var justScrolled = frameScrolled;
-                            frameScrolled = false;
-                            var settled = second;
-                            if (justScrolled || first.Animated || second.Animated)
+                            var framesToTick = new List<IFrame>(first.Ancestors) { frame };
+                            await WaitFramesAsync(framesToTick).ConfigureAwait(false);
+                            var second = await ToPageAsync(page, frame, local, null, budget, closedRootsKey)
+                                .ConfigureAwait(false)
+                                ?? throw new EngineException(
+                                    EngineErrorCodes.NodeStale,
+                                    "the frame the element is in went away",
+                                    retryable: true
+                                );
+                            if (!second.Hit)
                             {
-                                await WaitFramesAsync(framesToTick).ConfigureAwait(false);
-                                var third = await ToPageAsync(page, frame, local, null, budget, closedRootsKey)
-                                    .ConfigureAwait(false)
-                                    ?? throw new EngineException(
-                                        EngineErrorCodes.NodeStale,
-                                        "the frame the element is in went away",
-                                        retryable: true
-                                    );
-                                if (!third.Hit)
+                                if (!scroll)
                                 {
                                     reason = "the frame it is in is hidden, or something covers the frame there";
                                 }
-                                else if (FrameMoved(second, third))
-                                {
-                                    reason = "the frame it is in is still moving";
-                                }
                                 else
                                 {
-                                    settled = third;
-                                    found = new ActionableTarget(Rounded(settled.Point), local);
+                                    var frameAlign =
+                                        frameRetries == 0
+                                            ? "center"
+                                            : RetryAligns[(frameRetries - 1) % RetryAligns.Length];
+                                    frameRetries++;
+                                    await ToPageAsync(page, frame, local, frameAlign, budget, closedRootsKey)
+                                        .ConfigureAwait(false);
+                                    frameScrolled = true;
+                                    covered = true;
+                                    reason = "the frame it is in is hidden, or something covers the frame there";
                                 }
+                            }
+                            else if (FrameMoved(first, second))
+                            {
+                                reason = "the frame it is in is still moving";
                             }
                             else
                             {
-                                found = new ActionableTarget(Rounded(settled.Point), local);
+                                var justScrolled = frameScrolled;
+                                frameScrolled = false;
+                                var settled = second;
+                                if (justScrolled || first.Animated || second.Animated)
+                                {
+                                    await WaitFramesAsync(framesToTick).ConfigureAwait(false);
+                                    var third = await ToPageAsync(page, frame, local, null, budget, closedRootsKey)
+                                        .ConfigureAwait(false)
+                                        ?? throw new EngineException(
+                                            EngineErrorCodes.NodeStale,
+                                            "the frame the element is in went away",
+                                            retryable: true
+                                        );
+                                    if (!third.Hit)
+                                    {
+                                        reason = "the frame it is in is hidden, or something covers the frame there";
+                                    }
+                                    else if (FrameMoved(second, third))
+                                    {
+                                        reason = "the frame it is in is still moving";
+                                    }
+                                    else
+                                    {
+                                        settled = third;
+                                        found = new ActionableTarget(Hundredths(settled.Point), local, Framed: true);
+                                    }
+                                }
+                                else
+                                {
+                                    found = new ActionableTarget(Hundredths(settled.Point), local, Framed: true);
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            if (found is not null)
-            {
-                return found;
-            }
+                if (found is not null)
+                {
+                    return found;
+                }
 
-            var elapsed = stopwatch.Elapsed;
-            if (elapsed >= deadline || budget.Expired || PageClosed(page) || dialogOpen())
-            {
-                throw NotActionable($"the element cannot take the action: {reason}");
-            }
+                var elapsed = stopwatch.Elapsed;
+                if (elapsed >= deadline || budget.Expired || PageClosed(page) || dialogOpen())
+                {
+                    throw NotActionable($"the element cannot take the action: {reason}");
+                }
 
-            var pause = PollInterval;
-            var left = deadline - elapsed;
-            if (left < pause)
-            {
-                pause = left;
-            }
+                var pause = PollInterval;
+                var left = deadline - elapsed;
+                if (left < pause)
+                {
+                    pause = left;
+                }
 
-            await Task.Delay(pause, budget.CancellationToken).ConfigureAwait(false);
+                await Task.Delay(pause, budget.CancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (EngineException ex)
+            when (ex.Code == EngineErrorCodes.OperationTimeout && reason != "it never became actionable")
+        {
+            // Upstream's beforeDeadline: a look the deadline cuts short answers with the last reason.
+            throw NotActionable($"the element cannot take the action: {reason}");
         }
     }
 
@@ -1996,15 +2099,7 @@ internal static class WebTouch
         {
             await verifyUnique().ConfigureAwait(false);
             // The drop point is the target's centre to hundredths, not the whole pixel: a sortable list reads which half it fell in.
-            return await ActionableTargetAsync(
-                    page,
-                    target,
-                    budget,
-                    enabled: false,
-                    scroll: scroll,
-                    dialogOpen,
-                    hundredths: true
-                )
+            return await ActionableTargetAsync(page, target, budget, enabled: false, scroll: scroll, dialogOpen)
                 .ConfigureAwait(false);
         }
         catch (EngineException cause) when (cause.Code is EngineErrorCodes.NotActionable or EngineErrorCodes.NodeStale)

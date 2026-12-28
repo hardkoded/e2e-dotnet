@@ -84,7 +84,7 @@ public sealed class OperationsOnAHungPageTests
     }
 
     [Fact]
-    public async Task Keeps_the_reason_Playwright_gives_for_a_tap_that_cannot_land_ahead_of_the_deadline()
+    public async Task Reports_which_element_blocked_a_tap_before_the_deadline()
     {
         using var site = await TinySite.StartAsync(CoveredPage);
         await using var session = await StartAsync();
@@ -94,6 +94,6 @@ public sealed class OperationsOnAHungPageTests
         var tap = await BoundedAsync(() => session.PerformAsync(pay, new LocatorAction.Tap(), CancellationToken.None));
 
         Assert.Equal("NOT_ACTIONABLE", tap.Code);
-        Assert.Contains("intercepts pointer events", tap.Message, StringComparison.Ordinal);
+        Assert.Contains("div#overlay) would receive the click", tap.Message, StringComparison.Ordinal);
     }
 }
