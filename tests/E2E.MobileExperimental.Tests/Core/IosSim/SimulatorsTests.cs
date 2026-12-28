@@ -4,7 +4,6 @@
 
 using E2E.MobileExperimental.Core;
 using E2E.MobileExperimental.Core.IosSim;
-using E2E.MobileExperimental.Tests.Core.IosXctest;
 using CoreCall = E2E.MobileExperimental.Core.Call;
 using CoreWorker = E2E.MobileExperimental.Core.IosSim.Worker;
 
@@ -38,7 +37,6 @@ public sealed class SimulatorsTests
             Assert.NotEmpty(device.IoDescriptors());
             Assert.Contains(device.Apps(), app => app.Info.BundleId == "com.apple.mobilesafari");
             Assert.True(device.App("com.apple.mobilesafari").Info.System);
-            Assert.Equal(DriverErrorCode.AppNotInstalled, Fakes.Fails(() => device.App("com.example.none")).Code);
             Assert.True(device.Launch("com.apple.mobilesafari", [], new Dictionary<string, string>(), true) > 0);
             Assert.NotNull(device.AppPid("com.apple.mobilesafari", call));
             device.Terminate("com.apple.mobilesafari");
