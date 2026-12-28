@@ -244,6 +244,14 @@ public sealed class OpenAiCompatibleModel : IAgentModel, IDisposable
             content = contentElement.GetString();
         }
 
+        // A refusal comes in its own field, with no content. It is surfaced as text; anything but a non-empty string is ignored.
+        var refusal = ModelHttp.OptionalString(message, "refusal");
+        var hasRefusal = !string.IsNullOrEmpty(refusal);
+        if (hasRefusal)
+        {
+            content += refusal;
+        }
+
         var calls = new List<ModelToolCall>();
         if (message.TryGetProperty("tool_calls", out var toolCalls) && toolCalls.ValueKind == JsonValueKind.Array)
         {
@@ -305,7 +313,7 @@ public sealed class OpenAiCompatibleModel : IAgentModel, IDisposable
             Usage = usage,
             ReasoningItems = reasoning,
             ReasoningText = ModelHttp.ReasoningText(reasoning.Select(item => item.GetString() ?? "")),
-            FinishReason = MapOpenAiCompatibleFinishReason(finish),
+            FinishReason = MapOpenAiCompatibleFinishReason(finish, hasRefusal),
             RawFinishReason = finish,
             ResponseId = ModelHttp.OptionalString(root, "id"),
             ProviderMetadata = CostMetadata(usage?.EstimatedCostUsd),
@@ -337,10 +345,11 @@ public sealed class OpenAiCompatibleModel : IAgentModel, IDisposable
     }
 
     // The AI SDK's mapOpenAICompatibleFinishReason.
-    private static string MapOpenAiCompatibleFinishReason(string? finishReason) =>
+    private static string MapOpenAiCompatibleFinishReason(string? finishReason, bool hasRefusal) =>
         finishReason switch
         {
-            "stop" => "stop",
+            // OpenAI reports a completed response for a refusal, so the refusal is why it ended.
+            "stop" => hasRefusal ? ModelResponse.ContentFilter : "stop",
             "length" => "length",
             "content_filter" => ModelResponse.ContentFilter,
             "function_call" or "tool_calls" => "tool-calls",
