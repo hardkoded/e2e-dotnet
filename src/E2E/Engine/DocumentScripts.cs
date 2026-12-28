@@ -77,7 +77,7 @@ internal static class DocumentScripts
           const bridgeKey = Symbol.for("{{ClosedShadowRootsBridgeKey}}");
           if (bridgeKey in globalThis) return;
           Object.defineProperty(globalThis, bridgeKey, { value: true, enumerable: false, configurable: false, writable: false });
-          const { performance, FocusEvent, EventTarget, ShadowRoot, Reflect, WeakRef } = globalThis;
+          const { performance, FocusEvent, Event, EventTarget, ShadowRoot, Reflect, WeakRef } = globalThis;
           const { apply } = Reflect;
           const { getOwnPropertyDescriptor } = Object;
           const { dispatchEvent, addEventListener } = EventTarget.prototype;
@@ -102,6 +102,7 @@ internal static class DocumentScripts
               else previous.next = entry.next;
               if (last === entry) last = previous;
             }
+            apply(dispatchEvent, performance, [new Event(channel + ":bridged")]);
           };
           const announce = (root) => {
             const entry = { __proto__: null, ref: new WeakRef(root), next: undefined };

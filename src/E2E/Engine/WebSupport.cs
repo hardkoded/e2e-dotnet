@@ -26,7 +26,8 @@ internal static class WebSupport
 
         var size = await budget
             .WithinAsync(
-                page.EvaluateAsync<System.Text.Json.JsonElement>(
+                PageWorld.PageEvaluateAsync<System.Text.Json.JsonElement>(
+                    page,
                     "() => ({ width: window.innerWidth, height: window.innerHeight })"
                 )
             )

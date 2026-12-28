@@ -226,7 +226,9 @@ internal sealed class VideoRecorder(string artifactsDir, WebScreencastOptions? o
             return new WebViewport(emulated.Width, emulated.Height);
         }
 
-        var measured = await page.EvaluateAsync<System.Text.Json.JsonElement>(
+        var measured = await PageWorld
+            .PageEvaluateAsync<System.Text.Json.JsonElement>(
+                page,
                 "() => ({ width: window.innerWidth, height: window.innerHeight })"
             )
             .ConfigureAwait(false);

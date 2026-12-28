@@ -2776,7 +2776,7 @@ internal sealed class PageWorld
     }
 
     // Whether a context's value reads go through a string handle: a configured Firefox or WebKit context. .NET-only.
-    private static bool ReadsByText(IBrowserContext context)
+    public static bool ReadsByText(IBrowserContext context)
     {
         try
         {
