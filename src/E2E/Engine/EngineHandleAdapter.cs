@@ -132,6 +132,7 @@ public static class EngineHandleAdapter
     )
     {
         var capabilities = engine.Capabilities;
+        var readsScreensAsPages = engine is WebEngineAdapter;
         var restarts = (capabilities & (EngineCapabilities.History | EngineCapabilities.PinnedApp)) != 0;
         // A session bound to the handle declares its own pointer actions and keyboard dismissal (.NET-only: upstream's handle declares them once).
         // A bound session declares its own action kinds too, as the port's engines narrow them per session (.NET-only: upstream's handle declares them once).
@@ -223,8 +224,8 @@ public static class EngineHandleAdapter
                     Close = (id, op) => holder.Require().CloseScreenAsync(id, op, op.Signal),
                     Open = engine.OpensScreens ? op => holder.Require().OpenScreenAsync(op, op.Signal) : null,
                     // A web session's screens are its tabs: the page members read the URL and title of the tab a call names.
-                    Url = op => PageMembers(holder).GetUrlAsync(op, op.Signal),
-                    Title = op => PageMembers(holder).GetTitleAsync(op, op.Signal),
+                    Url = readsScreensAsPages ? op => PageMembers(holder).GetUrlAsync(op, op.Signal) : null,
+                    Title = readsScreensAsPages ? op => PageMembers(holder).GetTitleAsync(op, op.Signal) : null,
                 }
                 : null,
             Members =

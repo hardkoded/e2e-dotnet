@@ -445,15 +445,24 @@ public static partial class Urls
     {
         ArgumentNullException.ThrowIfNull(current);
         ArgumentNullException.ThrowIfNull(expected);
+        return UrlRegex(expected, ignoreCase).IsMatch(SerializeForComparison(current));
+    }
+
+    /// <summary>The regular expression <see cref="UrlMatches(string, System.Text.RegularExpressions.Regex, bool?)"/> uses, keeping the caller's timeout.</summary>
+    internal static System.Text.RegularExpressions.Regex UrlRegex(
+        System.Text.RegularExpressions.Regex expected,
+        bool? ignoreCase = null
+    )
+    {
         var options = ignoreCase switch
         {
             true => expected.Options | System.Text.RegularExpressions.RegexOptions.IgnoreCase,
             false => expected.Options & ~System.Text.RegularExpressions.RegexOptions.IgnoreCase,
             null => expected.Options,
         };
-        return new System.Text.RegularExpressions.Regex(expected.ToString(), options).IsMatch(
-            SerializeForComparison(current)
-        );
+        return options == expected.Options
+            ? expected
+            : new System.Text.RegularExpressions.Regex(expected.ToString(), options, expected.MatchTimeout);
     }
 
     private static string SerializeForComparison(string url) => WhatwgUrl.Parse(url)?.Href ?? url;

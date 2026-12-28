@@ -1400,7 +1400,7 @@ public static class EngineSessionFactory
 
             public async Task<string> TitleAsync(OperationContext operation)
             {
-                if (session._engine?.Screens?.Title is { } title)
+                if (session.Live?.Screens?.Title is { } title)
                 {
                     return await session
                         .Call<string>(operation, "screens", () => title(Of(operation)), bound: true)
@@ -1412,8 +1412,14 @@ public static class EngineSessionFactory
                     operation.Screen == OperationContext.FirstScreen ? listed.FirstOrDefault(each => each.First)
                     : operation.Screen is { } id ? listed.FirstOrDefault(each => each.Id == id)
                     : listed.FirstOrDefault(each => each.Active);
-                return found?.Title
-                    ?? throw new TestException(
+                if (found is not null)
+                {
+                    return found.Title;
+                }
+
+                throw listed.Count == 0
+                    ? new TestException("APP_NOT_OPEN", "no app page is open; call app.open() or context.goto() first")
+                    : new TestException(
                         "ACTION_FAILED",
                         "the screen has closed; context.screens() lists the open ones"
                     );

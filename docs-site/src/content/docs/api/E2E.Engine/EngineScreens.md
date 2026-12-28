@@ -116,6 +116,6 @@ public Func<EngineCall, Task<string>>? Url { get; init; }
 ```
 
 
-Current URL of the selected screen. Supplying it adds `expect(screen).toHaveURL` and `screen.url()`. Upstream's `screens.url`.
+Current URL of the selected screen. Supplying it adds `expect(screen).toHaveURL`. Upstream's `screens.url`.
 
 **Value:** [Func&lt;EngineCall, Task&lt;string&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)

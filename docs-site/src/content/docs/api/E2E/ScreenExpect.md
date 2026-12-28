@@ -105,9 +105,10 @@ public Task ToHaveTitleAsync(TextMatch expected, TimeSpan? timeout = null, Cance
 ```
 
 
-Waits for the screen's title to equal `expected` after whitespace normalization, or to match it: the document's title, or
-the OS window's when the document has none. On a windowed screen (a browser tab, an Electron window, or a desktop window). A screen that is not
-windowed is `UNSUPPORTED_CAPABILITY`. Upstream's `expect(screen).toHaveTitle`.
+Waits for the screen's title to equal `expected` after whitespace normalization, or to match it: the document's title, or,
+on an engine that reports a window title such as Electron or desktop, the OS window's when the document has none. A web tab returns its
+document title alone. On a windowed screen (a browser tab, an Electron window, or a desktop window). A screen that is not windowed is
+`UNSUPPORTED_CAPABILITY`. Upstream's `expect(screen).toHaveTitle`.
 
 **Parameters**
 
@@ -131,7 +132,8 @@ public Task ToHaveURLAsync(string expected, bool? ignoreCase = null, TimeSpan? t
 
 
 Waits for the screen's URL to equal `expected`, resolved against the base URL, or to match it. Both sides are compared
-normalized. `ignoreCase` compares a string without case and adds the `i` flag to a [Regex](https://learn.microsoft.com/dotnet/api/system.text.regularexpressions.regex); false removes it.
+normalized, without the URL's text fragment directive (the part after `:~:` in the fragment). `ignoreCase` compares a
+string without case and adds the `i` flag to a [Regex](https://learn.microsoft.com/dotnet/api/system.text.regularexpressions.regex); false removes it.
 A relative string with no base URL is `APP_URL_REQUIRED` on a target that navigates and `INVALID_ARGUMENT` on one that does not, as on
 Electron. A screen whose engine declares no URL is `UNSUPPORTED_CAPABILITY`. Upstream's `expect(screen).toHaveURL`.
 
@@ -156,7 +158,7 @@ public Task ToHaveURLAsync(Regex expected, bool? ignoreCase = null, TimeSpan? ti
 ```
 
 
-Waits for the screen's URL to match `expected`, tested against the complete URL.
+Waits for the screen's URL to match `expected`, tested against the URL without its text fragment directive.
 `ignoreCase` true adds [IgnoreCase](https://learn.microsoft.com/dotnet/api/system.text.regularexpressions.regexoptions#system-text-regularexpressions-regexoptions-ignorecase) to the pattern, and false removes it. See
 `ToHaveURLAsync`.
 

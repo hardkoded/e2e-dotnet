@@ -569,13 +569,15 @@ with `ToEqual`. Each string must appear the expected number of times; this
 comparison rejects extra rows and does not match substrings or regular
 expressions.
 
-On a windowed screen (browser tab, Electron window, or desktop window),
-`Expect.That(screen).ToHaveURLAsync(string or Regex, ignoreCase?, timeout?)` and
-`ToHaveTitleAsync(TextMatch, timeout?)` poll the screen's URL and title. On a
-locator, `ToHaveClassAsync(TextMatch, timeout?)` polls the match's `class`
-attribute: a string is the whole normalized class list, and an element with no
-`class` attribute matches no string, `""` included. `Expect.That(Browser)` has
-the older forms of all three.
+On a windowed screen, `Expect.That(screen).ToHaveTitleAsync(TextMatch, timeout?)`
+polls the screen's title on browser tabs, Electron windows, and desktop windows.
+`Expect.That(screen).ToHaveURLAsync(string or Regex, ignoreCase?, timeout?)` polls
+the URL on browser tabs and Electron windows (a desktop window is
+`UNSUPPORTED_CAPABILITY`). On a locator, `Expect.That(locator).ToHaveClassAsync(TextMatch, timeout?)`
+polls the match's `class` attribute on an engine that exposes DOM classes (web
+and Electron; desktop locators are `UNSUPPORTED_CAPABILITY`): a string is the
+whole normalized class list, and an element with no `class` attribute matches no
+string, `""` included. `Expect.That(WebContext)` has the older forms of all three.
 
 `AllTextContentsAsync()` does not wait. Wait for the page to confirm that the
 current list finished loading: polling the rows alone can pass before the

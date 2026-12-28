@@ -1360,7 +1360,8 @@ public sealed class ScreenExpect
 
     /// <summary>
     /// Waits for the screen's URL to equal <paramref name="expected"/>, resolved against the base URL, or to match it. Both sides are compared
-    /// normalized. <paramref name="ignoreCase"/> compares a string without case and adds the <c>i</c> flag to a <see cref="Regex"/>; false removes it.
+    /// normalized, without the URL's text fragment directive (the part after <c>:~:</c> in the fragment). <paramref name="ignoreCase"/> compares a
+    /// string without case and adds the <c>i</c> flag to a <see cref="Regex"/>; false removes it.
     /// A relative string with no base URL is <c>APP_URL_REQUIRED</c> on a target that navigates and <c>INVALID_ARGUMENT</c> on one that does not, as on
     /// Electron. A screen whose engine declares no URL is <c>UNSUPPORTED_CAPABILITY</c>. Upstream's <c>expect(screen).toHaveURL</c>.
     /// </summary>
@@ -1376,7 +1377,7 @@ public sealed class ScreenExpect
     }
 
     /// <summary>
-    /// Waits for the screen's URL to match <paramref name="expected"/>, tested against the complete URL.
+    /// Waits for the screen's URL to match <paramref name="expected"/>, tested against the URL without its text fragment directive.
     /// <paramref name="ignoreCase"/> true adds <see cref="RegexOptions.IgnoreCase"/> to the pattern, and false removes it. See
     /// <see cref="ToHaveURLAsync(string, bool?, TimeSpan?, CancellationToken)"/>.
     /// </summary>
@@ -1393,9 +1394,10 @@ public sealed class ScreenExpect
     }
 
     /// <summary>
-    /// Waits for the screen's title to equal <paramref name="expected"/> after whitespace normalization, or to match it: the document's title, or
-    /// the OS window's when the document has none. On a windowed screen (a browser tab, an Electron window, or a desktop window). A screen that is not
-    /// windowed is <c>UNSUPPORTED_CAPABILITY</c>. Upstream's <c>expect(screen).toHaveTitle</c>.
+    /// Waits for the screen's title to equal <paramref name="expected"/> after whitespace normalization, or to match it: the document's title, or,
+    /// on an engine that reports a window title such as Electron or desktop, the OS window's when the document has none. A web tab returns its
+    /// document title alone. On a windowed screen (a browser tab, an Electron window, or a desktop window). A screen that is not windowed is
+    /// <c>UNSUPPORTED_CAPABILITY</c>. Upstream's <c>expect(screen).toHaveTitle</c>.
     /// </summary>
     public Task ToHaveTitleAsync(
         TextMatch expected,
@@ -1555,6 +1557,11 @@ public sealed class ScreenExpect
                 )
                 .ConfigureAwait(false);
             _screen.NotifyVerified();
+        }
+        catch (TestException)
+        {
+            _screen.NotifyFailed();
+            throw;
         }
         catch (EngineException cause)
         {

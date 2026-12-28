@@ -340,12 +340,13 @@ A task the test body starts and never awaits fails the test when it faults, as u
   machine with no files of its own, `ignoreSnapshots` (or
   `E2E_IGNORE_SNAPSHOTS=1`) passes every call without comparing: the call
   still checks its arguments, `.Not` passes too, and nothing is written.
-- `Expect.That(Screen).ToHaveURLAsync("/about")` (a string, or a `Regex`) and
-  `ToHaveTitleAsync` poll the screen's URL and title on browser tabs, Electron windows, and
-  desktop windows. `Expect.That(locator).ToHaveClassAsync("card active")` waits for the
-  locator's `class` attribute: a string is the whole normalized class list, a `Regex` is
-  tested against it. `Expect.That(WebContext)` has the older `ToHaveURLAsync`,
-  `ToHaveTitleAsync`, and `ToHaveClassAsync(locator, ...)` forms.
+- `Expect.That(Screen).ToHaveTitleAsync` polls a screen's title on browser tabs, Electron
+  windows, and desktop windows. `Expect.That(Screen).ToHaveURLAsync` (a string, or a `Regex`)
+  polls the URL on browser tabs and Electron windows; on a desktop window it is
+  `UNSUPPORTED_CAPABILITY`. `Expect.That(locator).ToHaveClassAsync("card active")` polls the
+  locator's `class` attribute on an engine with DOM classes (web and Electron): a string is
+  the whole normalized class list, a `Regex` is tested against it. `Expect.That(WebContext)`
+  has the older `ToHaveURLAsync`, `ToHaveTitleAsync`, and `ToHaveClassAsync(locator, ...)` forms.
 - `Expect.That(locator, message)`, `Expect.That(screen, message)`, and their
   `Expect.Soft` forms open each assertion failure with the message.
 - `Expect.Soft(locator)` and `Expect.Soft(screen)` record a failure and let the
