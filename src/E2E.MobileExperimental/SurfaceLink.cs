@@ -25,6 +25,7 @@ internal sealed class DriverLink(Func<Action<string, double>?> timing, TimeProvi
 
     public bool SeesFrames => Driver?.Session.Device.Kind is DeviceKind.Simulator or DeviceKind.Emulator;
 
+    [SlopwatchSuppress("SW003", "As upstream: a listener's failure is not the device's, and is dropped")]
     public static void TellHarness(Action call)
     {
         ArgumentNullException.ThrowIfNull(call);
