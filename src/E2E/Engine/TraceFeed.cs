@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json;
 using Microsoft.Playwright;
 
 namespace E2E.Engine;
@@ -104,8 +105,11 @@ internal sealed class TraceFeed
             {
                 var budget = new OperationBudget(EnvironmentTimeout, "user agent", CancellationToken.None, _clock);
                 facts["user agent"] = await budget
-                    .WithinAsync(page.EvaluateAsync<string>("navigator.userAgent"))
-                    .ConfigureAwait(false);
+                    .WithinAsync(PageWorld.PageEvaluateAsync<JsonElement?>(page, "() => navigator.userAgent"))
+                    .ConfigureAwait(false)
+                    is { } userAgent
+                    ? userAgent.GetString() ?? ""
+                    : "";
             }
             catch (Exception)
             {
