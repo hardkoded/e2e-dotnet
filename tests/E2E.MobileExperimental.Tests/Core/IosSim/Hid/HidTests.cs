@@ -17,6 +17,17 @@ public sealed class HidTests
     private const uint ReceiveRightKind = 1;
     private const uint MakeSend = 20;
 
+    [Fact]
+    public void a_point_turns_back_to_the_upright_screen()
+    {
+        var screen = new ViewportSize(390, 844);
+        Point Turned(Orientation orientation) => CoreHid.Upright(new Point(100, 30), orientation, screen);
+        Assert.Equal(new Point(100, 30), Turned(Orientation.Portrait));
+        Assert.Equal(new Point(290, 814), Turned(Orientation.PortraitUpsideDown));
+        Assert.Equal(new Point(360, 100), Turned(Orientation.LandscapeLeft));
+        Assert.Equal(new Point(30, 744), Turned(Orientation.LandscapeRight));
+    }
+
     [FactMac]
     public void a_send_right_is_given_back_when_its_message_failed_too()
     {

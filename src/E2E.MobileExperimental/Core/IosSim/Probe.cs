@@ -12,8 +12,7 @@ namespace E2E.MobileExperimental.Core.IosSim;
 
 internal static class Probe
 {
-    private const string CoreSimulatorInfo =
-        "/Library/Developer/PrivateFrameworks/CoreSimulator.framework/Resources/Info.plist";
+    private const string Info = "/Library/Developer/PrivateFrameworks/CoreSimulator.framework/Resources/Info.plist";
 
     public static IReadOnlyList<DoctorCheck> Run(string? deviceId)
     {
@@ -113,7 +112,7 @@ internal static class Probe
 
     private static DoctorCheck CoreSimulator()
     {
-        var version = PlistText(CoreSimulatorInfo, "CFBundleVersion") ?? "an unknown version";
+        var version = PlistText(Info, "CFBundleVersion") ?? "an unknown version";
         // Private methods come and go with Xcode, and each is needed for what it is named after.
         (string What, string Selector)[] needed =
         [

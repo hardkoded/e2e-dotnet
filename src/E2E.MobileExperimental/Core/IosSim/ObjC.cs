@@ -40,16 +40,13 @@ internal sealed class Id
 /// <summary>One argument of a message, as the bytes of its C value. .NET-only: <c>msg_send!</c> takes them typed.</summary>
 internal readonly struct Arg
 {
-    private Arg(long low, long high = 0, object? keep = null)
+    private Arg(long value, object? keep = null)
     {
-        Low = low;
-        High = high;
+        Value = value;
         Keep = keep;
     }
 
-    public long Low { get; }
-
-    public long High { get; }
+    public long Value { get; }
 
     /// <summary>What must not be collected while the message is on its way.</summary>
     public object? Keep { get; }
@@ -71,9 +68,6 @@ internal readonly struct Arg
     public static implicit operator Arg(ulong value) => new(unchecked((long)value));
 
     public static implicit operator Arg(double value) => new(BitConverter.DoubleToInt64Bits(value));
-
-    /// <summary>A structure of two 64-bit words, such as an <c>NSRange</c>.</summary>
-    public static Arg Pair(long first, long second) => new(first, second);
 }
 
 /// <summary>What a message answered, as the bytes of its C value.</summary>
@@ -202,8 +196,7 @@ internal static class ObjC
         var values = new long[(arguments.Length * 2) + 2];
         for (var index = 0; index < arguments.Length; index++)
         {
-            values[index * 2] = arguments[index].Low;
-            values[(index * 2) + 1] = arguments[index].High;
+            values[index * 2] = arguments[index].Value;
         }
 
         var answer = arguments.Length * 2;
