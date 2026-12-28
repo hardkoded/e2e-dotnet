@@ -4,6 +4,7 @@
 
 using System.Text;
 using System.Text.Json.Nodes;
+using E2E.Engine;
 using Microsoft.Extensions.Time.Testing;
 
 namespace E2E.Tests.SessionEnvelope;
@@ -27,7 +28,8 @@ public abstract class SessionEnvelopeKit : IDisposable
     internal static JsonNode? Decoded(byte[] data) => JsonNode.Parse(Encoding.UTF8.GetString(data));
 
     /// <summary>The state every case saves.</summary>
-    internal static EngineStorageData Cookies() => new(Encoded("""{"cookies":[{"name":"sid","value":"abc"}]}"""));
+    internal static EngineStorageData Cookies() =>
+        new(Blob.FromBytes(Encoded("""{"cookies":[{"name":"sid","value":"abc"}]}""")));
 
     public void Dispose()
     {

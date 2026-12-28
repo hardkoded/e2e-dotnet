@@ -159,7 +159,7 @@ public sealed class RoundTripFixture : SessionFixtureBase
         Assert.Single(Spy.Restored);
         Assert.Equal(
             "playwright-storage-state",
-            (string?)JsonNode.Parse(Encoding.UTF8.GetString(Spy.Restored[0].Data))!["format"]
+            (string?)JsonNode.Parse(Encoding.UTF8.GetString(await Spy.Restored[0].Data.ToArrayAsync()))!["format"]
         );
     }
 }

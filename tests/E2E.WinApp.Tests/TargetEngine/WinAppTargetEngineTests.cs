@@ -120,7 +120,7 @@ public sealed class WinAppTargetEngineTests
                 new EngineStartOptions<WinAppWorkerData>
                 {
                     ProjectRoot = Harness.Root,
-                    OnNotice = _ => { },
+                    OnEvent = _ => { },
                     App = new EngineAppInfo { AppPath = "bin/Desk.exe", BundleId = "Desk" },
                 }
             );

@@ -89,13 +89,15 @@ public sealed class WebEngineStateTests
         int version = 1
     ) =>
         new(
-            Encoding.UTF8.GetBytes(
-                new JsonObject
-                {
-                    ["format"] = format,
-                    ["version"] = version,
-                    ["state"] = state?.DeepClone(),
-                }.ToJsonString()
+            Blob.FromBytes(
+                Encoding.UTF8.GetBytes(
+                    new JsonObject
+                    {
+                        ["format"] = format,
+                        ["version"] = version,
+                        ["state"] = state?.DeepClone(),
+                    }.ToJsonString()
+                )
             )
         );
 
@@ -151,7 +153,10 @@ public sealed class WebEngineStateTests
         await using var session = await StartAsync("http://127.0.0.1:1/");
 
         var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            session.RestoreStateAsync(new EngineStorageData(Encoding.UTF8.GetBytes("not json")), CancellationToken.None)
+            session.RestoreStateAsync(
+                new EngineStorageData(Blob.FromBytes(Encoding.UTF8.GetBytes("not json"))),
+                CancellationToken.None
+            )
         );
         Assert.Equal("SESSION_INVALID", error.Code);
         Assert.Equal("the stored browser storage is not JSON", error.Message);
@@ -189,8 +194,10 @@ public sealed class WebEngineStateTests
         {
             await session.RestoreStateAsync(
                 new EngineStorageData(
-                    Encoding.UTF8.GetBytes(
-                        $$"""{"format":"playwright-storage-state","version":{{version}},"state":{{empty}}}"""
+                    Blob.FromBytes(
+                        Encoding.UTF8.GetBytes(
+                            $$"""{"format":"playwright-storage-state","version":{{version}},"state":{{empty}}}"""
+                        )
                     )
                 ),
                 CancellationToken.None
@@ -198,7 +205,11 @@ public sealed class WebEngineStateTests
         }
 
         var captured = JsonNode
-            .Parse(Encoding.UTF8.GetString((await session.CaptureStateAsync(CancellationToken.None)).Data))!
+            .Parse(
+                Encoding.UTF8.GetString(
+                    await (await session.CaptureStateAsync(CancellationToken.None)).Data.ToArrayAsync()
+                )
+            )!
             .AsObject();
         Assert.Equal(2, (int?)captured["version"]);
     }

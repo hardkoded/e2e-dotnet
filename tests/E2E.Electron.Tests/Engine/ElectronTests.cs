@@ -33,7 +33,7 @@ public sealed class ElectronTests
             {
                 var worker = await ElectronEngine
                     .Create(new ElectronOptions { ExecutablePath = Environment.ProcessPath })
-                    .Start!(new EngineStartOptions<object> { ProjectRoot = root.FullName, OnNotice = _ => { } });
+                    .Start!(new EngineStartOptions<object> { ProjectRoot = root.FullName, OnEvent = _ => { } });
                 return new Started(worker, root);
             }
             catch
@@ -117,7 +117,7 @@ public sealed class ElectronTests
                 Headed = false,
                 MaxWorkers = 4,
                 Signal = CancellationToken.None,
-                OnNotice = _ => { },
+                OnEvent = _ => { },
             }
         );
         Assert.Null(prepared.Workers);

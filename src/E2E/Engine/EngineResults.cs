@@ -2,6 +2,9 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
+using System.Text.RegularExpressions;
+
 namespace E2E.Engine;
 
 /// <summary>
@@ -10,6 +13,43 @@ namespace E2E.Engine;
 /// </summary>
 public static class EngineResults
 {
+    /// <summary>An ISO-8601 date and time with a zone, as <c>Date.prototype.toISOString</c> and most engines write it. Upstream's <c>ISO_TIME</c>.</summary>
+    private static readonly Regex IsoTime = new(
+        @"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})\z",
+        RegexOptions.CultureInvariant,
+        TimeSpan.FromSeconds(1)
+    );
+
+    /// <summary>
+    /// What <c>storage.get</c> returned, held to its shape, so a wrong one fails where the engine built it, not in the session store. Upstream's
+    /// <c>checkStorage</c>.
+    /// </summary>
+    /// <exception cref="EngineException"><c>ENGINE_FAILURE</c>: no storage, no data, or an expiry that is not an ISO-8601 time.</exception>
+    internal static EngineStorageData CheckStorage(EngineStorageData? value, string engineName)
+    {
+        EngineException Invalid(string what) =>
+            new(EngineErrorCodes.EngineFailure, $"engine {engineName}: storage.get() {what}", retryable: false);
+        if (value is null)
+        {
+            throw Invalid("must return { data, expiresAt? }");
+        }
+
+        if (value.Data is null)
+        {
+            throw Invalid("returned data of type null, not a Blob");
+        }
+
+        if (
+            value.ExpiresAt is { } expiresAt
+            && !(IsoTime.IsMatch(expiresAt) && DateTimeOffset.TryParse(expiresAt, CultureInfo.InvariantCulture, out _))
+        )
+        {
+            throw Invalid("returned an expiresAt that is not an ISO-8601 time");
+        }
+
+        return value;
+    }
+
     /// <summary>
     /// An <c>Extend</c> result held to its shape, so a wrong one fails where the engine built it, not as a missing member later. Upstream's
     /// <c>checkExtension</c>.

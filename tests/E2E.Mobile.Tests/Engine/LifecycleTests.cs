@@ -272,7 +272,7 @@ public sealed class LifecycleTests
                     ProjectRoot = leased.Root,
                     App = new EngineAppInfo { BundleId = "Settings" },
                     MaxWorkers = 1,
-                    OnNotice = _ => { },
+                    OnEvent = _ => { },
                 }
             );
             var leasedWorker = await leasedEngine.Start!(
@@ -282,7 +282,7 @@ public sealed class LifecycleTests
                     Worker = Assert.Single(preparedLease.Workers!),
                     GetReservedResources = _ =>
                         throw new InvalidOperationException("leased devices never query local reservations"),
-                    OnNotice = _ => { },
+                    OnEvent = _ => { },
                 }
             );
             cleanups.Add(() => leasedWorker.Dispose(Cleanup()));
@@ -431,7 +431,7 @@ public sealed class LifecycleTests
             {
                 ProjectRoot = harness.Root,
                 Worker = worker,
-                OnNotice = _ => { },
+                OnEvent = _ => { },
             }
         );
 
@@ -450,7 +450,7 @@ public sealed class LifecycleTests
                 ProjectRoot = h.Root,
                 App = new EngineAppInfo { BundleId = "Settings" },
                 MaxWorkers = 1,
-                OnNotice = _ => { },
+                OnEvent = _ => { },
             }
         );
         var warmed = h.Fake.Methods().Count;
@@ -492,7 +492,7 @@ public sealed class LifecycleTests
                 ProjectRoot = h.Root,
                 App = new EngineAppInfo { BundleId = "Settings" },
                 MaxWorkers = 1,
-                OnNotice = _ => { },
+                OnEvent = _ => { },
             }
         );
         var second = await StartWorker(engine, h, Assert.Single(preparedSecond.Workers!));

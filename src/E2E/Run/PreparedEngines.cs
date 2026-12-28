@@ -287,7 +287,7 @@ internal sealed class PreparedEngines
         var demand = Demand(slots, result.Limit);
         if (result.Workers.Count > demand && demand > 0)
         {
-            (notice ?? ((line, _) => options.OnNotice(line)))(
+            (notice ?? ((line, _) => options.OnEvent(new EngineEvent.Notice(line))))(
                 $"engine {engine.Name} provisioned {result.Workers.Count} resources for a demand of {demand}. Using the first {demand}",
                 NoticeLevel.Warning
             );
@@ -1074,7 +1074,7 @@ internal sealed class PreparedEngines
                     MaxWorkers = slots,
                     App = app,
                     Headed = scope.Headed,
-                    OnNotice = log,
+                    OnEvent = notice => log(notice.Message),
                     Signal = hookToken,
                     ReservedResources = ReservedResourcesOf(platform, scope.ReservedResources),
                     Overrides = scope.Overrides,
@@ -1145,7 +1145,7 @@ internal sealed class PreparedEngines
                         MaxWorkers = slots,
                         App = app,
                         Headed = scope.Headed,
-                        OnNotice = log,
+                        OnEvent = notice => log(notice.Message),
                         Signal = hookToken,
                         LeasesPerAttempt = scope.LeasesPerAttempt,
                         ReservedResources = ReservedResourcesOf(engine.Name, scope.ReservedResources),

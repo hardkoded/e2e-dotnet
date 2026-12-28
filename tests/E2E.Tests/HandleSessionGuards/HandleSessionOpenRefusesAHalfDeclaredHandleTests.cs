@@ -89,7 +89,10 @@ public sealed class HandleSessionOpenRefusesAHalfDeclaredHandleTests
                 "storage without set",
                 new EngineSessionHandle
                 {
-                    Storage = new EngineStorage { Get = _ => Task.FromResult(new EngineStorageData([])) },
+                    Storage = new EngineStorage
+                    {
+                        Get = _ => Task.FromResult(new EngineStorageData(Blob.FromBytes([]))),
+                    },
                 },
                 "declares storage without storage.set()",
             ],
@@ -169,7 +172,7 @@ public sealed class HandleSessionOpenRefusesAHalfDeclaredHandleTests
     private static async Task<EngineSessionHandle> OpenOverAsync(EngineSessionHandle members, List<string> disposed)
     {
         var engine = ToyEngine(members, disposed);
-        var worker = await EngineManifest.StartAsync(engine, new EngineStartOptions<object?> { OnNotice = _ => { } });
+        var worker = await EngineManifest.StartAsync(engine, new EngineStartOptions<object?> { OnEvent = _ => { } });
         return await EngineSessionFactory.OpenHandleAsync(worker, engine.Name, new EngineOpenOptions());
     }
 
@@ -206,7 +209,7 @@ public sealed class HandleSessionOpenRefusesAHalfDeclaredHandleTests
                 },
                 Storage = new EngineStorage
                 {
-                    Get = _ => Task.FromResult(new EngineStorageData([1])),
+                    Get = _ => Task.FromResult(new EngineStorageData(Blob.FromBytes([1]))),
                     Set = (_, _) => Task.CompletedTask,
                 },
                 Artifacts = new EngineArtifacts
@@ -263,7 +266,7 @@ public sealed class HandleSessionOpenRefusesAHalfDeclaredHandleTests
                 Version = "1",
                 Platform = "none",
             },
-            new EngineStartOptions<object?> { OnNotice = _ => { } }
+            new EngineStartOptions<object?> { OnEvent = _ => { } }
         );
         var handle = await EngineSessionFactory.OpenHandleAsync(empty, "toy", new EngineOpenOptions());
         Assert.Null(handle.Observe);

@@ -98,20 +98,20 @@ The run asked for a visible surface (`--headed`).
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
-<a id="E2E_Engine_EngineStartOptions_1_OnNotice_"></a>
-<a id="E2E_Engine_EngineStartOptions_1_OnNotice"></a>
+<a id="E2E_Engine_EngineStartOptions_1_OnEvent_"></a>
+<a id="E2E_Engine_EngineStartOptions_1_OnEvent"></a>
 
-### OnNotice
+### OnEvent
 
 
 ```csharp
-public required Action<string> OnNotice { get; init; }
+public required Action<EngineEvent.Notice> OnEvent { get; init; }
 ```
 
 
 One `notice`: a line of progress, streamed to the reporter. Keep secrets out of it.
 
-**Value:** [Action&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
+**Value:** [Action&lt;EngineEvent.Notice&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
 
 <a id="E2E_Engine_EngineStartOptions_1_Overrides_"></a>
 <a id="E2E_Engine_EngineStartOptions_1_Overrides"></a>

@@ -161,7 +161,7 @@ public sealed class DesktopTests : EngineTestBase
                 App = new EngineAppInfo(),
                 Env = new Dictionary<string, string?>(),
                 Headed = false,
-                Log = _ => { },
+                OnEvent = _ => { },
             }
         );
         Assert.Equal([new EngineDoctorCheck("platform", EngineDoctorStatus.Fail, message)], doctor);
@@ -182,7 +182,7 @@ public sealed class DesktopTests : EngineTestBase
             RunId = "run",
             TargetName = "mac",
             MaxWorkers = workers,
-            OnNotice = _ => { },
+            OnEvent = _ => { },
         };
 
     [Fact]

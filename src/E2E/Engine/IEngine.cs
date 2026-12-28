@@ -1376,8 +1376,8 @@ public sealed record EngineDoctorInfo
     /// <summary>Whether the run would show the surface (<c>--headed</c>).</summary>
     public required bool Headed { get; init; }
 
-    /// <summary>Reports one line of progress; <c>e2e doctor</c> prints it to stderr.</summary>
-    public required Action<string> Log { get; init; }
+    /// <summary>One <c>notice</c>: a line of progress, which <c>e2e doctor</c> prints to stderr.</summary>
+    public required Action<EngineEvent.Notice> OnEvent { get; init; }
 
     /// <summary>
     /// Upstream's <c>signal</c>: aborts when the host abandons the call. Set when the info crosses the engine protocol; a hook the host calls

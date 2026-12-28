@@ -52,8 +52,7 @@ public sealed class AndroidStateCaptureAndRestoreTests : StateTestBase
             StateHarness.Of(StateCall())
         );
         Assert.True(h.Fake.LastArgs("apps.open")!["relaunch"]!.GetValue<bool>());
-        // The blob is gzip: the port's EngineStorageData carries bytes, with no media type of its own.
-        Assert.True(state.Data[0] == 0x1f && state.Data[1] == 0x8b);
+        Assert.Equal("application/gzip", state.Data.Type);
         var stopIdx = mock.Calls.FindIndex(c =>
             c.Contains("am force-stop --user 0 com.example.app", StringComparison.Ordinal)
         );

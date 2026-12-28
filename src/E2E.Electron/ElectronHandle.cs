@@ -169,8 +169,11 @@ internal sealed class ElectronHandle
             _ => null,
         };
 
-    /// <summary>The handle over the surface: a plain record of its operations, so core reads its capabilities off what it declares and nothing else.</summary>
-    private EngineSessionHandle Build() =>
+    /// <summary>
+    /// The handle over the surface: a plain record of its operations, so core reads its capabilities off what it declares and nothing else.
+    /// Upstream's <c>electronHandle(surface)</c>, which its unit tests call on a surface no attempt started.
+    /// </summary>
+    internal EngineSessionHandle Build() =>
         new()
         {
             Observe = (options, call) => _surface.ObserveAsync(Operation(call), options),

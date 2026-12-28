@@ -452,7 +452,7 @@ public sealed record EnginePrepareOptions
     public object? Overrides { get; init; }
 
     /// <summary>One <c>notice</c>: a line of progress, streamed to the reporter.</summary>
-    public required Action<string> OnNotice { get; init; }
+    public required Action<EngineEvent.Notice> OnEvent { get; init; }
 }
 
 /// <summary>What <see cref="Engine{TWorkerData}.Prepare"/> provisioned (upstream's <c>EnginePrepareResult</c>).</summary>
@@ -518,7 +518,7 @@ public sealed record EngineStartOptions<TWorkerData>
     public CancellationToken Signal { get; init; }
 
     /// <summary>One <c>notice</c>: a line of progress, streamed to the reporter. Keep secrets out of it.</summary>
-    public required Action<string> OnNotice { get; init; }
+    public required Action<EngineEvent.Notice> OnEvent { get; init; }
 }
 
 /// <summary>
@@ -630,7 +630,7 @@ public sealed record Engine<TWorkerData> : IEngineDefinition, IErasedEngine
                             Overrides = options.Overrides,
                             GetReservedResources = options.GetReservedResources,
                             Signal = options.Signal,
-                            OnNotice = options.OnNotice,
+                            OnEvent = options.OnEvent,
                         }
                     )
                 : null,

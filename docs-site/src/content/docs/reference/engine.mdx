@@ -309,7 +309,7 @@ public Task<IReadOnlyList<EngineDoctorCheck>> DoctorAsync(EngineDoctorInfo info,
     Task.FromResult<IReadOnlyList<EngineDoctorCheck>>([new EngineDoctorCheck("toolchain", EngineDoctorStatus.Pass, "toolchain 4.1")]);
 ```
 
-`e2e doctor` gives the call 30 seconds and cancels its token then, or when interrupted. A throw becomes one failed `engine` check. `EngineDoctorCheck(Id, Status, Message)` takes an id in kebab case (`browser`, `toolchain`; `node`, `config`, `runtime`, `engine`, and `model` are `e2e doctor`'s own) and an `EngineDoctorStatus` of `Pass`, `Warn` (something a run handles on its own, slower), `Fail`, or `Skip`. `EngineDoctorInfo` carries `TargetName`, `ProjectRoot`, `App` (an `EngineAppInfo`), `Env`, `Headed`, and `Log`.
+`e2e doctor` gives the call 30 seconds and cancels its token then, or when interrupted. A throw becomes one failed `engine` check. `EngineDoctorCheck(Id, Status, Message)` takes an id in kebab case (`browser`, `toolchain`; `node`, `config`, `runtime`, `engine`, and `model` are `e2e doctor`'s own) and an `EngineDoctorStatus` of `Pass`, `Warn` (something a run handles on its own, slower), `Fail`, or `Skip`. `EngineDoctorInfo` carries `TargetName`, `ProjectRoot`, `App` (an `EngineAppInfo`), `Env`, `Headed`, and `OnEvent`, which takes an `EngineEvent.Notice` for each line of progress.
 
 #### ReplayProfile
 
@@ -660,7 +660,7 @@ public Task RestoreStateAsync(EngineStorageData state, CancellationToken cancell
 
 Snapshots are credentials: cookies, tokens, and storage that authenticate the app under test. An engine must not persist, cache, or log a snapshot on its own, must not echo snapshot contents in an error message, and must treat `RestoreStateAsync` as a replacement, never a merge, so a restored session cannot leak into the next attempt.
 
-`EngineStorageData(Data, ExpiresAt)` is an opaque payload: `Data` is a `byte[]`, the port's Blob equivalent, which the harness never inspects; it encrypts the bytes at rest and binds them to the engine, its version, the platform, and the app. An engine that versions its own snapshot writes that envelope inside its bytes, as the web engine does. `ExpiresAt` is an ISO-8601 time from which the storage is known to be invalid, when the engine declares one.
+`EngineStorageData(Data, ExpiresAt)` is an opaque payload: `Data` is a `Blob` (`Blob.FromBytes(bytes)`, read with `await data.ToArrayAsync()`), which the harness never inspects; `context.Storage.GetAsync()` hands it to a test, and the harness encrypts its bytes at rest and binds them to the engine, its version, the platform, and the app. Core reads what `Storage.Get` returns into memory, so a file-backed `Blob` needs to last only until the call ends. An engine that versions its own snapshot writes that envelope inside its bytes, as the web engine does. `ExpiresAt` is an ISO-8601 time from which the storage is known to be invalid, when the engine declares one.
 
 ### Artifacts
 
@@ -739,8 +739,8 @@ Upstream's engine contract 2 is a clean break with no support for contract 1, an
 
 | Step | Gets | Returns |
 | --- | --- | --- |
-| `Prepare` | `EnginePrepareOptions`: `RunId`, `TargetName`, `App`, `Env`, `ProjectRoot`, `Headed`, `MaxWorkers`, `Signal`, `ReservedResources`, `Overrides`, `OnNotice` | `EnginePrepareResult<TWorkerData>`: `Workers` (JSON values, at most `MaxWorkers`), `Dispose` |
-| `Start` | `EngineStartOptions<TWorkerData>`: `Worker` (its own entry), `App`, `Env`, `ProjectRoot`, `Headed`, `Overrides`, `Signal`, `OnNotice` | `EngineWorker` |
+| `Prepare` | `EnginePrepareOptions`: `RunId`, `TargetName`, `App`, `Env`, `ProjectRoot`, `Headed`, `MaxWorkers`, `Signal`, `ReservedResources`, `Overrides`, `OnEvent` | `EnginePrepareResult<TWorkerData>`: `Workers` (JSON values, at most `MaxWorkers`), `Dispose` |
+| `Start` | `EngineStartOptions<TWorkerData>`: `Worker` (its own entry), `App`, `Env`, `ProjectRoot`, `Headed`, `Overrides`, `Signal`, `OnEvent` | `EngineWorker` |
 | `EngineWorker.Open` | `EngineOpenOptions`: `AttemptId`, `BasicAuth`, `Traced`, `OnEvent`, `Signal`, `Overrides` | `EngineSessionHandle`. Called again for `context.CreateAsync()` |
 
 Each step is torn down with `Dispose(EngineDisposeOptions)`: `Signal`, `Timeout` (the cleanup budget left when the dispose starts), and `ReuseSignal` (while it is not canceled, keep the lease for the replacement worker; it cancels when the run revokes the permission).
@@ -770,11 +770,11 @@ A handle with no `Dispose` fails the attempt with `ENGINE_FAILURE`, and so does 
 
 ### Events
 
-`OnEvent` on `EngineOpenOptions` hears `EngineEvent.Notice` (progress), `Console`, `PageError`, `Network`, `System`, `Navigation`, `Download`, and `Failure` (upstream's `{ type: 'error' }`: a failure no step awaited). There is no `OnError`. `Prepare` and `Start` take `OnNotice` for progress.
+`OnEvent` on `EngineOpenOptions` hears `EngineEvent.Notice` (progress), `Console`, `PageError`, `Network`, `System`, `Navigation`, `Download`, and `Failure` (upstream's `{ type: 'error' }`: a failure no step awaited). There is no `OnError`. `Prepare`, `Start`, and `Doctor` take an `OnEvent` too, which hears `EngineEvent.Notice` only: `options.OnEvent(new EngineEvent.Notice("booting devices"))`.
 
 ### Binary data
 
-Binary data is a `Blob`, and no file path crosses the contract. `Artifacts.Screenshot` returns a PNG `Blob`, a recorded `VideoFile` holds `Data` as a `Blob`, and a `Download` event carries `Data` as a `Blob`. `EngineStorageData.Data` is a `byte[]` in the port. `ProviderRecordingTarget.Dir` is the engine's own directory the provider's recording is saved into.
+Binary data is a `Blob`, and no file path crosses the contract. `Artifacts.Screenshot` returns a PNG `Blob`, a recorded `VideoFile` holds `Data` as a `Blob`, a `Download` event carries `Data` as a `Blob`, and `EngineStorageData.Data` is a `Blob`. `ProviderRecordingTarget.Dir` is the engine's own directory the provider's recording is saved into.
 
 ### Validate
 

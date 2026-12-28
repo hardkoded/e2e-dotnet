@@ -952,7 +952,7 @@ public sealed class CoreTests : IAsyncLifetime
         Assert.Equal(3, fake.RestoredStates.Count);
         foreach (var restored in fake.RestoredStates)
         {
-            Assert.Equal("""{"ok":true}""", Encoding.UTF8.GetString(restored.Data));
+            Assert.Equal("""{"ok":true}""", Encoding.UTF8.GetString(await restored.Data.ToArrayAsync()));
         }
 
         // Upstream's context.storage.set('saved'): the .NET port's typed storage always passes, so the refusal stands for a null.

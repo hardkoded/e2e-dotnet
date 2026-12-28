@@ -255,7 +255,7 @@ public sealed class DoctorTests : IDisposable
             App = new EngineAppInfo { BundleId = harness.App.BundleId, AppPath = harness.App.AppPath },
             Env = new Dictionary<string, string?>(),
             Headed = false,
-            Log = _ => { },
+            OnEvent = _ => { },
         };
 
     internal const string DaemonVersion = "0.22.11";

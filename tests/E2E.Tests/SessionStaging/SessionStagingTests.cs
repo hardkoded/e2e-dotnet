@@ -13,7 +13,9 @@ namespace E2E.Tests.SessionStaging;
 /// </summary>
 public sealed class SessionStagingTests
 {
-    private static readonly EngineStorageData State = new(Encoding.UTF8.GetBytes("""{"stored":"token"}"""));
+    private static readonly EngineStorageData State = new(
+        Blob.FromBytes(Encoding.UTF8.GetBytes("""{"stored":"token"}"""))
+    );
 
     private static readonly IReadOnlyList<(string Name, string Value)> Secrets = [("token", "s3cret")];
 

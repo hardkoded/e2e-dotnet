@@ -18,7 +18,7 @@ public sealed class DesktopSurfaceDoctorTests : SurfaceTestBase
             App = app,
             Env = new Dictionary<string, string?>(),
             Headed = false,
-            Log = _ => { },
+            OnEvent = _ => { },
         };
 
     private static DesktopSurface SurfaceOver(Func<IDesktopDriver> load) =>

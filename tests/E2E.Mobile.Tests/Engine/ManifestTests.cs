@@ -114,7 +114,7 @@ public sealed class ManifestTests : StateTestBase
                     MaxWorkers = 1,
                     ProjectRoot = h.Root,
                     App = new EngineAppDeclaration { BundleId = "com.example.app" },
-                    OnNotice = _ => { },
+                    OnEvent = _ => { },
                 }
             );
             cleanups.Add(() => prepared.Dispose!(cleanup));
