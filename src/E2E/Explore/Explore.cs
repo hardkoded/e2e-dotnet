@@ -874,20 +874,14 @@ public static class Explore
         var path = options.ConfigPath is null ? E2EConfig.Find(cwd) : Path.GetFullPath(options.ConfigPath, cwd);
         if (path is null)
         {
-            throw new ConfigurationException(
-                "CONFIG_NOT_FOUND",
-                "no " + E2EConfig.FileName + " found from " + cwd + " upward; create one"
-            );
+            throw E2EConfig.MissingConfigError(cwd);
         }
 
         if (!File.Exists(path))
         {
             throw options.ConfigPath is { } explicitPath
                 ? E2EConfig.ExplicitConfigNotFound(cwd, explicitPath, path)
-                : new ConfigurationException(
-                    "CONFIG_NOT_FOUND",
-                    "no " + E2EConfig.FileName + " found from " + cwd + " upward; create one"
-                );
+                : E2EConfig.MissingConfigError(cwd);
         }
 
         return E2EConfig.Load(path);

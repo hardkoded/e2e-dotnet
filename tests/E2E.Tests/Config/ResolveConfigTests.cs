@@ -336,10 +336,30 @@ public sealed class ResolveConfigTests
     public void Requires_targets_to_be_a_non_empty_array_and_defaults_the_web_target_without_them()
     {
         var error = Assert.Throws<ConfigurationException>(() => E2EConfig.Parse("""{ "targets": {} }""", Root, Env()));
-        Assert.Contains("targets must be a non-empty array", error.Message, StringComparison.Ordinal);
+        Assert.Contains("targets must be a non-empty array, not an object", error.Message, StringComparison.Ordinal);
         var config = E2EConfig.Parse("{}", Root, Env());
         Assert.Equal("web", config.Target.Name);
         Assert.Equal("web", config.Target.Platform);
+    }
+
+    /// <summary>Partial: the port has no <c>app</c> object here, and names the JSON key or the code option that does the job.</summary>
+    [Theory]
+    [InlineData("model", "agents: { \"default\": { \"model\":")]
+    [InlineData("browser", "browser is a web engine option")]
+    [InlineData("headless", "pass --headed on the CLI")]
+    [InlineData("viewport", "WebEngineOptions.Viewport")]
+    [InlineData("env", "Define.Server")]
+    [InlineData("globalSetup", "E2EConfig.WithService")]
+    [InlineData("globalTeardown", "E2EConfig.WithService")]
+    [InlineData("testIgnore", "dotnet test --filter")]
+    [InlineData("outputDir", "use output (default \".e2e\")")]
+    public void Partial_Rejects_unknown_removed_or_foreign_top_level_keys_with_guidance(string key, string guidance)
+    {
+        var error = Assert.Throws<ConfigurationException>(() =>
+            E2EConfig.Parse($$"""{ "{{key}}": true }""", Root, Env())
+        );
+        Assert.Contains("unknown config key \"" + key + "\"; ", error.Message, StringComparison.Ordinal);
+        Assert.Contains(guidance, error.Message, StringComparison.Ordinal);
     }
 
     /// <summary>Partial: the port checks the two app shapes it has, the object and its <c>url</c>.</summary>

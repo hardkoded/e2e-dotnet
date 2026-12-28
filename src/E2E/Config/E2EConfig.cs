@@ -30,7 +30,52 @@ public sealed class E2EConfig
         ["agent"] = "agents are named: agents: { \"default\": { \"model\": ... } }",
         ["timeouts"] =
             "timeouts are top-level milliseconds: timeout, launchTimeout, actionTimeout, assertionTimeout, cleanupTimeout",
+        ["testIgnore"] =
+            "there are no test globs: the test project decides which tests run, so filter with dotnet test --filter",
+        ["outputDir"] = "use output (default \".e2e\") to set the results directory",
+        ["model"] = "models belong on an agent: agents: { \"default\": { \"model\": ... } }",
+        ["browser"] = "browser is a web engine option, set in code: WebEngineOptions.BrowserName",
+        ["headless"] =
+            "runs are headless by default; pass --headed on the CLI, or set E2E_HEADLESS=0 for tests, to show the browser",
+        ["viewport"] = "viewport is a web engine option, set in code: WebEngineOptions.Viewport",
+        ["env"] =
+            "declare secrets / credentials, or start an app that needs environment variables in code with E2EConfig.WithService and Define.Server",
+        ["globalSetup"] =
+            "declare shared setup as a service in code with E2EConfig.WithService and Define.Service; use an [E2ESetup] test only to prepare named sessions",
+        ["globalTeardown"] = "run shared teardown when a service stops: E2EConfig.WithService and Define.Service",
     };
+
+    // Upstream's CONFIG_LOOKALIKES, in the port's terms: it loads only e2e.config.json, so upstream's script names are lookalikes here too.
+    private static readonly string[] ConfigLookalikes =
+    [
+        "e2e.config.ts",
+        "e2e.config.mts",
+        "e2e.config.js",
+        "e2e.config.mjs",
+        "e2e.config.cjs",
+        "e2e.config.cts",
+        "e2e.config.yaml",
+        "e2e.config.yml",
+        "e2e.config.tsx",
+        "e2e.config.jsx",
+        "e2e.config.json.json",
+        "e2e.json",
+        "e2e-config.json",
+        "e2e.conf.json",
+    ];
+
+    private static readonly string[] SkippedChildDirectories =
+    [
+        "node_modules",
+        "dist",
+        "build",
+        "out",
+        "coverage",
+        "bin",
+        "obj",
+    ];
+
+    private static readonly string[] MonorepoParents = ["apps", "packages"];
 
     // Upstream's REMOVED_TOP_LEVEL_KEYS: keys the runner used to accept, each mapped to what replaces it.
     private static readonly Dictionary<string, string> RemovedTopLevelKeys = new(StringComparer.Ordinal)
@@ -839,6 +884,101 @@ public sealed class E2EConfig
     }
 
     /// <summary>
+    /// The failure when no config is found from <paramref name="cwd"/> upward (upstream's <c>missingConfigError</c> in
+    /// <c>config/load.ts</c>). It names a lookalike file, or a config one or two directories down, when there is one.
+    /// <paramref name="nestedHint"/> words what to do with a nested one for a caller that takes no <c>--config</c>.
+    /// </summary>
+    internal static ConfigurationException MissingConfigError(
+        string cwd,
+        string alternative = "pass --config <path>",
+        Func<string, string>? nestedHint = null
+    )
+    {
+        var root = Path.GetFullPath(cwd);
+        var searched = "no " + FileName + " found in " + root + " or its parent directories";
+        if (ConfigLookalikes.FirstOrDefault(name => File.Exists(Path.Combine(root, name))) is { } lookalike)
+        {
+            return new ConfigurationException(
+                "CONFIG_NOT_FOUND",
+                searched
+                    + "; found "
+                    + lookalike
+                    + ", but only "
+                    + FileName
+                    + " is loaded: replace it with "
+                    + FileName
+                    + " holding { \"targets\": [...] }"
+            );
+        }
+
+        if (FindChildConfig(root) is { } nested)
+        {
+            var windows = OperatingSystem.IsWindows();
+            var how = nestedHint?.Invoke(nested)
+                ?? "run from "
+                    + Shell.ShellArgument(nested[..nested.LastIndexOf('/')], windows)
+                    + ", or pass --config "
+                    + Shell.ShellArgument(nested, windows);
+            return new ConfigurationException("CONFIG_NOT_FOUND", searched + "; found " + nested + ": " + how);
+        }
+
+        return new ConfigurationException(
+            "CONFIG_NOT_FOUND",
+            searched + "; run e2e init to create one, or " + alternative
+        );
+    }
+
+    /// <summary>
+    /// The first config in a child of <paramref name="root"/>, else in a child of <c>apps</c> or <c>packages</c>, as a
+    /// <c>/</c>-separated relative path. Upstream's <c>findChildConfig</c>.
+    /// </summary>
+    private static string? FindChildConfig(string root)
+    {
+        static string[] ChildDirectories(string directory)
+        {
+            try
+            {
+                return
+                [
+                    .. Directory
+                        .EnumerateDirectories(directory)
+                        .Select(path => Path.GetFileName(path))
+                        .Where(name =>
+                            !name.StartsWith('.') && !SkippedChildDirectories.Contains(name, StringComparer.Ordinal)
+                        )
+                        .Order(StringComparer.Ordinal),
+                ];
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return [];
+            }
+        }
+
+        var children = ChildDirectories(root);
+        foreach (var child in children)
+        {
+            if (File.Exists(Path.Combine(root, child, FileName)))
+            {
+                return child + "/" + FileName;
+            }
+        }
+
+        foreach (var parent in children.Where(name => MonorepoParents.Contains(name, StringComparer.Ordinal)))
+        {
+            foreach (var child in ChildDirectories(Path.Combine(root, parent)))
+            {
+                if (File.Exists(Path.Combine(root, parent, child, FileName)))
+                {
+                    return parent + "/" + child + "/" + FileName;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// The failure for an explicit config path with no file behind it (upstream's <c>explicitConfigNotFound</c> in <c>config/load.ts</c>).
     /// A relative path names the <paramref name="cwd"/> it resolved against, which may not be the one the caller meant.
     /// </summary>
@@ -902,7 +1042,7 @@ public sealed class E2EConfig
         var root = document.RootElement;
         if (root.ValueKind != JsonValueKind.Object)
         {
-            throw Invalid("the config must be a JSON object");
+            throw Invalid(ConfigNotAnObject);
         }
 
         var secrets = WithProjectSecrets(
@@ -912,6 +1052,9 @@ public sealed class E2EConfig
         );
         return ResolveConfig(root, projectRoot, configPath, environment, cli, secrets, projectSecrets: true);
     }
+
+    private const string ConfigNotAnObject =
+        "the config must be a JSON object, e.g. { \"targets\": [{ \"platform\": \"web\", \"app\": { \"url\": \"http://localhost:3000\" } }] }";
 
     private static JsonDocument ParseDocument(string json, string? configPath)
     {
@@ -965,7 +1108,7 @@ public sealed class E2EConfig
         var root = document.RootElement;
         if (root.ValueKind != JsonValueKind.Object)
         {
-            throw Invalid("the config must be a JSON object");
+            throw Invalid(ConfigNotAnObject);
         }
 
         var credentials = ReadCredentials(
@@ -1170,7 +1313,14 @@ public sealed class E2EConfig
 
         if (raw.Value.ValueKind != JsonValueKind.Array || raw.Value.GetArrayLength() == 0)
         {
-            throw Invalid("targets must be a non-empty array");
+            const string example =
+                "\"targets\": [{ \"name\": \"web\", \"platform\": \"web\", \"app\": { \"url\": \"http://localhost:3000\" } }]";
+            throw Invalid(
+                raw.Value.ValueKind == JsonValueKind.Object
+                    ? "targets must be a non-empty array, not an object; put each target in a list with name, e.g. "
+                        + example
+                    : "targets must be a non-empty array, e.g. " + example
+            );
         }
 
         var targets = new List<TargetConfig>();
@@ -1457,8 +1607,11 @@ public sealed class E2EConfig
         {
             if (raw.Value.ValueKind != JsonValueKind.Object)
             {
+                var extra = raw.Value.ValueKind == JsonValueKind.Array ? ", not an array" : "";
                 throw Invalid(
-                    "agents must be an object of agents by name: agents: { \"default\": { \"model\": ... } }"
+                    "agents must be an object of agents by name"
+                        + extra
+                        + ": agents: { \"default\": { \"model\": ... } }"
                 );
             }
 

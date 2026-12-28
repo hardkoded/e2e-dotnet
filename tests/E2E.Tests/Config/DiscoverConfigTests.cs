@@ -100,4 +100,65 @@ public sealed class DiscoverConfigTests
         Assert.Equal("INVALID_CONFIG", error.Code);
         Assert.Contains("Cannot read " + missing, error.Message, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// Partial: the <c>missingConfigError</c> cases of upstream's <c>discoverConfig</c> block; the port's one config file is
+    /// <c>e2e.config.json</c>, so the lookalike is a script file.
+    /// </summary>
+    [Fact]
+    public void Partial_Suggests_a_nested_config_or_the_replacement_for_a_lookalike()
+    {
+        InTree(["e2e.config.ts"], root =>
+        {
+            var error = E2EConfig.MissingConfigError(root);
+            Assert.Equal("CONFIG_NOT_FOUND", error.Code);
+            Assert.Contains(
+                "found e2e.config.ts, but only e2e.config.json is loaded: replace it with e2e.config.json",
+                error.Message,
+                StringComparison.Ordinal
+            );
+        });
+        InTree(["apps/web/e2e.config.json"], root =>
+        {
+            Assert.Contains(
+                "found apps/web/e2e.config.json: run from apps/web, or pass --config apps/web/e2e.config.json",
+                E2EConfig.MissingConfigError(root).Message,
+                StringComparison.Ordinal
+            );
+            Assert.Contains(
+                "found apps/web/e2e.config.json: pick it",
+                E2EConfig.MissingConfigError(root, "unused", _ => "pick it").Message,
+                StringComparison.Ordinal
+            );
+        });
+        InTree(["apps/client(web)/e2e.config.json"], root =>
+        {
+            var quote = OperatingSystem.IsWindows() ? "\"" : "'";
+            Assert.Contains(
+                $"run from {quote}apps/client(web){quote}, or pass --config {quote}apps/client(web)/e2e.config.json{quote}",
+                E2EConfig.MissingConfigError(root).Message,
+                StringComparison.Ordinal
+            );
+        });
+    }
+
+    private static void InTree(string[] files, Action<string> check)
+    {
+        var root = Path.Combine(Path.GetTempPath(), "e2e-discover", Guid.NewGuid().ToString("n"));
+        try
+        {
+            foreach (var file in files)
+            {
+                var path = Path.Combine(root, file);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, "");
+            }
+
+            check(root);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
 }

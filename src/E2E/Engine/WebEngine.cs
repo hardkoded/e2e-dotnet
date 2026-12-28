@@ -462,7 +462,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
     // One install per browser and window mode for the process: a download is never charged against a launch timeout or run twice.
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<
         (BrowserName Name, bool Headed),
-        Lazy<Task<int>>
+        Lazy<Task>
     > BrowserInstalls = new();
 
     private readonly WebEngineOptions _options;
@@ -1395,40 +1395,36 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             return;
         }
 
-        var install = BrowserInstalls.GetOrAdd((name, headed), key => new Lazy<Task<int>>(() =>
-            InstallBrowserAsync(key)
-        ));
-        var exitCode = await install.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
-        if (exitCode != 0)
-        {
-            throw new EngineException(
-                "BROWSER_INSTALL_FAILED",
-                "Playwright could not install "
-                    + BrowserConnection.NameOf(name)
-                    + " (exit code "
-                    + exitCode.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                    + "). Install it yourself and set "
-                    + SkipInstallVariable
-                    + "=1 to skip this step."
-            );
-        }
+        var install = BrowserInstalls.GetOrAdd((name, headed), key => new Lazy<Task>(() => InstallBrowserAsync(key)));
+        await install.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Runs the install behind <see cref="BrowserInstalls"/>. A failed install removes its own entry here, not in a waiter, so it
-    /// is not cached even when every waiter was cancelled before it finished: a later session retries it.
+    /// Runs the install behind <see cref="BrowserInstalls"/>, and throws <c>BROWSER_INSTALL_FAILED</c> when it fails. A failed
+    /// install removes its own entry here, not in a waiter, so it is not cached even when every waiter was cancelled before it
+    /// finished: a later session retries it. <paramref name="playwright"/> is a test seam.
     /// </summary>
-    private static async Task<int> InstallBrowserAsync((BrowserName Name, bool Headed) key)
+    internal static async Task InstallBrowserAsync(
+        (BrowserName Name, bool Headed) key,
+        Func<string[], StringBuilder, int>? playwright = null
+    )
     {
         var failed = true;
+        var output = new StringBuilder();
         try
         {
-            var exitCode = await Task.Run(() =>
-                    RunBrowserInstall(key.Name, key.Headed, Microsoft.Playwright.Program.Main)
-                )
+            var run = playwright ?? RunPlaywrightCapturing;
+            var exitCode = await Task.Run(() => RunBrowserInstall(key.Name, key.Headed, args => run(args, output)))
                 .ConfigureAwait(false);
-            failed = exitCode != 0;
-            return exitCode;
+            if (exitCode != 0)
+            {
+                throw new EngineException(
+                    "BROWSER_INSTALL_FAILED",
+                    InstallFailure(key.Name, exitCode, output.ToString(), Environment.GetEnvironmentVariable)
+                );
+            }
+
+            failed = false;
         }
         finally
         {

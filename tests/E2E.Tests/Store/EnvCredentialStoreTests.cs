@@ -83,11 +83,13 @@ public sealed class EnvCredentialStoreTests
     }
 
     [Fact]
-    public void Rejects_malformed_JSON_naming_the_variable()
+    public void Rejects_malformed_JSON_naming_the_variable_and_recovery_step()
     {
         var error = Assert.Throws<OAuthException>(() => new EnvironmentCredentialStore("nope"));
         Assert.Contains(
-            CredentialStores.EnvironmentVariable + " is not valid JSON",
+            CredentialStores.EnvironmentVariable
+                + " is not valid JSON; fix or unset "
+                + CredentialStores.EnvironmentVariable,
             error.Message,
             StringComparison.Ordinal
         );
