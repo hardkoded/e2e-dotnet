@@ -22,8 +22,8 @@ public sealed class ReportersOfEveryKindInOneRunTests
     private const int Lines = 120;
 
     /// <summary>
-    /// Partial: no <c>list</c> reporter in this project; no async <c>onEvent</c>, thrown string, result that is not an array, or assignment to an
-    /// event, none of which C# can write.
+    /// Partial: no <c>list</c> reporter in this project, so none of its summary; no async <c>onEvent</c>, thrown string, result that is not an array,
+    /// or assignment to an event, none of which C# can write; and one test where upstream runs two and skips a third.
     /// </summary>
     [Fact]
     public async Task Partial_Runs_hostile_reporters_beside_list_without_changing_the_outcome_the_report_or_what_a_healthy_reporter_sees()
@@ -31,6 +31,7 @@ public sealed class ReportersOfEveryKindInOneRunTests
         var witnessed = new ConcurrentQueue<RunEvent>();
         var counts = new ConcurrentDictionary<Type, int>();
         var written = "";
+        var content = "";
         var clobbered = "";
         var counting = new ActingReporter(
             "counting",
@@ -42,9 +43,19 @@ public sealed class ReportersOfEveryKindInOneRunTests
                 [
                     new ReportFileRequest(
                         "counts.json",
-                        counts
-                            .GetValueOrDefault(typeof(RunStartedEvent))
-                            .ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        string.Join(
+                            ' ',
+                            new[]
+                            {
+                                typeof(RunStartedEvent),
+                                typeof(CollectedEvent),
+                                typeof(TestStartedEvent),
+                                typeof(TestFinishedEvent),
+                                typeof(RunFinishedEvent),
+                            }.Select(type => counts.GetValueOrDefault(type))
+                        )
+                            + " "
+                            + run.Status.ToString().ToLowerInvariant(),
                         "Counts"
                     ),
                 ];
@@ -93,7 +104,17 @@ public sealed class ReportersOfEveryKindInOneRunTests
         var (outcome, stdout, stderr) = await ReportedRun.RunAsync(
             [counting, .. hostile, witness],
             Token,
-            PrintLines,
+            async session =>
+            {
+                await PrintLines(session);
+                Console.Write("half a line, ");
+                Console.Write("finished\n");
+            },
+            () =>
+            {
+                content = File.ReadAllText(written);
+                return Task.CompletedTask;
+            },
             endsAgain: false
         );
 
@@ -125,9 +146,8 @@ public sealed class ReportersOfEveryKindInOneRunTests
             line.StartsWith("e2e: reporter \"clobbers-report\" cannot write", StringComparison.Ordinal)
         );
         Assert.NotEmpty(clobbered);
-        Assert.NotEmpty(written);
-        Assert.Equal(1, counts[typeof(RunStartedEvent)]);
-        Assert.Equal(1, counts[typeof(RunFinishedEvent)]);
+        Assert.Equal("1 1 1 1 1 passed", content);
+        Assert.Equal(1, outcome.Report.Run.Summary.Passed);
         Assert.Contains("Counts  counts.json", stdout, StringComparison.Ordinal);
         Assert.Contains("Kept  yes", stdout, StringComparison.Ordinal);
 
@@ -145,6 +165,7 @@ public sealed class ReportersOfEveryKindInOneRunTests
             Enumerable.Range(0, Lines).Select(line => $"line {line}"),
             printed.Split('\n').Where(line => line.StartsWith("line ", StringComparison.Ordinal))
         );
+        Assert.Contains("half a line, finished\n", printed, StringComparison.Ordinal);
     }
 
     [Fact]

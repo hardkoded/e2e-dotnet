@@ -3336,7 +3336,7 @@ internal static partial class Runner
         output?.Release();
     }
 
-    // The last part of upstream's `finishReporters`: each `onSummary` is called in turn, and none is waited for before the next.
+    // The last part of upstream's `finishReporters`: each `onSummary` is called in turn, and the task of none is waited for before the next call.
     private static async Task SummarizeAsync(
         IReadOnlyList<Reporter> reporters,
         IReadOnlyList<ReporterSummaryRow> rows,
@@ -3346,29 +3346,35 @@ internal static partial class Runner
         RunnerOutput? output
     )
     {
-        using var abandon = new CancellationTokenSource(timeout);
-        await using var onForce = force.Register(() => abandon.CancelAfter(ForcedReportFiles)).ConfigureAwait(false);
-        List<(Reporter Reporter, Task Running)> pending = [];
+        List<Task> pending = [];
         foreach (var reporter in reporters)
         {
             using var context = output is null
                 ? null
                 : HostRun.InContext(output, HostRun.InteractiveOf(reporter), OutputPassing.Printed);
-            try
-            {
-                if (reporter.OnSummaryAsync(rows, finished, abandon.Token) is { } running)
-                {
-                    pending.Add((reporter, running));
-                }
-            }
-            catch (Exception ex)
-            {
-                Warn(reporter, $"threw in onSummary: {ex.Message}");
-            }
+            var abandon = new CancellationTokenSource(timeout);
+            var onForce = force.Register(() => abandon.CancelAfter(ForcedReportFiles));
+
+            // .NET-only: on the thread pool, as the other hooks, so a reporter that blocks before it returns a task cannot hold the budget off.
+            var call = Task.Factory.StartNew(
+                () => reporter.OnSummaryAsync(rows, finished, abandon.Token),
+                CancellationToken.None,
+                TaskCreationOptions.DenyChildAttach,
+                TaskScheduler.Default
+            );
+            var returned = await Task.WhenAny(call, Task.Delay(Timeout.Infinite, abandon.Token)).ConfigureAwait(false);
+            pending.Add(EndSummaryAsync(reporter, returned == call ? call.Unwrap() : call, abandon, onForce));
         }
 
         // .NET-only: upstream's process stays alive while a promise has work left, but a test process may exit, so the tasks are awaited, bounded.
-        foreach (var (reporter, running) in pending)
+        await Task.WhenAll(pending).ConfigureAwait(false);
+
+        async Task EndSummaryAsync(
+            Reporter reporter,
+            Task running,
+            CancellationTokenSource abandon,
+            CancellationTokenRegistration onForce
+        )
         {
             try
             {
@@ -3388,6 +3394,11 @@ internal static partial class Runner
             catch (Exception ex)
             {
                 Warn(reporter, $"threw in onSummary: {ex.Message}");
+            }
+            finally
+            {
+                await onForce.DisposeAsync().ConfigureAwait(false);
+                abandon.Dispose();
             }
         }
     }
@@ -3425,6 +3436,8 @@ internal static partial class Runner
 
         // The detail quotes what the reporter threw, which may hold a secret.
         var line = $"e2e: reporter \"{name}\" {detail}";
+        // Both the values the process learned during the run and the run's configured ones.
+        line = Secrecy.Redact(line);
         E2E.OutputCapture.Error.WriteLine(RunnerOutput.Process?.Redact(line) ?? line);
     }
 }

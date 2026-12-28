@@ -71,6 +71,30 @@ public sealed class ReporterSummaryTests : IDisposable
     }
 
     [Fact]
+    public async Task Gives_up_on_an_onSummary_that_blocks_and_still_calls_the_next()
+    {
+        using var release = new ManualResetEventSlim();
+        var blocking = new ActingReporter("blocking", onSummary: (_, _) =>
+        {
+            release.Wait(TimeSpan.FromSeconds(30));
+            return Task.CompletedTask;
+        });
+        var next = 0;
+        var after = new ActingReporter("after", onSummary: (_, _) =>
+        {
+            Interlocked.Increment(ref next);
+            return Task.CompletedTask;
+        });
+
+        var (_, stderr) = await _kit.RunAsync([blocking, after], TimeSpan.FromMilliseconds(200));
+        release.Set();
+
+        Assert.Contains("e2e: reporter \"blocking\" did not finish within 200ms", stderr, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"after\"", stderr, StringComparison.Ordinal);
+        Assert.True(Volatile.Read(ref next) > 0);
+    }
+
+    [Fact]
     public async Task Gives_up_on_an_onSummary_that_does_not_finish()
     {
         var stuck = new ActingReporter("stuck", onSummary: (_, _) => new TaskCompletionSource().Task);

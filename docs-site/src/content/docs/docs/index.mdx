@@ -77,7 +77,7 @@ public override Task OnSummaryAsync(IReadOnlyList<ReporterSummaryRow> rows, Fini
 }
 ```
 
-The reporters are called one after another, without waiting for the task of the one before. The run then waits for the tasks for one minute, or a few seconds once it is forced to stop. A throw is one line on standard error, `threw in onSummary`. The runner prints the rows itself, unless an [interactive](#reporters) reporter overrides `OnSummaryAsync`, which then shows them.
+The reporters are called one after another, without waiting for the task of the one before. The run then waits for the tasks for one minute, or a few seconds once it is forced to stop. A throw is one line on standard error, `threw in onSummary`. The runner prints the rows itself, to standard output before these calls, unless an [interactive](#reporters) reporter overrides `OnSummaryAsync`, which then shows them. A consumer of a document on standard output sees those rows, and the test framework's own output, ahead of it.
 
 ### Notices
 
