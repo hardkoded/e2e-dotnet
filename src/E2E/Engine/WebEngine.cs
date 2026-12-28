@@ -9808,9 +9808,11 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     }
 
                     // .NET-only: a frame whose points the port cannot place on the page is pressed by Playwright, which can. That click
-                    // cannot be released when the call gives up. Chromium keeps the held press there.
+                    // cannot be released when the call gives up. Chromium keeps the held press there, and so does a display: contents
+                    // element, which has no box for Playwright to click.
                     if (
                         !PageWorld.IsChromium(Page)
+                        && !await WebTouch.IsDisplayContentsAsync(element, budget).ConfigureAwait(false)
                         && !await WebTouch.MapsToPageAsync(Page, element, budget).ConfigureAwait(false)
                     )
                     {
