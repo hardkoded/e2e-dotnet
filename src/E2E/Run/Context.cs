@@ -194,7 +194,8 @@ public sealed record ContextOptions
     /// What scopes the context's replay recordings, and what a context a test makes is called in the test's report: 1 through 64 ASCII letters, numbers,
     /// <c>_</c>, <c>-</c>, or <c>.</c>; never <c>default</c> or <c>video</c>, in any letter case. On a <c>launch()</c> context, left out, the context shares
     /// the first context's recordings. In a test, left out, the context is called <c>context-1</c>, <c>context-2</c>, and so on, skipping names the test already used;
-    /// a name is unique among the test's open contexts by more than case.
+    /// a name is unique among the test's open contexts by more than case. A context that fails to open frees its name, unless its session had already
+    /// opened: then the name stays taken for the rest of the test.
     /// </summary>
     public string? Name { get; init; }
 
