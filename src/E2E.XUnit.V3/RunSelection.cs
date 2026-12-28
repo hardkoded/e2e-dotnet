@@ -187,8 +187,15 @@ internal static class RunSelection
             new(
                 type,
                 [.. parameters.Select(parameter => parameter.HasDefaultValue ? parameter.DefaultValue : null)],
-                // Its helpers, such as ITestOutputHelper, are interfaces, and choose no target.
-                parameters.Any(parameter => !parameter.HasDefaultValue && !parameter.ParameterType.IsInterface)
+                // A fixture is a class, and xUnit injects one even where the parameter has a default. Its helpers, such as ITestOutputHelper,
+                // are interfaces, and choose no target.
+                parameters.Any(parameter =>
+                    !parameter.ParameterType.IsInterface
+                    && (
+                        !parameter.HasDefaultValue
+                        || (parameter.ParameterType.IsClass && parameter.ParameterType != typeof(string))
+                    )
+                )
             ),
         ];
     }

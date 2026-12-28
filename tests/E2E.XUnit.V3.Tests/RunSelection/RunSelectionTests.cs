@@ -114,6 +114,19 @@ public sealed class TargetFromClassFixtureFixture(CountedClassFixture shared)
     public void Uses_the_fixtures_target() { }
 }
 
+/// <summary>A fixture that takes a class fixture as an optional parameter, which xUnit fills all the same; its test only runs when asked for.</summary>
+public sealed class OptionalClassFixtureTargetFixture(CountedClassFixture? shared = null)
+    : E2ETest,
+        IClassFixture<CountedClassFixture>
+{
+    protected override E2EConfig Config => PlannedSerialFixture.TwoTargets;
+
+    protected override string TargetName => shared?.Target ?? "web";
+
+    [Fact(Explicit = true)]
+    public void Uses_the_fixtures_target() { }
+}
+
 /// <summary>
 /// .NET-only (upstream collects tests by running test files): finding the tests of an assembly by reflection, and the test that skips itself
 /// when the filters left it out.
@@ -144,6 +157,7 @@ public sealed class RunSelectionTests
     [Theory]
     [InlineData(typeof(ClassFixtureTargetFixture), "other")]
     [InlineData(typeof(TargetFromClassFixtureFixture), "web")]
+    [InlineData(typeof(OptionalClassFixtureTargetFixture), "web")]
     public async Task Places_a_test_of_a_class_that_takes_a_fixture_without_building_the_fixture(
         Type fixture,
         string target
