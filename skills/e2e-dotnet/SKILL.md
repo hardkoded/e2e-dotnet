@@ -50,7 +50,7 @@ e2e-dotnet repo and online at https://www.hardkoded.com/e2e-dotnet/reference/cli
 Pages under `docs/api/` are the generated API reference. Read the page only
 when you need an option, matcher, or flag the reference does not show. Details
 the references leave out live in the docs pages `reference/config` (targets,
-secrets, reporters (a terminal reporter overrides `Reporter.Interactive`; without one the run prints its run errors to stderr; a reporter gets what a test writes to `Console.Out`/`Error` as a redacted `OutputEvent`, and the test framework still gets the text as written), the artifact store), `reference/test-behavior`
+secrets, reporters (a terminal reporter overrides `Reporter.Interactive`; without one the run prints its run errors to stderr; a reporter gets what a test writes to `Console.Out`/`Error` as a redacted `OutputEvent`, and the test framework still gets the text as written; what a reporter or test filter prints is redacted too, as an `OutputEvent` with no `Target`), the artifact store), `reference/test-behavior`
 (waits, scrolling, engine failures, URL patterns, expected failures),
 `reference/agent` (instructions, point tools, hooks, custom models, action tools,
 judgments), `features/project-tools`, `features/custom-executors`,

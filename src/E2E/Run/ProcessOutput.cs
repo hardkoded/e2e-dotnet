@@ -1,0 +1,153 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using E2E.Internal;
+using E2E.Reports;
+
+namespace E2E;
+
+/// <summary>How the text written in a flow passes (upstream's <c>Passing</c>, <c>run/process-output.ts</c>).</summary>
+internal enum OutputPassing
+{
+    /// <summary>The runner's own user code, such as a test filter or a reporter handed any other event: redacted, and told to every sink.</summary>
+    Captured,
+
+    /// <summary>A reporter handed output (upstream's <c>redacted</c>): redacted, and told to viewers only, so it is never handed back to it.</summary>
+    Redacted,
+
+    /// <summary>A reporter's hooks once the run is over: redacted, and printed without an event.</summary>
+    Printed,
+
+    /// <summary>An interactive reporter showing the run, which prints what the runner already redacted.</summary>
+    Written,
+}
+
+/// <summary>
+/// The runner process's user output: what reporters and test filters print, redacted across writes and told as <c>output</c> events with no
+/// target (upstream's <c>RunnerOutput</c>, <c>run/process-output.ts</c>). .NET-only: a test framework's process runs tests that do not use e2e
+/// too, so only what runs in one of this class's scopes is the runner's, where upstream claims everything its own process writes. In such a
+/// process the redacted text goes on to the framework's writer as well. Not ported: the config load's hold, since a JSON config prints nothing,
+/// and the alternate screen.
+/// </summary>
+internal sealed class RunnerOutput : IDisposable
+{
+    private static readonly AsyncLocal<(RunnerOutput Output, OutputPassing Passing)?> Passings = new();
+    private static RunnerOutput? _process;
+
+    private readonly Lock _gate = new();
+    private readonly Func<Redactor> _secrets;
+    private readonly Dictionary<
+        (OutputPassing Passing, OutputStream Stream),
+        (LedgeredStream Redacted, TextWriter To, bool Owned)
+    > _streams = [];
+
+    private readonly RunnerOutput? _previous;
+
+    private RunnerOutput(Func<Redactor> secrets, bool ownsStreams)
+    {
+        _secrets = secrets;
+        OwnsStreams = ownsStreams;
+        _previous = Interlocked.Exchange(ref _process, this);
+    }
+
+    /// <summary>The output of the process's run, while one is claimed (upstream's <c>routing().process</c>).</summary>
+    public static RunnerOutput? Process => Volatile.Read(ref _process);
+
+    /// <summary>The scope the calling flow is in, if any (upstream's <c>passings</c>).</summary>
+    public static (RunnerOutput Output, OutputPassing Passing)? Current => Passings.Value;
+
+    /// <summary>Whether the process is the run's own, as a command's is, so user output goes to the events and not to the terminal.</summary>
+    public bool OwnsStreams { get; }
+
+    /// <summary>
+    /// Claims the process's output for a run whose configured secrets are <paramref name="secrets"/> (upstream's <c>claimProcessOutput</c>).
+    /// Dispose it when the run ends.
+    /// </summary>
+    public static RunnerOutput ClaimProcessOutput(IReadOnlyList<Secret> secrets, bool ownsStreams)
+    {
+        var configured = Redactor.For(secrets);
+        return new RunnerOutput(() => configured, ownsStreams);
+    }
+
+    /// <summary>Puts the flow in a scope of <paramref name="passing"/> until the result is disposed (upstream's <c>passingAs</c>).</summary>
+    public IDisposable PassingAs(OutputPassing passing)
+    {
+        var scope = new Scope(Passings.Value);
+        Passings.Value = (this, passing);
+        return scope;
+    }
+
+    /// <summary>
+    /// One write of user code, redacted: the tail a later write could complete into a value waits for it, or for <see cref="Release"/>.
+    /// <paramref name="to"/> is the writer under the capture, and <paramref name="owned"/> says whether the writing flow's run owns its streams.
+    /// </summary>
+    public void Write(OutputPassing passing, OutputStream stream, string text, TextWriter to, bool owned)
+    {
+        owned |= OwnsStreams;
+        lock (_gate)
+        {
+            var held = _streams.TryGetValue((passing, stream), out var known)
+                ? known.Redacted
+                : new LedgeredStream(_secrets);
+            _streams[(passing, stream)] = (held, to, owned);
+            Emit(passing, stream, held.Push(text), to, owned);
+        }
+    }
+
+    /// <summary>Releases what is held for a later write, redacted (upstream's <c>release</c>).</summary>
+    public void Release()
+    {
+        lock (_gate)
+        {
+            foreach (var ((passing, stream), (redacted, to, owned)) in _streams)
+            {
+                Emit(passing, stream, redacted.Flush(), to, owned);
+            }
+        }
+    }
+
+    public void Dispose()
+    {
+        Release();
+        Interlocked.CompareExchange(ref _process, _previous, this);
+    }
+
+    private static void Emit(OutputPassing passing, OutputStream stream, string text, TextWriter to, bool owned)
+    {
+        if (text.Length == 0)
+        {
+            return;
+        }
+
+        if (passing != OutputPassing.Printed)
+        {
+            // Delivered outside this scope, so what a sink prints of it is not the runner's in turn.
+            var scope = Passings.Value;
+            Passings.Value = null;
+            try
+            {
+                RunEvents.Post(new OutputEvent(null, null, stream, text), viewers: passing == OutputPassing.Redacted);
+            }
+            finally
+            {
+                Passings.Value = scope;
+            }
+        }
+
+        if (!owned)
+        {
+            OutputCapture.Print(to, text);
+        }
+        else if (passing == OutputPassing.Printed)
+        {
+            // Upstream's `leaveStdout`: during a run stdout holds only what a reporter prints there.
+            OutputCapture.Error.Write(text);
+        }
+    }
+
+    private sealed class Scope((RunnerOutput Output, OutputPassing Passing)? previous) : IDisposable
+    {
+        public void Dispose() => Passings.Value = previous;
+    }
+}

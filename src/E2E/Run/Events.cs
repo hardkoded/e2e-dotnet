@@ -197,13 +197,15 @@ public enum OutputStream
 public sealed record OutputPair(string TestId, string Agent, int Repeat);
 
 /// <summary>
-/// Upstream's <c>output</c> fact: text a test wrote to <see cref="Console.Out"/> or <see cref="Console.Error"/> while a reporter listens, redacted,
-/// on <paramref name="Target"/>. <paramref name="Text"/> is a chunk of the redacted stream, whose boundaries need not match the writes: what could be
-/// the start of a secret is held until the next write. <paramref name="Pair"/> is the test
-/// executing at the time, or null for output between tests. The list reporter prints it above its live window. The test framework still gets
-/// the text as it was written. What is written outside an e2e session in a test framework's process has no target and is not told.
+/// Upstream's <c>output</c> fact: text user code wrote to <see cref="Console.Out"/> or <see cref="Console.Error"/> while a reporter listens,
+/// redacted. <paramref name="Text"/> is a chunk of the redacted stream, whose boundaries need not match the writes: what could be the start of a
+/// secret is held until the next write. A test's is what it wrote on <paramref name="Target"/>; <paramref name="Pair"/> is the test executing at
+/// the time, or null for output between tests. The runner process's own while the run is underway (a test filter's, a reporter's while it is
+/// told of an event) has no <paramref name="Target"/> and no pair; what a reporter prints while it is told of output reaches only the
+/// interactive reporters. The list reporter prints both above its live window. The test framework still gets a test's text as it was written.
+/// What is written outside an e2e session in a test framework's process, other than by a reporter or a test filter, is not told.
 /// </summary>
-public sealed record OutputEvent(string Target, OutputPair? Pair, OutputStream Stream, string Text) : RunEventFact;
+public sealed record OutputEvent(string? Target, OutputPair? Pair, OutputStream Stream, string Text) : RunEventFact;
 
 /// <summary>
 /// What one setup step is about (upstream's <c>SetupStep</c>, <c>run/events.ts</c>). <c>collect</c> loads the test files; <c>filter</c> is one test

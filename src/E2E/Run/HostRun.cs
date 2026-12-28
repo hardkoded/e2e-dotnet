@@ -52,23 +52,62 @@ internal sealed class HostRun : IDisposable
     private readonly IReadOnlyList<Reporter> _reporters;
     private readonly List<IDisposable> _subscriptions = [];
     private readonly IDisposable? _output;
+    private readonly RunnerOutput? _runnerOutput;
     private (E2EConfig Config, HostSelection Selection)? _selected;
 
-    private HostRun(IReadOnlyList<Reporter> reporters)
+    private HostRun(IReadOnlyList<Reporter> reporters, IReadOnlyList<Secret> secrets, bool ownsStreams)
     {
         _reporters = reporters;
+        if (reporters.Count > 0)
+        {
+            _runnerOutput = RunnerOutput.ClaimProcessOutput(secrets, ownsStreams);
+        }
+
         foreach (var reporter in reporters)
         {
             _subscriptions.Add(
                 RunEvents.Subscribe(
-                    new RunEventSubscriber(NameOf(reporter), reporter.OnEvent) { Viewer = ShowsRunOf(reporter) }
+                    new RunEventSubscriber(NameOf(reporter), Handing(reporter)) { Viewer = ShowsRunOf(reporter) }
                 )
             );
         }
 
-        if (reporters.Count > 0)
+        if (_runnerOutput is null)
         {
-            _output = OutputCapture.Install();
+            return;
+        }
+
+        if (ownsStreams)
+        {
+            // Upstream's `runner (printing)` sink: a run that owns its streams prints its own output once no reporter shows it.
+            _subscriptions.Add(
+                RunEvents.Subscribe(new RunEventSubscriber("runner (printing)", PrintUnshownOutput) { Printing = true })
+            );
+        }
+
+        _output = OutputCapture.Install();
+    }
+
+    // Upstream's `handing` and `inContext` (run/reporter-host.ts): where what a reporter prints while it is told of an event goes.
+    private Action<RunEvent> Handing(Reporter reporter)
+    {
+        var interactive = InteractiveOf(reporter);
+        return runEvent =>
+        {
+            using var passing = _runnerOutput!.PassingAs(
+                interactive ? OutputPassing.Written
+                : runEvent.Fact is OutputEvent ? OutputPassing.Redacted
+                : OutputPassing.Captured
+            );
+            reporter.OnEvent(runEvent);
+        };
+    }
+
+    private static void PrintUnshownOutput(RunEvent runEvent)
+    {
+        if (runEvent.Fact is OutputEvent { Target: null } said && !RunEvents.ShowsRun)
+        {
+            E2E.OutputCapture.Error.Write(said.Text);
         }
     }
 
@@ -76,25 +115,30 @@ internal sealed class HostRun : IDisposable
     /// Builds the reporters of the config and subscribes them to the run's events. A config that cannot load, or a reporter that cannot be built, is one line on stderr:
     /// a reporter can never change the run's outcome. <paramref name="config"/> is called once.
     /// </summary>
-    public static HostRun Begin(Func<E2EConfig> config)
+    public static HostRun Begin(Func<E2EConfig> config, bool ownsStreams = false)
     {
         ArgumentNullException.ThrowIfNull(config);
         try
         {
-            return new HostRun(Reporters.Create(config()));
+            var loaded = config();
+            return new HostRun(Reporters.Create(loaded), loaded.AllSecrets, ownsStreams);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             E2E.OutputCapture.Error.WriteLine($"e2e: reporters failed: {ex.Message}");
-            return new HostRun([]);
+            return new HostRun([], [], ownsStreams);
         }
     }
 
     /// <summary>A run over reporters that are already built, listening from now on. .NET-only: a test hands in the reporter objects, as upstream's config does, where a run fixture builds them from the config's type names.</summary>
-    internal static HostRun Begin(IReadOnlyList<Reporter> reporters)
+    internal static HostRun Begin(
+        IReadOnlyList<Reporter> reporters,
+        IReadOnlyList<Secret>? secrets = null,
+        bool ownsStreams = false
+    )
     {
         ArgumentNullException.ThrowIfNull(reporters);
-        return new HostRun(reporters);
+        return new HostRun(reporters, secrets ?? [], ownsStreams);
     }
 
     /// <summary>
@@ -401,6 +445,9 @@ internal sealed class HostRun : IDisposable
                         Traces = finished.Traces.Count == 0 ? null : finished.Traces,
                     }
                 );
+                // The run is over: what was held for a later write is told before the reporters' last hooks (upstream's `showThrough(undefined)`).
+                _runnerOutput?.Release();
+                RunEvents.Flush();
                 PrintRunErrors(finished);
                 if (_reporters.Count == 0)
                 {
@@ -408,11 +455,23 @@ internal sealed class HostRun : IDisposable
                 }
 
                 var fileRows = await Runner
-                    .WriteReportFilesAsync(_reporters, finished, timeout ?? Runner.ReporterTimeout, force)
+                    .WriteReportFilesAsync(
+                        _reporters,
+                        finished,
+                        timeout ?? Runner.ReporterTimeout,
+                        force,
+                        _runnerOutput
+                    )
                     .ConfigureAwait(false);
                 var rows = fileRows.Concat(
                     await Runner
-                        .RunReportersAsync(_reporters, finished, timeout ?? Runner.ReporterTimeout, force)
+                        .RunReportersAsync(
+                            _reporters,
+                            finished,
+                            timeout ?? Runner.ReporterTimeout,
+                            force,
+                            _runnerOutput
+                        )
                         .ConfigureAwait(false)
                 );
                 foreach (var row in rows)
@@ -538,6 +597,7 @@ internal sealed class HostRun : IDisposable
     /// <summary>Stops the reporters listening to the run's events.</summary>
     public void Dispose()
     {
+        _runnerOutput?.Dispose();
         _output?.Dispose();
         foreach (var subscription in _subscriptions)
         {
@@ -552,6 +612,19 @@ internal sealed class HostRun : IDisposable
         test.Namespace.Length == 0 ? test.TypeName : test.Namespace + "." + test.TypeName;
 
     private static string ModelLabel(AgentConfig agent, string model) => agent.Provider + "/" + model;
+
+    /// <summary>The reporter's <see cref="Reporter.Interactive"/>; a getter that throws is false.</summary>
+    internal static bool InteractiveOf(Reporter reporter)
+    {
+        try
+        {
+            return reporter.Interactive;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
 
     // A Name that throws is the reporter's fault; it must not cost the other reporters their events.
     // Upstream's `showing`: a reporter that is interactive and has an `onEvent`. A getter that throws is no viewer, as `NameOf` keeps a throwing `Name`.

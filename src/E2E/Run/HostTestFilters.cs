@@ -431,6 +431,8 @@ internal static class HostTestFilters
         var step = new FilterSetupStep(name);
         RunEvents.Emit(new SetupEvent(step, SetupState.Started));
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        // What a filter prints is the runner's own output.
+        using var captured = RunnerOutput.Process?.PassingAs(OutputPassing.Captured);
         var call = await work().ConfigureAwait(false);
         RunEvents.Emit(
             new SetupEvent(

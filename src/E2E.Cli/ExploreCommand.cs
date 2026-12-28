@@ -209,7 +209,8 @@ internal static partial class ExploreCommand
             }
         );
         // The config's reporters run for the exploration as they do for a test run (upstream passes `reporters` to the run it builds), so the GitHub reporter posts its comment.
-        using var run = config is null ? HostRun.Begin([]) : HostRun.Begin(() => config);
+        // The command owns its streams, so what a reporter prints shows above this view instead of landing in it.
+        using var run = config is null ? HostRun.Begin([]) : HostRun.Begin(() => config, ownsStreams: true);
         var started = false;
         string? reportPath = null;
 
@@ -309,6 +310,8 @@ internal static partial class ExploreCommand
 
         // The run's end reaches the reporter as `run-finished`, then the rows that close the output.
         await run.FinishAsync().ConfigureAwait(false);
+        RunEvents.Flush();
+        reporter.EndProcessOutput();
         reporter.Rows([]);
 
         // An interrupt that arrived once the exploration was done, during its teardown, still counts (upstream's `currentExitCode`).
