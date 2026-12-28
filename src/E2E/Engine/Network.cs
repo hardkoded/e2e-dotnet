@@ -14,7 +14,7 @@ internal sealed class NetworkTraceHandle(NetworkTrace<IRequest> trace)
 }
 
 /// <summary>What the web engine hears of the network through Playwright (upstream's <c>web/src/network.ts</c>).</summary>
-internal static class Network
+internal static partial class Network
 {
     private const string ClosedBeforeResponse = "the tab closed before the response arrived";
 
