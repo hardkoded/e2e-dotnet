@@ -13,6 +13,9 @@ namespace E2E;
 /// <summary>What <see cref="PreparedEngines.PrepareAsync(IEngine, string, int, PrepareScope, CancellationToken, bool)"/> is given: the run it provisions for. Upstream's <c>PrepareScope</c> (<c>run/provision.ts</c>).</summary>
 internal sealed record PrepareScope
 {
+    /// <summary><see cref="EnginePrepareOptions.LeasesPerAttempt"/>.</summary>
+    public bool LeasesPerAttempt { get; init; }
+
     public required string RunId { get; init; }
 
     /// <summary>The <c>launch()</c> host preparing its target; the target is held by one host.</summary>
@@ -1144,6 +1147,7 @@ internal sealed class PreparedEngines
                         Headed = scope.Headed,
                         OnNotice = log,
                         Signal = hookToken,
+                        LeasesPerAttempt = scope.LeasesPerAttempt,
                         ReservedResources = ReservedResourcesOf(engine.Name, scope.ReservedResources),
                         Overrides = scope.Overrides,
                     }

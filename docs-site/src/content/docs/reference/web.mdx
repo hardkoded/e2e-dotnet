@@ -3,7 +3,7 @@ title: Browser
 description: Reference for the web engine, WebEngine and the web context, the iframe, name, and clock members, CDP recovery, and hosted browser providers.
 ---
 
-In C#, `new WebEngineAdapter(options)` is the web engine that `Launch` and a test class's `CreateEngine` take, and `WebEngine.Create(options)` returns the same engine on contract v2 as an `Engine<WebResource>`, as upstream's `web()` does.
+In C#, `WebEngine.Create(options)` returns the web engine as an `Engine<WebResource>`, as upstream's `web()` does. `Launch`, a test class's `CreateEngineDefinition`, and `E2EConfig.WithTarget` take it. A test class that overrides nothing runs `WebEngine.Create()`, one per attempt.
 
 `WebEngineAdapter` is the browser engine. It drives Chromium, Firefox, and WebKit through Playwright, and each test gets a `WebContext` for browser-only work. This page ports upstream's `docs/reference/web.mdx`, which absorbed the "Working with the browser" guide. For setup, see [Web apps](/get-started/web/).
 
@@ -17,7 +17,7 @@ In C#, `new WebEngineAdapter(options)` is the web engine that `Launch` and a tes
 `WebEngineOptions.Touchscreen` emulates a touchscreen in every attempt's context so pages see a touch device, with `navigator.maxTouchPoints > 0`, `'ontouchstart' in window`, and media queries matching `(pointer: coarse)` and `(hover: none)`. This turns on touch only; it doesn't emulate a phone's viewport, user agent, or scale factor.
 
 ```csharp
-new WebEngineAdapter(new WebEngineOptions { Touchscreen = true }); // default: false
+WebEngine.Create(new WebEngineOptions { Touchscreen = true }); // default: false
 ```
 
 - Chromium only (including Chromium-based CDP providers). Setting `Touchscreen = true` with `BrowserName = BrowserName.Firefox` or `BrowserName.Webkit` fails when the engine is built with `UNSUPPORTED_CAPABILITY`.
@@ -45,7 +45,7 @@ new WebEngineAdapter(new WebEngineOptions { Touchscreen = true }); // default: f
 Pass `Overrides = new WebLaunchOptions { ... }` to `Launch.LaunchAsync` or `Context.CreateAsync` to set `Viewport`, `Locale`, `TimezoneId`, or [`DedicatedProcess`](#dedicatedprocess) for one client. Settings you leave out come from `WebEngineOptions`. `Viewport = null` on its own emulates no size, as on the engine; leaving `Viewport` out keeps the engine's. In this example, Alice and Bob share a browser process and keep separate settings.
 
 ```csharp
-var engine = new WebEngineAdapter(new WebEngineOptions { Locale = "en-US" });
+var engine = WebEngine.Create(new WebEngineOptions { Locale = "en-US" });
 await using var alice = await Launch.LaunchAsync(engine, new LaunchOptions { App = new LaunchApp { Url = "https://example.com" } });
 await using var bob = await Launch.LaunchAsync(
     engine,
@@ -89,7 +89,7 @@ var buyer = await Launch.LaunchAsync(
 `WebConnectOptions.ReconnectEndpoint` opts into recovery of the same remote browser after its CDP transport disconnects. This mode uses the browser's persistent default context, because Chrome deletes ordinary Playwright contexts when their transport detaches.
 
 ```csharp
-new WebEngineAdapter(new WebEngineOptions
+WebEngine.Create(new WebEngineOptions
 {
     Connect = new WebConnectOptions
     {
@@ -445,10 +445,10 @@ An error thrown from `AcquireAsync` is reported with one of these codes, whether
 
 `Downloads` and `RecordAsync` are the two hooks for a service that holds the browser's files and screen. `Downloads` names a directory `Dir` on the browser's machine (an absolute POSIX or Windows path) and a `ReadAsync(lease, file, context, ct)` (the context carries `RunId`, `TargetName`, `Env`, and the download's `SuggestedFilename`) that returns the bytes of a finished file under it, so a download on a browser the runner cannot reach can be read back. `RecordAsync` starts the service's own recording of the leased browser and returns a `ProviderRecording`: its `StartedAt`, and `StopAsync`, which either writes a file into the directory it is given and returns `new ProviderRecordingResult { File = "replay.mp4" }`, or returns `{ Url, MediaType }` for a recording the service keeps. `ProviderRecording`, `ProviderRecordContext`, `ProviderRecordingResult`, `ProviderRecordingStopContext`, and `ProviderRecordings` are the web engine's own types, in `E2E.Engine` of the `E2E` package, not part of the engine seam. `ProviderRecordings.StopProviderRecordingAsync` ends a recording and checks it into a `VideoFile` (`video/<file>`) or a `VideoLink`, refusing a file that was not written, a non-`http(s)` URL, and a link without a media type. A provider that cannot record a browser returns null, and the engine records the screencast of the page instead. An attempt that records video calls `RecordAsync` when its video starts, before any page opens, and stops the recording when the attempt ends. `WebContext.WaitForDownloadAsync` calls `Downloads`: the browser saves each download under `Dir`, and the engine reads the finished file back through `ReadAsync` into a file of the test's own. Without `Downloads`, a download on a browser on another machine fails with `ENGINE_FAILURE`, naming the provider.
 
-The test base classes need no runner. A `WebEngineAdapter` whose `Init` never ran leases for the one attempt it starts, reading the process environment, and gives the lease back when the session ends:
+The test base classes need no runner. A web engine that `CreateEngineDefinition` returns starts and ends with each attempt: it leases as the attempt starts, reading the fixture's `RunEnvironment`, and gives the lease back when the session ends:
 
 ```csharp
-protected override IEngine CreateEngine() => new WebEngineAdapter(new WebEngineOptions
+protected override IEngineDefinition? CreateEngineDefinition() => WebEngine.Create(new WebEngineOptions
 {
     Browser = new HostedBrowsers("https://browsers.example.com"),
     Viewport = null,
@@ -530,7 +530,7 @@ public sealed class HostedBrowsers(string serviceUrl) : IBrowserProvider
 [WebMCP](https://github.com/webmachinelearning/webmcp) is an experimental browser API a page registers tools through, on `document.modelContext` (`navigator.modelContext` in Firefox). `screen.Members<WebScreenMembers>().WebMcp` lists the tools registered by this tab's page and calls them from test code, with no model involved, even when the tab is in the background.
 
 ```csharp
-var engine = new WebEngineAdapter(new WebEngineOptions { WebMcp = true });
+var engine = WebEngine.Create(new WebEngineOptions { WebMcp = true });
 ```
 
 ```csharp

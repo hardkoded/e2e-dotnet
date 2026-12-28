@@ -20,7 +20,7 @@ npm run dev        # http://localhost:3000
 
 ## Set the browser's language
 
-`WebEngineOptions.Locale` sets `navigator.language` and `Accept-Language` for every attempt. Override `CreateEngine()` and give the fixture one language per run:
+`WebEngineOptions.Locale` sets `navigator.language` and `Accept-Language` for every attempt. Override `CreateEngineDefinition()` and give the fixture one language per run:
 
 ```csharp
 using E2E.Engine;
@@ -31,7 +31,7 @@ using E2E.NUnit;
 [TestFixture("es-ES", "es", "Spanish")]
 public sealed class ContactFormTests(string locale, string code, string language) : E2ETest
 {
-    protected override IEngine CreateEngine() => new WebEngineAdapter(new WebEngineOptions { Locale = locale });
+    protected override IEngineDefinition? CreateEngineDefinition() => WebEngine.Create(new WebEngineOptions { Locale = locale });
 }
 ```
 
