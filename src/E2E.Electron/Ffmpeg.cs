@@ -126,6 +126,14 @@ internal static class Ffmpeg
             downloading = s_downloading;
         }
 
+        // Every wait may be cancelled before the download fails: that late failure is absorbed, as upstream's raced promise is.
+        _ = downloading.ContinueWith(
+            static failed => _ = failed.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted,
+            TaskScheduler.Default
+        );
+
         return await downloading.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 

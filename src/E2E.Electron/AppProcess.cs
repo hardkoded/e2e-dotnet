@@ -210,25 +210,17 @@ internal sealed partial class AppProcess
             }
 
             var probe = ProbeQuittingAsync(evaluate);
+            // Raced against the exit: a probe that loses, or gets no answer in time, stays unread, its failure absorbed.
+            Ignore(probe);
             var within = Min(AnswerTime, budget.Deadline.Remaining(budget.Clock.GetUtcNow()));
             var answered = await Budgets
                 .AnswerWithinAsync(Task.WhenAny(probe, exited), within, budget.Clock)
                 .ConfigureAwait(false);
-            if (answered is null)
-            {
-                // No answer within the time: the probe stays unread, its failure absorbed.
-                _ = probe.ContinueWith(
-                    static task => _ = task.Exception,
-                    CancellationToken.None,
-                    TaskContinuationOptions.OnlyOnFaulted,
-                    TaskScheduler.Default
-                );
-            }
-            else if (ReferenceEquals(answered, exited))
+            if (ReferenceEquals(answered, exited))
             {
                 break;
             }
-            else
+            else if (answered is not null)
             {
                 var quitting = await probe.ConfigureAwait(false);
                 lock (quit.NoticeGate)
@@ -521,7 +513,7 @@ internal sealed partial class AppProcess
             Task<PageTarget> WindowAsync() =>
                 Timing.RaceAbortAsync(
                     async () =>
-                        await await Task.WhenAny(
+                        await RaceAsync(
                                 LoadedAsync(app, Open, deadline, budget.Clock, operation.Signal),
                                 AsPage(quitEarly)
                             )
@@ -538,8 +530,7 @@ internal sealed partial class AppProcess
             var reported = await Timing
                 .RaceAbortAsync(
                     async () =>
-                        await await Task.WhenAny(SetUpAsync(app, setup, Left), AsString(quitEarly))
-                            .ConfigureAwait(false),
+                        await RaceAsync(SetUpAsync(app, setup, Left), AsString(quitEarly)).ConfigureAwait(false),
                     operation.Signal,
                     "setting up the app"
                 )
@@ -816,6 +807,17 @@ internal sealed partial class AppProcess
     {
         await process.Exited.ConfigureAwait(false);
         throw new InvalidOperationException("the app quit");
+    }
+
+    /// <summary>
+    /// <c>Promise.race</c>, which handles what both sides reject with: <see cref="Task.WhenAny{T}(Task{T}, Task{T})"/> leaves the losing
+    /// task unobserved, and the run takes a task that faults unobserved for a rejection nobody handled, which fails the test.
+    /// </summary>
+    private static Task<T> RaceAsync<T>(Task<T> first, Task<T> second)
+    {
+        Ignore(first);
+        Ignore(second);
+        return Task.WhenAny(first, second).Unwrap();
     }
 
     private static async Task<PageTarget> AsPage(Task quitEarly)
