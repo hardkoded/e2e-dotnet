@@ -5,6 +5,7 @@
 using System.Diagnostics;
 using E2E.Electron.Tests.Support;
 using E2E.Engine;
+using Microsoft.Extensions.Time.Testing;
 
 namespace E2E.Electron.Tests.Launch;
 
@@ -25,7 +26,8 @@ public sealed class StartingAnAppLaunchedFromItsPathTests : IDisposable
     [FactOnLinux]
     public async Task Waits_for_the_target_to_confirm_about_blank_and_opens_as_soon_as_its_URL_changes()
     {
-        // The window attaches with no address, and the target names one only once the test lets it.
+        // The window attaches with no address, and the target names one only once the test lets it. The launch's clock stands still, so no
+        // later poll finds the address: only the change itself wakes the launch.
         var launching = LaunchOnStandIn(
             """
             *Target.setAutoAttach*'"sessionId"'*) reply '{}' ;;
@@ -49,7 +51,8 @@ public sealed class StartingAnAppLaunchedFromItsPathTests : IDisposable
             *) reply '{}' ;;
             """,
             TimeSpan.FromSeconds(10),
-            out var app
+            out var app,
+            new FakeTimeProvider()
         );
         try
         {
@@ -65,7 +68,7 @@ public sealed class StartingAnAppLaunchedFromItsPathTests : IDisposable
             Assert.False(launching.IsCompleted);
 
             File.WriteAllText(Path.Combine(_directory, "change"), "");
-            await launching;
+            await launching.WaitAsync(TimeSpan.FromSeconds(8));
         }
         finally
         {
@@ -94,9 +97,9 @@ public sealed class StartingAnAppLaunchedFromItsPathTests : IDisposable
 
     /// <summary>
     /// Upstream's <c>launchOnStandIn</c>: <paramref name="answers"/> are the <c>case</c> arms that answer each command, with <c>reply</c>,
-    /// <c>fail</c> and <c>send</c> to hand.
+    /// <c>fail</c> and <c>send</c> to hand. The launch runs on <paramref name="clock"/>.
     /// </summary>
-    private Task LaunchOnStandIn(string answers, TimeSpan timeout, out AppProcess app)
+    private Task LaunchOnStandIn(string answers, TimeSpan timeout, out AppProcess app, TimeProvider? clock = null)
     {
         var executable = Path.Combine(_directory, "electron");
         File.WriteAllText(
@@ -139,14 +142,23 @@ public sealed class StartingAnAppLaunchedFromItsPathTests : IDisposable
                 Environment = _ => { },
             }
         );
-        return app.LaunchAsync(
-            setup,
-            new OperationContext(OperationOrigin.Test)
-            {
-                Timeout = timeout,
-                RunId = "run",
-                AttemptId = "attempt",
-            }
-        );
+        var operation = new OperationContext(OperationOrigin.Test)
+        {
+            Timeout = timeout,
+            RunId = "run",
+            AttemptId = "attempt",
+        };
+        return LaunchAsync(app, setup, operation, clock);
+    }
+
+    private static async Task LaunchAsync(
+        AppProcess app,
+        LaunchSetup setup,
+        OperationContext operation,
+        TimeProvider? clock
+    )
+    {
+        using var budget = new E2E.Electron.Budget(operation, "app.open", clock);
+        await app.LaunchAsync(setup, operation, budget);
     }
 }

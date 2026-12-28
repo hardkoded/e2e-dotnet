@@ -1596,9 +1596,16 @@ internal sealed partial class AppProcess
         root.On("Target.targetInfoChanged", @event =>
         {
             var info = @event.GetProperty("targetInfo");
+            var url = info.GetProperty("url").GetString() ?? "";
             if (app.Pages.TryGetValue(info.GetProperty("targetId").GetString()!, out var page))
             {
-                page.Navigated(info.GetProperty("url").GetString() ?? "");
+                page.Navigated(url);
+            }
+
+            // A window confirmed against this address may be loaded now.
+            if (url != "")
+            {
+                app.WakeLaunch?.Invoke();
             }
         });
         root.On("Target.targetDestroyed", @event =>
