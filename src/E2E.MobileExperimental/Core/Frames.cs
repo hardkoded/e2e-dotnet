@@ -7,7 +7,7 @@ using System.Globalization;
 namespace E2E.MobileExperimental.Core;
 
 // Telling from its frames when the screen has stopped moving, for the backends whose device cannot tell by itself. Upstream's
-// `frames.rs`; its `Thumbnail::from_jpeg`, which only the simulator backend calls, comes with that backend (#4648).
+// `frames.rs`; its `Thumbnail::from_jpeg`, which only the simulator backend calls, comes with that backend (#4734).
 //
 // Frames are compared as small brightness maps, an eighth of the screen on each side, which one core reads in well under a
 // millisecond. A blinking caret or a spinner never stops, so a change that small does not count as motion.

@@ -275,7 +275,7 @@ internal sealed class CheckedConverter : JsonConverter<Checked>
 /// One element of the tree. The nodes of a snapshot are in depth-first order, so a node's parent is the nearest one before it
 /// with a smaller <see cref="Depth"/>. A text that the platform did not report is absent, never empty.
 /// </summary>
-internal sealed record RawNode
+internal sealed record RawNode : INested
 {
     /// <summary>The node's position in the snapshot.</summary>
     public required uint Index { get; init; }
