@@ -1767,9 +1767,30 @@ internal static class PageScript
               return true;
             }
           };
-          const matrixOf = (style) => {
+          const translationOf = (style, element) => {
+            if (!style.translate || style.translate === "none") return undefined;
+            const found = [];
+            let current = "";
+            let depth = 0;
+            for (const char of style.translate) {
+              if (char === "(") depth += 1;
+              else if (char === ")") depth -= 1;
+              if (char === " " && depth === 0) {
+                found.push(current);
+                current = "";
+              } else {
+                current += char;
+              }
+            }
+            const [tx, ty = "0px", tz = "0px"] = [...found, current];
+            const resolve = (value, size) => value.replace(/(-?[0-9.]+)%/g, (_, share) => (parseFloat(share) * size) / 100 + "px");
+            return "translate3d(" + resolve(tx, element.offsetWidth ?? 0) + "," + resolve(ty, element.offsetHeight ?? 0) + "," + tz + ")";
+          };
+          const matrixOf = (style, element) => {
             if (typeof DOMMatrix !== "function") return undefined;
             const parts = [];
+            const translation = translationOf(style, element);
+            if (translation !== undefined) parts.push(translation);
             if (style.rotate && style.rotate !== "none") {
               const turn = style.rotate.split(" ");
               parts.push(turn.length === 1 ? "rotate(" + turn[0] + ")" : turn.length === 2 ? "rotate" + turn[0].toUpperCase() + "(" + turn[1] + ")" : "rotate3d(" + turn.join(",") + ")");
@@ -1779,31 +1800,18 @@ internal static class PageScript
               parts.push("scale3d(" + sx + "," + sy + "," + sz + ")");
             }
             if (style.transform && style.transform !== "none") parts.push(style.transform);
-            return parts.length === 0 ? undefined : new DOMMatrix(parts.join(" "));
+            if (parts.length === 0) return undefined;
+            try {
+              return new DOMMatrix(parts.join(" "));
+            } catch (cause) {
+              if (translation === undefined) throw cause;
+              return parts.length === 1 ? undefined : new DOMMatrix(parts.slice(1).join(" "));
+            }
           };
           const zoomOf = (computed) => {
-            const value = parseInt(computed.zoom, 10);
-            const parsed = Number.isFinite(parseFloat(computed.zoom)) ? parseFloat(computed.zoom) : value;
-            return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
+            const value = parseFloat(computed.zoom);
+            return Number.isFinite(value) && value > 0 ? value : 1;
           };
-          const is3dTransform = (computed) => {
-            if (computed.perspective && computed.perspective !== "none") return true;
-            const transform = computed.transform;
-            if (transform !== "none" && (transform.startsWith("matrix3d") || /(?:rotate[XYZ]|translate3d|translateZ|scale3d|perspective|matrix3d)\(/.test(transform))) return true;
-            const rotate = computed.rotate;
-            if (rotate && rotate !== "none" && /(?:^|\s)(?:x|y|z|3d)(?:\s|$)/i.test(rotate)) return true;
-            const scale = computed.scale;
-            return !!scale && scale !== "none" && scale.trim().split(/\s+/).length > 2;
-          };
-          const mapsPlainly = (computed) =>
-            !is3dTransform(computed) &&
-            !(computed.translate && computed.translate !== "none") &&
-            !(computed.offsetPath && computed.offsetPath !== "none");
-          const hasTransform = (computed) =>
-            (computed.transform && computed.transform !== "none") ||
-            (computed.rotate && computed.rotate !== "none") ||
-            (computed.scale && computed.scale !== "none") ||
-            (computed.translate && computed.translate !== "none");
           const above = (element) => element.assignedSlot ?? element.parentElement ?? (element.getRootNode().host ?? null);
           const topSelector = [":modal", ":popover-open", ":fullscreen"].filter((selector) => {
             try {
@@ -1816,18 +1824,35 @@ internal static class PageScript
           const onTop = (element) => topSelector !== "" && Element.prototype.matches.call(element, topSelector);
           const drawsTransform = (element, computed) =>
             computed.display !== "contents" && (computed.display !== "inline" || element === el || element instanceof SVGElement);
+          const laidAt = (element) => {
+            let left = 0;
+            let top = 0;
+            for (let at = element; at instanceof HTMLElement; at = at.offsetParent) {
+              left += at.offsetLeft;
+              top += at.offsetTop;
+              const parent = at.offsetParent;
+              if (parent instanceof HTMLElement) {
+                left += parent.clientLeft - parent.scrollLeft;
+                top += parent.clientTop - parent.scrollTop;
+              }
+            }
+            return { x: left, y: top };
+          };
+          const levelOf = (element, computed) => {
+            const origin = computed.transformOrigin.split(" ").map((part) => parseFloat(part) || 0);
+            const perspective = parseFloat(computed.perspective);
+            const perspectiveOrigin = computed.perspectiveOrigin.split(" ").map((part) => parseFloat(part) || 0);
+            return { element, matrix: matrixOf(computed, element), origin, perspective: perspective > 0 ? perspective : undefined, perspectiveOrigin };
+          };
           const measure = () => {
             const style = getComputedStyle(el);
             const width = el.offsetWidth;
             const height = el.offsetHeight;
-            const origin = style.transformOrigin.split(" ").map((part) => parseFloat(part) || 0);
-            const matrix = matrixOf(style);
             let zoom = zoomOf(style);
-            let around = [1, 0, 0, 1];
-            const hasGeoAnim = (node) => node.getAnimations?.().some((animation) => (animation.pending || animation.playState === "running") && mayAffectGeometry(animation)) ?? false;
+            const levels = [levelOf(el, style)];
+            const hasGeoAnim = (node) => Element.prototype.getAnimations?.call(node).some((animation) => (animation.pending || animation.playState === "running") && mayAffectGeometry(animation)) ?? false;
             let animated = hasGeoAnim(el);
             let layered = onTop(el);
-            let mapped = mapsPlainly(style);
             for (let at = above(el); at !== null; at = above(at)) {
               const atStyle = getComputedStyle(at);
               zoom *= zoomOf(atStyle);
@@ -1835,23 +1860,44 @@ internal static class PageScript
               if (!animated && hasGeoAnim(at)) animated = true;
               layered = onTop(at);
               if (!drawsTransform(at, atStyle)) continue;
-              if (!mapsPlainly(atStyle) || hasTransform(atStyle)) mapped = false;
-              const outer = matrixOf(atStyle);
-              if (outer === undefined) continue;
-              const [a, b, c, d] = around;
-              around = [outer.a * a + outer.c * b, outer.b * a + outer.d * b, outer.a * c + outer.c * d, outer.b * c + outer.d * d];
+              const level = levelOf(at, atStyle);
+              if (level.matrix !== undefined || level.perspective !== undefined) levels.push(level);
             }
+            const offsets = levels.map((level, index) => {
+              const next = levels[index + 1];
+              if (next === undefined) return { x: 0, y: 0 };
+              const inner = laidAt(level.element);
+              const outer = laidAt(next.element);
+              return { x: inner.x - outer.x, y: inner.y - outer.y };
+            });
             const map = (px, py) => {
-              let mapped = { x: px, y: py };
-              if (matrix !== undefined) {
-                const at = matrix.transformPoint({ x: px - origin[0], y: py - origin[1], z: 0, w: 1 });
+              let point = { x: px, y: py };
+              for (let index = 0; index < levels.length; index += 1) {
+                const { element: levelElement, matrix, origin } = levels[index];
+                const next = levels[index + 1];
+                const offset = offsets[index];
+                const deep = next?.perspective !== undefined && next.element === above(levelElement) && typeof DOMMatrix === "function";
+                if (matrix === undefined && !deep) {
+                  point = { x: point.x + offset.x, y: point.y + offset.y };
+                  continue;
+                }
+                let step = new DOMMatrix();
+                if (deep) {
+                  const [ox = 0, oy = 0] = next.perspectiveOrigin;
+                  step = step.translate(ox, oy).multiply(new DOMMatrix("perspective(" + next.perspective + "px)")).translate(-ox, -oy);
+                }
+                step = step.translate(offset.x, offset.y);
+                if (matrix !== undefined) {
+                  step = step
+                    .translate(origin[0] ?? 0, origin[1] ?? 0, origin[2] ?? 0)
+                    .multiply(matrix)
+                    .translate(-(origin[0] ?? 0), -(origin[1] ?? 0), -(origin[2] ?? 0));
+                }
+                const at = step.transformPoint({ x: point.x, y: point.y, z: 0, w: 1 });
                 const w = at.w === 0 ? 1 : at.w;
-                mapped = { x: at.x / w + origin[0], y: at.y / w + origin[1] };
+                point = { x: at.x / w, y: at.y / w };
               }
-              return {
-                x: (around[0] * mapped.x + around[2] * mapped.y) * zoom,
-                y: (around[1] * mapped.x + around[3] * mapped.y) * zoom,
-              };
+              return { x: point.x * zoom, y: point.y * zoom };
             };
             const corners = [map(0, 0), map(width, 0), map(0, height), map(width, height)];
             const zero = corners[0];
@@ -1867,7 +1913,6 @@ internal static class PageScript
               box: { left: bounds.left, top: bounds.top, width: bounds.width, height: bounds.height },
               animated,
               scaled,
-              mapped,
             };
           };
           const checkHit = (point) => {
@@ -1885,24 +1930,42 @@ internal static class PageScript
           if (scrollAlign !== undefined && scrollAlign !== null && !checkHit(measured.point)) {
             el.scrollIntoView({ block: scrollAlign, inline: scrollAlign, behavior: "instant" });
             measured = measure();
+            const aim = (size) => scrollAlign === "start" ? Math.min(16, size / 2) : scrollAlign === "end" ? Math.max(size - 16, size / 2) : size / 2;
             const scrolling = document.scrollingElement ?? document.documentElement;
+            for (let box = above(el); box !== null; box = above(box)) {
+              if (box === scrolling) continue;
+              const flow = getComputedStyle(box);
+              const scrollsX = flow.overflowX !== "visible" && flow.overflowX !== "clip" && box.scrollWidth > box.clientWidth;
+              const scrollsY = flow.overflowY !== "visible" && flow.overflowY !== "clip" && box.scrollHeight > box.clientHeight;
+              if (!scrollsX && !scrollsY) continue;
+              const rect = box.getBoundingClientRect();
+              const boxLeft = rect.left + box.clientLeft;
+              const boxTop = rect.top + box.clientTop;
+              const outX = scrollsX && (measured.point.x < boxLeft || measured.point.x >= boxLeft + box.clientWidth);
+              const outY = scrollsY && (measured.point.y < boxTop || measured.point.y >= boxTop + box.clientHeight);
+              if (!outX && !outY) continue;
+              box.scrollBy({
+                left: outX ? measured.point.x - boxLeft - aim(box.clientWidth) : 0,
+                top: outY ? measured.point.y - boxTop - aim(box.clientHeight) : 0,
+                behavior: "instant",
+              });
+              measured = measure();
+            }
             const viewW = scrolling?.clientWidth ?? innerWidth;
             const viewH = scrolling?.clientHeight ?? innerHeight;
-            const targetX = scrollAlign === "start" ? Math.min(16, viewW / 2) : scrollAlign === "end" ? Math.max(viewW - 16, viewW / 2) : viewW / 2;
-            const targetY = scrollAlign === "start" ? Math.min(16, viewH / 2) : scrollAlign === "end" ? Math.max(viewH - 16, viewH / 2) : viewH / 2;
             const outX = measured.point.x < 0 || measured.point.x >= viewW;
             const outY = measured.point.y < 0 || measured.point.y >= viewH;
             if (outX || outY) {
               window.scrollBy({
-                left: outX ? measured.point.x - targetX : 0,
-                top: outY ? measured.point.y - targetY : 0,
+                left: outX ? measured.point.x - aim(viewW) : 0,
+                top: outY ? measured.point.y - aim(viewH) : 0,
                 behavior: "instant",
               });
               measured = measure();
             }
           }
-          const { point, box, animated, scaled, mapped } = measured;
-          return { x: point.x, y: point.y, hit: hitTest ? checkHit(point) : true, box, animated, scaled, mapped };
+          const { point, box, animated, scaled } = measured;
+          return { x: point.x, y: point.y, hit: hitTest ? checkHit(point) : true, box, animated, scaled };
         }
         """;
 

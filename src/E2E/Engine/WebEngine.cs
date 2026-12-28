@@ -12559,12 +12559,6 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 return true;
             }
 
-            // .NET-only: a frame whose points the port cannot place on the page is pressed by Playwright, which can.
-            if (!await WebTouch.MapsToPageAsync(Page, element, budget).ConfigureAwait(false))
-            {
-                return false;
-            }
-
             if (press.Modifiers?.ToList() is not { Count: > 0 } modifiers)
             {
                 return await ClickGuardedAsync().ConfigureAwait(false);

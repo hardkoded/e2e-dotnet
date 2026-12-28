@@ -1839,10 +1839,8 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         Assert.Equal("#more", await own.Page.EvaluateAsync<string>("() => location.hash"));
     }
 
-    // Upstream loads the older messages two frames after the scroll. Playwright's calls take longer than that in a cold process
-    // (the follow-up of issue #4596), so the list here loads them 100 ms after it.
     [Fact]
-    public async Task Partial_Taps_the_chat_message_it_scrolled_to_before_the_list_loads_older_messages_in_its_scroll_handler()
+    public async Task Taps_the_chat_message_it_scrolled_to_before_the_list_loads_older_messages_in_its_scroll_handler()
     {
         await using var own = await TabAsync("/plain");
         await own.Page.EvaluateAsync(
@@ -1861,7 +1859,7 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
                 render();
                 list.scrollTop = top + list.scrollHeight - height;
               };
-              list.onscroll = () => setTimeout(loadOlder, 100);
+              list.onscroll = () => requestAnimationFrame(() => requestAnimationFrame(loadOlder));
             }
             """
         );
@@ -3071,6 +3069,53 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData("doubleTap", 2)]
+    [InlineData("multiTap", 3)]
+    public async Task Sends_every_press_of_a_kind_before_the_page_answers_the_first_press(string kind, int count)
+    {
+        await using var own = await TabAsync("/counts-presses");
+        var photo = await own.OnlyAsync(ByRole("button", "Photo 3"));
+        var presses = PressInputs.Of(own.Page);
+        var sent = new List<string>();
+        var allSent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        // Upstream spies on its CDP session's Input.dispatchMouseEvent and records what was sent before the first answer. The port's
+        // Playwright mouse is the transport, so the seam starts each press input as the click hands it over and lets the click go on
+        // only once all were started: a click that awaited one before handing over the next would never reach the count.
+        presses.Input = (type, send) =>
+        {
+            if (type == "mouseMoved")
+            {
+                return send();
+            }
+
+            sent.Add(type);
+            var answered = send();
+            if (sent.Count == 2 * count)
+            {
+                allSent.SetResult();
+            }
+
+            return AnsweredAfterAllAsync(answered);
+
+            async Task AnsweredAfterAllAsync(Task send)
+            {
+                await allSent.Task;
+                await send;
+            }
+        };
+
+        await own.PerformAsync(
+            photo,
+            kind == "multiTap" ? new LocatorAction.MultiTap(count) : new LocatorAction.DoubleTap()
+        );
+
+        var expected = Enumerable.Range(0, count).SelectMany(_ => new[] { "mousePressed", "mouseReleased" }).ToArray();
+        Assert.Equal(expected, sent);
+        Assert.Equal($"{count} on Photo 3", await own.Page.EvaluateAsync<string>("() => out.textContent"));
+    }
+
+    [Theory]
     [InlineData("before")]
     [InlineData("while")]
     public async Task Does_not_repeat_a_tap_that_landed_in_a_frame_when_another_tap_sent_x_the_first_was_prepared_was_blocked(
@@ -3562,6 +3607,12 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
             """,
         ["/flees-pointer"] = """
             <!doctype html><body><button onclick="globalThis.taps += 1" onpointerenter="this.style.marginLeft = this.style.marginLeft === '' ? '300px' : ''">Save</button><button onclick="globalThis.taps += 1">Other</button><script>globalThis.taps = 0;</script></body>
+            """,
+        ["/counts-presses"] = """
+            <!doctype html><body style="margin:0"><style>button { display: block; width: 200px; height: 60px }</style>
+                <button>Photo 1</button><button>Photo 2</button><button>Photo 3</button><output id="out"></output>
+                <script>addEventListener('click', (event) => { if (event.detail > 1) out.textContent = event.detail + ' on ' + event.target.textContent; });</script>
+              </body>
             """,
         ["/checks-on-hover"] = """
             <!doctype html><body><input id="box" type="checkbox" aria-label="Agree" onpointerenter="this.checked = true; this.style.marginLeft = '300px'"></body>

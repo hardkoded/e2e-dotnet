@@ -117,6 +117,8 @@ internal sealed class PageWorld
         public HashSet<int> ReadersInstalled { get; } = [];
 
         public Dictionary<int, Task> ReaderTasks { get; } = [];
+
+        public Dictionary<(int ContextId, string Source), Task<string>> ElementFunctions { get; } = [];
     }
 
     internal sealed class ElementRef(PageWorld world, IFrame frame, string group, int index)
@@ -1975,15 +1977,72 @@ internal sealed class PageWorld
         }
     }
 
+    /// <summary>
+    /// A function the engine installed once in an execution context, as upstream's <c>installed</c> (page.ts): every call runs the
+    /// same function object with the element it names, instead of sending the source again.
+    /// </summary>
+    private async Task<string> InstalledElementFunctionAsync(Target target, int contextId, string source)
+    {
+        Task<string> install;
+        var key = (contextId, source);
+        lock (target)
+        {
+            if (!target.ElementFunctions.TryGetValue(key, out install!))
+            {
+                install = InstallElementFunctionAsync(target, contextId, source);
+                target.ElementFunctions[key] = install;
+            }
+        }
+
+        try
+        {
+            return await install.ConfigureAwait(false);
+        }
+        catch
+        {
+            lock (target)
+            {
+                if (target.ElementFunctions.TryGetValue(key, out var current) && ReferenceEquals(current, install))
+                {
+                    target.ElementFunctions.Remove(key);
+                }
+            }
+
+            throw;
+        }
+    }
+
+    private static async Task<string> InstallElementFunctionAsync(Target target, int contextId, string source)
+    {
+        var response = await target
+            .Session.SendAsync(
+                "Runtime.evaluate",
+                new Dictionary<string, object> { ["contextId"] = contextId, ["expression"] = "(" + source + ")" }
+            )
+            .ConfigureAwait(false);
+        return ObjectResult(response)
+            ?? throw new EngineException(
+                EngineErrorCodes.EngineFailure,
+                "the page could not install the engine function",
+                retryable: true
+            );
+    }
+
     private async Task<T> ElementEvaluateCoreAsync<T>(ElementRef element, string script, object? arg)
     {
         var target = await TargetForAsync(element.Frame).ConfigureAwait(false);
         var objectId = await EngineObjectIdAsync(element).ConfigureAwait(false);
+        var installed = await InstalledElementFunctionAsync(target, element.EngineContextId, script)
+            .ConfigureAwait(false);
         var parameters = new Dictionary<string, object>
         {
-            ["objectId"] = objectId,
-            ["functionDeclaration"] = "function(__arg) { return (" + script + ")(this, __arg); }",
-            ["arguments"] = new object[] { CdpArgument(arg) },
+            ["objectId"] = installed,
+            ["functionDeclaration"] = "function(element, __arg) { return this(element, __arg); }",
+            ["arguments"] = new object[]
+            {
+                new Dictionary<string, object> { ["objectId"] = objectId },
+                CdpArgument(arg),
+            },
             ["returnByValue"] = true,
             ["awaitPromise"] = true,
         };
@@ -2426,6 +2485,10 @@ internal sealed class PageWorld
             target.GlobalByContext.Remove(id);
             target.ReadersInstalled.Remove(id);
             target.ReaderTasks.Remove(id);
+            foreach (var key in target.ElementFunctions.Keys.Where(key => key.ContextId == id).ToList())
+            {
+                target.ElementFunctions.Remove(key);
+            }
         }
 
         if (utilityWorld)
@@ -2462,6 +2525,11 @@ internal sealed class PageWorld
             target.GlobalByContext.Remove(id);
             target.ReadersInstalled.Remove(id);
             target.ReaderTasks.Remove(id);
+            foreach (var key in target.ElementFunctions.Keys.Where(key => key.ContextId == id).ToList())
+            {
+                target.ElementFunctions.Remove(key);
+            }
+
             foreach (var key in target.MainByFrame.Where(pair => pair.Value == id).Select(pair => pair.Key).ToList())
             {
                 target.MainByFrame.Remove(key);
@@ -2484,6 +2552,7 @@ internal sealed class PageWorld
             target.GlobalByContext.Clear();
             target.ReadersInstalled.Clear();
             target.ReaderTasks.Clear();
+            target.ElementFunctions.Clear();
         }
     }
 
@@ -2777,6 +2846,70 @@ internal sealed class PageWorld
         };
         var response = await target.Session.SendAsync("Runtime.callFunctionOn", parameters).ConfigureAwait(false);
         return ConvertResult<T>(response);
+    }
+
+    /// <summary>
+    /// Scrolls the element into view the way the browser does (upstream's <c>DOM.scrollIntoViewIfNeeded</c> on the frame's own
+    /// session): over CDP on Chromium. Playwright's own scroll waits for a cross-origin frame below the fold to be stable, which never
+    /// reports, so a frame's element scrolls itself into its ancestors' view in the page elsewhere.
+    /// </summary>
+    public static async Task ScrollIntoViewIfNeededAsync(IElementHandle element, OperationBudget budget)
+    {
+        budget.ThrowIfCancellationRequested();
+        if (s_refs.TryGetValue(element, out var elementRef) && UsesEngineWorld(elementRef.Frame.Page))
+        {
+            var world = elementRef.World;
+            var target = await world.TargetForAsync(elementRef.Frame).ConfigureAwait(false);
+            var objectId = await world.EngineObjectIdAsync(elementRef).ConfigureAwait(false);
+            budget.ThrowIfCancellationRequested();
+            if (budget.Expired)
+            {
+                return;
+            }
+
+            await target
+                .Session.SendAsync(
+                    "DOM.scrollIntoViewIfNeeded",
+                    new Dictionary<string, object> { ["objectId"] = objectId }
+                )
+                .ConfigureAwait(false);
+            return;
+        }
+
+        var frame = elementRef?.Frame;
+        if (frame is null)
+        {
+            try
+            {
+                frame = await OwnerFrameAsync(element).ConfigureAwait(false);
+            }
+            catch (PlaywrightException)
+            {
+                frame = null;
+            }
+        }
+
+        budget.ThrowIfCancellationRequested();
+        if (budget.Expired)
+        {
+            return;
+        }
+
+        if (frame is null || frame.ParentFrame is null)
+        {
+            await element
+                .ScrollIntoViewIfNeededAsync(
+                    new ElementHandleScrollIntoViewIfNeededOptions { Timeout = budget.PlaywrightTimeout }
+                )
+                .ConfigureAwait(false);
+            return;
+        }
+
+        await ElementEvaluateAsync<object?>(
+                element,
+                "(el) => Element.prototype.scrollIntoView.call(el, { block: 'nearest', inline: 'nearest', behavior: 'instant' })"
+            )
+            .ConfigureAwait(false);
     }
 
     /// <summary>Releases one CDP object handle on the session that owns <paramref name="frame"/>'s target.</summary>
