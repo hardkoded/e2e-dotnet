@@ -495,6 +495,7 @@ internal static partial class RecordingYaml
         return problem is null ? null : "verify" + problem;
     }
 
+    [SlopwatchSuppress("SW003", "A step that cannot be read is the field this method names")]
     private static string? InvalidActionField(JsonNode? node, int index)
     {
         var field = string.Create(CultureInfo.InvariantCulture, $"steps[{index}]");
