@@ -8,7 +8,7 @@ using CoreFrames = E2E.MobileExperimental.Core.Frames;
 
 namespace E2E.MobileExperimental.Tests.Core.Frames;
 
-/// <summary>Upstream's <c>frames/tests.rs</c>, without its JPEG test, which comes with the simulator backend (#4734).</summary>
+/// <summary>Upstream's <c>frames/tests.rs</c>.</summary>
 public sealed class FramesTests
 {
     private const int Width = 400;
@@ -33,6 +33,21 @@ public sealed class FramesTests
         }
 
         return Thumbnail.FromPixels(new Pixels(data, Width, Height, Width * 4, PixelOrder.Bgra));
+    }
+
+    [Fact]
+    public void A_jpeg_reads_at_an_eighth_of_its_size()
+    {
+        // 20x12, black on the left half and white on the right, so a partial block ends each row and column.
+        using var stream = typeof(FramesTests).Assembly.GetManifestResourceStream("frames.half.jpg")!;
+        using var bytes = new MemoryStream();
+        stream.CopyTo(bytes);
+        var jpeg = bytes.ToArray();
+        var thumbnail = Thumbnail.FromJpeg(jpeg);
+        Assert.Equal((3, 2, 6), (thumbnail.Width, thumbnail.Height, thumbnail.Cells.Length));
+        Assert.True(thumbnail.Cells[0] < 20 && thumbnail.Cells[2] > 235, string.Join(',', thumbnail.Cells));
+        var failure = Assert.Throws<DriverFailureException>(() => Thumbnail.FromJpeg(jpeg[..(jpeg.Length / 4)]));
+        Assert.Equal(DriverErrorCode.EngineFailure, failure.Failure.Code);
     }
 
     [Fact]
