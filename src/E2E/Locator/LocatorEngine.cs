@@ -98,6 +98,9 @@ internal sealed class LocatorEngineOptions
     /// <summary>The session's tabs or windows (upstream's <c>session.windows</c>); null for an engine built over bare functions.</summary>
     public ISessionWindows? Windows { get; init; }
 
+    /// <summary>The app's base URL, which a relative screen URL expectation resolves against (upstream's <c>ScreenContext.appBase</c>); null when the target declares none.</summary>
+    public string? BaseUrl { get; init; }
+
     /// <summary>The attempt's target session (upstream's <c>TargetSession</c>, which the engine holds), for the screen's own logs and errors; null for an engine built over bare functions.</summary>
     public ITargetSession? Session { get; init; }
 
@@ -183,6 +186,12 @@ internal sealed class LocatorEngine
 
     /// <summary>The session's tabs or windows; null when the engine has no session to list them from (a screen built over bare functions).</summary>
     internal ISessionWindows? Windows => _options.Windows;
+
+    /// <summary>The app's base URL, which a relative screen URL expectation resolves against (upstream's <c>ScreenContext.appBase</c>); null when the target declares none.</summary>
+    internal string? BaseUrl => _options.BaseUrl;
+
+    /// <summary>The failures the attempt's engine reported as <c>error</c> events, which a verifying core step fails with when one is reported under it; null outside a session.</summary>
+    internal PendingErrors? Pending => _options.Session?.Pending;
 
     /// <summary>The attempt's target session (upstream's <c>TargetSession</c>), for a window screen's <c>Logs</c> and <c>Errors</c>; null for an engine built over bare functions.</summary>
     internal ITargetSession? Session => _options.Session;
@@ -1620,7 +1629,11 @@ internal sealed class LocatorEngine
         var lines = await CandidateCountsAsync(expression, missing: false, token).ConfigureAwait(false);
         return new(
             "LOCATOR_AMBIGUOUS",
-            expression.Describe() + " matched " + count.ToString(CultureInfo.InvariantCulture) + " nodes." + lines
+            "locator matched "
+                + count.ToString(CultureInfo.InvariantCulture)
+                + " nodes, expected exactly one: "
+                + expression.Describe()
+                + lines
         )
         {
             Details = LocatorDetails(expression) with { Matches = count },

@@ -29,6 +29,7 @@ public sealed class WebPlatformIntegrationTests
     [InlineData("absence matchers and waits under an absent frame pass at once")]
     [InlineData("a *css= capture is refused before the last selector part")]
     [InlineData("toHaveURL ignoreCase folds the comparison")]
+    [InlineData("toHaveURL reads the URL without its text fragment directive, as in Playwright")]
     [InlineData("string and RegExp URL patterns match what they name")]
     [InlineData("waitForURL reads URL globs, and toHaveURL compares exactly, as in Playwright")]
     [InlineData("toHaveRole compares the role the tree reads")]
@@ -386,9 +387,7 @@ public sealed class WebPlatformIntegrationTests
         var (error, steps) = await RunWithStepsAsync(async session =>
         {
             await session.Screen.NavigateAsync("/classes");
-            await Expect
-                .That(session.Web())
-                .ToHaveClassAsync(session.Web().Locator(".dup"), "dup", TimeSpan.FromMilliseconds(1800));
+            await Expect.That(session.Web().Locator(".dup")).ToHaveClassAsync("dup", TimeSpan.FromMilliseconds(1800));
         });
         Assert.Equal("LOCATOR_AMBIGUOUS", Assert.IsType<TestException>(error).Code);
         Assert.True(steps.First(step => step.Api == "expect.toHaveClass").DurationMs < 1800);
@@ -401,8 +400,8 @@ public sealed class WebPlatformIntegrationTests
         {
             await session.Screen.NavigateAsync("/classes");
             await Expect
-                .That(session.Web())
-                .ToHaveClassAsync(session.Web().Locator("#never-card"), "card", TimeSpan.FromMilliseconds(300));
+                .That(session.Web().Locator("#never-card"))
+                .ToHaveClassAsync("card", TimeSpan.FromMilliseconds(300));
         });
         var failure = Assert.IsType<TestException>(error);
         Assert.Equal("ASSERTION_FAILED", failure.Code);
@@ -416,9 +415,7 @@ public sealed class WebPlatformIntegrationTests
         var error = await RunAsync(async session =>
         {
             await session.Screen.NavigateAsync("/classes");
-            await Expect
-                .That(session.Web())
-                .ToHaveClassAsync(session.Screen.GetByTestId("items"), "", TimeSpan.FromMilliseconds(300));
+            await Expect.That(session.Screen.GetByTestId("items")).ToHaveClassAsync("", TimeSpan.FromMilliseconds(300));
         });
         var missing = Assert.IsType<TestException>(error);
         Assert.Equal("ASSERTION_FAILED", missing.Code);
@@ -561,7 +558,7 @@ public sealed class WebPlatformIntegrationTests
             {
                 await session.Screen.NavigateAsync("/classes");
                 await Expect
-                    .That(session.Web())
+                    .That(session.Screen)
                     .Not.ToHaveURLAsync("/CLASSES", ignoreCase: true, timeout: TimeSpan.FromMilliseconds(300));
             })
         );
@@ -598,7 +595,7 @@ public sealed class WebPlatformIntegrationTests
             await RunAsync(async session =>
             {
                 await session.Screen.NavigateAsync("/classes");
-                await Expect.That(session.Web()).ToHaveURLAsync("/about", timeout: TimeSpan.FromMilliseconds(300));
+                await Expect.That(session.Screen).ToHaveURLAsync("/about", timeout: TimeSpan.FromMilliseconds(300));
             })
         );
         Assert.Equal("ASSERTION_FAILED", error.Code);
@@ -805,12 +802,8 @@ public sealed class WebPlatformIntegrationTests
             await session.App.OpenAsync();
             var failure = await Assert.ThrowsAsync<TestException>(() =>
                 Expect
-                    .That(session.Web())
-                    .ToHaveClassAsync(
-                        session.Web().Locator("#class-card"),
-                        "card inactive",
-                        TimeSpan.FromMilliseconds(300)
-                    )
+                    .That(session.Screen.Members<WebScreenMembers>().Locator("#class-card"))
+                    .ToHaveClassAsync("card inactive", TimeSpan.FromMilliseconds(300))
             );
             Assert.Contains("class \"card active\"", failure.Message, StringComparison.Ordinal);
         },
@@ -818,13 +811,13 @@ public sealed class WebPlatformIntegrationTests
         {
             await session.Screen.NavigateAsync("/classes");
             await Expect
-                .That(session.Web())
-                .ToHaveClassAsync(session.Web().Locator("#late-card"), "card late", TimeSpan.FromMilliseconds(1800));
+                .That(session.Screen.Members<WebScreenMembers>().Locator("#late-card"))
+                .ToHaveClassAsync("card late", TimeSpan.FromMilliseconds(1800));
         },
         ["an empty class attribute is an empty class list"] = async session =>
         {
             await session.Screen.NavigateAsync("/classes");
-            await Expect.That(session.Web()).ToHaveClassAsync(session.Web().Locator("#blank-card"), "");
+            await Expect.That(session.Screen.Members<WebScreenMembers>().Locator("#blank-card")).ToHaveClassAsync("");
         },
         ["reads under an absent frame answer with no match"] = async session =>
         {
@@ -926,17 +919,28 @@ public sealed class WebPlatformIntegrationTests
             await screen.WaitForURLAsync("**/{about,classes}?tab=a");
             // toHaveURL reads `*` and `{` as themselves, so a URL with braces in its query compares exactly.
             await Expect
-                .That(session.Web())
+                .That(session.Screen)
                 .Not.ToHaveURLAsync("**/classes?tab=a", timeout: TimeSpan.FromMilliseconds(300));
-            await session.Screen.NavigateAsync("/classes?filter={\"a\":1}");
-            await Expect.That(session.Web()).ToHaveURLAsync("/classes?filter={\"a\":1}");
+            // The port's navigate serializes with System.Uri, which encodes the braces; upstream's WHATWG navigation keeps them. Set the URL
+            // from the page so toHaveURL compares braces as upstream does.
+            await session
+                .Screen.Members<WebScreenMembers>()
+                .EvaluateAsync<object>("() => { globalThis.location.href = '/classes?filter={\"a\":1}'; }");
+            await Expect.That(session.Screen).ToHaveURLAsync("/classes?filter={\"a\":1}");
         },
         ["toHaveURL ignoreCase folds the comparison"] = async session =>
         {
             await session.Screen.NavigateAsync("/classes");
-            await Expect.That(session.Web()).ToHaveURLAsync("/CLASSES", ignoreCase: true);
-            await Expect.That(session.Web()).ToHaveURLAsync(new Regex("CLASSES$"), ignoreCase: true);
-            await Expect.That(session.Web()).Not.ToHaveURLAsync("/CLASSES", timeout: TimeSpan.FromMilliseconds(300));
+            await Expect.That(session.Screen).ToHaveURLAsync("/CLASSES", ignoreCase: true);
+            await Expect.That(session.Screen).ToHaveURLAsync(new Regex("CLASSES$"), ignoreCase: true);
+            await Expect.That(session.Screen).Not.ToHaveURLAsync("/CLASSES", timeout: TimeSpan.FromMilliseconds(300));
+        },
+        ["toHaveURL reads the URL without its text fragment directive, as in Playwright"] = async session =>
+        {
+            await session.Screen.NavigateAsync("/classes#cards:~:text=card");
+            await Expect.That(session.Screen).ToHaveURLAsync("/classes#cards");
+            await session.Screen.NavigateAsync("/classes?tab=a#:~:text=card");
+            await Expect.That(session.Screen).ToHaveURLAsync("/classes?tab=a");
         },
         ["string and RegExp URL patterns match what they name"] = async session =>
         {
@@ -945,10 +949,10 @@ public sealed class WebPlatformIntegrationTests
             var flags = session.Screen.GetByRole("status", "Flags");
             var short200 = TimeSpan.FromMilliseconds(200);
             await session.Screen.NavigateAsync("/about");
-            await Expect.That(browser).ToHaveURLAsync("/about");
-            await Expect.That(browser).ToHaveURLAsync(new Regex("/about$"));
-            await Expect.That(browser).Not.ToHaveURLAsync("/other", timeout: short200);
-            await Expect.That(browser).Not.ToHaveURLAsync(new Regex("/other$"), timeout: short200);
+            await Expect.That(session.Screen).ToHaveURLAsync("/about");
+            await Expect.That(session.Screen).ToHaveURLAsync(new Regex("/about$"));
+            await Expect.That(session.Screen).Not.ToHaveURLAsync("/other", timeout: short200);
+            await Expect.That(session.Screen).Not.ToHaveURLAsync(new Regex("/other$"), timeout: short200);
             await screen.WaitForURLAsync(new Regex("/about$"));
             await browser.RouteAsync(new Regex("/other$"), route => route.AbortAsync());
             await browser.RouteAsync(new Regex("/api/flags$"), route =>

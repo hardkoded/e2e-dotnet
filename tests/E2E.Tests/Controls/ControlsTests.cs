@@ -450,9 +450,9 @@ public sealed class ControlsTests
                 await Expect.That(docs).Not.ToHaveAttributeAsync("hidden");
                 await Expect.That(docs).ToHaveAccessibleNameAsync("Documentation");
                 await Expect.That(docs).ToHaveTextAsync("Docs");
-                await Expect.That(context).ToHaveClassAsync(docs, "link primary");
-                await Expect.That(context).ToHaveClassAsync(docs, new Regex("primary"));
-                await Expect.That(context).Not.ToHaveClassAsync(docs, new Regex("secondary"));
+                await Expect.That(docs).ToHaveClassAsync("link primary");
+                await Expect.That(docs).ToHaveClassAsync(new Regex("primary"));
+                await Expect.That(docs).Not.ToHaveClassAsync(new Regex("secondary"));
 
                 Assert.Equal("external", await docs.GetAttributeAsync("data-kind"));
                 Assert.Null(await docs.GetAttributeAsync("data-missing"));

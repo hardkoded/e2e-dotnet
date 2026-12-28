@@ -346,7 +346,7 @@ Members of `E2ETest` in every framework:
 - `Agent`: `ActAsync`, `AssertAsync`, `WaitForAsync`, `ExtractAsync<T>`
   (topic `agent`).
 - `Screen`: the locators below.
-- `Expect`: `Expect.That(locator, message?)`, `Expect.That(WebContext)`, `Expect.Soft(locator)`, `Expect.Soft(screen)`, `Expect.Poll(read)`, `Expect.That(block).ToPassAsync()`.
+- `Expect`: `Expect.That(locator, message?)`, `Expect.That(screen, message?)`, `Expect.That(WebContext)`, `Expect.Soft(locator)`, `Expect.Soft(screen)`, `Expect.Poll(read)`, `Expect.That(block).ToPassAsync()`.
   A soft locator matcher also keeps `LOCATOR_AMBIGUOUS` as a failure.
 - `WebContext`: URL, title, cookies, viewport, raw keyboard and mouse, offline
   (`SetNetworkAsync`), and responses (below). On `E2ETest` it is the `WebContext` property.
@@ -552,7 +552,7 @@ Full reference: docs/api/E2E/Locator.md, docs/api/E2E/Screen.md, docs/api/E2E/Te
 `ToBeVisibleAsync`, `ToBeHiddenAsync`, `ToBeInViewportAsync`, `ToBeAttachedAsync`,
 `ToBeEnabledAsync`, `ToBeDisabledAsync`, `ToBeEditableAsync`, `ToBeEmptyAsync`, `ToBeCheckedAsync`,
 `ToContainTextAsync`, `ToHaveTextAsync`, `ToHaveValueAsync`,
-`ToHaveCountAsync`, `ToHaveAttributeAsync`, and more. `aria-disabled` counts
+`ToHaveCountAsync`, `ToHaveAttributeAsync`, `ToHaveClassAsync`, and more. `aria-disabled` counts
 only on a role that supports it, such as `button`, `link`, `textbox`, or
 `option`, so a `<div>`, a `<li>`, or an `<a>` without `href` stays enabled. `.Not` inverts a
 matcher. A negated matcher passes on the first read that satisfies the
@@ -568,6 +568,14 @@ the intended list with `AllTextContentsAsync()` and compare sorted copies
 with `ToEqual`. Each string must appear the expected number of times; this
 comparison rejects extra rows and does not match substrings or regular
 expressions.
+
+On a windowed screen (browser tab, Electron window, or desktop window),
+`Expect.That(screen).ToHaveURLAsync(string or Regex, ignoreCase?, timeout?)` and
+`ToHaveTitleAsync(TextMatch, timeout?)` poll the screen's URL and title. On a
+locator, `ToHaveClassAsync(TextMatch, timeout?)` polls the match's `class`
+attribute: a string is the whole normalized class list, and an element with no
+`class` attribute matches no string, `""` included. `Expect.That(Browser)` has
+the older forms of all three.
 
 `AllTextContentsAsync()` does not wait. Wait for the page to confirm that the
 current list finished loading: polling the rows alone can pass before the

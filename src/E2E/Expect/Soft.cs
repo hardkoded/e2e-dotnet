@@ -143,6 +143,13 @@ public sealed class SoftLocatorExpect
         CancellationToken cancellationToken = default
     ) => KeepAsync(_expect.ToHaveAttributeAsync(name, value, ignoreCase, timeout, cancellationToken));
 
+    /// <inheritdoc cref="LocatorExpect.ToHaveClassAsync"/>
+    public Task ToHaveClassAsync(
+        TextMatch expected,
+        TimeSpan? timeout = null,
+        CancellationToken cancellationToken = default
+    ) => KeepAsync(_expect.ToHaveClassAsync(expected, timeout, cancellationToken));
+
     public Task ToHaveScreenshotAsync(
         string? name = null,
         ScreenshotOptions? options = null,
@@ -175,6 +182,29 @@ public sealed class SoftScreenExpect
 
     /// <summary>Inverts the matcher, as <see cref="ScreenExpect.Not"/>. A failure is still kept, not thrown.</summary>
     public SoftScreenExpect Not => new(_expect.Not, _failures);
+
+    /// <inheritdoc cref="ScreenExpect.ToHaveURLAsync(string, bool?, TimeSpan?, CancellationToken)"/>
+    public Task ToHaveURLAsync(
+        string expected,
+        bool? ignoreCase = null,
+        TimeSpan? timeout = null,
+        CancellationToken cancellationToken = default
+    ) => _failures.KeepAsync(_expect.ToHaveURLAsync(expected, ignoreCase, timeout, cancellationToken));
+
+    /// <inheritdoc cref="ScreenExpect.ToHaveURLAsync(Regex, bool?, TimeSpan?, CancellationToken)"/>
+    public Task ToHaveURLAsync(
+        Regex expected,
+        bool? ignoreCase = null,
+        TimeSpan? timeout = null,
+        CancellationToken cancellationToken = default
+    ) => _failures.KeepAsync(_expect.ToHaveURLAsync(expected, ignoreCase, timeout, cancellationToken));
+
+    /// <inheritdoc cref="ScreenExpect.ToHaveTitleAsync(TextMatch, TimeSpan?, CancellationToken)"/>
+    public Task ToHaveTitleAsync(
+        TextMatch expected,
+        TimeSpan? timeout = null,
+        CancellationToken cancellationToken = default
+    ) => _failures.KeepAsync(_expect.ToHaveTitleAsync(expected, timeout, cancellationToken));
 
     public Task ToHaveScreenshotAsync(
         string? name = null,

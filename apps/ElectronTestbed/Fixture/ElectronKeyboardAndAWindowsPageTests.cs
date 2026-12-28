@@ -73,11 +73,6 @@ public sealed class ElectronKeyboardAndAWindowsPageTests : TestbedTest
         var settings = await ScreenContext.WaitForScreenAsync(() =>
             Screen.GetByRole("button", "Open settings").TapAsync()
         );
-        // A locator of another screen would read another window: refused.
-        var refused = await RefusedAsync(() =>
-            ExpectScreen(settings).ToHaveClassAsync(Screen.Members<ElectronScreenMembers>().Locator("body"), "home")
-        );
-        Assert.Equal("INVALID_LOCATOR", refused.Code);
         static Task WatchPointer(WindowScreen window) =>
             window
                 .Members<ElectronScreenMembers>()

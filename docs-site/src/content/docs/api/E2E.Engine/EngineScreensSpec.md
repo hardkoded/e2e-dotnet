@@ -91,3 +91,33 @@ public Func<OperationContext, Task<EngineScreen>>? Open { get; init; }
 Opens a blank screen, which becomes neither active nor first. Null where only the app opens screens.
 
 **Value:** [Func&lt;OperationContext, Task&lt;EngineScreen&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
+
+<a id="E2E_Engine_EngineScreensSpec_Title_"></a>
+<a id="E2E_Engine_EngineScreensSpec_Title"></a>
+
+### Title
+
+
+```csharp
+public Func<OperationContext, Task<string>>? Title { get; init; }
+```
+
+
+Reads only the title of the screen the operation names, else the active one. Null reads the title of [List](#E2E_Engine_EngineScreensSpec_List). Upstream's `screens.title`.
+
+**Value:** [Func&lt;OperationContext, Task&lt;string&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)
+
+<a id="E2E_Engine_EngineScreensSpec_Url_"></a>
+<a id="E2E_Engine_EngineScreensSpec_Url"></a>
+
+### Url
+
+
+```csharp
+public Func<OperationContext, Task<string>>? Url { get; init; }
+```
+
+
+Reads the current URL of the screen the operation names, else the active one. Declaring it gives the screens a URL. Upstream's `screens.url`.
+
+**Value:** [Func&lt;OperationContext, Task&lt;string&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.func-2)

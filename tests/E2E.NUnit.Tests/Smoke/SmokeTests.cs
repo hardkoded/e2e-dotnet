@@ -25,18 +25,18 @@ public sealed class SmokeTests : E2ETest
     public async Task Playground_renders_and_navigates()
     {
         await App.OpenAsync();
-        await Expect.That(WebContext).ToHaveTitleAsync("Playground");
+        await Expect.That(Screen).ToHaveTitleAsync("Playground");
         await Expect
             .That(Screen.GetByRole("heading", new RoleOptions { Name = "Playground", Level = 1 }))
             .ToBeVisibleAsync();
         await Expect.That(Screen.GetByRole("heading", new RoleOptions { Level = 2 })).ToHaveCountAsync(0);
 
         await Screen.GetByRole("link", "Todos").TapAsync();
-        await Expect.That(WebContext).ToHaveURLAsync("/todos");
+        await Expect.That(Screen).ToHaveURLAsync("/todos");
         await Expect.That(Screen.GetByRole("heading", "Todos")).ToBeVisibleAsync();
 
         await Screen.BackAsync();
-        await Expect.That(WebContext).ToHaveURLAsync("/");
+        await Expect.That(Screen).ToHaveURLAsync("/");
     }
 
     [Test]

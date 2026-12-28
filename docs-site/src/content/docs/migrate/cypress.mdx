@@ -115,7 +115,7 @@ For xUnit v3, use `E2E.XUnit.V3`, `[Fact]`, and `[Trait("TestCategory", "RealMod
 | `have.text`, `contain`, `have.value`, `have.attr`, `have.length`, `not.exist` | `ToHaveTextAsync`, `ToContainTextAsync`, `ToHaveValueAsync`, `ToHaveAttributeAsync`, `ToHaveCountAsync(n)`, `ToHaveCountAsync(0)` |
 | `Cypress.browser.name`, `.family`, `Cypress.isBrowser('firefox')`, `Cypress.browser.version` | [`WebContext.Metadata.Browser`](/reference/web/#name-version), `WebContext.Metadata.Browser == BrowserName.Firefox`, `WebContext.Metadata.Version`. Chrome, Edge, and Electron are all `Chromium`. To skip, `Assert.Ignore(reason)` in the body |
 | `Cypress.platform`, `Cypress.arch` | `RuntimeInformation.OSDescription`, `RuntimeInformation.OSArchitecture`. Tests run in .NET |
-| `cy.url().should('include', p)`, `cy.title()` | `Expect.That(Browser).ToHaveURLAsync(new Regex("p"))`, `Expect.That(Browser).ToHaveTitleAsync(t)` |
+| `cy.url().should('include', p)`, `cy.title()` | `Expect.That(Screen).ToHaveURLAsync(new Regex("p"))`, `Expect.That(Screen).ToHaveTitleAsync(t)` |
 | `cy.intercept('/api/users', body)` | `WebContext.RouteAsync("**/api/users", route => route.FulfillAsync(new RouteFulfillResponse { Json = body }))`, a glob on the full URL |
 | `cy.intercept('POST', '/api/users', body)` | `WebContext.RouteAsync(new RouteMatcher { Method = "POST", Url = "**/api/users" }, route => route.FulfillAsync(new RouteFulfillResponse { Json = body }))` |
 | `cy.on('window:confirm')`, `cy.on('window:alert')` | `await WebContext.OnDialogAsync(DialogHandler.Accept)` before the action, `DialogHandler.Dismiss` to cancel |
@@ -135,7 +135,7 @@ Planned gaps are on the roadmap, and Not yet gaps have no date. Not planned gaps
 | --- | --- |
 | `.filter('css')`, `.not('css')` | Write one selector: `screen.Locator("li.active")`, `screen.Locator("li:not(.disabled)")` |
 | `.invoke()`, `.its()`, `.then($el => ...)`, `.should($el => ...)` | `GetAttributeAsync()`, `TextContentAsync()`, `InputValueAsync()`, or `WebContext.EvaluateAsync<T>` |
-| `have.class`, `have.css`, `have.prop`, `be.empty` | `Expect.That(Browser).ToHaveClassAsync(locator, new Regex("..."))`, `Expect.That(locator).ToBeEmptyAsync()` for an empty field or node with no text (Cypress's `be.empty` means no child nodes); else read the value with `WebContext.EvaluateAsync<T>` |
+| `have.class`, `have.css`, `have.prop`, `be.empty` | `Expect.That(locator).ToHaveClassAsync(new Regex("..."))`, `Expect.That(locator).ToBeEmptyAsync()` for an empty field or node with no text (Cypress's `be.empty` means no child nodes); else read the value with `WebContext.EvaluateAsync<T>` |
 | `.trigger()` | `HoverAsync()`, `DragToAsync()`; for other synthetic events use `WebContext.EvaluateAsync<T>` |
 | `cy.intercept({ headers })` and other header matchers | Check `route.Request.Headers` in the handler, otherwise call `route.FallbackAsync()` |
 | `cy.wait('@alias')`, `.its('request.body')`, `@alias.all`, `{ times: n }` | Call [`WebContext.TrackRequestsAsync(pattern)`](/reference/web#trackrequestsasync) before the action, then `await tracker.WaitForAsync()` after it (cursor-based, sees requests that already finished), `tracker.Requests()` / `tracker.At(n - 1)` for `@alias.all` / one-based `@alias.n`, and `await Expect.Poll(() => tracker.Count).ToBeAsync(n)` for a call count. Parse the raw `PostData` string for the request body. For `{ times: n }`, pass `new RouteOptions { Times = n }` to `WebContext.RouteAsync` |

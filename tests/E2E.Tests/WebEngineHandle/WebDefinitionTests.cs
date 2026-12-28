@@ -94,7 +94,7 @@ public sealed class WebDefinitionTests
                 Url = site.Url,
             },
         ]);
-        await Expect.That(web).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("first"));
+        await Expect.That(web.Screen).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("first"));
         var response = web.WaitForResponseAsync("**/api");
 
         Assert.Equal("set", await web.EvaluateAsync<string>("window.marker"));

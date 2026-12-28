@@ -183,6 +183,13 @@ public static class Expect
         return new ScreenExpect(screen, negated: false, message);
     }
 
+    /// <inheritdoc cref="That(Screen, string?)"/>
+    public static ScreenExpect That(WindowScreen screen, string? message = null)
+    {
+        ArgumentNullException.ThrowIfNull(screen);
+        return new ScreenExpect(screen, negated: false, message);
+    }
+
     /// <summary>
     /// The locator matchers, but a failure is kept on the session instead of
     /// thrown and the body runs on. The test fails at the end with every kept
@@ -197,6 +204,13 @@ public static class Expect
 
     /// <summary>The screen matcher, but a failure is kept as <see cref="Soft(Locator, string?)"/> keeps one.</summary>
     public static SoftScreenExpect Soft(Screen screen, string? message = null)
+    {
+        ArgumentNullException.ThrowIfNull(screen);
+        return new SoftScreenExpect(new ScreenExpect(screen, negated: false, message), screen.SoftFailures);
+    }
+
+    /// <inheritdoc cref="Soft(Screen, string?)"/>
+    public static SoftScreenExpect Soft(WindowScreen screen, string? message = null)
     {
         ArgumentNullException.ThrowIfNull(screen);
         return new SoftScreenExpect(new ScreenExpect(screen, negated: false, message), screen.SoftFailures);
@@ -668,6 +682,53 @@ public sealed class LocatorExpect
         return AttributeAsync(name, value, ignoreCase, timeout, cancellationToken);
     }
 
+    /// <summary>
+    /// Waits for the <c>class</c> attribute of the one match to equal <paramref name="expected"/> after whitespace normalization, or to match it:
+    /// a string is the whole class list and a <see cref="Regex"/> is tested against it. An empty <c>class=""</c> is an empty class list; no
+    /// <c>class</c> attribute is not. A node that is not there yet keeps the matcher polling, and a node that never arrives fails it as an
+    /// assertion observing no node; several matches fail at once with <c>LOCATOR_AMBIGUOUS</c>. An engine that exposes no DOM classes is
+    /// <c>UNSUPPORTED_CAPABILITY</c>, negated too. Upstream's <c>expect(locator).toHaveClass</c>.
+    /// </summary>
+    public Task ToHaveClassAsync(
+        TextMatch expected,
+        TimeSpan? timeout = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        var api = "expect." + (_negated ? "not." : "") + "toHaveClass";
+        return PollSingleAsync(
+            "toHaveClass",
+            "class " + expected.DescribePattern(),
+            timeout,
+            node =>
+            {
+                _locator.DenySecureRead([node]);
+                var actual = LocatorEngine.AttributeOf(node, "class");
+                if (actual is null)
+                {
+                    return new Verdict(false, "no class attribute");
+                }
+
+                return new Verdict(
+                    TextRules.Compare(actual, expected, contains: false, normalize: true, ignoreCase: null),
+                    "class " + Quote(actual)
+                );
+            },
+            cancellationToken,
+            guard: () =>
+            {
+                if (_locator.Screen.Engine.Session?.DomClasses != true)
+                {
+                    throw new ConfigurationException(
+                        "UNSUPPORTED_CAPABILITY",
+                        api + " requires a target that exposes DOM classes"
+                    );
+                }
+            }
+        );
+    }
+
     /// <summary>Waits for an exact match count.</summary>
     /// <exception cref="TestException"><c>INVALID_ARGUMENT</c> when <paramref name="count"/> is negative, negated too.</exception>
     public Task ToHaveCountAsync(int count, TimeSpan? timeout = null, CancellationToken cancellationToken = default)
@@ -860,7 +921,8 @@ public sealed class LocatorExpect
         string describeExpected,
         TimeSpan? timeout,
         Func<SemanticNode, Verdict> check,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        Action? guard = null
     )
     {
         return PollAsync(
@@ -875,7 +937,8 @@ public sealed class LocatorExpect
                     1 => check(matches[0]),
                     _ => Verdict.Strict(matches.Count),
                 },
-            cancellationToken
+            cancellationToken,
+            guard: guard
         );
     }
 
@@ -891,14 +954,17 @@ public sealed class LocatorExpect
         Func<IReadOnlyList<SemanticNode>, Verdict> evaluate,
         CancellationToken cancellationToken,
         MissingFrame missingFrame = MissingFrame.Wait,
-        Func<ReadWindow, CancellationToken, Task<IReadOnlyList<SemanticNode>>>? sample = null
+        Func<ReadWindow, CancellationToken, Task<IReadOnlyList<SemanticNode>>>? sample = null,
+        Action? guard = null
     ) =>
         _locator.Screen.RunStepAsync(
             StepKind.Assertion,
             "expect." + (_negated ? "not." : "") + matcher,
             _locator.Query.Describe(),
             () =>
-                PollCoreAsync(
+            {
+                guard?.Invoke();
+                return PollCoreAsync(
                     matcher,
                     describeExpected,
                     timeout,
@@ -907,7 +973,8 @@ public sealed class LocatorExpect
                     missingFrame,
                     cancellationToken,
                     sample
-                ),
+                );
+            },
             verifies: true
         );
 
@@ -922,7 +989,7 @@ public sealed class LocatorExpect
         Func<ReadWindow, CancellationToken, Task<IReadOnlyList<SemanticNode>>>? sample = null
     )
     {
-        var token = _locator.Screen.Token(cancellationToken);
+        var given = _locator.Screen.Token(cancellationToken);
         var clock = _locator.Screen.Clock;
         Verdict last = default;
         IReadOnlyList<SemanticNode> lastMatches = [];
@@ -934,46 +1001,56 @@ public sealed class LocatorExpect
                 "expect." + (_negated ? "not." : "") + matcher
             );
             await samples
-                .RecordAsync(_locator.Screen.Steps, token, () => Time.PollReadsAsync(
-                        new PollReadsOptions
-                        {
-                            Deadline = deadline,
-                            Reads = _locator.Screen.Reads(deadline),
-                            Clock = clock,
-                            Token = token,
-                            Negated = _negated,
-                            Interval = _locator.Screen.PollInterval,
-                            Evaluate = async reads =>
+                .RecordAsync(_locator.Screen.Steps, given, () =>
+                    _locator.Screen.VerifyAsync(cancellationToken, token => Time.PollReadsAsync(
+                            new PollReadsOptions
                             {
-                                var matches = sample is null
-                                    ? await _locator
-                                        .ResolveAsync(token, includeHidden, reads, missingFrame)
-                                        .ConfigureAwait(false)
-                                    : await sample(reads, token).ConfigureAwait(false);
-                                last = evaluate(matches);
-                                lastMatches = matches;
-                                samples.Add(
-                                    last.Observed
-                                        + " ("
-                                        + Number(matches.Count)
-                                        + (matches.Count == 1 ? " match)" : " matches)")
-                                );
-                                return last.Holds;
-                            },
-                            OnTimeoutAsync = async cause =>
-                                // With nothing matched, the element may be on a screen the app opened since: `screen` stays on the first.
-                                Failure(
-                                    matcher,
-                                    describeExpected,
-                                    last,
-                                    lastMatches,
-                                    cause,
-                                    lastMatches.Count == 0
-                                        ? await _locator.Screen.Engine.MissHintAsync(token).ConfigureAwait(false)
-                                        : ""
-                                ),
-                        }
-                    ))
+                                Deadline = deadline,
+                                Reads = _locator.Screen.Reads(deadline),
+                                Clock = clock,
+                                Token = token,
+                                Negated = _negated,
+                                Interval = _locator.Screen.PollInterval,
+                                Evaluate = async reads =>
+                                {
+                                    var matches = sample is null
+                                        ? await _locator
+                                            .ResolveAsync(token, includeHidden, reads, missingFrame)
+                                            .ConfigureAwait(false)
+                                        : await sample(reads, token).ConfigureAwait(false);
+                                    last = evaluate(matches);
+                                    lastMatches = matches;
+                                    if (last.StrictCount > 1)
+                                    {
+                                        var ambiguous = await _locator
+                                            .Screen.Engine.AmbiguousAsync(_locator.Query, last.StrictCount, token)
+                                            .ConfigureAwait(false);
+                                        throw ExpectHeading.LabelAmbiguous(ambiguous, _message);
+                                    }
+
+                                    samples.Add(
+                                        last.Observed
+                                            + " ("
+                                            + Number(matches.Count)
+                                            + (matches.Count == 1 ? " match)" : " matches)")
+                                    );
+                                    return last.Holds;
+                                },
+                                OnTimeoutAsync = async cause =>
+                                    // With nothing matched, the element may be on a screen the app opened since: `screen` stays on the first.
+                                    Failure(
+                                        matcher,
+                                        describeExpected,
+                                        last,
+                                        lastMatches,
+                                        cause,
+                                        lastMatches.Count == 0
+                                            ? await _locator.Screen.Engine.MissHintAsync(token).ConfigureAwait(false)
+                                            : ""
+                                    ),
+                            }
+                        ))
+                )
                 .ConfigureAwait(false);
             _locator.Screen.NotifyVerified();
         }
@@ -982,7 +1059,7 @@ public sealed class LocatorExpect
             _locator.Screen.NotifyFailed();
             throw;
         }
-        catch (OperationCanceledException ex) when (token.IsCancellationRequested)
+        catch (OperationCanceledException ex) when (given.IsCancellationRequested)
         {
             throw new TestException(EngineErrorCodes.Cancelled, "operation cancelled", ex);
         }
@@ -1260,7 +1337,11 @@ public sealed class LocatorExpect
     }
 }
 
-/// <summary>Matchers on the whole screen: <see cref="ToHaveScreenshotAsync(string?, ScreenScreenshotOptions?, string?)"/>.</summary>
+/// <summary>
+/// Matchers on the whole screen: <see cref="ToHaveURLAsync(string, bool?, TimeSpan?, CancellationToken)"/> and
+/// <see cref="ToHaveTitleAsync(TextMatch, TimeSpan?, CancellationToken)"/> on a windowed screen, and
+/// <see cref="ToHaveScreenshotAsync(string?, ScreenScreenshotOptions?, string?)"/>.
+/// </summary>
 public sealed class ScreenExpect
 {
     private readonly Screen _screen;
@@ -1276,6 +1357,215 @@ public sealed class ScreenExpect
 
     /// <summary>Inverts the matcher: waits for the screen to differ from its stored screenshot.</summary>
     public ScreenExpect Not => new(_screen, !_negated, _message);
+
+    /// <summary>
+    /// Waits for the screen's URL to equal <paramref name="expected"/>, resolved against the base URL, or to match it. Both sides are compared
+    /// normalized. <paramref name="ignoreCase"/> compares a string without case and adds the <c>i</c> flag to a <see cref="Regex"/>; false removes it.
+    /// A relative string with no base URL is <c>APP_URL_REQUIRED</c> on a target that navigates and <c>INVALID_ARGUMENT</c> on one that does not, as on
+    /// Electron. A screen whose engine declares no URL is <c>UNSUPPORTED_CAPABILITY</c>. Upstream's <c>expect(screen).toHaveURL</c>.
+    /// </summary>
+    public Task ToHaveURLAsync(
+        string expected,
+        bool? ignoreCase = null,
+        TimeSpan? timeout = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        return UrlAsync(TextMatch.FromString(expected), expected, ignoreCase, timeout, cancellationToken);
+    }
+
+    /// <summary>
+    /// Waits for the screen's URL to match <paramref name="expected"/>, tested against the complete URL.
+    /// <paramref name="ignoreCase"/> true adds <see cref="RegexOptions.IgnoreCase"/> to the pattern, and false removes it. See
+    /// <see cref="ToHaveURLAsync(string, bool?, TimeSpan?, CancellationToken)"/>.
+    /// </summary>
+    public Task ToHaveURLAsync(
+        Regex expected,
+        bool? ignoreCase = null,
+        TimeSpan? timeout = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        var pattern = TextMatch.FromRegex(expected);
+        return UrlAsync(pattern, pattern.ToString(), ignoreCase, timeout, cancellationToken);
+    }
+
+    /// <summary>
+    /// Waits for the screen's title to equal <paramref name="expected"/> after whitespace normalization, or to match it: the document's title, or
+    /// the OS window's when the document has none. On a windowed screen (a browser tab, an Electron window, or a desktop window). A screen that is not
+    /// windowed is <c>UNSUPPORTED_CAPABILITY</c>. Upstream's <c>expect(screen).toHaveTitle</c>.
+    /// </summary>
+    public Task ToHaveTitleAsync(
+        TextMatch expected,
+        TimeSpan? timeout = null,
+        CancellationToken cancellationToken = default
+    )
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        var api = ApiName("toHaveTitle");
+        var window = Windowed(api);
+        var windows = WindowsOf(window, api);
+        return PollScreenAsync(
+            api,
+            expected.Pattern is null ? expected.Text! : expected.ToString(),
+            "title " + expected.DescribePattern(),
+            timeout,
+            async (reads, token) =>
+            {
+                var title = await reads
+                    .ReadAsync(budget =>
+                        windows.TitleAsync(window.Engine.ReadOperation(budget) with { Signal = token })
+                    )
+                    .ConfigureAwait(false);
+                return (
+                    TextRules.Compare(title, expected, contains: false, normalize: true, ignoreCase: null),
+                    "title " + LocatorExpect.Quote(title)
+                );
+            },
+            cancellationToken
+        );
+    }
+
+    private Task UrlAsync(
+        TextMatch expected,
+        string stepLabel,
+        bool? ignoreCase,
+        TimeSpan? timeout,
+        CancellationToken cancellationToken
+    )
+    {
+        var api = ApiName("toHaveURL");
+        var window = Windowed(api);
+        var windows = WindowsOf(window, api);
+        if (!windows.HasUrl)
+        {
+            throw new ConfigurationException(
+                "UNSUPPORTED_CAPABILITY",
+                api + " requires a target that exposes screen URLs"
+            );
+        }
+
+        var navigable = window.Engine.Session?.Verbs.Contains("navigate") == true;
+        var matcher = UrlMatcher.Create(api, expected, window.Engine.BaseUrl, navigable, ignoreCase);
+        return PollScreenAsync(
+            api,
+            stepLabel,
+            matcher.Expected,
+            timeout,
+            async (reads, token) =>
+            {
+                var url = await reads
+                    .ReadAsync(budget => windows.UrlAsync(window.Engine.ReadOperation(budget) with { Signal = token }))
+                    .ConfigureAwait(false);
+                var (matches, observed) = matcher.Evaluate(Urls.WithoutFragmentDirective(url));
+                return (matches, observed);
+            },
+            cancellationToken
+        );
+    }
+
+    private string ApiName(string matcher) => "expect." + (_negated ? "not." : "") + matcher;
+
+    private WindowScreen Windowed(string api) =>
+        _screen is WindowScreen window && !window.IsScoped
+            ? window
+            : throw new ConfigurationException(
+                "UNSUPPORTED_CAPABILITY",
+                api
+                    + " is not available on this screen: call it on a browser tab, an Electron window, or a desktop window"
+            );
+
+    private static ISessionWindows WindowsOf(WindowScreen window, string api) =>
+        window.Engine.Windows
+        ?? throw new ConfigurationException("UNSUPPORTED_CAPABILITY", api + " requires a screen of an engine session");
+
+    private Task PollScreenAsync(
+        string api,
+        string stepLabel,
+        string expectedLabel,
+        TimeSpan? timeout,
+        Func<ReadWindow, CancellationToken, Task<(bool? Holds, string Observed)>> read,
+        CancellationToken cancellationToken
+    ) =>
+        _screen.RunStepAsync(
+            StepKind.Assertion,
+            api,
+            stepLabel,
+            () => PollScreenCoreAsync(api, expectedLabel, timeout, read, cancellationToken),
+            verifies: true
+        );
+
+    private async Task PollScreenCoreAsync(
+        string api,
+        string expectedLabel,
+        TimeSpan? timeout,
+        Func<ReadWindow, CancellationToken, Task<(bool? Holds, string Observed)>> read,
+        CancellationToken cancellationToken
+    )
+    {
+        var given = _screen.Token(cancellationToken);
+        var clock = _screen.Clock;
+        var deadline = _screen.Engine.AssertionDeadlineFor(timeout, api);
+        string? observed = null;
+        var samples = new SampleHistory("expect", _screen.Redact);
+        try
+        {
+            await samples
+                .RecordAsync(_screen.Steps, given, () =>
+                    _screen.VerifyAsync(cancellationToken, token => Time.PollReadsAsync(
+                            new PollReadsOptions
+                            {
+                                Deadline = deadline,
+                                Reads = _screen.Reads(deadline),
+                                Clock = clock,
+                                Token = token,
+                                Negated = _negated,
+                                Interval = _screen.PollInterval,
+                                Evaluate = async reads =>
+                                {
+                                    bool? holds;
+                                    try
+                                    {
+                                        (holds, observed) = await read(reads, token).ConfigureAwait(false);
+                                    }
+                                    catch (EngineException cause) when (cause.Retryable)
+                                    {
+                                        observed ??= "nothing: " + cause.Message;
+                                        samples.Add(observed);
+                                        return null;
+                                    }
+
+                                    samples.Add(observed);
+                                    return holds;
+                                },
+                                OnTimeout = cause =>
+                                {
+                                    var message = string.Join(
+                                        "\n",
+                                        ExpectHeading.WithMessage(_message, api + " failed"),
+                                        "expected: " + (_negated ? "not " : "") + expectedLabel,
+                                        "observed: " + (observed ?? "nothing")
+                                    );
+                                    return ErrorRedaction.Failure("ASSERTION_FAILED", message, cause, _screen.Redact);
+                                },
+                            }
+                        ))
+                )
+                .ConfigureAwait(false);
+            _screen.NotifyVerified();
+        }
+        catch (EngineException cause)
+        {
+            // Upstream's pollScreen: an engine failure as the test reads it, naming the matcher it answered.
+            throw ErrorSerializer.TranslateEngineError(cause, " in " + api);
+        }
+        catch (OperationCanceledException cause) when (given.IsCancellationRequested)
+        {
+            throw new TestException(EngineErrorCodes.Cancelled, "operation cancelled", cause);
+        }
+    }
 
     /// <summary>
     /// Waits for the screen to look like its stored screenshot, <c>&lt;test file&gt;-snapshots/&lt;name&gt;-&lt;target&gt;-&lt;os&gt;.png</c>

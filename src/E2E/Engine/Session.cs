@@ -519,12 +519,20 @@ public static class EngineSessionFactory
         /// Runs a hook that may ignore its signal, bounded by the operation's timeout, as upstream's bound guard races the hook against its
         /// call's signal (<c>raceAbort</c> of <c>engine/session.ts</c>). The abandoned hook keeps running and its late failure is absorbed.
         /// </summary>
-        private static async Task BoundedAsync(OperationContext operation, string what, Func<Task> invoke)
+        private static async Task BoundedAsync(OperationContext operation, string what, Func<Task> invoke) =>
+            await BoundedAsync(operation, what, async () =>
+                {
+                    await invoke().ConfigureAwait(false);
+                    return true;
+                })
+                .ConfigureAwait(false);
+
+        /// <inheritdoc cref="BoundedAsync(OperationContext, string, Func{Task})"/>
+        private static async Task<T> BoundedAsync<T>(OperationContext operation, string what, Func<Task<T>> invoke)
         {
             if (operation.Timeout is not { } budget || budget >= E2E.Internal.Time.Unbounded)
             {
-                await Timing.RaceAbortAsync(invoke, operation.Signal, what).ConfigureAwait(false);
-                return;
+                return await Timing.RaceAbortAsync(invoke, operation.Signal, what).ConfigureAwait(false);
             }
 
             using var timeout = new CancellationTokenSource();
@@ -538,7 +546,7 @@ public static class EngineSessionFactory
                 timeout.CancelAfter(budget);
             }
 
-            await Timing.RaceAbortAsync(invoke, signal.Token, what, timeout.Token).ConfigureAwait(false);
+            return await Timing.RaceAbortAsync(invoke, signal.Token, what, timeout.Token).ConfigureAwait(false);
         }
 
         /// <summary>The value-returning form of <see cref="Call(OperationContext, string, Func{Task}, bool, bool)"/>.</summary>
@@ -546,7 +554,8 @@ public static class EngineSessionFactory
             OperationContext operation,
             string what,
             Func<Task<T>>? invoke,
-            bool steps = true
+            bool steps = true,
+            bool bound = false
         )
         {
             if (invoke is null)
@@ -562,7 +571,7 @@ public static class EngineSessionFactory
 
             try
             {
-                return await invoke().ConfigureAwait(false);
+                return await (bound ? BoundedAsync(operation, what, invoke) : invoke()).ConfigureAwait(false);
             }
             catch (Exception cause)
             {
@@ -1130,6 +1139,8 @@ public static class EngineSessionFactory
 
         public void ThrowPending() => _pending.ThrowFirst();
 
+        public PendingErrors? Pending => _pending;
+
         /// <summary>The one disposal <see cref="CloseAsync"/> started; every later close shares it. Upstream's <c>closing</c>.</summary>
         private Task? _closing;
 
@@ -1308,6 +1319,8 @@ public static class EngineSessionFactory
 
             public bool Opens => session._engine?.Screens?.Open is not null;
 
+            public bool HasUrl => session._engine?.Screens?.Url is not null;
+
             /// <summary>The open screens in the order the engine listed them, which is the order they opened: how the agent counts tabs.</summary>
             public async Task<IReadOnlyList<EngineScreen>> ListScreensRawAsync(OperationContext operation)
             {
@@ -1375,6 +1388,35 @@ public static class EngineSessionFactory
                     .Call<EngineScreen>(operation, "opening a screen", open is null ? null : () => open(Of(operation)))
                     .ConfigureAwait(false);
                 return session.CheckScreen(opened);
+            }
+
+            public Task<string> UrlAsync(OperationContext operation) =>
+                session.Call<string>(
+                    operation,
+                    "screens",
+                    session.Live?.Screens?.Url is { } url ? () => url(Of(operation)) : null,
+                    bound: true
+                );
+
+            public async Task<string> TitleAsync(OperationContext operation)
+            {
+                if (session._engine?.Screens?.Title is { } title)
+                {
+                    return await session
+                        .Call<string>(operation, "screens", () => title(Of(operation)), bound: true)
+                        .ConfigureAwait(false);
+                }
+
+                var listed = await ListAsync(operation).ConfigureAwait(false);
+                var found =
+                    operation.Screen == OperationContext.FirstScreen ? listed.FirstOrDefault(each => each.First)
+                    : operation.Screen is { } id ? listed.FirstOrDefault(each => each.Id == id)
+                    : listed.FirstOrDefault(each => each.Active);
+                return found?.Title
+                    ?? throw new TestException(
+                        "ACTION_FAILED",
+                        "the screen has closed; context.screens() lists the open ones"
+                    );
             }
         }
 

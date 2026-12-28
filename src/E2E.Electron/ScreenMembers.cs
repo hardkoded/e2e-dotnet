@@ -10,9 +10,9 @@ namespace E2E.Electron;
 /// <summary>
 /// What this engine adds to each <c>screen</c> of a <c>context</c>: the window's own URL and a wait for it, a CSS locator in it, code run in its
 /// page, its reload, and its mouse. Its keys are <see cref="ElectronKeyboard"/>, its <c>screen.Keyboard</c>. The harness makes one per screen, with a
-/// step builder whose calls name that window. <c>Expect.Of&lt;IElectronExpectation&gt;(members)</c> asserts on the window. Upstream's
-/// <c>ElectronScreenMembers</c> (<c>screen-members.ts</c>). Upstream's harness copies these onto the core screen; C# objects take no members at run
-/// time, so a test reads them as <c>screen.Members&lt;ElectronScreenMembers&gt;()</c> (<see cref="Screen.Members{T}"/>).
+/// step builder whose calls name that window. Upstream's <c>ElectronScreenMembers</c> (<c>screen-members.ts</c>). Upstream's harness copies these
+/// onto the core screen; C# objects take no members at run time, so a test reads them as <c>screen.Members&lt;ElectronScreenMembers&gt;()</c>
+/// (<see cref="Screen.Members{T}"/>).
 /// </summary>
 public sealed class ElectronScreenMembers
 {
@@ -33,14 +33,13 @@ public sealed class ElectronScreenMembers
         _reload = Reloading(surface, step);
     }
 
-    /// <summary>The members of one screen, whose matchers name its own window. Upstream's <c>createScreenMembers</c>.</summary>
+    /// <summary>The members of one screen, whose calls name its own window. Upstream's <c>createScreenMembers</c>.</summary>
     internal static ElectronScreenMembers Create(ElectronSurface surface, Screen screen, EngineStepFactory step)
     {
         ArgumentNullException.ThrowIfNull(surface);
         ArgumentNullException.ThrowIfNull(screen);
         ArgumentNullException.ThrowIfNull(step);
-        var members = new ElectronScreenMembers(surface, screen, step);
-        return EngineExtend.Expectable(members, () => new WindowConditions(surface, screen).Expectation(step));
+        return new ElectronScreenMembers(surface, screen, step);
     }
 
     /// <summary>Pointer input to this window, in viewport CSS pixels. Upstream's <c>mouse</c>.</summary>
@@ -86,10 +85,18 @@ public sealed class ElectronScreenMembers
     private static Func<CancellationToken, Task<string>> Url(ElectronSurface surface, EngineStepFactory step)
     {
         var run = step.Step<CancellationToken, string>(new EngineStepOptions { Name = "screen.url" }, (call, token) =>
-            ElectronExtension.RunAsync(call, token, operation =>
+            ElectronExtension.RunAsync(call, token, async operation =>
             {
                 operation.Signal.ThrowIfCancellationRequested();
-                return Task.FromResult(surface.ScreenWindow(operation.Screen).Page.Url());
+                try
+                {
+                    return await surface.ScreenUrlAsync(operation.Screen, operation).ConfigureAwait(false);
+                }
+                catch (EngineException ex) when (ex.Retryable)
+                {
+                    // Upstream's windowMembers.read: a retryable screen read is an ACTION_FAILED and says why it was waiting.
+                    throw new TestException("ACTION_FAILED", ex.Message, ex);
+                }
             })
         );
         return cancellationToken => run(cancellationToken);

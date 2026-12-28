@@ -222,6 +222,9 @@ public static class EngineHandleAdapter
                     Activate = (id, op) => holder.Require().ActivateScreenAsync(id, op, op.Signal),
                     Close = (id, op) => holder.Require().CloseScreenAsync(id, op, op.Signal),
                     Open = engine.OpensScreens ? op => holder.Require().OpenScreenAsync(op, op.Signal) : null,
+                    // A web session's screens are its tabs: the page members read the URL and title of the tab a call names.
+                    Url = op => PageMembers(holder).GetUrlAsync(op, op.Signal),
+                    Title = op => PageMembers(holder).GetTitleAsync(op, op.Signal),
                 }
                 : null,
             Members =
@@ -395,6 +398,14 @@ public static class EngineHandleAdapter
         var children = node.Children?.Select(child => Rekey(child, keep)).ToArray();
         return node with { Ref = new NodeRef(keep(node), ""), Children = children };
     }
+
+    /// <summary>The page members of the holder's started web session, which read a tab's URL and title.</summary>
+    private static IPageMembers PageMembers(AttemptHolder holder) =>
+        WebEngineAdapter.PageMembersOf(holder.Require())
+        ?? throw new EngineException(
+            "WORKER_PROTOCOL",
+            "a web engine builds its screen URL and title reads from the web session it started"
+        );
 
     /// <summary>The one attempt a handle serves: its session and the nodes it has minted refs for.</summary>
     private sealed class AttemptHolder(IEngine engine, EngineAppInfo? app, IEngineSession? started)

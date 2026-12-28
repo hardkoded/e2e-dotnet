@@ -41,6 +41,21 @@ Whether the engine declared `screens`: only then may an operation name a screen.
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
+<a id="E2E_Engine_ISessionWindows_HasUrl_"></a>
+<a id="E2E_Engine_ISessionWindows_HasUrl"></a>
+
+### HasUrl
+
+
+```csharp
+bool HasUrl { get; }
+```
+
+
+Whether the engine declared `screens.url`, so a screen has a URL (upstream's `windows.hasUrl`).
+
+**Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
+
 <a id="E2E_Engine_ISessionWindows_Opens_"></a>
 <a id="E2E_Engine_ISessionWindows_Opens"></a>
 
@@ -143,3 +158,45 @@ Opens a blank screen.
 | `operation` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
 
 **Returns:** [Task&lt;EngineScreen&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Engine_ISessionWindows_TitleAsync_"></a>
+<a id="E2E_Engine_ISessionWindows_TitleAsync_E2E_Engine_OperationContext_"></a>
+
+### TitleAsync(OperationContext)
+
+
+```csharp
+Task<string> TitleAsync(OperationContext operation)
+```
+
+
+The title of the screen `operation` names, else the active one: the engine's `screens.title` read, or the listed title when it declares none.
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `operation` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+
+**Returns:** [Task&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
+
+<a id="E2E_Engine_ISessionWindows_UrlAsync_"></a>
+<a id="E2E_Engine_ISessionWindows_UrlAsync_E2E_Engine_OperationContext_"></a>
+
+### UrlAsync(OperationContext)
+
+
+```csharp
+Task<string> UrlAsync(OperationContext operation)
+```
+
+
+The URL of the screen `operation` names, else the active one. Requires [HasUrl](#E2E_Engine_ISessionWindows_HasUrl).
+
+**Parameters**
+
+| Name | Type | Description |
+| --- | --- | --- |
+| `operation` | [OperationContext](/api/E2E.Engine/OperationContext/) |  |
+
+**Returns:** [Task&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)

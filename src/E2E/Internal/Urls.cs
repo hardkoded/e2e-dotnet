@@ -412,17 +412,15 @@ public static partial class Urls
 
     /// <summary>
     /// True when <paramref name="current"/> matches <paramref name="expected"/> (upstream's <c>urlMatches</c>): a string resolves against
-    /// <paramref name="baseHref"/> and compares exactly after serialization, folding case when <paramref name="ignoreCase"/> is true.
+    /// <paramref name="baseHref"/> and compares exactly after WHATWG serialization, folding case when <paramref name="ignoreCase"/> is true.
+    /// A relative expected string with no base URL matches nothing.
     /// </summary>
-    public static bool UrlMatches(string current, string expected, string baseHref, bool? ignoreCase = null)
+    public static bool UrlMatches(string current, string expected, string? baseHref, bool? ignoreCase = null)
     {
         ArgumentNullException.ThrowIfNull(current);
         ArgumentNullException.ThrowIfNull(expected);
-        ArgumentNullException.ThrowIfNull(baseHref);
-        if (
-            !Uri.TryCreate(baseHref, UriKind.Absolute, out var baseUri)
-            || !Uri.TryCreate(baseUri, expected, out var expectedUrl)
-        )
+        var expectedUrl = WhatwgUrl.Parse(expected, baseHref);
+        if (expectedUrl is null)
         {
             return false;
         }
@@ -430,7 +428,7 @@ public static partial class Urls
         var actual = SerializeForComparison(current);
         return string.Equals(
             actual,
-            expectedUrl.AbsoluteUri,
+            expectedUrl.Href,
             ignoreCase == true ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal
         );
     }
@@ -458,8 +456,28 @@ public static partial class Urls
         );
     }
 
-    private static string SerializeForComparison(string url) =>
-        Uri.TryCreate(url, UriKind.Absolute, out var parsed) ? parsed.AbsoluteUri : url;
+    private static string SerializeForComparison(string url) => WhatwgUrl.Parse(url)?.Href ?? url;
+
+    /// <summary>
+    /// A URL without its text fragment directive (upstream's <c>withoutFragmentDirective</c>): a URL keeps a text fragment directive after its
+    /// <c>#</c>, and <c>toHaveURL</c> compares the URL without it, as the page's <c>location.href</c> and Playwright do.
+    /// </summary>
+    internal static string WithoutFragmentDirective(string url)
+    {
+        var hash = url.IndexOf('#');
+        if (hash < 0)
+        {
+            return url;
+        }
+
+        var directive = url.IndexOf(":~:", hash, StringComparison.Ordinal);
+        if (directive < 0)
+        {
+            return url;
+        }
+
+        return url[..(directive == hash + 1 ? hash : directive)];
+    }
 
     // A final DNS root dot does not change a hostname's reserved-domain status.
     // Keep the URL itself unchanged so origin serialization remains WHATWG-based.

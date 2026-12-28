@@ -29,40 +29,6 @@ public sealed record ElectronMenuItem(
     IReadOnlyList<ElectronMenuItem>? Submenu = null
 );
 
-/// <summary>The options of an <c>expect(screen)</c> matcher of an Electron window: how long it polls. Upstream's inline <c>{ timeout }</c> option bag.</summary>
-public record ElectronExpectOptions
-{
-    /// <summary>How long to poll, instead of the assertion timeout. Zero polls until the step's own end.</summary>
-    public TimeSpan? Timeout { get; init; }
-}
-
-/// <summary>The options of <c>toHaveURL</c>. Upstream's inline <c>{ ignoreCase, timeout }</c> option bag.</summary>
-public sealed record ElectronUrlExpectOptions : ElectronExpectOptions
-{
-    /// <summary>Whether the comparison ignores case.</summary>
-    public bool? IgnoreCase { get; init; }
-}
-
-/// <summary>
-/// The window assertions of <c>expect(screen)</c> on an Electron target, read with
-/// <c>Expect.Of&lt;IElectronExpectation&gt;(screen.Members&lt;ElectronScreenMembers&gt;())</c>, each polled until the assertion timeout or <c>Timeout</c>
-/// on that screen's window. Upstream's <c>ElectronExpectation</c> in <c>fixtures.ts</c>; the C# name takes the interface prefix.
-/// </summary>
-public interface IElectronExpectation
-{
-    /// <summary>The same matchers, negated.</summary>
-    IElectronExpectation Not { get; }
-
-    /// <summary>The window's URL: a string is an absolute URL, compared as one; a regular expression is tested against it.</summary>
-    Task ToHaveUrlAsync(TextMatch expected, ElectronUrlExpectOptions? options = null);
-
-    /// <summary>The window's title, the document's or else the OS window's.</summary>
-    Task ToHaveTitleAsync(TextMatch expected, ElectronExpectOptions? options = null);
-
-    /// <summary>The <c>class</c> attribute of the one node <paramref name="target"/> matches: a string is the whole class list, a regular expression is tested against it.</summary>
-    Task ToHaveClassAsync(Locator target, TextMatch expected, ElectronExpectOptions? options = null);
-}
-
 /// <summary>
 /// The app of an Electron target, what <c>App.Members&lt;ElectronApp&gt;()</c> reads: the directory it keeps its data in, its menu bar, and code run
 /// in its main process. Each async call is an <c>app.&lt;method&gt;</c> step. Upstream's <c>ElectronApp</c> (<c>fixtures.ts</c>), whose

@@ -165,6 +165,9 @@ public class Screen
     /// <summary>Passes a query expression through the screen's wrap, as each of its own queries is. Upstream's <c>build</c> of the screen's internals.</summary>
     internal LocatorExpression Scoped(LocatorExpression expression) => _wrap is null ? expression : _wrap(expression);
 
+    /// <summary>The app's base URL, which a relative screen URL expectation resolves against (upstream's <c>ScreenContext.appBase</c>); null when the target declares none.</summary>
+    internal string? BaseUrl => Engine.BaseUrl;
+
     internal TimeSpan ActionTimeout => Engine.ActionTimeout;
 
     internal TimeSpan AssertionTimeout => Engine.AssertionTimeout;
@@ -940,6 +943,35 @@ public class Screen
         Func<Task<T>> body,
         bool verifies = false
     ) => Steps is null ? body() : Steps.RunAsync(kind, api, label, body, new StepRunOptions { Verifies = verifies });
+
+    /// <summary>
+    /// Runs a verifying core step's body as upstream's <c>engine.session.verify</c>: a failure the engine reported while it ran ends the body at once
+    /// (when the body observes the token it is handed) and is thrown in place of its result, a success included, and one reported before it starts is
+    /// thrown first. Without a pending-error queue the body runs with the step's token as it is.
+    /// </summary>
+    internal Task<T> VerifyAsync<T>(CancellationToken cancellationToken, Func<CancellationToken, Task<T>> body)
+    {
+        var given = Token(cancellationToken);
+        return Engine.Pending is { } pending
+            ? pending.StepAsync(
+                OperationContext.Test with
+                {
+                    Signal = given,
+                },
+                watched => body(watched.Signal),
+                verifies: true
+            )
+            : body(given);
+    }
+
+    /// <inheritdoc cref="VerifyAsync{T}(CancellationToken, Func{CancellationToken, Task{T}})"/>
+    internal async Task VerifyAsync(CancellationToken cancellationToken, Func<CancellationToken, Task> body) =>
+        await VerifyAsync(cancellationToken, async watched =>
+            {
+                await body(watched).ConfigureAwait(false);
+                return true;
+            })
+            .ConfigureAwait(false);
 
     /// <summary>Records one child event under the running step; nothing outside a session listens.</summary>
     internal void RecordEvent(StepEvent stepEvent) => Steps?.RecordEvent(stepEvent);

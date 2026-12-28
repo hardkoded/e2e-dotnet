@@ -214,6 +214,16 @@ internal sealed class ElectronHandle
                         _surface.ScreenWindow(target.Id, allowFailedTouch: true),
                         Operation(call)
                     ),
+                Url = call =>
+                {
+                    var operation = Operation(call);
+                    return _surface.ScreenUrlAsync(operation.Screen, operation);
+                },
+                Title = call =>
+                {
+                    var operation = Operation(call);
+                    return _surface.ScreenTitleAsync(operation.Screen, operation);
+                },
             },
             Artifacts = new EngineArtifacts
             {

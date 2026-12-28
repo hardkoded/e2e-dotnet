@@ -38,6 +38,6 @@ public sealed class NewTabFlowTests : BenchmarkTest
         var (original, verification) = (tabs[0], tabs[1]);
         Assert.That(await original.IsActiveAsync(), Is.True);
         await verification.ActivateAsync();
-        await Expect.That(WebContext).ToHaveTitleAsync("Verification");
+        await Expect.That(Screen).ToHaveTitleAsync("Verification");
     }
 }
