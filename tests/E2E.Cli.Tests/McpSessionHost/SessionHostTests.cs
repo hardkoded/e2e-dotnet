@@ -538,6 +538,29 @@ public sealed class SessionHostTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Opens_the_next_session_on_a_shared_engine_whose_last_teardown_failed()
+    {
+        var disposes = 0;
+        var fake = new FakeEngine
+        {
+            OnDispose = () =>
+                disposes++ == 0 ? throw new InvalidOperationException("dispose failed") : Task.CompletedTask,
+        };
+        var shared = Host(fake);
+        await shared.OpenAsync(new E2E.Cli.Session.OpenSessionOptions());
+        Assert.Contains("dispose failed", await shared.CloseAsync("done"), StringComparison.Ordinal);
+        Assert.Contains(
+            "\n\nScreen: revision ",
+            await shared.OpenAsync(new E2E.Cli.Session.OpenSessionOptions()),
+            StringComparison.Ordinal
+        );
+        await shared.CloseAsync("done");
+        Assert.Equal(2, fake.AttemptsStarted);
+        // The fake counts only the disposals that succeeded, so the calls are counted here.
+        Assert.Equal(2, disposes);
+    }
+
+    [Fact]
     public async Task Redacts_a_secret_an_engine_error_carries_from_the_cleanup_line_of_close_session_and_the_shutdown_summary()
     {
         var fake = new FakeEngine

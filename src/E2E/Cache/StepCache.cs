@@ -25,6 +25,12 @@ public sealed class CacheEntry
 {
     public int Schema { get; set; } = 2;
 
+    /// <summary>
+    /// Upstream's <c>createdAt</c> of a trace entry: when it was recorded, as an RFC 3339 UTC timestamp. The file store sets it on an entry
+    /// that has none.
+    /// </summary>
+    public string? CreatedAt { get; set; }
+
     /// <summary>The test title. A secret value in it is masked.</summary>
     public string? Test { get; set; }
 
@@ -80,6 +86,12 @@ public sealed class CacheEntry
     /// </summary>
     [JsonConverter(typeof(KeyContextConverter))]
     public TraceKeyContext? KeyedBy { get; set; }
+
+    /// <summary>
+    /// The fingerprint form of upstream's <c>keyedBy</c>, one 8-character hash per key context field, which is all a recording file keeps.
+    /// Set on an entry read from a file in place of <see cref="KeyedBy"/>.
+    /// </summary>
+    public string? KeyedByFingerprint { get; set; }
 
     /// <summary>
     /// Upstream's <c>summary</c> of a trace: the recorded run's verdict, which a whole replay answers with. Null on an entry recorded before
@@ -170,6 +182,7 @@ public sealed class CacheEntry
         IdentityDigest = step.IdentityDigest;
         CallDigest = step.CallDigest;
         KeyedBy = step.KeyedBy;
+        KeyedByFingerprint = step.KeyedByFingerprint;
     }
 }
 
@@ -764,263 +777,6 @@ public sealed class RecordedTarget
         var role = target.Role ?? "node";
         return label.Length == 0 ? role : role + " " + LocatorExpect.Quote(TextRules.Bound(label, 40));
     }
-}
-
-public sealed class CacheLookup
-{
-    public CacheEntry? Entry { get; init; }
-
-    /// <summary><c>no-entry</c> or <c>invalid-entry</c> (an unreadable or oversized entry, or a key that is not a SHA-256 digest) when <see cref="Entry"/> is null.</summary>
-    public string? Reason { get; init; }
-}
-
-/// <summary>
-/// Where the replay cache keeps its entries: the file store by default, or a host's own through <c>cache.store</c> (upstream's <c>CacheStore</c>,
-/// <c>cache/store.ts</c>).
-/// </summary>
-public interface IStepCache
-{
-    /// <summary>Upstream's <c>CacheStore.writable</c>: false when the store never writes or deletes. Its digest in the config is this flag.</summary>
-    bool Writable { get; }
-
-    CacheLookup Read(string key);
-
-    /// <summary>Persists one trace, returning its size in bytes, or null when not written (upstream's <c>write</c> returns <c>{ bytes } | undefined</c>).</summary>
-    int? Write(string key, CacheEntry entry);
-
-    /// <summary>Returns when the entry is absent; throws when deletion fails, so the best-effort caller can avoid reporting a successful eviction.</summary>
-    void Delete(string key);
-}
-
-/// <summary>JSON files in a directory, one per cache key. An entry over the byte cap is ignored on read and not written.</summary>
-public sealed class FileStepCache : IStepCache
-{
-    public const int SchemaVersion = 2;
-
-    /// <summary>Hard wire ceiling on one entry, on both the read and the write path (upstream's <c>MAX_CACHE_WIRE_BYTES</c>).</summary>
-    public const int MaxCacheWireBytes = 1_048_576;
-
-    private readonly string _directory;
-    private readonly int _maxBytes;
-
-    // Key hashes by the step each entry was recorded for, read once on the first strict miss that asks.
-    private Dictionary<string, List<string>>? _recordings;
-
-    // Upstream's `FileCacheStore.keyHashes` step: the entry files of the directory. A seam for a test to fail the listing.
-    internal Func<string, IEnumerable<string>> EnumerateEntryFiles { get; set; } =
-        directory => Directory.EnumerateFiles(directory, "*.json");
-
-    public FileStepCache(string directory)
-        : this(directory, MaxCacheWireBytes, true) { }
-
-    /// <summary>
-    /// Upstream's <c>FileCacheStoreOptions</c> as arguments: <paramref name="maxBytes"/> is the entry size cap for tests (production passes
-    /// the wire ceiling, which clamps it); a store that is not <paramref name="writable"/> never writes and never deletes.
-    /// </summary>
-    public FileStepCache(string directory, int maxBytes, bool writable)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
-        _directory = directory;
-        _maxBytes = Math.Min(maxBytes, MaxCacheWireBytes);
-        Writable = writable;
-    }
-
-    /// <summary>False when the store never writes or deletes (upstream's <c>FileCacheStore.writable</c>).</summary>
-    public bool Writable { get; }
-
-    /// <summary>The directory the entry files are in, where a trace page names a step's entry.</summary>
-    internal string CacheDirectory => _directory;
-
-    public CacheLookup Read(string key)
-    {
-        var path = EntryPath(key);
-        if (path is null)
-        {
-            return new CacheLookup { Reason = "invalid-entry" };
-        }
-
-        if (!File.Exists(path))
-        {
-            return new CacheLookup { Reason = "no-entry" };
-        }
-
-        var info = new FileInfo(path);
-        if (info.Length > _maxBytes)
-        {
-            return new CacheLookup { Reason = "invalid-entry" };
-        }
-
-        try
-        {
-            var entry = JsonSerializer.Deserialize<CacheEntry>(File.ReadAllText(path), JsonDefaults.Options);
-            if (entry is null || entry.Schema != SchemaVersion)
-            {
-                return new CacheLookup { Reason = "invalid-entry" };
-            }
-
-            return new CacheLookup { Entry = entry };
-        }
-        catch (JsonException)
-        {
-            return new CacheLookup { Reason = "invalid-entry" };
-        }
-        catch (IOException)
-        {
-            return new CacheLookup { Reason = "invalid-entry" };
-        }
-    }
-
-    /// <summary>
-    /// Persists one entry, returning its size in bytes, or null when not written: the store is not writable, or the entry is over the byte cap.
-    /// </summary>
-    public int? Write(string key, CacheEntry entry)
-    {
-        ArgumentNullException.ThrowIfNull(entry);
-        if (!Writable)
-        {
-            return null;
-        }
-
-        var path = EntryPath(key);
-        if (path is null)
-        {
-            return null;
-        }
-
-        var serialized = JsonSerializer.Serialize(entry, JsonDefaults.Options);
-        var bytes = Encoding.UTF8.GetByteCount(serialized);
-        if (bytes > _maxBytes)
-        {
-            return null;
-        }
-
-        Directory.CreateDirectory(_directory);
-        AtomicWrite.WriteFileAtomic(path, serialized);
-        return bytes;
-    }
-
-    public void Delete(string key)
-    {
-        if (!Writable)
-        {
-            return;
-        }
-
-        var path = EntryPath(key);
-        if (path is null)
-        {
-            return;
-        }
-
-        try
-        {
-            // A missing file is no error; a missing directory is the same absence. Anything else throws, so the caller
-            // does not report an eviction that did not happen.
-            File.Delete(path);
-        }
-        catch (DirectoryNotFoundException)
-        {
-            // The entry is absent.
-        }
-    }
-
-    /// <summary>
-    /// The key of an entry recorded for the same step as <paramref name="step"/> under a key other
-    /// than <paramref name="key"/>, with the key context it recorded, or null. Only an entry that records the whole step counts: one
-    /// written before the engine, params, repeat, and agent were stored could be another call of
-    /// the same instruction. Strict mode uses it to tell a step whose key changed under its
-    /// recording from a step that was never recorded. <paramref name="unlisted"/> is true when the cache directory could not be listed, so
-    /// nothing says whether the step was ever recorded (upstream's <c>'unlisted'</c>).
-    /// </summary>
-    internal (string Key, TraceKeyContext? KeyedBy)? UnderAnotherKey(string key, CacheEntry step, out bool unlisted)
-    {
-        unlisted = false;
-        var stepKey = Identity.CallDigest(step);
-        if (stepKey is null)
-        {
-            return null;
-        }
-
-        try
-        {
-            _recordings ??= ListRecordings();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            unlisted = true;
-            return null;
-        }
-
-        foreach (var candidate in _recordings.GetValueOrDefault(stepKey) ?? [])
-        {
-            // Listed once: an entry evicted since is no evidence.
-            if (!string.Equals(candidate, key, StringComparison.Ordinal) && TryRead(candidate) is { } recorded)
-            {
-                return (candidate, recorded.KeyedBy);
-            }
-        }
-
-        return null;
-    }
-
-    private Dictionary<string, List<string>> ListRecordings()
-    {
-        var recordings = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        if (!Directory.Exists(_directory))
-        {
-            return recordings;
-        }
-
-        foreach (var path in EnumerateEntryFiles(_directory))
-        {
-            var key = Path.GetFileNameWithoutExtension(path);
-            if (!IsKeyHash(key))
-            {
-                continue;
-            }
-
-            // An entry with no actions, a truncated one, and an assertion recording never replay as an act under any key, so none is ever
-            // the reason a step is stale.
-            var entry = TryRead(key);
-            var stepKey = entry is { Actions.Count: > 0, Truncated: not true, AssertionDigest: null }
-                ? Identity.CallDigest(entry)
-                : null;
-            if (stepKey is not null)
-            {
-                if (!recordings.TryGetValue(stepKey, out var keys))
-                {
-                    recordings[stepKey] = keys = [];
-                }
-
-                keys.Add(key);
-            }
-        }
-
-        return recordings;
-    }
-
-    // An entry that vanished or cannot be read since the listing is no evidence either way.
-    private CacheEntry? TryRead(string key)
-    {
-        try
-        {
-            return Read(key).Entry;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
-    }
-
-    // Upstream's KEY_HASH: a bare lowercase SHA-256 digest.
-    private static bool IsKeyHash(string key) =>
-        key.Length == 64 && key.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f');
-
-    /// <summary>
-    /// Upstream's <c>entryPath</c>. The key hash is the only caller-supplied path component and must be a bare digest, so traversal is
-    /// impossible by construction; null when it is not one.
-    /// </summary>
-    private string? EntryPath(string key) => IsKeyHash(key) ? Path.Combine(_directory, key + ".json") : null;
 }
 
 /// <summary>Upstream's <c>ParamTemplate</c>: one <c>unique()</c> param, its JSON Pointer in the params and this call's value.</summary>

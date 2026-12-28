@@ -64,20 +64,17 @@ public sealed class TheRecordedFlagTests
 
         Assert.True(stored.Actions[0].TwinsWithoutTestId);
         Assert.NotEqual("invalid-entry", await HasTwinsFlagStore.ReasonAsync(stored));
-        var file = Directory.GetFiles(directory).Single();
-        var document = File.ReadAllText(file);
+        var document = System.Text.Json.JsonSerializer.Serialize(stored, E2E.Internal.JsonDefaults.Options);
         foreach (var flag in new[] { "false", "\"true\"", "1" })
         {
             var broken = JsonNode.Parse(document)!;
             broken["actions"]![0]!["twinsWithoutTestId"] = JsonNode.Parse(flag);
-            File.WriteAllText(file, broken.ToJsonString());
-            Assert.Equal("invalid-entry", await HasTwinsFlagStore.ReasonOfAsync(store));
+            Assert.Null(TraceRead.ReadTraceEntry(broken));
         }
 
         var withoutTestId = JsonNode.Parse(document)!;
         withoutTestId["actions"]![0]!.AsObject().Remove("testId");
-        File.WriteAllText(file, withoutTestId.ToJsonString());
-        Assert.Equal("invalid-entry", await HasTwinsFlagStore.ReasonOfAsync(store));
+        Assert.Null(TraceRead.ReadTraceEntry(withoutTestId));
     }
 }
 

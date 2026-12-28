@@ -132,6 +132,8 @@ internal sealed class StepTraceSession
     private bool _calledStopTool;
     private bool _consumedReplay;
     private bool _readEntryHit;
+    private bool _edited;
+    private bool _locked;
     private bool _navigated;
     private bool _correctingVerdict;
     private Action<PreparedObservation, RecordedTarget?>? _guardReplay;
@@ -144,7 +146,7 @@ internal sealed class StepTraceSession
     /// <summary>Upstream's <c>verifyOnly</c>: a replay's checks did not confirm the outcome, so the executor only judges the current screen.</summary>
     public bool VerifyOnly =>
         _correctingVerdict
-        || (_consumedReplay && string.Equals(_info?.Reason, "end-mismatch", StringComparison.Ordinal));
+        || ((_edited || _consumedReplay) && string.Equals(_info?.Reason, "end-mismatch", StringComparison.Ordinal));
 
     public StepTraceSession(IStepCacheHost host, StepCacheOptions options)
     {
@@ -177,18 +179,39 @@ internal sealed class StepTraceSession
                 return null;
             }
 
-            var detail = new List<string>();
+            var edited = _edited && _info.Mode != "self-finalized";
+            var notes = new List<string>();
+            if (edited)
+            {
+                notes.Add("Edited recording preserved.");
+                if (string.IsNullOrEmpty(_info.Detail))
+                {
+                    notes.Add("Review the YAML checks.");
+                }
+            }
+
+            if (_locked)
+            {
+                notes.Add(FileStepCache.LockNotice(Pending.Key));
+            }
+
             if (!_host.TraceEligible)
             {
-                detail.Add("Replay needs a complete accessibility tree. The engine truncated it or returned no tree.");
+                notes.Add("Replay needs a complete accessibility tree. The engine truncated it or returned no tree.");
             }
 
-            if (!string.IsNullOrEmpty(_info.Detail))
+            var notices = string.Join(' ', notes);
+            if (notices.EndsWith('.'))
             {
-                detail.Add(_info.Detail);
+                notices = notices[..^1];
             }
 
-            var info = detail.Count > 0 ? _info.WithDetail(Reportable(string.Join(' ', detail))) : _info;
+            var reason =
+                !string.IsNullOrEmpty(_info.Detail) && notices.Length > 0
+                    ? AsSentence(TextRules.Bound(_info.Detail, Math.Max(1, MaxCacheDetailChars - notices.Length - 2)))
+                    : _info.Detail;
+            var detail = string.Join(' ', new[] { reason, notices }.Where(part => !string.IsNullOrEmpty(part)));
+            var info = detail.Length > 0 ? _info.WithDetail(Reportable(detail)) : _info;
             return _recordedBy is null ? info : info.WithRecordedBy(_recordedBy);
         }
     }
@@ -279,7 +302,12 @@ internal sealed class StepTraceSession
         + (recorded ?? StepPassedSummary);
 
     private bool PreservesRecording =>
-        _consumedReplay && string.Equals(_info?.Reason, "end-mismatch", StringComparison.Ordinal) && !_actionsCompleted;
+        _edited
+        || (
+            _consumedReplay
+            && string.Equals(_info?.Reason, "end-mismatch", StringComparison.Ordinal)
+            && !_actionsCompleted
+        );
 
     /// <summary>Whether this step records its trace (upstream's <c>session.recording</c>).</summary>
     public bool Recording => _options.Write && _host.TraceEligible && !PreservesRecording;
@@ -693,6 +721,14 @@ internal sealed class StepTraceSession
             );
         }
 
+        if (_edited && _info?.Reason == "invalid-entry")
+        {
+            throw new AgentException(
+                "REPLAY_STALE",
+                _host.Redact.Redact("fix or delete the edited recording. " + (_info.Detail ?? "The YAML is invalid."))
+            );
+        }
+
         if (_unreadableScreen)
         {
             throw new AgentException(
@@ -752,7 +788,7 @@ internal sealed class StepTraceSession
                     + "), and "
                     + StrictHandsOffNothing
                     + "; "
-                    + _options.StrictAdvice
+                    + (_edited ? "review the edited YAML recording" : _options.StrictAdvice)
             )
         );
     }
@@ -773,7 +809,10 @@ internal sealed class StepTraceSession
             return unlisted;
         }
 
-        var changes = Pending.Step!.KeyedBy is { } now ? Identity.KeyContextChanges(previous.KeyedBy, now) : [];
+        var changes =
+            Pending.Step!.KeyedBy is not { } now ? []
+            : previous.Entry.KeyedByFingerprint is { } fingerprint ? Identity.KeyContextChanges(fingerprint, now)
+            : Identity.KeyContextChanges(previous.Entry.KeyedBy, now);
         var why =
             changes.Count == 0
                 ? "an earlier act, the runner, the engine, the app, or the agent's context changed"
@@ -817,9 +856,15 @@ internal sealed class StepTraceSession
             return new EntryRead(null, "invalid-entry");
         }
 
+        _edited = lookup.Edited;
+        _locked = lookup.Locked;
         if (lookup.Entry is not { } entry)
         {
-            return new EntryRead(null, lookup.Reason ?? "no-entry");
+            return new EntryRead(
+                null,
+                lookup.Reason ?? "no-entry",
+                lookup.Detail is null ? null : Reportable(lookup.Detail)
+            );
         }
 
         Pending.ReadEntry = true;
@@ -1434,6 +1479,8 @@ internal sealed class StepTraceSession
             // The cache is disposable: a store that cannot delete leaves the entry unconfirmed.
         }
     }
+
+    private static string AsSentence(string text) => text.Length > 0 && ".!?…".Contains(text[^1]) ? text : text + ".";
 
     private string Reportable(string detail) => TextRules.Bound(_host.Redact.Redact(detail), MaxCacheDetailChars);
 

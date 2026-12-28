@@ -25,7 +25,7 @@ public sealed class FlushPipelineTests
 
         var file = Assert.Single(BillingSession.Entries(directory));
         var written = await File.ReadAllTextAsync(file);
-        Assert.Contains("\"recordedBy\": \"test/A\"", written, StringComparison.Ordinal);
+        Assert.Contains("recordedBy: test/A", written, StringComparison.Ordinal);
         var stamp = new DateTime(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         File.SetLastWriteTimeUtc(file, stamp);
 
@@ -50,7 +50,7 @@ public sealed class FlushPipelineTests
 
         var replaced = await File.ReadAllTextAsync(Assert.Single(BillingSession.Entries(directory)));
         Assert.NotEqual(written, replaced);
-        Assert.Equal(2, System.Text.RegularExpressions.Regex.Count(replaced, "\"kind\":\\s*\"tap\""));
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Count(replaced, "- name: tap\\b"));
     }
 
     [Fact]

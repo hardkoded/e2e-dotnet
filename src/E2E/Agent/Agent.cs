@@ -1438,7 +1438,8 @@ public sealed partial class Agent
                 Provider = (model as ExecutorJudge)?.Provider,
                 ModelId = model.Name,
                 Reasoning = response.ReasoningText,
-            }
+            },
+            response.Usage?.Accounting
         );
         if (response.Usage is { } usage)
         {
@@ -1552,7 +1553,8 @@ public sealed partial class Agent
         }
     }
 
-    private static TimeSpan ResolveTimeout(TimeSpan? requested, TimeSpan fallback)
+    /// <summary>Resolves a per-call timeout against the configured fallback. Upstream's <c>resolveTimeout</c> (<c>agent/call-options.ts</c>).</summary>
+    internal static TimeSpan ResolveTimeout(TimeSpan? requested, TimeSpan fallback)
     {
         if (requested is null)
         {
@@ -1562,6 +1564,17 @@ public sealed partial class Agent
         if (requested <= TimeSpan.Zero)
         {
             throw new TestException("INVALID_ARGUMENT", "timeout must be a positive duration");
+        }
+
+        if (requested.Value.TotalMilliseconds > Time.MaxTimerMs)
+        {
+            throw new TestException(
+                "INVALID_ARGUMENT",
+                "timeout must be at most "
+                    + Time.MaxTimerMs.ToString(CultureInfo.InvariantCulture)
+                    + " milliseconds, got "
+                    + ((long)requested.Value.TotalMilliseconds).ToString(CultureInfo.InvariantCulture)
+            );
         }
 
         return requested.Value;
@@ -1972,7 +1985,7 @@ public sealed class CacheInfo
     /// <summary><c>param-collision</c> when the step passed but its recording was not written, because a fresh <c>unique()</c> input overlaps another param, or the step cannot replay with it bound to its field fills alone.</summary>
     public string? NotRecorded { get; init; }
 
-    /// <summary>The step's cache key, which names its entry file (<c>&lt;directory&gt;/&lt;entry&gt;.json</c> in a <see cref="FileStepCache"/>).</summary>
+    /// <summary>The step's cache key, whose first 16 characters name its recording file (<c>&lt;directory&gt;/*.&lt;key&gt;.replay.yaml</c> in a <see cref="FileStepCache"/>).</summary>
     public string? Entry { get; init; }
 
     /// <summary>The configured model that recorded the entry a step replayed, as <see cref="IAgentModel.Name"/> spells it. Null for a step that read no entry, and for an entry with no attribution.</summary>
@@ -2398,9 +2411,6 @@ internal sealed class AttemptScope : ISecretFillRuntime
     /// <summary>What <see cref="Token"/> aborted with, when it carries a reason (upstream's <c>signal.reason</c>); the steps cut by it fail with it.</summary>
     public Func<Exception?>? Reason { get; init; }
 
-    /// <summary>See <see cref="StepRecorderOptions.CancelsOnTestTimeout"/>.</summary>
-    public bool CancelsOnTestTimeout { get; init; }
-
     /// <summary>True once the test has failed. Verification stops there, so a later teardown check proves nothing.</summary>
     public Func<bool> TestFailed { get; init; } = static () => false;
 
@@ -2462,7 +2472,6 @@ internal sealed class AttemptScope : ISecretFillRuntime
                     AiTrace = AttemptTrace,
                     Signal = () => Token(),
                     Reason = Reason,
-                    CancelsOnTestTimeout = CancelsOnTestTimeout,
                     RedactThrown = RedactThrown,
                     RetainSteps = RetainSteps,
                     TestFailed = TestFailed,
@@ -2832,7 +2841,7 @@ internal sealed class AttemptScope : ISecretFillRuntime
             }
         }
 
-        OpenSession.Learned(name, value);
+        Secrecy.Learned(name, value);
     }
 
     /// <summary>

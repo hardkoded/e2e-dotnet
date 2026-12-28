@@ -276,7 +276,7 @@ public sealed class StepCachePipelineTests
 
         var first = await CoreTests.RunAsync(Body, World(), model, directory);
         Assert.Null(first.Error);
-        Assert.Single(Directory.GetFiles(directory, "*.json"));
+        Assert.Single(Directory.GetFiles(directory, RecordingFiles.Pattern));
 
         // The status already reads Submitted, so the replay hands off; the agent finds the step done without changing anything.
         submitted = true;
@@ -285,7 +285,7 @@ public sealed class StepCachePipelineTests
         Assert.Null(second.Error);
         Assert.Equal(0, second.Replayed);
         Assert.True(modelCalls > 0);
-        Assert.Single(Directory.GetFiles(directory, "*.json"));
+        Assert.Single(Directory.GetFiles(directory, RecordingFiles.Pattern));
     }
 
     [Fact]
@@ -321,7 +321,7 @@ public sealed class StepCachePipelineTests
         );
 
         Assert.Null(result.Error);
-        Assert.False(Directory.Exists(directory) && Directory.GetFiles(directory, "*.json").Length > 0);
+        Assert.False(Directory.Exists(directory) && Directory.GetFiles(directory, RecordingFiles.Pattern).Length > 0);
     }
 
     [Fact]
@@ -441,7 +441,7 @@ public sealed class StepCachePipelineTests
 
         Assert.Null(step.Error);
         Assert.False(lost, "the failing look was never taken");
-        Assert.False(Directory.Exists(directory) && Directory.GetFiles(directory, "*.json").Length > 0);
+        Assert.False(Directory.Exists(directory) && Directory.GetFiles(directory, RecordingFiles.Pattern).Length > 0);
     }
 
     [Fact]
@@ -472,7 +472,7 @@ public sealed class StepCachePipelineTests
 
         Assert.Null(step.Error);
         Assert.False(lost, "the failing look was never taken");
-        Assert.False(Directory.Exists(directory) && Directory.GetFiles(directory, "*.json").Length > 0);
+        Assert.False(Directory.Exists(directory) && Directory.GetFiles(directory, RecordingFiles.Pattern).Length > 0);
     }
 
     [Fact]
@@ -532,7 +532,7 @@ public sealed class StepCachePipelineTests
         );
 
         Assert.Equal("STEP_TIMEOUT", Assert.IsType<AgentException>(step.Error).Code);
-        Assert.False(Directory.Exists(directory) && Directory.GetFiles(directory, "*.json").Length > 0);
+        Assert.False(Directory.Exists(directory) && Directory.GetFiles(directory, RecordingFiles.Pattern).Length > 0);
     }
 
     [Fact]
@@ -637,7 +637,7 @@ public sealed class StepCachePipelineTests
             ),
             new Dictionary<string, object?> { ["title"] = Values.Unique("Daily"), ["frequency"] = "Daily" }
         );
-        Assert.False(Directory.Exists(directory) && Directory.GetFiles(directory, "*.json").Length > 0);
+        Assert.False(Directory.Exists(directory) && Directory.GetFiles(directory, RecordingFiles.Pattern).Length > 0);
         Assert.Equal(("missed", "param-collision"), (collides.Cache?.Mode, collides.Cache?.NotRecorded));
     }
 
@@ -854,7 +854,7 @@ public sealed class StepCachePipelineTests
         );
 
         Assert.Equal("end-mismatch", step.Cache?.Reason);
-        Assert.Empty(Directory.GetFiles(directory, "*.json"));
+        Assert.Empty(Directory.GetFiles(directory, RecordingFiles.Pattern));
     }
 
     [Fact]
@@ -978,7 +978,7 @@ public sealed class StepCachePipelineTests
     public async Task Leaves_the_entry_file_untouched_across_replays_and_rewrites_it_after_a_hand_off_the_executor_healed_through_the_pipeline()
     {
         var directory = CoreTests.TempCache();
-        string File() => Assert.Single(Directory.GetFiles(directory, "*.json"));
+        string File() => Assert.Single(Directory.GetFiles(directory, RecordingFiles.Pattern));
         (string Bytes, DateTime Written) Snapshot() =>
             (System.IO.File.ReadAllText(File()), System.IO.File.GetLastWriteTimeUtc(File()));
 
@@ -1030,7 +1030,7 @@ public sealed class StepCachePipelineTests
             Script()
         );
         Assert.Equal("self-finalized", unconfirmed.Cache?.Mode);
-        Assert.Empty(Directory.GetFiles(directory, "*.json"));
+        Assert.Empty(Directory.GetFiles(directory, RecordingFiles.Pattern));
     }
 
     // A passing check verifies the act, so it records.
@@ -1099,23 +1099,10 @@ public sealed class StepCachePipelineTests
         (step.Cache?.Mode, step.Cache?.Reason, step.Cache?.ReplayedActions, step.Cache?.TotalActions);
 
     // Changes the one recording in the directory, as if it had been recorded with other checks.
-    private static void Rewrite(string directory, Action<CacheEntry> change)
-    {
-        var entry = Entry(directory);
-        change(entry);
-        File.WriteAllText(
-            Assert.Single(Directory.GetFiles(directory, "*.json")),
-            JsonSerializer.Serialize(entry, EntryJson)
-        );
-    }
+    private static void Rewrite(string directory, Action<CacheEntry> change) =>
+        RecordingFiles.Rewrite(directory, change);
 
-    private static CacheEntry Entry(string directory)
-    {
-        return JsonSerializer.Deserialize<CacheEntry>(
-            File.ReadAllText(Assert.Single(Directory.GetFiles(directory, "*.json"))),
-            EntryJson
-        )!;
-    }
+    private static CacheEntry Entry(string directory) => RecordingFiles.Entry(directory);
 
     /// <summary>
     /// One test run with the old shape: open <paramref name="route"/>, then act with a model that takes

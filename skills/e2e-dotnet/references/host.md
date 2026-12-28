@@ -1,95 +1,14 @@
-# Running sessions from your own runner
+# Driving e2e from your own code or test runner
 
 ## Contents
 
-- Open a host and a session
-- The options
-- Closing: the failures it returns
-- Steps and the report
-- Limits
 - Launch without a config or a runner
-
-`E2EHost` (upstream's `openHost`) is for a test runner that is not NUnit or
-xUnit and wants isolated per-test sessions: it loads the config, starts the
-target's services, prepares the engine, and opens one `E2ESession` at a
-time. The NUnit and xUnit v3 base classes do not need it.
-
-## Open a host and a session
-
-```csharp
-await using var host = await E2EHost.OpenAsync(new OpenHostOptions { Cwd = projectDir });
-await using var session = await host.OpenSessionAsync(new OpenSessionOptions { Name = "home screen" });
-
-await session.Fixtures.Screen.NavigateAsync("/");
-await Expect.That(session.Fixtures.Screen.GetByRole("button", "Sign in")).ToBeVisibleAsync();
-```
-
-`session.Fixtures` is the same `TestContext` as `session.Context`. Open sessions
-one after another: a host has one opening, live, or closing session at a time.
-A session is `E2ESession`, with `RunId`, `AttemptId`, `Target`, `ArtifactsDir`,
-`TracePath`, `Steps()`, `Report()`, and `CloseAsync()`.
-
-## The options
-
-`OpenHostOptions`:
-
-| Member | Holds |
-| --- | --- |
-| `Cwd` | Where the config file is searched for upward. Default: the current directory |
-| `Config` | An `E2EConfig` value (`E2EConfig.Parse(json, projectRoot)`), used instead of a file. Its `ProjectRoot` is the project root |
-| `ConfigPath` | A config file, relative to `Cwd`. It is loaded fresh for each host |
-| `Target` | The target to open. It may be left out only when the config declares one target (several without it is `TARGET_REQUIRED`; an unknown name is `UNKNOWN_TARGET`) |
-| `Env` | The variables the config and the engine read. Default: the process environment |
-| `Headed` | A visible window for a `web` target |
-| `OnNotice` | `(target, line)` for provisioning, leases, and app processes. It must not throw |
-| `EngineFactory` | .NET-only. Builds the engine of the selected target. A config file holds no engine, so a `web` target gets a `WebEngineAdapter` and any other platform, or a test engine, comes from here |
-
-`OpenSessionOptions`: `Name` (required; untrusted text, never a raw path),
-`Timeout` (counted from open; default the config's `timeout`; zero, negative,
-or infinite is `INVALID_CONFIG`), `Agent`, and `OnStep`, which gets each
-`E2E.Reports.StepProgress` as the step runs and must not block or throw. Its
-`Start` progress has `Source`, the line of the project that called the step.
-
-The token you pass to `OpenAsync` cancels provisioning, initialization, and every
-session's operations; `CloseAsync` still releases. A cancel during provisioning
-waits for it to settle, up to `cleanupTimeout`, before `OpenAsync` fails;
-provisioning still running then keeps the engine busy until it settles. The token you pass to
-`OpenSessionAsync` cancels that opening. A cancel stays an
-`OperationCanceledException`. A session whose operation that cancel cut ends as
-`interrupted`, not passed: its trace says so, and a `retain-on-failure` video is kept.
-Any other opening failure is a fresh exception with
-only its code, category, and message, redacted of the config's secrets.
-
-## Closing: the failures it returns
-
-`session.CloseAsync()` ends the session once and returns
-`IReadOnlyList<Exception>`: the soft assertion failures (one `ASSERTION_FAILED`),
-the steps the test left running (`STEP_NOT_AWAITED`, and their work is
-cancelled), and the cleanup failures. A second call returns the same list. Check
-`E2EException.Code` for the code. `DisposeAsync` closes and then throws the
-failures as an `AggregateException`, always, even for one. After a session whose cleanup failed, a failed launch whose engine could not end what it opened, or an open cut off while the engine still ran it,
-the host refuses another (`ENGINE_FAILURE`): what it left may be unclean. A failed launch's cleanup failure comes back from `host.CloseAsync()`. A soft
-failure or an un-awaited step does not do that. `host.CloseAsync()` and `DisposeAsync` do the same for the host.
-
-A hosted session has no test body to fail, so its steps decide the verdict: with no timeout, soft failure, or un-awaited step, the first step that did not pass (failed, `blocked`, timed out, or cancelled) makes the attempt non-passing. That verdict drives the trace and the `video` mode: under `retain-on-failure` a session whose agent step ended `blocked` keeps its video. The host reads `agents.default`'s executor from a config you build with `E2EConfig.WithExecutor`, as the runner does.
-
-## Steps and the report
-
-`session.Steps()` returns the timeline as `E2E.Reports.ReportStep`, the typed
-form of what `report.json` holds for each step. `Report()` returns the whole
-attempt once the session is closed. `TracePath` is where the trace page is
-written when the session closes. A hosted session always writes it, whatever the
-trace mode. The page stands alone: it has no `report.json` to point at.
-
-## Limits
-
-- The engine starts and is disposed once for each session, not once for the host.
-- `E2EHost<TFixtures>.OpenAsync(engine, options)` takes an engine that contributes fixtures (`IEngine<TFixtures>`): its sessions are `E2ESession<TFixtures>`, whose `Fixtures` holds what the engine contributes and whose `Session` is the hosted session. A plain `E2EHost` has no `extend`, so its `Fixtures` has no extra members.
+- Use in another test runner
 
 ## Launch without a config or a runner
 
 For a script, a scraper, or a bot there is no config file and no report: `Launch.LaunchAsync` (upstream's `launch` from `@e2e-dev/core`) takes an engine and
-the app, prepares it, and returns the first `Context` on one worker. It also takes an `EngineHandle` (`EngineManifest.DefineEngine(...)`) as its first argument, as upstream's `launch` takes a handle, and an `Engine<TWorkerData>` (contract v2): its `Prepare` runs first, its `Start` opens the one worker with the entry `Prepare` handed out, and each context is a handle that worker opens. `E2EHost.OpenAsync`, `E2EFixture`, `e2e explore` (`ExploreOptions.EngineDefinition`), `e2e mcp` and `e2e doctor` run an `Engine<TWorkerData>` a target declares with `WithTarget(name, engine)` as it is, and doctor runs its `Doctor`. `LaunchApp.Environment` (`test`, `staging`, or `production`; another value is `INVALID_CONFIG`) separates replay recordings and sessions for the same app, as the target's `environment` does in the config: it defaults to `test` for loopback, `.localhost` and `.test` hosts, a file URL or no URL, and `production` otherwise. To replay a local recording on a preview host, pass the same `LaunchOptions.AppIdentity` and `Environment = "test"` to both, with `CacheMode.ReadOnly` on the preview so it can't replace the shared recording. A context holds `Screen`, `App`, `Agent`, `Storage`, and `Platform`. `context.CreateAsync(new ContextOptions { Name = ..., Storage = ..., Signal = ... })` opens a sibling on the same worker, any number at once; closing a context closes only it, and the last context to close ends the engine. An engine that contributes fixtures (`IEngine<TFixtures>`) makes `LaunchAsync` return a `Context` holding them as `context.Members<TFixtures>()`. `DesktopEngine.Create()` returns an `Engine<DesktopWorkerData>` for a macOS or Windows app, whose context adds `DesktopContextMembers` (set `LaunchApp.AppPath` to a `.app` bundle or an `.exe`, or `LaunchApp.BundleId`; `Headed` or `DesktopOptions.PhysicalInput` brings the app forward; see topic `macos`). `WebEngineAdapter` is one too (`WebFixtures`): `context.Members<WebFixtures>().App` is a `WebApp`, the `App` with `BaseUrl` always set, since a web target always declares `app.url`.
+the app, prepares it, and returns the first `Context` on one worker. It also takes an `EngineHandle` (`EngineManifest.DefineEngine(...)`) as its first argument, as upstream's `launch` takes a handle, and an `Engine<TWorkerData>` (contract v2): its `Prepare` runs first, its `Start` opens the one worker with the entry `Prepare` handed out, and each context is a handle that worker opens. `E2EFixture`, `e2e explore` (`ExploreOptions.EngineDefinition`), `e2e mcp` and `e2e doctor` run an `Engine<TWorkerData>` a target declares with `WithTarget(name, engine)` as it is, and doctor runs its `Doctor`. `LaunchApp.Environment` (`test`, `staging`, or `production`; another value is `INVALID_CONFIG`) separates replay recordings and sessions for the same app, as the target's `environment` does in the config: it defaults to `test` for loopback, `.localhost` and `.test` hosts, a file URL or no URL, and `production` otherwise. To replay a local recording on a preview host, pass the same `LaunchOptions.AppIdentity` and `Environment = "test"` to both, with `CacheMode.ReadOnly` on the preview so it can't replace the shared recording. A context holds `Screen`, `App`, `Agent`, `Storage`, and `Platform`. `context.CreateAsync(new ContextOptions { Name = ..., Storage = ..., Signal = ... })` opens a sibling on the same worker, any number at once; closing a context closes only it, and the last context to close ends the engine. An engine that contributes fixtures (`IEngine<TFixtures>`) makes `LaunchAsync` return a `Context` holding them as `context.Members<TFixtures>()`. `DesktopEngine.Create()` returns an `Engine<DesktopWorkerData>` for a macOS or Windows app, whose context adds `DesktopContextMembers` (set `LaunchApp.AppPath` to a `.app` bundle or an `.exe`, or `LaunchApp.BundleId`; `Headed` or `DesktopOptions.PhysicalInput` brings the app forward; see topic `macos`). `WebEngineAdapter` is one too (`WebFixtures`): `context.Members<WebFixtures>().App` is a `WebApp`, the `App` with `BaseUrl` always set, since a web target always declares `app.url`.
 
 ```csharp
 await using var context = await Launch.LaunchAsync(new WebEngineAdapter(), new LaunchOptions
@@ -114,3 +33,47 @@ await context.Screen.GetByLabel("Password").FillAsync(context.Secrets.Get("SHOP_
 - `LaunchOptions.Cache` (a `CacheConfig`: `Mode`, `Directory`, `Store`, `Strict`; default off) is the replay cache of `Agent.ActAsync`. A recording is keyed by the context name, the instruction, its params, the app, the agent, how often the context made the same call, and the previous `ActAsync` call's key in the attempt. It is saved when the context closes if the step's replay checks passed; follow an `ActAsync` with a check such as `Locator.WaitForAsync`, `AssertAsync`, or `WaitForAsync` so a later failure doesn't drop its recording. An agent step that fails drops the recordings it found unconfirmed (not when only a missing model explains it); a failed locator call of your own code drops nothing.
 
 A launch shares its `Secrets` with every context open beside it until the worker closes, with the last context, and a context shares the values it learned while a launch is open, so a context redacts a value only another launch was given. What a context holds stays its own: its storage Blob carries the values the context knows, the launch's configured values included, and none it only borrows through shared redaction. A cause whose details alone carry a secret value is rebuilt redacted.
+
+## Use in another test runner
+
+NUnit, xUnit v3, and TUnit have adapters. In any other runner, such as MSTest,
+or in your own harness, use `Launch`. Upstream removed `openHost`
+(e2e-inc/e2e#2823), and the port has no `E2EHost`.
+
+```csharp
+[TestClass]
+public class SettingsTests
+{
+    private static PreparedEngine s_engine = null!;
+    private Context _context = null!;
+
+    [ClassInitialize]
+    public static void Prepare(Microsoft.VisualStudio.TestTools.UnitTesting.TestContext _) =>
+        s_engine = Launch.Prepare(new WebEngineAdapter(), new PrepareOptions
+        {
+            App = new LaunchApp { Url = "http://127.0.0.1:3000" },
+        });
+
+    [ClassCleanup]
+    public static async Task DisposeEngine() => await s_engine.DisposeAsync();
+
+    [TestInitialize]
+    public async Task OpenContext() =>
+        _context = await Launch.LaunchAsync(s_engine, new ContextOptions());
+
+    [TestCleanup]
+    public async Task CloseContext() => await _context.CloseAsync();
+
+    [TestMethod]
+    public async Task Shows_the_settings_page()
+    {
+        await _context.Screen.NavigateAsync("/settings");
+        await Expect.That(_context.Screen.GetByRole("heading", "Settings")).ToBeVisibleAsync();
+    }
+}
+```
+
+- Prepare one engine for each test class (or assembly) and launch one context for each test. Close the context in the test's teardown: closing a context closes only it, and the prepared engine stays up for the next launch.
+- There is no config file, report, or trace: `e2e.config.json` is not read, so the app, the secrets, and the agents come from `PrepareOptions` and `LaunchOptions`, and your runner owns collection, retries, assertions, and reporting.
+- Pass your runner's `CancellationToken` to `LaunchAsync` so a test timeout cancels the operations still running. `LaunchOptions.Timeout` bounds each operation; a context has no deadline of its own.
+- For the replay cache, call `Launch.LaunchAsync(engine, new LaunchOptions { Cache = ..., Agents = ... })`, and follow `context.Agent.ActAsync` with a check such as `Locator.WaitForAsync` so the recording is saved when the context closes.

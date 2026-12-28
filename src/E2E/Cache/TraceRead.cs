@@ -123,7 +123,7 @@ internal static class TraceRead
     }
 
     // Upstream's readAction: a folded scroll repeats at least twice, and a scrollUntil or navigate holds its text or url, never an empty one.
-    private static bool IsValidAction(RecordedAction action) =>
+    internal static bool IsValidAction(RecordedAction action) =>
         KnownKinds.Contains(action.Kind)
         && (action.Times is null or >= 2)
         && (action.Kind != "scrollUntil" || !string.IsNullOrEmpty(action.Text))

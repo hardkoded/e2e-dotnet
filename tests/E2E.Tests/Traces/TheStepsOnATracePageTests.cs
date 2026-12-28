@@ -17,7 +17,7 @@ public sealed class TheStepsOnATracePageTests : TracePageKit
 
         Assert.Equal(
             [
-                $"cache: replayed 1 of 3 recorded actions, then the agent took over: a recorded target is not on the screen; at action 2 of 3, tap button \"Apply\"; recording saved (`.e2e/cache/{Entry}.json`)",
+                $"cache: replayed 1 of 3 recorded actions, then the agent took over: a recorded target is not on the screen; at action 2 of 3, tap button \"Apply\"; recording saved (`.e2e/cache/*.{Entry[..16]}.replay.yaml`)",
                 "tap button \"Coupon\" (12ms)",
                 "✗ network error: `POST /api/coupon 500 Internal Server Error`",
             ],
@@ -57,7 +57,7 @@ public sealed class TheStepsOnATracePageTests : TracePageKit
         );
 
         Assert.Equal(
-            $"cache: replayed 1 of 2 recorded actions, then stopped with no hand-off to the agent: a recorded target is not on the screen (`.e2e/cache/{Entry}.json`)",
+            $"cache: replayed 1 of 2 recorded actions, then stopped with no hand-off to the agent: a recorded target is not on the screen (`.e2e/cache/*.{Entry[..16]}.replay.yaml`)",
             StepLines(page.Text, 1)[0]
         );
     }
@@ -94,7 +94,7 @@ public sealed class TheStepsOnATracePageTests : TracePageKit
 
         Assert.Equal(
             [
-                $"cache: replayed all 2 recorded actions, no model call; recorded with `fake-loop/model-A`; recording kept (`.e2e/cache/{Entry}.json`)",
+                $"cache: replayed all 2 recorded actions, no model call; recorded with `fake-loop/model-A`; recording kept (`.e2e/cache/*.{Entry[..16]}.replay.yaml`)",
             ],
             StepLines(page.Text, 1)
         );

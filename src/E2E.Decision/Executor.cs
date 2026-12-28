@@ -418,6 +418,11 @@ internal sealed class DecisionStep
     /// <summary>The act loop: observe, decide, perform, until a terminal claim is confirmed or the step cannot go on.</summary>
     private async Task<StepVerdict> ActAsync()
     {
+        if (_ctx.VerifyOnly)
+        {
+            return await VerifyAsync().ConfigureAwait(false);
+        }
+
         _dismissalUncertain = _ctx.ReplayedPrefix?.UncertainAction == ControlLabels[Control.DismissKeyboard];
         while (true)
         {
@@ -872,42 +877,105 @@ internal sealed class DecisionStep
     }
 
     /// <summary>
+    /// A step that only verifies: judges the current screen, twice when the first answer settles nothing, and acts on nothing. Upstream's
+    /// <c>verify</c>.
+    /// </summary>
+    private async Task<StepVerdict> VerifyAsync()
+    {
+        var first = await CompletionAsync().ConfigureAwait(false);
+        var settled = first.Verdict is null ? await CompletionAsync().ConfigureAwait(false) : first;
+        if (settled.Verdict is { } verdict)
+        {
+            return verdict;
+        }
+
+        return settled.Check == "incomplete observation"
+            ? Executor.Blocked("A complete semantic observation is required.")
+            : new StepVerdict(
+                StepVerdictStatus.Failed,
+                "The screen does not show that the step took effect (check: " + settled.Check + ").",
+                "ACTION_FAILED"
+            );
+    }
+
+    /// <summary>
     /// Verifies a done/failed claim on a fresh screen with the actions taken so far, but no model reasoning. Returns a verdict, or null to
     /// continue the loop. A verdict under the gates confirms nothing.
     /// </summary>
     private async Task<StepVerdict?> TerminalCheckAsync(string claim)
     {
+        var settled = await CompletionAsync(claim).ConfigureAwait(false);
+        return settled.Verdict is { } verdict ? verdict : RejectClaim(claim, settled.Check!);
+    }
+
+    /// <summary>
+    /// One completion check: the verdict it settles, or else why it settles none. Without a claim, holds and fails both settle. Upstream's
+    /// <c>completion</c>.
+    /// </summary>
+    private async Task<(StepVerdict? Verdict, string? Check)> CompletionAsync(string? claim = null)
+    {
         var (path, space, screenshot) = await ViewAsync(true).ConfigureAwait(false);
         if (space is null)
         {
-            return RejectClaim(claim, "incomplete observation");
+            return (null, "incomplete observation");
         }
 
         var answers = await AskAsync(Questions.CompletionRequest(_ctx, space, _history, path, screenshot, _origin))
             .ConfigureAwait(false);
         if (answers is null)
         {
-            return Executor.Blocked(BudgetMessage());
+            return (Executor.Blocked(BudgetMessage()), null);
         }
 
         var evidence = Picks.Describe(Picks.Need(answers.GetValueOrDefault("verdict"), "verdict"));
         var settled = Picks.VerdictOf(answers.GetValueOrDefault("verdict"), _gates);
-        if (claim == "done" && settled == Verdict.Holds)
+        if (claim != "failed" && settled == Verdict.Holds)
         {
-            return new StepVerdict(StepVerdictStatus.Passed, "The screen shows the step is done (" + evidence + ").");
-        }
+            IReadOnlyList<ReplayCheck>? checks = null;
+            if (
+                answers.GetValueOrDefault("result") is { } answer
+                && Picks.Gated(answer, _gates)
+                && space.Results.TryGetValue(answer.Choice, out var result)
+            )
+            {
+                checks = _ctx
+                    .RecordChecks?.Invoke(
+                        new JsonArray(
+                            new JsonObject
+                            {
+                                ["node"] = result.Node,
+                                ["expected"] = result.Expected,
+                                ["check"] = "exact",
+                            }
+                        )
+                    )
+                    .Checks;
+            }
 
-        if (claim == "failed" && settled == Verdict.Fails)
-        {
-            return new StepVerdict(
-                StepVerdictStatus.Failed,
-                "The screen shows the step failed (" + evidence + ").",
-                "ACTION_FAILED"
+            return (
+                new StepVerdict(
+                    StepVerdictStatus.Passed,
+                    "The screen shows the step is done (" + evidence + ").",
+                    Verify: checks
+                ),
+                null
             );
         }
 
-        return RejectClaim(
-            claim,
+        if (claim != "done" && settled == Verdict.Fails)
+        {
+            return (
+                new StepVerdict(
+                    StepVerdictStatus.Failed,
+                    "The screen shows the step failed (" + evidence + ").",
+                    "ACTION_FAILED"
+                ),
+                null
+            );
+        }
+
+        return (
+            null,
             settled switch
             {
                 Verdict.Holds => "holds",

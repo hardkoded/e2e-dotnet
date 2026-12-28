@@ -7,7 +7,7 @@ sidebar:
 
 ## Cache mode
 
-`cache.mode` is `off`, `read-only`, or `read-write`. Unset, it is `read-write` locally and `read-only` when `CI` is set. With `cache.strict`, `ActAsync` never calls a model: it replays its recording when its replay checks hold, or fails. A recording that no longer matches fails with `REPLAY_STALE`, and a step with no recording that replays whole fails with `REPLAY_MISSING`. Under `cache.strict`, retries replay too, and the run never writes the cache. `cache.strict` with `cache.mode` `off` is `INVALID_CONFIG`; `E2E_NO_CACHE=1` still overrides a config that sets it. `cache.dir` resolves against the config file's directory. `E2E_CACHE_DIR` replaces it, so checkouts and worktrees of one project can share a replay cache without editing the config; the mode stays as configured. `E2E_CACHE_DIR_OVERRIDE` is upstream's `--cache-dir` for one run and wins over both (.NET-only name; the flag itself is on `e2e cache`). `E2E_NO_CACHE=1` (or `true`) is upstream's `--no-cache`: for that run the cache is `off` whatever the config says, in CI too and beside a `cache.store`, so each step still runs and calls the model instead of replaying cached actions, and nothing is recorded or evicted. Use it to evaluate a new model, or to run a test once live after it passes. A replay cache of your own (upstream's `cache.store`, an `IStepCache`) replaces the file store: it is code, so set it with `E2EConfig.WithCacheStore(store)`, not in `e2e.config.json`. An `IStepCache` has `Writable` (upstream's `CacheStore.writable`: false when the store never writes or deletes), `Read`, `Delete`, and `Write`. `Read` returns a `CacheLookup`: the stored `Entry`, or no entry and a `Reason`, `no-entry` for a key the store does not hold and `invalid-entry` for one it cannot decode. e2e validates each entry before it replays; a step whose entry fails that check runs live, and under `cache.strict` `ActAsync` fails with `REPLAY_STALE` instead. `Write` returns the entry's size in bytes, or `null` when it did not write (upstream's `{ bytes } | undefined`); a confirmed recording whose `Write` returns `null` is reported as not written, not saved. A store whose `Write` throws reports the error in the step's cache detail. A store written against the older `void Write` and with no `Writable` no longer compiles: add `Writable`, and return the bytes or `null` from `Write`. A store has no directory, so it ignores `E2E_CACHE_DIR`, and CI does not turn an unset mode into `read-only` (the store states its own trust). The file store (`FileStepCache`) takes upstream's `maxBytes` and `writable` as `new FileStepCache(directory, maxBytes, writable)`: an entry over the byte cap (at most 1 MiB, `FileStepCache.MaxCacheWireBytes`) is not written and reads as invalid, and a store that is not writable never writes or deletes (its `Write` returns `null`). Parallel runs can share the directory: each write replaces its entry file atomically, and two writers on one key leave the last write. On Windows, a write the file system refuses while another write replaces the same entry, or while a reader holds it open, is retried for a moment before the step reports it as not written.
+`cache.mode` is `off`, `read-only`, or `read-write`. Unset, it is `read-write` locally and `read-only` when `CI` is set. With `cache.strict`, `ActAsync` never calls a model: it replays its recording when its replay checks hold, or fails. A recording that no longer matches fails with `REPLAY_STALE`, and a step with no recording that replays whole fails with `REPLAY_MISSING`. Under `cache.strict`, retries replay too, and the run never writes the cache. `cache.strict` with `cache.mode` `off` is `INVALID_CONFIG`; `E2E_NO_CACHE=1` still overrides a config that sets it. `cache.dir` resolves against the config file's directory. `E2E_CACHE_DIR` replaces it, so checkouts and worktrees of one project can share a replay cache without editing the config; the mode stays as configured. `E2E_CACHE_DIR_OVERRIDE` is upstream's `--cache-dir` for one run and wins over both (.NET-only name; the flag itself is on `e2e cache`). `E2E_NO_CACHE=1` (or `true`) is upstream's `--no-cache`: for that run the cache is `off` whatever the config says, in CI too and beside a `cache.store`, so each step still runs and calls the model instead of replaying cached actions, and nothing is recorded or evicted. Use it to evaluate a new model, or to run a test once live after it passes. A replay cache of your own (upstream's `cache.store`, an `IStepCache`) replaces the file store: it is code, so set it with `E2EConfig.WithCacheStore(store)`, not in `e2e.config.json`. An `IStepCache` has `Writable` (upstream's `CacheStore.writable`: false when the store never writes or deletes), `Read`, `Delete`, and `Write`. `Read` returns a `CacheLookup`: the stored `Entry`, or no entry and a `Reason`, `no-entry` for a key the store does not hold and `invalid-entry` for one it cannot decode (with `Detail` saying what is wrong). A lookup also says whether a person `Edited` the recording and whether a writer lock is left on it (`Locked`). e2e validates each entry before it replays; a step whose entry fails that check runs live, and under `cache.strict` `ActAsync` fails with `REPLAY_STALE` instead. `Write` returns the entry's size in bytes, or `null` when it did not write (upstream's `{ bytes } | undefined`); a confirmed recording whose `Write` returns `null` is reported as not written, not saved. A store whose `Write` throws reports the error in the step's cache detail. A store written against the older `void Write` and with no `Writable` no longer compiles: add `Writable`, and return the bytes or `null` from `Write`. A store has no directory, so it ignores `E2E_CACHE_DIR`, and CI does not turn an unset mode into `read-only` (the store states its own trust). The file store (`FileStepCache`) takes upstream's `maxBytes` and `writable` as `new FileStepCache(directory, maxBytes, writable)`: an entry over the byte cap (at most 1 MiB, `FileStepCache.MaxCacheWireBytes`) is not written and reads as invalid, and a store that is not writable never writes or deletes (its `Write` returns `null`). Parallel runs can share the directory: a writer takes a hard-link lock on the key, so a second writer of the same key reports its recording as not written instead of tearing the file.
 
 A step with no valid replay checks, or whose checks were all true before the step, records nothing (`no-change`), and so does a step whose only change is inside a frame from another site: the agent's observation leaves that frame out, so such a step runs live on every run. If the engine can't confirm an action took effect, e2e also leaves the step uncached, even when the agent finishes it successfully.
 
@@ -41,12 +41,21 @@ The recording stores a locator that works across runs. Temporary node IDs stay o
 | `Check` | `visible`, `hidden`, `checked`, `unchecked`, `exact`, `contains`, `pattern`, `value`, or `count`. On a `TestId` element that has text or a value, `visible` can't be the only outcome check. |
 | `Expected` | The text for `exact` and `contains`, a label with one numeric slot for `pattern`, the field value for `value`, or a whole number in quotes for `count`. |
 
-```json title=".e2e/cache/<entry>.json (excerpt)"
-"verify": [
-  { "role": "status", "check": "exact", "expected": "1 item" },
-  { "testId": "cart-row", "withinTestId": "cart-panel", "check": "count", "expected": "1" },
-  { "role": "button", "name": "Checkout", "withinTestId": "cart-panel", "check": "visible" }
-]
+```yaml title=".e2e/cache/cart-adds-an-item.3f9c2a1b7d40e5a6.replay.yaml (excerpt)"
+verify:
+  - role: status
+    check: exact
+    expected: 1 item
+
+  - testId: cart-row
+    withinTestId: cart-panel
+    check: count
+    expected: "1"
+
+  - role: button
+    name: Checkout
+    withinTestId: cart-panel
+    check: visible
 ```
 
 A row button can change or disappear after a tap, even if you confirm in a dialog. When `Pay` becomes `Receipt`, replay checks the row title and other buttons before and after the change. If the row already shows `Paid` before the tap, replay stops even if the button still says `Pay`.
@@ -59,9 +68,45 @@ A check that matches more than one element fails, except for `hidden` and `count
 
 ## What a recording holds
 
-Each entry is a JSON file under `.e2e/cache/`, named by the SHA-256 of its key. It holds the recorded actions, target descriptions, typed text, a short summary, route checks, and the `verify` list of [replay checks](#replay-checks). A recording that stopped at a gap or is `truncated` is still written, with an empty `verify` list, as a record of what happened, but never replays. For a read-only [project tool](/features/project-tools/#cached-runs) call, it stores the tool's name, its input, and a hash of its output (not the output itself). Recordings never store system prompts, transcripts, screenshots, DOM trees, or the values of registered secrets. Secret fills store only the name.
+Each entry is a YAML file under `.e2e/cache/`, named after its test title with 16 characters of its key, like `billing-upgrades-the-plan.3f9c2a1b7d40e5a6.replay.yaml`. The `prompt` field shows the instruction you passed to `ActAsync`, with placeholders such as `{label}` intact. It's there for review. To change the instruction, edit your test: changing `prompt` in the file marks it as edited but has no effect on replay.
+
+Review the prompt and `verify` first. An action recording also holds the `steps`, target descriptions, typed text, a short summary, and any route checks. A recording that stopped at a gap or is `truncated` is still written, with an empty `verify` list, as a record of what happened, but never replays. For a read-only [project tool](/features/project-tools/#cached-runs) call, it stores the tool's name, its input, and a hash of its output (not the output itself). Recordings never store system prompts, transcripts, screenshots, DOM trees, or the values of registered secrets. Secret fills store only the name.
+
+Leave `metadata` and the checksum at the bottom unchanged. e2e uses them to find the recording, detect edits, and explain cache misses.
 
 > **Warning:** Recordings include any text you type or put in the instruction unless e2e recognizes it as a secret. A generated credential can also appear in a check or summary. Review cache diffs before committing or sharing them.
+
+### Review and edit recordings
+
+You can edit `verify` and `steps` in a `.replay.yaml` file by hand, for example to tighten a check. The file's last line is a checksum of the recorded values, so changing any value marks the file as yours. Reformatting it, adding comments, and converting line endings do not. e2e still replays an edited recording but never overwrites or evicts it, even after it stops matching the app: until you fix it, the step runs live on every run. Under `cache.strict`, a stale recording fails the step. Delete the file, or run `e2e cache clear`, to record it again.
+
+If you save through an open editor while e2e replaces or evicts a recording, look for your edit in the hidden files next to it. Stop every run that writes to this cache before you restore or remove one.
+
+| File | What it holds | What to do |
+| --- | --- | --- |
+| `.<filename>.<version>.previous` | The version e2e replaced. Copies accumulate until you clear the cache. | Recover your edits, then run `e2e cache clear`. |
+| `.<filename>.replacing` | The recording a writer was replacing when it stopped. Replay still reads it when the main file is missing. | Restore its original name, or compare it with the newer recording and keep the one you want. |
+| `.<16-character key prefix>.lock` | A leftover writer lock, which can contain a complete recording. It blocks writes for that step. | Recover any edits, then remove it to resume writes. |
+| `<filename>.<version>.bak` | A backup from conflicting saves or an interrupted eviction. | Recover any edits, then remove it. |
+
+The file store locks a key with a hard link, so `cache.dir` must be on a filesystem that supports hard links. If every step reports its recording as not written, point `E2E_CACHE_DIR` at a local disk.
+
+## Commit the replay cache
+
+`e2e init` adds `.e2e/cache/` to `.gitignore`. To share recordings with your team and CI, replace that line with these rules, which keep recovery copies, locks, and temporary files out of Git:
+
+```gitignore
+.e2e/cache/*
+!.e2e/cache/*.replay.yaml
+```
+
+### Replace JSON recordings
+
+Earlier releases wrote `.json` recordings, which no longer replay. Until you record again, those steps run live, or fail under `cache.strict`.
+
+1. Run your tests once in `read-write` mode with a model.
+2. Commit the new `.replay.yaml` files.
+3. Delete the old `.json` files. Don't use `e2e cache clear` for this: it removes the new `.replay.yaml` files too.
 
 ## How a replay works
 
@@ -79,26 +124,24 @@ Replay waits up to 15 seconds for each action's page and control to appear. Afte
 `e2e cache` ports upstream's `cli/cache.ts`. Each subcommand loads the nearest `e2e.config.json` (or `--config <path>`), reads the directory a run would, and exits 0 on an empty store. It exits 2 on a config or file system error, and `clear` also when it could not delete a file.
 
 ```bash
-e2e cache ls      # one row per entry: test, target, instruction digest, age, actions
+e2e cache ls      # one row per recording: test, target, age, steps, file
 e2e cache stats   # directory, entry count, size
-e2e cache clear   # delete every entry
+e2e cache clear   # delete every recording
 ```
 
 | Command | Prints |
 | --- | --- |
-| `e2e cache ls` | One row per entry (`TEST`, `TARGET`, `INSTRUCTION`, `AGE`, `ACTIONS`): the test and target it was recorded for, the first 12 characters of its instruction's digest, its age, and how many actions a replay would run (`(truncated)` when the recording hit the action cap). Rows are grouped by test, then target, oldest first. |
-| `e2e cache stats` | The store directory, the number of readable entries, their total size, and the number of unreadable files when there are any. |
-| `e2e cache clear` | Deletes every cache file, then the directory when nothing else is left in it, and reports how many files went. A file it cannot delete is left in place and named on stderr, the rest still go, and it exits 2. |
+| `e2e cache ls` | One row per recording (`TEST`, `TARGET`, `AGE`, `STEPS`, `FILE`): the test and target it was recorded for, its age, how many steps a replay would run (`(truncated)` when the recording hit the action cap), and its file, marked `(edited)` when changed by hand. Rows are grouped by test, then target, oldest first. |
+| `e2e cache stats` | The store directory, the number and size of readable recordings, and counts of edited, unreadable, and legacy files and recovery backups. |
+| `e2e cache clear` | Deletes recordings (including hand edits), interrupted replacements, and JSON entries from earlier releases, and reports how many files went and how many were edited. Writer locks, `.bak` backups, and files the runner never wrote stay. The directory is removed when nothing is left. A file it cannot delete is named on stderr, the rest still go, and it exits 2. |
 
 | Option | Description |
 | --- | --- |
 | `--config <path>` | Explicit config path. Default: the nearest `e2e.config.json`. |
 | `--cache-dir <dir>` | The store directory, relative to the project root. Default: `E2E_CACHE_DIR`, else `cache.dir`, else `.e2e/cache/`. |
 
-- An entry recorded before entries carried a test, a target, or an instruction prints `-` in that column and still replays.
-- A file the store cannot read (truncated, over the 1 MiB ceiling, or from another schema) is counted on stderr, treated as a miss by a run, and removed by `clear`. A crashed writer's temporary file is removed by `clear` too.
-- Files the runner never wrote are left alone, and named on stderr.
-- `AGE` is the entry file's last write time: the port's entries carry no `createdAt`. The `INSTRUCTION` digest is computed from the instruction the entry stores, where upstream stores the digest.
+- A recording with no test or target prints `-` in that column.
+- A recording the store cannot read is listed on stderr with the reason, such as `invalid YAML at line 3, column 1`, and a run treats it as a miss. The text of the file is not printed.
 - A `cache.store` of your own is code, never in `e2e.config.json`, so the command reads files only and has nothing to refuse (upstream exits 2 for a custom store).
 
 ## Trace page
@@ -161,7 +204,7 @@ When no model answered, the entry stays as it is, unless a failure on the app im
 
 The agent heals toward the goal in the instruction, not toward the recorded clicks. If the discount button moved, the agent finds it. If discounts stop working, the step or the check after it fails. A goal can still pass in a way you didn't intend, for example with a different discount, so follow each `ActAsync` with a deterministic check of the result, such as the `ToHaveTextAsync("10% off")` above. That check runs on every run, replayed or healed.
 
-In CI (`CI` set and `cache.mode` unset), the cache is `read-only`, so a healed step isn't saved back to disk and will hand off (and pay for model calls) on every CI run until you update it. Rerun locally in `read-write` mode and commit `.e2e/cache/`. If you'd rather fail CI immediately instead of calling a model, run CI with `cache.strict`. A step whose recording no longer replays fails with `REPLAY_STALE`, and a step with no recording fails with `REPLAY_MISSING`; neither makes a model call. The message ends with how to re-record it (`REPLAY_MISSING` says to record it, and to commit the new entry): a `read-write` run with `cache.strict` set to false, then commit the changed entry under the cache directory (`.e2e/cache`, `cache.dir`, or `E2E_CACHE_DIR`, relative to the project). A cache directory outside the project is named by its absolute path with no commit to ask for, and a custom `cache.store` is named as the place the run writes the new entry. An entry keeps the test id, target name, and agent name cut to 300 characters, and when one of them is longer it also stores `IdentityDigest`, the SHA-256 of the whole redacted names, which the strict check compares, so two steps whose names agree in their first 299 characters stay apart. A step whose test id (the `testId` in `report.json`), target name, or agent name is over 300 characters reads as missing (`REPLAY_MISSING`) under `cache.strict` when an earlier version recorded it under another key, until a `read-write` run of this version replays it and writes the digest in.
+In CI (`CI` set and `cache.mode` unset), the cache is `read-only`, so a healed step isn't saved back to disk and will hand off (and pay for model calls) on every CI run until you update it. Rerun locally in `read-write` mode and commit the changed `.e2e/cache/*.replay.yaml` files. If you'd rather fail CI immediately instead of calling a model, run CI with `cache.strict`. A step whose recording no longer replays fails with `REPLAY_STALE`, and a step with no recording fails with `REPLAY_MISSING`; neither makes a model call. The message ends with how to re-record it (`REPLAY_MISSING` says to record it, and to commit the new entry): a `read-write` run with `cache.strict` set to false, then commit the changed entry under the cache directory (`.e2e/cache`, `cache.dir`, or `E2E_CACHE_DIR`, relative to the project). A cache directory outside the project is named by its absolute path with no commit to ask for, and a custom `cache.store` is named as the place the run writes the new entry. A recording names the test and target cut to 300 characters; `metadata.call` digests the whole redacted names with the rest of the call, so two steps whose names agree in their first 299 characters stay apart under the strict check. A step whose test id (the `testId` in `report.json`), target name, or agent name is over 300 characters reads as missing (`REPLAY_MISSING`) under `cache.strict` when an earlier version recorded it under another key, until a `read-write` run records it again.
 
 You can omit the model key in CI if every `ActAsync` replays from the committed cache and all checks use locators. A missing or stale recording that falls back to live execution, `AssertAsync`, and `WaitForAsync` need an explicit model. Without one, the call fails with `MODEL_UNAVAILABLE`. With `E2E_NO_CACHE=1` (or `"cache": { "mode": "off" }`), the built-in agent checks for a model before the first step.
 
@@ -341,7 +384,7 @@ A fixture overrides any value with the matching property, such as `BaseUrl`, `Ca
 - Secret values never enter cache entries: a secret an act received in
   `Params` that shows in a control's name, text, value, placeholder, or test id
   is stored as `<secret:name>`.
-- An entry's file name is the SHA-256 of a key that holds the cache format (schema 2), the
+- An entry's file name ends in the first 16 characters of its key, the SHA-256 of a key that holds the cache format (schema 2), the
   replay policy version, the test, the target, the engine's name and contract
   version, the app's identity, the normalized instruction, its params, which
   repeat of the call it is, the agent (its name and a hash of its redacted
@@ -352,8 +395,9 @@ A fixture overrides any value with the matching property, such as `BaseUrl`, `Ca
   running in strict mode. The engine's package version is not in the key. The
   app identity (the target's `appIdentity`, else the engine's) and `environment`
   are in the key; this port has no `projectId`, so that part is a constant.
-  An entry also records the parts of the key outside the step (`keyedBy`),
-  which `cache.strict` reads to say what changed.
+  The file keeps the whole key and one digest of the call as `metadata.key` and
+  `metadata.call`, and fingerprints of the parts outside the step as
+  `metadata.context`, which `cache.strict` reads to say what changed.
 - Upgrading from a version before this format (`trace-2`, schema 2) invalidates
   every recording. Re-record in a `read-write` run without `cache.strict`,
   commit the new entries, and delete the old files. Under `cache.strict`, a

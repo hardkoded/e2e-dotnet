@@ -184,6 +184,9 @@ public sealed class ModelCallUsage
 
     /// <summary>The billed cost of the call in US dollars, when the provider reports one.</summary>
     public double? EstimatedCostUsd { get; init; }
+
+    // Upstream's ModelUsage.accounting (agent/model/adapter.ts). Internal, as upstream's adapter is: null reads as provider counts.
+    internal E2E.Reports.TokenAccounting? Accounting { get; init; }
 }
 
 public sealed class ModelResponse

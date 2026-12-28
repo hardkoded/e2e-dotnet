@@ -90,6 +90,40 @@ public sealed class TerminalChecksTests
         Assert.Equal(2, requests.Count(request => request.Questions.ContainsKey("verdict")));
     }
 
+    [Theory]
+    [InlineData("holds", StepVerdictStatus.Passed, null, 1)]
+    [InlineData("fails", StepVerdictStatus.Failed, "ACTION_FAILED", 1)]
+    [InlineData("inconclusive", StepVerdictStatus.Failed, "ACTION_FAILED", 2)]
+    public async Task Judges_a_verify_only_step_from_the_screen_without_offering_an_operation(
+        string choice,
+        StepVerdictStatus status,
+        string? code,
+        int checks
+    )
+    {
+        var (model, requests) = ScriptedDecision((_, _, _) => Pick(choice));
+        var fixture = Context(
+            new FixtureOptions
+            {
+                Tree = Buttons,
+                ReplayedPrefix = new ReplayedPrefix(["tap button \"Save\""], 1, ReplayHandOffReason.EndMismatch),
+                VerifyOnly = true,
+            }
+        );
+
+        var verdict = await RunAsync(model, fixture);
+
+        AssertVerdict(verdict, status, code);
+        Assert.Equal(checks, requests.Count);
+        Assert.All(requests, request => Assert.Equal(["verdict"], request.Questions.Keys));
+        Assert.Contains(
+            "1. tap button \"Save\"",
+            requests[0].Questions["verdict"].Instructions,
+            StringComparison.Ordinal
+        );
+        Assert.Empty(fixture.Actions.Calls);
+    }
+
     [Fact]
     public async Task Counts_a_completion_check_under_the_gate_as_a_rejection()
     {

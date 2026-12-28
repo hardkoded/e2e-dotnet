@@ -136,7 +136,8 @@ An engine failure inside an agent step (an `AssertAsync`, `WaitForAsync`, or `Ex
   steps run live (`Cache.NotRecorded` `param-collision`, reason in the detail)
   and fail under `cache.strict`. A custom executor passes a pointer from
   `context.Step.InputParams` to `context.Actions.TypeParamAsync`.
-- `Timeout`: 30 s by default (`StepTimeout` on the fixture).
+- `Timeout`: 30 s by default (`StepTimeout` on the fixture). An agent call's
+  `Timeout` above 2147483647 ms is `INVALID_ARGUMENT`.
 - `MaxSteps` and `MaxModelCalls` (default 25 each) may only lower the agent's
   limits, else `INVALID_ARGUMENT`.
 - `Agent`: the named agent that runs the step.
@@ -307,8 +308,11 @@ live.
 
 - On by default (`read-write`), `read-only` in CI, off with
   `"cache": { "mode": "off" }` (or `E2E_NO_CACHE=1`); the config's `cache`
-  may also be the bare mode string (`"cache": "read-write"`). Entries live in
-  `.e2e/cache/`; deleting the directory only slows the next run. A cache of
+  may also be the bare mode string (`"cache": "read-write"`). Entries are
+  `*.replay.yaml` files in `.e2e/cache/`; deleting the directory only slows the
+  next run. Commit only `*.replay.yaml`. `verify` and `steps` can be edited by
+  hand: an edited recording replays but is never overwritten or evicted, so
+  delete it to record again. JSON recordings of earlier releases do not replay. A cache of
   your own is an `IStepCache` set with `E2EConfig.WithCacheStore(store)`.
   `Launch.LaunchAsync` takes the same defaults: the launch `Cache` may be a
   bare `CacheMode`, and a `CacheConfig` whose `Mode` is unset is read-write,
@@ -382,7 +386,9 @@ live.
 - Custom executors see `StepExecutorContext.RecordChecks` when the step can be
   recorded, return `ReplayCheck` values in `StepVerdict.Verify`, and get
   `StepExecutorContext.VerifyOnly` when they may only inspect the screen
-  (docs/features/custom-executors.md).
+  (docs/features/custom-executors.md). The ACP and decision executors do both;
+  `DecisionExecutor` records one visible text, from a status, alert, log,
+  heading, or a node with a test ID (`ExecutorNode.TestId`).
 
 Full reference: docs/features/caching.md.
 
@@ -418,8 +424,8 @@ tool that changes state: it takes a slot of the action budget and the replay
 cache cannot replay it. A read-only tool (`mutates: false`) can call
 `ObserveAsync(new ExecutorObserveOptions { Tree = true })` for the redacted
 screen. For exact CSS values, use `context.EvaluateAsync<T>(...)` in a web
-test. Outside a fixture, `AgentOptions.Tools` and
-`E2ESession.AgentTools` take the same dictionary. A tool with an
+test. Outside a fixture, `AgentOptions.Tools` takes
+the same dictionary. A tool with an
 `AgentToolContext` can keep a screenshot as evidence with
 `AttachScreenshotAsync(pixels, label)`. It writes `<label>.png` into the
 attempt's artifact directory and returns the artifact id; a reused label gets a
@@ -438,8 +444,7 @@ an `IStepExecutor`, or `AcpExecutor.ClaudeCode(...)`, `AcpExecutor.Codex()`,
 `AcpExecutor.Devin(new NativeAcpOptions { Model = "swe" })`, or `AcpExecutor.Antigravity()` to run
 steps through a coding agent the user already signs in to. Install and sign in to the agent first. For another
 coding agent, pass its stdio ACP command to `AcpExecutor.Create(command, args, options)`. Set it as
-`AgentOptions.Executor`, `E2ESessionOptions.AgentExecutor`, or override
-`AgentExecutor` in the fixture.
+`AgentOptions.Executor`, or override `AgentExecutor` in the fixture.
 
 Full reference: docs/features/custom-executors.md, docs/features/acp.mdx.
 

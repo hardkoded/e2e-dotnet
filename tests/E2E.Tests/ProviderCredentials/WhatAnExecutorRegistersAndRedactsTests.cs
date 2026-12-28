@@ -26,7 +26,7 @@ public sealed class WhatAnExecutorRegistersAndRedactsTests : ProviderEnvironment
     {
         var key = FakeKey();
         ProviderKeys.RegisterProviderKey("agent.prompt-key", key);
-        global::E2E.OpenSession.Learned("earlier.pin", "order-7c3e9a41b2");
+        Secrecy.Learned("earlier.pin", "order-7c3e9a41b2");
         Assert.Equal(
             "use <secret:agent.prompt-key> for order-7c3e9a41b2",
             ProviderKeys.RedactProviderKeys($"use {key} for order-7c3e9a41b2")
@@ -88,7 +88,7 @@ public sealed class WhatAnExecutorRegistersAndRedactsTests : ProviderEnvironment
     [Fact]
     public void Redacts_the_secrets_of_the_run_too_for_text_an_executor_cuts_before_returning_it()
     {
-        global::E2E.OpenSession.RegisterStaticSecrets([Secret.Create("password", "run-secret-value-1187", "password")]);
+        Secrecy.RegisterStaticSecrets([Secret.Create("password", "run-secret-value-1187", "password")]);
         Assert.Equal("typed <secret:password>", ProviderKeys.RedactSecrets("typed run-secret-value-1187"));
     }
 }

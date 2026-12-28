@@ -120,7 +120,7 @@ public sealed class CacheStrictPipelineTests
     {
         var directory = CoreTests.TempCache();
         await RecordCustomersAsync(directory);
-        var file = Assert.Single(Directory.GetFiles(directory, "*.json"));
+        var file = Assert.Single(Directory.GetFiles(directory, RecordingFiles.Pattern));
         var written = await File.ReadAllTextAsync(file);
         var cache = new CountingCache(directory);
 

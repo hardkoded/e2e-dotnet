@@ -86,7 +86,7 @@ internal static class TestTimeout
     /// <summary>
     /// Gives the running test a timeout of <paramref name="timeout"/>, counted from the start of its attempt, the way the configured timeout is
     /// (upstream's <c>setRunningTestTimeout</c>). <paramref name="late"/> is set once the test body returned: what runs after it is teardown, on the
-    /// cleanup timeout. A timeout that is not a positive whole number of milliseconds, or above 2147483647, a hosted session (it runs no test), a
+    /// cleanup timeout. A timeout that is not a positive whole number of milliseconds, or above 2147483647, a
     /// teardown, and code the test left running after its timeout fired or its attempt ended are test errors, <c>INVALID_ARGUMENT</c>.
     /// </summary>
     internal static void SetRunningTestTimeout(PublishedAttempt? attempt, TimeSpan timeout, bool late = false)
@@ -126,10 +126,7 @@ internal static class TestTimeout
         ArgumentNullException.ThrowIfNull(attempt);
         if (attempt.SetTimeout is not { } set)
         {
-            throw new TestException(
-                "INVALID_ARGUMENT",
-                "SetTimeout() changes an e2e test's timeout, and a hosted session runs none: your test runner owns the test timeout, and a session's Timeout option sets the session deadline"
-            );
+            throw LateTimeoutError();
         }
 
         if (late)
@@ -153,7 +150,7 @@ internal static class TestTimeout
     /// Triples the running test's timeout when <paramref name="condition"/> holds, as <c>test.slow()</c> does in Playwright (upstream's
     /// <c>slowRunningTest</c>): the timeout in force, so after <c>SetTimeout(10 s)</c> it is 30 s. It slows an attempt once: a later call, from a
     /// set-up or the body, does nothing, and a retry is a new attempt. The result is capped at the longest timer. A call where the timeout cannot change
-    /// (teardown, a hosted session, a test that ended) is a test error, <c>INVALID_ARGUMENT</c>, even for an attempt slowed already.
+    /// (teardown, a test that ended) is a test error, <c>INVALID_ARGUMENT</c>, even for an attempt slowed already.
     /// </summary>
     internal static void SlowRunningTest(PublishedAttempt? attempt, bool condition, bool late = false)
     {
@@ -183,10 +180,7 @@ internal static class TestTimeout
         ArgumentNullException.ThrowIfNull(attempt);
         if (attempt.SetTimeout is not { } set)
         {
-            throw new TestException(
-                "INVALID_ARGUMENT",
-                "Slow() changes an e2e test's timeout, and a hosted session runs none: your test runner owns the test timeout, and a session's Timeout option sets the session deadline"
-            );
+            throw LateTimeoutError("an afterEach hook or a fixture teardown", "Slow()");
         }
 
         if (late)

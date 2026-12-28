@@ -21,8 +21,8 @@ public sealed class TraceCacheTwoTargetsKeepSeparateEntriesTests
         }
 
         var recorded = Directory
-            .GetFiles(directory)
-            .Select(path => TargetOf(File.ReadAllText(path)))
+            .GetFiles(directory, RecordingFiles.Pattern)
+            .Select(path => RecordingFiles.ReadFile(path).TargetId!)
             .Order(StringComparer.Ordinal)
             .ToArray();
         Assert.Equal(["web", "web-b"], recorded);
@@ -58,12 +58,6 @@ public sealed class TraceCacheTwoTargetsKeepSeparateEntriesTests
         {
             Directory.Delete(project, recursive: true);
         }
-    }
-
-    private static string TargetOf(string json)
-    {
-        using var document = System.Text.Json.JsonDocument.Parse(json);
-        return document.RootElement.TryGetProperty("targetId", out var target) ? target.GetString() ?? "" : "";
     }
 
     [Fact]

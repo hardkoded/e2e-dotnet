@@ -60,7 +60,7 @@ Full reference: docs/reference/cli.mdx.
 
 ## The replay cache
 
-Entries live under `cache.dir` (`.e2e/cache/`). `e2e cache ls`, `stats`, and
+Entries are `*.replay.yaml` files under `cache.dir` (`.e2e/cache/`). `e2e cache ls`, `stats`, and
 `clear` manage them; `E2E_NO_CACHE=1` runs with the cache off. Topic `agent`
 explains what is recorded.
 

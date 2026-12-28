@@ -43,7 +43,6 @@ internal sealed partial class StepRecorder : IStepReport
     private readonly Func<string, string>? _redactCut;
     private readonly CancellationToken _cancellation;
     private readonly Func<CancellationToken>? _signal;
-    private readonly bool _cancelsOnTestTimeout;
     private readonly Func<Exception?>? _reason;
     private Exception? _timedOutWith;
     private IPhaseTimeout? _phaseTimeout;
@@ -186,7 +185,6 @@ internal sealed partial class StepRecorder : IStepReport
         _cancellation = options.Cancellation;
         _signal = options.Signal;
         _reason = options.Reason;
-        _cancelsOnTestTimeout = options.CancelsOnTestTimeout;
         _aiTrace = options.AiTrace;
         _redactThrown = options.RedactThrown;
         _retainSteps = options.RetainSteps;
@@ -1059,9 +1057,7 @@ internal sealed partial class StepRecorder : IStepReport
     // A call the test's own timeout cut ends cancelled with the code CANCELLED; the timeout is the test's verdict, not the call's (upstream aborts the
     // calls with a plain abort and rejects the test with TestTimeoutError).
     private Exception Recorded(Exception cause) =>
-        _cancelsOnTestTimeout
-        && (_reason?.Invoke() ?? Volatile.Read(ref _timedOutWith)) is { } timedOut
-        && ReferenceEquals(timedOut, cause)
+        (_reason?.Invoke() ?? Volatile.Read(ref _timedOutWith)) is { } timedOut && ReferenceEquals(timedOut, cause)
             ? new TestException(ErrorSerializer.Cancelled, "operation cancelled")
             : cause;
 
@@ -1098,7 +1094,7 @@ internal sealed partial class StepRecorder : IStepReport
             return null;
         }
 
-        var redact = _redact ?? OpenSession.Redact;
+        var redact = _redact ?? Secrecy.Redact;
         return new AgentException(agent.Code, redact(agent.Explanation), agent.Blocked)
         {
             Screenshot = agent.Screenshot is null ? null : redact(agent.Screenshot),
@@ -1327,15 +1323,8 @@ internal sealed partial class StepRecorder : IStepReport
                 && Volatile.Read(ref _phaseTimeout)?.TimeOutIfDue() == true
             )
             {
-                // The timeout's own error, as a hosted session's calls end (see CancelsOnTestTimeout); else a cancellation over what the step failed with.
-                cut =
-                    !_cancelsOnTestTimeout && _reason?.Invoke() is { } timedOut
-                        ? timedOut
-                        : new InfrastructureException(
-                            ErrorSerializer.Cancelled,
-                            "operation cancelled",
-                            failure ?? cause
-                        );
+                // A cancellation over what the step failed with: the timeout is the test's verdict, not the call's.
+                cut = new InfrastructureException(ErrorSerializer.Cancelled, "operation cancelled", failure ?? cause);
                 recorded = cut;
             }
 
@@ -2147,7 +2136,7 @@ internal sealed partial class StepRecorder : IStepReport
     /// Adds one model call to the running step's usage (upstream's <c>StepAccounting.usage</c>, which the step's model info reports),
     /// and records it as a <c>model</c> event, as upstream's <c>recordModelCall</c> does. Outside a running step this does nothing.
     /// </summary>
-    public void AddModelCall(ExecutorModelCall? call)
+    public void AddModelCall(ExecutorModelCall? call, E2E.Reports.TokenAccounting? accounting = null)
     {
         StepRecord current;
         long tokens;
@@ -2166,7 +2155,8 @@ internal sealed partial class StepRecorder : IStepReport
                 call?.OutputTokens,
                 call?.CacheReadTokens,
                 call?.CacheWriteTokens,
-                EstimatedCostUsd: call?.EstimatedCostUsd
+                accounting,
+                call?.EstimatedCostUsd
             );
             tokens = current.Usage.Record(usage);
             fields = ModelUsage.TokenFields(usage);

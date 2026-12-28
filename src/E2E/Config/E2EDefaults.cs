@@ -5,7 +5,7 @@
 namespace E2E;
 
 /// <summary>
-/// The upstream defaults, in one place. <see cref="E2EConfig"/>, <see cref="E2ESessionOptions"/>,
+/// The upstream defaults, in one place. <see cref="E2EConfig"/>, a session,
 /// and the NUnit fixture all start from these values.
 /// </summary>
 public static class E2EDefaults

@@ -164,24 +164,22 @@ public sealed class CacheModelProvenanceTests
         }
 
         var file = Assert.Single(BillingSession.Entries(directory));
-        var entry = JsonNode.Parse(await File.ReadAllTextAsync(file))!.AsObject();
-        Assert.Equal(Source, (string?)entry["recordedBy"]);
+        Assert.Equal(Source, RecordingFiles.Entry(directory).RecordedBy);
         var known = mode is "same" or "different";
         if (!known)
         {
-            entry.Remove("recordedBy");
-            if (mode != "legacy")
-            {
-                entry["recordedBy"] = mode switch
+            RecordingFiles.SetLine(
+                file,
+                "  recordedBy",
+                mode switch
                 {
-                    "null" => null,
-                    "invalid-model" => (JsonNode)1,
-                    "blank-model" => " ",
+                    "legacy" => null,
+                    "null" => "null",
+                    "invalid-model" => "1",
+                    "blank-model" => "\" \"",
                     _ => new string('x', 301),
-                };
-            }
-
-            await File.WriteAllTextAsync(file, entry.ToJsonString());
+                }
+            );
         }
 
         var before = await File.ReadAllTextAsync(file);
@@ -244,9 +242,8 @@ public sealed class CacheModelProvenanceTests
         }
 
         var file = Assert.Single(BillingSession.Entries(directory));
-        var entry = JsonNode.Parse(await File.ReadAllTextAsync(file))!.AsObject();
         var expected = configured ? "fake-loop/text-model" : null;
-        Assert.Equal(expected, (string?)entry["recordedBy"]);
+        Assert.Equal(expected, RecordingFiles.Entry(directory).RecordedBy);
 
         var recordedModel = recordedReport.Step("agent.act")["model"]!;
         Assert.Equal(2, (int)recordedModel["calls"]!);

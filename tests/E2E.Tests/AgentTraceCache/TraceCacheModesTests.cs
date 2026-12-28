@@ -59,11 +59,11 @@ public sealed class TraceCacheModesTests
         {
             var first = await RunProject.RunExistingAsync(project, Options(new TwoTapCounter.ExecutorRecord()));
             Assert.Equal(0, first.ExitCode);
-            Assert.Single(Directory.GetFiles(cacheDirectory));
+            Assert.Single(Directory.GetFiles(cacheDirectory, RecordingFiles.Pattern));
 
             // An entry from before the occurrence fields: a read-write replay would complete and rewrite it.
             var cache = new FileStepCache(cacheDirectory);
-            var key = Path.GetFileNameWithoutExtension(Directory.GetFiles(cacheDirectory).Single());
+            var key = RecordingFiles.KeyOf(Directory.GetFiles(cacheDirectory, RecordingFiles.Pattern).Single());
             var entry = cache.Read(key).Entry!;
             entry.ParamsDigest = null;
             entry.CallIndex = null;

@@ -1,6 +1,6 @@
 ---
 title: "FileStepCache"
-description: "JSON files in a directory, one per cache key. An entry over the byte cap is ignored on read and not written."
+description: "Upstream's FileCacheStore: one editable .replay.yaml file per cache key in a directory, named for its test and the first 16 characters of the key. A recordin..."
 editUrl: false
 prev: false
 next: false
@@ -19,13 +19,14 @@ public sealed class FileStepCache : IStepCache
 ```
 
 
-JSON files in a directory, one per cache key. An entry over the byte cap is ignored on read and not written.
+Upstream's `FileCacheStore`: one editable `*.replay.yaml` file per cache key in a directory, named for its test and the first
+16 characters of the key. A recording a person edited is replayed, and never overwritten or evicted. A writer holds a hard-link lock
+while it replaces a file, so the directory must be on a filesystem that supports hard links. An entry over the byte cap is ignored on
+read and not written.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
 **Implements:** [IStepCache](/api/E2E/IStepCache/)
-
-[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Cache/StepCache.cs)
 
 ## Constructors
 
@@ -163,7 +164,8 @@ public int? Write(string key, CacheEntry entry)
 ```
 
 
-Persists one entry, returning its size in bytes, or null when not written: the store is not writable, or the entry is over the byte cap.
+Persists one entry, returning its size in bytes, or null when not written: the store is not writable, the entry is over the byte cap,
+or the recording on disk was edited by hand or is being written.
 
 **Parameters**
 

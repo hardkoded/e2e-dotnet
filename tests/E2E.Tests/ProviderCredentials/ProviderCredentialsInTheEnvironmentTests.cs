@@ -23,7 +23,7 @@ public sealed class ProviderCredentialsInTheEnvironmentTests : ProviderEnvironme
             $"provider said: bad key <secret:{name}>.",
             ledger.Redactor.Redact($"provider said: bad key {key}.")
         );
-        Assert.Equal($"echo <secret:{name}>", global::E2E.OpenSession.Redact($"echo {key}"));
+        Assert.Equal($"echo <secret:{name}>", Secrecy.Redact($"echo {key}"));
     }
 
     [Fact]
@@ -31,8 +31,8 @@ public sealed class ProviderCredentialsInTheEnvironmentTests : ProviderEnvironme
     {
         var key = FakeKey();
         StubEnv("OPENAI_API_KEY", key);
-        global::E2E.OpenSession.RegisterStaticSecrets([]);
-        Assert.Equal("rejected <secret:OPENAI_API_KEY>", global::E2E.OpenSession.Redact($"rejected {key}"));
+        Secrecy.RegisterStaticSecrets([]);
+        Assert.Equal("rejected <secret:OPENAI_API_KEY>", Secrecy.Redact($"rejected {key}"));
     }
 
     [Fact]
@@ -156,6 +156,6 @@ public sealed class ProviderCredentialsInTheEnvironmentTests : ProviderEnvironme
         _ = Secrecy.SessionLedger(first, NoSecrets);
         Release(first);
         Assert.Equal("<secret:OPENROUTER_API_KEY>", NewLedger().Redactor.Redact(key));
-        Assert.Equal("<secret:OPENROUTER_API_KEY>", global::E2E.OpenSession.Redact(key));
+        Assert.Equal("<secret:OPENROUTER_API_KEY>", Secrecy.Redact(key));
     }
 }

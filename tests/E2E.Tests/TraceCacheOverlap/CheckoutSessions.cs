@@ -49,7 +49,7 @@ internal sealed class CheckoutSessions : IAsyncDisposable
 
     public int Entries =>
         Directory.Exists(CacheDir)
-            ? Directory.EnumerateFiles(CacheDir, "*.json", SearchOption.AllDirectories).Count()
+            ? Directory.EnumerateFiles(CacheDir, RecordingFiles.Pattern, SearchOption.AllDirectories).Count()
             : 0;
 
     public async Task<Context> Open()

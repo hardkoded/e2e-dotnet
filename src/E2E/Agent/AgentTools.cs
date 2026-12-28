@@ -725,14 +725,14 @@ public static class AgentTools
                 "The grammar tools drive the context of a step the runtime opened; they cannot run on a context built by hand."
             );
         var asserting = (options?.Kind ?? context.Step.Kind) == ExecutorStepKind.Assert;
+        var verifyOnly = options?.VerifyOnly ?? context.VerifyOnly;
         // An assertion or a verify-only replay offers the project tools that read the app, and none that change it
         // (upstream's projectTools).
         var project = tools is null
             ? new Dictionary<string, AgentTool>()
             : tools
                 .Where(pair =>
-                    pair.Value.AppliesTo(context.Target.Platform)
-                    && (!(asserting || context.VerifyOnly) || !pair.Value.Mutates)
+                    pair.Value.AppliesTo(context.Target.Platform) && (!(asserting || verifyOnly) || !pair.Value.Mutates)
                 )
                 .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
         var offered = project.Select(pair => Project(pair.Key, pair.Value)).ToList();
@@ -755,7 +755,7 @@ public static class AgentTools
                 options?.InputParams ?? context.Step.InputParams
             )
             .Where(definition =>
-                context.VerifyOnly
+                verifyOnly
                     ? (
                         project.TryGetValue(definition.Name, out var own)
                             ? !own.Mutates
@@ -1713,6 +1713,13 @@ public sealed class GrammarToolsOptions
     /// <c>Object.create</c>, which the port has no counterpart of). .NET-only.
     /// </summary>
     internal ExecutorStepKind? Kind { get; init; }
+
+    /// <summary>
+    /// Whether to offer the tools of a verify-only step, when it is not the context's own: an ACP session lists its tools once, the widest set,
+    /// even from a first step that only verifies (upstream's <c>widestStep</c> builds that context with <c>Object.create</c>, which the port has
+    /// no counterpart of). .NET-only.
+    /// </summary>
+    internal bool? VerifyOnly { get; init; }
 
     /// <summary>
     /// The secrets to offer <c>type_secret</c> for, in place of the context's own: the session of an ACP agent lists the widest toolset once

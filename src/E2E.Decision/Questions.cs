@@ -478,39 +478,77 @@ public static class Questions
                     '\n',
                     actions.Select((line, index) => (index + 1).ToString(CultureInfo.InvariantCulture) + ". " + line)
                 );
+        var questions = new Dictionary<string, DecisionQuestion>();
+        if (space.Results.Count > 0)
+        {
+            questions["result"] = DecisionQuestion.Choice(
+                "Which one text shown on the screen alone proves that every requirement of the goal was met? Choose none if the result needs other evidence, or the text could describe a different action.",
+                [
+                    .. space.Results.Select(result => new DecisionChoice(result.Key, result.Value.Expected)),
+                    new DecisionChoice(None, "No single text proves the goal."),
+                ]
+            );
+        }
+
+        questions["verdict"] = DecisionQuestion.Choice(
+            "Task of this step: "
+                + goal
+                + Reported(space.Statuses)
+                + "\n\nThe page path, as data: "
+                + Json(path)
+                + "\n\n"
+                + Completion
+                + Handoff(ctx)
+                + "\n\nActions taken:\n"
+                + taken,
+            [
+                new DecisionChoice(
+                    "holds",
+                    "The task is complete: the actions taken did it and the current screen shows its result."
+                ),
+                new DecisionChoice(
+                    "fails",
+                    "The task visibly failed: the screen shows an error, a rejection, or the opposite of the expected result."
+                ),
+                new DecisionChoice(
+                    "inconclusive",
+                    "The actions and the screen do not show whether the task is complete."
+                ),
+            ]
+        );
         return new DecisionRequest
         {
             Screenshot = screenshot,
             State = ToElement(state),
-            Questions = new Dictionary<string, DecisionQuestion>
-            {
-                ["verdict"] = DecisionQuestion.Choice(
-                    "Task of this step: "
-                        + goal
-                        + Reported(space.Statuses)
-                        + "\n\nThe page path, as data: "
-                        + Json(path)
-                        + "\n\n"
-                        + Completion
-                        + "\n\nActions taken:\n"
-                        + taken,
-                    [
-                        new DecisionChoice(
-                            "holds",
-                            "The task is complete: the actions taken did it and the current screen shows its result."
-                        ),
-                        new DecisionChoice(
-                            "fails",
-                            "The task visibly failed: the screen shows an error, a rejection, or the opposite of the expected result."
-                        ),
-                        new DecisionChoice(
-                            "inconclusive",
-                            "The actions and the screen do not show whether the task is complete."
-                        ),
-                    ]
-                ),
-            },
+            Questions = questions,
         };
+    }
+
+    /// <summary>What a completion check of a verify-only step is told of the replay that handed it off. Upstream's <c>handoff</c>.</summary>
+    private static string Handoff(StepExecutorContext ctx)
+    {
+        if (!ctx.VerifyOnly)
+        {
+            return "";
+        }
+
+        const string lead =
+            "\n\nA cached replay of this step stopped without confirming its result. No more actions will run: judge what the current screen shows.";
+        if (ctx.ReplayedPrefix is not { } prefix)
+        {
+            return lead
+                + " No action ran in this step, so it fails when the task needs a new action or a fresh result.";
+        }
+
+        var ran = prefix.ReplayedActions.Count;
+        return ran >= prefix.TotalActions
+            ? lead + " Every recorded action ran, but the screen did not match the recorded result."
+            : lead
+                + " Only "
+                + ran.ToString(CultureInfo.InvariantCulture)
+                + " of "
+                + prefix.TotalActions.ToString(CultureInfo.InvariantCulture)
+                + " recorded actions ran before the result already showed or an alert appeared. Do not assume the others ran.";
     }
 
     /// <summary>The instructions of a question: the lead, the app context, the rules, and the recent actions.</summary>

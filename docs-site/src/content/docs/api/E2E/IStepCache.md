@@ -24,7 +24,7 @@ Where the replay cache keeps its entries: the file store by default, or a host's
 
 **Derived:** [FileStepCache](/api/E2E/FileStepCache/)
 
-[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Cache/StepCache.cs)
+[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Cache/Store.cs)
 
 ## Properties
 

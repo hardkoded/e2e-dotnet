@@ -92,7 +92,7 @@ public sealed class TraceCacheAChangedScreenHandsTheStepToTheAgentWhichReRecords
         {
             var directory = TempCache();
             Assert.Null((await RunAsync(flow, directory, replay: false, strict: false)).Error);
-            var recorded = Directory.GetFiles(directory).Single();
+            var recorded = Directory.GetFiles(directory, RecordingFiles.Pattern).Single();
             var bytes = await File.ReadAllBytesAsync(recorded);
 
             var stale = await RunAsync(flow, directory, replay: true, strict: true);
@@ -193,7 +193,7 @@ public sealed class TraceCacheAChangedScreenHandsTheStepToTheAgentWhichReRecords
 
     private static CacheEntry Entry(string directory)
     {
-        var key = Path.GetFileNameWithoutExtension(Directory.GetFiles(directory).Single());
+        var key = RecordingFiles.KeyOf(Directory.GetFiles(directory, RecordingFiles.Pattern).Single());
         return new FileStepCache(directory).Read(key).Entry!;
     }
 

@@ -4,6 +4,7 @@
 
 using System.Text.Json;
 using E2E.Engine;
+using E2E.Reports;
 using E2E.Tests.AgentAct;
 
 namespace E2E.Tests.AgentExecutorJudgment;
@@ -155,7 +156,7 @@ public sealed class JudgmentsOnACustomExecutorTests : IAsyncLifetime
     }
 
     [Fact]
-    public void Reports_the_judgment_steps_with_the_model_the_executor_named_and_the_usage_it_reported()
+    public void Partial_Reports_the_judgment_steps_with_the_model_the_executor_named_and_the_usage_it_reported()
     {
         Assert.Null(_error);
         var waited = _steps.First(step => step.Api == "agent.waitFor");
@@ -163,7 +164,13 @@ public sealed class JudgmentsOnACustomExecutorTests : IAsyncLifetime
         Assert.Equal("passed", waited.Status.ToString().ToLowerInvariant());
         Assert.Equal("house-brain", waited.Model?.Provider);
         Assert.Equal("house-1", waited.Model?.Model);
-        Assert.Equal("house-1", _steps.First(step => step.Api == "agent.extract").Model?.Model);
+        // Partial: the port's step model has no endpoint (issue #4715).
+        Assert.True(waited.Model?.Calls > 0);
+        Assert.Equal(TokenAccounting.Provider, waited.Model?.TokenAccounting);
+        var extracted = _steps.First(step => step.Api == "agent.extract");
+        Assert.Equal("house-brain", extracted.Model?.Provider);
+        Assert.Equal("house-1", extracted.Model?.Model);
+        Assert.Equal(TokenAccounting.AdapterUpperBound, extracted.Model?.TokenAccounting);
     }
 
     private async Task<E2ESession> StartAsync(IStepExecutor executor)

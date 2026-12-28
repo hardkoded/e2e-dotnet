@@ -539,12 +539,12 @@ internal static class TraceCacheFlows
         return
         [
             .. Directory
-                .GetFiles(directory, "*.json")
+                .GetFiles(directory, RecordingFiles.Pattern)
                 .Order(StringComparer.Ordinal)
                 .Select(file =>
                     (
                         file,
-                        cache.Read(Path.GetFileNameWithoutExtension(file)).Entry
+                        cache.Read(RecordingFiles.KeyOf(file)).Entry
                             ?? throw new InvalidOperationException("Unreadable cache entry: " + file)
                     )
                 ),

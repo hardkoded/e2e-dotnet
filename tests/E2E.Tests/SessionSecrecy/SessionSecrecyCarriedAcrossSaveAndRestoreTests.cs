@@ -51,9 +51,9 @@ public sealed class SessionSecrecyCarriedAcrossSaveAndRestoreTests : IDisposable
     {
         var restoring = NewSession();
         const string value = "provider-minted-token-adopted-2290";
-        Assert.Equal(value, global::E2E.OpenSession.Redact(value));
+        Assert.Equal(value, Secrecy.Redact(value));
         Secrecy.AdoptSecrets(restoring, [("token", value)]);
         Assert.Equal("echo <secret:token>", restoring.Redactor.Redact($"echo {value}"));
-        Assert.Equal("log <secret:token>", global::E2E.OpenSession.Redact($"log {value}"));
+        Assert.Equal("log <secret:token>", Secrecy.Redact($"log {value}"));
     }
 }

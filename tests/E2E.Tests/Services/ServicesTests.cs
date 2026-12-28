@@ -1176,7 +1176,11 @@ public sealed class ServicesTests
             string.Join(
                 '\n',
                 Directory
-                    .EnumerateFiles(Path.Combine(project.Dir, ".e2e", "cache"), "*.json", SearchOption.AllDirectories)
+                    .EnumerateFiles(
+                        Path.Combine(project.Dir, ".e2e", "cache"),
+                        RecordingFiles.Pattern,
+                        SearchOption.AllDirectories
+                    )
                     .Order(StringComparer.Ordinal)
                     .Select(File.ReadAllText)
             );
