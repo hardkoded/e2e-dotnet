@@ -292,6 +292,42 @@ public sealed class DoctorTests : IDisposable
     }
 
     [Fact]
+    public async Task Reports_a_daemon_startup_failure_as_an_actionable_agent_device_check_naming_macOS_when_iOS_runs_on_Windows()
+    {
+        var h = DoctorHarness(
+            configure: options => options with { Platform = MobilePlatform.Android },
+            startDaemon: _ => Task.FromException(new InvalidOperationException("socket refused"))
+        );
+        Assert.Equal(
+            [
+                new EngineDoctorCheck(
+                    "agent-device",
+                    EngineDoctorStatus.Fail,
+                    "agent-device daemon failed to start: socket refused; try \"npx agent-device daemon stop\" and re-run \"e2e doctor\""
+                ),
+            ],
+            await h.Engine.DoctorAsync(Info(h), CancellationToken.None)
+        );
+
+        var ios = DoctorHarness(startDaemon: _ => Task.FromException(new InvalidOperationException("xcrun not found")));
+        ios.Engine.Runtime.StateRunner = new ScriptedRunner
+        {
+            HostPlatform = "win32",
+            ExecText = (_, _, _) => throw new InvalidOperationException("doctor runs no command"),
+            ExecBuffer = (_, _, _) => throw new InvalidOperationException("doctor runs no command"),
+            ExecWithStdin = (_, _, _, _) => throw new InvalidOperationException("doctor runs no command"),
+            BackupSqlite = (_, _) => throw new InvalidOperationException("doctor runs no command"),
+        };
+        var check = Assert.Single(await ios.Engine.DoctorAsync(Info(ios), CancellationToken.None));
+        Assert.Equal(("agent-device", EngineDoctorStatus.Fail), (check.Id, check.Status));
+        Assert.Contains(
+            "local iOS simulators require macOS (this machine is win32)",
+            check.Message,
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
     public async Task Maps_agent_device_findings_dropping_evidence_Metro_and_an_app_check_with_no_single_booted_device()
     {
         var harness = DoctorHarness();

@@ -134,11 +134,7 @@ internal static partial class CacheCommand
         }
         else
         {
-            path = E2EConfig.Find(cwd)
-                ?? throw new ConfigurationException(
-                    "CONFIG_NOT_FOUND",
-                    "no " + E2EConfig.FileName + " found from " + cwd + " upward; create one"
-                );
+            path = E2EConfig.Find(cwd) ?? throw E2EConfig.MissingConfigError(cwd);
         }
 
         Func<string, string?> environment = env is null

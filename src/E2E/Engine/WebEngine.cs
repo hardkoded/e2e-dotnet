@@ -462,7 +462,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
     // One install per browser and window mode for the process: a download is never charged against a launch timeout or run twice.
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<
         (BrowserName Name, bool Headed),
-        Lazy<Task<int>>
+        Lazy<Task>
     > BrowserInstalls = new();
 
     private readonly WebEngineOptions _options;
@@ -1395,40 +1395,36 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             return;
         }
 
-        var install = BrowserInstalls.GetOrAdd((name, headed), key => new Lazy<Task<int>>(() =>
-            InstallBrowserAsync(key)
-        ));
-        var exitCode = await install.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
-        if (exitCode != 0)
-        {
-            throw new EngineException(
-                "BROWSER_INSTALL_FAILED",
-                "Playwright could not install "
-                    + BrowserConnection.NameOf(name)
-                    + " (exit code "
-                    + exitCode.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                    + "). Install it yourself and set "
-                    + SkipInstallVariable
-                    + "=1 to skip this step."
-            );
-        }
+        var install = BrowserInstalls.GetOrAdd((name, headed), key => new Lazy<Task>(() => InstallBrowserAsync(key)));
+        await install.Value.WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Runs the install behind <see cref="BrowserInstalls"/>. A failed install removes its own entry here, not in a waiter, so it
-    /// is not cached even when every waiter was cancelled before it finished: a later session retries it.
+    /// Runs the install behind <see cref="BrowserInstalls"/>, and throws <c>BROWSER_INSTALL_FAILED</c> when it fails. A failed
+    /// install removes its own entry here, not in a waiter, so it is not cached even when every waiter was cancelled before it
+    /// finished: a later session retries it. <paramref name="playwright"/> is a test seam.
     /// </summary>
-    private static async Task<int> InstallBrowserAsync((BrowserName Name, bool Headed) key)
+    internal static async Task InstallBrowserAsync(
+        (BrowserName Name, bool Headed) key,
+        Func<string[], StringBuilder, int>? playwright = null
+    )
     {
         var failed = true;
+        var output = new StringBuilder();
         try
         {
-            var exitCode = await Task.Run(() =>
-                    RunBrowserInstall(key.Name, key.Headed, Microsoft.Playwright.Program.Main)
-                )
+            var run = playwright ?? RunPlaywrightCapturing;
+            var exitCode = await Task.Run(() => RunBrowserInstall(key.Name, key.Headed, args => run(args, output)))
                 .ConfigureAwait(false);
-            failed = exitCode != 0;
-            return exitCode;
+            if (exitCode != 0)
+            {
+                throw new EngineException(
+                    "BROWSER_INSTALL_FAILED",
+                    InstallFailure(key.Name, exitCode, output.ToString(), Environment.GetEnvironmentVariable)
+                );
+            }
+
+            failed = false;
         }
         finally
         {
@@ -14285,7 +14281,10 @@ internal static partial class WebErrors
     /// every script Playwright runs in its main world. Told apart by asking the frame in both worlds: Playwright's utility world still reads
     /// the document before and after a main-world query that runs no e2e code fails, so the frame lives throughout and e2e's own code is not
     /// the cause. The port probes the top frame (.NET-only: upstream follows the frame selectors of the locator). Playwright for .NET 1.66
-    /// answers a main-world evaluate on such a page with no value instead of raising, so a missing value is the failed probe.
+    /// answers a main-world evaluate on such a page with no value instead of raising, so a missing value is the failed probe. On
+    /// Firefox and WebKit the engine reads by text there (<see cref="PageWorld.ReadsByText"/>), which a replaced <c>Map</c> does not
+    /// break, so a missing value alone proves nothing: the probe asks for text, and a missing value counts only when
+    /// <paramref name="cause"/> is itself a script's type error.
     /// </summary>
     public static Task<TestException?> PageScriptFailureAsync(
         IPage page,
@@ -14295,16 +14294,38 @@ internal static partial class WebErrors
     )
     {
         var root = page.Locator(":root");
+        var readsByText = PageWorld.ReadsByText(page.Context) && !ScriptTypeError().IsMatch(cause.Message);
         return PageScriptFailureAsync(
             () => root.CountAsync(),
             async () =>
             {
-                var value = await root.EvaluateAsync(
-                        "() => 0",
-                        null,
-                        new LocatorEvaluateOptions { Timeout = Math.Max(timeoutMs, 1) }
-                    )
-                    .ConfigureAwait(false);
+                var options = new LocatorEvaluateHandleOptions { Timeout = Math.Max(timeoutMs, 1) };
+                object? value;
+                if (readsByText)
+                {
+                    var handle = await root.EvaluateHandleAsync("() => '0'", null, options).ConfigureAwait(false);
+                    try
+                    {
+                        value = await handle
+                            .JsonValueAsync<string?>()
+                            .WaitAsync(TimeSpan.FromMilliseconds(options.Timeout!.Value))
+                            .ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        WebSupport.DisposeQuietly(handle);
+                    }
+                }
+                else
+                {
+                    value = await root.EvaluateAsync(
+                            "() => 0",
+                            null,
+                            new LocatorEvaluateOptions { Timeout = options.Timeout }
+                        )
+                        .ConfigureAwait(false);
+                }
+
                 if (value is null)
                 {
                     throw new PlaywrightException("the main world evaluate returned no value");
@@ -14713,6 +14734,10 @@ internal static partial class WebErrors
 
     [GeneratedRegex(@"\u001b\[\d+(?:;\d+)*m")]
     private static partial Regex AnsiPattern();
+
+    // What Firefox ("Map is not a constructor") and WebKit ("TypeError: 1 is not a constructor") say when a script lost a built-in.
+    [GeneratedRegex(@"TypeError|is not (?:a constructor|a function|iterable)|can't (?:access property|convert)")]
+    private static partial Regex ScriptTypeError();
 
     [GeneratedRegex("Target page, context or browser has been closed|(?:Target|Page) closed", RegexOptions.IgnoreCase)]
     private static partial Regex TargetClosedPattern();
