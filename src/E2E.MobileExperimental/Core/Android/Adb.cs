@@ -241,7 +241,7 @@ internal static class Adb
     public static DriverFailure Said(Call call, string what, string text) =>
         new(DriverErrorCode.EngineFailure, $"{call.Label}: {what}: {(text.Length == 0 ? "it gave no reason" : text)}");
 
-    private static string OnPath(string name)
+    internal static string OnPath(string name)
     {
         var file = OperatingSystem.IsWindows() && !Path.HasExtension(name) ? $"{name}.exe" : name;
         return (Environment.GetEnvironmentVariable("PATH") ?? "")
