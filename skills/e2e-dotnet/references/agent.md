@@ -312,7 +312,11 @@ live.
   `*.replay.yaml` files in `.e2e/cache/`; deleting the directory only slows the
   next run. Commit only `*.replay.yaml`. `verify` and `steps` can be edited by
   hand: an edited recording replays but is never overwritten or evicted, so
-  delete it to record again. JSON recordings of earlier releases do not replay. A cache of
+  delete it to record again. An invalid check in an edited recording names the
+  field and the rule it broke, such as
+  `invalid verify[0].expected: must be a quoted string`, in `e2e cache ls`, the
+  step's cache detail, and the `REPLAY_STALE` error, without printing the value.
+  JSON recordings of earlier releases do not replay. A cache of
   your own is an `IStepCache` set with `E2EConfig.WithCacheStore(store)`.
   `Launch.LaunchAsync` takes the same defaults: the launch `Cache` may be a
   bare `CacheMode`, and a `CacheConfig` whose `Mode` is unset is read-write,
