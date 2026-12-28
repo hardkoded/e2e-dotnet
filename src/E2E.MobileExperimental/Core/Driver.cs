@@ -340,7 +340,7 @@ internal sealed record Backends
                     ? "the iOS device backend is not ported yet"
                     : "iPhones are driven from a Mac only, since Xcode runs nowhere else"
             ),
-            Android = new Unavailable("the Android backend is not ported yet"),
+            Android = new AndroidBackend(),
             Apksim = new Unavailable("the apksim backend is not ported yet"),
         };
     }
@@ -938,7 +938,7 @@ internal sealed class SessionManager
             return IsSimulator(deviceId) ? DeviceBackend.IosSim : DeviceBackend.IosXctest;
         }
 
-        return Apksim.InstanceOf(deviceId) is not null ? DeviceBackend.Apksim : DeviceBackend.Android;
+        return AndroidBackend.IsApksim(deviceId) ? DeviceBackend.Apksim : DeviceBackend.Android;
     }
 
     private static DriverFailure RunHas(string device) =>
