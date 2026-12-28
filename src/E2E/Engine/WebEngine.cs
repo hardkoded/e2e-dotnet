@@ -2573,12 +2573,12 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             try
                             {
                                 var recovery = Budget("navigate to " + resolved, cancellationToken, operation.Timeout);
-                                if (
+                                var replaced =
                                     await recovery
                                         .WithinAsync(ReplaceCrashedPageAsync(recovery, cancellationToken))
                                         .ConfigureAwait(false)
-                                    is not null
-                                )
+                                    is not null;
+                                if (replaced)
                                 {
                                     _scope.Value = _scope.Value?.OnNewPage();
                                 }
@@ -2601,6 +2601,14 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                             // A new document landed when its DOMContentLoaded fired, as upstream tells by the
                                             // navigation's loaderId; a same-document navigation skips settleScripts.
                                             var documentLoaded = false;
+                                            // Upstream's navigationEvent: app.open and screen.navigate default to
+                                            // DOMContentLoaded, so a stalled image does not hold them.
+                                            var until = waitUntil switch
+                                            {
+                                                GotoWaitUntil.Load => WaitUntilState.Load,
+                                                GotoWaitUntil.NetworkIdle => WaitUntilState.NetworkIdle,
+                                                _ => WaitUntilState.DOMContentLoaded,
+                                            };
                                             EventHandler<IPage>? onDocumentLoaded = (_, _) => documentLoaded = true;
                                             Page.DOMContentLoaded += onDocumentLoaded;
                                             try
@@ -2612,15 +2620,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                                                 resolved,
                                                                 new PageGotoOptions
                                                                 {
-                                                                    // Upstream's navigationEvent: app.open and screen.navigate default to
-                                                                    // DOMContentLoaded, so a stalled image does not hold them.
-                                                                    WaitUntil = waitUntil switch
-                                                                    {
-                                                                        GotoWaitUntil.Load => WaitUntilState.Load,
-                                                                        GotoWaitUntil.NetworkIdle =>
-                                                                            WaitUntilState.NetworkIdle,
-                                                                        _ => WaitUntilState.DOMContentLoaded,
-                                                                    },
+                                                                    WaitUntil = until,
                                                                     Timeout = budget.FullPlaywrightTimeout,
                                                                 }
                                                             ),
@@ -2629,6 +2629,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                                         )
                                                     )
                                                     .ConfigureAwait(false);
+                                                if (replaced)
+                                                {
+                                                    await LoadStandInAsync(Page, until, budget).ConfigureAwait(false);
+                                                }
                                             }
                                             finally
                                             {
@@ -5655,6 +5659,13 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 {
                     try
                     {
+                        var replaced = await ReplaceForHistoryMoveAsync(-1, "back", context.Timeout, cancellationToken)
+                            .ConfigureAwait(false);
+                        if (replaced)
+                        {
+                            _scope.Value = _scope.Value?.OnNewPage();
+                        }
+
                         await NavigatingAsync(async () =>
                             {
                                 var budget = Budget("back", cancellationToken, context.Timeout);
@@ -5663,6 +5674,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                 var target = await HistoryTargetAsync(-1, "back", budget, cancellationToken)
                                     .ConfigureAwait(false);
                                 await TraverseAsync(-1, target, budget, cancellationToken).ConfigureAwait(false);
+                                if (replaced)
+                                {
+                                    await LoadStandInAsync(Page, WaitUntilState.Load, budget).ConfigureAwait(false);
+                                }
                             })
                             .ConfigureAwait(false);
                     }
@@ -5691,6 +5706,13 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             {
                 try
                 {
+                    var replaced = await ReplaceForHistoryMoveAsync(1, "forward", timeout, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (replaced)
+                    {
+                        _scope.Value = _scope.Value?.OnNewPage();
+                    }
+
                     await NavigatingAsync(async () =>
                         {
                             var budget = Budget("forward", cancellationToken, timeout);
@@ -5699,6 +5721,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             var target = await HistoryTargetAsync(1, "forward", budget, cancellationToken)
                                 .ConfigureAwait(false);
                             await TraverseAsync(1, target, budget, cancellationToken).ConfigureAwait(false);
+                            if (replaced)
+                            {
+                                await LoadStandInAsync(Page, WaitUntilState.Load, budget).ConfigureAwait(false);
+                            }
                         })
                         .ConfigureAwait(false);
                 }
@@ -5707,6 +5733,29 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     throw WebErrors.Translate(ex, "forward");
                 }
             });
+
+        /// <summary>
+        /// Recovers a crashed tab for a history move, as <see cref="ReplaceCrashedPageAsync"/> does, and says whether it did. A move
+        /// the history has no entry for fails and leaves the tab crashed. Only Chromium tells a crashed tab's history.
+        /// </summary>
+        private async Task<bool> ReplaceForHistoryMoveAsync(
+            int delta,
+            string direction,
+            TimeSpan? timeout,
+            CancellationToken cancellationToken
+        )
+        {
+            var tab = _scope.Value?.Tab ?? ShownTab();
+            if (tab is null || !Crashed(tab.Page) || _options.BrowserName != BrowserName.Chromium)
+            {
+                return false;
+            }
+
+            var recovery = Budget(direction, cancellationToken, timeout);
+            await HistoryTargetAsync(delta, direction, recovery, cancellationToken).ConfigureAwait(false);
+            await recovery.WithinAsync(ReplaceCrashedPageAsync(recovery, cancellationToken)).ConfigureAwait(false);
+            return true;
+        }
 
         /// <summary>
         /// The URL the tab's history moves to by <paramref name="delta"/>, or null on a browser without CDP history. Chromium has no
@@ -6110,12 +6159,12 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 try
                 {
                     var recovery = Budget("goto " + url, cancellationToken, timeout);
-                    if (
+                    var replaced =
                         await recovery
                             .WithinAsync(ReplaceCrashedPageAsync(recovery, cancellationToken))
                             .ConfigureAwait(false)
-                        is not null
-                    )
+                        is not null;
+                    if (replaced)
                     {
                         _scope.Value = _scope.Value?.OnNewPage();
                     }
@@ -6149,6 +6198,11 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                         )
                                     )
                                     .ConfigureAwait(false);
+
+                                if (replaced)
+                                {
+                                    await LoadStandInAsync(Page, until, budget).ConfigureAwait(false);
+                                }
                             },
                             openPage: true,
                             cancellationToken: cancellationToken
@@ -6215,8 +6269,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                 await budget
                                     .WithinAsync(
                                         NavigationError.RaiseAsync(
-                                            // A replaced page has no document to reload: it loads the crashed one's URL.
+                                            // A replaced page whose history did not come back has no document to reload: it loads the
+                                            // crashed one's URL.
                                             crashedUrl is null
+                                            || page.Url == crashedUrl
                                                 ? page.ReloadAsync(
                                                     new PageReloadOptions
                                                     {

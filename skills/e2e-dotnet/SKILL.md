@@ -290,8 +290,9 @@ of either cancels the other, is a run error, and no test runs.
   `Mouse`, whichever tab is active.
   A tab whose renderer crashed fails reads, actions, and input at once with
   "the page crashed" (`ACTION_MAY_HAVE_COMMITTED` for an interrupted input)
-  until `Screen.NavigateAsync()` or `ReloadAsync()`, which give it a new page:
-  history and session storage start empty, and back and forward fail before it.
+  until `Screen.NavigateAsync()` or `ReloadAsync()`, or on Chromium back or
+  forward. They give it a new page with the tab's history, but empty session
+  storage and no `history.state`.
   When the tab has no page in that direction, `Screen.BackAsync()` and
   `WebContext.ForwardAsync()` fail and stay on the current URL. A new tab
   keeps `about:blank` in its history, so back from the first loaded page goes

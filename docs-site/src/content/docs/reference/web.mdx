@@ -136,7 +136,7 @@ An unknown `WaitUntil` or an option other than `Timeout` and `WaitUntil` throws 
 
 #### Crashed tabs
 
-When a tab's renderer crashes, reads, locators, actions, and `Screen.Keyboard` and `Mouse` input fail at once with `ENGINE_FAILURE` "the page crashed". An input the crash interrupts fails with `ACTION_MAY_HAVE_COMMITTED`, because it may have reached the app. `Screen.NavigateAsync()` or `WebContext.ReloadAsync()` recovers the tab. The tab gets a new page in the same context: cookies and local storage stay, but its history and session storage start empty. `BackAsync()` and `ForwardAsync()` fail on a crashed tab.
+When a tab's renderer crashes, reads, locators, actions, and `Screen.Keyboard` and `Mouse` input fail at once with `ENGINE_FAILURE` "the page crashed". An input the crash interrupts fails with `ACTION_MAY_HAVE_COMMITTED`, because it may have reached the app. `Screen.NavigateAsync()` or `WebContext.ReloadAsync()` recovers the tab. The tab gets a new page in the same context: cookies and local storage stay, but its session storage starts empty. On Chromium the tab keeps its history, so `BackAsync()` and `ForwardAsync()` recover it too; on Firefox and WebKit they fail on a crashed tab. The history is rebuilt with empty documents that the app gets no request for, and the context's init scripts run in each. An entry `pushState` added comes back as a document of its own, without its `history.state`.
 
 After a local Chromium crash, `App.OpenAsync()` or `Screen.NavigateAsync()` launches a fresh browser with empty cookies and browser storage.
 
