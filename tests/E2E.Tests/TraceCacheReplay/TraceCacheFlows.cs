@@ -488,7 +488,8 @@ internal static class TraceCacheFlows
             await using var session = await E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new WebEngineAdapter(headless: true)),
+                    Definition = EngineDefinitions.Of(WebEngine.Create(new WebEngineOptions { Headless = true })),
+                    HookApp = HookApps.At(app.Url),
                     Model = Model(flow, run, calls),
                     BaseUrl = app.Url,
                     AppIdentity = "fixture-app",
