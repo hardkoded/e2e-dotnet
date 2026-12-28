@@ -142,12 +142,12 @@ internal static class OutputCapture
         // Upstream's `runner (printing)` sink (run/reporter-host.ts): with no reporter showing the run, its output is printed on stderr, as the
         // events carry it, redacted across writes.
         var printing = RunEvents.Subscribe(
-            new RunEventSubscriber("runner (printing)", runEvent => Print(run, runEvent))
+            new RunEventSubscriber("runner (printing)", runEvent => PrintUnshown(run, runEvent)) { Printing = true }
         );
         return new OwnedRun(installation, printing, run);
     }
 
-    private static void Print(Run run, RunEvent runEvent)
+    private static void PrintUnshown(Run run, RunEvent runEvent)
     {
         if (runEvent.Fact is OutputEvent said && ReferenceEquals(Owned.Value, run) && !RunEvents.ShowsRun)
         {
@@ -207,8 +207,30 @@ internal static class OutputCapture
         string text
     )
     {
-        // A sink printing an event, work a sink started, and a writer of ours above this one are not the test's output.
-        if (_passing || RunEvents.Delivering || RunEventEmitter.InSink || Volatile.Read(ref _installed) == 0)
+        // A writer of ours above this one, or one no longer installed, only passes the text on.
+        if (_passing || Volatile.Read(ref _installed) == 0)
+        {
+            pass(theirs, value);
+            return;
+        }
+
+        // What a reporter or a test filter prints is the runner's, not the test's.
+        if (RunnerOutput.Current is var (runner, passing))
+        {
+            if (passing == OutputPassing.Written)
+            {
+                Pass(theirs, value, pass);
+            }
+            else
+            {
+                runner.Write(passing, stream, text, theirs, Owned.Value is { Ended: false });
+            }
+
+            return;
+        }
+
+        // A sink printing an event and work a sink started are not the test's output.
+        if (RunEvents.Delivering || RunEventEmitter.InSink)
         {
             pass(theirs, value);
             return;
@@ -229,6 +251,23 @@ internal static class OutputCapture
             run.Write(stream, text);
         }
     }
+
+    /// <summary>
+    /// Writes <paramref name="text"/> to the writer under the capture. .NET-only: redaction turns a write into a string of its own, and a
+    /// <see cref="TextWriter"/> may hand a line on only when it is written as a line, so text that ends a line is written as one.
+    /// </summary>
+    public static void Print(TextWriter to, string text) => Pass(to, text, static (writer, said) =>
+        {
+            // A writer that buffers may hand a line on only when it is written as a line.
+            if (said.EndsWith(writer.NewLine, StringComparison.Ordinal))
+            {
+                writer.WriteLine(said[..^writer.NewLine.Length]);
+            }
+            else
+            {
+                writer.Write(said);
+            }
+        });
 
     private static void Pass<T>(TextWriter writer, T value, Action<TextWriter, T> pass)
     {

@@ -190,13 +190,15 @@ internal static partial class ExploreCommand
             return 2;
         }
 
+        IReadOnlyList<Secret> known =
+        [
+            .. accounts.Select(account => account.Credential.Password),
+            .. DeviceTargets.Credentials(),
+        ];
+
         // The record is the model's and the app's text, redacted where the run writes it to its events, as upstream's emitter does. The
         // errors this command prints itself are redacted here, for the config's secrets and the accounts' passwords.
-        var redactor = Redactor.For(
-            (config?.AllSecrets ?? [])
-                .Concat(accounts.Select(account => account.Credential.Password))
-                .Concat(DeviceTargets.Credentials())
-        );
+        var redactor = Redactor.For((config?.AllSecrets ?? []).Concat(known));
 
         // The list reporter renders the run's events: the header, each finding and step as they happen, the record, and the summary.
         var reporter = new ListReporter(
@@ -209,7 +211,8 @@ internal static partial class ExploreCommand
             }
         );
         // The config's reporters run for the exploration as they do for a test run (upstream passes `reporters` to the run it builds), so the GitHub reporter posts its comment.
-        using var run = config is null ? HostRun.Begin([]) : HostRun.Begin(() => config);
+        // The command owns its streams, so what a reporter prints shows above this view instead of landing in it.
+        using var run = config is null ? HostRun.Begin([]) : HostRun.Begin(() => config, ownsStreams: true, known);
         var started = false;
         string? reportPath = null;
 
@@ -259,13 +262,27 @@ internal static partial class ExploreCommand
             Notice = message => stderr.WriteLine(Notice(message)),
         };
 
+        // What the config's reporters printed is told in full before the rows close the view (upstream's `endProcessOutput`).
+        void Close()
+        {
+            // Twice: a reporter may answer the released text with an unfinished write of its own, which reaches viewers alone, so no third.
+            for (var pass = 0; pass < 2; pass++)
+            {
+                RunnerOutput.Process?.Release();
+                RunEvents.Flush();
+            }
+
+            reporter.EndProcessOutput();
+            reporter.Rows([]);
+        }
+
         // An interrupted exploration that had started still ends with its run errors and summary (upstream's `run-finished`).
         int Interrupted()
         {
             if (started)
             {
                 RunEvents.Emit(new RunFinishedEvent { Status = ReportRunStatus.Interrupted, ExitCode = 130 });
-                reporter.Rows([]);
+                Close();
             }
 
             return 130;
@@ -297,7 +314,7 @@ internal static partial class ExploreCommand
                 }
 
                 RunEvents.Emit(new RunFinishedEvent { Status = ReportRunStatus.Error, ExitCode = exitCode });
-                reporter.Rows([]);
+                Close();
             }
 
             return exitCode;
@@ -309,7 +326,7 @@ internal static partial class ExploreCommand
 
         // The run's end reaches the reporter as `run-finished`, then the rows that close the output.
         await run.FinishAsync().ConfigureAwait(false);
-        reporter.Rows([]);
+        Close();
 
         // An interrupt that arrived once the exploration was done, during its teardown, still counts (upstream's `currentExitCode`).
         return cancellationToken.IsCancellationRequested

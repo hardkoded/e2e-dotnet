@@ -234,7 +234,15 @@ internal sealed partial class ListReporter
                 Step(step);
                 break;
             case OutputEvent output:
-                TestOutput(output);
+                if (output.Target is { } target)
+                {
+                    TestOutput(output, target);
+                }
+                else
+                {
+                    ProcessOutput(output.Stream, output.Text);
+                }
+
                 break;
             case TestFinishedEvent finished:
                 TestFinished(finished.Result);
@@ -325,14 +333,12 @@ internal sealed partial class ListReporter
     /// piece of a line, so only lines a newline has ended print; the rest waits for the next write, the test's result, or the end of the run
     /// (upstream's <c>testOutput</c>).
     /// </summary>
-    private void TestOutput(OutputEvent output)
+    private void TestOutput(OutputEvent output, string target)
     {
-        var pair = output.Pair is { } writer
-            ? PairKey(writer.TestId, writer.Agent, output.Target, writer.Repeat)
-            : null;
+        var pair = output.Pair is { } writer ? PairKey(writer.TestId, writer.Agent, target, writer.Repeat) : null;
         var running = pair is null ? null : _pairs.GetValueOrDefault(pair);
         var source = running is null
-            ? Badge(output.Target)
+            ? Badge(target)
             : $"{Badge(running.Group.Target)} {Format.Bounded(running.Group.File)}{_separator}{running.Title}";
         SourcedOutput(output.Stream, source, pair, output.Text);
     }

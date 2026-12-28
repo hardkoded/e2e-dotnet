@@ -3091,7 +3091,8 @@ internal static partial class Runner
         IReadOnlyList<Reporter> reporters,
         FinishedRun finished,
         TimeSpan timeout,
-        CancellationToken force
+        CancellationToken force,
+        RunnerOutput? output = null
     )
     {
         var budget = Time.BudgetText((long)timeout.TotalMilliseconds);
@@ -3100,6 +3101,9 @@ internal static partial class Runner
                 reporters.Select(
                     async Task<IReadOnlyList<ReporterSummaryRow>> (reporter) =>
                     {
+                        using var context = output is null
+                            ? null
+                            : HostRun.InContext(output, HostRun.InteractiveOf(reporter), OutputPassing.Printed);
                         using var abandon = new CancellationTokenSource(timeout);
                         await using var onForce = force
                             .Register(() => abandon.CancelAfter(ForcedReportFiles))
@@ -3207,7 +3211,8 @@ internal static partial class Runner
         IReadOnlyList<Reporter> reporters,
         FinishedRun finished,
         TimeSpan timeout,
-        CancellationToken force
+        CancellationToken force,
+        RunnerOutput? output = null
     )
     {
         var budget = Time.BudgetText((long)timeout.TotalMilliseconds);
@@ -3222,6 +3227,9 @@ internal static partial class Runner
                             return [];
                         }
 
+                        using var context = output is null
+                            ? null
+                            : HostRun.InContext(output, HostRun.InteractiveOf(reporter), OutputPassing.Printed);
                         using var abandon = CancellationTokenSource.CreateLinkedTokenSource(force);
                         abandon.CancelAfter(timeout);
                         try

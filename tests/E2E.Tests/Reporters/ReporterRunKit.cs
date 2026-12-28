@@ -10,7 +10,7 @@ namespace E2E.Tests.Reporters;
 
 /// <summary>
 /// Test helper: one run as the run fixtures drive it, over a fake engine. Upstream's reporter tests run a project; the port runs sessions, which are its
-/// tests, between <see cref="HostRun.Begin(IReadOnlyList{Reporter})"/> and <see cref="HostRun.FinishAsync"/>.
+/// tests, between <see cref="HostRun.Begin(IReadOnlyList{Reporter}, IReadOnlyList{Secret}, bool)"/> and <see cref="HostRun.FinishAsync"/>.
 /// </summary>
 internal sealed class ReporterRunKit : IDisposable
 {

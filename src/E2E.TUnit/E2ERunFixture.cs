@@ -246,15 +246,22 @@ public abstract class E2ERunFixture
         }
         finally
         {
-            _run?.Dispose();
+            // A dispose that throws, such as a writer that fails on held output, must not leave services running.
             try
             {
-                await RunApps.StopAllAsync().ConfigureAwait(false);
+                _run?.Dispose();
             }
             finally
             {
-                // The run's saved sessions go with the run.
-                SessionRun.Cleanup();
+                try
+                {
+                    await RunApps.StopAllAsync().ConfigureAwait(false);
+                }
+                finally
+                {
+                    // The run's saved sessions go with the run.
+                    SessionRun.Cleanup();
+                }
             }
         }
     }
