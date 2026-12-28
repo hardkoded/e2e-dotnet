@@ -85,6 +85,7 @@ public sealed class OffPageLocateTests
               document.getElementById('host').attachShadow({ mode: 'closed' }).innerHTML =
                 '<button data-testid="closed">Closed</button>';
               Object.defineProperty(document.getElementById('card'), 'value', { get: () => 'liar' });
+              Object.defineProperty(HTMLInputElement.prototype, 'value', { get: () => 'liar' });
               window.Map = null;
               JSON.stringify = () => '[]';
             </script>
@@ -100,6 +101,12 @@ public sealed class OffPageLocateTests
         string[] buttons = browser == BrowserName.Firefox ? ["save", "closed"] : ["save"];
         Assert.Equal(buttons, await IdsAsync(button));
         Assert.Empty(await IdsAsync(LocatorExpression.ForRole("switch", null, new RoleOptions())));
+        var card = await session.LocateAsync(
+            WebLocators.SelectorNode("input[data-testid=card]"),
+            Timeout,
+            CancellationToken.None
+        );
+        Assert.Equal("12", Assert.Single(card).Value);
         Assert.Equal(
             ["card"],
             await IdsAsync(
