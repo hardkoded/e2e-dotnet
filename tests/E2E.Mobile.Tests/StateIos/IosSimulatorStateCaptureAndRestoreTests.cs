@@ -113,8 +113,8 @@ public sealed class IosSimulatorStateCaptureAndRestoreTests : StateTestBase
 
         var hA = await Boot(MobilePlatform.Ios, AppId, deviceId: "UDID-A", runner: ios.Runner);
         var captured = await hA.GetStorageAsync(StateCall());
-        Assert.True(captured.Data[0] == 0x1f && captured.Data[1] == 0x8b);
-        var parsed = (IosAppStateData)MobileState.ParseMobileAppState(captured, MobilePlatform.Ios, AppId);
+        Assert.Equal("application/gzip", captured.Data.Type);
+        var parsed = (IosAppStateData)await MobileState.ParseMobileAppStateAsync(captured, MobilePlatform.Ios, AppId);
         Assert.Contains(ios.Calls, c =>
             c.Contains(
                 $"defaults export {Path.Combine(Archive.RealPath(simA.DataDir), "Library", "Preferences", "com.example.app.plist")} -",
@@ -440,7 +440,7 @@ public sealed class IosSimulatorStateCaptureAndRestoreTests : StateTestBase
         var signal = CancellationToken.None;
 
         var captured = await IosState.CaptureIosStateAsync(context, ios.Runner, signal);
-        var data = (IosAppStateData)MobileState.ParseMobileAppState(captured, MobilePlatform.Ios, AppId);
+        var data = (IosAppStateData)await MobileState.ParseMobileAppStateAsync(captured, MobilePlatform.Ios, AppId);
 
         Assert.Equal(
             "ENGINE_FAILURE",
@@ -456,7 +456,7 @@ public sealed class IosSimulatorStateCaptureAndRestoreTests : StateTestBase
             ).Code
         );
 
-        var compressedLimit = captured.Data.Length - 1;
+        var compressedLimit = (int)captured.Data.Size - 1;
         Assert.Equal(
             "ENGINE_FAILURE",
             (
@@ -474,29 +474,29 @@ public sealed class IosSimulatorStateCaptureAndRestoreTests : StateTestBase
         var callsBefore = ios.Calls.Count;
         Assert.Equal(
             "INVALID_STATE",
-            Assert
-                .Throws<EngineException>(() =>
-                    MobileState.ParseMobileAppState(
+            (
+                await Assert.ThrowsAsync<EngineException>(() =>
+                    MobileState.ParseMobileAppStateAsync(
                         captured,
                         MobilePlatform.Ios,
                         AppId,
                         new SnapshotLimits { MaxCompressedBytes = compressedLimit }
                     )
                 )
-                .Code
+            ).Code
         );
         Assert.Equal(
             "INVALID_STATE",
-            Assert
-                .Throws<EngineException>(() =>
-                    MobileState.ParseMobileAppState(
+            (
+                await Assert.ThrowsAsync<EngineException>(() =>
+                    MobileState.ParseMobileAppStateAsync(
                         captured,
                         MobilePlatform.Ios,
                         AppId,
                         new SnapshotLimits { MaxUncompressedBytes = data.ContainerTar.Length + 64 }
                     )
                 )
-                .Code
+            ).Code
         );
         Assert.Equal(
             "INVALID_STATE",

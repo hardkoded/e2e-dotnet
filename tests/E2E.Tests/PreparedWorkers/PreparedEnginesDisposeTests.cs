@@ -31,7 +31,7 @@ public sealed class PreparedEnginesDisposeTests
                 TargetName = "web",
                 ProjectRoot = "/tmp/project",
                 MaxWorkers = 1,
-                OnNotice = _ => { },
+                OnEvent = _ => { },
             }
         );
         return engines;

@@ -551,7 +551,7 @@ internal static partial class Doctor
             App = TargetApps.EngineAppInfoOf(item.App),
             Env = options.Env,
             Headed = options.Headed,
-            Log = line => options.Notice(name, redactor.Redact(line)),
+            OnEvent = notice => options.Notice(name, redactor.Redact(notice.Message)),
         };
         var pending = Task.Run(() => hook(info, linked.Token), CancellationToken.None);
         try

@@ -52,7 +52,12 @@ public sealed class SessionLoadTests : SessionEnvelopeKit
             }
 
             var loaded = await store.LoadAsync("member", Identity);
-            Assert.True(JsonNode.DeepEquals(Decoded(Cookies().Data), Decoded(loaded.State.Data)));
+            Assert.True(
+                JsonNode.DeepEquals(
+                    Decoded(await Cookies().Data.ToArrayAsync()),
+                    Decoded(await loaded.State.Data.ToArrayAsync())
+                )
+            );
             Assert.Empty(loaded.Secrets);
         }
         finally

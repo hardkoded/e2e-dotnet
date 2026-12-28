@@ -22,7 +22,7 @@ public abstract class EngineTestBase : SurfaceTestBase
         {
             ProjectRoot = Directory.GetCurrentDirectory(),
             App = new EngineAppInfo { BundleId = "dev.e2e.spike.form" },
-            OnNotice = notices.Add,
+            OnEvent = notice => notices.Add(notice.Message),
         };
 
     internal static Task<EngineSessionHandle> Open(EngineWorker worker, EngineOpenOptions? options = null)
@@ -68,7 +68,7 @@ public abstract class EngineTestBase : SurfaceTestBase
             new DesktopHost("darwin")
         );
         var notices = new List<string>();
-        var worker = await engine.Start!(Starting(notices) with { OnNotice = Note });
+        var worker = await engine.Start!(Starting(notices) with { OnEvent = notice => Note(notice.Message) });
         _workers.Add(worker);
         return (worker, driver, notices);
 

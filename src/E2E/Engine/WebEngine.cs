@@ -6552,7 +6552,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         ["version"] = 2,
                         ["state"] = JsonNode.Parse(storageState),
                     };
-                    return new EngineStorageData(Encoding.UTF8.GetBytes(envelope.ToJsonString()));
+                    return new EngineStorageData(
+                        Blob.FromBytes(Encoding.UTF8.GetBytes(envelope.ToJsonString()), "application/json")
+                    );
                 }
                 catch (Exception ex) when (WebErrors.IsPlaywright(ex))
                 {
@@ -6578,7 +6580,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 GuardMutationAsync("state restore", signal, async () =>
                 {
                     signal.ThrowIfCancellationRequested();
-                    var data = StorageStateOf(state.Data);
+                    var data = StorageStateOf(await state.Data.ToArrayAsync(signal).ConfigureAwait(false));
 
                     if (_persistent is not null)
                     {

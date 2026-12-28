@@ -126,7 +126,7 @@ public sealed class WebEngineLifecycleTests
         await session.OpenAsync(site.Url + "state?set=abc", CancellationToken.None);
         Assert.Equal("abc", await HeadingAsync(session));
         var state = await session.CaptureStateAsync(CancellationToken.None);
-        var captured = JsonNode.Parse(Encoding.UTF8.GetString(state.Data))!.AsObject();
+        var captured = JsonNode.Parse(Encoding.UTF8.GetString(await state.Data.ToArrayAsync()))!.AsObject();
         Assert.Equal("playwright-storage-state", (string?)captured["format"]);
         Assert.Equal(2, (int?)captured["version"]);
 
@@ -149,8 +149,10 @@ public sealed class WebEngineLifecycleTests
         var invalid = await Assert.ThrowsAsync<ConfigurationException>(() =>
             session.RestoreStateAsync(
                 new EngineStorageData(
-                    Encoding.UTF8.GetBytes(
-                        """{"format":"playwright-storage-state","version":1,"state":"/etc/passwd"}"""
+                    Blob.FromBytes(
+                        Encoding.UTF8.GetBytes(
+                            """{"format":"playwright-storage-state","version":1,"state":"/etc/passwd"}"""
+                        )
                     )
                 ),
                 CancellationToken.None
@@ -158,7 +160,10 @@ public sealed class WebEngineLifecycleTests
         );
         Assert.Equal("SESSION_INVALID", invalid.Code);
         var notJson = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            session.RestoreStateAsync(new EngineStorageData(Encoding.UTF8.GetBytes("not json")), CancellationToken.None)
+            session.RestoreStateAsync(
+                new EngineStorageData(Blob.FromBytes(Encoding.UTF8.GetBytes("not json"))),
+                CancellationToken.None
+            )
         );
         Assert.Equal("SESSION_INVALID", notJson.Code);
     }
@@ -217,7 +222,11 @@ public sealed class WebEngineLifecycleTests
         Assert.Equal("kept", await HeadingAsync(session));
 
         static EngineStorageData Malformed(string state) =>
-            new(Encoding.UTF8.GetBytes($$"""{"format":"playwright-storage-state","version":1,"state":{{state}}}"""));
+            new(
+                Blob.FromBytes(
+                    Encoding.UTF8.GetBytes($$"""{"format":"playwright-storage-state","version":1,"state":{{state}}}""")
+                )
+            );
 
         foreach (
             var state in new[]
@@ -238,7 +247,11 @@ public sealed class WebEngineLifecycleTests
 
         // The refused write left the context as it was: its storage still reads, and the app still shows what it set.
         var captured = JsonNode
-            .Parse(Encoding.UTF8.GetString((await session.CaptureStateAsync(CancellationToken.None)).Data))!
+            .Parse(
+                Encoding.UTF8.GetString(
+                    await (await session.CaptureStateAsync(CancellationToken.None)).Data.ToArrayAsync()
+                )
+            )!
             .AsObject();
         Assert.Equal("playwright-storage-state", (string?)captured["format"]);
         Assert.Equal(2, (int?)captured["version"]);
@@ -273,7 +286,9 @@ public sealed class WebEngineLifecycleTests
         )
         {
             var data = new EngineStorageData(
-                Encoding.UTF8.GetBytes($$"""{"format":"playwright-storage-state","version":1,"state":{{state}}}""")
+                Blob.FromBytes(
+                    Encoding.UTF8.GetBytes($$"""{"format":"playwright-storage-state","version":1,"state":{{state}}}""")
+                )
             );
             var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
                 session.RestoreStateAsync(data, CancellationToken.None)
@@ -289,8 +304,10 @@ public sealed class WebEngineLifecycleTests
                 )
             );
             Assert.Equal(
-                Encoding.UTF8.GetString(saved.Data),
-                Encoding.UTF8.GetString((await session.CaptureStateAsync(CancellationToken.None)).Data)
+                Encoding.UTF8.GetString(await saved.Data.ToArrayAsync()),
+                Encoding.UTF8.GetString(
+                    await (await session.CaptureStateAsync(CancellationToken.None)).Data.ToArrayAsync()
+                )
             );
             Assert.Equal([page.Context], page.Context.Browser!.Contexts);
         }
@@ -316,7 +333,10 @@ public sealed class WebEngineLifecycleTests
         var page = WebEngineAdapter.SurfaceOf(session)!.Page();
         await session.CaptureStateAsync(CancellationToken.None);
         var error = await Assert.ThrowsAsync<ConfigurationException>(() =>
-            session.RestoreStateAsync(new EngineStorageData(Encoding.UTF8.GetBytes("not json")), CancellationToken.None)
+            session.RestoreStateAsync(
+                new EngineStorageData(Blob.FromBytes(Encoding.UTF8.GetBytes("not json"))),
+                CancellationToken.None
+            )
         );
         Assert.Equal("SESSION_INVALID", error.Code);
         Assert.Same(page, WebEngineAdapter.SurfaceOf(session)!.Page());

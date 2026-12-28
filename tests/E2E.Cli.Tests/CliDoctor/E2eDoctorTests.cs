@@ -76,7 +76,7 @@ public sealed class E2eDoctorTests : IDisposable
                         case "reserved":
                             return [new EngineDoctorCheck("model", EngineDoctorStatus.Pass)];
                         case "hang":
-                            info.Log("checking");
+                            info.OnEvent(new EngineEvent.Notice("checking"));
                             interrupt!.Cancel();
                             await Task.Delay(Timeout.Infinite, token);
                             return [];

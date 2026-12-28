@@ -21,7 +21,12 @@ public sealed class SessionEnvelopeTests : SessionEnvelopeKit
             Assert.DoesNotContain(SecretValue, raw, StringComparison.Ordinal);
             Assert.DoesNotContain("rotated-token-0042", raw, StringComparison.Ordinal);
             var loaded = await store.LoadAsync("member", Identity);
-            Assert.True(JsonNode.DeepEquals(Decoded(Cookies().Data), Decoded(loaded.State.Data)));
+            Assert.True(
+                JsonNode.DeepEquals(
+                    Decoded(await Cookies().Data.ToArrayAsync()),
+                    Decoded(await loaded.State.Data.ToArrayAsync())
+                )
+            );
             Assert.Equal([("token", SecretValue), ("token", "rotated-token-0042")], loaded.Secrets);
         }
         finally

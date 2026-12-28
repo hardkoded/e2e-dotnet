@@ -589,7 +589,10 @@ internal sealed class CoreFakeEngine : IEngine<CoreFakeFixtures>, IPreparableEng
 
             return owner.OnCapture?.Invoke() is { } failure
                 ? throw failure
-                : new EngineStorageData(Encoding.UTF8.GetBytes("""{"ok":true}"""), owner.StateExpiresAt);
+                : new EngineStorageData(
+                    Blob.FromBytes(Encoding.UTF8.GetBytes("""{"ok":true}""")),
+                    owner.StateExpiresAt
+                );
         }
 
         public Task RestoreStateAsync(EngineStorageData state, CancellationToken cancellationToken)

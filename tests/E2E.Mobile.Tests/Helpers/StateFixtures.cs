@@ -166,7 +166,7 @@ internal static class StateFixtures
 
     /// <summary>A storage payload a provider hands back. Upstream's <c>blobState</c> of <c>state-lifecycle.test.ts</c>.</summary>
     public static EngineStorageData BlobState(JsonNode payload, string? expiresAt = null) =>
-        new(Encoding.UTF8.GetBytes(payload.ToJsonString()), expiresAt);
+        new(Blob.FromBytes(Encoding.UTF8.GetBytes(payload.ToJsonString())), expiresAt);
 
     /// <summary>The call a test's storage read or write is given. Upstream's <c>stateCall</c>.</summary>
     public static OperationContext StateCall(int timeoutMs = 10_000, CancellationToken signal = default) =>
@@ -746,7 +746,7 @@ internal sealed class StateHarness
                 {
                     Worker = data,
                     ProjectRoot = projectRoot,
-                    OnNotice = _ => { },
+                    OnEvent = _ => { },
                 }
             )
             .ConfigureAwait(false);

@@ -75,20 +75,20 @@ Whether the run would show the surface (`--headed`).
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
-<a id="E2E_Engine_EngineDoctorInfo_Log_"></a>
-<a id="E2E_Engine_EngineDoctorInfo_Log"></a>
+<a id="E2E_Engine_EngineDoctorInfo_OnEvent_"></a>
+<a id="E2E_Engine_EngineDoctorInfo_OnEvent"></a>
 
-### Log
+### OnEvent
 
 
 ```csharp
-public required Action<string> Log { get; init; }
+public required Action<EngineEvent.Notice> OnEvent { get; init; }
 ```
 
 
-Reports one line of progress; `e2e doctor` prints it to stderr.
+One `notice`: a line of progress, which `e2e doctor` prints to stderr.
 
-**Value:** [Action&lt;string&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
+**Value:** [Action&lt;EngineEvent.Notice&gt;](https://learn.microsoft.com/dotnet/api/system.action-1)
 
 <a id="E2E_Engine_EngineDoctorInfo_ProjectRoot_"></a>
 <a id="E2E_Engine_EngineDoctorInfo_ProjectRoot"></a>

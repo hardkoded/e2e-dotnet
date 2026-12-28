@@ -741,7 +741,7 @@ internal sealed class FakeScreensEngine
                     Capture = operation =>
                     {
                         Record("storage.get", operation);
-                        return Task.FromResult(new EngineStorageData("{\"ok\":true}"u8.ToArray()));
+                        return Task.FromResult(new EngineStorageData(Blob.FromBytes("{\"ok\":true}"u8.ToArray())));
                     },
                     Restore = (state, operation) =>
                     {

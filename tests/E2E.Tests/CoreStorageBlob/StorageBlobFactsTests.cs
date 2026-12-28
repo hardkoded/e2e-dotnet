@@ -116,7 +116,7 @@ public sealed class StorageBlobFactsTests : IAsyncLifetime
         Assert.Equal(2, fake.RestoredStates.Count);
         foreach (var restored in fake.RestoredStates)
         {
-            Assert.Equal("""{"ok":true}""", Encoding.UTF8.GetString(restored.Data));
+            Assert.Equal("""{"ok":true}""", Encoding.UTF8.GetString(await restored.Data.ToArrayAsync()));
         }
     }
 

@@ -21,7 +21,7 @@ public sealed class AgentObservationTests
     )
     {
         var engine = new PixelsEngine(DocumentEngine.Create(world ?? CounterPage.World()));
-        var worker = await engine.Engine.Start!(new EngineStartOptions<object> { OnNotice = _ => { } });
+        var worker = await engine.Engine.Start!(new EngineStartOptions<object> { OnEvent = _ => { } });
         var handle = await worker.Open(new EngineOpenOptions { AttemptId = "attempt-1" });
         var target = EngineSessionFactory.CreateEngineSession(
             new EngineSessionOptions

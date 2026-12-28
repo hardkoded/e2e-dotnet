@@ -27,7 +27,7 @@ public sealed class WebDoctorTests : IDisposable
             App = new EngineAppInfo(),
             Env = new Dictionary<string, string?>(),
             Headed = false,
-            Log = _ => { },
+            OnEvent = _ => { },
         };
 
     [Fact]

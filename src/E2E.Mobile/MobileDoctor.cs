@@ -163,7 +163,9 @@ internal sealed partial class MobileRuntime
         var reported = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (name, binding) in targets)
         {
-            info.Log(name is null ? "agent-device doctor" : $"agent-device doctor for \"{name}\"");
+            info.OnEvent(
+                new EngineEvent.Notice(name is null ? "agent-device doctor" : $"agent-device doctor for \"{name}\"")
+            );
             var where = DevicePool.DeviceSelectionFor(Options.Platform, binding);
             var result = await DeviceErrors
                 .RunCommandAsync(

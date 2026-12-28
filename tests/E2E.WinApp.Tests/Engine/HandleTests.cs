@@ -12,7 +12,7 @@ namespace E2E.WinApp.Tests.Engine;
 public sealed class HandleTests
 {
     private static EngineStartOptions<WinAppWorkerData> Start() =>
-        new() { ProjectRoot = Harness.Root, OnNotice = _ => { } };
+        new() { ProjectRoot = Harness.Root, OnEvent = _ => { } };
 
     private static EngineOpenOptions Open(CancellationToken signal = default) =>
         new() { AttemptId = "a1", Signal = signal };
@@ -38,7 +38,7 @@ public sealed class HandleTests
                 RunId = "run",
                 TargetName = "desk",
                 MaxWorkers = 4,
-                OnNotice = _ => { },
+                OnEvent = _ => { },
             }
         );
         Assert.Single(prepared.Workers!);

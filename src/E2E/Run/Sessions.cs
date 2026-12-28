@@ -358,7 +358,9 @@ internal sealed class SessionStore
         // The encrypted payload: the engine's storage bytes, as base64, beside the secret values the envelope names.
         var payload = new JsonObject
         {
-            ["data"] = Convert.ToBase64String(saved.State.Data),
+            ["data"] = Convert.ToBase64String(
+                await saved.State.Data.ToArrayAsync(cancellationToken).ConfigureAwait(false)
+            ),
             ["secrets"] = new JsonArray([
                 .. saved.Secrets.Select(secret => (JsonNode)new JsonArray(secret.Name, secret.Value)),
             ]),
@@ -587,7 +589,7 @@ internal sealed class SessionStore
 
         var payload = ParsePayload(Encoding.UTF8.GetString(plaintext), name);
         return new SavedSession(
-            new EngineStorageData(Convert.FromBase64String(Text(payload, "data")), expiresAt),
+            new EngineStorageData(Blob.FromBytes(Convert.FromBase64String(Text(payload, "data"))), expiresAt),
             [.. payload["secrets"]!.AsArray().Select(entry => ((string)entry![0]!, (string)entry[1]!))]
         );
     }

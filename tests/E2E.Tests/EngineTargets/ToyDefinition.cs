@@ -22,7 +22,7 @@ internal sealed class ToyDefinition
             Prepare = async options =>
             {
                 Record("prepare");
-                options.OnNotice("provisioning toy devices for " + options.TargetName);
+                options.OnEvent(new EngineEvent.Notice("provisioning toy devices for " + options.TargetName));
                 if (failPrepare)
                 {
                     throw new InvalidOperationException("toolchain missing");
@@ -39,7 +39,7 @@ internal sealed class ToyDefinition
             {
                 Record("start");
                 Booted = (string?)start.Worker;
-                start.OnNotice("booted " + (Booted ?? "no device"));
+                start.OnEvent(new EngineEvent.Notice("booted " + (Booted ?? "no device")));
                 return Task.FromResult(
                     new EngineWorker
                     {
