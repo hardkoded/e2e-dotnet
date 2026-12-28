@@ -327,9 +327,17 @@ internal static class Emulator
         }
 
         var program = Path.GetFileName(emulator) == emulator ? Adb.OnPath(emulator) : emulator;
+        // The shell would start all the same, and fail where no one reads why. Rust's spawn fails here.
         if (!File.Exists(program))
         {
             throw new Win32Exception($"{program} does not exist");
+        }
+
+        const UnixFileMode Executable =
+            UnixFileMode.UserExecute | UnixFileMode.GroupExecute | UnixFileMode.OtherExecute;
+        if ((File.GetUnixFileMode(program) & Executable) == 0)
+        {
+            throw new Win32Exception($"{program} is not executable");
         }
 
         var shell = new ProcessStartInfo("/bin/sh")
@@ -504,11 +512,13 @@ internal static class Emulator
                     .Where(line =>
                         new[] { "ERROR", "FATAL", "PANIC" }.Any(level => line.Contains(level, StringComparison.Ordinal))
                     );
+                // As Rust's `ExitStatus` names itself, save for a signal, which .NET folds into the code.
+                var ended = OperatingSystem.IsWindows() ? "exit code" : "exit status";
                 throw new DriverFailureException(
                     DriverFailure.Engine(
                         string.Create(
                             CultureInfo.InvariantCulture,
-                            $"{call.Label}: the emulator ended with exit status: {status}: {string.Join("; ", reasons)}"
+                            $"{call.Label}: the emulator ended with {ended}: {status}: {string.Join("; ", reasons)}"
                         )
                     )
                 );

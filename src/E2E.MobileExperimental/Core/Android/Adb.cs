@@ -585,9 +585,8 @@ internal sealed record Server
         var qualifiers = new List<string>();
         if (!IsLocal())
         {
-#pragma warning disable CA1308 // The claim's file name is upstream's, in lower case.
-            qualifiers.Add(_host.ToLowerInvariant());
-#pragma warning restore CA1308
+            // Only the ASCII letters, as Rust's `to_ascii_lowercase` has it.
+            qualifiers.Add(string.Concat(_host.Select(at => char.IsAsciiLetterUpper(at) ? (char)(at | 0x20) : at)));
         }
 
         if (_port != Adb.DefaultPort)
@@ -599,14 +598,26 @@ internal sealed record Server
     }
 
     /// <summary>Whether the server runs on this machine, and so its emulators do.</summary>
-    public bool IsLocal() =>
-        string.Equals(_host, "localhost", StringComparison.OrdinalIgnoreCase)
-        // Only the written-out forms: `IPAddress` reads "127.1" as an address too, which Rust does not.
-        || (
-            IPAddress.TryParse(_host, out var ip)
-            && IPAddress.IsLoopback(ip)
-            && (_host.Contains(':', StringComparison.Ordinal) || _host.Split('.').Length == 4)
-        );
+    public bool IsLocal()
+    {
+        if (Ascii.EqualsIgnoreCase(_host, "localhost"))
+        {
+            return true;
+        }
+
+        if (!IPAddress.TryParse(_host, out var ip))
+        {
+            return false;
+        }
+
+        // As Rust's `IpAddr` reads and judges it: `IPAddress` also takes "127.1", "127.0.0.01", "[::1]" and a zone, and
+        // counts an IPv4-mapped loopback.
+        return ip.AddressFamily == AddressFamily.InterNetwork
+            ? IPAddress.IsLoopback(ip) && ip.ToString() == _host
+            : ip.Equals(IPAddress.IPv6Loopback)
+                && !_host.StartsWith('[')
+                && !_host.Contains('%', StringComparison.Ordinal);
+    }
 
     public Socket Connect(Call call)
     {
@@ -700,6 +711,12 @@ internal sealed record Server
     private IPAddress[] Resolve(Call call)
     {
         call.Check();
+        // `Dns` refuses the unspecified addresses, which `adb` and Rust connect to.
+        if (IPAddress.TryParse(_host, out var literal))
+        {
+            return [literal];
+        }
+
         try
         {
             return Dns.GetHostAddressesAsync(_host).WaitAsync(call.Remaining).GetAwaiter().GetResult();
@@ -964,7 +981,7 @@ internal sealed record Device
             {
                 count = file.Read(chunk, 0, (int)Math.Min(chunk.Length, left));
             }
-            catch (IOException error)
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
                 throw new DriverFailureException(
                     DriverFailure.Engine($"{call.Label}: could not read the file: {error.Message}")
@@ -1264,7 +1281,8 @@ internal sealed class Sync : IDisposable
             }
         }
 
-        using var file = Written(() => File.Create(to));
+        // Unbuffered, as Rust's `File` is: closing after a failed write must not write again, and throw over the failure.
+        using var file = Written(() => new FileStream(to, FileMode.Create, FileAccess.Write, FileShare.None, 0));
         _socket.WriteAll(Packet("RECV"u8, Encoding.UTF8.GetBytes(path)), call);
         while (true)
         {
