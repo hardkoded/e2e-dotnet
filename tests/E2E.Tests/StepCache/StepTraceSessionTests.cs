@@ -1014,9 +1014,11 @@ public sealed class StepTraceSessionTests
         };
         var declined = N("d1", role: "alert", name: "Card declined");
 
+        // A faked clock ends the end-state wait exactly at its deadline. A real timer can fire early, and the extra look, with no
+        // scripted path left, would replace the failed check with "destination unavailable".
         var missing = MakeSession(
             EntryContext(endPath: "/customers", verify: [announcer, SavedCheck]),
-            MakeHost(["/pricing", "/customers"], [], [SavedMarker])
+            MakeHost(new AutoAdvanceClock(), ["/pricing", "/customers"], [], [SavedMarker])
         );
         Assert.Null(await missing.BeginAsync());
         Assert.Equal(ReplayHandOffReason.EndMismatch, missing.ReplayedPrefix?.StopReason);
