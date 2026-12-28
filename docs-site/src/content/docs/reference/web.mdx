@@ -136,6 +136,10 @@ An unknown `WaitUntil` or an option other than `Timeout` and `WaitUntil` throws 
 
 After a local Chromium crash, `App.OpenAsync()` or `Screen.NavigateAsync()` launches a fresh browser with empty cookies and browser storage.
 
+#### Cookies, init scripts, and routes
+
+`CookiesAsync`, `SetCookiesAsync`, `ClearCookiesAsync`, `AddInitScriptAsync`, `RouteAsync`, `UnrouteAsync`, and `UnrouteAllAsync` take no timeout of their own: `actionTimeout` bounds each, and a browser that does not answer fails the call with `OPERATION_TIMEOUT`. A `RouteAsync` that timed out can still register later; `UnrouteAsync` and `UnrouteAllAsync` remove it.
+
 #### SetCookiesAsync
 
 `WebContext.SetCookiesAsync([...])` sets cookies. A `url` cookie's path is the URL's directory without its final slash (the RFC 6265 default): `https://example.com/api/login` sets path `/api`, not `/api/`. Pass `domain` and `path` to choose another scope. A relative URL resolves against the base URL, a non-http(s) URL is `POLICY_DENIED`, and a cookie that gives both `url` and a `domain` or `path` is `INVALID_ARGUMENT`.
