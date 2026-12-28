@@ -14310,7 +14310,10 @@ internal static partial class WebErrors
                     var handle = await root.EvaluateHandleAsync("() => '0'", null, options).ConfigureAwait(false);
                     try
                     {
-                        value = await handle.JsonValueAsync<string?>().ConfigureAwait(false);
+                        value = await handle
+                            .JsonValueAsync<string?>()
+                            .WaitAsync(TimeSpan.FromMilliseconds(options.Timeout!.Value))
+                            .ConfigureAwait(false);
                     }
                     finally
                     {
@@ -14737,7 +14740,7 @@ internal static partial class WebErrors
     private static partial Regex AnsiPattern();
 
     // What Firefox ("Map is not a constructor") and WebKit ("TypeError: 1 is not a constructor") say when a script lost a built-in.
-    [GeneratedRegex(@"TypeError|is not a (?:constructor|function)")]
+    [GeneratedRegex(@"TypeError|is not (?:a constructor|a function|iterable)|can't (?:access property|convert)")]
     private static partial Regex ScriptTypeError();
 
     [GeneratedRegex("Target page, context or browser has been closed|(?:Target|Page) closed", RegexOptions.IgnoreCase)]
