@@ -83,7 +83,7 @@ internal static class WebDefinition
                     Env = environment,
                     App = options.App,
                     Headed = options.Headed,
-                    Log = options.OnNotice,
+                    Log = line => options.OnEvent(new EngineEvent.Notice(line)),
                     Signal = options.Signal,
                     ReservedResources = options.ReservedResources,
                     Overrides = options.Overrides,
@@ -123,7 +123,7 @@ internal static class WebDefinition
                         HostId = hostId,
                         Env = environment,
                         CleanupTimeout = dispose.Timeout ?? E2EDefaults.CleanupTimeout,
-                        Log = options.OnNotice,
+                        Log = line => options.OnEvent(new EngineEvent.Notice(line)),
                         Signal = dispose.Signal,
                     },
                     dispose.Signal

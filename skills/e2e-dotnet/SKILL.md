@@ -55,7 +55,7 @@ e2e-dotnet repo and online at https://www.hardkoded.com/e2e-dotnet/reference/cli
 Pages under `docs/api/` are the generated API reference. Read the page only
 when you need an option, matcher, or flag the reference does not show. Details
 the references leave out live in the docs pages `reference/config` (targets,
-secrets, reporters (a terminal reporter overrides `Reporter.Interactive`; without one the run prints its run errors to stderr; a reporter gets what a test writes to `Console.Out`/`Error` as a redacted `OutputEvent`, and the test framework still gets the text as written; what a reporter or test filter prints is redacted too, as an `OutputEvent` with no `Target`), the artifact store), `reference/test-behavior`
+secrets, reporters (a terminal reporter overrides `Reporter.Interactive`; without one the run prints its run errors to stderr; a reporter gets what a test writes to `Console.Out`/`Error` as a redacted `OutputEvent`, and the test framework still gets the text as written; what a reporter or test filter prints is redacted too, as an `OutputEvent` with no `Target`; `Reporter.OnSummaryAsync` runs last with every reporter's summary rows, and what it prints is redacted and stays on its stream, so a reporter can print a document to stdout), the artifact store), `reference/test-behavior`
 (waits, scrolling, engine failures, URL patterns, expected failures),
 `reference/agent` (instructions, point tools, hooks, custom models, action tools,
 judgments), `features/project-tools`, `features/custom-executors`,
@@ -153,12 +153,16 @@ of either cancels the other, is a run error, and no test runs.
 
 ## Rules
 
-- **Several targets:** a test class names its own by overriding `TargetName`.
-  A setup test and the tests that restore its session run on the same target,
-  or a selecting run fails with `COLLECTION_ERROR`. A run fixture
-  (`E2ERunFixture`) reads the target from an instance it builds, so keep the
-  constructor to no arguments or only interfaces (topic `writing-tests`, "Scope
-  a test to targets").
+- **Several targets:** a test class names its own by overriding `TargetName`,
+  or gets it from a constructor argument the framework passes it (NUnit's
+  `[TestFixture(...)]`/`[TestFixtureSource]`, TUnit's `[Arguments]` and data
+  sources, or the type a generic class was closed with), which runs the class
+  once per target. A setup test and the tests that restore its session run on
+  the same target, or a selecting run fails with `COLLECTION_ERROR`. Each
+  attempt's result row and artifact directory name its target, so a test on two
+  targets keeps two rows and two directories; a test left out on every target
+  has one skipped row per target (topic `writing-tests`, "Scope a test to
+  targets").
 - **No unsolicited setup:** ask before adding e2e if it was not requested.
 - **Locators and waits:** text matches are exact; two matches fail with
   `LOCATOR_AMBIGUOUS` (narrow it, or `Filter(...)`). Actions wait and `Expect`
@@ -292,6 +296,8 @@ of either cancels the other, is a run error, and no test runs.
   "the page crashed" (`ACTION_MAY_HAVE_COMMITTED` for an interrupted input)
   until `Screen.NavigateAsync()` or `ReloadAsync()`, which give it a new page:
   history and session storage start empty, and back and forward fail before it.
+  A crashed cross-site iframe counts as a crashed tab: reload the page, not
+  the frame.
   When the tab has no page in that direction, `Screen.BackAsync()` and
   `WebContext.ForwardAsync()` fail and stay on the current URL. A new tab
   keeps `about:blank` in its history, so back from the first loaded page goes

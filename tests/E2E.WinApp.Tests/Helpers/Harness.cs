@@ -84,7 +84,7 @@ public sealed class Harness : IAsyncDisposable
         var worker = Track(
             await WinAppEngine
                 .Create(Engine)
-                .Start!(new EngineStartOptions<WinAppWorkerData> { ProjectRoot = Root, OnNotice = _ => { } })
+                .Start!(new EngineStartOptions<WinAppWorkerData> { ProjectRoot = Root, OnEvent = _ => { } })
         );
         return Track(await worker.Open(new EngineOpenOptions { AttemptId = "a1" }));
     }

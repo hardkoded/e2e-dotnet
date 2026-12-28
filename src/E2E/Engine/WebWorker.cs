@@ -46,7 +46,7 @@ internal sealed class WebWorker
                         Headed = options.Headed,
                         ProjectRoot = options.ProjectRoot,
                         App = options.App,
-                        Log = options.OnNotice,
+                        Log = line => options.OnEvent(new EngineEvent.Notice(line)),
                         GetReservedResources = options.GetReservedResources,
                         Signal = options.Signal,
                     },

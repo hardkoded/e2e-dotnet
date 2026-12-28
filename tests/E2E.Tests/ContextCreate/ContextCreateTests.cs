@@ -63,7 +63,7 @@ public sealed class ContextCreateTests
             var attempt = RunProject.ResultByTitle(outcome, "restores a blob").Attempts[0];
             Assert.True(attempt.Status == R.AttemptStatus.Passed, attempt.Error?.Code + ": " + attempt.Error?.Message);
             var restored = Assert.Single(engine.RestoredStates);
-            Assert.Equal("signed-in", Encoding.UTF8.GetString(restored.Data));
+            Assert.Equal("signed-in", Encoding.UTF8.GetString(await restored.Data.ToArrayAsync()));
         }
         finally
         {

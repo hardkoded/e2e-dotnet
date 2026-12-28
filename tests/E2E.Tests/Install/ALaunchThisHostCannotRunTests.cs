@@ -100,7 +100,7 @@ public sealed class ALaunchThisHostCannotRunTests
                     App = new EngineAppInfo(),
                     Env = new Dictionary<string, string?>(),
                     Headed = headed,
-                    Log = _ => { },
+                    OnEvent = _ => { },
                 },
                 CancellationToken.None
             )

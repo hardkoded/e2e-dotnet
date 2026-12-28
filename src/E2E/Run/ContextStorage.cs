@@ -34,7 +34,7 @@ public sealed class ContextStorage
             {
                 Capability("context.storage.get");
                 var saved = await _session.CaptureStateAsync(cancellationToken).ConfigureAwait(false);
-                var blob = Blob.FromBytes(saved.State.Data);
+                var blob = saved.State.Data;
                 StorageBlob.RememberStorage(blob, _session.LedgerEntries(), _identity, saved.State.ExpiresAt);
                 return blob;
             }));
@@ -59,16 +59,13 @@ public sealed class ContextStorage
                     }
 
                     // Before the engine has the Blob: its facts are checked, and its secrets are adopted by the restore below.
-                    var saved = await StorageBlob
-                        .RestoredStorageAsync(
-                            "context.storage.set()",
-                            storage,
-                            _identity,
-                            _targetName,
-                            cancellationToken,
-                            _session.Clock
-                        )
-                        .ConfigureAwait(false);
+                    var saved = StorageBlob.RestoredStorage(
+                        "context.storage.set()",
+                        storage,
+                        _identity,
+                        _targetName,
+                        _session.Clock
+                    );
                     Capability("context.storage.set");
                     await _session.RestoreStateAsync(saved, cancellationToken).ConfigureAwait(false);
                 })

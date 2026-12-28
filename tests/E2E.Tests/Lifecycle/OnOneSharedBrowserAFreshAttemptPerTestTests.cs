@@ -574,6 +574,8 @@ public sealed class OnOneSharedBrowserAFreshAttemptPerTestTests
             )
         );
         Assert.Equal("NOT_ACTIONABLE", refused.Code);
+        // Stronger than upstream: the message both pointers give.
+        Assert.Equal("the element cannot take the action: it has no box on screen to swipe", refused.Message);
     }
 
     [Fact]

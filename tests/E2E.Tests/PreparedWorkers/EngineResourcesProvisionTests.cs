@@ -102,7 +102,7 @@ public sealed class EngineResourcesProvisionTests : IDisposable
             RunId = "run",
             TargetName = target,
             MaxWorkers = 1,
-            OnNotice = _ => { },
+            OnEvent = _ => { },
             ReservedResources = held ?? [],
         };
 

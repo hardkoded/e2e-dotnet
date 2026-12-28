@@ -186,7 +186,7 @@ public sealed class DesktopSurfaceScreensTests : ScreensTestBase
             {
                 ProjectRoot = Directory.GetCurrentDirectory(),
                 App = new EngineAppInfo { BundleId = "dev.e2e.spike.form" },
-                OnNotice = Logs.Add,
+                OnEvent = notice => Logs.Add(notice.Message),
             }
         );
         try

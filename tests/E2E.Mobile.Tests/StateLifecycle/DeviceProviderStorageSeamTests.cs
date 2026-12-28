@@ -245,13 +245,13 @@ public sealed class DeviceProviderStorageSeamTests
         Assert.False(statelessRig.H.DeclaresStorage);
 
         var clearCalls = 0;
-        // .NET-only: upstream's {} and { data: 'not-a-blob' } capture cases are collapsed into the null-Data case, because EngineStorageData.Data is a byte[] (the port's Blob equivalent) and a string data cannot be represented.
+        // .NET-only: upstream's {} and { data: 'not-a-blob' } capture cases are collapsed into the null-Data case, because EngineStorageData.Data is a Blob and a string data cannot be represented.
         var badCaptures = new (EngineStorageData? Value, string ExpectedDetail)[]
         {
             (null, "must return { data, expiresAt? }"),
             (new EngineStorageData(null!), "data: expected bytes"),
             (
-                new EngineStorageData("ok"u8.ToArray(), "not-a-timestamp"),
+                new EngineStorageData(Blob.FromBytes("ok"u8.ToArray()), "not-a-timestamp"),
                 "expiresAt must be a valid ISO-8601 timestamp"
             ),
         };

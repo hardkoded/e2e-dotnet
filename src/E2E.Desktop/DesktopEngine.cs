@@ -158,7 +158,7 @@ public static partial class DesktopEngine
                         Headed = start.Headed,
                         Env = EnvironmentVariables(),
                         Signal = start.Signal,
-                        Log = start.OnNotice,
+                        Log = line => start.OnEvent(new EngineEvent.Notice(line)),
                     }
                 )
                 .ConfigureAwait(false);

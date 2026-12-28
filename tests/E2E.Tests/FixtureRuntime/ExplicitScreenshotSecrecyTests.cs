@@ -176,7 +176,7 @@ public sealed class ExplicitScreenshotSecrecyTests : IDisposable
     }
 
     private string AttemptDir() =>
-        Path.Combine(_results, AttemptReport.ResultSegmentOf(null, "explicit screenshot"), "attempt-1");
+        Path.Combine(_results, AttemptReport.ResultSegmentOf(null, "explicit screenshot", "fake"), "attempt-1");
 
     /// <summary>A config whose account <c>member</c> has a static <paramref name="password"/>, or, with none, the password <paramref name="provider"/> computes.</summary>
     private static E2EConfig MemberConfig(string? password, SecretProvider provider)

@@ -48,7 +48,7 @@ public sealed class HostedWorkerTests
                 App = new EngineAppInfo { BundleId = "Settings" },
                 MaxWorkers = 1,
                 Overrides = new MobileLaunchOptions { Device = device },
-                OnNotice = _ => { },
+                OnEvent = _ => { },
             }
         );
         return (prepared, Assert.Single(prepared.Workers!));
@@ -64,7 +64,7 @@ public sealed class HostedWorkerTests
             {
                 ProjectRoot = harness.Root,
                 Worker = worker,
-                OnNotice = _ => { },
+                OnEvent = _ => { },
             }
         );
 

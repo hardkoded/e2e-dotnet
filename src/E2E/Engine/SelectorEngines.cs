@@ -41,5 +41,6 @@ internal static class SelectorEngines
     [
         (PageWorld.StashSelectorEngine, PageWorld.StashSelectorEngineSource),
         (PageWorld.RefSelectorEngine, PageWorld.RefSelectorEngineSource),
+        (MainWorldChannel.DispatchSelectorEngine, MainWorldChannel.DispatchEngineSource),
     ];
 }

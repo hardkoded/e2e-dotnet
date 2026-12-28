@@ -55,7 +55,7 @@ internal sealed class TestWorker
                             .ToDictionary(pair => pair.Key, pair => pair.Value!),
                     },
                     GetReservedResources = getReservedResources is null ? null : _ => getReservedResources(),
-                    OnNotice = log ?? (_ => { }),
+                    OnEvent = notice => log?.Invoke(notice.Message),
                 }
             )
         );

@@ -45,22 +45,20 @@ internal static class AttemptReport
     private const char TestIdMark = '\0';
 
     /// <summary>
-    /// The id of the result of the test titled <paramref name="title"/> in <paramref name="file"/>, whose head ends the result's directory
-    /// name. It hashes the test id, <see cref="Ids.TestId"/>, behind a NUL mark that no title-only hash input has (the digest is the port's own, as upstream hashes JSON), so two tests with one title in two files keep apart. A session started with no
-    /// file hashes the title alone. <paramref name="repeat"/> past the first keys a later repeat apart, as upstream's <c>resultId</c> adds <c>repeat</c>.
+    /// The id of the result of the test titled <paramref name="title"/> in <paramref name="file"/> on <paramref name="target"/>, whose head ends
+    /// the result's directory name. It hashes the test id, <see cref="Ids.TestId"/>, behind a NUL mark that no title-only hash input has (the
+    /// digest is the port's own, as upstream hashes JSON), so two tests with one title in two files keep apart, and adds the target name as
+    /// upstream's <c>resultId</c> always names the target, so one test run on two targets has two results. A session started with no file hashes
+    /// the target and the title. <paramref name="repeat"/> past the first keys a later repeat apart, as upstream's <c>resultId</c> adds <c>repeat</c>.
     /// </summary>
-    public static string ResultId(string? file, string title, string? target = null, int repeat = 0) =>
+    public static string ResultId(string? file, string title, string target, int repeat = 0) =>
         Convert.ToHexStringLower(
             SHA256.HashData(
                 Encoding.UTF8.GetBytes(
                     (
                         string.IsNullOrEmpty(file)
-                            ? string.IsNullOrEmpty(target)
-                                ? title
-                                : target + "\u0000" + title
-                            : TestIdMark
-                                + Ids.TestId(file, [title])
-                                + (string.IsNullOrEmpty(target) ? "" : "\u0000" + target)
+                            ? target + "\u0000" + title
+                            : TestIdMark + Ids.TestId(file, [title]) + "\u0000" + target
                     )
                         + (
                             repeat == 0
@@ -72,11 +70,11 @@ internal static class AttemptReport
         );
 
     /// <summary>
-    /// The name of the directory of the test titled <paramref name="title"/> in <paramref name="file"/> under the results directory
-    /// (<see cref="ArtifactPaths.ResultSegment"/>). A .NET test has no source file of its own, so the file is the test class: its simple
-    /// name reads in the segment and its full name goes into the id.
+    /// The name of the directory of the test titled <paramref name="title"/> in <paramref name="file"/> on <paramref name="target"/> under the
+    /// results directory (<see cref="ArtifactPaths.ResultSegment"/>). A .NET test has no source file of its own, so the file is the test class:
+    /// its simple name reads in the segment and its full name goes into the id.
     /// </summary>
-    public static string ResultSegmentOf(string? file, string title, string? target = null, int repeat = 0) =>
+    public static string ResultSegmentOf(string? file, string title, string target, int repeat = 0) =>
         ArtifactPaths.ResultSegment(
             ResultId(file, title, target, repeat),
             file is null ? "" : SimpleName(file),
@@ -113,8 +111,7 @@ internal static class AttemptReport
     )
     {
         var steps = scope.Steps.All();
-        var targetScope = scope.TargetScopedResults ? scope.TargetName : null;
-        var id = ResultId(scope.TestFile, scope.TestTitle, targetScope, scope.Repeat);
+        var id = ResultId(scope.TestFile, scope.TestTitle, scope.TargetName, scope.Repeat);
         // The declaring line (upstream's `serializeResult`); the line of the first step stands in for a host that knows none.
         var located = BuildReport.ProjectSource(scope.ProjectRoot, scope.TestSource, scope.TestFile ?? "unknown")
             ?? steps.Select(step => step.Source).OfType<SourceLocation>().FirstOrDefault();
@@ -346,12 +343,7 @@ internal static class AttemptReport
                     ?? entry.Member.Steps.Select(step => step.Source).OfType<SourceLocation>().FirstOrDefault();
                 return new ReportResult
                 {
-                    Id = ResultId(
-                        scope.TestFile,
-                        entry.Title,
-                        scope.TargetScopedResults ? scope.TargetName : null,
-                        scope.Repeat
-                    ),
+                    Id = ResultId(scope.TestFile, entry.Title, scope.TargetName, scope.Repeat),
                     File = located?.File ?? file,
                     Source = located ?? new SourceLocation(file, 0, 0),
                     TitlePath = [entry.Title],

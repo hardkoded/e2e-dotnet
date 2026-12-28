@@ -210,7 +210,7 @@ public sealed class WebAndDocumentEngineLocateTests
             page.Button("Cancel", () => tapped.Add("Cancel"));
         });
         var engine = DocumentEngine.Create(world);
-        var worker = await engine.Start!(new EngineStartOptions<object> { OnNotice = _ => { } });
+        var worker = await engine.Start!(new EngineStartOptions<object> { OnEvent = _ => { } });
         var handle = await worker.Open(
             new EngineOpenOptions
             {
@@ -256,7 +256,7 @@ public sealed class WebAndDocumentEngineLocateTests
             .Map("/", page => page.Button("First", () => tapped.Add("First")))
             .Map("/next", page => page.Button("Second", () => tapped.Add("Second")));
         var engine = DocumentEngine.Create(world);
-        var worker = await engine.Start!(new EngineStartOptions<object> { OnNotice = _ => { } });
+        var worker = await engine.Start!(new EngineStartOptions<object> { OnEvent = _ => { } });
         var handle = await worker.Open(new EngineOpenOptions { AttemptId = "attempt-1" });
         var call = new EngineCall(CancellationToken.None, Budget, OperationOrigin.Test);
         try
@@ -294,7 +294,7 @@ public sealed class WebAndDocumentEngineLocateTests
         var tapped = new List<string>();
         var world = new DocumentWorld().Map("/", page => page.Button("Save", () => tapped.Add("Save")));
         var engine = DocumentEngine.Create(world);
-        var worker = await engine.Start!(new EngineStartOptions<object> { OnNotice = _ => { } });
+        var worker = await engine.Start!(new EngineStartOptions<object> { OnEvent = _ => { } });
         var handle = await worker.Open(new EngineOpenOptions { AttemptId = "attempt-1" });
         var call = new EngineCall(CancellationToken.None, Budget, OperationOrigin.Test);
         try

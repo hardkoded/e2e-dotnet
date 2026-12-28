@@ -11,7 +11,7 @@ namespace E2E.Mobile.Tests.StateReceipt;
 /// <summary>Upstream's <c>describe('storage receipts')</c> of <c>state-receipt.test.ts</c>.</summary>
 public sealed class StorageReceiptsTests : StateTestBase
 {
-    private static readonly EngineStorageData Snapshot = new("session"u8.ToArray());
+    private static readonly EngineStorageData Snapshot = new(Blob.FromBytes("session"u8.ToArray()));
 
     private sealed class Slot
     {

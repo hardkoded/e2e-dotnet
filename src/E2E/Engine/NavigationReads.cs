@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json;
 using Microsoft.Playwright;
 
 namespace E2E.Engine;
@@ -155,7 +156,9 @@ internal static class NavigationReads
         {
             try
             {
-                await budget.WithinAsync(page.EvaluateAsync("0")).ConfigureAwait(false);
+                await budget
+                    .WithinAsync(PageWorld.PageEvaluateAsync<JsonElement?>(page, "() => 0"))
+                    .ConfigureAwait(false);
                 return;
             }
             catch (OperationCanceledException)

@@ -28,7 +28,13 @@ public sealed class AssertScreenshotEvidenceTests
         Assert.Equal("screenshots/001-assert.png", error.Screenshot);
         var file = Assert.Single(
             Directory.GetFiles(
-                Path.Combine(root, ".e2e", "results", AttemptReport.ResultSegmentOf(null, "evidence"), "attempt-1"),
+                Path.Combine(
+                    root,
+                    ".e2e",
+                    "results",
+                    AttemptReport.ResultSegmentOf(null, "evidence", "document"),
+                    "attempt-1"
+                ),
                 "001-assert.png",
                 SearchOption.AllDirectories
             )
@@ -53,7 +59,7 @@ public sealed class AssertScreenshotEvidenceTests
                     root,
                     ".e2e",
                     "results",
-                    AttemptReport.ResultSegmentOf(null, "evidence"),
+                    AttemptReport.ResultSegmentOf(null, "evidence", "document"),
                     "attempt-1",
                     "screenshots",
                     "001-assert.png"

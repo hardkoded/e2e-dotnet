@@ -137,7 +137,7 @@ public sealed class DesktopSurfaceOnWindowsTests : SurfaceTestBase
                 App = new EngineAppInfo { BundleId = "notepad" },
                 Env = new Dictionary<string, string?>(),
                 Headed = false,
-                Log = _ => { },
+                OnEvent = _ => { },
             }
         );
         Assert.Equal(["desktop-driver"], checks.Select(check => check.Id).ToArray());

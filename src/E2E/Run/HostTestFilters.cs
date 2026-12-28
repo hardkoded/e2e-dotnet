@@ -255,17 +255,16 @@ internal static class HostTestFilters
             .Selection.Pairs.Where(pair => pair.Disposition == Disposition.Run)
             .Select(pair => pair.Test.Id)
             .ToHashSet(StringComparer.Ordinal);
-        // A [Fixme] test is reported from collection too (upstream's nonRunResult: skipped, selected, no attempt), so no session starts for it.
+        // A [Fixme] test is reported from collection too (upstream's nonRunResult: skipped, selected, no attempt), so no session starts for it;
+        // one left out on every target its fixture builds it on has a result for each (test, target) pair, as upstream reports every pair.
         foreach (
             var pair in filtered.Selection.Pairs.Where(pair =>
                 pair.Skip is { Cause: "filtered" or "fixme" } && !running.Contains(pair.Test.Id)
             )
         )
         {
-            if (excluded.TryAdd(keys[pair.Test.Id], pair.Skip!.Reason))
-            {
-                results.Add(LeftOutResult(pair.Test, pair.Target, pair.Skip, config.ProjectRoot));
-            }
+            _ = excluded.TryAdd(keys[pair.Test.Id], pair.Skip!.Reason);
+            results.Add(LeftOutResult(pair.Test, pair.Target, pair.Skip, config.ProjectRoot));
         }
 
         // The tree the rerun starts from keeps the files the report it reruns names, and its own attempts go in a directory no earlier run wrote into.
@@ -500,8 +499,12 @@ internal static class HostTestFilters
     ) =>
         new()
         {
-            // The id its executed row gets (class as the file, method as the title), so a fold finds both as one test.
-            Id = AttemptReport.ResultId(test.Id[..test.Id.LastIndexOf("::", StringComparison.Ordinal)], test.Title),
+            // The id its executed row gets (class as the file, method as the title, target), so a fold finds both as one test.
+            Id = AttemptReport.ResultId(
+                test.Id[..test.Id.LastIndexOf("::", StringComparison.Ordinal)],
+                test.Title,
+                target.Name
+            ),
             TestId = test.Id,
             File = test.File,
             Source = BuildReport.ProjectSource(projectRoot, test.Source, test.File)

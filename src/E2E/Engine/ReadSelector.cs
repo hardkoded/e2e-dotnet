@@ -65,43 +65,81 @@ internal static partial class ReadSelector
     /// Whether <paramref name="expression"/> can be projected without our main-world engines, so Playwright matches it in its utility world,
     /// past getters the page or a named form control defines, and past a built-in the page replaced on Firefox and WebKit. A <c>*</c>
     /// capture that anything follows is only refused by <c>e2e-read</c>, which the main-world path ends in. A capture in the last part of
-    /// the whole expression captures what the query already answers, so it is read off the page too (#4669). .NET-only.
+    /// the whole selector chain captures what the query already answers, so it is read off the page too (#4669); this holds wherever
+    /// the chain ends, including a base that <c>Filter</c>, <c>Or</c> or a position wraps. .NET-only.
     /// </summary>
-    public static bool ReadsOffPage(LocatorExpression expression) =>
-        // The last part's own capture changes nothing; one before it was refused already (WebLocators.RefuseCapture).
-        expression is { Kind: "custom", Type: "selector" }
-            ? Children(expression).All(HasNoCapture)
-            : HasNoCapture(expression);
+    public static bool ReadsOffPage(LocatorExpression expression) => NoCapture(expression, terminal: true);
 
     /// <summary>
-    /// <paramref name="expression"/> without the <c>*</c> of its last part's capture, which captures what the query already answers
-    /// (<see cref="ReadsOffPage"/>): with <c>e2e-collect</c> appended it would no longer be last. .NET-only.
+    /// <paramref name="expression"/> without the <c>*</c> of each capture that ends its selector chain, which captures what the query
+    /// already answers (<see cref="ReadsOffPage"/>): with <c>e2e-collect</c> appended it would no longer be last. .NET-only.
     /// </summary>
     public static LocatorExpression WithoutLastCapture(LocatorExpression expression)
     {
+        var stripped = expression with
+        {
+            Source = expression.Source is { } source ? WithoutLastCapture(source) : null,
+            Left = expression.Left is { } left ? WithoutLastCapture(left) : null,
+            Right = expression.Right is { } right ? WithoutLastCapture(right) : null,
+        };
         if (
             expression is not { Kind: "custom", Type: "selector" }
             || expression.CustomValue?.AsString() is not { } selector
         )
         {
-            return expression;
+            return stripped;
         }
 
         var last = WebLocators.SelectorParts(selector)[^1];
         return last.TrimStart().StartsWith('*')
-            ? expression with
+            ? stripped with
             {
                 CustomValue = selector.Remove(selector.Length - last.TrimStart().Length, 1),
             }
-            : expression;
+            : stripped;
     }
 
-    private static bool HasNoCapture(LocatorExpression expression) =>
-        !(
-            expression is { Kind: "custom", Type: "selector" }
-            && expression.CustomValue?.AsString() is { } selector
-            && WebLocators.SelectorParts(selector).Any(part => part.TrimStart().StartsWith('*'))
-        ) && Children(expression).All(HasNoCapture);
+    // Whether no selector in the expression has a capture that something follows. A selector's parent is earlier in its chain, so a
+    // capture in the parent's last part is followed by this selector; a filter's has and hasNot are their own locators.
+    private static bool NoCapture(LocatorExpression expression, bool terminal)
+    {
+        if (expression is { Kind: "custom", Type: "selector" } && expression.CustomValue?.AsString() is { } selector)
+        {
+            var parts = WebLocators.SelectorParts(selector);
+            var checkedParts = terminal ? parts.Count - 1 : parts.Count;
+            for (var i = 0; i < checkedParts; i++)
+            {
+                if (parts[i].TrimStart().StartsWith('*'))
+                {
+                    return false;
+                }
+            }
+        }
+
+        if (expression.Parent is { } parent && !NoCapture(parent, terminal: false))
+        {
+            return false;
+        }
+
+        foreach (
+            var (child, ownTerminal) in new[]
+            {
+                (expression.Source, terminal),
+                (expression.Left, terminal),
+                (expression.Right, terminal),
+                (expression.Has, true),
+                (expression.HasNot, true),
+            }
+        )
+        {
+            if (child is not null && !NoCapture(child, ownTerminal))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     private static bool HasStateRoleSelector(LocatorExpression expression) =>
         (

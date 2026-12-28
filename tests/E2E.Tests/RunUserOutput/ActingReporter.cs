@@ -11,7 +11,10 @@ internal sealed class ActingReporter(
     string name,
     Action<RunEvent>? onEvent = null,
     Action? onRunFinished = null,
-    bool interactive = false
+    bool interactive = false,
+    Func<FinishedRun, IReadOnlyList<ReportFileRequest>>? reportFiles = null,
+    Func<Task<IReadOnlyList<ReporterSummaryRow>?>>? rows = null,
+    Func<IReadOnlyList<ReporterSummaryRow>, FinishedRun, Task>? onSummary = null
 ) : Reporter
 {
     public override string Name => name;
@@ -26,6 +29,17 @@ internal sealed class ActingReporter(
     )
     {
         onRunFinished?.Invoke();
-        return Task.FromResult<IReadOnlyList<ReporterSummaryRow>?>(null);
+        return rows?.Invoke() ?? Task.FromResult<IReadOnlyList<ReporterSummaryRow>?>(null);
     }
+
+    public override Task<IReadOnlyList<ReportFileRequest>> ReportFilesAsync(
+        FinishedRun run,
+        CancellationToken cancellationToken
+    ) => Task.FromResult(reportFiles?.Invoke(run) ?? []);
+
+    public override Task OnSummaryAsync(
+        IReadOnlyList<ReporterSummaryRow> rows,
+        FinishedRun run,
+        CancellationToken cancellationToken
+    ) => onSummary?.Invoke(rows, run) ?? Task.CompletedTask;
 }

@@ -21,7 +21,8 @@ public sealed record EngineStorageData : IEquatable<EngineStorageData>
 
 Persisted storage (upstream's `EngineStorageData`, `engine/index.ts`): opaque bytes an engine can save from a session and
 restore into another. The harness encrypts the bytes at rest; the run's session store binds them to the engine, its version, the
-platform, and the app. `Data` is the port's Blob equivalent: a [byte](https://learn.microsoft.com/dotnet/api/system.byte) array the harness never inspects.
+platform, and the app. `Data` is a [Blob](/api/E2E.Engine/Blob/) the harness never inspects: `context.storage.get()`
+hands it to a program, and `storage.set()` and `launch({ storage })` give it back to the engine.
 `ExpiresAt` is an ISO-8601 time from which the storage is known to be invalid, when the engine declares one.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
@@ -33,26 +34,27 @@ platform, and the app. `Data` is the port's Blob equivalent: a [byte](https://le
 ## Constructors
 
 <a id="E2E_EngineStorageData__ctor_"></a>
-<a id="E2E_EngineStorageData__ctor_System_Byte___System_String_"></a>
+<a id="E2E_EngineStorageData__ctor_E2E_Engine_Blob_System_String_"></a>
 
-### EngineStorageData(byte[], string?)
+### EngineStorageData(Blob, string?)
 
 
 ```csharp
-public EngineStorageData(byte[] Data, string? ExpiresAt = null)
+public EngineStorageData(Blob Data, string? ExpiresAt = null)
 ```
 
 
 Persisted storage (upstream's `EngineStorageData`, `engine/index.ts`): opaque bytes an engine can save from a session and
 restore into another. The harness encrypts the bytes at rest; the run's session store binds them to the engine, its version, the
-platform, and the app. `Data` is the port's Blob equivalent: a [byte](https://learn.microsoft.com/dotnet/api/system.byte) array the harness never inspects.
+platform, and the app. `Data` is a [Blob](/api/E2E.Engine/Blob/) the harness never inspects: `context.storage.get()`
+hands it to a program, and `storage.set()` and `launch({ storage })` give it back to the engine.
 `ExpiresAt` is an ISO-8601 time from which the storage is known to be invalid, when the engine declares one.
 
 **Parameters**
 
 | Name | Type | Description |
 | --- | --- | --- |
-| `Data` | [byte\[\]](https://learn.microsoft.com/dotnet/api/system.byte) |  |
+| `Data` | [Blob](/api/E2E.Engine/Blob/) |  |
 | `ExpiresAt` | [string](https://learn.microsoft.com/dotnet/api/system.string) |  |
 
 ## Properties
@@ -64,11 +66,11 @@ platform, and the app. `Data` is the port's Blob equivalent: a [byte](https://le
 
 
 ```csharp
-public byte[] Data { get; init; }
+public Blob Data { get; init; }
 ```
 
 
-**Value:** [byte\[\]](https://learn.microsoft.com/dotnet/api/system.byte)
+**Value:** [Blob](/api/E2E.Engine/Blob/)
 
 <a id="E2E_EngineStorageData_ExpiresAt_"></a>
 <a id="E2E_EngineStorageData_ExpiresAt"></a>

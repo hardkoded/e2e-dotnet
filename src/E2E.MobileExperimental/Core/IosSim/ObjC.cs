@@ -31,6 +31,12 @@ internal sealed class Id
         return new Id(handle);
     }
 
+    /// <summary>
+    /// Takes over the reference an <c>alloc</c>, <c>init</c>, or <c>new</c> made, or answers null for nil. Upstream's
+    /// <c>Retained::from_raw</c>.
+    /// </summary>
+    public static Id? Own(nint handle) => handle == 0 ? null : new Id(handle);
+
     ~Id()
     {
         ObjC.ReleaseInPool(Handle);

@@ -63,13 +63,15 @@ public sealed class DirectChromiumServicesTests
             ),
         };
         return new EngineStorageData(
-            Encoding.UTF8.GetBytes(
-                new JsonObject
-                {
-                    ["format"] = "playwright-storage-state",
-                    ["version"] = version,
-                    ["state"] = state,
-                }.ToJsonString()
+            Blob.FromBytes(
+                Encoding.UTF8.GetBytes(
+                    new JsonObject
+                    {
+                        ["format"] = "playwright-storage-state",
+                        ["version"] = version,
+                        ["state"] = state,
+                    }.ToJsonString()
+                )
             )
         );
     }

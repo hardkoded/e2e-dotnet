@@ -106,6 +106,9 @@ internal static class OutputCapture
     /// <summary><see cref="Out"/> for stderr.</summary>
     public static TextWriter Error => Past(Beneath(_error, Console.Error));
 
+    /// <summary>Whether the flow is inside a run that captures its output and prints it itself (see <see cref="CaptureOutput"/>).</summary>
+    public static bool InOwnedRun => Owned.Value is { Ended: false };
+
     /// <summary>Captures the console until the result is disposed.</summary>
     public static IDisposable Install()
     {

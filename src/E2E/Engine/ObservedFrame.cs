@@ -151,23 +151,7 @@ internal static class ObservedFrame
             return matches;
         }
 
-        var documentHandle = await budget
-            .WithinAsync(target.EvaluateHandleAsync("() => document"))
-            .ConfigureAwait(false);
-        try
-        {
-            var root = documentHandle.AsElement();
-            if (root is null)
-            {
-                return [];
-            }
-
-            return await budget.WithinAsync(root.QuerySelectorAllAsync(selector)).ConfigureAwait(false);
-        }
-        finally
-        {
-            WebSupport.DisposeQuietly(documentHandle);
-        }
+        return await budget.WithinAsync(PageWorld.QueryDocumentAllAsync(target, selector)).ConfigureAwait(false);
     }
 
     /// <summary>

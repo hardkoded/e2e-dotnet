@@ -78,7 +78,7 @@ public sealed class ADialogNothingAnsweredTests
         {
             var worker = await ElectronEngine
                 .Create(new ElectronOptions { ExecutablePath = Environment.ProcessPath })
-                .Start!(new EngineStartOptions<object> { ProjectRoot = root.FullName, OnNotice = _ => { } });
+                .Start!(new EngineStartOptions<object> { ProjectRoot = root.FullName, OnEvent = _ => { } });
             try
             {
                 var handle = await worker.Open(new EngineOpenOptions());

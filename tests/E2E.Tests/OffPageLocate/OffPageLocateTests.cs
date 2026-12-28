@@ -125,6 +125,18 @@ public sealed class OffPageLocateTests
         Assert.Equal(["agree"], await IdsAsync(WebLocators.SelectorNode("role=checkbox[checked]")));
         Assert.Equal(["save"], await IdsAsync(WebLocators.SelectorNode("*css=button[data-testid=save]")));
         Assert.Equal(["agree"], await IdsAsync(WebLocators.SelectorNode("*role=checkbox[checked]")));
+        // A capture that ends a chain stays one under a base Or wraps.
+        Assert.Equal(
+            ["save", "agree"],
+            await IdsAsync(
+                new LocatorExpression
+                {
+                    Kind = "union",
+                    Left = WebLocators.SelectorNode("*css=button[data-testid=save]"),
+                    Right = WebLocators.SelectorNode("*css=input[data-testid=agree]"),
+                }
+            )
+        );
         Assert.Empty(await IdsAsync(WebLocators.SelectorNode("iframe >> internal:control=enter-frame >> css=nothing")));
         Assert.Empty(await IdsAsync(WebLocators.SelectorNode("iframe#none >> internal:control=enter-frame >> button")));
         Assert.Equal(

@@ -75,7 +75,7 @@ public sealed class RunnerEngineContractTests
     }
 
     [Test]
-    public void Partial_Round_trips_captured_storage_into_the_dependent_attempt_via_storage_set()
+    public async Task Partial_Round_trips_captured_storage_into_the_dependent_attempt_via_storage_set()
     {
         // Partial: the engine is the real web engine behind a recording wrapper, so the state is a real browser state ("playwright-storage-state")
         // and the check that the dependent sees the cookie replaces upstream's check of the fake state's data.
@@ -97,7 +97,7 @@ public sealed class RunnerEngineContractTests
         Assert.That(spy.Captured, Has.Count.EqualTo(1));
         Assert.That(spy.Restored, Has.Count.EqualTo(1));
         Assert.That(
-            (string?)JsonNode.Parse(Encoding.UTF8.GetString(spy.Restored[0].Data))!["format"],
+            (string?)JsonNode.Parse(Encoding.UTF8.GetString(await spy.Restored[0].Data.ToArrayAsync()))!["format"],
             Is.EqualTo("playwright-storage-state")
         );
         Assert.That(SessionContractFixture.Seen, Is.EqualTo("admin"));
