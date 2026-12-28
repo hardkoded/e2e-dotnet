@@ -339,11 +339,23 @@ public sealed class AnthropicModel : IAgentModel, IDisposable
             Usage = usage,
             ReasoningItems = thinking,
             ReasoningText = ModelHttp.ReasoningText(reasoningText),
-            FinishReason = ModelHttp.FinishReason(stop, "refusal"),
+            FinishReason = MapAnthropicStopReason(stop),
             RawFinishReason = stop,
             ResponseId = ModelHttp.OptionalString(root, "id"),
         };
     }
+
+    // The AI SDK's mapAnthropicStopReason. ModelHttp.StructuredAnswer reads a tool_use of the forced json tool as a stop.
+    private static string MapAnthropicStopReason(string? finishReason) =>
+        finishReason switch
+        {
+            "pause_turn" or "end_turn" or "stop_sequence" => "stop",
+            "refusal" => ModelResponse.ContentFilter,
+            "schema_enforcement_failed" => ModelResponse.ErrorFinish,
+            "tool_use" => "tool-calls",
+            "max_tokens" or "model_context_window_exceeded" => "length",
+            _ => "other",
+        };
 }
 
 public sealed class AnthropicModelOptions

@@ -37,17 +37,58 @@ public sealed class ProviderFinishReasonTests
     }
 
     [Theory]
-    [InlineData("anthropic", """{ "content": [], "stop_reason": "end_turn" }""")]
-    [InlineData("responses", """{ "output": [], "incomplete_details": { "reason": "max_output_tokens" } }""")]
-    [InlineData("compatible", """{ "choices": [{ "message": { "content": "ok" }, "finish_reason": "stop" }] }""")]
-    [InlineData("google", """{ "candidates": [{ "finishReason": "STOP" }] }""")]
-    [InlineData("google", """{ "promptFeedback": { "blockReason": "BLOCK_REASON_UNSPECIFIED" } }""")]
-    [InlineData("bedrock", """{ "output": { "message": { "content": [] } }, "stopReason": "end_turn" }""")]
-    public async Task Reads_any_other_stop_as_no_finish_reason(string provider, string body)
+    [InlineData("anthropic", """{ "content": [], "stop_reason": "end_turn" }""", "stop")]
+    [InlineData("anthropic", """{ "content": [], "stop_reason": "max_tokens" }""", "length")]
+    [InlineData("anthropic", """{ "content": [], "stop_reason": "tool_use" }""", "tool-calls")]
+    [InlineData("anthropic", """{ "content": [], "stop_reason": "schema_enforcement_failed" }""", "error")]
+    [InlineData("responses", """{ "output": [] }""", "stop")]
+    [InlineData("responses", """{ "output": [], "incomplete_details": { "reason": "max_output_tokens" } }""", "length")]
+    [InlineData(
+        "responses",
+        """{ "output": [{ "type": "function_call", "call_id": "c", "name": "n", "arguments": "{}" }] }""",
+        "tool-calls"
+    )]
+    [InlineData(
+        "compatible",
+        """{ "choices": [{ "message": { "content": "ok" }, "finish_reason": "stop" }] }""",
+        "stop"
+    )]
+    [InlineData(
+        "compatible",
+        """{ "choices": [{ "message": { "content": null }, "finish_reason": "length" }] }""",
+        "length"
+    )]
+    [InlineData(
+        "compatible",
+        """{ "choices": [{ "message": { "content": null }, "finish_reason": "tool_calls" }] }""",
+        "tool-calls"
+    )]
+    [InlineData("compatible", """{ "choices": [{ "message": { "content": "ok" } }] }""", "other")]
+    [InlineData("google", """{ "candidates": [{ "finishReason": "STOP" }] }""", "stop")]
+    [InlineData(
+        "google",
+        """{ "candidates": [{ "content": { "parts": [{ "functionCall": { "name": "n", "args": {} } }] }, "finishReason": "STOP" }] }""",
+        "tool-calls"
+    )]
+    [InlineData("google", """{ "candidates": [{ "finishReason": "MAX_TOKENS" }] }""", "length")]
+    [InlineData("google", """{ "candidates": [{ "finishReason": "MALFORMED_FUNCTION_CALL" }] }""", "error")]
+    [InlineData("google", """{ "promptFeedback": { "blockReason": "BLOCK_REASON_UNSPECIFIED" } }""", "other")]
+    [InlineData("bedrock", """{ "output": { "message": { "content": [] } }, "stopReason": "end_turn" }""", "stop")]
+    [InlineData("bedrock", """{ "output": { "message": { "content": [] } }, "stopReason": "max_tokens" }""", "length")]
+    [InlineData(
+        "bedrock",
+        """{ "output": { "message": { "content": [] } }, "stopReason": "tool_use" }""",
+        "tool-calls"
+    )]
+    public async Task Reads_any_other_stop_as_its_AI_SDK_finish_reason(
+        string provider,
+        string body,
+        string finishReason
+    )
     {
         var response = await CompleteAsync(provider, body);
 
-        Assert.Null(response.FinishReason);
+        Assert.Equal(finishReason, response.FinishReason);
     }
 
     [Fact]

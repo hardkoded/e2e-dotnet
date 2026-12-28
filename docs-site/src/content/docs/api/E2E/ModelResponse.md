@@ -49,7 +49,7 @@ public const string ErrorFinish = "error"
 ```
 
 
-The finish reason of a turn the provider ended on an error (upstream's `error`), whatever text came with it. No built-in provider reports it; a custom [IAgentModel](/api/E2E/IAgentModel/) may.
+The finish reason of a turn the provider ended on an error (upstream's `error`), whatever text came with it. A built-in provider reports it for a stop word the AI SDK reads as an error, such as Gemini's `MALFORMED_FUNCTION_CALL`.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
@@ -79,7 +79,10 @@ public string? FinishReason { get; init; }
 ```
 
 
-The AI SDK finish reason that matters to the agent: [ContentFilter](#E2E_ModelResponse_ContentFilter) when the provider stopped the turn because it refused the request, or [ErrorFinish](#E2E_ModelResponse_ErrorFinish) when it ended on an error. Null for any other turn.
+Why the turn ended, as the AI SDK's finish reason: `stop`, `length` (cut off by a token limit), `tool-calls`,
+[ContentFilter](#E2E_ModelResponse_ContentFilter) (the provider refused the request), [ErrorFinish](#E2E_ModelResponse_ErrorFinish), or `other`. The built-in providers
+always set it. A custom [IAgentModel](/api/E2E/IAgentModel/) may leave it null, which the agent reads as `stop`. A structured answer
+([ModelRequest.Schema](/api/E2E/ModelRequest/#E2E_ModelRequest_Schema)) is not read after `tool-calls`, or after any reason but `stop` with no content.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

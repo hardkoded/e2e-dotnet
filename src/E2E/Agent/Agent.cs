@@ -755,7 +755,22 @@ public sealed partial class Agent
             ProtocolValidation<TValue> validation;
             try
             {
-                validation = read(response);
+                // Upstream's hasParsedOutput (sdk.ts): a structured call that ended on tool calls, or stopped short with no text, has no
+                // answer to read. A model that reports no finish reason is read as one that stopped.
+                var hasParsedOutput =
+                    response.FinishReason is null or "stop"
+                    || (response.FinishReason != "tool-calls" && !string.IsNullOrEmpty(response.Content));
+                validation = hasParsedOutput
+                    ? read(response)
+                    : ProtocolValidation<TValue>.Fail(
+                        "model returned no structured output (finish reason: "
+                            + ModelHttp.QuotedFinishReason(
+                                response.RawFinishReason,
+                                response.FinishReason!,
+                                _scope.Redactor
+                            )
+                            + ")"
+                    );
             }
             catch (ArgumentException)
             {
@@ -1458,9 +1473,10 @@ public sealed partial class Agent
             throw ModelHttp.ModelRefusalError(model.Name, response.RawFinishReason, _scope.Redactor);
         }
 
-        // A call the provider ended on an error is a provider failure, whatever text came with it.
+        // A call the provider ended on an error is a provider failure, whatever text came with it. A turn that offered tools keeps its
+        // tool calls; a structured call has no use for them (upstream's sdk.ts).
         if (
-            response.ToolCalls.Count == 0
+            (schema is not null || response.ToolCalls.Count == 0)
             && string.Equals(response.FinishReason, ModelResponse.ErrorFinish, StringComparison.Ordinal)
         )
         {

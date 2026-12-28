@@ -54,13 +54,6 @@ internal static class ModelHttp
     /// <summary>How a <c>CONTEXT_OVERFLOW</c> message opens; the agent inserts what its retry did after it.</summary>
     internal const string OverflowMessage = "The model request exceeded the context window";
 
-    /// <summary>
-    /// The finish reason the agent reads from the provider's own stop word: <see cref="ModelResponse.ContentFilter"/> when
-    /// <paramref name="raw"/> is one of <paramref name="refusals"/>, else null.
-    /// </summary>
-    internal static string? FinishReason(string? raw, params string[] refusals) =>
-        raw is not null && refusals.Contains(raw, StringComparer.Ordinal) ? ModelResponse.ContentFilter : null;
-
     /// <summary>A string property of <paramref name="element"/>, or null when it holds none.</summary>
     internal static string? OptionalString(JsonElement element, string name) =>
         element.ValueKind == JsonValueKind.Object
@@ -104,8 +97,19 @@ internal static class ModelHttp
     internal static bool IsUnservedModelError([NotNullWhen(true)] object? value) =>
         value is AgentException && UnservedModel.UnservedModelExplanation(value) is not null;
 
-    /// <summary>The most characters of a provider's finish reason a refusal message quotes.</summary>
+    /// <summary>The most characters of a provider's finish reason a message quotes.</summary>
     private const int MaxFinishReasonChars = 128;
+
+    /// <summary>
+    /// The finish reason a message quotes: the provider's own word, else <paramref name="finishReason"/> (upstream's
+    /// <c>rawFinishReason ?? finishReason</c>). Either is provider or custom-model text, so it is redacted and cut.
+    /// </summary>
+    internal static string QuotedFinishReason(string? rawFinishReason, string finishReason, Redactor redactor)
+    {
+        // Redact first and cut after, so no prefix of a secret survives the cut.
+        var reason = redactor.Redact(string.IsNullOrWhiteSpace(rawFinishReason) ? finishReason : rawFinishReason);
+        return reason.Length > MaxFinishReasonChars ? reason[..MaxFinishReasonChars] : reason;
+    }
 
     /// <summary>
     /// Upstream's <c>modelRefusalError</c> (<c>agent/model/sdk.ts</c>): <c>MODEL_REFUSED</c> naming the model and the
@@ -113,15 +117,7 @@ internal static class ModelHttp
     /// </summary>
     internal static AgentException ModelRefusalError(string model, string? rawFinishReason, Redactor redactor)
     {
-        // Redact first and cut after, so no prefix of a secret survives the cut.
-        var reason = string.IsNullOrWhiteSpace(rawFinishReason)
-            ? ModelResponse.ContentFilter
-            : redactor.Redact(rawFinishReason);
-        if (reason.Length > MaxFinishReasonChars)
-        {
-            reason = reason[..MaxFinishReasonChars];
-        }
-
+        var reason = QuotedFinishReason(rawFinishReason, ModelResponse.ContentFilter, redactor);
         return new AgentException("MODEL_REFUSED", "the model " + model + " refused the request (" + reason + ")");
     }
 
@@ -131,14 +127,7 @@ internal static class ModelHttp
     /// </summary>
     internal static AgentException ErrorFinishError(string? rawFinishReason, Redactor redactor)
     {
-        var reason = string.IsNullOrWhiteSpace(rawFinishReason)
-            ? ModelResponse.ErrorFinish
-            : redactor.Redact(rawFinishReason);
-        if (reason.Length > MaxFinishReasonChars)
-        {
-            reason = reason[..MaxFinishReasonChars];
-        }
-
+        var reason = QuotedFinishReason(rawFinishReason, ModelResponse.ErrorFinish, redactor);
         return new AgentException(
             "MODEL_PROVIDER_FAILED",
             "model provider failed: the call ended on an error finish (raw finish reason: " + reason + ")"
@@ -504,7 +493,8 @@ internal static class ModelHttp
             Usage = response.Usage,
             ReasoningItems = response.ReasoningItems,
             ReasoningText = response.ReasoningText,
-            FinishReason = response.FinishReason,
+            // The AI SDK reads a tool_use of the forced json tool as a stop (isJsonResponseFromTool).
+            FinishReason = response.FinishReason == "tool-calls" ? "stop" : response.FinishReason,
             RawFinishReason = response.RawFinishReason,
             ResponseId = response.ResponseId,
             ProviderMetadata = response.ProviderMetadata,

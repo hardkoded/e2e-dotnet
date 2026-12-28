@@ -102,7 +102,7 @@ The file store locks a key with a hard link, so `cache.dir` must be on a filesys
 
 ### Replace JSON recordings
 
-Earlier releases wrote `.json` recordings, which no longer replay. Until you record again, those steps run live, or fail under `cache.strict`.
+Earlier releases wrote `.json` recordings, which no longer replay. Until you record again, those steps run live, or fail under `cache.strict`. If you use `E2E.Acp` or `E2E.Decision`, upgrade them together with `E2E`: their earlier versions return no replay checks, so their steps pass but are never recorded.
 
 1. Run your tests once in `read-write` mode with a model.
 2. Commit the new `.replay.yaml` files.
@@ -321,6 +321,8 @@ A fixture overrides any value with the matching property, such as `BaseUrl`, `Ca
   so a new plan or row gets a new recording. The recording stores a reference
   to the param for the field it fills, and the replay fills that field with
   this run's value. See [fresh input limits](/reference/agent/#fresh-inputs).
+  Such a step keeps no agent summary, so its replay reports `step passed` and
+  never quotes the recording run's value.
   A recording that cannot use this call's inputs safely is a miss
   (`invalid-entry`, with the reason in the step detail), and a `Values.Unique`
   value cannot contain `{{param:`.

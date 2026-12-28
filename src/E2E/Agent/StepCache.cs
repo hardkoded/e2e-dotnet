@@ -301,6 +301,10 @@ internal sealed class StepTraceSession
         + RecordedVerdictSeparator
         + (recorded ?? StepPassedSummary);
 
+    // Upstream's reusableSummary: a step that takes a unique() value keeps no agent summary, which names the recording run's value.
+    private string ReusableSummary(string? summary) =>
+        (_options.Inputs.Templates.Count == 0 ? summary : null) ?? StepPassedSummary;
+
     private bool PreservesRecording =>
         _edited
         || (
@@ -471,9 +475,14 @@ internal sealed class StepTraceSession
         }
 
         var nodes = RedactAgain(screen);
+        var problems = new List<string>();
+        void Rejected(int index, string reason) =>
+            problems.Add(string.Create(CultureInfo.InvariantCulture, $"[{index}] {reason}"));
+
         var mapped = new JsonArray();
-        foreach (var item in items)
+        for (var index = 0; index < items.Count; index++)
         {
+            var item = items[index];
             if (item is not JsonObject entry || !entry.ContainsKey("node"))
             {
                 mapped.Add(item?.DeepClone());
@@ -489,27 +498,42 @@ internal sealed class StepTraceSession
                     ? checkValue.GetValue<string>()
                     : null;
             var extra = entry.Any(pair => pair.Key is not ("node" or "check" or "expected"));
-            if (id is null || extra || check is "count" or "hidden")
+            if (id is null || extra)
             {
+                Rejected(index, "needs node as an observation id, with only check and expected beside it");
+                mapped.Add(null);
+                continue;
+            }
+
+            if (check is "count" or "hidden")
+            {
+                Rejected(index, "names a node, but hidden and count need a locator: testId, role or text");
                 mapped.Add(null);
                 continue;
             }
 
             var key = id.StartsWith('#') ? id[1..] : id;
-            if (!nodes.TryGetValue(key, out var node) || node.States?.Hidden == true || node.States?.Secure == true)
+            if (!nodes.TryGetValue(key, out var node) || node.States?.Hidden == true)
             {
+                Rejected(index, "names a node that is not on the current screen");
                 mapped.Add(null);
                 continue;
             }
 
-            if (!string.IsNullOrEmpty(node.InputPurpose) && node.InputPurpose != "none")
+            if (
+                node.States?.Secure == true
+                || (!string.IsNullOrEmpty(node.InputPurpose) && node.InputPurpose != "none")
+            )
             {
+                Rejected(index, "names a password or autofill field, which a recording cannot check");
                 mapped.Add(null);
                 continue;
             }
 
-            if (Relocate.ResultLocator(node, check ?? "", screen, _host.Redact) is not { } locator)
+            var located = Relocate.LocateResult(node, check ?? "", screen, _host.Redact);
+            if (located.Locator is not { } locator)
             {
+                Rejected(index, located.Rejection!);
                 mapped.Add(null);
                 continue;
             }
@@ -554,10 +578,11 @@ internal sealed class StepTraceSession
             mapped.Add(json);
         }
 
-        var checks = Checks.ReadChecks(mapped, new ReadChecksOptions(Exempt: Exempt));
+        var checks = Checks.ReadChecks(mapped, new ReadChecksOptions(Exempt: Exempt, Invalid: problems.Add));
         if (checks is null)
         {
-            return ReplayCheckDecision.Reject("Invalid check or missing, ambiguous or sensitive node in verify");
+            // A rejected node left a null behind, so its own reason comes before the list's "must be a mapping".
+            return ReplayCheckDecision.Reject("verify" + (problems.Count > 0 ? problems[0] : ""));
         }
 
         var verified = ResultChecks(checks, ScreenPath(screen), [.. nodes.Values]);
@@ -1215,7 +1240,10 @@ internal sealed class StepTraceSession
             ReplayedActions = outcome.Executed,
             TotalActions = outcome.Total,
         };
-        return new StepVerdict(StepVerdictStatus.Passed, ReplaySummary(outcome.Executed, entry.Summary));
+        return new StepVerdict(
+            StepVerdictStatus.Passed,
+            ReplaySummary(outcome.Executed, ReusableSummary(entry.Summary))
+        );
     }
 
     private long NowMs() => _host.Time.GetUtcNow().ToUnixTimeMilliseconds();
@@ -1426,7 +1454,7 @@ internal sealed class StepTraceSession
             _startPath ?? "",
             endPath ?? "",
             recordedBy,
-            verdictSummary ?? StepPassedSummary,
+            ReusableSummary(verdictSummary),
             checkedResult.Checks,
             Exempt
         );

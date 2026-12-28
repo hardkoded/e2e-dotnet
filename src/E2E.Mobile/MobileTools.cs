@@ -287,7 +287,7 @@ public static class MobileTools
                 (handle is null ? null : MobileEngine.RuntimeOf(handle))
                 ?? throw new EngineException(
                     EngineErrorCodes.InvalidState,
-                    "device tools need handles returned by mobile()",
+                    "device tools of E2E.Mobile need the engines its own MobileEngine.Create() returns; use MobileEngine.Create and MobileTools from the E2E.Mobile namespace",
                     retryable: false
                 )
             ),
