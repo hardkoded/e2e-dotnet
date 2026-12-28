@@ -8622,6 +8622,14 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 _ => "right",
             };
 
+        // Upstream's notActionable of swipeBox's final failure (actionableTarget).
+        private static EngineException NoBoxToSwipe() =>
+            new(
+                EngineErrorCodes.NotActionable,
+                "the element cannot take the action: it has no box on screen to swipe",
+                retryable: false
+            );
+
         /// <summary>
         /// Upstream's <c>performElementSwipe</c>: a wheel gesture over the node, sized by its own box. A node the pointer
         /// already hovers takes the wheel where it is; one hit at its centre takes it there; otherwise hover waits for it to
@@ -8638,6 +8646,15 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 .ConfigureAwait(false);
             if (aimed.Aim == "blocked")
             {
+                // A display: contents element has no box, so upstream's <c>swipeBox</c> refuses it once it shows, moving no pointer.
+                if (
+                    await WebTouch.IsDisplayContentsAsync(element, budget).ConfigureAwait(false)
+                    && await WebTouch.CheckVisibleAsync(element, budget).ConfigureAwait(false)
+                )
+                {
+                    throw NoBoxToSwipe();
+                }
+
                 await element
                     .HoverAsync(new ElementHandleHoverOptions { Timeout = budget.PlaywrightTimeout })
                     .ConfigureAwait(false);
@@ -8658,11 +8675,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     : aimed.Box;
             if (box is null)
             {
-                throw new EngineException(
-                    EngineErrorCodes.NotActionable,
-                    "element has no visible bounding box",
-                    retryable: false
-                );
+                throw NoBoxToSwipe();
             }
 
             var extent = swipe.Direction is ScrollDirection.Up or ScrollDirection.Down ? box.Height : box.Width;
