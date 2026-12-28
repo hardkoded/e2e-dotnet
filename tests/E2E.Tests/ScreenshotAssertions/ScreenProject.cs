@@ -66,7 +66,7 @@ internal sealed class ScreenProject : IDisposable
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = Engine.Handle,
+                Definition = Engine.Engine,
                 TestTitle = title,
                 ProjectRoot = Directory,
                 TargetName = "fake",

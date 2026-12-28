@@ -24,7 +24,7 @@ public sealed class PressKeyGrammarTests
     public async Task Rejects_a_key_outside_the_grammar_in_the_locator_tier_before_the_locator_is_resolved()
     {
         var engine = new KeyboardEngine();
-        await using var session = await StartAsync(engine.Handle);
+        await using var session = await StartAsync(engine.Engine);
         foreach (var key in new[] { "Ctrl+a", "Enter+Shift", "", "ab", "Shift" })
         {
             var error = await Assert.ThrowsAsync<TestException>(() =>
@@ -61,7 +61,7 @@ public sealed class PressKeyGrammarTests
             await context.Actions.PressAsync(new ExecutorTarget("field"), "Shift+Tab", token);
             return Passed("pressed");
         }) { Version = "1" };
-        await using var session = await StartAsync(engine.Handle, executor);
+        await using var session = await StartAsync(engine.Engine, executor);
 
         await session.Agent.ActAsync("press keys");
 
@@ -75,7 +75,7 @@ public sealed class PressKeyGrammarTests
     public async Task Fails_an_undeclared_action_kind_with_UNSUPPORTED_CAPABILITY_before_the_locator_is_resolved()
     {
         var engine = new KeyboardEngine();
-        await using var session = await StartAsync(engine.Handle);
+        await using var session = await StartAsync(engine.Engine);
 
         var check = await Assert.ThrowsAsync<ConfigurationException>(() =>
             session.Screen.GetByLabel("Name").CheckAsync()
@@ -93,11 +93,11 @@ public sealed class PressKeyGrammarTests
         Assert.Empty(engine.Performed);
     }
 
-    private static Task<E2ESession> StartAsync(EngineHandle engine, IStepExecutor? executor = null) =>
+    private static Task<E2ESession> StartAsync(Engine<object> engine, IStepExecutor? executor = null) =>
         E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = engine,
+                Definition = engine,
                 AgentExecutor = executor,
                 BaseUrl = "https://app.test",
                 TestTitle = "press key grammar",
@@ -114,43 +114,39 @@ public sealed class PressKeyGrammarTests
 
         public int Locates => Volatile.Read(ref _locates);
 
-        /// <summary>The handle of this engine.</summary>
-        public EngineHandle Handle =>
-            EngineManifest.DefineEngine(
-                new EngineSpec
+        /// <summary>This engine.</summary>
+        public Engine<object> Engine => TestEngines.Of("fake", Open);
+
+        private EngineSessionHandle Open() =>
+            new()
+            {
+                Observe = (_, _) =>
+                    Task.FromResult(EngineHandleWrap.SnapshotOf(new Observation { Route = "/", Roots = [Field] })),
+                Locate = (_, _) =>
                 {
-                    AppIdentity = (_, _) => "test-app",
-                    Name = "fake",
-                    Version = "1",
-                    Platform = "fake",
-                    Observe = (context, options) =>
-                        Task.FromResult(EngineHandleWrap.SnapshotOf(new Observation { Route = "/", Roots = [Field] })),
-                    Locate = (expression, context) =>
-                    {
-                        Interlocked.Increment(ref _locates);
-                        return Task.FromResult<IReadOnlyList<SemanticNode>>([Field]);
-                    },
-                    Perform = (nodeRef, action, context) =>
-                    {
-                        Performed.Add(
-                            action is LocatorAction.Press press ? "press:" + press.Key : EngineActionKinds.Of(action)
-                        );
-                        return Task.CompletedTask;
-                    },
-                    Actions = ["tap", "press"],
-                    Keyboard = new EngineKeyboardSpec
-                    {
-                        Type = (text, replace, context) =>
-                            Task.FromException(
-                                new EngineException(
-                                    "UNSUPPORTED_CAPABILITY",
-                                    "keyboard input is not supported by this engine."
-                                )
-                            ),
-                        Press = (key, context) => Task.CompletedTask,
-                    },
-                    Session = new EngineSessionSpec { Open = (url, context) => Task.CompletedTask },
-                }
-            );
+                    Interlocked.Increment(ref _locates);
+                    return Task.FromResult<IReadOnlyList<SemanticNode>>([Field]);
+                },
+                Perform = (_, action, _) =>
+                {
+                    Performed.Add(
+                        action is LocatorAction.Press press ? "press:" + press.Key : EngineActionKinds.Of(action)
+                    );
+                    return Task.CompletedTask;
+                },
+                Actions = new EngineActions { Kinds = ["tap", "press"] },
+                Keyboard = new EngineKeyboard
+                {
+                    Type = (_, _) =>
+                        Task.FromException(
+                            new EngineException(
+                                "UNSUPPORTED_CAPABILITY",
+                                "keyboard input is not supported by this engine."
+                            )
+                        ),
+                    Press = (_, _) => Task.CompletedTask,
+                },
+                Navigate = (_, _) => Task.CompletedTask,
+            };
     }
 }

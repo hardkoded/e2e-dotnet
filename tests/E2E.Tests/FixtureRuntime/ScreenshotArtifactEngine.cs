@@ -38,42 +38,41 @@ internal sealed class ScreenshotArtifactEngine
             ],
         };
 
-    /// <summary>The handle of this engine.</summary>
-    public EngineHandle Handle =>
-        EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                AppIdentity = (_, _) => "test-app",
-                Name = "fake",
-                Version = "1",
-                Platform = "fake",
-                Observe = (context, options) => Task.FromResult(EngineHandleWrap.SnapshotOf(Observed())),
-                Locate = (expression, context) =>
-                    Task.FromResult(E2E.LocatorResolver.Resolve(Observed(), expression, expression.IncludeHidden)),
-                Perform = (nodeRef, action, context) =>
-                {
-                    if (action is LocatorAction.Fill fill)
-                    {
-                        Filled = fill.Value;
-                    }
+    /// <summary>This engine.</summary>
+    public Engine<object> Engine => TestEngines.Of("fake", Open);
 
-                    return Task.CompletedTask;
-                },
-                Actions =
+    private EngineSessionHandle Open() =>
+        new()
+        {
+            Observe = (_, _) => Task.FromResult(EngineHandleWrap.SnapshotOf(Observed())),
+            Locate = (expression, _) =>
+                Task.FromResult(E2E.LocatorResolver.Resolve(Observed(), expression, expression.IncludeHidden)),
+            Perform = (_, action, _) =>
+            {
+                if (action is LocatorAction.Fill fill)
+                {
+                    Filled = fill.Value;
+                }
+
+                return Task.CompletedTask;
+            },
+            Actions = new EngineActions
+            {
+                Kinds =
                 [
                     .. EngineActionKinds.Locator.Where(kind =>
                         kind is not ("swipe" or "scrollIntoView" or "setInputFiles")
                     ),
                 ],
-                Session = new EngineSessionSpec { Open = (url, context) => Task.CompletedTask },
-                Artifacts = new EngineArtifactsSpec
+            },
+            Navigate = (_, _) => Task.CompletedTask,
+            Artifacts = new EngineArtifacts
+            {
+                Screenshot = (_, _) =>
                 {
-                    Screenshot = (_, _) =>
-                    {
-                        Interlocked.Increment(ref _screenshots);
-                        return Task.FromResult(Blob.FromBytes([0x89, 0x50, 0x4E, 0x47], "image/png"));
-                    },
+                    Interlocked.Increment(ref _screenshots);
+                    return Task.FromResult(Blob.FromBytes([0x89, 0x50, 0x4E, 0x47], "image/png"));
                 },
-            }
-        );
+            },
+        };
 }

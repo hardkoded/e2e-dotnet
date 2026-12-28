@@ -36,40 +36,35 @@ public sealed class VideoWriteRetryTests : IDisposable
             size: 11,
             type: "video/webm"
         );
-        var handle = EngineManifest.DefineEngine(
-            new EngineSpec
+        var handle = new EngineSessionHandle
+        {
+            Observe = (_, _) =>
+                Task.FromResult(
+                    new EngineSnapshot(
+                        new SemanticNode(new NodeRef("root", ""), Role: "document"),
+                        new E2E.Reports.ViewportSize { Width = 0, Height = 0 }
+                    )
+                ),
+            Artifacts = new EngineArtifacts
             {
-                AppIdentity = (_, _) => "test-app",
-                Name = "video",
-                Version = "test",
-                Platform = "video",
-                Observe = (_, _) =>
-                    Task.FromResult(
-                        new EngineSnapshot(
-                            new SemanticNode(new NodeRef("root", ""), Role: "document"),
-                            new E2E.Reports.ViewportSize { Width = 0, Height = 0 }
-                        )
-                    ),
-                Artifacts = new EngineArtifactsSpec
+                Screenshot = (_, _) => Task.FromResult(Blob.FromBytes([1], "image/png")),
+                StartVideo = _ => Task.CompletedTask,
+                StopVideo = _ =>
                 {
-                    Screenshot = (_, _) => Task.FromResult(Blob.FromBytes([1], "image/png")),
-                    StartVideo = _ => Task.CompletedTask,
-                    StopVideo = _ =>
-                    {
-                        // The engine's recorder hands its segments over once.
-                        return Task.FromResult<IReadOnlyList<VideoSegment>>(
-                            Interlocked.Increment(ref stops) == 1
-                                ? [new VideoFile { Data = blob, StartedAt = "2026-09-28T10:00:00.000Z" }]
-                                : []
-                        );
-                    },
+                    // The engine's recorder hands its segments over once.
+                    return Task.FromResult<IReadOnlyList<VideoSegment>>(
+                        Interlocked.Increment(ref stops) == 1
+                            ? [new VideoFile { Data = blob, StartedAt = "2026-09-28T10:00:00.000Z" }]
+                            : []
+                    );
                 },
-            }
-        );
+            },
+            Dispose = _ => Task.CompletedTask,
+        };
         var session = EngineSessionFactory.CreateEngineSession(
             new EngineSessionOptions
             {
-                Engine = EngineHandleBridge.ToSessionHandle(handle),
+                Engine = handle,
                 TargetName = "t",
                 ArtifactsDir = Path.Combine(_dir, "attempt"),
             }

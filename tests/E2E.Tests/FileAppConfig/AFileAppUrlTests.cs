@@ -18,7 +18,7 @@ public sealed class AFileAppUrlTests
     /// <summary>The app a target named <c>web</c> resolves to from what its config declares.</summary>
     private static ResolvedApp Resolve(AppConfig declared)
     {
-        TargetApps.CheckTargetApp(Target(declared), FileEngine.Handle);
+        TargetApps.CheckTargetApp(Target(declared), FileEngine.Engine);
         return TargetApps.ResolveTargetApp("web", declared);
     }
 
@@ -80,11 +80,11 @@ public sealed class AFileAppUrlTests
             }
         });
         var error = Assert.Throws<ConfigurationException>(() =>
-            TargetApps.CheckTargetApp(Target(new AppConfig { Url = Url }), plain.Handle)
+            TargetApps.CheckTargetApp(Target(new AppConfig { Url = Url }), plain.Engine)
         );
         Assert.Equal("INVALID_CONFIG", error.Code);
         Assert.Equal("target \"web\": engine \"plain\" opens no app from this machine's disk", error.Message);
-        TargetApps.CheckTargetApp(Target(new AppConfig { Url = "https://app.example.com" }), plain.Handle);
+        TargetApps.CheckTargetApp(Target(new AppConfig { Url = "https://app.example.com" }), plain.Engine);
     }
 
     [Fact]
@@ -106,7 +106,7 @@ public sealed class AFileAppUrlTests
             }
         )
         {
-            TargetApps.CheckTargetApp(Target(new AppConfig { Url = url }), engine.Handle);
+            TargetApps.CheckTargetApp(Target(new AppConfig { Url = url }), engine.Engine);
         }
 
         Assert.Equal(

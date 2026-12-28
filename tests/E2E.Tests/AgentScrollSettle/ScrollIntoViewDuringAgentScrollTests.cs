@@ -14,37 +14,30 @@ namespace E2E.Tests.AgentScrollSettle;
 /// </summary>
 internal sealed class ScrollSettleEngine
 {
-    private EngineHandle? _handle;
+    private Engine<object>? _engine;
 
     public BoundingBox RowRect { get; set; } = new(0, 900, 100, 40);
 
     public bool RowHidden { get; set; }
 
-    public Func<string, LocatorAction, OperationContext, Task>? PerformAction { get; set; }
+    public Func<string, LocatorAction, EngineCall, Task>? PerformAction { get; set; }
 
-    public EngineHandle Handle =>
-        _handle ??= EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                AppIdentity = (_, _) => "test-app",
-                Name = "fake",
-                Version = "1",
-                Platform = "web",
-                Observe = (context, options) => Task.FromResult(EngineHandleWrap.SnapshotOf(Observe())),
-                Locate = (expression, context) =>
-                    Task.FromResult(LocatorResolver.Resolve(Observe(), expression, expression.IncludeHidden)),
-                Perform = (nodeRef, action, context) =>
-                    PerformAction is { } perform ? perform(nodeRef.Id, action, context) : Task.CompletedTask,
-                Actions = ["swipe", "scrollIntoView"],
-                Session = new EngineSessionSpec
-                {
-                    Open = (url, context) => Task.CompletedTask,
-                    Back = context => Task.CompletedTask,
-                    Restart = context => Task.CompletedTask,
-                    Reset = context => Task.CompletedTask,
-                },
-            }
-        );
+    public Engine<object> Engine => _engine ??= TestEngines.Of("fake", Open, platform: "web");
+
+    private EngineSessionHandle Open() =>
+        new()
+        {
+            Observe = (_, _) => Task.FromResult(EngineHandleWrap.SnapshotOf(Observe())),
+            Locate = (expression, _) =>
+                Task.FromResult(LocatorResolver.Resolve(Observe(), expression, expression.IncludeHidden)),
+            Perform = (nodeRef, action, call) =>
+                PerformAction is { } perform ? perform(nodeRef.Id, action, call) : Task.CompletedTask,
+            Actions = new EngineActions { Kinds = ["swipe", "scrollIntoView"] },
+            Navigate = (_, _) => Task.CompletedTask,
+            Back = _ => Task.CompletedTask,
+            Restart = _ => Task.CompletedTask,
+            Reset = _ => Task.CompletedTask,
+        };
 
     private Observation Observe() =>
         new()
@@ -104,7 +97,7 @@ public sealed class ScrollIntoViewDuringAgentScrollTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = engine.Handle,
+                Definition = engine.Engine,
                 AgentExecutor = executor,
                 BaseUrl = "https://ledger.test",
                 CacheEnabled = false,
@@ -172,7 +165,7 @@ public sealed class ScrollIntoViewDuringAgentScrollTests
                 return Task.CompletedTask;
             }
 
-            timeouts.Add((context.Timeout ?? TimeSpan.Zero).TotalMilliseconds);
+            timeouts.Add(context.Timeout.TotalMilliseconds);
             throw new EngineException(
                 EngineErrorCodes.OperationTimeout,
                 "the element was still moving when the time ran out",
@@ -196,7 +189,7 @@ public sealed class ScrollIntoViewDuringAgentScrollTests
                 return;
             }
 
-            await Task.Delay(context.Timeout ?? TimeSpan.FromSeconds(1));
+            await Task.Delay(context.Timeout);
             throw new EngineException(
                 EngineErrorCodes.OperationTimeout,
                 "the element was still moving when the time ran out",
