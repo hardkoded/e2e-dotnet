@@ -487,10 +487,11 @@ internal sealed partial class AppProcess
         var deadline = new Deadline(timeout, budget.Clock);
         RunningApp app;
         Action launched;
+        Task attached;
         var opened = false;
         try
         {
-            (app, launched) = Start(setup);
+            (app, launched, attached) = Start(setup);
         }
         catch (Exception cause)
         {
@@ -506,6 +507,8 @@ internal sealed partial class AppProcess
         App = app;
         var quitEarly = QuitEarlyAsync(app.Process);
         Ignore(quitEarly);
+        var unattached = UnattachedAsync(attached);
+        Ignore(unattached);
         try
         {
             // Any window counts, not the first one opened: a splash screen may close, or never finish loading, before the app's real window is there.
@@ -515,7 +518,8 @@ internal sealed partial class AppProcess
                     async () =>
                         await RaceAsync(
                                 LoadedAsync(app, Open, deadline, budget.Clock, operation.Signal),
-                                AsPage(quitEarly)
+                                AsPage(quitEarly),
+                                unattached
                             )
                             .ConfigureAwait(false),
                     operation.Signal,
@@ -813,11 +817,41 @@ internal sealed partial class AppProcess
     /// <c>Promise.race</c>, which handles what both sides reject with: <see cref="Task.WhenAny{T}(Task{T}, Task{T})"/> leaves the losing
     /// task unobserved, and the run takes a task that faults unobserved for a rejection nobody handled, which fails the test.
     /// </summary>
-    private static Task<T> RaceAsync<T>(Task<T> first, Task<T> second)
+    private static Task<T> RaceAsync<T>(params Task<T>[] tasks)
     {
-        Ignore(first);
-        Ignore(second);
-        return Task.WhenAny(first, second).Unwrap();
+        foreach (var task in tasks)
+        {
+            Ignore(task);
+        }
+
+        return Task.WhenAny(tasks).Unwrap();
+    }
+
+    /// <summary>
+    /// Fails once the engine cannot attach to the app's windows, with the reason; it never completes otherwise, nor for an app
+    /// that closed, whose quit says why. Upstream's <c>unattached</c>.
+    /// </summary>
+    private static async Task<PageTarget> UnattachedAsync(Task attached)
+    {
+        try
+        {
+            await attached.ConfigureAwait(false);
+        }
+        catch (Exception cause) when (!ElectronErrors.ClosedWindow(cause))
+        {
+            throw new EngineException(
+                EngineErrorCodes.EngineFailure,
+                $"could not attach to the app's windows: {cause.Message}",
+                retryable: false,
+                cause
+            );
+        }
+#pragma warning disable CA1031 // The app, or its connection, closed: its quit is what fails the launch.
+        catch (Exception)
+#pragma warning restore CA1031
+        { }
+
+        return await new TaskCompletionSource<PageTarget>().Task.ConfigureAwait(false);
     }
 
     private static async Task<PageTarget> AsPage(Task quitEarly)
@@ -907,7 +941,7 @@ internal sealed partial class AppProcess
         var value = read.GetProperty("result").GetProperty("value");
         var state = value[0].GetString();
         var address = value[1].GetString();
-        if (address == "about:blank" && page.Url() != address && page.Url() != "")
+        if (address == "about:blank")
         {
             // A window held from its start attached with no address, and hears of its page only once that commits. The browser
             // already names the page it is loading.
@@ -1300,7 +1334,7 @@ internal sealed partial class AppProcess
     /// <summary>
     /// Starts the binary and follows it (<see cref="Watch"/>). Nothing is awaited: a binary that cannot start shows as a process that ended.
     /// </summary>
-    private (RunningApp App, Action Launched) Start(LaunchSetup setup)
+    private (RunningApp App, Action Launched, Task Attached) Start(LaunchSetup setup)
     {
         var appPath = setup.App.AppPath;
         List<string> args =
@@ -1369,7 +1403,7 @@ internal sealed partial class AppProcess
         var app = new RunningApp(process, main, WithoutMain);
         var watched = Watch(app, setup.Attempt);
         watchedLog = watched.Log;
-        return (app, watched.Launched);
+        return (app, watched.Launched, watched.Attached);
     }
 
     private static async Task<MainProcess?> ConnectMainAsync(ElectronProcess process, MainConsole log)
@@ -1398,10 +1432,13 @@ internal sealed partial class AppProcess
     /// What a page logs waits until it is registered as a window or known never to be one, since a page logs before it answers, and until the
     /// launch that started it chose the window it ends on, which is the first: a splash registered before it is not. The main process's lines wait
     /// in the same line during the launch, so the two keep the order they came in. It returns where the main process's lines go, and
-    /// <c>Launched</c>, which ends that second wait once the launch is over.
+    /// <c>Launched</c>, which ends that second wait once the launch is over, and <c>Attached</c>, the hold of the app's new windows.
     /// </para>
     /// </summary>
-    private (Action<PageTarget?, AppLogEntry> Log, Action Launched) Watch(RunningApp app, EngineAttemptContext attempt)
+    private (Action<PageTarget?, AppLogEntry> Log, Action Launched, Task Attached) Watch(
+        RunningApp app,
+        EngineAttemptContext attempt
+    )
     {
         var root = app.Process.Browser.Root;
         bool Current() => ReferenceEquals(App, app);
@@ -1580,7 +1617,7 @@ internal sealed partial class AppProcess
         });
         Ignore(root.SendAsync("Target.setDiscoverTargets", new { discover = true }));
         // Each new window waits, before its first document runs a script, for the scripts the reader depends on (`FollowAsync`).
-        Ignore(DevTools.HoldNewWindowsAsync(root));
+        var attached = DevTools.HoldNewWindowsAsync(root);
         app.Gone = app.Process.Exited.ContinueWith(
             exited =>
             {
@@ -1608,14 +1645,18 @@ internal sealed partial class AppProcess
             TaskContinuationOptions.OnlyOnRanToCompletion,
             TaskScheduler.Default
         );
-        return (Log, () =>
-        {
-            lock (heldGate)
+        return (
+            Log,
+            () =>
             {
-                launching = false;
-                Release();
-            }
-        });
+                lock (heldGate)
+                {
+                    launching = false;
+                    Release();
+                }
+            },
+            attached
+        );
     }
 
     /// <summary>
