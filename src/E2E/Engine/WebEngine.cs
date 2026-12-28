@@ -2321,16 +2321,16 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         merged[name] = value;
                     }
 
+                    Network.RedirectHeaders.Continued(
+                        context.Browser,
+                        route.Request,
+                        route.Request.Url,
+                        route.Request.Method,
+                        merged,
+                        headers
+                    );
                     try
                     {
-                        Network.RedirectHeaders.Continued(
-                            context.Browser,
-                            route.Request,
-                            route.Request.Url,
-                            route.Request.Method,
-                            merged,
-                            headers
-                        );
                         await route.FallbackAsync(new RouteFallbackOptions { Headers = merged }).ConfigureAwait(false);
                     }
                     catch (PlaywrightException)

@@ -208,14 +208,8 @@ internal static partial class Network
 
         private static async Task DetachAsync(ICDPSession session)
         {
-            try
-            {
-                await session.DetachAsync().WaitAsync(AttachTimeout).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is PlaywrightException or TimeoutException)
-            {
-                // The browser is gone, and its sessions with it.
-            }
+            // Fails only once the browser is gone, and its sessions with it.
+            await session.DetachAsync().WaitAsync(AttachTimeout).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
 
         private static async Task RefreshOnceAsync(IBrowserContext context, IPage page)
@@ -322,14 +316,10 @@ internal static partial class Network
                 }
             }
 
-            try
-            {
-                await _session.SendAsync("Fetch.continueRequest", arguments).ConfigureAwait(false);
-            }
-            catch (PlaywrightException)
-            {
-                // The request or its page is gone.
-            }
+            // Fails only when the request or its page is gone.
+            await ((Task)_session.SendAsync("Fetch.continueRequest", arguments)).ConfigureAwait(
+                ConfigureAwaitOptions.SuppressThrowing
+            );
         }
 
         private static Dictionary<string, object>[] Without(

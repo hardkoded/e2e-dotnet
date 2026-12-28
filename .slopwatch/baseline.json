@@ -6456,6 +6456,15 @@
       "codeSnippet": "catch (PlaywrightException)\n            {\n                // The connection is already gone.\n            }",
       "message": "Empty catch block swallows exceptions without handling",
       "baselinedAt": "2026-12-25T00:04:38.052456+00:00"
+    },
+    {
+      "hash": "f3073231d062b180",
+      "ruleId": "SW003",
+      "filePath": "src/E2E/Engine/WebEngine.cs",
+      "lineNumber": 2336,
+      "codeSnippet": "catch (PlaywrightException)\n                    {\n                        // The page closed under the request; nothing waits for it.\n                    }",
+      "message": "Empty catch block swallows exceptions without handling",
+      "baselinedAt": "2026-12-28T11:16:37.9492681+00:00"
     }
   ]
 }
