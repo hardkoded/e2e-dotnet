@@ -1299,7 +1299,8 @@ internal sealed class Session : MobileSession
         {
             var erased = left < MostParagraphs;
             var screen = After(erased, () => Look(s_whole, call));
-            var found = field.Find(screen) ?? throw After(erased, () => LostFocus(call));
+            var found = field.Find(screen)
+                ?? throw (erased ? new DriverFailureException(LostFocus(call).Failure.AsDelivered()) : LostFocus(call));
             var before = ShownText(found);
             if (before.Length == 0)
             {

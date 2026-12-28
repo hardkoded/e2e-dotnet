@@ -19,6 +19,7 @@
     <!-- The XCTest runner's sources, which Xcode builds on the Mac that runs them: upstream's `include_bytes!`. -->
     <EmbeddedResource
       Include="IosRunner/**/*"
+      Exclude="IosRunner/**/xcuserdata/**;IosRunner/**/project.xcworkspace/**;IosRunner/**/.DS_Store"
       LogicalName="E2E.MobileExperimental.IosRunner/%(RecursiveDir)%(Filename)%(Extension)"
     />
     <!-- Upstream's `plist` crate: the reader of XML and binary property lists that `E2E.Mobile` has. -->

@@ -115,9 +115,12 @@ internal sealed class Thumbnail
     public static Thumbnail FromJpeg(byte[] data)
     {
         using var encoded = new SKMemoryStream(data);
-        using var codec = SKCodec.Create(encoded) is { EncodedFormat: SKEncodedImageFormat.Jpeg } jpeg
-            ? jpeg
-            : throw Unreadable("it has no header");
+        using var codec = SKCodec.Create(encoded);
+        if (codec is not { EncodedFormat: SKEncodedImageFormat.Jpeg })
+        {
+            throw Unreadable("it has no header");
+        }
+
         static int Eighth(int size) => (size + Frames.Cell - 1) / Frames.Cell;
         var (width, height) = (Eighth(codec.Info.Width), Eighth(codec.Info.Height));
         var scaled = codec.GetScaledDimensions(1f / Frames.Cell);

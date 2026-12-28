@@ -218,10 +218,21 @@ internal static class Build
             }
             else
             {
-                Directory.CreateDirectory(
-                    path,
-                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
-                );
+                // Every folder that is made, and not the last one alone, as a recursive `DirBuilder` does.
+                var missing = new Stack<string>();
+                for (var at = Path.GetFullPath(path); at is not null && !Directory.Exists(at); )
+                {
+                    missing.Push(at);
+                    at = Path.GetDirectoryName(at);
+                }
+
+                foreach (var folder in missing)
+                {
+                    Directory.CreateDirectory(
+                        folder,
+                        UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+                    );
+                }
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)

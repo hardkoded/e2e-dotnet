@@ -163,7 +163,9 @@ internal static class Doctor
             .Where(profile =>
                 profile.Team == signing.Team && profile.CoversApp(signing.RunnerId()) && profile.SignsTestsOn(udid)
             )
-            .MaxBy(profile => profile.Expires);
+            // The last of equals, as `max_by_key` takes.
+            .OrderBy(profile => profile.Expires)
+            .LastOrDefault();
         if (best is null)
         {
             var device = udid is null ? "" : " that includes this device";

@@ -416,6 +416,8 @@ internal sealed class Launcher
             }
             catch (DriverFailureException failure)
             {
+                // Once: its id may be another's after it was collected.
+                kept = true;
                 keeper.End();
                 call.Check();
                 throw new DriverFailureException(Signing.Explain(Log(), signing) ?? WithLog(failure.Failure, Log()));

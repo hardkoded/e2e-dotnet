@@ -16,6 +16,12 @@ namespace E2E.MobileExperimental.Core.IosXctest;
 internal sealed class ChildProcess
 {
     private const short SetProcessGroup = 0x02;
+    private const short SetSignalDefaults = 0x04;
+
+    // Apple's own: the child gets only the descriptors that the file actions set.
+    private const short CloseOnExecByDefault = 0x4000;
+
+    private const int SigPipe = 13;
     private const int NoHang = 1;
     private const int Interrupted = 4;
     private const int SigKill = 9;
@@ -106,6 +112,8 @@ internal sealed class ChildProcess
         var envp = Strings([.. environment.Select(pair => $"{pair.Key}={pair.Value}")]);
         var actions = Marshal.AllocHGlobal(OpaqueSize);
         var attributes = Marshal.AllocHGlobal(OpaqueSize);
+        // A `sigset_t` is 4 bytes on macOS and 128 in glibc.
+        var signals = Marshal.AllocHGlobal(OpaqueSize);
         try
         {
             Check(InitActions(actions));
@@ -117,7 +125,17 @@ internal sealed class ChildProcess
                     // Its input is closed, as `Stdio::null` gives it.
                     Check(AddOpen(actions, 0, "/dev/null", 0, 0));
                     redirect(actions);
-                    Check(SetFlags(attributes, SetProcessGroup));
+                    // .NET ignores SIGPIPE, which a child would inherit; Rust's `Command` gives it back its default.
+                    _ = EmptySignals(signals);
+                    _ = AddSignal(signals, SigPipe);
+                    Check(SetDefaults(attributes, signals));
+                    var flags = (short)(SetProcessGroup | SetSignalDefaults);
+                    if (OperatingSystem.IsMacOS())
+                    {
+                        flags |= CloseOnExecByDefault;
+                    }
+
+                    Check(SetFlags(attributes, flags));
                     Check(SetGroup(attributes, 0));
                     Check(PosixSpawn(out var id, command.Program, actions, attributes, argv, envp));
                     return new ChildProcess(id);
@@ -136,6 +154,7 @@ internal sealed class ChildProcess
         {
             Marshal.FreeHGlobal(actions);
             Marshal.FreeHGlobal(attributes);
+            Marshal.FreeHGlobal(signals);
             Free(argv);
             Free(envp);
         }
@@ -249,6 +268,18 @@ internal sealed class ChildProcess
     [DllImport("libc", EntryPoint = "posix_spawnattr_setpgroup")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
     private static extern int SetGroup(IntPtr attributes, int group);
+
+    [DllImport("libc", EntryPoint = "posix_spawnattr_setsigdefault")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
+    private static extern int SetDefaults(IntPtr attributes, IntPtr signals);
+
+    [DllImport("libc", EntryPoint = "sigemptyset")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
+    private static extern int EmptySignals(IntPtr signals);
+
+    [DllImport("libc", EntryPoint = "sigaddset")]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
+    private static extern int AddSignal(IntPtr signals, int signal);
 
     [DllImport("libc", EntryPoint = "waitpid", SetLastError = true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]

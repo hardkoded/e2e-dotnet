@@ -208,6 +208,10 @@ internal static class Tree
 {
     public const string Springboard = "com.apple.springboard";
 
+    /// <summary>What Rust parses as a number: no group separators, and no space before it.</summary>
+    private const NumberStyles Percent =
+        NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent;
+
     public static bool TakesText(string role) =>
         role is "TextField" or "SecureTextField" or "SearchField" or "TextView";
 
@@ -547,7 +551,7 @@ internal static class Tree
         if (
             node.Value is not { } value
             || !value.EndsWith('%')
-            || !double.TryParse(value[..^1].TrimEnd(), CultureInfo.InvariantCulture, out var position)
+            || !double.TryParse(value[..^1].TrimEnd(), Percent, CultureInfo.InvariantCulture, out var position)
             || node.Label is not { } label
         )
         {

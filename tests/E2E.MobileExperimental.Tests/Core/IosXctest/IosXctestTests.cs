@@ -971,43 +971,48 @@ public sealed class IosXctestTests : IDisposable
     }
 
     [Fact]
-    public async Task A_program_that_took_the_runners_port_never_sees_the_token()
+    public void A_program_that_took_the_runners_port_never_sees_the_token()
     {
         using var listener = Listener();
-        var heard = Task.Run(async () =>
+        using var heard = new BlockingCollection<string>();
+        // It answers every client that comes, as the second one below does too.
+        _ = Task.Run(async () =>
         {
-            using var client = await listener.AcceptTcpClientAsync();
-            var stream = client.GetStream();
-            var length = new byte[4];
-            await stream.ReadExactlyAsync(length);
-            var all = new byte[BinaryPrimitives.ReadUInt32BigEndian(length)];
-            await stream.ReadExactlyAsync(all);
-            await stream.WriteAsync(Fakes.ReplyFrame(true, """{"proof":"00"}"""));
-            using var rest = new MemoryStream();
-            try
+            while (true)
             {
-                await stream.CopyToAsync(rest);
-            }
-            catch (IOException)
-            {
-                // The client hung up.
-            }
+                using var client = await listener.AcceptTcpClientAsync();
+                var stream = client.GetStream();
+                var length = new byte[4];
+                await stream.ReadExactlyAsync(length);
+                var all = new byte[BinaryPrimitives.ReadUInt32BigEndian(length)];
+                await stream.ReadExactlyAsync(all);
+                await stream.WriteAsync(Fakes.ReplyFrame(true, """{"proof":"00"}"""));
+                using var rest = new MemoryStream();
+                try
+                {
+                    await stream.CopyToAsync(rest);
+                }
+                catch (IOException)
+                {
+                    // The client hung up.
+                }
 
-            return Encoding.UTF8.GetString([.. all, .. rest.ToArray()]);
+                heard.Add(Encoding.UTF8.GetString([.. all, .. rest.ToArray()]));
+            }
         });
         var link = LinkTo(listener);
         var failure = Fakes.Fails(() =>
             Own(new CoreClient(link, restart: null)).Send(Effect.Act, TapRequest(), Call(5000))
         );
         Assert.Equal((DriverErrorCode.InvalidConfig, false), (failure.Code, failure.Delivered));
-        var said = await heard;
+        var said = heard.Take();
         Assert.Contains("hello", said, StringComparison.Ordinal);
         Assert.DoesNotContain(Token, said, StringComparison.Ordinal);
         Assert.DoesNotContain("tap", said, StringComparison.Ordinal);
         // This machine's own runner is started again, and gets the input.
         var runner = Start((_, _) => Null());
         var started = runner.Link();
-        Own(new CoreClient(Gone(), (_, _) => started)).Send(Effect.Act, TapRequest(), Call(5000));
+        Own(new CoreClient(link, (_, _) => started)).Send(Effect.Act, TapRequest(), Call(5000));
         Assert.Equal(["tap"], runner.Ops());
     }
 
