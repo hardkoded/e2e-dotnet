@@ -53,6 +53,9 @@ internal sealed class TabTarget
 
     public RefRegistry Refs => Tab.Refs;
 
+    /// <summary>The same call on the page its tab has now, after a crashed one was replaced.</summary>
+    public TabTarget OnNewPage() => new(_session, Tab, _named);
+
     /// <summary>
     /// Rejects work that outlived what it read: a superseded connection, an ended attempt, a tab that closed, or, for a call that named no
     /// screen, another tab shown in its place.
