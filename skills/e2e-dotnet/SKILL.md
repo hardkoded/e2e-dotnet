@@ -200,6 +200,7 @@ of either cancels the other, is a run error, and no test runs.
   `App.OpenAsync()` or `Screen.NavigateAsync()` launches a fresh browser with
   empty cookies and storage. `Clock.PauseAtAsync` keeps a `SetFixedTimeAsync` time on an open page.
   `performance.mark` and `measure` are timed on the clock.
+  An observation of a web page nested deeper than 1000 JSON levels fails to read.
 - **Requests after the fact:** `await using var calls = await WebContext.TrackRequestsAsync("**/api/orders")`
   before the action, then `await calls.WaitForAsync()`, `calls.Count`, or
   `calls.Requests()` after it. Use it for call counts and request bodies instead

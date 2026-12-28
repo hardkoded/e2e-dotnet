@@ -69,6 +69,9 @@ public abstract class E2EFixture
     /// <summary>Whether the session reports itself to the run's events; off for one that runs no test of its own.</summary>
     internal virtual bool EmitsRunEvents => true;
 
+    /// <summary>Whether the session reports the test's own start and finish; false when the run emits them once per result (.NET-only).</summary>
+    internal virtual bool EmitsTestLifecycle => true;
+
     /// <summary>The test the run's events name (upstream's <c>pair.test</c>); null names it from the file and title.</summary>
     internal virtual E2E.Reports.TestIdentity? EventIdentity => null;
 
@@ -1203,6 +1206,7 @@ public abstract class E2EFixture
                         TestFile = TestFile,
                         SerialGroup = InSerialGroup,
                         EmitRunEvents = EmitsRunEvents,
+                        EmitsTestLifecycle = EmitsTestLifecycle,
                         EventIdentity = EventIdentity,
                         EventSerialId = EventSerialId,
                         LaunchesSerialGroup = LaunchesSerialGroup,
