@@ -7,9 +7,8 @@ using System.Text.RegularExpressions;
 namespace E2E.Tests.TraceStore;
 
 /// <summary>
-/// <c>describe('FileCacheStore')</c> of upstream <c>tests/unit/trace-store.test.ts</c>. Not ported: "names the field and the broken rule in a
-/// hand-edited check without printing its value" (e2e-inc/e2e#4228, issue #4493), and "accepts custom store provenance extensions but rejects
-/// extra action and target fields" (a .NET <see cref="CacheEntry"/> cannot hold a field it does not declare).
+/// <c>describe('FileCacheStore')</c> of upstream <c>tests/unit/trace-store.test.ts</c>. Not ported: "accepts custom store provenance extensions
+/// but rejects extra action and target fields" (a .NET <see cref="CacheEntry"/> cannot hold a field it does not declare).
 /// </summary>
 public sealed class FileCacheStoreTests : IDisposable
 {
@@ -217,6 +216,42 @@ public sealed class FileCacheStoreTests : IDisposable
         Assert.Equal("no-entry", _store.Read(Key).Reason);
         _store.Write(Key, Payload());
         Assert.Equal(new[] { FileName, Key + ".json" }.Order(StringComparer.Ordinal), Names());
+    }
+
+    [Fact]
+    public void Names_the_field_and_the_broken_rule_in_a_hand_edited_check_without_printing_its_value()
+    {
+        _store.Write(Key, Payload());
+        var recorded = Recorded();
+        const string check = "  - testId: receipt\n    check: exact\n    expected: Paid\n";
+        Assert.Contains(check, recorded, StringComparison.Ordinal);
+        foreach (
+            var (edited, reason) in new[]
+            {
+                (
+                    check.Replace("Paid", "654321", StringComparison.Ordinal),
+                    "verify[0].expected: must be a quoted string"
+                ),
+                (
+                    check.Replace("exact", "exactly", StringComparison.Ordinal),
+                    "verify[0].check: must be one of visible, hidden"
+                ),
+                (check + "    note: \"654321\"\n", "verify[0]: has an unknown field"),
+                (
+                    check.Replace("exact", "contains", StringComparison.Ordinal),
+                    "verify: needs a positive check such as exact"
+                ),
+                (string.Concat(Enumerable.Repeat(check, 7)), "verify: must be a list of 1 to 6 checks"),
+            }
+        )
+        {
+            File.WriteAllText(PathOf(FileName), recorded.Replace(check, edited, StringComparison.Ordinal));
+            var read = _store.Read(Key);
+            Assert.Equal("invalid-entry", read.Reason);
+            Assert.Contains(reason, read.Detail, StringComparison.Ordinal);
+            Assert.True(read.Edited);
+            Assert.DoesNotContain("654321", read.Detail, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

@@ -642,7 +642,7 @@ public sealed class RecordedPointEnd
 {
     /// <summary>
     /// The point the end was placed at. Null when a stored end lost it: upstream's <c>readPointEnd</c> then reads the end as undefined, so
-    /// <see cref="TraceRead.ReadTraceEntry(CacheEntry?)"/> makes the entry a miss, where a 0,0 default would replay a point nobody recorded.
+    /// <see cref="TraceRead.ReadTraceEntry(CacheEntry?, Action{string}?)"/> makes the entry a miss, where a 0,0 default would replay a point nobody recorded.
     /// </summary>
     public Point? Point { get; set; }
 

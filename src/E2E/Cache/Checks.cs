@@ -867,37 +867,48 @@ internal static partial class Checks
 
     private static bool IsInput(ReplayCheck check) => check.Check is "value" or "checked" or "unchecked";
 
-    /// <summary>Upstream's <c>canVerify</c>: whether the checks can prove the outcome after the recorded actions.</summary>
-    public static bool CanVerify(IReadOnlyList<ReplayCheck> checks, IReadOnlyList<RecordedAction> actions)
+    /// <summary>Upstream's <c>unprovenResult</c>: why the checks cannot prove the outcome after the recorded actions, or null when they can.</summary>
+    public static string? UnprovenResult(IReadOnlyList<ReplayCheck> checks, IReadOnlyList<RecordedAction> actions)
     {
-        if (actions.Count == 0 || OutcomeChecks(checks).Count == 0)
+        if (actions.Count == 0)
         {
-            return false;
+            return "there is no step to verify";
+        }
+
+        if (OutcomeChecks(checks).Count == 0)
+        {
+            return "needs a positive check such as exact, because contains, hidden, and a count that is zero or has no withinTestId cannot verify a step alone";
         }
 
         if (!checks.All(IsInput))
         {
-            return true;
+            return null;
         }
 
         var last = actions.LastOrDefault(action => action.Kind != "callTool");
-        if (last is null)
+        if (last?.Kind is "fill" or "typeText" or "select")
         {
-            return false;
+            return checks.Any(check => check.Check == "value")
+                ? null
+                : "needs a value check, because the last step fills a control";
         }
 
-        if (last.Kind is "fill" or "typeText" or "select")
+        if (
+            last?.Kind is "check" or "uncheck"
+            || (last?.Kind == "tap" && last.Role is "checkbox" or "radio" or "switch")
+        )
         {
-            return checks.Any(check => check.Check == "value");
+            return checks.Any(check => check.Check is "checked" or "unchecked")
+                ? null
+                : "needs a checked or unchecked check, because the last step toggles a control";
         }
 
-        if (last.Kind is "check" or "uncheck" || (last.Kind == "tap" && last.Role is "checkbox" or "radio" or "switch"))
-        {
-            return checks.Any(check => check.Check is "checked" or "unchecked");
-        }
-
-        return false;
+        return "needs a positive check such as exact, because value, checked and unchecked alone only verify a last step that fills or toggles a control";
     }
+
+    /// <summary>Upstream's <c>canVerify</c>: whether the checks can prove the outcome after the recorded actions.</summary>
+    public static bool CanVerify(IReadOnlyList<ReplayCheck> checks, IReadOnlyList<RecordedAction> actions) =>
+        UnprovenResult(checks, actions) is null;
 
     private static List<ReplayCheck> OutcomeChecks(IReadOnlyList<ReplayCheck> checks)
     {

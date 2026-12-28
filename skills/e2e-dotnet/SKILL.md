@@ -8,10 +8,15 @@ description: Writes, runs, and debugs end-to-end tests for web apps with the .NE
 An `E2ETest` opens the app in Chromium. `Agent.ActAsync` drives one goal with
 a model; `Agent.AssertAsync`, `Agent.WaitForAsync`, and `Agent.ExtractAsync`
 judge the screen. `Screen`, `App`, `WebContext`, and `Expect` make exact
-interactions and checks without a model. A passing agent step records its
-replay checks and replays without a model call when they hold. A `pattern`
-check's `{integer}` or `{positive}` number may have thousands separators, such
-as `1,012`. Replay waits for an alert the last action answered to fade.
+An `E2ETest` opens the app in Chromium. `Agent.ActAsync` drives one goal with
+a model; `Agent.AssertAsync`, `Agent.WaitForAsync`, and `Agent.ExtractAsync`
+judge the screen. `Screen`, `App`, `WebContext`, and `Expect` make exact
+interactions and checks without a model. A passing `Agent.ActAsync` step
+records its replay checks and replays without a model call when they hold; a
+passing assertion can reuse its checks when the observation matches. A
+`pattern` check's `{integer}` or `{positive}` number may have thousands
+separators, such as `1,012`. Replay waits for an alert the last action
+answered to fade.
 
 ## Start here: pick the reference for the job
 
@@ -241,7 +246,9 @@ of either cancels the other, is a run error, and no test runs.
   a service it needs that the run did not start is `UNSUPPORTED_CAPABILITY`,
   and `Session` cannot be restored there). `Name` is 1 to
   64 letters, digits, `_`, `-`, `.`, unique in the test whatever the case, never
-  `default` or `video`. It closes with the test, or with
+  `default` or `video`. A context that fails to open frees its name, unless its
+  session had already opened: then it stays taken for the rest of the test
+  (`INVALID_ARGUMENT`), since the engine may have recorded under it. It closes with the test, or with
   `CloseAsync()` (the test's own context throws there). Await it: a test that
   returns first fails with `STEP_NOT_AWAITED`, and an opening that rejects
   while the test runs fails it with the opening's own error even when nobody
