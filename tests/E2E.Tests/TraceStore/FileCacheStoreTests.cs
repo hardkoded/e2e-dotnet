@@ -254,6 +254,116 @@ public sealed class FileCacheStoreTests : IDisposable
         }
     }
 
+    // .NET-only: upstream names every field its readActionTrace checks, but its tests only name a broken check.
+    [Fact]
+    public void Names_the_field_that_makes_a_hand_edited_recording_invalid()
+    {
+        var entry = Payload();
+        entry.EndRoute = "/billing";
+        _store.Write(Key, entry);
+        var recorded = Recorded();
+        var oversized = new string('x', Trace.MaxTraceInputChars + 1);
+        var longSummary = new string('x', Trace.MaxTraceSummaryChars + 1);
+        var cases = new (string Edited, string Field)[]
+        {
+            (
+                recorded.Replace(
+                    "summary: upgraded the plan",
+                    "summary: \"" + longSummary + "\"",
+                    StringComparison.Ordinal
+                ),
+                "invalid summary"
+            ),
+            (
+                recorded.Replace("target: web", "target: \"   \"", StringComparison.Ordinal),
+                "invalid provenance (test, target, actor, metadata.call, or metadata.repeat)"
+            ),
+            (
+                recorded.Replace("startPath: /settings", "startPath: \"" + oversized + "\"", StringComparison.Ordinal),
+                "invalid startPath"
+            ),
+            (
+                recorded.Replace("endPath: /billing", "endPath: \"" + oversized + "\"", StringComparison.Ordinal),
+                "invalid endPath"
+            ),
+            (
+                recorded.Replace("verify:", "truncated: yes please\nverify:", StringComparison.Ordinal),
+                "invalid truncated"
+            ),
+            (
+                recorded.Replace(
+                    "    summary: tap button \"Upgrade\"\n",
+                    "    summary: tap button \"Upgrade\"\n    alertDigest: not-a-digest\n",
+                    StringComparison.Ordinal
+                ),
+                "invalid steps[0].alertDigest"
+            ),
+            (
+                recorded.Replace(
+                    "    summary: tap button \"Upgrade\"\n",
+                    "    summary: tap button \"Upgrade\"\n    onPath: \"\"\n",
+                    StringComparison.Ordinal
+                ),
+                "invalid steps[0].onPath"
+            ),
+            (
+                recorded
+                    .Replace("summary: upgraded the plan", "summary: \"" + longSummary + "\"", StringComparison.Ordinal)
+                    .Replace("expected: Paid", "expected: 654321", StringComparison.Ordinal),
+                "invalid summary"
+            ),
+        };
+        foreach (var (edited, field) in cases)
+        {
+            File.WriteAllText(PathOf(FileName), edited);
+            var read = _store.Read(Key);
+            Assert.Equal("invalid-entry", read.Reason);
+            Assert.Contains(field, read.Detail, StringComparison.Ordinal);
+            Assert.True(read.Edited);
+        }
+    }
+
+    // .NET-only: YamlDotNet reads a whole number as a long, so the document check must still accept the repeat index.
+    [Fact]
+    public void Reads_a_recording_with_a_repeat_index()
+    {
+        var entry = Payload();
+        entry.CallIndex = 1;
+        Assert.NotNull(_store.Write(Key, entry));
+        Assert.Equal(1, _store.Read(Key).Entry?.CallIndex);
+    }
+
+    // .NET-only: upstream names metadata.evidence and truncated, but its tests only name a broken check.
+    [Fact]
+    public void Names_metadata_evidence_when_an_assertion_recording_is_hand_edited()
+    {
+        var assertion = Payload();
+        assertion.Actions = [];
+        assertion.AssertionDigest = new string('c', 64);
+        _store.Write(Key, assertion);
+        var recorded = Recorded();
+        var digest = new string('c', 64);
+        var cases = new (string Edited, string Field)[]
+        {
+            (
+                recorded.Replace("evidence: " + digest, "evidence: not-a-digest", StringComparison.Ordinal),
+                "invalid metadata.evidence"
+            ),
+            (
+                recorded.Replace("evidence: " + digest, "evidence:", StringComparison.Ordinal),
+                "invalid metadata.evidence"
+            ),
+            (recorded.Replace("verify:", "truncated: true\nverify:", StringComparison.Ordinal), "invalid truncated"),
+        };
+        foreach (var (edited, field) in cases)
+        {
+            File.WriteAllText(PathOf(FileName), edited);
+            var read = _store.Read(Key);
+            Assert.Equal("invalid-entry", read.Reason);
+            Assert.Contains(field, read.Detail, StringComparison.Ordinal);
+        }
+    }
+
     [Fact]
     public void Replays_a_hand_edited_recording_but_never_overwrites_or_evicts_it()
     {

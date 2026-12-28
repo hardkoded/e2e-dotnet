@@ -1309,6 +1309,19 @@ internal static class WebTouch
     }
 
     /// <summary>
+    /// Whether a point of the element's frame can be placed on the page. A frame drawn under a transform the port cannot follow (a
+    /// perspective) cannot: upstream maps it through the browser's content quads. .NET-only.
+    /// </summary>
+    internal static async Task<bool> MapsToPageAsync(IPage page, IElementHandle element, OperationBudget budget)
+    {
+        var frame = await ElementFrameAsync(element).ConfigureAwait(false);
+        return frame.ParentFrame is null
+            || await ToPageAsync(page, frame, new Point(0, 0), null, budget, DocumentScripts.ClosedShadowRootsKey)
+                .ConfigureAwait(false)
+                is not null;
+    }
+
+    /// <summary>
     /// Whether the element is <c>display: contents</c>: it has no box of its own, and Playwright neither scrolls its content into view nor
     /// sees content drawn in its shadow root. .NET-only: upstream's node ops read such an element's content for every action.
     /// </summary>
