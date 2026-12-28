@@ -120,8 +120,8 @@ public sealed class LastFailedRunTests : IDisposable
         // A session that runs the test names its result the same, so a reporter folding the two reports sees one test.
         Assert.Equal(
             [
-                AttemptReport.ResultId($"{Namespace}.{Class}", "passes"),
-                AttemptReport.ResultId($"{Namespace}.{Class}", "also_passes"),
+                AttemptReport.ResultId($"{Namespace}.{Class}", "passes", config.Target.Name),
+                AttemptReport.ResultId($"{Namespace}.{Class}", "also_passes", config.Target.Name),
             ],
             selection.Results.Select(result => result.Id)
         );

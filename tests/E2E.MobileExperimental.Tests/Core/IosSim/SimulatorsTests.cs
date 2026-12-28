@@ -5,6 +5,9 @@
 using E2E.MobileExperimental.Core;
 using E2E.MobileExperimental.Core.IosSim;
 using CoreCall = E2E.MobileExperimental.Core.Call;
+using CoreHid = E2E.MobileExperimental.Core.IosSim.Hid;
+using CorePasteboard = E2E.MobileExperimental.Core.IosSim.Pasteboard;
+using CorePulse = E2E.MobileExperimental.Core.IosSim.Pulse;
 using CoreWorker = E2E.MobileExperimental.Core.IosSim.Worker;
 
 namespace E2E.MobileExperimental.Tests.Core.IosSim;
@@ -21,7 +24,7 @@ public sealed class SimulatorsTests
         var call = new CoreCall("doctor", TimeSpan.FromMinutes(5), new CancelToken());
         CoreWorker.Apart(call, _ =>
         {
-            var checks = Probe.Run(null);
+            var checks = Probe.Run(null, call);
             Assert.All(checks, check =>
                 Assert.True(check.Status == DoctorStatus.Pass, $"{check.Name}: {check.Detail}")
             );
@@ -35,6 +38,22 @@ public sealed class SimulatorsTests
             Assert.True(device.IsBooted());
             Assert.NotNull(device.BootId());
             Assert.NotEmpty(device.IoDescriptors());
+            // Input, the pulse of the process that passes it on, and the clipboard, which are bound by hand too.
+            var touched = new AtomicBool();
+            var hid = CoreHid.Connect(device, touched, call);
+            hid.Click(CoreHid.Home, call);
+            CoreHid.IsSuspect(device, call); // the answer depends on what else ran on this Mac
+            using (var pulse = CorePulse.Connect(device, call))
+            {
+                pulse.Wait(call);
+            }
+
+            using (var pasteboard = CorePasteboard.Connect(device))
+            {
+                pasteboard.Write("e2e zażółć", touched, call);
+                Assert.Equal("e2e zażółć", pasteboard.Read(call));
+            }
+
             Assert.Contains(device.Apps(), app => app.Info.BundleId == "com.apple.mobilesafari");
             Assert.True(device.App("com.apple.mobilesafari").Info.System);
             Assert.True(device.Launch("com.apple.mobilesafari", [], new Dictionary<string, string>(), true) > 0);
