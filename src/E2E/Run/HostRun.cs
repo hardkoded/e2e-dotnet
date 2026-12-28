@@ -480,6 +480,8 @@ internal sealed class HostRun : IDisposable
                         )
                         .ConfigureAwait(false)
                 );
+                // What the hooks left unfinished prints ahead of their rows.
+                _runnerOutput?.Release();
                 foreach (var row in rows)
                 {
                     E2E.OutputCapture.Out.WriteLine($"{row.Label}  {row.Text}");
@@ -603,14 +605,20 @@ internal sealed class HostRun : IDisposable
     /// <summary>Stops the reporters listening to the run's events.</summary>
     public void Dispose()
     {
-        _runnerOutput?.Dispose();
-        _output?.Dispose();
-        foreach (var subscription in _subscriptions)
+        try
         {
-            subscription.Dispose();
+            _runnerOutput?.Dispose();
         }
+        finally
+        {
+            _output?.Dispose();
+            foreach (var subscription in _subscriptions)
+            {
+                subscription.Dispose();
+            }
 
-        _subscriptions.Clear();
+            _subscriptions.Clear();
+        }
     }
 
     // The class a session names as its test file; a nested class is joined with `+`, as the runtime's full name does.
@@ -619,7 +627,10 @@ internal sealed class HostRun : IDisposable
 
     private static string ModelLabel(AgentConfig agent, string model) => agent.Provider + "/" + model;
 
-    /// <summary>The reporter's <see cref="Reporter.Interactive"/>; a getter that throws is false.</summary>
+    /// <summary>
+    /// The reporter's <see cref="Reporter.Interactive"/>; a getter that throws is false. .NET-only guard, as <c>NameOf</c>'s: a property of a
+    /// reporter of the user's must not end the run.
+    /// </summary>
     internal static bool InteractiveOf(Reporter reporter)
     {
         try

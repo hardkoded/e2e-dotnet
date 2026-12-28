@@ -213,7 +213,7 @@ internal static class HostTestFilters
                         Notice = Say,
                         Collection = collection,
                         SelectionFilters = selectionFilters,
-                        Step = FilterStepAsync,
+                        Step = (name, work) => FilterStepAsync(name, config.AllSecrets, work),
                     }
                 )
                 .ConfigureAwait(false);
@@ -426,13 +426,21 @@ internal static class HostTestFilters
     }
 
     // One filter's call as the `filter` setup step: started as it begins, finished with how long it took and, for a call that did not answer, how it ended.
-    private static async Task<FilterCall> FilterStepAsync(string name, Func<Task<FilterCall>> work)
+    private static async Task<FilterCall> FilterStepAsync(
+        string name,
+        IReadOnlyList<Secret> secrets,
+        Func<Task<FilterCall>> work
+    )
     {
         var step = new FilterSetupStep(name);
         RunEvents.Emit(new SetupEvent(step, SetupState.Started));
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
-        // What a filter prints is the runner's own output.
-        using var captured = RunnerOutput.Process?.PassingAs(OutputPassing.Captured);
+        // What a filter prints is the runner's own output, redacted with the secrets of the config whose filter it is: another run fixture of
+        // the process may hold the newest claim.
+        using var output = RunnerOutput.Process is { } claimed
+            ? RunnerOutput.ClaimProcessOutput(secrets, claimed.OwnsStreams)
+            : null;
+        using var captured = output?.PassingAs(OutputPassing.Captured);
         var call = await work().ConfigureAwait(false);
         RunEvents.Emit(
             new SetupEvent(

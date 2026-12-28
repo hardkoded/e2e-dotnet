@@ -168,7 +168,9 @@ internal sealed partial class RunEventEmitter
         }
 
         var runEvent = new RunEvent(++_seq, DateTimeOffset.UtcNow, fact);
-        foreach (var subscriber in _subscribers.ToArray())
+        // The runner's printers come last, as upstream lists `runner (printing)`: a viewer that throws on this event is quarantined before they
+        // ask whether one shows the run.
+        foreach (var subscriber in _subscribers.OrderBy(each => each.Printing).ToArray())
         {
             if (_quarantined.Contains(subscriber) || (viewers && !subscriber.Viewer && !subscriber.Printing))
             {

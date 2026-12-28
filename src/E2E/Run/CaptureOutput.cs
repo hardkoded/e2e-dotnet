@@ -252,7 +252,10 @@ internal static class OutputCapture
         }
     }
 
-    /// <summary>Writes <paramref name="text"/> to the writer under the capture.</summary>
+    /// <summary>
+    /// Writes <paramref name="text"/> to the writer under the capture. .NET-only: redaction turns a write into a string of its own, and a
+    /// <see cref="TextWriter"/> may hand a line on only when it is written as a line, so text that ends a line is written as one.
+    /// </summary>
     public static void Print(TextWriter to, string text) => Pass(to, text, static (writer, said) =>
         {
             // A writer that buffers may hand a line on only when it is written as a line.

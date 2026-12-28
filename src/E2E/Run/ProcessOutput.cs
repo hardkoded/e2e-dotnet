@@ -122,10 +122,16 @@ internal sealed class RunnerOutput : IDisposable
 
     public void Dispose()
     {
-        Release();
-        lock (ClaimsGate)
+        try
         {
-            Claims.Remove(this);
+            Release();
+        }
+        finally
+        {
+            lock (ClaimsGate)
+            {
+                Claims.Remove(this);
+            }
         }
     }
 
@@ -151,14 +157,21 @@ internal sealed class RunnerOutput : IDisposable
             }
         }
 
-        if (!owned)
+        try
         {
-            OutputCapture.Print(to, text);
+            if (!owned)
+            {
+                OutputCapture.Print(to, text);
+            }
+            else if (passing == OutputPassing.Printed)
+            {
+                // Upstream's `leaveStdout`: during a run stdout holds only what a reporter prints there.
+                OutputCapture.Error.Write(text);
+            }
         }
-        else if (passing == OutputPassing.Printed)
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
         {
-            // Upstream's `leaveStdout`: during a run stdout holds only what a reporter prints there.
-            OutputCapture.Error.Write(text);
+            // .NET-only: a framework closes a test's writer when the test ends, so text held for it has nowhere to go.
         }
     }
 

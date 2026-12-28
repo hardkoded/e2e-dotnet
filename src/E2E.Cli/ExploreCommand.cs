@@ -263,8 +263,13 @@ internal static partial class ExploreCommand
         // What the config's reporters printed is told in full before the rows close the view (upstream's `endProcessOutput`).
         void Close()
         {
-            RunnerOutput.Process?.Release();
-            RunEvents.Flush();
+            // Twice: a reporter may answer the released text with an unfinished write of its own, which reaches viewers alone, so no third.
+            for (var pass = 0; pass < 2; pass++)
+            {
+                RunnerOutput.Process?.Release();
+                RunEvents.Flush();
+            }
+
             reporter.EndProcessOutput();
             reporter.Rows([]);
         }

@@ -249,8 +249,9 @@ public sealed class E2ERunRedactsWhatUserCodePrintsOutsideATestTests
         Assert.Contains("echo\n", stderr, StringComparison.Ordinal);
     }
 
+    /// <summary>Partial: the port has no test file top level, so the line it names is printed by the test body.</summary>
     [Fact]
-    public async Task Prints_output_itself_the_write_that_broke_it_included_once_the_interactive_reporter_throws()
+    public async Task Partial_Prints_output_itself_the_write_that_broke_it_included_once_the_interactive_reporter_throws()
     {
         var broken = new ActingReporter(
             "broken-view",
