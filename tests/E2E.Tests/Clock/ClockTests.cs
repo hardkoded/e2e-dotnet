@@ -8,26 +8,26 @@ using E2E.Engine;
 namespace E2E.Tests.Clock;
 
 /// <summary>
-/// Upstream's <c>tests/types/clock.ts</c> (e2e-inc/e2e#2256), the compile-time assertions for <c>browser.clock</c>: Playwright's arguments, a time as
+/// Upstream's <c>tests/types/clock.ts</c> (e2e-inc/e2e#2256), the compile-time assertions for <c>context.clock</c>: Playwright's arguments, a time as
 /// a number, string, or date and ticks as a number or string. Upstream checks them with the type checker; here the accepted calls are compiled
 /// and the refused ones are reflection checks of the public API.
 /// </summary>
 public sealed class ClockTests
 {
     // Never called: it compiles only while every accepted argument below is accepted.
-    private static void Accepted(Browser browser)
+    private static void Accepted(WebContext context)
     {
-        _ = browser.Clock.InstallAsync();
-        _ = browser.Clock.InstallAsync(
+        _ = context.Clock.InstallAsync();
+        _ = context.Clock.InstallAsync(
             new BrowserClockInstallOptions { Time = new DateTimeOffset(2024, 2, 2, 8, 0, 0, TimeSpan.Zero) }
         );
-        _ = browser.Clock.InstallAsync(new BrowserClockInstallOptions { Time = "2024-02-02T08:00:00" });
-        _ = browser.Clock.PauseAtAsync(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-        _ = browser.Clock.RunForAsync("01:30");
-        _ = browser.Clock.FastForwardAsync(1000);
-        _ = browser.Clock.SetFixedTimeAsync(DateTimeOffset.UtcNow);
-        _ = browser.Clock.SetSystemTimeAsync("2024-02-02");
-        _ = browser.Clock.ResumeAsync();
+        _ = context.Clock.InstallAsync(new BrowserClockInstallOptions { Time = "2024-02-02T08:00:00" });
+        _ = context.Clock.PauseAtAsync(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        _ = context.Clock.RunForAsync("01:30");
+        _ = context.Clock.FastForwardAsync(1000);
+        _ = context.Clock.SetFixedTimeAsync(DateTimeOffset.UtcNow);
+        _ = context.Clock.SetSystemTimeAsync("2024-02-02");
+        _ = context.Clock.ResumeAsync();
     }
 
     [Fact]

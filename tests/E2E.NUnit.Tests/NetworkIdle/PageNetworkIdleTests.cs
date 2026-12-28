@@ -9,7 +9,7 @@ namespace E2E.NUnit.Tests.NetworkIdle;
 
 /// <summary>
 /// <c>test.describe('page network idle')</c> of upstream's <c>apps/testbed/tests/network-idle.e2e.ts</c> (Playwright's
-/// <c>page-network-idle.spec.ts</c>), where <c>page.setContent(html, { waitUntil })</c> is <c>Browser.GotoAsync(Content(html), ...)</c>
+/// <c>page-network-idle.spec.ts</c>), where <c>page.setContent(html, { waitUntil })</c> is <c>WebContext.GotoAsync(Content(html), ...)</c>
 /// and a request the server holds is one a route holds. Not ported, as upstream: should wait for networkidle in waitForNavigation
 /// (no <c>waitForNavigation</c>), should wait for networkidle when navigating iframe (no <c>frame.goto</c>), should wait for networkidle
 /// from the popup (no popup event and <c>waitForLoadState</c>).

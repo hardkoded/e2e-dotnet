@@ -10,7 +10,7 @@ namespace E2E.NUnit.Tests.Clock;
 
 /// <summary>
 /// Upstream's <c>apps/testbed/tests/clock.e2e.ts</c> (<c>describe('browser.clock')</c>, e2e-inc/e2e#2256), against the playground's <c>/clock</c> page:
-/// everything on it runs on the page's time, and <c>Browser.Clock</c> makes each of them deterministic.
+/// everything on it runs on the page's time, and <c>WebContext.Clock</c> makes each of them deterministic.
 /// </summary>
 public sealed class BrowserClockTests : E2ETest
 {
