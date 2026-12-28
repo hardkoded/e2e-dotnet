@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.Text.RegularExpressions;
 using E2E.Engine;
 using E2E.Tests.AgentAct;
 
@@ -13,6 +14,99 @@ namespace E2E.Tests.AgentTraceCache;
 /// </summary>
 public sealed class TraceCacheEditedChecksGuardTheOriginalActionsTests
 {
+    [Theory]
+    [InlineData("0", 0)]
+    [InlineData("3", 2)]
+    public async Task Prevents_another_tap_when_a_check_for_expected_disagrees_with_the_flow(string expected, int taps)
+    {
+        var directory = TwoTapCounter.NewDirectory();
+        var dispatched = 0;
+        var world = new DocumentWorld().Map("/", page =>
+        {
+            var count = 0;
+            var counter = page.Status("Counter");
+            counter.Text = "0";
+            page.Button("Increment", () =>
+            {
+                dispatched++;
+                counter.Text = (++count).ToString(CultureInfo.InvariantCulture);
+            });
+        });
+        async Task<(StepRecord Step, Exception? Error)> RunAsync(IStepExecutor executor, bool strict)
+        {
+            await using var session = await E2ESession.StartAsync(
+                new E2ESessionOptions
+                {
+                    Definition = DocumentEngine.Create(world),
+                    AgentExecutor = executor,
+                    BaseUrl = "https://counter.test",
+                    Cache = new FileStepCache(directory),
+                    CacheEnabled = true,
+                    CacheMode = CacheMode.ReadWrite,
+                    CacheStrict = strict,
+                    TestTitle = TwoTapCounter.Title,
+                    ActionTimeout = TimeSpan.FromMilliseconds(300),
+                    AssertionTimeout = TimeSpan.FromMilliseconds(300),
+                }
+            );
+            await session.Screen.NavigateAsync("/");
+            var error = await Record.ExceptionAsync(() => session.Agent.ActAsync(TwoTapCounter.Instruction));
+            if (error is null)
+            {
+                session.Complete();
+            }
+            else
+            {
+                session.Complete(error);
+            }
+
+            return (Assert.Single(session.StepRecords, step => step.Api == "agent.act"), error);
+        }
+
+        var original = TwoTapCounter.Executor(new TwoTapCounter.ExecutorRecord());
+        Assert.Null((await RunAsync(original, strict: false)).Error);
+        var file = Assert.Single(Directory.GetFiles(directory, RecordingFiles.Pattern));
+        var document = File.ReadAllText(file);
+        Assert.Contains("prompt: increment the counter twice", document, StringComparison.Ordinal);
+        var edited = Regex.Replace(
+            document.Replace(
+                "prompt: increment the counter twice",
+                "prompt: increment the counter ten times",
+                StringComparison.Ordinal
+            ),
+            "expected: \"2\"",
+            $"expected: \"{expected}\"",
+            RegexOptions.None,
+            TimeSpan.FromSeconds(5)
+        );
+        Assert.Contains($"expected: \"{expected}\"", edited, StringComparison.Ordinal);
+        File.WriteAllText(file, edited);
+
+        dispatched = 0;
+        var (strict, strictError) = await RunAsync(original, strict: true);
+        Assert.Equal("REPLAY_STALE", Assert.IsType<AgentException>(strictError).Code);
+        Assert.Equal(("end-mismatch", taps), (strict.Cache?.Reason, strict.Cache?.ReplayedActions));
+        Assert.Equal(taps, dispatched);
+
+        dispatched = 0;
+        var tapsAgain = new TestExecutor("two-tap-executor", async (context, cancellationToken) =>
+        {
+            Assert.Equal(TwoTapCounter.Instruction, context.Step.Instruction);
+            Assert.Null(context.RecordChecks);
+            var screen = await context.ObserveAsync(cancellationToken: cancellationToken);
+            await context.Actions.TapAsync(
+                ExecutorKit.TargetFor(screen.Text, "button \"Increment\""),
+                cancellationToken
+            );
+            return ExecutorKit.Passed("tapped again");
+        }) { Version = "test" };
+        var (outcome, outcomeError) = await RunAsync(tapsAgain, strict: false);
+        Assert.Equal("POLICY_DENIED", Assert.IsType<AgentException>(outcomeError).Code);
+        Assert.Contains("Edited recording preserved", outcome.Cache?.Detail, StringComparison.Ordinal);
+        Assert.Equal(taps, dispatched);
+        Assert.Equal(edited, File.ReadAllText(file));
+    }
+
     [Fact]
     public async Task Asks_to_fix_or_delete_an_edited_recording_that_is_no_longer_valid_and_leaves_it_in_place()
     {

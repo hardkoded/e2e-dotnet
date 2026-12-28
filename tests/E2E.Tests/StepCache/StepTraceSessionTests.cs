@@ -676,6 +676,53 @@ public sealed class StepTraceSessionTests
         Assert.Empty(cache.Written);
     }
 
+    [Fact]
+    public async Task Names_the_check_it_rejects_with_a_reason_of_its_own_for_each_cause()
+    {
+        SemanticNode Twin(string id) => N(id, role: "button", name: "Set up", testId: "setup");
+        var cell = N("cell", role: "cell", text: "Paid");
+        SemanticNode[] screen =
+        [
+            SavedMarker,
+            N("password", role: "textbox", name: "Password") with
+            {
+                InputPurpose = "password",
+            },
+            Twin("t1"),
+            Twin("t2"),
+            N("row", role: "row", children: [cell]),
+            cell,
+            N("order", text: "Order #15086 confirmed"),
+        ];
+        var host = MakeHost(["/settings", "/settings"], [], screen);
+        var session = MakeSession(NoEntry(), host);
+        await session.BeginAsync();
+        session.Record(new RecordedAction { Kind = "pressKey", Key = "Enter" });
+        host.Latest = await host.ObserveAsync(SettleMode.Raw);
+        const string saved = """{ "node": "m1", "check": "exact", "expected": "saved" }""";
+        string[] bad =
+        [
+            """{ "node": "m1", "check": "exact", "expected": "saved", "testId": "marker" }""",
+            """{ "node": "m1", "check": "hidden" }""",
+            """{ "node": "gone", "check": "visible" }""",
+            """{ "node": "password", "check": "visible" }""",
+            """{ "node": "t1", "check": "visible" }""",
+            """{ "node": "cell", "check": "exact", "expected": "Paid" }""",
+            """{ "node": "order", "check": "pattern", "expected": "Order #{integer} confirmed" }""",
+            """{ "role": "status", "name": "Marker", "check": "exact" }""",
+        ];
+
+        var rejections = bad.Select(item => session.RecordChecks(Proposal($"[{saved}, {item}]")).Rejection).ToList();
+
+        foreach (var rejection in rejections.SkipLast(1))
+        {
+            Assert.StartsWith("verify[1] ", rejection, StringComparison.Ordinal);
+        }
+
+        Assert.StartsWith("verify[1].expected: ", rejections[^1], StringComparison.Ordinal);
+        Assert.Equal(rejections.Count, rejections.Distinct(StringComparer.Ordinal).Count());
+    }
+
     [Theory]
     [InlineData("/home")]
     [InlineData("/billing")]

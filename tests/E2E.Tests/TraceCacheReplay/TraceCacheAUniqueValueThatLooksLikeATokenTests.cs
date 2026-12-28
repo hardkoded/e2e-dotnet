@@ -40,9 +40,14 @@ public sealed class TraceCacheAUniqueValueThatLooksLikeATokenTests
             [],
             first.Where(flow => flow.Error is not null).Select(flow => flow.Title + ": " + flow.Error!.Message)
         );
-        var entry = Assert.Single(EntriesFor(directory, "creates a company"));
+        var (file, entry) = Assert.Single(ReadEntries(directory));
         var check = Assert.Single(entry.Verify!);
         Assert.Equal(("heading", "{{param:/name}}", "visible"), (check.Role, check.Name, check.Check));
+
+        // A recording saved before steps with a unique() value stopped keeping the agent's summary.
+        var quoting = entry.Copy();
+        quoting.Summary = "Created User-9f3a1c2e.";
+        Assert.NotNull(new FileStepCache(directory).Write(RecordingFiles.KeyOf(file), quoting));
 
         var calls = new Counter();
         var strict = await RunAsync(
@@ -58,6 +63,9 @@ public sealed class TraceCacheAUniqueValueThatLooksLikeATokenTests
             strict.Where(flow => flow.Error is not null).Select(flow => flow.Title + ": " + flow.Error!.Message)
         );
         Assert.Equal(0, calls.Value);
-        ExpectReplayed(Assert.Single(Assert.Single(strict).ActSteps), 2);
+        var replayed = Assert.Single(Assert.Single(strict).ActSteps);
+        ExpectReplayed(replayed, 2);
+        Assert.Contains("recorded verdict", replayed.Explanation, StringComparison.Ordinal);
+        Assert.DoesNotContain("User-9f3a1c2e", replayed.Explanation, StringComparison.Ordinal);
     }
 }
