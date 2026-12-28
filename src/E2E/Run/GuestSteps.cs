@@ -100,7 +100,7 @@ internal interface IGuestSeat<in TOpened, out TTaken>
 
 /// <summary>A context <see cref="Context.CreateAsync"/> makes, as the attempt seats its session. Upstream's <c>MadeGuest</c> (<c>run/guest-steps.ts</c>).</summary>
 /// <param name="Name">The context's name, which its steps are told under.</param>
-/// <param name="Key">What its files are named after: the name, told apart from a context that had the name before it (<c>MadeContexts</c>).</param>
+/// <param name="Key">What its files are named after: the name, except a Windows device name or one with a trailing dot (<c>MadeContexts</c>).</param>
 internal record MadeGuest(string Name, string Key);
 
 /// <summary>What an attempt offers the contexts a test makes beside its own with <see cref="Context.CreateAsync"/>. Upstream's <c>AttemptGuests</c> (<c>run/guest-steps.ts</c>).</summary>

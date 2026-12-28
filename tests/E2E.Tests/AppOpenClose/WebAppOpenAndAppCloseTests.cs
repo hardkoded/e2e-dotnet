@@ -86,7 +86,8 @@ public sealed class WebAppOpenAndAppCloseTests : IAsyncLifetime
             var session = await E2ESession.StartAsync(
                 new E2ESessionOptions
                 {
-                    EngineHandle = EngineHandleAdapter.ToHandle(new WebEngineAdapter()),
+                    Definition = EngineDefinitions.Of(WebEngine.Create()),
+                    HookApp = HookApps.At(_url),
                     BaseUrl = _url,
                     TestTitle = "closed while recording",
                     Video = new ResolvedRecording(RecordingMode.On, RecordingSource.Test),

@@ -9,13 +9,72 @@ using R = E2E.Reports;
 
 namespace E2E.Tests.ContextCreate;
 
-/// <summary>Upstream: packages/e2e/tests/integration/context-create.test.ts, describe('a create() made again after it failed to open').</summary>
-public sealed class ACreateMadeAgainAfterItFailedToOpenTests
+/// <summary>Upstream: packages/e2e/tests/integration/context-create.test.ts, describe('a retry after launch() failed').</summary>
+public sealed class ARetryAfterCreateFailedTests
 {
     [Fact]
-    public async Task Keys_the_context_that_opened_as_the_first_of_its_name_its_recordings_and_its_video()
+    public async Task Reserves_the_name_when_the_engine_started_recording_before_client_setup_failed()
     {
-        const string title = "makes a context again after its first opening failed";
+        const string title = "failed setup";
+        string? rejected = null;
+        string? retried = null;
+        var engine = new FakeScreensEngine(
+            new FakeEngineBehavior
+            {
+                Video = true,
+                ReplayProfile = overrides =>
+                    overrides is null ? null : throw new InvalidOperationException("profile rejected"),
+            }
+        );
+        var project = RunProject.CreateProject();
+        try
+        {
+            var outcome = await RunProject.RunExistingAsync(
+                project,
+                new RunProjectOptions
+                {
+                    Tests = [new InMemoryTest(title, async session =>
+                        {
+                            var context = session.Context.Context!;
+                            rejected = (
+                                await Assert.ThrowsAnyAsync<Exception>(() =>
+                                    context.CreateAsync(
+                                        new ContextOptions
+                                        {
+                                            Name = "alice",
+                                            Overrides = new Dictionary<string, string> { ["locale"] = "invalid" },
+                                        }
+                                    )
+                                )
+                            ).Message;
+                            retried = (
+                                await Assert.ThrowsAnyAsync<Exception>(() =>
+                                    context.CreateAsync(new ContextOptions { Name = "alice" })
+                                )
+                            ).Message;
+                        })],
+                    EngineHandle = engine.Handle,
+                    Config = """{ "video": "on", "cache": { "mode": "read-write" } }""",
+                }
+            );
+            var attempt = RunProject.ResultByTitle(outcome, title).Attempts[0];
+            Assert.True(attempt.Status == R.AttemptStatus.Passed, attempt.Error?.Code + ": " + attempt.Error?.Message);
+            Assert.Contains("profile rejected", rejected, StringComparison.Ordinal);
+            Assert.Contains("already used the name", retried, StringComparison.Ordinal);
+            Assert.Single(attempt.Artifacts, artifact =>
+                artifact.Actor == "alice" && artifact.Kind == R.ArtifactKind.Video
+            );
+        }
+        finally
+        {
+            project.Cleanup();
+        }
+    }
+
+    [Fact]
+    public async Task Saves_recordings_and_video_only_for_the_client_that_opened()
+    {
+        const string title = "retries a failed opening with the same name";
         string? retried = null;
         var engine = new FakeScreensEngine(
             new FakeEngineBehavior
@@ -82,65 +141,6 @@ public sealed class ACreateMadeAgainAfterItFailedToOpenTests
                     .Artifacts.Where(artifact => artifact.Kind == R.ArtifactKind.Video && artifact.Actor is not null)
                     .Select(artifact => Path.GetFileName(artifact.Path))
                     .ToList()
-            );
-        }
-        finally
-        {
-            project.Cleanup();
-        }
-    }
-
-    [Fact]
-    public async Task Reserves_the_name_when_the_engine_started_recording_before_client_setup_failed()
-    {
-        const string title = "failed setup";
-        string? rejected = null;
-        string? retried = null;
-        var engine = new FakeScreensEngine(
-            new FakeEngineBehavior
-            {
-                Video = true,
-                ReplayProfile = overrides =>
-                    overrides is null ? null : throw new InvalidOperationException("profile rejected"),
-            }
-        );
-        var project = RunProject.CreateProject();
-        try
-        {
-            var outcome = await RunProject.RunExistingAsync(
-                project,
-                new RunProjectOptions
-                {
-                    Tests = [new InMemoryTest(title, async session =>
-                        {
-                            var context = session.Context.Context!;
-                            rejected = (
-                                await Assert.ThrowsAnyAsync<Exception>(() =>
-                                    context.CreateAsync(
-                                        new ContextOptions
-                                        {
-                                            Name = "alice",
-                                            Overrides = new Dictionary<string, string> { ["locale"] = "invalid" },
-                                        }
-                                    )
-                                )
-                            ).Message;
-                            retried = (
-                                await Assert.ThrowsAnyAsync<Exception>(() =>
-                                    context.CreateAsync(new ContextOptions { Name = "alice" })
-                                )
-                            ).Message;
-                        })],
-                    EngineHandle = engine.Handle,
-                    Config = """{ "video": "on", "cache": { "mode": "read-write" } }""",
-                }
-            );
-            var attempt = RunProject.ResultByTitle(outcome, title).Attempts[0];
-            Assert.True(attempt.Status == R.AttemptStatus.Passed, attempt.Error?.Code + ": " + attempt.Error?.Message);
-            Assert.Contains("profile rejected", rejected, StringComparison.Ordinal);
-            Assert.Contains("already used the name", retried, StringComparison.Ordinal);
-            Assert.Single(attempt.Artifacts, artifact =>
-                artifact.Actor == "alice" && artifact.Kind == R.ArtifactKind.Video
             );
         }
         finally

@@ -79,7 +79,34 @@ internal sealed class DriverLink(Func<Action<string, double>?> timing, TimeProvi
         return pending;
     }
 
+    /// <summary>.NET-only: <see cref="Timed{T}(string, Task{T})"/> for a task with no value.</summary>
+    public Task Timed(string phase, Task pending)
+    {
+        ArgumentNullException.ThrowIfNull(pending);
+        if (timing() is not { } report)
+        {
+            return pending;
+        }
+
+        var start = _time.GetTimestamp();
+        _ = pending.ContinueWith(
+            _ => TellHarness(() => report($"mobile.{phase}", _time.GetElapsedTime(start).TotalMilliseconds)),
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default
+        );
+        return pending;
+    }
+
     public Task<T> Track<T>(Task<T> pending)
+    {
+        ArgumentNullException.ThrowIfNull(pending);
+        Track((Task)pending);
+        return pending;
+    }
+
+    /// <summary>.NET-only: <see cref="Track{T}(Task{T})"/> for a task with no value.</summary>
+    public Task Track(Task pending)
     {
         ArgumentNullException.ThrowIfNull(pending);
         lock (_gate)
