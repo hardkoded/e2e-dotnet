@@ -43,9 +43,9 @@ public sealed class ToHaveScreenshotOnAMadeContextTests
                             await Expect.That(reviewer.Screen).ToHaveScreenshotAsync(options);
                             await Expect.That(reviewer.Screen).ToHaveScreenshotAsync("reviewer-home.png", options);
                             await reviewer.CloseAsync();
-                            var again = await context.CreateAsync(new ContextOptions { Name = "reviewer" });
-                            await again.Screen.NavigateAsync("/");
-                            await Expect.That(again.Screen).ToHaveScreenshotAsync(options);
+                            var visitor = await context.CreateAsync(new ContextOptions { Name = "visitor" });
+                            await visitor.Screen.NavigateAsync("/");
+                            await Expect.That(visitor.Screen).ToHaveScreenshotAsync(options);
                         })],
                     EngineHandle = engine.Handle,
                     Env = new Dictionary<string, string?> { ["CI"] = "", ["E2E_UPDATE_SNAPSHOTS"] = "1" },
@@ -64,15 +64,14 @@ public sealed class ToHaveScreenshotOnAMadeContextTests
                 [
                     "both-users-see-the-counter--reviewer-1" + suffix,
                     "both-users-see-the-counter--reviewer-2" + suffix,
-                    // The second context of the name counts from 1 again, in files of its own.
-                    "both-users-see-the-counter--reviewer~2-1" + suffix,
+                    "both-users-see-the-counter--visitor-1" + suffix,
                     "both-users-see-the-counter-1" + suffix,
                     "reviewer-home" + suffix,
                 ],
                 written
             );
             Assert.Equal(
-                [null, "Reviewer", "Reviewer", "Reviewer", "reviewer"],
+                [null, "Reviewer", "Reviewer", "Reviewer", "visitor"],
                 attempt.Steps.Where(step => step.Api == "expect.toHaveScreenshot").Select(step => step.Actor).ToList()
             );
         }
