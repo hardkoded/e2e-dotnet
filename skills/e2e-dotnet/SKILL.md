@@ -191,17 +191,16 @@ of either cancels the other, is a run error, and no test runs.
   large result of shared objects is `INVALID_ARGUMENT`. A result that nests
   deeper than 512 levels is read without a depth limit when the target is a
   `JsonElement`, `object`, or `JsonNode`; a typed target is bounded at 512
-  levels, so a result nested deeper fails with `EVALUATE_FAILED`. An
-  observation of a web page nested deeper than 1000 JSON levels fails to read. A
-  class instance or an object with a custom prototype is `INVALID_ARGUMENT`:
-  copy the fields you need into a plain object. A lone surrogate in an
-  argument, also inside a parsed `JsonNode` or `JsonElement`, reaches the page
-  as it is. A
+  levels, so a result nested deeper fails with `EVALUATE_FAILED`. A class
+  instance or an object with a custom prototype is `INVALID_ARGUMENT`: copy the
+  fields you need into a plain object. A lone surrogate in an argument, also
+  inside a parsed `JsonNode` or `JsonElement`, reaches the page as it is. A
   `WaitForRequestAsync` result, and a tracked request once it settles, change to
   the request a route's `ContinueAsync` sent. After a local Chromium crash,
   `App.OpenAsync()` or `Screen.NavigateAsync()` launches a fresh browser with
   empty cookies and storage. `Clock.PauseAtAsync` keeps a `SetFixedTimeAsync` time on an open page.
   `performance.mark` and `measure` are timed on the clock.
+  An observation of a web page nested deeper than 1000 JSON levels fails to read.
 - **Requests after the fact:** `await using var calls = await WebContext.TrackRequestsAsync("**/api/orders")`
   before the action, then `await calls.WaitForAsync()`, `calls.Count`, or
   `calls.Requests()` after it. Use it for call counts and request bodies instead
