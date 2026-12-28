@@ -179,7 +179,7 @@ public sealed class SupportHelpersTests
     [Theory]
     [InlineData("caller cancels")]
     [InlineData("budget ends")]
-    public async Task Aborts_the_call_in_flight_when_how_and_reports_the_partial_input(string how)
+    public async Task Aborts_the_call_in_flight_when_the_how_and_reports_the_partial_input(string how)
     {
         var time = new FakeTimeProvider();
         using var caller = new CancellationTokenSource();
