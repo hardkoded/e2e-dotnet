@@ -166,6 +166,8 @@ public override void OnEvent(RunEvent runEvent)
   in `OnRunFinishedAsync` or `ReportFilesAsync` is redacted and not told.
   What a timer or a task a reporter started prints after the run is redacted too.
   The line saying a reporter threw is redacted and told as its other output is.
+  What is printed after the run, and the warning for a failed
+  `OnRunFinishedAsync` or `ReportFilesAsync`, is redacted and not told.
 - Redaction follows a value across writes within one of those cases only: do not
   write one secret in pieces from the handling of different kinds of event.
 - `e2e explore` owns its console: what a reporter prints there shows under a

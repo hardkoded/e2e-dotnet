@@ -156,18 +156,24 @@ internal sealed class RunnerOutput : IDisposable
     {
         try
         {
-            Release();
+            // One hold, so a write lands either before the release, which flushes its tail, or after the flag, which keeps it until exit.
+            lock (_gate)
+            {
+                try
+                {
+                    Release();
+                }
+                finally
+                {
+                    _disposed = true;
+                }
+            }
         }
         finally
         {
             lock (ClaimsGate)
             {
                 Claims.Remove(this);
-            }
-
-            lock (_gate)
-            {
-                _disposed = true;
             }
         }
     }
