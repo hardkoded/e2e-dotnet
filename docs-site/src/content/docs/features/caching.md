@@ -142,6 +142,7 @@ e2e cache clear   # delete every recording
 
 - A recording with no test or target prints `-` in that column.
 - A recording the store cannot read is listed on stderr with the reason, such as `invalid YAML at line 3, column 1`, and a run treats it as a miss. The text of the file is not printed.
+- A hand-edited recording with an invalid check is listed with the field and the rule it broke, such as `invalid verify[0].expected: must be a quoted string`. The step's cache detail and the `REPLAY_STALE` error say the same. The value is not printed.
 - A `cache.store` of your own is code, never in `e2e.config.json`, so the command reads files only and has nothing to refuse (upstream exits 2 for a custom store).
 
 ## Trace page

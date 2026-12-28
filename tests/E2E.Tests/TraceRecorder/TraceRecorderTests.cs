@@ -76,7 +76,7 @@ public sealed class TraceRecorderTests
 
     /// <summary>
     /// The entry written to a store and read back, which upstream's <c>readTraceEntry(JSON.parse(JSON.stringify(buildTraceEntry(trace))))</c> does
-    /// in one step. The read-back must also pass <see cref="TraceRead.ReadTraceEntry(CacheEntry?)"/>, so every round trip is checked by the reader.
+    /// in one step. The read-back must also pass <see cref="TraceRead.ReadTraceEntry(CacheEntry?, Action{string}?)"/>, so every round trip is checked by the reader.
     /// </summary>
     internal static CacheEntry RoundTrip(CacheEntry entry)
     {
@@ -199,7 +199,7 @@ public sealed class TraceRecorderTests
         Assert.Null(recorder.Finalize(Step, "/settings", "/settings", verify: verify));
     }
 
-    /// <summary>Upstream's "always finalizes into a trace the reader accepts": the round trip reads through <see cref="TraceRead.ReadTraceEntry(CacheEntry?)"/>.</summary>
+    /// <summary>Upstream's "always finalizes into a trace the reader accepts": the round trip reads through <see cref="TraceRead.ReadTraceEntry(CacheEntry?, Action{string}?)"/>.</summary>
     [Fact]
     public void Always_finalizes_into_a_trace_the_reader_accepts()
     {
