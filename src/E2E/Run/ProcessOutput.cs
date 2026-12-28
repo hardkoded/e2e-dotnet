@@ -171,7 +171,8 @@ internal sealed class RunnerOutput : IDisposable
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException)
         {
-            // .NET-only: a framework closes a test's writer when the test ends, so text held for it has nowhere to go.
+            // .NET-only: a framework closes a test's writer when the test ends, so text held for it goes to stderr, redacted like the rest.
+            OutputCapture.Error.Write(text);
         }
     }
 
