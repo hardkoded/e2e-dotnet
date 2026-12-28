@@ -41,7 +41,12 @@ public sealed class VideoArtifactsTests : IDisposable
         var video = Assert.IsType<SessionVideoSegmentFile>(Assert.Single(kept));
         Assert.Matches(@"^video/001\.webm$", video.Path);
         Assert.True(DateTimeOffset.TryParse(video.StartedAt, System.Globalization.CultureInfo.InvariantCulture, out _));
-        var file = Path.Combine(_results, AttemptReport.ResultSegmentOf(null, "taps a node"), "attempt-1", video.Path);
+        var file = Path.Combine(
+            _results,
+            AttemptReport.ResultSegmentOf(null, "taps a node", "fake"),
+            "attempt-1",
+            video.Path
+        );
         Assert.Equal(8, new FileInfo(file).Length);
         Assert.Equal(["startVideo", "stopVideo"], fake.Operations);
     }
@@ -77,7 +82,7 @@ public sealed class VideoArtifactsTests : IDisposable
         // The passing attempt's recording was written, then removed with its verdict.
         Assert.Empty(
             Directory.GetFiles(
-                Path.Combine(_results, AttemptReport.ResultSegmentOf(null, "taps a node")),
+                Path.Combine(_results, AttemptReport.ResultSegmentOf(null, "taps a node", "fake")),
                 "001.webm",
                 SearchOption.AllDirectories
             )
@@ -87,7 +92,12 @@ public sealed class VideoArtifactsTests : IDisposable
         );
         Assert.True(
             File.Exists(
-                Path.Combine(_results, AttemptReport.ResultSegmentOf(null, "fails on purpose"), "attempt-1", kept.Path)
+                Path.Combine(
+                    _results,
+                    AttemptReport.ResultSegmentOf(null, "fails on purpose", "fake"),
+                    "attempt-1",
+                    kept.Path
+                )
             )
         );
     }

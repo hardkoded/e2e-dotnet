@@ -756,12 +756,25 @@ Every run applies them, with or without a test filter. A skipped test starts no
 session, and `report.json` lists it as skipped and not selected. The platform is
 the one the test's engine reports.
 
-With several targets, a class names its own by overriding `E2EFixture.TargetName`.
-A run fixture (`E2ERunFixture`) builds each class once to read it, so the plan and
-reports use that target. It builds only a class whose constructor takes no
-arguments or only interfaces (passed null); other classes are planned on
-`E2E_TARGET`, else the first target. A setup test and the tests that restore its
-session must run on the same target (`COLLECTION_ERROR` otherwise).
+With several targets, a class names its own by overriding `E2EFixture.TargetName`,
+or reads it from a constructor argument the framework passes it (NUnit's
+`[TestFixture(...)]` and `[TestFixtureSource]`, TUnit's `[Arguments]` and data
+sources, or the type a generic class was closed with). The built instance's
+`TargetName` decides where its tests run, so the framework builds and runs the
+class once per target; a run fixture (`E2ERunFixture`) builds it with each set
+of arguments to read the plan. Each attempt's result row and artifact directory
+name its target, so one test on two targets keeps two rows and two artifact
+directories; a test left out on every target keeps one skipped row per target,
+with no attempts or artifacts.
+
+An xUnit class, collection, or assembly fixture is not built a second time, and
+a TUnit data source's objects are not passed again: the constructor gets null
+for them. The plan shows what such an instance answers, and test selection keeps
+its tests on every target, so do not read the target from those objects. A class
+that cannot be built this way is planned on the default target (`E2E_TARGET`,
+else the first target), selected on every target, and still runs on its own. A
+setup test and the tests that restore its session must run on the same target
+(`COLLECTION_ERROR` otherwise).
 
 ```csharp
 [Targets("chromium")]

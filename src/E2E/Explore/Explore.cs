@@ -138,7 +138,8 @@ public sealed class ExploreOptions
     /// Receives this exploration's run events as they happen: the run's start, the notices decided before it as notices of the run
     /// (unless <see cref="Notice"/> takes them), an <see cref="ExploreEvent"/> for each planning decision, step, and finding, the test's
     /// own events, and <c>run-finished</c> last. It must not block; a sink that throws is called no more and does not fail the run. A call
-    /// that throws (a cancel, or an app or engine that fails to start) sends no <c>run-finished</c>. Upstream's <c>onEvent</c>.
+    /// that throws (a cancel, or an app or engine that fails to start) sends no <c>run-finished</c>. What it prints is yours and is written
+    /// as it is, not redacted. Upstream's <c>onEvent</c>.
     /// </summary>
     public Action<RunEvent>? OnEvent { get; init; }
 
