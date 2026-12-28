@@ -2721,7 +2721,7 @@ internal sealed class AttemptScope : ISecretFillRuntime
     public string? Actor { get; init; }
 
     /// <summary>The replay cache of a made context's agent steps, given by the test that made it (upstream's <c>environment.cache</c>); null when its cache is off.</summary>
-    public AgentCacheContext? AgentCache { get; init; }
+    public AgentCacheContext? AgentCache { get; set; }
 
     /// <summary>The cache context of one act of this attempt, or null when its cache is off: the store and mode the attempt resolved, and its key claims. A made context's is the test's.</summary>
     internal AgentCacheContext? ActCache() =>
