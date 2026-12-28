@@ -81,26 +81,49 @@ internal static class Options
         }
 
         allowed ??= typeof(ActionOptions);
-        if (options.GetType() == allowed)
+        if (UnknownMember(options, allowed) is { } name)
+        {
+            throw new TestException("INVALID_ARGUMENT", $"{api}() has unknown option \"{name}\"");
+        }
+    }
+
+    /// <summary>
+    /// Upstream's <c>rejectUnknownKeys</c> with <c>INVALID_ARGUMENT</c>, whose message names <paramref name="label"/>, the key, and the nearest
+    /// of <paramref name="keys"/> or all of them. The unknown key of a typed object is a member <paramref name="allowed"/> does not declare.
+    /// </summary>
+    internal static void RejectUnknownKeys(string label, object? value, Type allowed, IReadOnlyList<string> keys)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(label);
+        ArgumentNullException.ThrowIfNull(allowed);
+        ArgumentNullException.ThrowIfNull(keys);
+        if (value is null || UnknownMember(value, allowed) is not { } key)
         {
             return;
+        }
+
+        var hint = Suggestions.DidYouMean(key, keys);
+        throw new TestException(
+            "INVALID_ARGUMENT",
+            $"{label} has unknown key \"{key}\"{(hint.Length == 0 ? "; expected one of " + string.Join(", ", keys) : hint)}"
+        );
+    }
+
+    /// <summary>The first member set on <paramref name="options"/> that <paramref name="allowed"/> does not declare, in camel case, or null.</summary>
+    private static string? UnknownMember(object options, Type allowed)
+    {
+        if (options.GetType() == allowed)
+        {
+            return null;
         }
 
         var known = allowed
             .GetProperties(BindingFlags.Public | BindingFlags.Instance)
             .Select(property => property.Name)
-            .ToHashSet();
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var extra = options
             .GetType()
             .GetProperties(BindingFlags.Public | BindingFlags.Instance)
             .FirstOrDefault(property => !known.Contains(property.Name) && property.GetValue(options) is not null);
-        if (extra is null)
-        {
-            // Nothing beyond the allowed members is set: nothing to refuse.
-            return;
-        }
-
-        var name = char.ToLowerInvariant(extra.Name[0]) + extra.Name[1..];
-        throw new TestException("INVALID_ARGUMENT", $"{api}() has unknown option \"{name}\"");
+        return extra is null ? null : char.ToLowerInvariant(extra.Name[0]) + extra.Name[1..];
     }
 }

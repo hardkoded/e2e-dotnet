@@ -405,9 +405,11 @@ public abstract class E2EFixture
     /// <summary>
     /// Each test with the target its fixture runs it on, and why its <c>[Platforms]</c> or <c>[Targets]</c> keep it off that one (upstream's
     /// collection pairs a test with its targets, and <c>select</c> leaves an off-target pair out of the plan). Only a config with several
-    /// targets, or a test that names platforms or targets, needs the fixture to be asked, and each class is built once for that. A class whose
-    /// constructor takes anything but interfaces (which get null), or that cannot answer, leaves its tests unplaced: they are planned on
-    /// an unknown target: planned on the default one, selected on every one, and judged again as they start. .NET-only.
+    /// targets, or a test that names platforms or targets, needs the fixture to be asked. A class is built once with each set of arguments
+    /// the framework passes it (<see cref="DiscoveredTest.Constructions"/>), and a test comes once for each target those name. With no
+    /// arguments, a class whose constructor takes anything but interfaces (which get null) cannot be built. When any instance cannot be
+    /// listed, built or asked, its test stays unplaced, since the others name only some of its targets: on an unknown target, planned on the
+    /// default one, selected on every one, and judged again as it starts. .NET-only.
     /// </summary>
     internal static async Task<IReadOnlyList<DiscoveredTest>> PlaceAsync(
         IReadOnlyList<DiscoveredTest> discovered,
@@ -416,47 +418,122 @@ public abstract class E2EFixture
     {
         ArgumentNullException.ThrowIfNull(discovered);
         ArgumentNullException.ThrowIfNull(config);
-        var placed = discovered.ToArray();
+        var placed = new Dictionary<int, List<DiscoveredTest>>();
         var asked = Enumerable
-            .Range(0, placed.Length)
+            .Range(0, discovered.Count)
             .Where(index =>
-                placed[index] is { Fixture: not null, Method: not null } test
+                discovered[index] is { Fixture: not null, Method: not null } test
                 && (config.Targets.Count > 1 || test.Scope is { Platforms: not null } or { Targets: not null })
             )
-            .GroupBy(index => placed[index].Fixture!);
+            .GroupBy(index => discovered[index].Fixture!);
+        var unknown = new HashSet<int>();
         foreach (var tests in asked)
         {
-            if (Build(tests.Key) is not { } fixture)
+            if (ConstructionsOf(discovered[tests.First()]) is not { } constructions)
             {
                 continue;
             }
 
-            fixture.BuiltToPlan = true;
-            try
+            foreach (var arguments in constructions)
             {
-                foreach (var index in tests)
+                if (Build(tests.Key, arguments) is not { } fixture)
                 {
-                    placed[index] = Ask(fixture, placed[index]);
+                    unknown.UnionWith(tests);
+                    continue;
                 }
-            }
-            finally
-            {
-                await DisposeAsync(fixture, config).ConfigureAwait(false);
+
+                fixture.BuiltToPlan = true;
+                try
+                {
+                    foreach (var index in tests)
+                    {
+                        var answer = Ask(fixture, discovered[index]);
+                        if (answer.Target is not { } target)
+                        {
+                            unknown.Add(index);
+                            continue;
+                        }
+
+                        if (!placed.TryGetValue(index, out var answers))
+                        {
+                            placed[index] = answers = [];
+                        }
+
+                        // Two instances on one target count once; an argument can pick the engine, so one that runs the test wins.
+                        var known = answers.FindIndex(each => each.Target!.Name == target.Name);
+                        if (known < 0)
+                        {
+                            answers.Add(answer);
+                        }
+                        else if (answers[known].OffTarget is not null && answer.OffTarget is null)
+                        {
+                            answers[known] = answer;
+                        }
+                    }
+                }
+                finally
+                {
+                    await DisposeAsync(fixture, config).ConfigureAwait(false);
+                }
             }
         }
 
-        return placed;
+        return
+        [
+            .. discovered.SelectMany(
+                (test, index) =>
+                    !unknown.Contains(index) && placed.TryGetValue(index, out var answers) ? answers : [test]
+            ),
+        ];
     }
 
-    // Null arguments for interfaces (xUnit's ITestOutputHelper): a value or a class a target is chosen from would answer wrong, not fail.
-    private static E2EFixture? Build(Type fixture)
+    // The arguments of each instance to build, null arguments where the framework passes none; null when it cannot list them all.
+    private static List<object?[]?>? ConstructionsOf(DiscoveredTest test)
     {
-        var constructor = fixture
-            .GetConstructors()
-            .Where(each => each.GetParameters().All(parameter => parameter.ParameterType.IsInterface))
-            .MinBy(each => each.GetParameters().Length);
+        if (test.Constructions is null)
+        {
+            return [null];
+        }
+
         try
         {
+            if (test.Constructions() is not { } listed)
+            {
+                return null;
+            }
+
+            List<object?[]?> constructions = [.. listed];
+            return constructions.Count > 0 ? constructions : [null];
+        }
+#pragma warning disable CA1031 // The plan is an estimate: a data source that throws is the framework's to report.
+        catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning restore CA1031
+        {
+            return null;
+        }
+    }
+
+    // With no arguments, null for interfaces (xUnit's ITestOutputHelper): a value or a class a target is chosen from would answer wrong, not fail.
+    private static E2EFixture? Build(Type fixture, object?[]? arguments)
+    {
+        try
+        {
+            if (arguments is { Length: > 0 })
+            {
+                return Activator.CreateInstance(
+                        fixture,
+                        BindingFlags.Instance | BindingFlags.Public | BindingFlags.DoNotWrapExceptions,
+                        null,
+                        arguments,
+                        null
+                    ) as E2EFixture;
+            }
+
+            var constructor = fixture
+                .GetConstructors()
+                .Where(each => each.GetParameters().All(parameter => parameter.ParameterType.IsInterface))
+                .MinBy(each => each.GetParameters().Length);
+
             // Unwrapped, so a cancellation the constructor throws reaches the filter below as itself.
             return constructor?.Invoke(
                     BindingFlags.DoNotWrapExceptions,

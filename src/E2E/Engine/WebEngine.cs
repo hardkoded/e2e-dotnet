@@ -3045,9 +3045,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// <c>surface.ts</c>). Each match is read by the <c>e2e-read</c> engine in the task that finds it (<see cref="ReadSelector"/>), so a
         /// page that replaces it a frame later cannot detach it before the read. On Chromium that engine runs in the engine world
         /// (<see cref="PageWorld.UsesEngineWorld(IPage)"/>), past getters the page defines. Elsewhere it runs in the page's main world, so where
-        /// <see cref="ReadSelector.ReadsOffPage"/> allows it and the document has no closed shadow root out of reach, Playwright matches in
-        /// its utility world instead and the matches are read through their handles, the reads standing only if the query then matches the
-        /// same elements. A <c>displayValue</c> query
+        /// <see cref="ReadSelector.ReadsOffPage"/> allows it, Playwright matches in its utility world instead and the matches are read through
+        /// their handles, the reads standing only if the query then matches the same elements and the document has no closed shadow root out
+        /// of that world's reach. A <c>displayValue</c> query
         /// is filtered here by the value each element reported, so no per-node calls are needed; any <c>first</c>/<c>last</c>/<c>nth</c>
         /// on such a query then selects among those matches, and a filter placed after a position is checked on the selected element. A
         /// <c>visible</c> query drops the candidates whose hidden state the same read reported before either of those, so a position is among
@@ -3130,10 +3130,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 // .NET-only: other expressions are matched there too, closed shadow roots included through the bridge, and read the same way.
                 var locateFrame = frame.Frame ?? Page.MainFrame;
                 var offPage =
-                    !nativeState
-                    && observed is null
-                    && (inUtilityWorld ?? ReadSelector.ReadsOffPage(expression))
-                    && !await HasClosedShadowRootsAsync(expression, budget, locateFrame).ConfigureAwait(false);
+                    !nativeState && observed is null && (inUtilityWorld ?? ReadSelector.ReadsOffPage(expression));
                 var engineWorld = PageWorld.UsesEngineWorld(Page);
                 // In the engine world (Chromium) `e2e-read` is a utility-world engine too, so it reads past the page's getters in the query
                 // itself. Elsewhere it runs in the page's main world, so a match made away from that world is read by a second call.
@@ -3224,14 +3221,15 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                 )
                                 .ConfigureAwait(false)
                         : handles.Count == 0 ? default
-                        : offPage && readApart
+                        : readApart
                             ? await budget
                                 .WithinAsync(
-                                    PageWorld.ElementsFunctionAsync<System.Text.Json.JsonElement>(
+                                    PageWorld.InstalledElementsFunctionAsync<System.Text.Json.JsonElement>(
                                         handles,
-                                        ReadSelector.ReadOffPageFunction,
-                                        () => new { testIdAttribute = _testIdAttribute, elements = handles },
-                                        new { testIdAttribute = _testIdAttribute }
+                                        nativeState
+                                            ? ReadSelector.ReadElementsFunction
+                                            : ReadSelector.ReadOffPageFunction,
+                                        new { testIdAttribute = _testIdAttribute, elements = handles }
                                     )
                                 )
                                 .ConfigureAwait(false)
@@ -3239,9 +3237,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             .WithinAsync(
                                 PageWorld.ElementsFunctionAsync<System.Text.Json.JsonElement>(
                                     handles,
-                                    nativeState && readApart
-                                        ? ReadSelector.ReadElementsFunction
-                                        : ReadSelector.TakeReadsFunction,
+                                    ReadSelector.TakeReadsFunction,
                                     () =>
                                         new
                                         {
@@ -3253,13 +3249,17 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                 )
                             )
                             .ConfigureAwait(false);
-                    // .NET-only: no reads from a utility-world match means the document attached a closed shadow root since the check above,
-                    // the page removed a match, or a built-in the page replaced broke the read: locate through the main-world engines.
+                    // .NET-only: no reads from a utility-world match means the document has a closed shadow root the utility world has no
+                    // bridge to, the page removed a match, or a built-in the page replaced broke the read. With no match there is nothing to
+                    // read, so the closed roots are asked for on their own. Either way, locate through the main-world engines.
                     if (
                         offPage
                         && readApart
-                        && handles!.Count > 0
-                        && json.ValueKind != System.Text.Json.JsonValueKind.Array
+                        && (
+                            handles!.Count > 0
+                                ? json.ValueKind != System.Text.Json.JsonValueKind.Array
+                                : await HasClosedShadowRootsAsync(expression, budget, locateFrame).ConfigureAwait(false)
+                        )
                     )
                     {
                         // The finally below releases this attempt's handles.
@@ -9959,7 +9959,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         break;
                     }
 
-                    if (PageWorld.IsChromium(Page))
+                    // Playwright's click cannot scroll a display: contents element's content into view, in any browser.
+                    var contents = await WebTouch.IsDisplayContentsAsync(element, budget).ConfigureAwait(false);
+                    if (contents || PageWorld.IsChromium(Page))
                     {
                         // Upstream's <c>longPressNode</c>, not Playwright's click with a delay: that click takes no cancellation
                         // token, so a cancelled call could still press, hold and click.
@@ -9969,7 +9971,20 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             )
                             .ConfigureAwait(false);
                         budget.ThrowIfExpired();
-                        await Page.Mouse.MoveAsync((float)held.Point.X, (float)held.Point.Y).ConfigureAwait(false);
+                        if (contents)
+                        {
+                            // MoveOverNodeAsync above leaves such an element alone, so what took the pointer is checked here.
+                            await WebTouch
+                                .MoveOverNodeAsync(Page, element, held, budget, point =>
+                                    MoveOntoAsync(element, point, budget)
+                                )
+                                .ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            await Page.Mouse.MoveAsync((float)held.Point.X, (float)held.Point.Y).ConfigureAwait(false);
+                        }
+
                         await PressAsync(Page, new(null, Hold: press.Duration ?? DefaultLongPress), budget)
                             .ConfigureAwait(false);
                         break;
@@ -10193,6 +10208,21 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             var label = await HoverLabelAsync(element).ConfigureAwait(false);
             try
             {
+                // Playwright's hover cannot scroll a display: contents element's content into view: upstream's <c>hover</c> moves the pointer.
+                if (label is null && await WebTouch.IsDisplayContentsAsync(element, budget).ConfigureAwait(false))
+                {
+                    await WebTouch
+                        .HoverNodeAsync(
+                            Page,
+                            element,
+                            budget,
+                            () => _dialogs.HasOpenDialog,
+                            point => MoveOntoAsync(element, point, budget)
+                        )
+                        .ConfigureAwait(false);
+                    return;
+                }
+
                 var hover = new ElementHandleHoverOptions
                 {
                     Timeout = budget.PlaywrightTimeout,
@@ -12519,7 +12549,11 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             try
             {
                 // Playwright's click waits for an element to show, which a move alone does not.
-                if (!await element.IsVisibleAsync().ConfigureAwait(false))
+                // A display: contents element is aimed by the caller's actionability check: Playwright's hover cannot scroll to it.
+                if (
+                    !await element.IsVisibleAsync().ConfigureAwait(false)
+                    || await WebTouch.IsDisplayContentsAsync(element, budget).ConfigureAwait(false)
+                )
                 {
                     return false;
                 }
