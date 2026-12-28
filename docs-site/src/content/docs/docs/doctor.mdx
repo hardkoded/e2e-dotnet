@@ -31,13 +31,15 @@ e2e doctor --target web --headed
 
 An engine gets 30 seconds. An engine's progress lines go to stderr as `[target] line`.
 
+If the agent-device daemon does not start, the mobile engine reports a failed `agent-device` check with the fix, and on a machine that is not a Mac an iOS target says that local simulators require macOS.
+
 If a running local agent-device daemon is of another version than the mobile client, `daemon-version` reports the daemon and client versions. To leave the other daemon running, set `AGENT_DEVICE_STATE_DIR` to a separate directory for `e2e doctor` and your test run.
 
 With `AGENT_DEVICE_SESSION` set, `attach-session` reports both versions instead. Unset it as well to use the separate directory.
 
 ## Output
 
-By default, doctor prints one line per check: a mark, the check id, the target or agent in brackets, and the details. The last line says whether `e2e explore` and `e2e mcp` can start.
+By default, doctor prints one line per check: a mark, the check id, the target or agent in brackets, and the details. The last line says whether `e2e explore` and `e2e mcp` can start; when a check failed, it says to fix the failed items and run `e2e doctor` again.
 
 With `--json`, it prints the `doctor-1` report to stdout, and only the report: `{ "schemaVersion": "doctor-1", "version", "ok", "checks": [...] }`. Each check carries `id`, `status` (`pass`, `warn`, `fail`, `skip`, or `unknown`), and, when they apply, `target`, `agent`, `code`, `message`, and the fields in the table above. The JSON Schema ships in the package as `schema/doctor-v1.schema.json`.
 

@@ -139,9 +139,10 @@ internal static class DesktopDriverCalls
             return new Win.WindowsDriver();
         }
 
+        var remedy = platform == "win32" ? "; run under x64 .NET or use another engine" : "";
         throw new EngineException(
             "UNSUPPORTED_CAPABILITY",
-            $"E2E.Desktop has no native driver for {platform} on {arch}: it drives macOS apps, and Windows apps on x64",
+            $"E2E.Desktop has no native driver for {platform} on {arch}: it drives macOS apps, and Windows apps on x64{remedy}",
             retryable: false
         );
     }

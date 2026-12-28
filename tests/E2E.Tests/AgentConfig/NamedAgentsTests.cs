@@ -152,7 +152,7 @@ public sealed class NamedAgentsTests
         Assert.Contains("agent name \".\"", Invalid("""{ "agents": { ".": {} } }"""), StringComparison.Ordinal);
         Assert.True(E2EConfig.Parse("""{ "agents": { "v1.2": {} } }""", Root, _ => null).Agents.ContainsKey("v1.2"));
         Assert.Contains(
-            "agents must be an object of agents by name",
+            "agents must be an object of agents by name, not an array",
             Invalid("""{ "agents": [] }"""),
             StringComparison.Ordinal
         );

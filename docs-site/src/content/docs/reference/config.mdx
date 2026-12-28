@@ -42,6 +42,11 @@ does. A `--config` path (`e2e explore`, `e2e mcp`, `open_session {config}`) is
 absolute or relative to the working directory of that process; a missing file
 is `CONFIG_NOT_FOUND`, naming the resolved path and, for a relative path, the
 working directory it resolved against.
+
+With no config found, `CONFIG_NOT_FOUND` names what is near: a config one level below the working directory, or in a
+folder of `apps/` or `packages/`, with the `--config` to pass; or a file such as `e2e.config.ts` or
+`e2e.config.yaml` that is not loaded, to replace with `e2e.config.json`.
+
 `open_session` ends with one line that names the first screen (revision, path, node count, "not listed") instead of listing it: `observe` lists the nodes, and action results report changes against that screen. It names the app URL and the
 services the session sees (sessions on that config file share each service they use). The config reads the MCP server's environment, not
 

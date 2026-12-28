@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Internal;
+
 namespace E2E.Cli.SessionTools;
 
 /// <summary>Which gateway serves a live session (upstream's <c>SessionGateway</c>).</summary>
@@ -80,6 +82,14 @@ internal sealed class SessionHints
             + " out to open one of its targets, and pass "
             + (cli ? "--path" : "path")
             + " to open on one page of its app";
+        NestedConfigHint = file =>
+            cli
+                ? "run from "
+                    + Shell.ShellArgument(file[..file.LastIndexOf('/')], OperatingSystem.IsWindows())
+                    + ", or pass --config "
+                    + Shell.ShellArgument(file, OperatingSystem.IsWindows())
+                    + " to e2e session open"
+                : "pass config: \"" + file + "\" to open_session";
         MissingConfigHint = cli
             ? "pass --engine to e2e session open to open a session without one: --engine @e2e-dev/web --url <app URL>, or --engine '{\"package\":\"@e2e-dev/mobile\",\"options\":{\"platform\":\"ios\"}}' --app '{\"bundleId\":\"<app>\"}'"
             : "pass engine to open_session to open a session without one: {engine: \"@e2e-dev/web\", app: {url: \"<app URL>\"}}, or {engine: {package: \"@e2e-dev/mobile\", options: {platform: \"ios\"}}, app: {bundleId: \"<app>\"}}";
@@ -132,6 +142,9 @@ internal sealed class SessionHints
     public string CloseOneFirst { get; }
 
     public Func<string, string> EngineWithConfig { get; }
+
+    /// <summary>What to do with a config found below the working directory, given its <c>/</c>-separated relative path.</summary>
+    public Func<string, string> NestedConfigHint { get; }
 
     public string MissingConfigHint { get; }
 

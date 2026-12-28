@@ -142,10 +142,14 @@ public static class OAuthProviders
     }
 
     /// <summary>The provider's API key from its <see cref="IOAuthProvider.ApiKeyEnv"/> variable, when that is set.</summary>
-    public static string? ApiKeyFor(IOAuthProvider provider)
+    public static string? ApiKeyFor(IOAuthProvider provider) => ApiKeyFor(provider, Environment.GetEnvironmentVariable);
+
+    /// <summary><see cref="ApiKeyFor(IOAuthProvider)"/> read from <paramref name="environment"/> (upstream's <c>apiKeyFor(id, env)</c>).</summary>
+    internal static string? ApiKeyFor(IOAuthProvider provider, Func<string, string?> environment)
     {
         ArgumentNullException.ThrowIfNull(provider);
-        return provider.ApiKeyEnv is null ? null : ModelHttp.Environment(provider.ApiKeyEnv);
+        var value = provider.ApiKeyEnv is null ? null : environment(provider.ApiKeyEnv);
+        return string.IsNullOrWhiteSpace(value) ? null : value.Trim();
     }
 
     /// <summary>
