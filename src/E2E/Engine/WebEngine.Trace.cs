@@ -175,6 +175,15 @@ public sealed partial class WebEngineAdapter
                 page.DOMContentLoaded += onDomContentLoaded;
             }
 
+            // Upstream's retire: a deadline or a cancel forgets an uncommitted tab at once, so no later call reads it while its close is in flight.
+            using var retire = cancellationToken.Register(() =>
+            {
+                if (uncommitted is { } retired && !committed)
+                {
+                    ApplyClose(retired, retired.Page);
+                }
+            });
+
             try
             {
                 try
