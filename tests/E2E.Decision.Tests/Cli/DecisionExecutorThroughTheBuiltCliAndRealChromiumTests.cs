@@ -124,7 +124,8 @@ public sealed partial class DecisionExecutorThroughTheBuiltCliAndRealChromiumTes
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new WebEngineAdapter(headless: true)),
+                Definition = EngineDefinitions.Of(WebEngine.Create(new WebEngineOptions { Headless = true })),
+                HookApp = new E2E.Engine.EngineAppInfo { Base = E2E.Internal.Urls.NormalizeBaseUrl(_appUrl!) },
                 AgentExecutor = executor,
                 BaseUrl = _appUrl,
                 CacheEnabled = false,

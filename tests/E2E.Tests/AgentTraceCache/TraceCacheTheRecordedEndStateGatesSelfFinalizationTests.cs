@@ -51,7 +51,8 @@ public sealed class TraceCacheTheRecordedEndStateGatesSelfFinalizationTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new WebEngineAdapter(headless: true)),
+                Definition = EngineDefinitions.Of(WebEngine.Create(new WebEngineOptions { Headless = true })),
+                HookApp = HookApps.At(appUrl),
                 AgentExecutor = SaveMarkerExecutor(onRun),
                 BaseUrl = appUrl,
                 AppIdentity = "fixture-app",

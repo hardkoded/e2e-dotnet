@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using E2E;
+using E2E.Engine;
 using static E2E.Tests.CheckActions.CheckPage;
 
 namespace E2E.Tests.CheckActions;
@@ -64,7 +65,8 @@ public sealed class ThroughTheLocatorTargetTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new E2E.Engine.WebEngineAdapter(headless: true)),
+                Definition = EngineDefinitions.Of(WebEngine.Create(new WebEngineOptions { Headless = true })),
+                HookApp = HookApps.At(site.Url),
                 Model = new ScriptedModel(_ => throw new InvalidOperationException("no model call expected")),
                 BaseUrl = site.Url,
                 TestTitle = "check actions > through the locator target",
