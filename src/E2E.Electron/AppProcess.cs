@@ -833,11 +833,9 @@ internal sealed partial class AppProcess
     /// </summary>
     private static async Task<PageTarget> UnattachedAsync(Task attached)
     {
-        try
-        {
-            await attached.ConfigureAwait(false);
-        }
-        catch (Exception cause) when (!ElectronErrors.ClosedWindow(cause))
+        // WhenAny waits without throwing: a closed app or connection must leave this pending, so that its quit fails the launch.
+        await Task.WhenAny(attached).ConfigureAwait(false);
+        if (attached.Exception?.InnerException is { } cause && !ElectronErrors.ClosedWindow(cause))
         {
             throw new EngineException(
                 EngineErrorCodes.EngineFailure,
@@ -846,10 +844,6 @@ internal sealed partial class AppProcess
                 cause
             );
         }
-#pragma warning disable CA1031 // The app, or its connection, closed: its quit is what fails the launch.
-        catch (Exception)
-#pragma warning restore CA1031
-        { }
 
         return await new TaskCompletionSource<PageTarget>().Task.ConfigureAwait(false);
     }
