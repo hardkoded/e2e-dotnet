@@ -139,7 +139,7 @@ public sealed class ModelResponseSchemaTests
             Name = "json",
             Arguments = JsonDocument.Parse("""{"verdict":"holds"}""").RootElement.Clone(),
         };
-        var answer = ModelHttp.StructuredAnswer(new ModelResponse { ToolCalls = [call], FinishReason = "stop" });
+        var answer = ModelHttp.StructuredAnswer(new ModelResponse { ToolCalls = [call], FinishReason = "tool-calls" });
 
         Assert.Equal("""{"verdict":"holds"}""", answer.Content);
         Assert.Empty(answer.ToolCalls);

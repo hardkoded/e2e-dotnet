@@ -305,7 +305,7 @@ public sealed class OpenAiCompatibleModel : IAgentModel, IDisposable
             Usage = usage,
             ReasoningItems = reasoning,
             ReasoningText = ModelHttp.ReasoningText(reasoning.Select(item => item.GetString() ?? "")),
-            FinishReason = ModelHttp.FinishReason(finish, "content_filter"),
+            FinishReason = MapOpenAiCompatibleFinishReason(finish),
             RawFinishReason = finish,
             ResponseId = ModelHttp.OptionalString(root, "id"),
             ProviderMetadata = CostMetadata(usage?.EstimatedCostUsd),
@@ -335,6 +335,17 @@ public sealed class OpenAiCompatibleModel : IAgentModel, IDisposable
             _ => null,
         };
     }
+
+    // The AI SDK's mapOpenAICompatibleFinishReason.
+    private static string MapOpenAiCompatibleFinishReason(string? finishReason) =>
+        finishReason switch
+        {
+            "stop" => "stop",
+            "length" => "length",
+            "content_filter" => ModelResponse.ContentFilter,
+            "function_call" or "tool_calls" => "tool-calls",
+            _ => "other",
+        };
 }
 
 public sealed class OpenAiCompatibleModelOptions
