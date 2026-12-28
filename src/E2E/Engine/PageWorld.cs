@@ -1008,20 +1008,41 @@ internal sealed class PageWorld
     public static bool IsTracked(IElementHandle element) =>
         s_refs.TryGetValue(element, out var elementRef) && UsesEngineWorld(elementRef.Frame.Page);
 
-    /// <summary>A file input of the engine world, by its CDP object (the <c>input</c> of upstream's <c>attach</c>, <c>actions.ts</c>).</summary>
-    public sealed record FileInput(IFrame Frame, string ObjectId, int ContextId);
-
-    /// <summary>The tracked <paramref name="element"/> as a <see cref="FileInput"/>, usable while the handle is.</summary>
-    public static async Task<FileInput> FileInputAsync(IElementHandle element)
+    /// <summary>A file input <c>attach</c> sets (the <c>input</c> of upstream's <c>attach</c>, <c>actions.ts</c>).</summary>
+    public abstract record FileInput
     {
-        var elementRef = s_refs.TryGetValue(element, out var found) ? found : throw StaleElement();
-        var objectId = await elementRef.World.EngineObjectIdAsync(elementRef).ConfigureAwait(false);
-        return new FileInput(elementRef.Frame, objectId, elementRef.EngineContextId);
+        /// <summary>Whether the engine's scripts run apart from the page's (upstream's <c>isolatedEngine</c>).</summary>
+        public bool IsolatedEngine => this is IsolatedFileInput;
     }
 
-    /// <summary>Runs an element script on a file input in the engine world.</summary>
-    public static async Task<T> FileInputEvaluateAsync<T>(FileInput input, string script, object? arg = null)
+    /// <summary>A file input of the engine world, by its CDP object.</summary>
+    public sealed record IsolatedFileInput(IFrame Frame, string ObjectId, int ContextId) : FileInput;
+
+    /// <summary>A file input of a page without an engine world, as on Firefox and WebKit, by its Playwright handle.</summary>
+    public sealed record MainWorldFileInput(IElementHandle Element) : FileInput;
+
+    /// <summary><paramref name="element"/> as a <see cref="FileInput"/>, usable while the handle is.</summary>
+    public static async Task<FileInput> FileInputAsync(IElementHandle element)
     {
+        if (!IsTracked(element))
+        {
+            return new MainWorldFileInput(element);
+        }
+
+        var elementRef = s_refs.TryGetValue(element, out var found) ? found : throw StaleElement();
+        var objectId = await elementRef.World.EngineObjectIdAsync(elementRef).ConfigureAwait(false);
+        return new IsolatedFileInput(elementRef.Frame, objectId, elementRef.EngineContextId);
+    }
+
+    /// <summary>Runs an element script on a file input, in the engine world where the page has one.</summary>
+    public static async Task<T> FileInputEvaluateAsync<T>(FileInput file, string script, object? arg = null)
+    {
+        if (file is MainWorldFileInput main)
+        {
+            return await ElementEvaluateAsync<T>(main.Element, script, arg).ConfigureAwait(false);
+        }
+
+        var input = (IsolatedFileInput)file;
         var world = For(input.Frame.Page);
         var target = await world.TargetForAsync(input.Frame).ConfigureAwait(false);
         return await world
@@ -1033,7 +1054,11 @@ internal sealed class PageWorld
     /// Runs an element script on a file input in the page's main world, without binding built-ins to <c>globalThis</c> (upstream's
     /// <c>callOnMainWorldNode</c> for <c>SET_RELATIVE_PATHS</c>).
     /// </summary>
-    public static async Task<T> FileInputEvaluateMainWorldAsync<T>(FileInput input, string script, object? arg = null)
+    public static async Task<T> FileInputEvaluateMainWorldAsync<T>(
+        IsolatedFileInput input,
+        string script,
+        object? arg = null
+    )
     {
         var world = For(input.Frame.Page);
         var target = await world.TargetForAsync(input.Frame).ConfigureAwait(false);
@@ -1055,7 +1080,7 @@ internal sealed class PageWorld
     /// </summary>
     [SlopwatchSuppress("SW003", "Listeners went away with their document, so there is none to remove")]
     public static async Task SetFileInputFilesAsync(
-        FileInput input,
+        IsolatedFileInput input,
         IReadOnlyList<string> paths,
         bool directory,
         OperationBudget budget
@@ -1292,7 +1317,7 @@ internal sealed class PageWorld
             var objectId = resolved?.GetProperty("object").GetProperty("objectId").GetString() ?? throw StaleElement();
             try
             {
-                await budget.WithinAsync(use(new FileInput(frame, objectId, contextId))).ConfigureAwait(false);
+                await budget.WithinAsync(use(new IsolatedFileInput(frame, objectId, contextId))).ConfigureAwait(false);
             }
             finally
             {

@@ -390,7 +390,7 @@ var browserContext = live.Context();     // its IBrowserContext
 
 ## Uploads to a browser on another machine
 
-A browser reached through `Connect` or a provider cannot read the paths on your machine, so `SetInputFilesAsync` reads the files and sends their contents, up to 50 MB. On Chromium each file keeps its `lastModified` and a folder keeps its relative paths, through a file input or a button that opens a file chooser. On Firefox and WebKit a folder is still sent as a local path, and a file sent through a chooser loses its `lastModified`.
+A browser reached through `Connect` or a provider cannot read the paths on your machine, so `SetInputFilesAsync` reads the files and sends their contents, up to 50 MB. A folder for Firefox or WebKit is sent the same way, on your machine too, so the same 50 MB limit applies to it. Each file keeps its `lastModified` and a folder keeps its relative paths, through a file input or a button that opens a file chooser.
 
 ## Hosted browsers
 

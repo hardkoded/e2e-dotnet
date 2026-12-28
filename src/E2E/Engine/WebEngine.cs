@@ -11914,28 +11914,18 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// already awaited, and fails <c>NOT_ACTIONABLE</c> if no chooser opens. Every step shares the operation's deadline, and a
         /// cancelled operation sets no files, even when its chooser opens after the cancel. A path that does not exist or sits
         /// under a directory the runner cannot search fails <c>INVALID_ARGUMENT</c> before anything is clicked. A path for a browser
-        /// on another machine is read here and carried to the page by content (upstream's <c>readForRemote</c>).
+        /// on another machine, and a directory for Firefox or WebKit on this one, is read here and carried to the page by content
+        /// (upstream's <c>carryPaths</c> and <c>readForRemote</c>).
         /// </summary>
         private async Task UploadFilesAsync(IElementHandle element, IReadOnlyList<string> paths, OperationBudget budget)
         {
             var (resolved, directory) = ResolveUploadPaths(paths);
-            var remote = _options.Connect is not null || _options.Browser is not null;
-            var carried =
-                remote && resolved.Count > 0
-                    ? await ReadForRemoteAsync(resolved, directory, budget.CancellationToken).ConfigureAwait(false)
-                    : null;
-            var payloads = carried is not null && !directory ? ToPlaywrightPayloads(carried) : null;
+            var carried = await CarryPathsAsync(resolved, directory, budget.CancellationToken).ConfigureAwait(false);
             await UploadAsync(
                     element,
                     budget,
-                    options =>
-                        payloads is not null
-                            ? element.SetInputFilesAsync(payloads, options)
-                            : element.SetInputFilesAsync(resolved, options),
-                    (chooser, options) =>
-                        payloads is not null
-                            ? chooser.SetFilesAsync(payloads, options)
-                            : chooser.SetFilesAsync(resolved, options),
+                    options => element.SetInputFilesAsync(resolved, options),
+                    (chooser, options) => chooser.SetFilesAsync(resolved, options),
                     () => AttachAsync(element, resolved, directory, carried, budget),
                     input => AttachAsync(input, resolved, directory, carried, inDocument: false, budget),
                     preferAttach: carried is not null
@@ -12071,10 +12061,31 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             return files;
         }
 
-        // Upstream's readForRemote: the contents and metadata one upload carries to a browser on another machine, within 50 MiB.
+        // Upstream's carryPaths: the contents to carry into the page, or null where the browser takes the paths themselves.
+        private async Task<IReadOnlyList<UploadFile>?> CarryPathsAsync(
+            IReadOnlyList<string> paths,
+            bool directory,
+            CancellationToken cancellationToken
+        )
+        {
+            var remote = _options.Connect is not null || _options.Browser is not null;
+            if (paths.Count == 0 || !(remote || (directory && _options.BrowserName != BrowserName.Chromium)))
+            {
+                return null;
+            }
+
+            var target =
+                remote ? "a browser on another machine"
+                : _options.BrowserName == BrowserName.Webkit ? "WebKit in a folder"
+                : "Firefox in a folder";
+            return await ReadForRemoteAsync(paths, directory, target, cancellationToken).ConfigureAwait(false);
+        }
+
+        // Upstream's readForRemote: the contents and metadata one upload carries into the page, within 50 MiB.
         private static async Task<IReadOnlyList<UploadFile>> ReadForRemoteAsync(
             IReadOnlyList<string> paths,
             bool directory,
+            string target,
             CancellationToken cancellationToken
         )
         {
@@ -12086,7 +12097,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             TestException TooLarge() =>
                 new(
                     "INVALID_ARGUMENT",
-                    $"setInputFiles: the files are larger than the {MaxRemoteUploadBytes / (1024 * 1024)} MB one upload carries to a browser on another machine"
+                    $"setInputFiles: the files are larger than the {MaxRemoteUploadBytes / (1024 * 1024)} MB one upload carries to {target}"
                 );
             foreach (var (file, relativePath) in entries)
             {
@@ -12163,9 +12174,9 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         }
 
         /// <summary>
-        /// Sets a file input from the engine world (upstream's <c>attach</c>, <c>actions.ts</c>), for a page whose built-in names break
-        /// Playwright's own upload, and for a path a browser on another machine cannot read. Answers false, with nothing set, where the
-        /// port has no way to: outside Chromium's engine world.
+        /// Sets the file input of <paramref name="element"/> in the page (upstream's <c>attach</c>, <c>actions.ts</c>), for a page whose
+        /// built-in names break Playwright's own upload, and for files carried by content. Answers false, with nothing set, for local
+        /// paths outside Chromium's engine world, which only CDP can set.
         /// </summary>
         private async Task<bool> AttachAsync(
             IElementHandle element,
@@ -12175,7 +12186,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             OperationBudget budget
         )
         {
-            if (!PageWorld.IsTracked(element))
+            if (files is null && !PageWorld.IsTracked(element))
             {
                 return false;
             }
@@ -12244,7 +12255,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             if (files is null)
             {
                 await budget
-                    .WithinAsync(PageWorld.SetFileInputFilesAsync(input, paths!, directory, budget))
+                    // Local paths reach only the engine world's inputs.
+                    .WithinAsync(
+                        PageWorld.SetFileInputFilesAsync((PageWorld.IsolatedFileInput)input, paths!, directory, budget)
+                    )
                     .ConfigureAwait(false);
                 return;
             }
@@ -12253,7 +12267,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
             // A cancelled or timed-out upload sets no files.
             budget.ThrowIfExpired();
-            var inDirectory = files.Any(file => file.RelativePath is not null);
+            var inDirectory = input.IsolatedEngine && files.Any(file => file.RelativePath is not null);
             if (!inDirectory)
             {
                 await budget
@@ -12289,7 +12303,11 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 .ConfigureAwait(false);
             var stamped = await budget
                 .WithinAsync(
-                    PageWorld.FileInputEvaluateMainWorldAsync<bool>(input, PageScript.SetRelativePaths, attached)
+                    PageWorld.FileInputEvaluateMainWorldAsync<bool>(
+                        (PageWorld.IsolatedFileInput)input,
+                        PageScript.SetRelativePaths,
+                        attached
+                    )
                 )
                 .ConfigureAwait(false);
             if (!stamped)
@@ -12407,6 +12425,14 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
 
             budget.ThrowIfExpired();
+            if (preferAttach)
+            {
+                // Files carried by content go to the chooser's input as to any other (upstream's <c>withFileChooser</c>).
+                var input = await PageWorld.FileInputAsync(chooser.Element).ConfigureAwait(false);
+                await attachToChooser(input).ConfigureAwait(false);
+                return;
+            }
+
             await setOnChooser(chooser, new FileChooserSetFilesOptions { Timeout = budget.PlaywrightTimeout })
                 .ConfigureAwait(false);
         }

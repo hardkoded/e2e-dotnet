@@ -494,7 +494,9 @@ enabled, visible match. `UncheckAsync` on a checked native radio (on a device, a
 (`NOT_ACTIONABLE` in the cause), and `SetInputFilesAsync` with several files on
 an input without `multiple` fails with `INVALID_ARGUMENT`. On Chromium, a
 file-chooser button gives a browser on another machine the same file contents,
-times, and folder paths as a file input does. `CheckAsync` and
+times, and folder paths as a file input does. On Firefox and WebKit a folder is
+sent by content on this machine too, through either control, and holds at most
+50 MB. `CheckAsync` and
 `UncheckAsync` read the state again before the click and click nothing when the
 app already set it. When either closes its own popup tab, it succeeds on
 Chromium and WebKit for a native checkbox or radio that ends in the wanted state,
