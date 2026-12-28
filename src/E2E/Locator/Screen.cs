@@ -1758,7 +1758,9 @@ public sealed class Locator
 
     /// <summary>
     /// Waits up to the action timeout for one match, then reads its viewport-relative box once, or null when the node lays out no box
-    /// (<c>display: none</c> on it or an ancestor, or any <c>display: contents</c> element) or the engine does not report one.
+    /// (<c>display: none</c> on it or an ancestor, or any <c>display: contents</c> element) or the engine does not report one. On web, as
+    /// in Playwright, the box of a stroked SVG shape includes its stroke, so a horizontal <c>&lt;line&gt;</c> with <c>stroke-width="12"</c> is 12
+    /// pixels tall.
     /// </summary>
     public async Task<BoundingBox?> BoundingBoxAsync(CancellationToken cancellationToken = default)
     {
