@@ -98,7 +98,7 @@ Text downloads are redacted only when they are UTF-8 without NUL bytes; other fi
 ## Engine failures and timeouts
 
 - A `WebContext` call, an `App` call, and a `MobileContext` call report an engine failure the same way, and a timeout names the call:
-  `operation timed out in browser.goto <url>`, `... in browser.waitForResponse "foo.css"`, or `... in app.open /orders`. A browser call on
+  `operation timed out in context.goto <url>`, `... in context.waitForResponse "foo.css"`, or `... in app.open /orders`. A browser call on
   an engine that has no browser, including `OnDialogAsync` and the download waits, is a `ConfigurationException`.
 - A locator reports an engine failure in the test's own codes, with the engine's
   error as `InnerException`: `NOT_ACTIONABLE`, `ACTION_MAY_HAVE_COMMITTED`, and
@@ -137,7 +137,7 @@ Text downloads are redacted only when they are UTF-8 without NUL bytes; other fi
   observation with the tree alone.
 
 - A test body that its timeout gave up on may keep running. An `App`,
-  `Browser`, or `Screen` call it makes after the cut — while a teardown hook
+  `WebContext`, or `Screen` call it makes after the cut — while a teardown hook
   runs, or in a later test — gets an already cancelled signal, is not recorded
   as a step, and fails with the reason of the cut or as cancelled. Its other
   code, such as an `HttpClient` call, still runs.
@@ -267,7 +267,8 @@ A task the test body starts and never awaits fails the test when it faults, as u
   redacted) and `Screen.DebugAsync()` prints it to the test's output. Use them
   to write a locator. A locator does not have them. On the web the tree lists
   what `aria-owns` names under its owner, unless that element sits in a hidden,
-  inert, or `aria-hidden` part of the page.
+  inert, or `aria-hidden` part of the page. An observation of a web page nested
+  deeper than 1000 JSON levels fails to read; upstream has no depth limit.
 - `Screen.ScrollUntilVisibleAsync(locator, ...)` scrolls the viewport until
   the locator resolves visibly, else `LOCATOR_NOT_FOUND`; its `Timeout` is its
   own default of 30 seconds. `Screen.ScrollToAsync(ScrollEdge.Bottom)` scrolls
@@ -343,7 +344,7 @@ A task the test body starts and never awaits fails the test when it faults, as u
   `ToHaveTitleAsync` poll the screen's URL and title on browser tabs, Electron windows, and
   desktop windows. `Expect.That(locator).ToHaveClassAsync("card active")` waits for the
   locator's `class` attribute: a string is the whole normalized class list, a `Regex` is
-  tested against it. `Expect.That(Browser)` has the older `ToHaveURLAsync`,
+  tested against it. `Expect.That(WebContext)` has the older `ToHaveURLAsync`,
   `ToHaveTitleAsync`, and `ToHaveClassAsync(locator, ...)` forms.
 - `Expect.That(locator, message)`, `Expect.That(screen, message)`, and their
   `Expect.Soft` forms open each assertion failure with the message.
@@ -403,16 +404,18 @@ any editable field, a rich-text editor included. A `Credentials.User` password
 is a password secret and needs a password field. A registered value passed as a
 plain string is not a handle, so pass the `Secret`. Redaction replaces a secret
 with `<secret:name>` in a failed matcher's quoted text (even when the page
-echoed it upper-cased), in `Expect.That(Screen)`, `Expect.That(Browser)`, and `ToHaveScreenshotAsync`
+echoed it upper-cased), in `Expect.That(Screen)`, `Expect.That(WebContext)`, and `ToHaveScreenshotAsync`
 failures, in `WaitForAsync` timeouts, and in the soft-failure aggregate. An
 `Expect.Poll` failure redacts the secrets of every live session in the process.
 
 Screenshots, the model's and the artifacts', mask secure fields only, after a
 secret fill too. A generic secret in a plain input, or a value the app shows
 anywhere else (a show-password toggle, a toast), is in the image and reaches
-the model provider: use test credentials. `new WebBasicAuth(username, secret)`
-in `WebEngineOptions.BasicAuth` redacts the password and the `Authorization`
-credential as text only; a plain string password is not redacted.
+the model provider: use test credentials. `app.basicAuth` on the target
+redacts the password and the `Authorization` credential as text only. A plain
+string password is registered as the secret `<target>.basicAuth.password` and
+redacted too, so it must be at least 6 characters; a `Secrets.Get(name)`
+handle is the other form.
 
 ## Start near the screen under test details
 

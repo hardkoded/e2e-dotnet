@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -64,6 +65,9 @@ internal sealed class PageWorld
     private static readonly ConditionalWeakTable<IElementHandle, ElementRef> s_refs = new();
 
     private static readonly ConditionalWeakTable<IFrame, FrameState> s_frameStates = new();
+
+    // Upstream's `FrameState.functions`: the functions installed in a frame's document, by source.
+    private static readonly ConditionalWeakTable<IFrame, ConcurrentDictionary<string, IJSHandle>> s_functions = new();
 
     private readonly IPage _page;
 
@@ -627,6 +631,68 @@ internal sealed class PageWorld
         return arg is null
             ? await element.EvaluateAsync<T>(script).ConfigureAwait(false)
             : await element.EvaluateAsync<T>(script, arg).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// <see cref="ElementEvaluateAsync{T}"/> on the first of <paramref name="elements"/> for a large script run over and over in the main
+    /// world (Firefox and WebKit): the function is compiled once in the elements' frame and then called through its handle, as upstream's
+    /// <c>installed</c> in <c>chromium/page.ts</c> calls a function by its object id. The handle stays in the driver, out of the page's
+    /// reach. A handle a navigation left behind is installed again.
+    /// </summary>
+    public static async Task<T> InstalledElementsFunctionAsync<T>(
+        IReadOnlyList<IElementHandle> elements,
+        string script,
+        object arg
+    )
+    {
+        const string Call = "(run, arg) => run(arg.elements[0], arg)";
+        IFrame? frame;
+        try
+        {
+            frame = await elements[0].OwnerFrameAsync().ConfigureAwait(false);
+        }
+        catch (PlaywrightException)
+        {
+            // The page or the frame went away: the direct evaluation reports it.
+            frame = null;
+        }
+
+        if (frame is null)
+        {
+            return await ElementEvaluateAsync<T>(elements[0], script, arg).ConfigureAwait(false);
+        }
+
+        // ElementEvaluateAsync's two forms: by text in a configured context, else as written.
+        var byText = ReadsByText(frame.Page.Context);
+        var source = byText ? OwnBuiltins.WithKeptBuiltins(AsText(script)) : script;
+        var functions = s_functions.GetValue(frame, _ => new(StringComparer.Ordinal));
+        while (true)
+        {
+            var cached = functions.TryGetValue(source, out var run);
+            if (run is null)
+            {
+                var made = await frame.EvaluateHandleAsync("() => (" + source + ")").ConfigureAwait(false);
+                run = functions.GetOrAdd(source, made);
+                if (!ReferenceEquals(run, made))
+                {
+                    WebSupport.DisposeQuietly(made);
+                }
+            }
+
+            try
+            {
+                return byText
+                    ? await ByTextAsync<T>(Call, call => run.EvaluateHandleAsync(call, arg)).ConfigureAwait(false)
+                    : await run.EvaluateAsync<T>(Call, arg).ConfigureAwait(false);
+            }
+            catch (PlaywrightException) when (cached)
+            {
+                if (functions.TryRemove(new(source, run)))
+                {
+                    WebSupport.DisposeQuietly(run);
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -2776,7 +2842,7 @@ internal sealed class PageWorld
     }
 
     // Whether a context's value reads go through a string handle: a configured Firefox or WebKit context. .NET-only.
-    private static bool ReadsByText(IBrowserContext context)
+    public static bool ReadsByText(IBrowserContext context)
     {
         try
         {
@@ -2803,11 +2869,6 @@ internal sealed class PageWorld
         }
     }
 
-    // An observation nests an object and an array per level of the tree, past System.Text.Json's default depth of 64.
-    private const int TextDepth = 1000;
-
-    private static readonly JsonSerializerOptions s_textOptions = new(JsonDefaults.Options) { MaxDepth = TextDepth };
-
     // A function that answers its result as JSON text. The replacer reads each value from its holder, past a toJSON the page put on a
     // prototype (Prototype.js 1.6 does on Array). .NET-only.
     private static string AsText(string script) =>
@@ -2832,7 +2893,10 @@ internal sealed class PageWorld
                 return default!;
             }
 
-            using var document = JsonDocument.Parse(text, new JsonDocumentOptions { MaxDepth = TextDepth });
+            using var document = JsonDocument.Parse(
+                text,
+                new JsonDocumentOptions { MaxDepth = JsonDefaults.ObservationDepth }
+            );
             var value = document.RootElement;
             if (value.ValueKind == JsonValueKind.Null)
             {
@@ -2841,7 +2905,7 @@ internal sealed class PageWorld
 
             return typeof(T) == typeof(JsonElement) || typeof(T) == typeof(JsonElement?)
                 ? (T)(object)value.Clone()
-                : value.Deserialize<T>(s_textOptions)!;
+                : value.Deserialize<T>(JsonDefaults.ObservationOptions)!;
         }
         finally
         {

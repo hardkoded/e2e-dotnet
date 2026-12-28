@@ -411,8 +411,8 @@ A fixture overrides any value with the matching property, such as `BaseUrl`, `Ca
   `Params` that shows in a control's name, text, value, placeholder, or test id
   is stored as `<secret:name>`.
 - An entry's file name ends in the first 16 characters of its key, the SHA-256 of a key that holds the cache format (schema 2), the
-  replay policy version, the test, the target, the engine's name and contract
-  version, the app's identity, the normalized instruction, its params, which
+  replay policy version, the test, the target, the engine's name, the app's
+  identity, the normalized instruction, its params, which
   repeat of the call it is, the agent (its name and a hash of its redacted
   `context`), and `previousKey`, the hash of the previous `ActAsync` call's key
   in the attempt. An assertion's key holds the same `previousKey` but does not
@@ -425,6 +425,11 @@ A fixture overrides any value with the matching property, such as `BaseUrl`, `Ca
   The file keeps the whole key and one digest of the call as `metadata.key` and
   `metadata.call`, and fingerprints of the parts outside the step as
   `metadata.context`, which `cache.strict` reads to say what changed.
+- Recordings no longer key on an engine contract version (engine contract 2),
+  so every recording made before that release misses the cache once: a run
+  records it again, and under `cache.strict` the step fails with `REPLAY_STALE`
+  until a `read-write` run re-records it. Commit the new entries and delete the
+  old ones.
 - Upgrading from a version before this format (`trace-2`, schema 2) invalidates
   every recording. Re-record in a `read-write` run without `cache.strict`,
   commit the new entries, and delete the old files. Under `cache.strict`, a

@@ -1456,6 +1456,42 @@ internal static class PageScript
             Reflect.set(globalThis, key, created);
             return created;
           };
+          const pointerWatches = () => {
+            const key = Symbol.for("e2e.pointerWatches");
+            const known = Reflect.get(globalThis, key);
+            if (known !== undefined) return known;
+            const created = new WeakMap();
+            Reflect.set(globalThis, key, created);
+            return created;
+          };
+          // Upstream's watchPointer and pointerReached: whether a trusted pointer event reached the element.
+          if (op === "watchPointer") {
+            if (!element.isConnected) return { ok: false, detached: true };
+            pointerWatches().get(element)?.stop();
+            const listen = EventTarget.prototype.addEventListener;
+            const forget = EventTarget.prototype.removeEventListener;
+            const types = ["pointerover", "pointermove"];
+            const label = drawingLabel(element);
+            const subjects = label === null ? [element] : [element, label];
+            const watch = {
+              reached: false,
+              stop: () => { for (const subject of subjects) for (const type of types) forget.call(subject, type, record, true); },
+            };
+            const record = (event) => {
+              if (!event.isTrusted) return;
+              watch.reached = true;
+              watch.stop();
+            };
+            for (const subject of subjects) for (const type of types) listen.call(subject, type, record, true);
+            pointerWatches().set(element, watch);
+            return { ok: true };
+          }
+          if (op === "pointerReached") {
+            const watch = pointerWatches().get(element);
+            watch?.stop();
+            pointerWatches().delete(element);
+            return { ok: watch?.reached === true, detached: !element.isConnected };
+          }
           if (op === "pressGuarded") {
             const guards = pressGuards();
             const guard = guards.get(element);
@@ -1507,6 +1543,7 @@ internal static class PageScript
             return "";
           };
           if (op === "guardPress") return guardPress();
+          if (op === "visible") return { ok: element.isConnected && visible(element), detached: !element.isConnected };
           if (op === "enabled") return checkEnabled(args.enabled === true);
           if (op === "box") return element.isConnected ? firstContentArea(element) : null;
           if (op === "hitTest") return element.isConnected ? hitTestFor(element, args.x, args.y) : { ok: false, detached: true, reason: "Node is detached from document" };
@@ -2788,7 +2825,7 @@ internal static class PageScript
           const roots = globalThis[key];
           // A utility world's bridge receiver (IsolatedClosedShadowRootsSource) is no proof that this document recorded its roots; the
           // engine's own isolated reader (hooked) is (e2e-inc/e2e#3954).
-          const tracked = roots !== undefined && (roots.receiver !== true || roots.hooked === true);
+          const tracked = roots !== undefined && (roots.receiver !== true || roots.hooked === true || roots.bridged === true);
           const closedRootsUnder = (root, out) => {
             if (roots === undefined || roots.count === 0) return out;
             const scan = (el) => {
@@ -2836,6 +2873,9 @@ internal static class PageScript
               const { getOwnPropertyDescriptor } = Object;
               const { dispatchEvent, addEventListener } = EventTarget.prototype;
               const relatedTargetOf = getOwnPropertyDescriptor(FocusEvent.prototype, "relatedTarget").get;
+              // The main world's bridge answers :hooked, after it replayed its roots: the proof this record holds them all.
+              Object.defineProperty(roots, "bridged", { value: false, enumerable: false, configurable: false, writable: true });
+              apply(addEventListener, performance, [channel + ":bridged", () => { roots.bridged = true; }]);
               apply(addEventListener, performance, [channel + ":closed-root", (event) => {
                 const root = apply(relatedTargetOf, event, []);
                 if (root instanceof ShadowRoot) {
@@ -2856,12 +2896,13 @@ internal static class PageScript
     // The engine behind e2e-closed=<css>: every element matching the CSS selector inside a closed shadow root
     // the init script recorded, reached from the query root through light DOM and open roots, and through roots
     // of either kind nested below a closed one. Playwright's own selectors stop at a closed root, so this is what
-    // lets a screenshot mask cover a secure field there. It runs in the page's main world
-    // (not as a content script) because that is where the record lives. A document without the
-    // record is refused: a mask that cannot prove its coverage must fail closed.
-    public const string ClosedShadowSelectorEngineSource = $$"""
+    // lets a screenshot mask cover a secure field there. It runs in Playwright's utility world (a content script),
+    // which a built-in the page replaced does not reach, and takes the roots from the closed-root bridge on Firefox
+    // and WebKit (#4669). A document without a record, or a bridge that did not answer, is refused: a mask that
+    // cannot prove its coverage must fail closed.
+    public static readonly string ClosedShadowSelectorEngineSource = $$"""
         () => {
-        {{ClosedShadowHelpersSource}}
+        {{IsolatedClosedShadowHelpersSource}}
           const queryAll = (root, selector) => {
             if (!tracked) throw new Error("closed-shadow root tracking is unavailable for this document");
             const out = [];

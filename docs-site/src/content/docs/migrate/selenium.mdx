@@ -98,7 +98,7 @@ For xUnit v3, use `E2E.XUnit.V3` and `[Fact]`. The body is the same. Locator act
 | `SwitchTo().Window(handle)`, `WindowHandles`, `SwitchTo().NewWindow()` | `tab.ActivateAsync()`, `WebContext.ScreensAsync()`, `WebContext.NewScreenAsync()`; `WebContext.WaitForScreenAsync(() => trigger)` for a tab the app opens |
 | `ExecuteScript(script, args)` | `WebContext.EvaluateAsync<T>(fn, arg)`, JSON in and out only |
 | `Manage().Logs.GetLog("browser")` | Call `SnapshotAsync()` on [`App.Logs`](/reference/context/#app-logs-and-errors) for console output and on `App.Errors` for uncaught errors. `SnapshotAsync()` keeps the stored entries |
-| Page objects | A class that takes `Screen` and `Browser`, or a goal for `Agent.ActAsync`, see [Migrating from Playwright .NET](/migrate/playwright/#port-page-objects) |
+| Page objects | A class that takes `Screen` and `WebContext`, or a goal for `Agent.ActAsync`, see [Migrating from Playwright .NET](/migrate/playwright/#port-page-objects) |
 
 ## What e2e doesn't have yet
 

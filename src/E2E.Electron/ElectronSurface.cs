@@ -383,16 +383,7 @@ internal sealed partial class ElectronSurface
     /// </summary>
     public async Task OpenAppAsync(object? options, OperationContext operation)
     {
-        Internal.Options.RejectUnknownOptions("app.open", options, typeof(ElectronAppOpenOptions));
-        var (restart, extra) = ElectronOptionsResolver.CheckLaunchOptions(
-            options switch
-            {
-                ElectronAppOpenOptions electron => electron,
-                AppOpenOptions core => new ElectronAppOpenOptions { Restart = core.Restart, Timeout = core.Timeout },
-                _ => null,
-            },
-            _projectRoot
-        );
+        var (restart, extra) = ElectronOptionsResolver.CheckLaunchOptions(options, _projectRoot);
         using var budget = new Budget(operation, "app.open");
         await _app.SerializedAsync(async () =>
             {

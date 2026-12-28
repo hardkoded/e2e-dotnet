@@ -729,13 +729,64 @@ An engine outside the `E2E` assembly can build and expose its own fixture type t
 - **Expectations.** `EngineExtend.Expectable(member, matchers)` attaches a surface to a member, and `Expect.Of<TSurface>(member)` returns it (upstream's `expect(member)`). `INVALID_ARGUMENT` when the member has none.
 - **Agent tools.** `EngineExtension.AgentTools` are offered to every agent beside its own. A name an agent's configured tools hold too is `INVALID_CONFIG`.
 
+## Engine contract 2
+
+Upstream's engine contract 2 is a clean break with no support for contract 1, and the types below are its .NET shape. The [guide](/docs/writing-an-engine/#engine-contract-2) walks through it.
+
+### Engine
+
+`Engine<TWorkerData>` holds `Name`, `Version`, `Platform`, `Validate`, `Doctor`, `Prepare`, and an optional `Start`, with the .NET members `Secrets`, `AppIdentity`, `ReplayProfile`, and `Sibling`. `SpiVersion`, `EngineSpiVersion`, `Capabilities` on the engine, `Init`, `StartAttempt`, `SettleAttempt`, `EndAttempt`, `Finish`, `Isolation`, `Workers`, and the `Env` hand-off are gone. An engine without `Start` opens handles that declare nothing, for tests that drive no UI. The report's `target.engine` has no `spiVersion`, and the target has no `capabilities`, `artifactCapabilities`, or `stateCapability`.
+
+| Step | Gets | Returns |
+| --- | --- | --- |
+| `Prepare` | `EnginePrepareOptions`: `RunId`, `TargetName`, `App`, `Env`, `ProjectRoot`, `Headed`, `MaxWorkers`, `Signal`, `ReservedResources`, `Overrides`, `OnNotice` | `EnginePrepareResult<TWorkerData>`: `Workers` (JSON values, at most `MaxWorkers`), `Dispose` |
+| `Start` | `EngineStartOptions<TWorkerData>`: `Worker` (its own entry), `App`, `Env`, `ProjectRoot`, `Headed`, `Overrides`, `Signal`, `OnNotice` | `EngineWorker` |
+| `EngineWorker.Open` | `EngineOpenOptions`: `AttemptId`, `BasicAuth`, `Traced`, `OnEvent`, `Signal`, `Overrides` | `EngineSessionHandle`. Called again for `context.CreateAsync()` |
+
+Each step is torn down with `Dispose(EngineDisposeOptions)`: `Signal`, `Timeout` (the cleanup budget left when the dispose starts), and `ReuseSignal` (while it is not canceled, keep the lease for the replacement worker; it cancels when the run revokes the permission).
+
+### EngineSessionHandle
+
+Every operation is a member of the handle, with an `EngineCall` (`Signal`, `Timeout`, `Origin`, `ScreenId`) last. A handle declares what the target can do while it is open, so two handles of one engine may differ.
+
+| Members | Meaning |
+| --- | --- |
+| `Observe`, `Locate` | One snapshot, and the current matches of a locator expression |
+| `Perform` and `Actions` (`Kinds`, `Modifiers`) | Node actions. `Actions.Modifiers` replaces `tapModifiers` |
+| `PerformAt` and `PointerActions` (`Kinds`) | Pointer actions at a point |
+| `MeasureViewportIntersection` | Replaces `viewportIntersection` |
+| `Info` | Facts about what the handle runs on |
+| `Navigate`, `Back`, `Resize`, `Restart`, `Reset`, `Flush` | Steering |
+| `Keyboard.{Type, Press, Dismiss}` | Keyboard input |
+| `Screens.{List, Focus, Close, Open}` | Tabs and windows |
+| `Storage.{Get, Set}` | Saved sessions (was `State.Capture` and `State.Restore`) |
+| `Artifacts.{Screenshot, StartVideo, StopVideo}` | Screenshots and video |
+| `Extend` | [Extend](#extend) |
+| `Dispose` | Required |
+
+A handle with no `Dispose` fails the attempt with `ENGINE_FAILURE`, and so does one that declares half a capability: `Perform` without `Actions` or with no `Kinds` (the same for `PerformAt` and `PointerActions`), a `Keyboard`, `Screens`, `Storage`, or `Artifacts` group missing a required method, or `StartVideo` without `StopVideo`.
+
+`Navigate` receives the URL as the test or the agent wrote it, a path included. The engine resolves it and enforces its own scheme policy: core no longer resolves or checks it, and no longer reads `app.linkBase`, which reaches `Validate` and the declared app like `BundleId`. A browser engine resolves it against `EngineAppInfo.Base` (a `NormalizedBaseUrl`) with `Urls.ResolveNavigationUrl`, which throws `APP_URL_REQUIRED` for a path with no base URL and `POLICY_DENIED` for a refused scheme.
+
+### Events
+
+`OnEvent` on `EngineOpenOptions` hears `EngineEvent.Notice` (progress), `Console`, `PageError`, `Network`, `System`, `Navigation`, `Download`, and `Failure` (upstream's `{ type: 'error' }`: a failure no step awaited). There is no `OnError`. `Prepare` and `Start` take `OnNotice` for progress.
+
+### Binary data
+
+Binary data is a `Blob`, and no file path crosses the contract. `Artifacts.Screenshot` returns a PNG `Blob`, a recorded `VideoFile` holds `Data` as a `Blob`, and a `Download` event carries `Data` as a `Blob`. `EngineStorageData.Data` is a `byte[]` in the port. `ProviderRecordingTarget.Dir` is the engine's own directory the provider's recording is saved into.
+
+### Validate
+
+`Validate(app, EngineValidateOptions)` replaces `ValidateApp`. `FileApp` is true for a `file:` app: core accepts one for any engine, and an engine that cannot read the runner's disk refuses it there. `Overrides` carries the launch overrides.
+
 ## Types
 
 ### Exported names
 
 The engine types live in the `E2E.Engine` namespace, and the error and exception types in `E2E`. See the [API reference](/api/). `TraceViewport` is the port's name for upstream's `ViewportSize`, and `Point` for `ViewportPoint`.
 
-Upstream's `ENGINE_SPI_VERSION`, `LOCATOR_ACTION_KINDS` (`EngineActionKinds.Locator`), `POINTER_ACTION_KINDS` (`EngineActionKinds.Pointer`), `JsonValue`, `FixtureOperation`, and the engine protocol's exports have no public port. `OBSERVED_NAME_LIMIT` and `OBSERVED_TEXT_LIMIT` are `ObservationLimits.Name` and `ObservationLimits.Text`.
+Upstream's `ENGINE_SPI_VERSION`, `LOCATOR_ACTION_KINDS` (`EngineActionKinds.Locator`), `POINTER_ACTION_KINDS` (`EngineActionKinds.Pointer`), `JsonValue`, `FixtureOperation`, and the removed engine protocol's exports have no public port. `OBSERVED_NAME_LIMIT` and `OBSERVED_TEXT_LIMIT` are `ObservationLimits.Name` and `ObservationLimits.Text`.
 
 ### SemanticNode
 
@@ -796,7 +847,6 @@ An engine that has more than one tab or window declares `EngineSpec.Screens` (up
 - No engine may list a screen under the id `first`: the harness refuses the listing with `ENGINE_FAILURE`.
 - A test's `Screen` and `App` name the first screen for the whole test. The agent and an engine's own fixtures name none, so they go to the active one. A `Locator` an engine fixture makes goes with any screen of the session.
 - The session remembers what it read of each screen on its own (a ref never crosses screens) and forgets a screen once it closed or `List` no longer holds it. A listing that fails with a retryable error is asked again while the call's budget lasts.
-- Over the engine protocol, the four hooks are the methods `screens/list`, `screens/activate`, `screens/close`, and `screens/open`, and a call's screen crosses as `screen` in its operation. A manifest that lists any of them lists `screens/list`, `screens/activate`, and `screens/close` together, and `engine/observe`.
 
 `EngineSpec.Members` (upstream's `members`) is what an engine adds to the core `Context` and to each screen instead of a fixture of its own; `EngineSpec.Sibling` (upstream's `sibling`) makes a fresh handle with the same options, for a second isolated host. `context` is a reserved fixture name: an engine that contributes a fixture called `context` is refused with `INVALID_CONFIG`. `DefineEngine` keeps and checks the three; the harness does not read `Members` yet, and `Sibling` serves `context.create()`: the harness opens the context on the handle `Sibling` makes, with a worker of its own, instead of a second attempt on the test's handle, so its `Prepare`, `Init`, and `Finish` hooks run once per `context.create()`. An engine without `Sibling` opens a second handle on the test's own worker. A v2 `Engine<TWorkerData>` declares the same on itself (`Engine<TWorkerData>.Sibling`, .NET-only since upstream's v2 engine has none): `context.create()` opens the context on the engine it returns, with a worker of its own, so its `Prepare`, `Start`, and `Finish` (the `Prepare` result's `Dispose`) run once per `context.create()`; without it, a second handle opens on the test's own worker.
 
@@ -804,7 +854,7 @@ An engine that has more than one tab or window declares `EngineSpec.Screens` (up
 
 | Upstream | Why |
 | --- | --- |
-| `workers`, `EngineInitInfo.workerSlot` at a hook | No worker pool or runner. |
+| `workers`, `EngineInitInfo.workerSlot` at a hook | On an `IEngine`: no worker pool or runner. An `Engine<TWorkerData>` returns `EnginePrepareResult<TWorkerData>.Workers` from `Prepare`. |
 | `EngineDisposeContext.reuseSignal` | `EngineDisposeContext.ReuseSignal`, honored by `IDisposableEngine` on the mobile engine. No scheduler in the port grants it. |
 | `EngineAttemptContext.resolveSecret`, `ResolveSecretOptions` | `EngineAttemptContext.ResolveSecret` and `ResolveSecretOptions` are public. `EngineStartOptions.ResolveSecret` stays `internal`; the harness resolves only a secret in `IEngine.Secrets` and fails any other with `SECRET_UNAVAILABLE`. [#1246](https://github.com/hardkoded/e2e-dotnet/issues/1246) tracks making it public. |
 | Engine `members` copied onto `Context` and each screen (`context.fixture('context' | 'screen', ...)`) | A C# object has no members added to it at run time. `EngineSpec.Members` is read: a test reads the object it declares with `context.Members<T>()` and `screen.Members<T>()` on a `WindowScreen`, which `Members.Screen` builds once per screen over a context whose operations name it. A member that takes the name of a core one shadows nothing, so upstream's refusal (on a test's context and on a launched one, e2e-inc/e2e#2969) has no C# counterpart and needs no check (#3683). |
