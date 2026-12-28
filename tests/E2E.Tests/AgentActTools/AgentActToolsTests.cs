@@ -56,7 +56,8 @@ public sealed partial class AgentActToolsTests
     ) =>
         new()
         {
-            EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new WebEngineAdapter(headless: true)),
+            Definition = EngineDefinitions.Of(WebEngine.Create(new WebEngineOptions { Headless = true })),
+            HookApp = HookApps.At(url),
             Model = model,
             AgentExecutor = executor,
             AgentTools = tools,
