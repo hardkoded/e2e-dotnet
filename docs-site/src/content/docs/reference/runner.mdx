@@ -165,5 +165,7 @@ public override void OnEvent(RunEvent runEvent)
   What an interactive reporter prints is written as it is. What a reporter prints
   in `OnRunFinishedAsync` or `ReportFilesAsync` is redacted and not told.
   Something a reporter leaves running after the run is not redacted.
+- Redaction follows a value across writes within one of those cases only: do not
+  write one secret in pieces from the handling of different kinds of event.
 - `e2e explore` owns its console: what a reporter prints there shows under a
   `stdout | runner` heading in the command's output.

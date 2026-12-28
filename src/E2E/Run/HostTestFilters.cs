@@ -437,11 +437,18 @@ internal static class HostTestFilters
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         // What a filter prints is the runner's own output, redacted with the secrets of the config whose filter it is: another run fixture of
         // the process may hold the newest claim.
-        using var output = RunnerOutput.Process is { } claimed
-            ? RunnerOutput.ClaimProcessOutput(secrets, claimed.OwnsStreams)
-            : null;
-        using var captured = output?.PassingAs(OutputPassing.Captured);
-        var call = await work().ConfigureAwait(false);
+        var output = RunnerOutput.Process is { } claimed ? RunnerOutput.For(secrets, claimed.OwnsStreams) : null;
+        FilterCall call;
+        using (output?.PassingAs(OutputPassing.Captured))
+        {
+            call = await work().ConfigureAwait(false);
+        }
+
+        // A call that timed out, as one that was cancelled, is abandoned and may still write, so what is held stays held.
+        if (call.Outcome != FilterOutcome.TimedOut)
+        {
+            output?.Dispose();
+        }
         RunEvents.Emit(
             new SetupEvent(
                 step,

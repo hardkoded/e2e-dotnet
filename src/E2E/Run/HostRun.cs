@@ -121,13 +121,14 @@ internal sealed class HostRun : IDisposable
     /// Builds the reporters of the config and subscribes them to the run's events. A config that cannot load, or a reporter that cannot be built, is one line on stderr:
     /// a reporter can never change the run's outcome. <paramref name="config"/> is called once.
     /// </summary>
-    public static HostRun Begin(Func<E2EConfig> config, bool ownsStreams = false)
+    public static HostRun Begin(Func<E2EConfig> config, bool ownsStreams = false, IReadOnlyList<Secret>? secrets = null)
     {
         ArgumentNullException.ThrowIfNull(config);
         try
         {
             var loaded = config();
-            return new HostRun(Reporters.Create(loaded), loaded.AllSecrets, ownsStreams);
+            // `secrets` are what the caller knows beside the config, such as the accounts a command read from the environment.
+            return new HostRun(Reporters.Create(loaded), [.. loaded.AllSecrets, .. secrets ?? []], ownsStreams);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -607,17 +608,25 @@ internal sealed class HostRun : IDisposable
     {
         try
         {
-            _runnerOutput?.Dispose();
+            try
+            {
+                // What is held goes out while the reporters still listen, and the capture stays for what they print as they are told of it.
+                _runnerOutput?.Release();
+                foreach (var subscription in _subscriptions)
+                {
+                    subscription.Dispose();
+                }
+
+                _subscriptions.Clear();
+            }
+            finally
+            {
+                _runnerOutput?.Dispose();
+            }
         }
         finally
         {
             _output?.Dispose();
-            foreach (var subscription in _subscriptions)
-            {
-                subscription.Dispose();
-            }
-
-            _subscriptions.Clear();
         }
     }
 

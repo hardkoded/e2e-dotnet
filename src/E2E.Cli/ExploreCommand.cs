@@ -190,13 +190,15 @@ internal static partial class ExploreCommand
             return 2;
         }
 
+        IReadOnlyList<Secret> known =
+        [
+            .. accounts.Select(account => account.Credential.Password),
+            .. DeviceTargets.Credentials(),
+        ];
+
         // The record is the model's and the app's text, redacted where the run writes it to its events, as upstream's emitter does. The
         // errors this command prints itself are redacted here, for the config's secrets and the accounts' passwords.
-        var redactor = Redactor.For(
-            (config?.AllSecrets ?? [])
-                .Concat(accounts.Select(account => account.Credential.Password))
-                .Concat(DeviceTargets.Credentials())
-        );
+        var redactor = Redactor.For((config?.AllSecrets ?? []).Concat(known));
 
         // The list reporter renders the run's events: the header, each finding and step as they happen, the record, and the summary.
         var reporter = new ListReporter(
@@ -210,7 +212,7 @@ internal static partial class ExploreCommand
         );
         // The config's reporters run for the exploration as they do for a test run (upstream passes `reporters` to the run it builds), so the GitHub reporter posts its comment.
         // The command owns its streams, so what a reporter prints shows above this view instead of landing in it.
-        using var run = config is null ? HostRun.Begin([]) : HostRun.Begin(() => config, ownsStreams: true);
+        using var run = config is null ? HostRun.Begin([]) : HostRun.Begin(() => config, ownsStreams: true, known);
         var started = false;
         string? reportPath = null;
 

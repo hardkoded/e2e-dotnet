@@ -45,13 +45,16 @@ internal sealed class RunnerOutput : IDisposable
         (LedgeredStream Redacted, TextWriter To, bool Owned)
     > _streams = [];
 
-    private RunnerOutput(Func<Redactor> secrets, bool ownsStreams)
+    private RunnerOutput(Func<Redactor> secrets, bool ownsStreams, bool claims)
     {
         _secrets = secrets;
         OwnsStreams = ownsStreams;
-        lock (ClaimsGate)
+        if (claims)
         {
-            Claims.Add(this);
+            lock (ClaimsGate)
+            {
+                Claims.Add(this);
+            }
         }
     }
 
@@ -80,7 +83,18 @@ internal sealed class RunnerOutput : IDisposable
     public static RunnerOutput ClaimProcessOutput(IReadOnlyList<Secret> secrets, bool ownsStreams)
     {
         var configured = Redactor.For(secrets);
-        return new RunnerOutput(() => configured, ownsStreams);
+        return new RunnerOutput(() => configured, ownsStreams, claims: true);
+    }
+
+    /// <summary>
+    /// An output of one config's own, beside the process's claim: what a test filter prints is redacted with its secrets. .NET-only: upstream's
+    /// process runs one config. Dispose it to release what is held; one a filter may still write to is left alone, so no part of a value goes
+    /// out on its own.
+    /// </summary>
+    public static RunnerOutput For(IReadOnlyList<Secret> secrets, bool ownsStreams)
+    {
+        var configured = Redactor.For(secrets);
+        return new RunnerOutput(() => configured, ownsStreams, claims: false);
     }
 
     /// <summary>Puts the flow in a scope of <paramref name="passing"/> until the result is disposed (upstream's <c>passingAs</c>).</summary>
@@ -172,8 +186,27 @@ internal sealed class RunnerOutput : IDisposable
         catch (Exception ex) when (ex is IOException or ObjectDisposedException)
         {
             // .NET-only: a framework closes a test's writer when the test ends, so text held for it goes to stderr, redacted like the rest.
-            OutputCapture.Error.Write(text);
+            PrintFallback(text, alreadyStderr: owned);
         }
+    }
+
+    private static void PrintFallback(string text, bool alreadyStderr)
+    {
+        try
+        {
+            if (!alreadyStderr)
+            {
+                OutputCapture.Error.Write(text);
+                return;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+        {
+            System.Diagnostics.Trace.TraceWarning("e2e: stderr is closed: " + ex.Message);
+        }
+
+        // The text has nowhere to go; the other held streams still do.
+        System.Diagnostics.Trace.TraceWarning("e2e: dropped held reporter output");
     }
 
     private sealed class Scope((RunnerOutput Output, OutputPassing Passing)? previous) : IDisposable
