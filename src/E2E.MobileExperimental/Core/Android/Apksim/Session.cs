@@ -313,6 +313,13 @@ internal sealed partial class ApksimSession : MobileSession, IScreen
     {
         using var data = SKData.CreateCopy(image);
         using var codec = SKCodec.Create(data) ?? throw new DriverFailureException(Strange(call));
+        if (codec.Info.ColorType == SKColorType.Gray8)
+        {
+            throw new DriverFailureException(
+                DriverFailure.Engine($"{call.Label}: the apksim engine sent a picture with no colors")
+            );
+        }
+
         var info = new SKImageInfo(codec.Info.Width, codec.Info.Height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
         var bitmap = new SKBitmap(info);
         if (codec.GetPixels(info, bitmap.GetPixels()) != SKCodecResult.Success)
