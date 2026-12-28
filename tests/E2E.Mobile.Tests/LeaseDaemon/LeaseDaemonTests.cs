@@ -525,16 +525,10 @@ public sealed class LeaseDaemonTests : IDisposable
         int? pid = null;
         string? leaseDirectory = null;
 
-        // The lease's daemon state lives where the test can find it, so a lease that fails part-way still gets its daemon killed.
-        var stateRoot = Path.Combine(_directory, "leases");
         var leases = new AgentDeviceLeases(
-            new AgentDeviceLeaseOptions
-            {
-                Provider = "browserstack",
-                Label = "BrowserStack",
-                StateDir = stateRoot,
-            }
+            new AgentDeviceLeaseOptions { Provider = "browserstack", Label = "BrowserStack" }
         );
+        var plugin = new AgentDevicePlugin("@agent-device/browserstack");
         try
         {
             await WithMockWebDriverAsync(onDelete, async endpoint =>
@@ -569,13 +563,19 @@ public sealed class LeaseDaemonTests : IDisposable
                                     ProviderApp = "bs://app",
                                 },
                                 Summary = "Pixel 9, android 15.0",
-                                PrepareHome = new AgentDevicePlugin("@agent-device/browserstack").PrepareHomeAsync,
+
+                                // The lease's directory is the home's parent: noted here, so a lease that fails part-way
+                                // still gets its daemon killed.
+                                PrepareHome = (home, token) =>
+                                {
+                                    leaseDirectory = Path.GetDirectoryName(home);
+                                    return plugin.PrepareHomeAsync(home, token);
+                                },
                             },
                             cancellation.Token
                         )
                         .ConfigureAwait(false);
                     var stateDirectory = lease.Client!["stateDir"]!.GetValue<string>();
-                    leaseDirectory = Path.GetDirectoryName(stateDirectory);
                     pid = JsonNode.Parse(
                         await File.ReadAllTextAsync(Path.Combine(stateDirectory, "daemon.json")).ConfigureAwait(false)
                     )!["pid"]!.GetValue<int>();
@@ -586,11 +586,8 @@ public sealed class LeaseDaemonTests : IDisposable
         }
         finally
         {
-            var runDirectory = Path.Combine(stateRoot, runId);
-            var daemonInfo = Directory.Exists(runDirectory)
-                ? Directory.EnumerateFiles(runDirectory, "daemon.json", SearchOption.AllDirectories).FirstOrDefault()
-                : null;
-            if (pid is null && daemonInfo is not null)
+            var daemonInfo = leaseDirectory is null ? null : Path.Combine(leaseDirectory, "state", "daemon.json");
+            if (pid is null && File.Exists(daemonInfo))
             {
                 try
                 {

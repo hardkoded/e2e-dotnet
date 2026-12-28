@@ -83,12 +83,13 @@ Runs on the daemon's empty agent-device home before it starts, to install a plug
 
 
 ```csharp
-public LeaseSelectors? Selectors { get; init; }
+public required LeaseSelectors Selectors { get; init; }
 ```
 
 
-Allocated with the lease and put on its [Client](/api/E2E.Mobile/DeviceLease/#E2E_Mobile_DeviceLease_Client), so the worker's session matches it. Null when the service
-picks the device itself (upstream's `cloudDevices`): the lease then allocates only the scope and the platform.
+Allocated with the lease. All but [Device](/api/E2E.Mobile.Lease/LeaseSelectors/#E2E_Mobile_Lease_LeaseSelectors_Device) are also put on its [Client](/api/E2E.Mobile/DeviceLease/#E2E_Mobile_DeviceLease_Client), so the
+worker's session matches it; the lease scope already picks the one device the daemon holds, which a plugin may list under its own
+name.
 
 **Value:** [LeaseSelectors](/api/E2E.Mobile.Lease/LeaseSelectors/)
 
