@@ -196,7 +196,11 @@ of either cancels the other, is a run error, and no test runs.
   fields you need into a plain object. A lone surrogate in an argument, also
   inside a parsed `JsonNode` or `JsonElement`, reaches the page as it is. A
   `WaitForRequestAsync` result, and a tracked request once it settles, change to
-  the request a route's `ContinueAsync` sent. After a local Chromium crash,
+  the request a route's `ContinueAsync` sent. When a redirect turns a POST that
+  `ContinueAsync` sent with headers into a GET, e2e drops the unchanged
+  `Content-Type`, `Content-Encoding`, `Content-Language`, and `Content-Location`
+  headers copied from `route.Request.Headers`; new or changed values and the
+  configured `Headers` stay. After a local Chromium crash,
   `App.OpenAsync()` or `Screen.NavigateAsync()` launches a fresh browser with
   empty cookies and storage. `Clock.PauseAtAsync` keeps a `SetFixedTimeAsync` time on an open page.
   `performance.mark` and `measure` are timed on the clock.
