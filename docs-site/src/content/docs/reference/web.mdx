@@ -134,6 +134,10 @@ await Screen.NavigateAsync("/dashboard", new WebNavigateOptions { WaitUntil = Go
 
 An unknown `WaitUntil` or an option other than `Timeout` and `WaitUntil` throws `INVALID_ARGUMENT`. When a first navigation times out after its document committed, the page stays: `Screen.TitleAsync()` and the screen's URL read the committed document.
 
+#### Crashed tabs
+
+When a tab's renderer crashes, reads, locators, actions, and `Screen.Keyboard` and `Mouse` input fail at once with `ENGINE_FAILURE` "the page crashed". An input the crash interrupts fails with `ACTION_MAY_HAVE_COMMITTED`, because it may have reached the app. `Screen.NavigateAsync()` or `WebContext.ReloadAsync()` recovers the tab. The tab gets a new page in the same context: cookies and local storage stay, but its history and session storage start empty. `BackAsync()` and `ForwardAsync()` fail on a crashed tab.
+
 After a local Chromium crash, `App.OpenAsync()` or `Screen.NavigateAsync()` launches a fresh browser with empty cookies and browser storage.
 
 #### Cookies, init scripts, and routes
@@ -611,6 +615,9 @@ Locators still find inert content, and `ToBeVisibleAsync` still passes, as in Pl
 | [`WebMcp`](#webmcp) | `bool` | `false` |
 
 - `BrowserName` (`Chromium` default, `Firefox`, `Webkit`) picks the browser.
+  A local `Firefox` or `Webkit` launch is headless only: a headed run fails
+  with `UNSUPPORTED_CAPABILITY` when the run prepares and in `e2e doctor`, and
+  so does Linux WebKit as root.
   Two browsers on one app are two targets, each with its own `WebEngineAdapter`.
   Upstream's single `browser` option is a name or a provider; the port splits
   it into `BrowserName` and `Browser`. `Connect` and `Browser` attach over

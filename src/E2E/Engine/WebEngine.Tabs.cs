@@ -29,6 +29,9 @@ internal sealed class AttemptTab(IPage page, AttemptTab? opener, WebEngineAdapte
     /// <summary>A navigation created this tab but has not yet succeeded (upstream's <c>needsNavigation</c>).</summary>
     public bool NeedsNavigation { get; set; }
 
+    /// <summary>The URL the tab showed when it crashed, until a navigation commits on the page that replaced the crashed one.</summary>
+    public string? CrashedUrl { get; set; }
+
     /// <summary>The nodes located and observed on this tab, which a call on another tab never resolves.</summary>
     public RefRegistry Refs { get; } = new(ids);
 
@@ -315,6 +318,13 @@ public sealed partial class WebEngineAdapter
         private async Task PrepareAsync(AttemptTab tab)
         {
             var page = tab.Page;
+
+            // A crashed page takes no setup; the navigation that recovers the tab sets its new page up.
+            if (Crashed(page))
+            {
+                return;
+            }
+
             if (_viewport is { } size)
             {
                 await SetViewportAsync(page, size.Width, size.Height).ConfigureAwait(false);
@@ -879,6 +889,7 @@ public sealed partial class WebEngineAdapter
             WebTouch.SetRemote(page, _options.Connect is not null || _options.Browser is not null);
             page.Popup += (_, popup) => Follow(popup, tab, page);
             page.Close += (_, _) => Closed(tab, page);
+            page.Crash += (_, _) => MarkCrashed(page);
         }
 
         /// <summary>A tab the app opened from one of the attempt's tabs joins the tabs.</summary>

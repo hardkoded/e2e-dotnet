@@ -6,6 +6,7 @@ using System.Collections.Frozen;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -515,6 +516,12 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
     /// <summary>Installs the browser before a launch (upstream <c>ensureBrowsersInstalled</c>); tests replace it so a launch needs no download.</summary>
     internal Func<BrowserName, bool, CancellationToken, Task> EnsureBrowser { get; init; } = EnsureBrowserAsync;
 
+    /// <summary>.NET-only test seam: the host platform the local-launch support check reads, where upstream's tests patch <c>process.platform</c>. Null reads the real platform.</summary>
+    internal OSPlatform? HostPlatform { get; init; }
+
+    /// <summary>.NET-only test seam: the user id the local-launch support check reads, where upstream's tests patch <c>process.getuid</c>. Null reads the real user id.</summary>
+    internal int? HostUid { get; init; }
+
     /// <summary>Launches the browser locally (upstream <c>launchLocal</c>); tests replace it to see the launch options without a browser.</summary>
     internal Func<IPlaywright, BrowserAcquireOptions, Task<IBrowser>> LaunchLocal { get; init; } =
         BrowserConnection.LaunchLocalAsync;
@@ -982,8 +989,13 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
             if (connect is null)
             {
-                await EnsureBrowser(_options.BrowserName, options.Headed || !_headless, cancellationToken)
-                    .ConfigureAwait(false);
+                var launchingHeaded = options.Headed || !_headless;
+                if (LaunchSupportProblem(_options.BrowserName, launchingHeaded, HostPlatform, HostUid) is { } problem)
+                {
+                    throw new ConfigurationException(EngineErrorCodes.UnsupportedCapability, problem);
+                }
+
+                await EnsureBrowser(_options.BrowserName, launchingHeaded, cancellationToken).ConfigureAwait(false);
             }
 
             // Upstream's surface owns one connection for the whole worker. A leased or persistent attempt's browser belongs to its lease, so only those keep a driver of their own.
@@ -2551,6 +2563,17 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             cancellationToken.ThrowIfCancellationRequested();
                             try
                             {
+                                var recovery = Budget("navigate to " + resolved, cancellationToken, operation.Timeout);
+                                if (
+                                    await recovery
+                                        .WithinAsync(ReplaceCrashedPageAsync(recovery, cancellationToken))
+                                        .ConfigureAwait(false)
+                                    is not null
+                                )
+                                {
+                                    _scope.Value = _scope.Value?.OnNewPage();
+                                }
+
                                 await NavigatingAsync(
                                         async () =>
                                         {
@@ -2623,6 +2646,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                     retryable: false,
                                     ex
                                 );
+                            }
+                            catch (Exception ex) when (WebErrors.IsPlaywright(ex) && Crashed(Page))
+                            {
+                                throw WebErrors.CrashedDuring("navigation", ex);
                             }
                             catch (Exception ex) when (WebErrors.IsPlaywright(ex))
                             {
@@ -2848,6 +2875,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             OperationBudget budget
         )
         {
+            ThrowIfCrashed(page);
             var walk = new FrameWalk { Site = Site };
             try
             {
@@ -3052,6 +3080,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             // Handles a predicate query pins, disposed on every path that hands none of them out.
             IReadOnlyList<IElementHandle>? handles = null;
             var handed = false;
+            ThrowIfCrashed(Page);
             try
             {
                 RefuseCaptures(expression);
@@ -3925,6 +3954,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     ArgumentNullException.ThrowIfNull(context);
                     ArgumentNullException.ThrowIfNull(node);
                     ArgumentNullException.ThrowIfNull(action);
+                    ThrowIfCrashed(Page);
 
                     // An action on a node needs no observation after a recovery, as upstream's: a ref from before it is retired, and one a locate
                     // stored after it names an element of the page now.
@@ -3964,24 +3994,36 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             element = shownSource?.Element ?? element;
                             if (_options.Touchscreen == true)
                             {
-                                await budget
-                                    .WithinAsync(
-                                        WebTouch.DragToNodeAsync(
-                                            Page,
-                                            element,
-                                            drop,
-                                            () => RequireNoNewTwinAsync(drag.Target, budget),
-                                            budget,
-                                            () => _dialogs.HasOpenDialog
-                                        )
+                                await UnlessCrashedAsync(
+                                        shown,
+                                        budget.WithinAsync(
+                                            WebTouch.DragToNodeAsync(
+                                                Page,
+                                                element,
+                                                drop,
+                                                () => RequireNoNewTwinAsync(drag.Target, budget),
+                                                budget,
+                                                () => _dialogs.HasOpenDialog
+                                            )
+                                        ),
+                                        "dragto"
                                     )
                                     .ConfigureAwait(false);
                                 return;
                             }
 
-                            await budget
-                                .WithinAsync(
-                                    DragAsync(element, drop, locator is null ? null : dropLocator, drag.Target, budget)
+                            await UnlessCrashedAsync(
+                                    shown,
+                                    budget.WithinAsync(
+                                        DragAsync(
+                                            element,
+                                            drop,
+                                            locator is null ? null : dropLocator,
+                                            drag.Target,
+                                            budget
+                                        )
+                                    ),
+                                    "dragto"
                                 )
                                 .ConfigureAwait(false);
                             return;
@@ -4022,17 +4064,20 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             _ => null,
                         };
                         element = shownElement?.Element ?? element;
-                        await budget
-                            .WithinAsync(
-                                character is null
-                                    ? DispatchAsync(element, action, budget)
-                                    : CharacterPressing.PressCharacterOnAsync(
-                                        new ElementTarget(element),
-                                        shown,
-                                        character,
-                                        budget,
-                                        Checkpoint(budget, cancellationToken)
-                                    )
+                        await UnlessCrashedAsync(
+                                shown,
+                                budget.WithinAsync(
+                                    character is null
+                                        ? DispatchAsync(element, action, budget)
+                                        : CharacterPressing.PressCharacterOnAsync(
+                                            new ElementTarget(element),
+                                            shown,
+                                            character,
+                                            budget,
+                                            Checkpoint(budget, cancellationToken)
+                                        )
+                                ),
+                                action.GetType().Name.ToLowerInvariant()
                             )
                             .ConfigureAwait(false);
                     }
@@ -4045,12 +4090,31 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     {
                         // The input went out and its own tab closed: closing was what it did.
                     }
+                    catch (Exception ex) when (Crashed(shown) && WebErrors.IsPlaywright(ex))
+                    {
+                        // A click's call log tells whether it got to send its input; any other action may have.
+                        throw action
+                            is LocatorAction.Tap
+                                or LocatorAction.DoubleTap
+                                or LocatorAction.SecondaryTap
+                                or LocatorAction.Hover
+                                or LocatorAction.Check
+                                or LocatorAction.Uncheck
+                        && !WebErrors.DispatchedInput(ex)
+                            ? WebErrors.PageCrashed()
+                            : WebErrors.PageCrashedWhileSent(action.GetType().Name.ToLowerInvariant(), ex);
+                    }
                     catch (Exception ex)
                         when (WebErrors.IsPlaywright(ex)
                             || ex is EngineException { Code: EngineErrorCodes.OperationTimeout }
                         )
                     {
                         throw WebErrors.ClassifyAction(ex, action, Page.Frames.Count > 1);
+                    }
+
+                    if (Crashed(shown))
+                    {
+                        throw WebErrors.PageCrashedWhileSent(action.GetType().Name.ToLowerInvariant());
                     }
                 }));
 
@@ -4677,7 +4741,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// <summary>
         /// Releases a press whose action failed after it, as upstream's <c>holding</c> calls <c>mouse.up({ cancel: true })</c>:
         /// an active HTML5 drag is cancelled (Playwright cancels it on Escape and keeps a page without one from seeing the key), and
-        /// otherwise the button is released off the page so the pressed source is not clicked.
+        /// otherwise the button is released off the page so the pressed source is not clicked. Firefox and WebKit have no CDP release
+        /// there, so the pointer moves off the page before the button comes up.
         /// </summary>
         private static async Task CancelPressAsync(IPage page, IReadOnlyList<IFrame> frames)
         {
@@ -4688,39 +4753,42 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 return;
             }
 
-            if (!PageWorld.IsChromium(page))
+            if (PageWorld.IsChromium(page))
             {
-                await PressInputs.Of(page).SendPressInputAsync(1, () => page.Mouse.UpAsync()).ConfigureAwait(false);
-                return;
+                var session = await page.Context.NewCDPSessionAsync(page).ConfigureAwait(false);
+                try
+                {
+                    await session
+                        .SendAsync(
+                            "Input.dispatchMouseEvent",
+                            new Dictionary<string, object>
+                            {
+                                ["type"] = "mouseReleased",
+                                ["button"] = "left",
+                                ["buttons"] = 0,
+                                ["x"] = -1,
+                                ["y"] = -1,
+                                ["clickCount"] = 1,
+                                ["modifiers"] = 0,
+                            }
+                        )
+                        .ConfigureAwait(false);
+                }
+                finally
+                {
+                    await FrameUpright.DetachQuietlyAsync(session).ConfigureAwait(false);
+                }
             }
 
-            var session = await page.Context.NewCDPSessionAsync(page).ConfigureAwait(false);
+            // Off the page, then up. On Chromium the browser has released there already, and this lifts the button Playwright still holds.
             try
             {
-                await session
-                    .SendAsync(
-                        "Input.dispatchMouseEvent",
-                        new Dictionary<string, object>
-                        {
-                            ["type"] = "mouseReleased",
-                            ["button"] = "left",
-                            ["buttons"] = 0,
-                            ["x"] = -1,
-                            ["y"] = -1,
-                            ["clickCount"] = 1,
-                            ["modifiers"] = 0,
-                        }
-                    )
-                    .ConfigureAwait(false);
+                await page.Mouse.MoveAsync(-1, -1).ConfigureAwait(false);
             }
             finally
             {
-                await FrameUpright.DetachQuietlyAsync(session).ConfigureAwait(false);
+                await PressInputs.Of(page).SendPressInputAsync(1, () => page.Mouse.UpAsync()).ConfigureAwait(false);
             }
-
-            // Playwright still holds the button: move the pointer off the page where the browser released it, then lift it so the next action starts clean.
-            await page.Mouse.MoveAsync(-1, -1).ConfigureAwait(false);
-            await PressInputs.Of(page).SendPressInputAsync(1, () => page.Mouse.UpAsync()).ConfigureAwait(false);
         }
 
         private sealed record DropTarget(
@@ -4955,6 +5023,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 {
                     ArgumentNullException.ThrowIfNull(action);
                     ArgumentNullException.ThrowIfNull(context);
+                    ThrowIfCrashed(Page);
                     RequireObservation();
                     var label = EngineActionKinds.Of(action) + " at point";
                     if (
@@ -4969,10 +5038,19 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     )
                     {
                         var budget = Budget(label, cancellationToken, context.Timeout);
+                        var touched = Page;
                         try
                         {
-                            await DispatchTouchPointerActionAsync(point, action, budget, cancellationToken)
+                            await UnlessCrashedAsync(
+                                    touched,
+                                    DispatchTouchPointerActionAsync(point, action, budget, cancellationToken),
+                                    label
+                                )
                                 .ConfigureAwait(false);
+                        }
+                        catch (Exception ex) when (WebErrors.IsPlaywright(ex) && Crashed(touched))
+                        {
+                            throw WebErrors.PageCrashedWhileSent(label, ex);
                         }
                         catch (Exception ex) when (WebErrors.IsPlaywright(ex))
                         {
@@ -5090,13 +5168,15 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             TimeSpan? timeout
         )
         {
+            var page = Page;
+            ThrowIfCrashed(page);
             var budget = Budget(label, cancellationToken, timeout);
             using var ended = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             var drag = DispatchPointerActionAsync(point, action, budget, ended.Token);
             Exception failure;
             try
             {
-                await budget.WithinAsync(drag).ConfigureAwait(false);
+                await UnlessCrashedAsync(page, budget.WithinAsync(drag), label).ConfigureAwait(false);
                 return;
             }
             catch (Exception ex)
@@ -5106,6 +5186,11 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
             // The budget or the caller abandoned the drag: cancel it. Its release runs after this call has failed, as upstream's does.
             ended.Cancel();
+            if (Crashed(page) && WebErrors.IsPlaywright(failure))
+            {
+                throw WebErrors.PageCrashedWhileSent(label, failure);
+            }
+
             if (
                 WebErrors.IsPlaywright(failure)
                 || failure is EngineException { Code: EngineErrorCodes.OperationTimeout }
@@ -5149,7 +5234,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         .ConfigureAwait(false);
                     break;
                 case PointerAction.LongPress press:
-                    // Upstream's <c>longPress</c>: the press is held here, so on Chromium one cut short is released without a click.
+                    // Upstream's <c>longPress</c>: the press is held here, so one cut short is released without a click.
                     await mouse.MoveAsync(x, y).ConfigureAwait(false);
                     await PressAsync(Page, new(null, Hold: press.Duration ?? DefaultLongPress), budget)
                         .ConfigureAwait(false);
@@ -5493,6 +5578,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// </summary>
         private async Task RequireEditableFocusAsync(bool replacing)
         {
+            ThrowIfCrashed(Page);
             foreach (var frame in Page.Frames)
             {
                 bool editable;
@@ -5563,6 +5649,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         await NavigatingAsync(async () =>
                             {
                                 var budget = Budget("back", cancellationToken, context.Timeout);
+                                ThrowIfCrashed(Page);
                                 await SettlePendingErrorAsync(Page, budget, cancellationToken).ConfigureAwait(false);
                                 var target = await HistoryTargetAsync(-1, "back", budget, cancellationToken)
                                     .ConfigureAwait(false);
@@ -5598,6 +5685,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     await NavigatingAsync(async () =>
                         {
                             var budget = Budget("forward", cancellationToken, timeout);
+                            ThrowIfCrashed(Page);
                             await SettlePendingErrorAsync(Page, budget, cancellationToken).ConfigureAwait(false);
                             var target = await HistoryTargetAsync(1, "forward", budget, cancellationToken)
                                 .ConfigureAwait(false);
@@ -6012,6 +6100,17 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 cancellationToken.ThrowIfCancellationRequested();
                 try
                 {
+                    var recovery = Budget("goto " + url, cancellationToken, timeout);
+                    if (
+                        await recovery
+                            .WithinAsync(ReplaceCrashedPageAsync(recovery, cancellationToken))
+                            .ConfigureAwait(false)
+                        is not null
+                    )
+                    {
+                        _scope.Value = _scope.Value?.OnNewPage();
+                    }
+
                     await NavigatingAsync(
                             async () =>
                             {
@@ -6056,6 +6155,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         ex
                     );
                 }
+                catch (Exception ex) when (WebErrors.IsPlaywright(ex) && Crashed(Page))
+                {
+                    throw WebErrors.CrashedDuring("goto", ex);
+                }
                 catch (Exception ex) when (WebErrors.IsPlaywright(ex))
                 {
                     throw WebErrors.Translate(ex, "goto " + url);
@@ -6081,6 +6184,15 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             {
                 try
                 {
+                    var recovery = Budget("reload", cancellationToken, timeout);
+                    var crashedUrl = await recovery
+                        .WithinAsync(ReplaceCrashedPageAsync(recovery, cancellationToken))
+                        .ConfigureAwait(false);
+                    if (crashedUrl is not null)
+                    {
+                        _scope.Value = _scope.Value?.OnNewPage();
+                    }
+
                     await NavigatingAsync(async () =>
                         {
                             var budget = Budget("reload", cancellationToken, timeout);
@@ -6094,14 +6206,24 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                 await budget
                                     .WithinAsync(
                                         NavigationError.RaiseAsync(
-                                            page.ReloadAsync(
-                                                new PageReloadOptions
-                                                {
-                                                    WaitUntil = WaitUntilState.Load,
-                                                    Timeout = budget.FullPlaywrightTimeout,
-                                                }
-                                            ),
-                                            page.Url,
+                                            // A replaced page has no document to reload: it loads the crashed one's URL.
+                                            crashedUrl is null
+                                                ? page.ReloadAsync(
+                                                    new PageReloadOptions
+                                                    {
+                                                        WaitUntil = WaitUntilState.Load,
+                                                        Timeout = budget.FullPlaywrightTimeout,
+                                                    }
+                                                )
+                                                : page.GotoAsync(
+                                                    crashedUrl,
+                                                    new PageGotoOptions
+                                                    {
+                                                        WaitUntil = WaitUntilState.Load,
+                                                        Timeout = budget.FullPlaywrightTimeout,
+                                                    }
+                                                ),
+                                            crashedUrl ?? page.Url,
                                             budget
                                         )
                                     )
@@ -6119,6 +6241,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             }
                         })
                         .ConfigureAwait(false);
+                }
+                catch (Exception ex) when (WebErrors.IsPlaywright(ex) && Crashed(Page))
+                {
+                    throw WebErrors.CrashedDuring("reload", ex);
                 }
                 catch (Exception ex) when (WebErrors.IsPlaywright(ex))
                 {
@@ -6738,6 +6864,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         public Task<string> GetTitleAsync(CancellationToken cancellationToken) =>
             GuardAsync("title", cancellationToken, () =>
             {
+                ThrowIfCrashed(Page);
                 return Budget("title", cancellationToken).WithinAsync(Page.TitleAsync());
             });
 
@@ -6773,6 +6900,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             CancellationToken cancellationToken
         ) => GuardAsync<System.Text.Json.JsonElement?>("evaluate", cancellationToken, async () =>
             {
+                ThrowIfCrashed(Page);
                 var budget = Budget("evaluate", cancellationToken);
                 string? report;
                 try
@@ -8336,17 +8464,26 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         private Task SwipeOnTabAsync(LocatorAction.Swipe swipe, CancellationToken cancellationToken) =>
             ActedAsync(cancellationToken, () => GuardAsync("scroll", cancellationToken, async () =>
                 {
+                    var page = Page;
+                    ThrowIfCrashed(page);
                     RequireObservation();
                     var budget = Budget("scroll", cancellationToken);
                     try
                     {
-                        await budget
-                            .WithinAsync(
-                                _options.Touchscreen == true
-                                    ? WebTouch.SwipeViewportAsync(Page, swipe, budget, () => _dialogs.HasOpenDialog)
-                                    : PerformViewportSwipeAsync(swipe, budget, cancellationToken)
+                        await UnlessCrashedAsync(
+                                page,
+                                budget.WithinAsync(
+                                    _options.Touchscreen == true
+                                        ? WebTouch.SwipeViewportAsync(page, swipe, budget, () => _dialogs.HasOpenDialog)
+                                        : PerformViewportSwipeAsync(swipe, budget, cancellationToken)
+                                ),
+                                "scroll"
                             )
                             .ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (WebErrors.IsPlaywright(ex) && Crashed(page))
+                    {
+                        throw WebErrors.PageCrashedWhileSent("scroll", ex);
                     }
                     catch (Exception ex) when (WebErrors.IsPlaywright(ex))
                     {
@@ -8377,11 +8514,22 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         ) => ActedAsync(cancellationToken, () => GuardAsync("scrollTo", cancellationToken, async () =>
                 {
                     ArgumentNullException.ThrowIfNull(context);
+                    var page = Page;
+                    ThrowIfCrashed(page);
                     RequireObservation();
                     var budget = Budget("scrollTo", cancellationToken, context.Timeout);
                     try
                     {
-                        await WebScrollTo.ScrollToEdgeAsync(Page, null, edge, budget).ConfigureAwait(false);
+                        await UnlessCrashedAsync(
+                                page,
+                                WebScrollTo.ScrollToEdgeAsync(page, null, edge, budget),
+                                "scrollTo"
+                            )
+                            .ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (WebErrors.IsPlaywright(ex) && Crashed(page))
+                    {
+                        throw WebErrors.PageCrashedWhileSent("scrollTo", ex);
                     }
                     catch (Exception ex)
                         when (WebErrors.IsPlaywright(ex)
@@ -8540,6 +8688,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 try
                 {
                     var page = Page;
+                    ThrowIfCrashed(page);
                     if (WebObserve.UsesPageMasks(page))
                     {
                         return await ScreenshotWithPageMasksAsync(page, budget, cancellationToken)
@@ -9022,6 +9171,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         ) => GuardAsync("screenshot", cancellationToken, async () =>
             {
                 var budget = Budget("screenshot", cancellationToken, context.Timeout);
+                ThrowIfCrashed(Page);
 
                 // The masks are resolved in the document showing when the capture starts. A capture that fails while the page replaces that
                 // document is taken of the replacing one, masked by the same rule, within the step's own deadline.
@@ -9576,15 +9726,27 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             TimeSpan? timeout = null
         )
         {
+            var page = Page;
+            ThrowIfCrashed(page);
             var budget = Budget(label, cancellationToken, timeout);
             try
             {
-                await budget.WithinAsync(input(budget)).ConfigureAwait(false);
+                await UnlessCrashedAsync(page, budget.WithinAsync(input(budget)), label).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (Crashed(page) && WebErrors.IsPlaywright(ex))
+            {
+                throw WebErrors.PageCrashedWhileSent(label, ex);
             }
             catch (Exception ex)
                 when (WebErrors.IsPlaywright(ex) || ex is EngineException { Code: EngineErrorCodes.OperationTimeout })
             {
                 throw WebErrors.ClassifyInput(ex, label);
+            }
+
+            // The renderer can crash with the input answered: it may have reached the app all the same.
+            if (Crashed(page))
+            {
+                throw WebErrors.PageCrashedWhileSent(label);
             }
         }
 
@@ -9758,21 +9920,11 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         .ConfigureAwait(false);
                     break;
                 case LocatorAction.LongPress press:
-                    var longClick = new ElementHandleClickOptions
-                    {
-                        Timeout = budget.PlaywrightTimeout,
-                        Delay = (float)(press.Duration ?? DefaultLongPress).TotalMilliseconds,
-                    };
-                    if (await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } longPosition)
-                    {
-                        longClick.Position = longPosition.Position;
-                        longClick.Force = longPosition.Force;
-                    }
-
+                    var longAim = await SubframePositionAsync(element, budget).ConfigureAwait(false);
                     if (
                         await MoveOverNodeAsync(
                                 element,
-                                longClick.Position,
+                                longAim?.Position,
                                 new(null, Hold: press.Duration ?? DefaultLongPress),
                                 budget
                             )
@@ -9782,39 +9934,19 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         break;
                     }
 
-                    // Playwright's click cannot scroll a display: contents element's content into view, in any browser.
-                    var contents = await WebTouch.IsDisplayContentsAsync(element, budget).ConfigureAwait(false);
-                    if (contents || PageWorld.IsChromium(Page))
-                    {
-                        // Upstream's <c>longPressNode</c>, not Playwright's click with a delay: that click takes no cancellation
-                        // token, so a cancelled call could still press, hold and click.
-                        var held = await WebTouch
-                            .ActionableTargetAsync(Page, element, budget, enabled: true, scroll: true, () =>
-                                _dialogs.HasOpenDialog
-                            )
-                            .ConfigureAwait(false);
-                        budget.ThrowIfExpired();
-                        if (contents)
-                        {
-                            // MoveOverNodeAsync above leaves such an element alone, so what took the pointer is checked here.
-                            await WebTouch
-                                .MoveOverNodeAsync(Page, element, held, budget, point =>
-                                    MoveOntoAsync(element, point, budget)
-                                )
-                                .ConfigureAwait(false);
-                        }
-                        else
-                        {
-                            await Page.Mouse.MoveAsync((float)held.Point.X, (float)held.Point.Y).ConfigureAwait(false);
-                        }
-
-                        await PressAsync(Page, new(null, Hold: press.Duration ?? DefaultLongPress), budget)
-                            .ConfigureAwait(false);
-                        break;
-                    }
-
-                    longClick.Timeout = budget.PlaywrightTimeout;
-                    await element.ClickAsync(longClick).ConfigureAwait(false);
+                    // Upstream's <c>longPressNode</c>, not Playwright's click with a delay: that click takes no cancellation token and
+                    // sends no release on a timeout, so a given-up call could still press, hold and click.
+                    var held = await WebTouch
+                        .ActionableTargetAsync(Page, element, budget, enabled: true, scroll: true, () =>
+                            _dialogs.HasOpenDialog
+                        )
+                        .ConfigureAwait(false);
+                    budget.ThrowIfExpired();
+                    await WebTouch
+                        .MoveOverNodeAsync(Page, element, held, budget, point => MoveOntoAsync(element, point, budget))
+                        .ConfigureAwait(false);
+                    await PressAsync(Page, new(null, Hold: press.Duration ?? DefaultLongPress), budget)
+                        .ConfigureAwait(false);
                     break;
                 case LocatorAction.Hover:
                     await HoverElementAsync(element, budget).ConfigureAwait(false);
@@ -14246,6 +14378,23 @@ internal static partial class WebErrors
     {
         return AnsiPattern().Replace(cause.Message, "");
     }
+
+    /// <summary>A call on a page whose renderer crashed (upstream's <c>pageCrashed</c>).</summary>
+    public static EngineException PageCrashed() =>
+        new(EngineErrorCodes.EngineFailure, "the page crashed", retryable: false);
+
+    /// <summary>A renderer that crashed under a navigation (upstream's <c>settle</c>).</summary>
+    public static EngineException CrashedDuring(string what, Exception cause) =>
+        new(EngineErrorCodes.EngineFailure, what + ": the page crashed", retryable: false, cause);
+
+    /// <summary>A crash under an input already on its way (upstream's <c>pageCrashed(true)</c>, as <c>translateCdpError</c> reads it).</summary>
+    public static EngineException PageCrashedWhileSent(string label, Exception? cause = null) =>
+        new(
+            EngineErrorCodes.ActionMayHaveCommitted,
+            label + ": the page crashed while the input was sent",
+            retryable: false,
+            cause
+        );
 
     /// <summary>
     /// An unexpected failure: a selector Playwright cannot parse is a test-code <c>INVALID_LOCATOR</c>, a timeout becomes

@@ -156,7 +156,7 @@ public sealed class JudgmentsOnACustomExecutorTests : IAsyncLifetime
     }
 
     [Fact]
-    public void Partial_Reports_the_judgment_steps_with_the_model_the_executor_named_and_the_usage_it_reported()
+    public void Reports_the_judgment_steps_with_the_model_the_executor_named_and_the_usage_it_reported()
     {
         Assert.Null(_error);
         var waited = _steps.First(step => step.Api == "agent.waitFor");
@@ -164,7 +164,8 @@ public sealed class JudgmentsOnACustomExecutorTests : IAsyncLifetime
         Assert.Equal("passed", waited.Status.ToString().ToLowerInvariant());
         Assert.Equal("house-brain", waited.Model?.Provider);
         Assert.Equal("house-1", waited.Model?.Model);
-        // Partial: the port's step model has no endpoint (issue #4715).
+        Assert.Equal("local", waited.Model?.Endpoint);
+        Assert.Equal("executor/3", waited.Model?.AdapterVersion);
         Assert.True(waited.Model?.Calls > 0);
         Assert.Equal(TokenAccounting.Provider, waited.Model?.TokenAccounting);
         var extracted = _steps.First(step => step.Api == "agent.extract");
