@@ -49,8 +49,8 @@ internal static class LabelSelector
     public static readonly string ExactLabelSelectorEngineSource = $$"""
         () => {
         {{PageScript.IsolatedClosedShadowHelpersSource}}
-          // A reader of its own for each query, as upstream calls the reader once per read: its memo caches hold computed styles, which
-          // would go stale between two queries of an engine that lives as long as the document.
+          // A reader for one query only: its memo caches hold computed styles, which would go stale between two queries of an engine that
+          // lives as long as the document.
           const readerOf = () => {
         {{ReadSemantics.PlainAttributeKey}}
         {{ReadSemantics.Prelude}}
@@ -65,9 +65,10 @@ internal static class LabelSelector
               },
             };
           };
+        {{ReadSelector.ReaderPerQuery}}
           const normalize = (text) => text.replace(/[\u200b\u00ad]/gu, "").trim().replace(/\s+/gu, " ");
           const queryAll = (root, selector) => {
-            const reader = readerOf();
+            const reader = readerFor(selector);
             const body = JSON.parse(selector);
             const pattern = body.patternSource !== undefined ? new RegExp(body.patternSource, body.patternFlags ?? "") : null;
             const needle = body.value !== undefined ? normalize(body.value).toLowerCase() : "";

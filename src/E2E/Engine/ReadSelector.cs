@@ -461,6 +461,29 @@ internal static partial class ReadSelector
         return result.ToString();
     }
 
+    /// <summary>
+    /// <c>readerFor(selector)</c> for a selector engine that declares <c>readerOf</c>. Playwright calls <c>queryAll</c> once for each root
+    /// of one query (for a part after another one, each match before it), so those calls share a reader, and with it one label index,
+    /// as upstream reads once per query. No reader outlives its query. .NET-only.
+    /// </summary>
+    internal const string ReaderPerQuery = """
+          // A query is synchronous: its readers are dropped at the next microtask, before the page or a later query runs. A native
+          // await takes that microtask, past a queueMicrotask or a then the page replaced.
+          let readers;
+          const dropReaders = async () => {
+            await null;
+            readers = undefined;
+          };
+          // One reader for each selector body: what a reader memoizes may depend on the body's options.
+          const readerFor = (selector) => {
+            if (readers === undefined) {
+              readers = Object.create(null);
+              dropReaders();
+            }
+            return (readers[selector] ??= readerOf());
+          };
+        """;
+
     /// <summary>Playwright selector engine name of <see cref="RoleNameSelectorEngineSource"/>. .NET-only.</summary>
     public const string RoleNameSelectorEngine = "e2e-role-name";
 
@@ -530,22 +553,7 @@ internal static partial class ReadSelector
         {{ReadSemantics.Prelude}}
             return { matchedNameOf };
           };
-          // Playwright calls queryAll once for each candidate of one query, so the candidates share a reader, and with it one label
-          // index, as upstream reads once per query. A query is synchronous: the reader is dropped at the next microtask, before the
-          // page or a later query runs. A native await takes that microtask, past a queueMicrotask or a then the page replaced.
-          let readers;
-          const dropReaders = async () => {
-            await null;
-            readers = undefined;
-          };
-          // One reader for each selector body: what a reader memoizes may depend on includeHidden.
-          const readerFor = (selector) => {
-            if (readers === undefined) {
-              readers = Object.create(null);
-              dropReaders();
-            }
-            return (readers[selector] ??= readerOf());
-          };
+        {{ReaderPerQuery}}
           const normalize = (text) => text.replace(/[\u200b\u00ad]/gu, "").trim().replace(/\s+/gu, " ");
           const queryAll = (root, selector) => {
             if (root.nodeType !== 1) return [];
@@ -871,7 +879,9 @@ internal static partial class ReadSelector
         {{ReadSemantics.NodeMode}}
             return nodeOf;
           };
-          return arg.elements.map((element) => readerOf()(element, arg.testIdAttribute));
+          // One reader for the elements of one read, and with it one label index.
+          const read = readerOf();
+          return arg.elements.map((element) => read(element, arg.testIdAttribute));
         }
         """;
 
@@ -925,7 +935,7 @@ internal static partial class ReadSelector
     /// <summary>
     /// The engine behind <c>e2e-read=&lt;json&gt;</c>: each query root is a match of the locator before it, returned as is after the reader's
     /// node read of it is recorded under the body's token. The reader is embedded as source because a selector engine is one self-contained
-    /// page function, and built for each query, as upstream calls the reader once per read, so its memo caches never outlive a query. It
+    /// page function, and shared by the matches of one query only (<see cref="ReaderPerQuery"/>), so its memo caches never outlive it. It
     /// runs in the same world as the take function, so it finds what was recorded: the engine world on Chromium (as a content script), the
     /// main world elsewhere.
     /// Upstream's <c>READ_SELECTOR_ENGINE_SOURCE</c>.
@@ -938,11 +948,12 @@ internal static partial class ReadSelector
         {{ReadSemantics.NodeMode}}
             return nodeOf;
           };
+        {{ReaderPerQuery}}
           const key = Symbol.for({{JsonSerializer.Serialize(ReadsKey)}});
           const queryAll = (root, selector) => {
             if (root.nodeType !== 1) return [];
             const body = JSON.parse(selector);
-            const read = readerOf()(root, body.testIdAttribute);
+            const read = readerFor(selector)(root, body.testIdAttribute);
             if (!Object.prototype.hasOwnProperty.call(root, key)) {
               Object.defineProperty(root, key, { value: new Map(), enumerable: false, configurable: false, writable: false });
             }
