@@ -421,12 +421,7 @@ public sealed class E2ESession : IAsyncDisposable
                 ?? options.ArtifactSegments?.Invoke(attemptId)
                 ?? ArtifactPaths.AttemptSegments(
                     options.RerunDir,
-                    AttemptReport.ResultSegmentOf(
-                        options.TestFile,
-                        options.TestTitle,
-                        options.TargetScopedResults ? targetName : null,
-                        options.Repeat
-                    ),
+                    AttemptReport.ResultSegmentOf(options.TestFile, options.TestTitle, targetName, options.Repeat),
                     options.Attempt - 1
                 ),
         ]);
@@ -773,7 +768,6 @@ public sealed class E2ESession : IAsyncDisposable
                 EnginePlatform = options.EnginePlatform,
                 EngineName = options.EngineName,
                 EngineVersion = options.EngineVersion,
-                TargetScopedResults = options.TargetScopedResults,
                 Repeat = options.Repeat,
                 EngineCapabilities = engineCapabilities,
                 ActionKinds = target.Actions,
@@ -2108,7 +2102,7 @@ public sealed class E2ESession : IAsyncDisposable
 
         var testId = _scope.TestFile is { Length: > 0 } file
             ? Ids.TestId(file, [method ?? title])
-            : AttemptReport.ResultId(null, title);
+            : Ids.Sha256Hex(title);
         var member = new ReportSerialMember
         {
             Id = _scope.AttemptId + ":member:" + index.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -3838,12 +3832,6 @@ internal sealed record E2ESessionOptions
 
     /// <summary>The saved session this test restores and the sessions it saves; see <see cref="AttemptSessions"/>. Null for a test that uses none.</summary>
     internal AttemptSessions? Sessions { get; init; }
-
-    /// <summary>
-    /// The result id and artifact directory include <see cref="TargetName"/> (.NET-only: for a multi-target run, so two targets' attempts of one test keep
-    /// apart on disk as upstream's result id keeps them apart).
-    /// </summary>
-    internal bool TargetScopedResults { get; init; }
 
     /// <summary>Which run of the test this is under repeat-each, 0 for the first; upstream's <c>pair.repeat</c>.</summary>
     internal int Repeat { get; init; }

@@ -2368,9 +2368,6 @@ internal sealed class AttemptScope : ISecretFillRuntime
     /// </summary>
     public IReadOnlyList<string> TitlePath => string.IsNullOrEmpty(TestFile) ? [] : [Redactor.Redact(TestTitle)];
 
-    /// <summary>Whether the result id and artifact directory include <see cref="TargetName"/>, as upstream's result id always does (for a multi-target run).</summary>
-    public bool TargetScopedResults { get; init; }
-
     /// <summary>Which run of the test this is under repeat-each, 0 for the first; upstream's <c>pair.repeat</c>.</summary>
     public int Repeat { get; init; }
 

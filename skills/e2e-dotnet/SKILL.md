@@ -153,12 +153,14 @@ of either cancels the other, is a run error, and no test runs.
 
 ## Rules
 
-- **Several targets:** a test class names its own by overriding `TargetName`.
-  A setup test and the tests that restore its session run on the same target,
-  or a selecting run fails with `COLLECTION_ERROR`. A run fixture
-  (`E2ERunFixture`) reads the target from an instance it builds, so keep the
-  constructor to no arguments or only interfaces (topic `writing-tests`, "Scope
-  a test to targets").
+- **Several targets:** a test class names its own by overriding `TargetName`,
+  or gets it from a constructor argument the framework passes it (NUnit's
+  `[TestFixture(...)]`/`[TestFixtureSource]`, TUnit's `[Arguments]`), which
+  runs the class once per target. A setup test and the tests that restore its
+  session run on the same target, or a selecting run fails with
+  `COLLECTION_ERROR`. Each (test, target) pair has its own result id and
+  artifact directory in the report (topic `writing-tests`, "Scope a test to
+  targets").
 - **No unsolicited setup:** ask before adding e2e if it was not requested.
 - **Locators and waits:** text matches are exact; two matches fail with
   `LOCATOR_AMBIGUOUS` (narrow it, or `Filter(...)`). Actions wait and `Expect`

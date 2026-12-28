@@ -757,11 +757,16 @@ session, and `report.json` lists it as skipped and not selected. The platform is
 the one the test's engine reports.
 
 With several targets, a class names its own by overriding `E2EFixture.TargetName`.
-A run fixture (`E2ERunFixture`) builds each class once to read it, so the plan and
-reports use that target. It builds only a class whose constructor takes no
-arguments or only interfaces (passed null); other classes are planned on
-`E2E_TARGET`, else the first target. A setup test and the tests that restore its
-session must run on the same target (`COLLECTION_ERROR` otherwise).
+A class can also take its target from a constructor argument the framework
+passes it (NUnit's `[TestFixture(...)]` and `[TestFixtureSource]`, TUnit's
+`[Arguments]`), so the framework runs the class once per target; a run fixture
+(`E2ERunFixture`) builds it once with each set of arguments to read the plan.
+Each (test, target) pair has its own result row and artifact directory in
+`report.json`, and a test left out on every target still has one skipped row per
+target. A class built from anything else (an xUnit class fixture, a TUnit data
+source, a generic fixture) is planned on `E2E_TARGET`, else the first target. A
+setup test and the tests that restore its session must run on the same target
+(`COLLECTION_ERROR` otherwise).
 
 ```csharp
 [Targets("chromium")]

@@ -54,7 +54,7 @@ public sealed class SessionEventsTests : IDisposable
         Assert.Equal((testId, File, 0), (finished.Test.Id, finished.Test.File, finished.Test.DeclarationIndex));
         Assert.Equal(("document", "document"), finished.Target);
         Assert.Equal(Reports.ResultStatus.Passed, finished.Status);
-        Assert.Equal(AttemptReport.ResultId(File, Title), finished.ResultId);
+        Assert.Equal(AttemptReport.ResultId(File, Title, "document"), finished.ResultId);
         var attempt = Assert.Single(finished.Attempts);
         Assert.Equal(AttemptStatus.Passed, attempt.Status);
         Assert.Contains(attempt.Steps, step => step.Api == "screen.navigate");
@@ -102,7 +102,7 @@ public sealed class SessionEventsTests : IDisposable
         );
         var finished = Assert.IsType<TestFinishedEvent>(facts[^1]).Result;
         Assert.Equal(2, finished.Repeat);
-        Assert.Equal(AttemptReport.ResultId(File, Title, repeat: 2), finished.ResultId);
+        Assert.Equal(AttemptReport.ResultId(File, Title, "document", repeat: 2), finished.ResultId);
     }
 
     [Fact]
