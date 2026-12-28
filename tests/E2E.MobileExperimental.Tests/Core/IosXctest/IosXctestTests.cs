@@ -150,6 +150,9 @@ public sealed class IosXctestTests : IDisposable
         private readonly TcpListener _listener = Listener();
         private readonly BlockingCollection<JsonObject> _seen = [];
 
+        // What failed on the runner's thread, which would end the test host if it were thrown there.
+        private volatile Exception? _failure;
+
         /// <summary>Serves one client after another. <paramref name="answer"/> gets each request and how many came before it.</summary>
         public Runner(Func<JsonObject, int, Answer> answer)
         {
@@ -168,7 +171,16 @@ public sealed class IosXctestTests : IDisposable
                         return;
                     }
 
-                    Serve(client, _seen, ref count, answer);
+                    try
+                    {
+                        Serve(client, _seen, ref count, answer);
+                    }
+#pragma warning disable CA1031 // Whatever it is, it goes to the test's thread.
+                    catch (Exception error)
+#pragma warning restore CA1031
+                    {
+                        _failure ??= error;
+                    }
                 }
             })
             {
@@ -186,7 +198,12 @@ public sealed class IosXctestTests : IDisposable
             );
 
         /// <summary>The next request, once it came.</summary>
-        public JsonObject Next() => _seen.Take();
+        public JsonObject Next()
+        {
+            var came = _seen.TryTake(out var request, TimeSpan.FromSeconds(30));
+            Assert.True(came, $"no request came: {_failure}");
+            return request!;
+        }
 
         /// <summary>The requests so far, without their token.</summary>
         public List<JsonObject> Requests()
@@ -202,7 +219,11 @@ public sealed class IosXctestTests : IDisposable
 
         public List<string> Ops() => Requests().Select(Op).ToList();
 
-        public void Dispose() => _listener.Dispose();
+        public void Dispose()
+        {
+            _listener.Dispose();
+            Assert.True(_failure is null, $"the runner failed: {_failure}");
+        }
     }
 
     private Runner Start(Func<JsonObject, int, Answer> answer)
@@ -1005,7 +1026,7 @@ public sealed class IosXctestTests : IDisposable
             Own(new CoreClient(link, restart: null)).Send(Effect.Act, TapRequest(), Call(5000))
         );
         Assert.Equal((DriverErrorCode.InvalidConfig, false), (failure.Code, failure.Delivered));
-        var said = heard.Take();
+        Assert.True(heard.TryTake(out var said, TimeSpan.FromSeconds(30)), "the impostor heard nothing");
         Assert.Contains("hello", said, StringComparison.Ordinal);
         Assert.DoesNotContain(Token, said, StringComparison.Ordinal);
         Assert.DoesNotContain("tap", said, StringComparison.Ordinal);

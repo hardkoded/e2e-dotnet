@@ -46,12 +46,14 @@ public sealed class BuildTests
         }
 
         var call = Fakes.Call("boot", 60_000);
-        FileGuard[] installs = [artifact.Keep(call), artifact.Keep(call)];
+        using var first = artifact.Keep(call);
+        using var second = artifact.Keep(call);
+        FileGuard[] installs = [first, second];
         var replaced = Task.Run(() => artifact.Replace(products, call));
         foreach (var install in installs)
         {
-            var first = await Task.WhenAny(replaced, Task.Delay(100));
-            Assert.True(first != replaced, "it was replaced while a phone installed it");
+            var done = await Task.WhenAny(replaced, Task.Delay(100));
+            Assert.True(done != replaced, "it was replaced while a phone installed it");
             Assert.Equal("old", await File.ReadAllTextAsync(artifact.Plan()));
             install.Dispose();
         }
@@ -78,9 +80,14 @@ public sealed class BuildTests
         {
             var start = new ProcessStartInfo(file, arguments) { RedirectStandardError = true };
             using var process = Process.Start(start)!;
-            var said = process.StandardError.ReadToEnd();
-            process.WaitForExit();
-            return (process.ExitCode == 0, said);
+            var said = process.StandardError.ReadToEndAsync();
+            if (!process.WaitForExit(TimeSpan.FromMinutes(2)) || !said.Wait(TimeSpan.FromSeconds(10)))
+            {
+                process.Kill(entireProcessTree: true);
+                return (false, $"{file} did not end in time");
+            }
+
+            return (process.ExitCode == 0, said.Result);
         }
 
         var compiled = Ran(

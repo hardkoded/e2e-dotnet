@@ -205,7 +205,8 @@ internal static class Tool
     /// <summary>What a pipe has said so far. Its thread is never joined: a process that left the group can hold the pipe for good.</summary>
     private sealed class Drain
     {
-        private readonly MemoryStream _read = new();
+        private readonly Lock _turn = new();
+        private MemoryStream _read = new();
         private readonly AnonymousPipeServerStream _pipe = new(PipeDirection.In, HandleInheritability.None);
         private readonly Thread _thread;
 
@@ -233,9 +234,12 @@ internal static class Tool
 
         public byte[] Take()
         {
-            lock (_read)
+            // Moved out, as `mem::take` does: a process that holds the pipe for good keeps this drain alive.
+            lock (_turn)
             {
-                return _read.ToArray();
+                var taken = _read.ToArray();
+                _read = new MemoryStream();
+                return taken;
             }
         }
 
@@ -249,7 +253,7 @@ internal static class Tool
                     int length;
                     while ((length = _pipe.Read(chunk, 0, chunk.Length)) > 0)
                     {
-                        lock (_read)
+                        lock (_turn)
                         {
                             _read.Write(chunk, 0, length);
                         }

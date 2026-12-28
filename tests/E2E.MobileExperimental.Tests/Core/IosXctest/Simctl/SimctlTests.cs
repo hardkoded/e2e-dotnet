@@ -20,35 +20,46 @@ public sealed class SimctlTests
     public void An_archive_is_the_app_it_installs_and_none_inside_it()
     {
         var root = Directory.CreateTempSubdirectory("e2e-ipa-").FullName;
-        foreach (
-            var (app, id) in new[]
+        try
+        {
+            foreach (
+                var (app, id) in new[]
+                {
+                    ("Payload/Shop [1].app/Watch/W.app", "dev.shop.watch"),
+                    ("Payload/Shop [1].app/AppClips/C.app", "dev.shop.clip"),
+                    ("Payload/Shop [1].app", "dev.shop"),
+                }
+            )
             {
-                ("Payload/Shop [1].app/Watch/W.app", "dev.shop.watch"),
-                ("Payload/Shop [1].app/AppClips/C.app", "dev.shop.clip"),
-                ("Payload/Shop [1].app", "dev.shop"),
+                Directory.CreateDirectory(Path.Combine(root, app));
+                File.WriteAllText(
+                    Path.Combine(root, app, "Info.plist"),
+                    $"<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>{id}</string></dict></plist>"
+                );
             }
-        )
-        {
-            Directory.CreateDirectory(Path.Combine(root, app));
-            File.WriteAllText(
-                Path.Combine(root, app, "Info.plist"),
-                $"<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>CFBundleIdentifier</key><string>{id}</string></dict></plist>"
-            );
-        }
 
-        using (
-            var zip = Process.Start(
-                new ProcessStartInfo("/usr/bin/zip", ["-qr", "shop.ipa", "Payload"]) { WorkingDirectory = root }
-            )!
-        )
-        {
-            zip.WaitForExit();
-            Assert.Equal(0, zip.ExitCode);
-        }
+            using (
+                var zip = Process.Start(
+                    new ProcessStartInfo("/usr/bin/zip", ["-qr", "shop.ipa", "Payload"]) { WorkingDirectory = root }
+                )!
+            )
+            {
+                if (!zip.WaitForExit(TimeSpan.FromMinutes(1)))
+                {
+                    zip.Kill(entireProcessTree: true);
+                    Assert.Fail("zip did not end in time");
+                }
 
-        var read = CoreSimctl.Inspect(Path.Combine(root, "shop.ipa"), Fakes.Call("installApp", 60_000));
-        Directory.Delete(root, recursive: true);
-        Assert.Equal("dev.shop", read.BundleId);
+                Assert.Equal(0, zip.ExitCode);
+            }
+
+            var read = CoreSimctl.Inspect(Path.Combine(root, "shop.ipa"), Fakes.Call("installApp", 60_000));
+            Assert.Equal("dev.shop", read.BundleId);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
     }
 
     [Fact]

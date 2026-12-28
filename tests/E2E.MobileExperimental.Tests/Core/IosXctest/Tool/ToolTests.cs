@@ -34,8 +34,8 @@ public sealed class ToolTests
     {
         var call = Fakes.Call("openApp", 200);
         var marker = Path.Combine(Path.GetTempPath(), $"e2e-tool-{Environment.ProcessId}");
-        var script = $"(sleep 1; touch {marker}) & wait";
-        var failure = Fakes.Fails(() => CoreTool.Act(new Command("/bin/sh").Args("-c", script), call));
+        const string Script = "(sleep 1; touch \"$1\") & wait";
+        var failure = Fakes.Fails(() => CoreTool.Act(new Command("/bin/sh").Args("-c", Script, "sh", marker), call));
         Assert.Equal((DriverErrorCode.Timeout, true), (failure.Code, failure.Delivered));
         Thread.Sleep(1200);
         Assert.False(File.Exists(marker));
