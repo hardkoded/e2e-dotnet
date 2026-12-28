@@ -221,7 +221,7 @@ internal sealed class Browser
             );
         }
 
-        // No budget of the step's own: each call keeps the bounds it has without the factory. Calls with none: #4694.
+        // No budget of the step's own: each call keeps the bounds it has without the factory.
         var options = new EngineStepOptions
         {
             Name = api,
@@ -1320,8 +1320,16 @@ internal sealed class Browser
         {
             await session.RouteAsync(urlPattern.Matches, registered, Token(cancellationToken)).ConfigureAwait(false);
         }
-        catch
+        catch (Exception ex)
+            when (ex
+                    is not (
+                        OperationCanceledException
+                        or EngineException { Code: EngineErrorCodes.OperationTimeout or EngineErrorCodes.Cancelled }
+                    )
+            )
         {
+            // A registration that timed out or was cancelled may still be in flight, so it stays listed for an unroute, as
+            // upstream's surface keeps it.
             lock (_routes)
             {
                 _routes.RemoveAll(stored => stored.Handler == registered);
@@ -1361,13 +1369,28 @@ internal sealed class Browser
         });
 
     /// <summary>Unregisters the stored routes <paramref name="match"/> selects, newest first.</summary>
-    private async Task RemoveRoutesAsync(
+    private Task RemoveRoutesAsync(
         string operation,
         Func<(NormalizedRoutePattern Pattern, Func<IBrowserRoute, Task> Handler), bool> match,
         CancellationToken cancellationToken
     )
     {
         var session = Require(operation);
+        // One deadline for every route the call removes, as upstream's one guard around unroute and unrouteAll.
+        var budget = new Engine.OperationBudget(
+            OperationBudget("context." + operation),
+            operation,
+            Token(cancellationToken)
+        );
+        return budget.WithinAsync(RemoveMatchingRoutesAsync(session, match, cancellationToken));
+    }
+
+    private async Task RemoveMatchingRoutesAsync(
+        IBrowserSession session,
+        Func<(NormalizedRoutePattern Pattern, Func<IBrowserRoute, Task> Handler), bool> match,
+        CancellationToken cancellationToken
+    )
+    {
         // A route limited by `times` removes itself from a request-handler thread, so work from a snapshot.
         (NormalizedRoutePattern Pattern, Func<IBrowserRoute, Task> Handler)[] snapshot;
         lock (_routes)

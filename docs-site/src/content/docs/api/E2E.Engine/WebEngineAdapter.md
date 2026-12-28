@@ -296,7 +296,7 @@ public void Init(EngineInitInfo info)
 
 
 Starts the worker of one slot: records the run it serves and, in [Worker](/api/E2E.Engine/BrowserProviderScope/#E2E_Engine_BrowserProviderScope_Worker) scope, the
-lease its slot was handed. Every `StartAsync` after it rides that lease, or a replacement once its browser
+lease its slot was handed in the environment. Every `StartAsync` after it rides that lease, or a replacement once its browser
 dropped. It can be called again on a disposed engine.
 
 **Parameters**

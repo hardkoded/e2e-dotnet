@@ -212,6 +212,84 @@ public sealed class OffTargetTests
         AssertReportedOnSecondTarget(nameof(SecondTargetFixture.Runs_here), "setup-failed");
     }
 
+    [Test]
+    public async Task Places_a_test_on_every_target_its_fixtures_arguments_name()
+    {
+        var discovered = await Placed(typeof(ArgumentTargetFixture));
+
+        Assert.That(
+            discovered.Select(test => (test.Title, test.Target?.Name, test.OffTarget?.Reason)),
+            Is.EqualTo(
+                new (string, string?, string?)[]
+                {
+                    (nameof(ArgumentTargetFixture.Runs_on_both), "web", null),
+                    (nameof(ArgumentTargetFixture.Runs_on_both), "other", null),
+                    (nameof(ArgumentTargetFixture.Web_only), "web", null),
+                    (nameof(ArgumentTargetFixture.Web_only), "other", "test declares targets [web]"),
+                }
+            )
+        );
+
+        var selection = await HostTestFilters.ExcludeAsync(
+            OffTargetResults.Config,
+            [],
+            null,
+            discovered,
+            _ => { },
+            CancellationToken.None
+        );
+
+        Assert.That(selection.Excluded, Is.Empty);
+        Assert.That(
+            selection
+                .Pairs!.Where(pair => pair.Disposition == Disposition.Run)
+                .Select(pair => (pair.Test.Title, pair.Target.Name)),
+            Is.EquivalentTo(
+                new[]
+                {
+                    (nameof(ArgumentTargetFixture.Runs_on_both), "web"),
+                    (nameof(ArgumentTargetFixture.Web_only), "web"),
+                    (nameof(ArgumentTargetFixture.Runs_on_both), "other"),
+                }
+            )
+        );
+    }
+
+    [Test]
+    public async Task Places_a_test_of_a_sourced_fixture_on_the_target_the_source_names()
+    {
+        var discovered = await Placed(typeof(SourcedTargetFixture));
+
+        Assert.That(discovered.Select(test => test.Target?.Name), Is.EqualTo(new[] { "other" }));
+    }
+
+    [Test]
+    public async Task Places_a_derived_fixture_by_its_own_arguments_alone()
+    {
+        var discovered = await Placed(typeof(DerivedTargetFixture));
+
+        Assert.That(discovered.Select(test => test.Target?.Name), Is.EqualTo(new[] { "other" }));
+    }
+
+    [Test]
+    public async Task Leaves_a_test_unplaced_when_an_instance_cannot_be_built()
+    {
+        var discovered = await Placed(typeof(HalfReadableTargetFixture));
+
+        Assert.That(discovered.Select(test => test.Target?.Name), Is.EqualTo(new string?[] { null }));
+    }
+
+    [Test]
+    public async Task Places_a_test_as_running_when_any_instance_on_the_target_runs_it()
+    {
+        var discovered = await Placed(typeof(PlatformArgumentFixture));
+
+        Assert.That(
+            discovered.Select(test => (test.Target?.Name, test.OffTarget?.Reason)),
+            Is.EqualTo(new (string?, string?)[] { ("web", null) })
+        );
+    }
+
     private static Task<IReadOnlyList<DiscoveredTest>> Placed(Type fixture) =>
         E2EFixture.PlaceAsync(
             E2E.NUnit.RunSelection.Discover([fixture], fixture.Assembly, includeExplicit: true),

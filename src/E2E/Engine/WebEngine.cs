@@ -2639,7 +2639,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                                                             WaitUntilState.NetworkIdle,
                                                                         _ => WaitUntilState.DOMContentLoaded,
                                                                     },
-                                                                    Timeout = budget.PlaywrightTimeout,
+                                                                    Timeout = budget.FullPlaywrightTimeout,
                                                                 }
                                                             ),
                                                             resolved,
@@ -6083,7 +6083,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                                 new PageGotoOptions
                                                 {
                                                     WaitUntil = until,
-                                                    Timeout = budget.PlaywrightTimeout,
+                                                    Timeout = budget.FullPlaywrightTimeout,
                                                 }
                                             ),
                                             url,
@@ -7196,73 +7196,88 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             Func<string, bool> matches,
             Func<IBrowserRoute, Task> handler,
             CancellationToken cancellationToken
-        ) => GuardAsync("route", cancellationToken, async () =>
+        ) =>
+            GuardAsync("route", cancellationToken, () =>
+                Budget("route", cancellationToken).WithinAsync(AddRouteAsync(matches, handler, cancellationToken))
+            );
+
+        // Bounded as a whole: a call abandoned at the deadline keeps its entry, as upstream's surface.route does, so an unroute
+        // still finds a route the browser takes late.
+        private async Task AddRouteAsync(
+            Func<string, bool> matches,
+            Func<IBrowserRoute, Task> handler,
+            CancellationToken cancellationToken
+        )
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var context = RequireContext();
+            // Tracked so the attempt end waits for a handler still running and reports what it fails with.
+            Func<IRoute, Task> playwrightHandler = route =>
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                var context = RequireContext();
-                // Tracked so the attempt end waits for a handler still running and reports what it fails with.
-                Func<IRoute, Task> playwrightHandler = route =>
-                {
-                    var work = HandleRouteAsync(route, handler);
-                    _handlers.Track("route", work);
-                    return work;
-                };
-                // Listed before the context takes it, so a route spent at once (`times`) finds its entry to remove.
+                var work = HandleRouteAsync(route, handler);
+                _handlers.Track("route", work);
+                return work;
+            };
+            // Listed before the context takes it, so a route spent at once (`times`) finds its entry to remove.
+            lock (_routes)
+            {
+                _routes.Add((matches, playwrightHandler, handler));
+            }
+
+            try
+            {
+                await context.RouteAsync(matches, playwrightHandler).ConfigureAwait(false);
+            }
+            catch
+            {
                 lock (_routes)
                 {
-                    _routes.Add((matches, playwrightHandler, handler));
+                    _routes.RemoveAll(stored => stored.Handler == handler);
                 }
 
-                try
-                {
-                    await context.RouteAsync(matches, playwrightHandler).ConfigureAwait(false);
-                }
-                catch
-                {
-                    lock (_routes)
-                    {
-                        _routes.RemoveAll(stored => stored.Handler == handler);
-                    }
-
-                    throw;
-                }
-            });
+                throw;
+            }
+        }
 
         public Task UnrouteAsync(Func<IBrowserRoute, Task> handler, CancellationToken cancellationToken) =>
-            GuardAsync("unroute", cancellationToken, async () =>
+            GuardAsync("unroute", cancellationToken, () =>
+                Budget("unroute", cancellationToken).WithinAsync(RemoveRouteAsync(handler, cancellationToken))
+            );
+
+        private async Task RemoveRouteAsync(Func<IBrowserRoute, Task> handler, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var context = RequireContext();
+            Func<string, bool> matches;
+            Func<IRoute, Task> playwrightHandler;
+            int index;
+            lock (_routes)
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                var context = RequireContext();
-                Func<string, bool> matches;
-                Func<IRoute, Task> playwrightHandler;
-                int index;
+                index = _routes.FindIndex(stored => stored.Handler == handler);
+                if (index == -1)
+                {
+                    return;
+                }
+
+                (matches, playwrightHandler, _) = _routes[index];
+                _routes.RemoveAt(index);
+            }
+
+            try
+            {
+                await context.UnrouteAsync(matches, playwrightHandler).ConfigureAwait(false);
+            }
+            catch
+            {
+                // The context still holds the route, so it stays listed for a later unroute and for replay (upstream splices after `surface.unroute` succeeds).
                 lock (_routes)
                 {
-                    index = _routes.FindIndex(stored => stored.Handler == handler);
-                    if (index == -1)
-                    {
-                        return;
-                    }
-
-                    (matches, playwrightHandler, _) = _routes[index];
-                    _routes.RemoveAt(index);
+                    _routes.Insert(Math.Min(index, _routes.Count), (matches, playwrightHandler, handler));
                 }
 
-                try
-                {
-                    await context.UnrouteAsync(matches, playwrightHandler).ConfigureAwait(false);
-                }
-                catch
-                {
-                    // The context still holds the route, so it stays listed for a later unroute and for replay (upstream splices after `surface.unroute` succeeds).
-                    lock (_routes)
-                    {
-                        _routes.Insert(Math.Min(index, _routes.Count), (matches, playwrightHandler, handler));
-                    }
-
-                    throw;
-                }
-            });
+                throw;
+            }
+        }
 
         public Task<Action> OnDialogAsync(DialogHandler handler, CancellationToken cancellationToken)
         {
@@ -7568,48 +7583,51 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         public Task<IReadOnlyList<BrowserCookie>> GetCookiesAsync(
             IReadOnlyList<string>? urls,
             CancellationToken cancellationToken
-        ) => GuardAsync<IReadOnlyList<BrowserCookie>>("cookies", cancellationToken, async () =>
+        ) => GuardAsync("cookies", cancellationToken, () =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (IsChromium)
-                {
-                    return await GetCookiesOverCdpAsync(urls, cancellationToken).ConfigureAwait(false);
-                }
-
-                return await GetCookiesOverProtocolAsync(urls, cancellationToken).ConfigureAwait(false);
+                return Budget("cookies", cancellationToken)
+                    .WithinAsync(
+                        IsChromium
+                            ? GetCookiesOverCdpAsync(urls, cancellationToken)
+                            : GetCookiesOverProtocolAsync(urls, cancellationToken)
+                    );
             });
 
         public Task SetCookiesAsync(IReadOnlyList<BrowserCookie> cookies, CancellationToken cancellationToken) =>
-            GuardAsync("cookies", cancellationToken, () =>
+            GuardAsync("setCookies", cancellationToken, () =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 ArgumentNullException.ThrowIfNull(cookies);
-                if (IsChromium)
-                {
-                    return SetCookiesOverCdpAsync(cookies, cancellationToken);
-                }
-
-                return SetCookiesOverProtocolAsync(cookies);
+                var budget = Budget("setCookies", cancellationToken);
+                return budget.WithinAsync(
+                    IsChromium
+                        ? SetCookiesOverCdpAsync(cookies, budget, cancellationToken)
+                        : SetCookiesOverProtocolAsync(cookies)
+                );
             });
 
         public Task ClearCookiesAsync(CookieFilter? options, CancellationToken cancellationToken) =>
             GuardAsync("clearCookies", cancellationToken, () =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                return RequireContext()
-                    .ClearCookiesAsync(
-                        options is null
-                            ? null
-                            : new BrowserContextClearCookiesOptions
-                            {
-                                Name = options.Name?.Text,
-                                NameRegex = options.Name?.Pattern,
-                                Domain = options.Domain?.Text,
-                                DomainRegex = options.Domain?.Pattern,
-                                Path = options.Path?.Text,
-                                PathRegex = options.Path?.Pattern,
-                            }
-                    );
+                var budget = Budget("clearCookies", cancellationToken);
+                return budget.WithinAsync(
+                    RequireContext()
+                        .ClearCookiesAsync(
+                            options is null
+                                ? null
+                                : new BrowserContextClearCookiesOptions
+                                {
+                                    Name = options.Name?.Text,
+                                    NameRegex = options.Name?.Pattern,
+                                    Domain = options.Domain?.Text,
+                                    DomainRegex = options.Domain?.Pattern,
+                                    Path = options.Path?.Text,
+                                    PathRegex = options.Path?.Pattern,
+                                }
+                        )
+                );
             });
 
         public Task SetViewportAsync(int width, int height, CancellationToken cancellationToken) =>
@@ -8179,9 +8197,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var context = RequireContext();
+                var budget = Budget("addInitScript", cancellationToken);
                 // Logged before the call, as upstream's surface.addInitScript does, so a clock call that is still running orders after it.
                 _documentSetup.Add(new DocumentSetup(source, null));
-                await context.AddInitScriptAsync(source).ConfigureAwait(false);
+                await budget.WithinAsync(context.AddInitScriptAsync(source)).ConfigureAwait(false);
             });
 
         /// <summary>
@@ -12597,12 +12616,6 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             if (await MoveOverNodeAsync(element, position, press, budget).ConfigureAwait(false))
             {
                 return true;
-            }
-
-            // .NET-only: a frame whose points the port cannot place on the page is pressed by Playwright, which can.
-            if (!await WebTouch.MapsToPageAsync(Page, element, budget).ConfigureAwait(false))
-            {
-                return false;
             }
 
             if (press.Modifiers?.ToList() is not { Count: > 0 } modifiers)

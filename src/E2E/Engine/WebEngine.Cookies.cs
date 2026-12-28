@@ -152,11 +152,20 @@ public sealed partial class WebEngineAdapter
             cdp.SendAsync("Storage.getCookies", StorageCallParams(null, contextId));
 
         /// <summary>Upstream's <c>setCookies</c>. The list is already validated and every URL resolved.</summary>
-        private Task SetCookiesOverCdpAsync(IReadOnlyList<BrowserCookie> cookies, CancellationToken cancellationToken)
+        private Task SetCookiesOverCdpAsync(
+            IReadOnlyList<BrowserCookie> cookies,
+            OperationBudget budget,
+            CancellationToken cancellationToken
+        )
         {
             var batch = cookies.Select(CookieParam).ToArray();
             return WithBrowserSessionAsync(
-                (cdp, contextId) => cdp.SendAsync("Storage.setCookies", StorageCallParams(batch, contextId)),
+                (cdp, contextId) =>
+                {
+                    // Opening the session may outlast the deadline: a call that already failed sets nothing.
+                    budget.ThrowIfExpired();
+                    return cdp.SendAsync("Storage.setCookies", StorageCallParams(batch, contextId));
+                },
                 cancellationToken
             );
         }

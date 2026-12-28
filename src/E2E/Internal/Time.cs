@@ -539,6 +539,7 @@ public static class Time
         {
             if (await Task.WhenAny(work, expired).ConfigureAwait(false) == expired)
             {
+                Absorb(work);
                 throw onTimeout();
             }
         }
@@ -562,6 +563,7 @@ public static class Time
         {
             if (await Task.WhenAny(work, Task.Delay(timeout, timer.Token)).ConfigureAwait(false) != work)
             {
+                Absorb(work);
                 return;
             }
         }
@@ -573,6 +575,15 @@ public static class Time
         // Settled before the time was up: its failure is the caller's.
         await work.ConfigureAwait(false);
     }
+
+    // Upstream's `Promise.race` handles the loser's rejection; a .NET task left unobserved is a stray rejection that fails the test.
+    private static void Absorb(Task work) =>
+        _ = work.ContinueWith(
+            static failed => _ = failed.Exception,
+            CancellationToken.None,
+            TaskContinuationOptions.OnlyOnFaulted,
+            TaskScheduler.Default
+        );
 
     /// <summary>
     /// Best-effort cleanup (upstream's <c>withinCleanupBudget</c>): returns when <paramref name="work"/> settles, when <paramref name="abort"/>

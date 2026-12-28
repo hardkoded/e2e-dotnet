@@ -187,6 +187,7 @@ internal static class RunSelection
                         Session: SessionAttributes.Restore(type, method),
                         Fixture: type,
                         Method: method,
+                        Constructions: () => ConstructionsOf(type),
                         Retries: RetriesOf(method),
                         Source: E2E.Internal.Source.OfMethod(method),
                         Repeat: RepeatOf(method)
@@ -196,6 +197,42 @@ internal static class RunSelection
         }
 
         return found;
+    }
+
+    // The arguments of each fixture NUnit builds of the class, from [TestFixture(...)] and [TestFixtureSource], which NUnit's own builders
+    // read; an ignored or explicit one runs no test here. No test case is built, so no [TestCaseSource] runs again.
+    private static IEnumerable<object?[]> ConstructionsOf(Type type) =>
+        FixtureBuildersOf(type)
+            .SelectMany(builder => builder.BuildFrom(new TypeWrapper(type), NoTestCases.Instance))
+            // A source's fixtures come inside one suite for them all.
+            .SelectMany(suite => suite is ParameterizedFixtureSuite source ? source.Tests.Cast<TestSuite>() : [suite])
+            .Where(suite =>
+                suite.RunState == RunState.Runnable || (suite.RunState == RunState.Explicit && IsExplicit(type))
+            )
+            .Select(suite => suite.Arguments);
+
+    // As NUnit's DefaultSuiteBuilder: the attributes of the nearest class that has any, so a base class's do not add to a derived one's.
+    private static IEnumerable<IFixtureBuilder2> FixtureBuildersOf(Type type)
+    {
+        for (var current = (Type?)type; current is not null; current = current.BaseType)
+        {
+            var builders = current.GetCustomAttributes(false).OfType<IFixtureBuilder2>().ToList();
+            if (builders.Count > 0)
+            {
+                return builders;
+            }
+        }
+
+        return [];
+    }
+
+    private sealed class NoTestCases : IPreFilter
+    {
+        public static readonly NoTestCases Instance = new();
+
+        public bool IsMatch(Type type) => true;
+
+        public bool IsMatch(Type type, MethodInfo method) => false;
     }
 
     // [Retry(n)] is n tries, so n - 1 retries. A derived attribute may count otherwise; it retries at least once.
