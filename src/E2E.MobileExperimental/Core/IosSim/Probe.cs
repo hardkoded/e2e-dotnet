@@ -1,0 +1,163 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Globalization;
+using E2E.MobileExperimental.Core.IosXctest;
+
+namespace E2E.MobileExperimental.Core.IosSim;
+
+// What a simulator needs from this Mac, checked one part at a time. Upstream's `ios_sim/probe.rs`. The checks of a booted
+// device's accessibility, screen, and input come with what they check (#4733, #4734).
+
+internal static class Probe
+{
+    private const string CoreSimulatorInfo =
+        "/Library/Developer/PrivateFrameworks/CoreSimulator.framework/Resources/Info.plist";
+
+    public static IReadOnlyList<DoctorCheck> Run(string? deviceId, Call call)
+    {
+        var checks = new List<DoctorCheck> { Xcode() };
+        Simulators simulators;
+        try
+        {
+            simulators = Simulators.Connect();
+        }
+        catch (DriverFailureException failure)
+        {
+            checks.Add(FromFailure("CoreSimulator", failure.Failure));
+            return checks;
+        }
+
+        checks.Add(CoreSimulator());
+        try
+        {
+            var devices = simulators.Devices();
+            if (devices.Count == 0)
+            {
+                checks.Add(
+                    Check("Simulators", DoctorStatus.Warn, "no simulator with an installed runtime") with
+                    {
+                        Hint =
+                            "add one in Xcode > Window > Devices and Simulators, or run `xcodebuild -downloadPlatform iOS`",
+                    }
+                );
+            }
+            else
+            {
+                var booted = devices.Count(device => device.IsBooted());
+                checks.Add(
+                    Check(
+                        "Simulators",
+                        DoctorStatus.Pass,
+                        string.Create(CultureInfo.InvariantCulture, $"{devices.Count} available, {booted} booted")
+                    )
+                );
+            }
+        }
+        catch (DriverFailureException failure)
+        {
+            checks.Add(FromFailure("Simulators", failure.Failure));
+        }
+
+        if (deviceId is not null)
+        {
+            try
+            {
+                DeviceChecks(simulators.Find(deviceId), checks);
+            }
+            catch (DriverFailureException failure)
+            {
+                checks.Add(FromFailure("Device", failure.Failure));
+            }
+        }
+
+        call.Check();
+        return checks;
+    }
+
+    private static DoctorCheck Check(string name, DoctorStatus status, string detail) =>
+        new()
+        {
+            Name = name,
+            Status = status,
+            Detail = detail,
+        };
+
+    private static DoctorCheck FromFailure(string name, DriverFailure failure) =>
+        Check(name, DoctorStatus.Fail, failure.Message) with
+        {
+            Hint = failure.Hint,
+        };
+
+    private static string? PlistText(string path, string key) =>
+        PropertyList.ReadFile(path) is Dictionary<string, object> plist ? plist.GetValueOrDefault(key) as string : null;
+
+    private static DoctorCheck Xcode()
+    {
+        var directory = Tool.DeveloperDir();
+        var version = PlistText(
+            Path.Combine(Path.GetDirectoryName(directory.TrimEnd('/')) ?? directory, "version.plist"),
+            "CFBundleShortVersionString"
+        );
+        return version is not null
+            ? Check("Xcode", DoctorStatus.Pass, $"{version} at {directory}")
+            : Check("Xcode", DoctorStatus.Fail, $"no Xcode at {directory}") with
+            {
+                Hint = "install Xcode, and select it with `sudo xcode-select -s /Applications/Xcode.app`",
+            };
+    }
+
+    private static DoctorCheck CoreSimulator()
+    {
+        var version = PlistText(CoreSimulatorInfo, "CFBundleVersion") ?? "an unknown version";
+        // Private methods come and go with Xcode, and each is needed for what it is named after.
+        (string What, string Selector)[] needed =
+        [
+            ("starting apps", "launchApplicationWithID:options:pid:error:"),
+            ("reading the screen's elements", "sendAccessibilityRequestAsync:completionQueue:completionHandler:"),
+            ("finding input and the screen", "io"),
+            ("permissions", "setPrivacyAccessForService:bundleID:granted:error:"),
+            ("typing", "setHardwareKeyboardEnabled:keyboardType:error:"),
+            ("biometrics and the lock", "darwinNotificationSetState:name:error:"),
+            ("the locale", "spawnWithPath:options:terminationQueue:terminationHandler:pid:error:"),
+        ];
+        List<string> missing;
+        try
+        {
+            var device = ObjC.Class("SimDevice");
+            missing = needed
+                .Where(method => !ObjC.HasInstanceMethod(device, method.Selector))
+                .Select(method => method.What)
+                .ToList();
+        }
+        catch (DriverFailureException failure)
+        {
+            return FromFailure("CoreSimulator", failure.Failure);
+        }
+
+        return missing.Count == 0
+            ? Check("CoreSimulator", DoctorStatus.Pass, version)
+            : Check(
+                "CoreSimulator",
+                DoctorStatus.Fail,
+                $"{version} has no method for {string.Join(", ", missing)}"
+            ) with
+            {
+                Hint = "use an Xcode version this driver supports, or report it",
+            };
+    }
+
+    private static void DeviceChecks(Device device, List<DoctorCheck> checks)
+    {
+        var name = $"{device.Name()}, {device.RuntimeName()}";
+        checks.Add(
+            device.IsBooted()
+                ? Check("Device", DoctorStatus.Pass, name)
+                : Check("Device", DoctorStatus.Warn, $"{name}, is not booted") with
+                {
+                    Hint = $"boot it with `xcrun simctl boot {device.Udid()}`",
+                }
+        );
+    }
+}
