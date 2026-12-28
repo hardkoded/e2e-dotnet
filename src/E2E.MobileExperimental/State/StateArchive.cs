@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Formats.Tar;
 using System.Text;
 using E2E.Engine;
 
@@ -390,14 +391,46 @@ internal static class StateArchive
             }
         }
 
+        var size = info is FileInfo { Exists: true } file && !link ? file.Length : 0;
         return new Lstat(
             link,
             isDirectory,
-            !link && !isDirectory,
+            !link && !isDirectory && (size > 0 || IsRegularFile(path)),
             mode,
-            info is FileInfo { Exists: true } file && !link ? file.Length : 0,
+            size,
             info.LastWriteTimeUtc
         );
+    }
+
+    /// <summary>
+    /// .NET-only: whether an empty entry is a file, not a FIFO, socket, or device, which upstream's <c>lstat().isFile()</c> tells apart
+    /// and <see cref="FileInfo"/> does not. Opening a FIFO blocks, so the type is read from the header <see cref="TarWriter"/> writes,
+    /// which it takes from <c>lstat</c>; a socket is one it refuses.
+    /// </summary>
+    [SlopwatchSuppress("SW003", "An entry the writer refuses is not a regular file")]
+    private static bool IsRegularFile(string path)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return true;
+        }
+
+        try
+        {
+            using var stream = new MemoryStream();
+            using (var writer = new TarWriter(stream, TarEntryFormat.Pax, leaveOpen: true))
+            {
+                writer.WriteEntry(path, "entry");
+            }
+
+            stream.Position = 0;
+            using var reader = new TarReader(stream);
+            return reader.GetNextEntry()?.EntryType == TarEntryType.RegularFile;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
     }
 
     private static bool IsLink(string path) => new FileInfo(path).LinkTarget is not null;

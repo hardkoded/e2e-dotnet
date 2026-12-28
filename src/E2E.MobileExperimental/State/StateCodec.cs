@@ -42,6 +42,27 @@ internal static partial class StateCodec
     /// <summary>.NET-only: the platform's name in a manifest; upstream's <c>MobilePlatform</c> is that string.</summary>
     public static string WireName(this Platform platform) => platform == Platform.Ios ? "ios" : "android";
 
+    /// <summary>
+    /// .NET-only: upstream's <c>JSON.parse</c>, where the last of two equal keys wins; a <see cref="JsonObject"/> from
+    /// <see cref="JsonNode.Parse(string, JsonNodeOptions?, JsonDocumentOptions)"/> throws on them when first read.
+    /// </summary>
+    public static JsonNode? ParseJson(string text)
+    {
+        using var document = JsonDocument.Parse(text);
+        if (document.RootElement.ValueKind != JsonValueKind.Object)
+        {
+            return JsonNode.Parse(text);
+        }
+
+        var result = new JsonObject();
+        foreach (var property in document.RootElement.EnumerateObject())
+        {
+            result[property.Name] = JsonNode.Parse(property.Value.GetRawText());
+        }
+
+        return result;
+    }
+
     /// <summary>Throws <c>INVALID_STATE</c> when the bytes start a compressed archive: a tar inside the blob must be raw.</summary>
     public static void AssertRawTar(byte[] bytes)
     {
@@ -268,7 +289,7 @@ internal static partial class StateCodec
         JsonNode? manifest;
         try
         {
-            manifest = JsonNode.Parse(new UTF8Encoding(false, true).GetString(manifestBuf));
+            manifest = ParseJson(new UTF8Encoding(false, true).GetString(manifestBuf));
         }
         catch (Exception cause) when (cause is JsonException or ArgumentException)
         {

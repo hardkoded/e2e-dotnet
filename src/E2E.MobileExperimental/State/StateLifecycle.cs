@@ -106,7 +106,7 @@ internal sealed partial class MobileStateLifecycle(IStateLifecycleHost host, Tim
         try
         {
             if (
-                JsonNode.Parse(text) is JsonObject receipt
+                StateCodec.ParseJson(text) is JsonObject receipt
                 && receipt["appIds"] is JsonArray ids
                 && receipt["undrained"] is JsonValue flag
                 && flag.TryGetValue<bool>(out var undrained)
