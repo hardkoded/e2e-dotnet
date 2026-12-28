@@ -267,21 +267,25 @@ internal sealed class Cli(string program)
                 );
     }
 
-    /// <summary>What a stream says, as it comes.</summary>
+    /// <summary>What a stream says, as it comes. A thread of its own reads it: a busy thread pool would leave it unread.</summary>
     private sealed class Pieces
     {
         private readonly MemoryStream _said = new();
-        private readonly Task _done;
+        private readonly Thread _reader;
 
-        public Pieces(Stream stream) => _done = Read(stream);
+        public Pieces(Stream stream)
+        {
+            _reader = new Thread(() => Read(stream)) { IsBackground = true };
+            _reader.Start();
+        }
 
         [SlopwatchSuppress("SW003", "As upstream: what came of it shows elsewhere")]
-        private async Task Read(Stream stream)
+        private void Read(Stream stream)
         {
             var piece = new byte[8 * 1024];
             try
             {
-                while (await stream.ReadAsync(piece).ConfigureAwait(false) is var count and > 0)
+                while (stream.Read(piece, 0, piece.Length) is var count and > 0)
                 {
                     lock (_said)
                     {
@@ -298,7 +302,7 @@ internal sealed class Cli(string program)
         /// <summary>All of a stream, or what there is of it when the call is over.</summary>
         public string Whole(Call call)
         {
-            while (!_done.Wait(Poll) && !call.Token.IsCancelled && call.Remaining > TimeSpan.Zero) { }
+            while (!_reader.Join(Poll) && !call.Token.IsCancelled && call.Remaining > TimeSpan.Zero) { }
             lock (_said)
             {
                 return Encoding.UTF8.GetString(_said.GetBuffer(), 0, (int)_said.Length);
