@@ -1456,6 +1456,42 @@ internal static class PageScript
             Reflect.set(globalThis, key, created);
             return created;
           };
+          const pointerWatches = () => {
+            const key = Symbol.for("e2e.pointerWatches");
+            const known = Reflect.get(globalThis, key);
+            if (known !== undefined) return known;
+            const created = new WeakMap();
+            Reflect.set(globalThis, key, created);
+            return created;
+          };
+          // Upstream's watchPointer and pointerReached: whether a trusted pointer event reached the element.
+          if (op === "watchPointer") {
+            if (!element.isConnected) return { ok: false, detached: true };
+            pointerWatches().get(element)?.stop();
+            const listen = EventTarget.prototype.addEventListener;
+            const forget = EventTarget.prototype.removeEventListener;
+            const types = ["pointerover", "pointermove"];
+            const label = drawingLabel(element);
+            const subjects = label === null ? [element] : [element, label];
+            const watch = {
+              reached: false,
+              stop: () => { for (const subject of subjects) for (const type of types) forget.call(subject, type, record, true); },
+            };
+            const record = (event) => {
+              if (!event.isTrusted) return;
+              watch.reached = true;
+              watch.stop();
+            };
+            for (const subject of subjects) for (const type of types) listen.call(subject, type, record, true);
+            pointerWatches().set(element, watch);
+            return { ok: true };
+          }
+          if (op === "pointerReached") {
+            const watch = pointerWatches().get(element);
+            watch?.stop();
+            pointerWatches().delete(element);
+            return { ok: watch?.reached === true, detached: !element.isConnected };
+          }
           if (op === "pressGuarded") {
             const guards = pressGuards();
             const guard = guards.get(element);
@@ -1507,6 +1543,7 @@ internal static class PageScript
             return "";
           };
           if (op === "guardPress") return guardPress();
+          if (op === "visible") return { ok: element.isConnected && visible(element), detached: !element.isConnected };
           if (op === "enabled") return checkEnabled(args.enabled === true);
           if (op === "box") return element.isConnected ? firstContentArea(element) : null;
           if (op === "hitTest") return element.isConnected ? hitTestFor(element, args.x, args.y) : { ok: false, detached: true, reason: "Node is detached from document" };

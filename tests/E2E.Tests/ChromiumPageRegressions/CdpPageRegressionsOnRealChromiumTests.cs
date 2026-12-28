@@ -2062,6 +2062,106 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         Assert.False(await own.Page.EvaluateAsync<bool>("() => window.removed === true"));
     }
 
+    [Fact]
+    public async Task ScrollTo_waits_for_hidden_containers_retains_the_container_across_row_unmount_and_settles_at_mandatory_snap_points()
+    {
+        await using var own = await TabAsync("/plain");
+        await own.Page.EvaluateAsync(
+            """
+            () => {
+              document.body.innerHTML = `
+                <div style="height:2000px"></div>
+                <div id="hidden-pane" style="display:none;height:200px;overflow-y:auto"><div style="height:900px"></div></div>
+                <div id="virt" style="height:200px;overflow-y:auto"><p id="row" style="height:40px;margin:0">Row</p><div style="height:900px"></div></div>
+                <div id="snap" style="width:300px;overflow-x:auto;display:flex;scroll-snap-type:x mandatory">
+                  <div style="min-width:300px;height:60px;scroll-snap-align:start">A</div>
+                  <div style="min-width:300px;height:60px;scroll-snap-align:start">B</div>
+                  <div style="min-width:300px;height:60px;scroll-snap-align:start">C</div>
+                  <div style="min-width:100px;height:60px">Tail</div>
+                </div>`;
+              setTimeout(() => { document.querySelector('#hidden-pane').style.display = 'block'; }, 120);
+              let batches = 0;
+              const virt = document.querySelector('#virt');
+              virt.addEventListener('scroll', () => {
+                if (batches < 2 && virt.scrollTop + virt.clientHeight >= virt.scrollHeight - 1) {
+                  batches += 1;
+                  document.querySelector('#row')?.remove();
+                  virt.insertAdjacentHTML('beforeend', '<div style="height:400px"></div>');
+                }
+              });
+            }
+            """
+        );
+        await own.PerformAsync(await own.OnlyAsync("#hidden-pane"), new LocatorAction.ScrollTo(ScrollEdge.Bottom));
+        await own.PerformAsync(await own.OnlyAsync("#row"), new LocatorAction.ScrollTo(ScrollEdge.Bottom));
+        await own.PerformAsync(await own.OnlyAsync("#snap"), new LocatorAction.ScrollTo(ScrollEdge.Right), 2_000);
+        Assert.Equal(
+            ["0", "700", "true", "true"],
+            await own.Page.EvaluateAsync<string[]>(
+                "() => [window.scrollY, document.querySelector('#hidden-pane').scrollTop, document.querySelector('#virt').scrollTop === document.querySelector('#virt').scrollHeight - document.querySelector('#virt').clientHeight, document.querySelector('#snap').scrollLeft >= 600].map(String)"
+            )
+        );
+
+        await own.Page.EvaluateAsync(
+            """
+            () => {
+              document.body.innerHTML = '<div id="sh-pane" style="height:150px;overflow-y:auto"><x-pane id="sh-host" style="display:contents"></x-pane><div style="height:700px"></div></div>';
+              document.querySelector('#sh-host').attachShadow({ mode: 'open' }).innerHTML = '<div style="height:40px">Shadow item</div>';
+            }
+            """
+        );
+        await own.PerformAsync(await own.OnlyAsync("#sh-host"), new LocatorAction.ScrollTo(ScrollEdge.Bottom), 2_000);
+        Assert.True(await own.Page.EvaluateAsync<double>("() => document.querySelector('#sh-pane').scrollTop") > 500);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Hovers_and_long_presses_an_offscreen_display_contents_control_whose_first_child_is_zero_sized(
+        bool longPress,
+        bool framed
+    )
+    {
+        await using var own = await TabAsync("/plain");
+        const string body =
+            """<main style="height:100px;overflow:auto"><button id="zero-overflow" style="display:contents" onmouseover="this.dataset.over='yes'" onclick="this.dataset.hit='yes'"><span style="display:block;width:0;height:0;white-space:nowrap">Click</span><span style="display:block;margin-top:900px;height:32px">Far</span></button></main>""";
+        var selector = WebLocators.SelectorNode("#zero-overflow");
+        if (framed)
+        {
+            await own.Page.EvaluateAsync(
+                """
+                (html) => new Promise((resolve) => {
+                  const frame = document.createElement('iframe');
+                  frame.id = 'child';
+                  frame.srcdoc = html;
+                  frame.onload = () => resolve(true);
+                  document.body.replaceChildren(frame);
+                })
+                """,
+                body
+            );
+            selector = WebLocators.FrameNode("#child", selector);
+        }
+        else
+        {
+            await own.SetBodyAsync(body);
+        }
+
+        await own.PerformAsync(
+            await own.OnlyAsync(selector),
+            longPress ? new LocatorAction.LongPress() : new LocatorAction.Hover(),
+            2_000
+        );
+        Assert.Equal(
+            "yes",
+            await (framed ? own.Page.Frames[1] : own.Page.MainFrame).EvaluateAsync<string>(
+                $"() => document.querySelector('#zero-overflow').dataset.{(longPress ? "hit" : "over")}"
+            )
+        );
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

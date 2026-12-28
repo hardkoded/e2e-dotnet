@@ -105,6 +105,9 @@ internal static class WebScrollTo
         // An action waits for its node as every other one does: a node with no box yet (still arriving, or display: none) is waited on, not taken as at its edge.
         switch (target)
         {
+            // Playwright calls a display: contents shadow host hidden, whatever its shadow root draws.
+            case not null when await DrawsContentsAsync(target, operation).ConfigureAwait(false):
+                break;
             case LocatorTarget { Locator: var locator }:
                 await locator
                     .WaitForAsync(
@@ -208,6 +211,48 @@ internal static class WebScrollTo
             if (container is not null)
             {
                 WebSupport.DisposeQuietly(container);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether the node is a <c>display: contents</c> element that draws something (upstream's <c>checkVisible</c>). False for every other
+    /// node, one not there yet, and one that cannot be read, so Playwright's wait answers for it. .NET-only.
+    /// </summary>
+    private static async Task<bool> DrawsContentsAsync(ActionTarget target, OperationBudget operation)
+    {
+        IElementHandle? resolved = null;
+        try
+        {
+            var element = target switch
+            {
+                ElementTarget { Element: var node } => node,
+                LocatorTarget { Locator: var locator }
+                    when await operation.WithinAsync(locator.CountAsync()).ConfigureAwait(false) == 1 => resolved =
+                    await locator
+                        .ElementHandleAsync(
+                            new LocatorElementHandleOptions
+                            {
+                                Timeout = (float)Math.Max(1, operation.Left.TotalMilliseconds),
+                            }
+                        )
+                        .ConfigureAwait(false),
+                _ => null,
+            };
+            return element is not null
+                && await WebTouch.IsDisplayContentsAsync(element, operation).ConfigureAwait(false)
+                && await WebTouch.CheckVisibleAsync(element, operation).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is EngineException || WebErrors.IsPlaywright(ex))
+        {
+            operation.ThrowIfCancellationRequested();
+            return false;
+        }
+        finally
+        {
+            if (resolved is not null)
+            {
+                WebSupport.DisposeQuietly(resolved);
             }
         }
     }

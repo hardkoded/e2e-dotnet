@@ -9817,7 +9817,11 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         break;
                     }
 
-                    if (PageWorld.IsChromium(Page))
+                    // Playwright's click cannot scroll a display: contents element's content into view, in any browser.
+                    if (
+                        PageWorld.IsChromium(Page)
+                        || await WebTouch.IsDisplayContentsAsync(element, budget).ConfigureAwait(false)
+                    )
                     {
                         // Upstream's <c>longPressNode</c>, not Playwright's click with a delay: that click takes no cancellation
                         // token, so a cancelled call could still press, hold and click.
@@ -10051,6 +10055,21 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             var label = await HoverLabelAsync(element).ConfigureAwait(false);
             try
             {
+                // Playwright's hover cannot scroll a display: contents element's content into view: upstream's <c>hover</c> moves the pointer.
+                if (label is null && await WebTouch.IsDisplayContentsAsync(element, budget).ConfigureAwait(false))
+                {
+                    await WebTouch
+                        .HoverNodeAsync(
+                            Page,
+                            element,
+                            budget,
+                            () => _dialogs.HasOpenDialog,
+                            point => MoveOntoAsync(element, point, budget)
+                        )
+                        .ConfigureAwait(false);
+                    return;
+                }
+
                 var hover = new ElementHandleHoverOptions
                 {
                     Timeout = budget.PlaywrightTimeout,
@@ -12377,7 +12396,11 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             try
             {
                 // Playwright's click waits for an element to show, which a move alone does not.
-                if (!await element.IsVisibleAsync().ConfigureAwait(false))
+                // A display: contents element is aimed by the caller's actionability check: Playwright's hover cannot scroll to it.
+                if (
+                    !await element.IsVisibleAsync().ConfigureAwait(false)
+                    || await WebTouch.IsDisplayContentsAsync(element, budget).ConfigureAwait(false)
+                )
                 {
                     return false;
                 }
