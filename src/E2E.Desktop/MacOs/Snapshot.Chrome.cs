@@ -7,21 +7,6 @@ namespace E2E.Desktop.MacOs;
 /// <summary>The window's own chrome: the title-bar buttons it names, the band they sit in, and the controls macOS puts there. Upstream's <c>snapshot/chrome.rs</c>.</summary>
 internal static partial class Snapshot
 {
-    /// <summary>The title-bar buttons a window names as its own; null when it names none, so the walk falls back to their subrole.</summary>
-    internal static List<Element>? WindowChrome(Element window)
-    {
-        var buttons = new List<Element>();
-        foreach (var name in new[] { "AXCloseButton", "AXMinimizeButton", "AXZoomButton", "AXFullScreenButton" })
-        {
-            if (window.ElementAttribute(name) is { } button)
-            {
-                buttons.Add(button);
-            }
-        }
-
-        return buttons.Count == 0 ? null : buttons;
-    }
-
     /// <summary>The band of the screen the title-bar buttons sit in, from the top of the highest to the bottom of the lowest.</summary>
     internal static (double Top, double Bottom)? TitleBarBand(List<Element> buttons)
     {
