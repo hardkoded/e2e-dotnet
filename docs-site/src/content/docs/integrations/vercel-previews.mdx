@@ -65,7 +65,7 @@ public abstract class VercelTest : E2ETest
             )
             .WithTarget(
                 "web",
-                new WebEngineAdapter(
+                WebEngine.Create(
                     new WebEngineOptions
                     {
                         Headers = BypassSecret is { Length: > 0 }

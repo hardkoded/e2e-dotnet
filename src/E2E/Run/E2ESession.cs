@@ -749,7 +749,7 @@ public sealed class E2ESession : IAsyncDisposable
                 AppIdentity = options.AppIdentity!,
                 ReplayAppIdentity = options.ReplayAppIdentity!,
                 TargetAppIdentity = options.TargetAppIdentity
-                    ?? WebEngineAdapter.AppIdentityOf(baseUrl, null, projectRoot)
+                    ?? WebDefinition.AppIdentityOf(baseUrl, null, projectRoot)
                     ?? options.BundleId
                     ?? options.EngineName,
                 CacheWrite = cache?.Mode == CacheMode.ReadWrite,

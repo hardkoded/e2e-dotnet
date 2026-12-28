@@ -44,44 +44,6 @@ public sealed partial class WebEngineAdapter
     }
 
     /// <summary>
-    /// <c>e2e install</c>: Playwright's CLI with <paramref name="args"/>, and after a failure one line on <paramref name="stderr"/>
-    /// saying how to fix it (upstream's <c>e2e-web install</c> prints <c>installFailure</c>). <paramref name="playwright"/> is a test seam.
-    /// </summary>
-    internal static int RunInstallCommand(
-        string[] args,
-        TextWriter stderr,
-        Func<string[], StringBuilder, int>? playwright = null
-    )
-    {
-        var output = new StringBuilder();
-        var run = playwright ?? RunPlaywrightCapturing;
-        var exitCode = RunPlaywrightCli(args, forwarded => run(forwarded, output));
-        if (exitCode != 0)
-        {
-            stderr.WriteLine(InstallCommandFailure(args, output.ToString(), Environment.GetEnvironmentVariable));
-        }
-
-        return exitCode;
-    }
-
-    private static string InstallCommandFailure(string[] args, string output, Func<string, string?> environment)
-    {
-        var command = "e2e " + string.Join(' ', args);
-        // Playwright's words for a package manager that failed under --with-deps (upstream's linux-dependencies.ts).
-        var libraries =
-            args.Contains("--with-deps", StringComparer.Ordinal)
-            && output.Contains("Installation process exited with code", StringComparison.Ordinal)
-                ? "; fix the package manager error"
-                : "";
-        return "the install failed"
-            + InstallCauseHint(output, environment)
-            + libraries
-            + "; run \""
-            + command
-            + "\" again, then verify with \"e2e doctor\"";
-    }
-
-    /// <summary>
     /// The fix for the cause the installer's <paramref name="output"/> names, after <c>"; "</c>, or nothing for any other
     /// (upstream's <c>installCauseHint</c>). Upstream's proxy and <c>tar</c> hints have no case here: Playwright downloads
     /// through <c>HTTPS_PROXY</c> and unpacks the archive itself.
@@ -231,4 +193,61 @@ public sealed partial class WebEngineAdapter
         RegexOptions.IgnoreCase
     )]
     private static partial Regex UnreachableHost();
+}
+
+// Upstream's `install.ts`, as far as other hosts call it: the CLI runs it on the web engine.
+public static partial class WebEngine
+{
+    /// <summary>
+    /// <c>e2e install</c>: Playwright's CLI with <paramref name="args"/>, and after a failure one line on <paramref name="stderr"/>
+    /// saying how to fix it (upstream's <c>e2e-web install</c> prints <c>installFailure</c>). <paramref name="playwright"/> is a test seam.
+    /// </summary>
+    internal static int RunInstallCommand(
+        string[] args,
+        TextWriter stderr,
+        Func<string[], StringBuilder, int>? playwright = null
+    )
+    {
+        var output = new StringBuilder();
+        var run = playwright ?? WebEngineAdapter.RunPlaywrightCapturing;
+        var exitCode = RunPlaywrightCli(args, forwarded => run(forwarded, output));
+        if (exitCode != 0)
+        {
+            stderr.WriteLine(InstallCommandFailure(args, output.ToString(), Environment.GetEnvironmentVariable));
+        }
+
+        return exitCode;
+    }
+
+    private static string InstallCommandFailure(string[] args, string output, Func<string, string?> environment)
+    {
+        var command = "e2e " + string.Join(' ', args);
+        // Playwright's words for a package manager that failed under --with-deps (upstream's linux-dependencies.ts).
+        var libraries =
+            args.Contains("--with-deps", StringComparer.Ordinal)
+            && output.Contains("Installation process exited with code", StringComparison.Ordinal)
+                ? "; fix the package manager error"
+                : "";
+        return "the install failed"
+            + WebEngineAdapter.InstallCauseHint(output, environment)
+            + libraries
+            + "; run \""
+            + command
+            + "\" again, then verify with \"e2e doctor\"";
+    }
+
+    /// <summary>
+    /// Runs the Playwright CLI with <paramref name="args"/> and returns its exit code (upstream <c>runPlaywrightCli</c>), keeping
+    /// other tools' browsers as <see cref="WebEngineAdapter.RunChromiumInstall"/> does. <paramref name="playwright"/> is a test seam.
+    /// Upstream spawns <c>node cli.js</c> and forwards SIGINT and SIGTERM to it; <c>Program.Main</c> runs in this process.
+    /// </summary>
+    internal static int RunPlaywrightCli(string[] args, Func<string[], int>? playwright = null)
+    {
+        // Program.Main starts the driver with this process's environment, so the value is set on the process.
+        Environment.SetEnvironmentVariable(
+            WebEngineAdapter.SkipBrowserGcVariable,
+            Environment.GetEnvironmentVariable(WebEngineAdapter.SkipBrowserGcVariable) ?? "1"
+        );
+        return (playwright ?? Microsoft.Playwright.Program.Main)(args);
+    }
 }

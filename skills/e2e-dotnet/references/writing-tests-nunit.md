@@ -51,7 +51,7 @@ public sealed class BillingTests : E2ETest
   `Screen`, `WebContext`, `Secrets`, and `Context`. `Expect` and `Credentials`
   are static classes in the `E2E` namespace.
 - Settings come from `e2e.config.json`. Override a virtual member to change
-  one value for a class: `CreateEngine()`, `CreateModel()`, `CreateJudge()`,
+  one value for a class: `CreateEngineDefinition()`, `CreateModel()`, `CreateJudge()`,
   `CreateAgents()`, `BaseUrl`, `ActionTimeout`, `CacheMode`, and more.
 
 ## Attributes

@@ -403,6 +403,12 @@ public sealed record EngineWorker
 /// <summary>Handed to <see cref="Engine{TWorkerData}.Prepare"/>, once per run and target in the orchestrator process (upstream's <c>EnginePrepareOptions</c>).</summary>
 public sealed record EnginePrepareOptions
 {
+    /// <summary>
+    /// Whether the worker is one attempt's own, so an engine takes from a hosted service as the worker starts, not here, where
+    /// it would be held to the run's end. .NET-only: a test base class that builds its web engine.
+    /// </summary>
+    internal bool LeasesPerAttempt { get; init; }
+
     /// <summary>Opaque run id, for a cloud provider's build names and sweep ledgers.</summary>
     public required string RunId { get; init; }
 

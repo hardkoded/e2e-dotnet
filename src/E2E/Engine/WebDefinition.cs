@@ -2,6 +2,9 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text;
+using E2E.Internal;
+
 namespace E2E.Engine;
 
 /// <summary>
@@ -51,6 +54,11 @@ internal static class WebDefinition
         ArgumentNullException.ThrowIfNull(options);
         _ = adapter.ContextSettings(options.Overrides);
         await adapter.ProvisionAsync(options.ProjectRoot, options.Headed, options.Signal).ConfigureAwait(false);
+        if (options.LeasesPerAttempt)
+        {
+            return new EnginePrepareResult<WebResource>();
+        }
+
         // Two hosts of one target must never read each other's leases.
         var hostId = Guid.NewGuid().ToString("n");
         // The run's own environment (LaunchOptions.Env, RunOptions.Env, E2EFixture.RunEnvironment), or the process environment when it sets none,
@@ -117,5 +125,40 @@ internal static class WebDefinition
                     dispose.Signal
                 ),
         };
+    }
+
+    /// <summary>What the web engine's <c>appIdentity</c> is of a web app's URL or service; null with neither. Upstream's <c>appIdentity</c> (<c>web/src/definition.ts</c>).</summary>
+    internal static string? AppIdentityOf(string? url, string? service, string projectRoot)
+    {
+        if (service is not null)
+        {
+            return "service:" + service;
+        }
+
+        if (url is null)
+        {
+            return null;
+        }
+
+        var baseUrl = Urls.NormalizeBaseUrl(url);
+        if (!Urls.IsFileBase(baseUrl))
+        {
+            return baseUrl.Origin + baseUrl.BasePath;
+        }
+
+        var filePath = Paths.PortableAppPath(new Uri(baseUrl.Href).LocalPath, projectRoot);
+        return Path.IsPathRooted(filePath) ? baseUrl.Href : filePath;
+    }
+
+    /// <summary>
+    /// The credential an <c>Authorization: Basic</c> header carries for <paramref name="username"/> and
+    /// <paramref name="password"/>, base64 of <c>username:password</c> as Playwright encodes it, with and without
+    /// its <c>=</c> padding: an echo may drop or escape the padding. Part of upstream's <c>authRedactions</c> (<c>web/src/definition.ts</c>).
+    /// </summary>
+    internal static IReadOnlyList<string> BasicCredentials(string username, string password)
+    {
+        var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(username + ":" + password));
+        var unpadded = encoded.TrimEnd('=');
+        return unpadded == encoded ? [encoded] : [encoded, unpadded];
     }
 }

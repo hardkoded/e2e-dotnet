@@ -132,7 +132,7 @@ new ServerOptions
 
 The steps below are placeholders for a signup flow. Replace the headings, goals, and checks with your own app's. To run a finished web test right away, use the [Ledger sample](https://github.com/hardkoded/e2e-dotnet/tree/main/samples/E2E.Sample).
 
-Derive from `E2ETest`. It starts a `WebEngineAdapter` session for each test.
+Derive from `E2ETest`. It starts a session on the web engine (`WebEngine.Create()`) for each test.
 
 ```csharp
 using E2E.NUnit;

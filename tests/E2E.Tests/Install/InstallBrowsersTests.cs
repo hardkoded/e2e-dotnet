@@ -36,7 +36,7 @@ public sealed class InstallBrowsersTests
     public void Says_how_to_fix_a_failed_install_command()
     {
         var stderr = new StringWriter();
-        var code = WebEngineAdapter.RunInstallCommand(["install", "--with-deps", "chromium"], stderr, (_, output) =>
+        var code = WebEngine.RunInstallCommand(["install", "--with-deps", "chromium"], stderr, (_, output) =>
         {
             output.Append("Error: Installation process exited with code: 100");
             return 1;
