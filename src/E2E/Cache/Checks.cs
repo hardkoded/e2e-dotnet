@@ -566,6 +566,9 @@ internal static partial class Checks
     {
         if (value is null)
         {
+            options?.Invalid?.Invoke(
+                string.Create(CultureInfo.InvariantCulture, $": must be a list of 1 to {MaxVerifyChecks} checks")
+            );
             return null;
         }
 

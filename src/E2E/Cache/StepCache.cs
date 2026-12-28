@@ -125,15 +125,22 @@ public sealed class CacheEntry
     public bool? Truncated { get; set; }
 
     /// <summary>
-    /// Whether the entry is within the caps a recording keeps: at most <see cref="Trace.MaxTraceActions"/> actions and locations within
-    /// <see cref="Trace.MaxTraceInputChars"/>. Upstream's <c>readActionTrace</c>, which makes an entry over a cap a miss.
+    /// Whether <see cref="Summary"/> is within <see cref="Trace.MaxTraceSummaryChars"/>. Upstream's <c>readBoundedText</c> on a trace's
+    /// summary, which makes an oversized summary a miss.
     /// </summary>
-    internal bool HasValidCaps() =>
-        Actions.Count <= Trace.MaxTraceActions
-        && Summary is not { Length: > Trace.MaxTraceSummaryChars }
-        && Route is not { Length: > Trace.MaxTraceInputChars }
-        && EndRoute is not { Length: > Trace.MaxTraceInputChars }
-        && (AssertionDigest is null || IsOptionalDigest(AssertionDigest));
+    internal bool HasValidSummary() => Summary is not { Length: > Trace.MaxTraceSummaryChars };
+
+    /// <summary>Whether <see cref="Route"/> is within <see cref="Trace.MaxTraceInputChars"/>. Upstream's <c>readInputText</c> on a trace's <c>startPath</c>.</summary>
+    internal bool HasValidStartPath() => Route is not { Length: > Trace.MaxTraceInputChars };
+
+    /// <summary>Whether <see cref="EndRoute"/> is within <see cref="Trace.MaxTraceInputChars"/>. Upstream's <c>readInputText</c> on a trace's <c>endPath</c>.</summary>
+    internal bool HasValidEndPath() => EndRoute is not { Length: > Trace.MaxTraceInputChars };
+
+    /// <summary>
+    /// Whether <see cref="AssertionDigest"/> is absent or a lowercase SHA-256 hex digest. Upstream's <c>isDigest</c> on a trace's
+    /// <c>assertionDigest</c>, which names <c>metadata.evidence</c>.
+    /// </summary>
+    internal bool HasValidAssertionDigest() => IsOptionalDigest(AssertionDigest);
 
     private const int MaxRecordedByChars = 300;
 
@@ -152,10 +159,10 @@ public sealed class CacheEntry
         && CallIndex is null or >= 0;
 
     // Upstream's isOptionalDigest: absent, or a lowercase SHA-256 hex digest.
-    private static bool IsOptionalDigest(string? value) =>
+    internal static bool IsOptionalDigest(string? value) =>
         value is null || value.Length == 64 && value.All(char.IsAsciiHexDigitLower);
 
-    private static bool IsDescriptor(string? value) =>
+    internal static bool IsDescriptor(string? value) =>
         value is null || !string.IsNullOrWhiteSpace(value) && value.Length <= Trace.MaxTraceDescriptorChars;
 
     /// <summary>
@@ -331,20 +338,21 @@ public sealed class RecordedAction
     public DerivedReason? Derived { get; set; }
 
     /// <summary>
-    /// Whether <see cref="OnPath"/> and <see cref="AlertDigest"/> are well formed: a tool action holds neither, and elsewhere the path is a
-    /// non-empty input within <see cref="Trace.MaxTraceInputChars"/> and the digest is a lowercase SHA-256. Upstream's <c>readActionTrace</c>,
-    /// which makes a malformed action a miss.
+    /// Whether <see cref="AlertDigest"/> is well formed: absent, or a lowercase SHA-256 on an action that is not a tool. Upstream's
+    /// <c>readActionTrace</c>, which names <c>steps[i].alertDigest</c>.
     /// </summary>
-    internal bool HasValidTraceFields() =>
-        (OnPath is null || (Kind is not ("tool" or "callTool") && OnPath.Length is > 0 and <= Trace.MaxTraceInputChars))
-        && (
-            AlertDigest is null
-            || (
-                Kind is not ("tool" or "callTool")
-                && AlertDigest.Length == 64
-                && AlertDigest.All(char.IsAsciiHexDigitLower)
-            )
+    internal bool HasValidAlertDigest() =>
+        AlertDigest is null
+        || (
+            Kind is not ("tool" or "callTool") && AlertDigest.Length == 64 && AlertDigest.All(char.IsAsciiHexDigitLower)
         );
+
+    /// <summary>
+    /// Whether <see cref="OnPath"/> is well formed: absent, or a non-empty location within <see cref="Trace.MaxTraceInputChars"/> on an action
+    /// that is not a tool. Upstream's <c>readActionTrace</c>, which names <c>steps[i].onPath</c>.
+    /// </summary>
+    internal bool HasValidOnPath() =>
+        OnPath is null || (Kind is not ("tool" or "callTool") && OnPath.Length is > 0 and <= Trace.MaxTraceInputChars);
 
     /// <summary>
     /// Whether the keyboard fields are well formed: a <c>typeText</c> holds a bounded <see cref="Value"/> and <see cref="Replace"/>, a
