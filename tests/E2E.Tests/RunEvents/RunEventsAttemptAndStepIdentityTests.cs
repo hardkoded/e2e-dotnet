@@ -104,6 +104,9 @@ public sealed class RunEventsAttemptAndStepIdentityTests
                 fact is TestFinishedEvent done && done.Result.Test.Id == ordinary.TestId
             );
             Assert.True(events.IndexOf(attemptEvents[^1]) < ordinaryFinished);
+            // A retry is another attempt, not another result: the test starts and finishes once (upstream's test-started/test-finished).
+            Assert.Single(events, fact => fact is TestStartedEvent started && started.TestId == ordinary.TestId);
+            Assert.Single(events, fact => fact is TestFinishedEvent done && done.Result.Test.Id == ordinary.TestId);
             var finished = ((TestFinishedEvent)events[ordinaryFinished]).Result;
             Assert.Equal(
                 finished.Attempts.Select(RunEventAttempt.Of),

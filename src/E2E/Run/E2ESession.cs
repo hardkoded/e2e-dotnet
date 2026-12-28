@@ -3930,6 +3930,12 @@ internal sealed record E2ESessionOptions
     internal bool EmitRunEvents { get; init; } = true;
 
     /// <summary>
+    /// Whether the session reports the test's own <c>test-started</c> and <c>test-finished</c> events; false when the run owns them, so a test
+    /// that retries reports them once per result, as upstream's runner does (.NET-only: a session is one attempt). Attempt events still come from the session.
+    /// </summary>
+    internal bool EmitsTestLifecycle { get; init; } = true;
+
+    /// <summary>
     /// The test the run's events name, when the run that registered it says so (upstream's <c>pair.test</c>); null names it from the file and
     /// title. The run then tells a serial member's result itself, after its group.
     /// </summary>

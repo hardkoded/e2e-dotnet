@@ -380,6 +380,7 @@ internal static class BuildReport
             .Results.OrderBy(result => result.File, StringComparer.Ordinal)
             .ThenBy(result => result.DeclarationIndex)
             .ThenBy(result => targetIndex.GetValueOrDefault(result.TargetId))
+            .ThenBy(result => result.Repeat)
             // The port declares no index for a test, so ties keep apart by what is left of the declaration, not by completion order.
             .ThenBy(result => result.Source.Line)
             .ThenBy(result => string.Join('\u001f', result.TitlePath), StringComparer.Ordinal)
@@ -404,6 +405,7 @@ internal static class BuildReport
             .SerialGroups.OrderBy(group => group.File, StringComparer.Ordinal)
             .ThenBy(group => group.DeclarationIndex)
             .ThenBy(group => targetIndex.GetValueOrDefault(group.TargetId))
+            .ThenBy(group => group.Repeat)
             .ThenBy(group => group.Id, StringComparer.Ordinal)
             .Select(group =>
                 group.Platform.Length > 0
