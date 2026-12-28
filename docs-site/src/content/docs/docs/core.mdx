@@ -161,7 +161,7 @@ If you catch an agent failure, it affects only that step and the actions that ha
 
 ### Several launches on devices
 
-Without a `Session` option, each `MobileEngine` launch drives its device under an agent-device session of its own, named after the launch's own run id (`e2e-h<host>-p<pid>-<run id>-t<target>-0`). A launch never takes over a device another session holds, whether that is another launch or a worker of a test run.
+Without a `Session` option, each `MobileEngine` launch drives its device under an agent-device session of its own, named after the launch's own run id (`e2e-h<host>-p<pid>-<run id>-t<target hash>-0`, where the hash is of the target's name). A launch never takes over a device another session holds, whether that is another launch or a worker of a test run.
 
 - Boot one free device per launch. Inside a test, the run's workers hold their devices first: by default a local run drives as many booted devices as it has workers and test files. Locally, leave one free with fewer workers, or name each target's or launch's devices in `Device`. In CI (`CI=true`), leaving an extra unpinned booted device fails with `INVALID_CONFIG`, so set `Device` on each target and launch.
 - Two launches that open at the same moment can pick the same free device. The later one fails with `ENGINE_FAILURE`. Open device launches one after another.
