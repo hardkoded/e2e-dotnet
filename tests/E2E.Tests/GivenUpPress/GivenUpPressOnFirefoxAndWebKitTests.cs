@@ -93,7 +93,7 @@ public sealed class GivenUpPressOnFirefoxAndWebKitTests
                     + " dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); }); dialog.showModal()</script>",
         };
         var html = $$"""
-            <!doctype html>{{source}}<script>
+            <!doctype html><style>e2e-release-cover, [popover] { clip-path: inset(0 0 0 25%) !important; }</style>{{source}}<script>
               var sourceEvents = [];
               for (const type of ['mousedown', 'mouseup', 'click', 'mousemove', 'dragstart', 'dragend', 'pointercancel']) {
                 addEventListener(type, (event) => {
@@ -210,6 +210,8 @@ public sealed class GivenUpPressOnFirefoxAndWebKitTests
               root.innerHTML = '<dialog><button>Source</button></dialog>';
               root.querySelector('button').addEventListener('mousedown', () => presses++);
               root.querySelector('button').addEventListener('click', () => clicks++);
+              var held = -1;
+              root.querySelector('button').addEventListener('mousemove', (event) => held = event.buttons);
               root.querySelector('dialog').showModal();
               var at = () => { const r = root.querySelector('button').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; };
             </script>
@@ -249,6 +251,10 @@ public sealed class GivenUpPressOnFirefoxAndWebKitTests
             await page.WaitForTimeoutAsync(500);
 
             Assert.Equal("1 0", await page.EvaluateAsync<string>("() => presses + ' ' + clicks"));
+
+            // The button is up again: a move over the source holds none.
+            await page.Mouse.MoveAsync((float)at![0] + 1, (float)at[1]);
+            Assert.Equal(0, await page.EvaluateAsync<int>("() => held"));
         }
         finally
         {

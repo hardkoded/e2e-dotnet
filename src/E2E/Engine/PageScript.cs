@@ -1716,9 +1716,11 @@ internal static class PageScript
           while (host !== null && !host.matches(":modal")) host = host.parentElement ?? host.getRootNode().host ?? null;
           const modals = document.querySelectorAll(":modal");
           const cover = document.createElement(name);
+          // `all` first: a page rule that clips, moves or shrinks popovers or unknown elements must not leave a part uncovered.
           const style = {
+            all: "initial",
             position: "fixed", left: "0", top: "0", width: "100vw", height: "100vh", "max-width": "none", "max-height": "none",
-            margin: "0", padding: "0", border: "0", opacity: "0", display: "block", visibility: "visible", transform: "none",
+            margin: "0", padding: "0", border: "0", opacity: "0", display: "block", visibility: "visible",
             "pointer-events": "auto", "z-index": "2147483647",
           };
           for (const [property, value] of Object.entries(style)) cover.style.setProperty(property, value, "important");
