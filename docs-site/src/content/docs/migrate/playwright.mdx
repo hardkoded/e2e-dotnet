@@ -55,7 +55,7 @@ Playwright .NET has no config file: a test class overrides `ContextOptions()`, a
 | --- | --- |
 | `ViewportSize` | `WebEngineOptions.Viewport`, default 1280 by 720 |
 | `Playwright.Selectors.SetTestIdAttribute` | `WebEngineOptions.TestIdAttribute` |
-| `HttpCredentials` | `WebEngineOptions.BasicAuth = new WebBasicAuth(username, secret)`, answered for the app's origin only; `CredentialOrigins` adds more |
+| `HttpCredentials` | `BasicAuth = new EngineBasicAuth(username, password)` on the target's app, answered for the app's origin only; `WebEngineOptions.CredentialOrigins` adds more |
 | `ExtraHTTPHeaders` | `WebEngineOptions.Headers`, sent on requests that start at the app's origin; `CredentialOrigins` adds more |
 | `BrowserType.ConnectOverCDPAsync(url)` | `WebEngineOptions.Connect = new WebConnectOptions { CdpEndpoint = ct => ... }`, Chromium only |
 | `StorageState`, a setup test that saves it | `[E2ESetup("title", Saves = ["admin"])]` with `SaveSessionAsync("admin")`, then `[E2ESession("admin")]` on a test; no file |
@@ -127,7 +127,7 @@ The agent does the checkout steps and adapts when the form changes. A test can a
 
 ## Map each API
 
-Every row works today. For an API that is not here, check [What e2e doesn't have yet](#what-e2e-doesnt-have-yet). Calls on `Browser` run only in a browser, so a device or document target fails them with `UNSUPPORTED_CAPABILITY`. Calls on `Screen`, `App`, `Agent`, and `Expect.That(locator)` run on every target.
+Every row works today. For an API that is not here, check [What e2e doesn't have yet](#what-e2e-doesnt-have-yet). Calls on `WebContext` run only in a browser, so a device or document target fails them with `UNSUPPORTED_CAPABILITY`. Calls on `Screen`, `App`, `Agent`, and `Expect.That(locator)` run on every target.
 
 ### Locators
 
@@ -196,8 +196,8 @@ Every row works today. For an API that is not here, check [What e2e doesn't have
 | a positive matcher on several matches | `LOCATOR_AMBIGUOUS` at once, see [What differs on purpose](#what-differs-on-purpose) |
 | `.Not.ToBeVisibleAsync()`, `.Not.ToBeCheckedAsync()`, `.Not.ToBeEnabledAsync()` | `ToBeHiddenAsync()`, `ToBeCheckedAsync(false)`, `ToBeDisabledAsync()`, which needs a match, so a control that is gone fails where `.Not.ToBeEnabledAsync()` passes in Playwright |
 | `ToBeAttachedAsync()` | the same; passes on a hidden match too |
-| `Expect(locator).ToHaveClassAsync(cls)` | `Expect.That(Browser).ToHaveClassAsync(locator, cls)`; a DOM fact is asserted through `Browser`; `class=""` matches an empty list and a missing attribute does not |
-| `Expect(Page).ToHaveURLAsync()`, `ToHaveTitleAsync()` | `Expect.That(Browser).ToHaveURLAsync()`, `ToHaveTitleAsync()`; `ToHaveURLAsync` takes `ignoreCase` |
+| `Expect(locator).ToHaveClassAsync(cls)` | `Expect.That(WebContext).ToHaveClassAsync(locator, cls)`; a DOM fact is asserted through `WebContext`; `class=""` matches an empty list and a missing attribute does not |
+| `Expect(Page).ToHaveURLAsync()`, `ToHaveTitleAsync()` | `Expect.That(WebContext).ToHaveURLAsync()`, `ToHaveTitleAsync()`; `ToHaveURLAsync` takes `ignoreCase` |
 | `Expect(locator, new() { Message })`, `Expect(Page, new() { Message }).ToHaveScreenshotAsync()` | `Expect.That(locator, "message")`, `Expect.That(Screen, "message")` for the page; the message opens the failure, see [Soft assertions and evidence](/features/assertions/) |
 | `Expect(Page).ToHaveScreenshotAsync()`, `Expect(locator).ToHaveScreenshotAsync()` | `Expect.That(Screen).ToHaveScreenshotAsync(name)`, `Expect.That(locator).ToHaveScreenshotAsync()`, web only, with `Threshold`, `MaxDiffPixels`, `MaxDiffPixelRatio`, `Mask`, `MaskRegions` (no Playwright equivalent), `MaskColor`, and `Timeout`; the screen form is a `ScreenScreenshotOptions` and also takes `FullPage` and `Clip`. Set `E2E_UPDATE_SNAPSHOTS=1` to rewrite. `snapshotPathTemplate` in `e2e.config.json` replaces Playwright's `SnapshotPathTemplate`, from the project root, with `{target}` for `{projectName}` and no `{testDir}`, `{snapshotDir}`, or `{testName}`, see [config](/reference/config/#where-screenshots-are-stored) |
 | `ignoreSnapshots` | the same: `ignoreSnapshots` in the config, or `E2E_IGNORE_SNAPSHOTS=1` for one run; see [Video and screenshots](/features/video/) |
@@ -213,7 +213,7 @@ Every row works today. For an API that is not here, check [What e2e doesn't have
 | `Page.GoBackAsync()` | `Screen.BackAsync()`, or `WebContext.BackAsync()` |
 | `Page.GoForwardAsync()`, `Page.ReloadAsync()` | `WebContext.ForwardAsync()`, `WebContext.ReloadAsync()` on the active tab, or `ForwardAsync()` and `ReloadAsync()` of `screen.Members<WebScreenMembers>()` on a screen's own tab |
 | `Page.Url`, `Page.TitleAsync()` | `await WebContext.UrlAsync()`, `await WebContext.TitleAsync()` |
-| `Page.WaitForURLAsync()` | `WebScreenMembers.WaitForURLAsync()` on the screen (read with `screen.Members<WebScreenMembers>()`, on that tab's own URL) or `WebContext.WaitForURLAsync()` on the active tab. A string is a URL glob, as in Playwright: `*`, `**`, `{a,b}`, and a literal `?`. A relative one resolves against `app.url`, and a string with no wildcard matches that URL exactly. `Expect.That(Browser).ToHaveURLAsync` compares a string exactly and reads no glob |
+| `Page.WaitForURLAsync()` | `WebScreenMembers.WaitForURLAsync()` on the screen (read with `screen.Members<WebScreenMembers>()`, on that tab's own URL) or `WebContext.WaitForURLAsync()` on the active tab. A string is a URL glob, as in Playwright: `*`, `**`, `{a,b}`, and a literal `?`. A relative one resolves against `app.url`, and a string with no wildcard matches that URL exactly. `Expect.That(WebContext).ToHaveURLAsync` compares a string exactly and reads no glob |
 | `Page.SetViewportSizeAsync()` | `WebContext.SetViewportAsync()`, before or after the first navigation |
 | `Page.ScreenshotAsync(new() { FullPage, Clip })` | `Screen.ScreenshotAsync(label, new AppScreenshotOptions { FullPage, Clip })`: redacted, attached to the report; `FullPage` on the web engine only |
 | a fresh `IBrowserContext` per test | every test starts in a fresh context; `App.RestartAsync()` recreates it, `Context.Storage.ClearAsync()` clears storage and leaves the app closed until the next `App.OpenAsync()`. No page opens before the first `App.OpenAsync`, `Screen.NavigateAsync`, or `WebContext.GotoAsync`, where Playwright starts on `about:blank` |
@@ -250,7 +250,7 @@ Every row works today. For an API that is not here, check [What e2e doesn't have
 | `using Microsoft.Playwright.NUnit;` and `PageTest` | `using E2E.NUnit;` and `E2ETest`; for xUnit, `using E2E.XUnit.V3;` and its `E2ETest` |
 | `[Test]`, `[TestFixture]`, `[SetUp]`, `[TearDown]` | the same NUnit attributes. Your `[SetUp]` runs after the base class's, so the session is ready there |
 | `[OneTimeSetUp]`, `[OneTimeTearDown]` | the same, with no session: the session starts for each test |
-| `Page` in a test | `Screen`, `App`, `Browser`; no raw `IPage` in tests, see [What differs on purpose](#what-differs-on-purpose) |
+| `Page` in a test | `Screen`, `App`, `WebContext`; no raw `IPage` in tests, see [What differs on purpose](#what-differs-on-purpose) |
 | `[Ignore]`, `Assert.Ignore` | the same |
 | `[Explicit]`, `[Category("smoke")]` | the same NUnit attributes; for xUnit, `[Fact(Explicit = true)]` and `[Trait("TestCategory", "smoke")]` |
 | `[Parallelizable(ParallelScope.Self)]` | a test class with `ParallelScope.Children` or `All` fails at setup unless it also has `[FixtureLifeCycle(LifeCycle.InstancePerTestCase)]`; xUnit runs classes in parallel |
@@ -279,7 +279,7 @@ Every row works today. For an API that is not here, check [What e2e doesn't have
 A page object takes `Screen` for queries and actions, and `WebContext` for keyboard, mouse, CSS selectors, and `EvaluateAsync`. A page object's constructor takes the fixture members it needs, so a test builds it in a `[SetUp]` (NUnit) or in `InitializeAsync` (xUnit v3). Neither framework has a fixture-injection layer of e2e's own.
 
 ```csharp title="AccountPage.cs"
-public sealed class AccountPage(Screen screen, Browser browser)
+public sealed class AccountPage(Screen screen, WebContext context)
 {
     public Locator AccountName { get; } = screen.GetByTestId("account-name");
 
@@ -287,7 +287,7 @@ public sealed class AccountPage(Screen screen, Browser browser)
     {
         await screen.GetByRole("button", "Filter").TapAsync();
         await screen.GetByRole("button", "Note").TapAsync();
-        await browser.Keyboard.TypeAsync(note);
+        await context.Keyboard.TypeAsync(note);
     }
 }
 ```
@@ -298,7 +298,7 @@ public sealed class AccountTests : E2ETest
     private AccountPage _account = null!;
 
     [SetUp]
-    public void CreatePages() => _account = new AccountPage(Screen, Browser);
+    public void CreatePages() => _account = new AccountPage(Screen, WebContext);
 
     [Test]
     public async Task Filters_by_note()
@@ -310,7 +310,7 @@ public sealed class AccountTests : E2ETest
 }
 ```
 
-A page object that reads `Browser` makes every test that uses it web only. `ILocator.Page` has no counterpart, so pass `Browser` with the locator. Drop `Context.NewPageAsync()` and `Page.CloseAsync()` from the hooks: every test starts in a fresh context.
+A page object that reads `WebContext` makes every test that uses it web only. `ILocator.Page` has no counterpart, so pass `WebContext` with the locator. Drop `Context.NewPageAsync()` and `Page.CloseAsync()` from the hooks: every test starts in a fresh context.
 
 ## What e2e doesn't have yet
 
@@ -321,7 +321,7 @@ Planned is on the roadmap. Not yet has no date. Not planned is left out on purpo
 | Playwright .NET | Use today |
 | --- | --- |
 | `Locator.And(other)` | One `screen.Locator` selector, such as `"css:not(.x)"`, or a `Screen` query inside the scope |
-| `EvaluateAsync(fn)`, `EvaluateAllAsync(fn)` on a locator, `DispatchEventAsync()`, `BlurAsync()`, `SelectTextAsync()`, `ToHaveCSSAsync()`, `ToHaveIdAsync()`, `ToHaveJSPropertyAsync()`, `ToContainClassAsync()`, `ToHaveValuesAsync()` | `WebContext.EvaluateAsync<T>(expression, selector)` with a CSS selector in the argument and a value assert; `Expect.That(Browser).ToHaveClassAsync(locator, cls)` |
+| `EvaluateAsync(fn)`, `EvaluateAllAsync(fn)` on a locator, `DispatchEventAsync()`, `BlurAsync()`, `SelectTextAsync()`, `ToHaveCSSAsync()`, `ToHaveIdAsync()`, `ToHaveJSPropertyAsync()`, `ToContainClassAsync()`, `ToHaveValuesAsync()` | `WebContext.EvaluateAsync<T>(expression, selector)` with a CSS selector in the argument and a value assert; `Expect.That(WebContext).ToHaveClassAsync(locator, cls)` |
 | `SelectOptionAsync(new[] { "a", "b" })`, `ClickAsync(new() { ClickCount })`, `HoverAsync(new() { Position })` | `WebContext.EvaluateAsync` for a multi-select; `WebContext.Mouse` with `BoundingBoxAsync()` |
 | `Expect(async () => { ... }).ToPassAsync()` with custom intervals | `PassOptions.Intervals`, a list of `TimeSpan` pauses whose last entry repeats. `PollOptions.Intervals` does the same for `Expect.Poll` |
 | `IsEditableAsync()`, `ToHaveAccessibleDescriptionAsync()`, `ToBeCheckedAsync(new() { Indeterminate })`, `UseInnerText` | `ToBeEditableAsync()` for `IsEditableAsync()`; a `GetByRole` query |
@@ -382,7 +382,7 @@ Planned is on the roadmap. Not yet has no date. Not planned is left out on purpo
 - `ToHaveRoleAsync` takes the `GetByRole` vocabulary as a string, and `img` reads as `image`. It compares the role the tree reads, where a `contenteditable` editor is a `textbox`.
 - Text reads are rendered text. On the web, `TextContentAsync()` and `ToHaveTextAsync` read what `innerText` returns, like Playwright's `UseInnerText = true`. Playwright reads the DOM's `textContent` by default. Queries still match the source text: `GetByText("Draft")` finds `<span style="text-transform: uppercase">Draft</span>`, and `ToHaveTextAsync("DRAFT")` passes on it. `WebContext.EvaluateAsync` reads the raw DOM text.
 - `.Not.ToBeCheckedAsync()` passes on a button or a heading, where Playwright throws, as `IsCheckedAsync()` does. Query a checkable control by role, so the query fails when the control changes kind.
-- A `Browser` call that times out fails with `ACTION_FAILED`, and the message names the call: `operation timed out in context.goto <url>` or `operation timed out in context.waitForResponse "foo.css"`. An `App` call does the same (`operation timed out in app.open /orders`). Playwright's message, `Timeout 30000ms exceeded.`, is in the `InnerException`.
+- A `WebContext` call that times out fails with `ACTION_FAILED`, and the message names the call: `operation timed out in context.goto <url>` or `operation timed out in context.waitForResponse "foo.css"`. An `App` call does the same (`operation timed out in app.open /orders`). Playwright's message, `Timeout 30000ms exceeded.`, is in the `InnerException`.
 - `CheckAsync()` and `UncheckAsync()` read the state back until the action timeout, so a controlled checkbox that updates late passes. A click that removes the control passes too, where Playwright fails. Assert on what replaced it.
 - One match or `LOCATOR_AMBIGUOUS`, `IsVisibleAsync()` included, where Playwright reads the first match silently. Narrow with `Filter`, `First()`, or `Visible = true`.
 - Navigation opens `http`, `https`, and `about:blank` only. `data:`, `file:`, and every other scheme are `POLICY_DENIED` (a `file:` URL opens only on a target whose `app.url` is itself a file, for a file in that file's directory or below it), whether from `Screen.NavigateAsync`, `WebContext.GotoAsync`, or a route's `ContinueAsync` `Url`.

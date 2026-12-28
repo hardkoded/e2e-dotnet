@@ -108,7 +108,7 @@ The replay cache works on Revyl's browsers, iOS simulators, and Android emulator
 
 ## Run web targets in browsers
 
-`RevylBrowsers` starts a Revyl web session for each test attempt and attaches the web engine to its Chrome over CDP, so web tests use the same `App`, `Screen`, `Browser`, and `Expect` APIs as on a local browser. Install `E2E.NUnit` (or `E2E.XUnit.V3`, `E2E.TUnit`) beside `E2E.Revyl`.
+`RevylBrowsers` starts a Revyl web session for each test attempt and attaches the web engine to its Chrome over CDP, so web tests use the same `App`, `Screen`, `WebContext`, and `Expect` APIs as on a local browser. Install `E2E.NUnit` (or `E2E.XUnit.V3`, `E2E.TUnit`) beside `E2E.Revyl`.
 
 Create a Web app in Revyl, for example with `revyl app create --name "My site" --platform web`, and pass its id as `App`. `Url` is the page each session opens on; Revyl registers it as a build of the app and checks that it loads before the test starts. Set the engine's `Viewport` to `null` and give the session's size to `RevylBrowsersOptions`, since a Revyl browser keeps the size its session opened with.
 

@@ -173,6 +173,7 @@ internal static class RunSelection
                         Session: SessionAttributes.Restore(type, method),
                         Fixture: type,
                         Method: method,
+                        Constructions: () => ConstructionsOf(type),
                         Retries: (
                             method.GetCustomAttribute<RetryAttribute>(true)
                             ?? type.GetCustomAttribute<RetryAttribute>(true)
@@ -187,6 +188,16 @@ internal static class RunSelection
         }
 
         return found;
+    }
+
+    // The arguments of each instance TUnit builds of the class from [Arguments]; a skipped set runs no test. Null when the class also has a
+    // data source (MethodDataSource, ClassDataSource), which TUnit resolves itself, so the sets here would not be all of them.
+    private static IEnumerable<object?[]>? ConstructionsOf(Type type)
+    {
+        var sources = type.GetCustomAttributes(false).OfType<IDataSourceAttribute>().ToList();
+        return sources.TrueForAll(source => source is ArgumentsAttribute)
+            ? sources.Cast<ArgumentsAttribute>().Where(set => set.Skip is null).Select(set => set.Values)
+            : null;
     }
 
     /// <summary>The line of the test's <c>[Test]</c>, which the compiler told the attribute.</summary>

@@ -2872,6 +2872,8 @@ internal static class Actions
         async Task<bool> RaceAsync()
         {
             var frame = page.EvaluateAsync<JsonElement>(NodeOps.NextFrame);
+            // A read the window's end beats still fails later, and nothing awaits it then.
+            Ignore(frame);
             var first = await Task.WhenAny(frame, ended.Task).ConfigureAwait(false);
             if (ReferenceEquals(first, frame))
             {

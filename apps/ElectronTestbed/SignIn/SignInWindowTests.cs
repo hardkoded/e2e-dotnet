@@ -382,9 +382,9 @@ public sealed class SignInWindowTests : TestbedTest
         var unanswered = await RefusedAsync(() =>
             Expect.That(Screen.GetByTestId("ask-result")).ToHaveTextAsync("confirm returned false")
         );
-        // The port's message names its own handlers: context.onDialog(DialogHandler.Accept), where upstream's says 'accept'.
+        // The port's message names its own handlers: DialogHandler.Accept, where upstream's says 'accept'.
         Assert.Matches(
-            @"unhandled confirm dialog: Sure\?; answer it with electron\.onDialog\(",
+            @"unhandled confirm dialog: Sure\?; answer it with context\.onDialog\(DialogHandler\.Accept\)",
             (unanswered.InnerException ?? unanswered).ToString()
         );
         await Expect.That(Screen.GetByTestId("ask-result")).ToHaveTextAsync("confirm returned false");
