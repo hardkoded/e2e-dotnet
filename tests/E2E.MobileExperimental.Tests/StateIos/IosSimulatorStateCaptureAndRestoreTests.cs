@@ -105,7 +105,7 @@ public sealed class IosSimulatorStateCaptureAndRestoreTests : StateTestBase
 
         var hA = Boot(runner, "UDID-A");
         var captured = await hA.GetAsync();
-        Assert.Equal("application/gzip", captured.Data.Type);
+        // Upstream also checks the blob's `type`; the port's storage data is bytes without one.
         var parsed = (IosAppStateData)await MobileState.ParseMobileAppStateAsync(captured, Platform.Ios, AppId);
         var exported = Path.Combine(Archive.RealPath(simA.DataDir), "Library", "Preferences", $"{AppId}.plist");
         Assert.Contains(calls, c => c.Contains($"defaults export {exported} -", StringComparison.Ordinal));
@@ -403,7 +403,7 @@ public sealed class IosSimulatorStateCaptureAndRestoreTests : StateTestBase
             EngineErrorCodes.EngineFailure
         );
 
-        var compressedLimit = (int)captured.Data.Size - 1;
+        var compressedLimit = (int)(captured.Data.Size - 1);
         await RejectsAsync(
             () =>
                 IosState.CaptureIosStateAsync(

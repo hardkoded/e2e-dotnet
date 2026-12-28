@@ -2643,9 +2643,9 @@ internal static class PageScript
             const bytes = Uint8Array.from(atob(file.base64), (character) => character.charCodeAt(0));
             const entry = new File([bytes], file.name, {
               type: file.mimeType,
-              ...(file.lastModified === undefined ? {} : { lastModified: file.lastModified }),
+              ...(file.lastModified == null ? {} : { lastModified: file.lastModified }),
             });
-            if (fireEvents && file.relativePath !== undefined) {
+            if (fireEvents && file.relativePath != null) {
               Object.defineProperty(entry, "webkitRelativePath", { value: file.relativePath, enumerable: true, configurable: true });
               stamped.push(entry);
             }
