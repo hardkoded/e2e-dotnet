@@ -492,7 +492,9 @@ enabled, visible match. `UncheckAsync` on a checked native radio (on a device, a
 `ACTION_FAILED`. On the web, `FillAsync` or `ClearAsync` on a checkbox, or
 `FillAsync` of nonnumeric text into a number input, fails with `ACTION_FAILED`
 (`NOT_ACTIONABLE` in the cause), and `SetInputFilesAsync` with several files on
-an input without `multiple` fails with `INVALID_ARGUMENT`. `CheckAsync` and
+an input without `multiple` fails with `INVALID_ARGUMENT`. On Chromium, a
+file-chooser button gives a browser on another machine the same file contents,
+times, and folder paths as a file input does. `CheckAsync` and
 `UncheckAsync` read the state again before the click and click nothing when the
 app already set it. When either closes its own popup tab, it succeeds on
 Chromium and WebKit for a native checkbox or radio that ends in the wanted state,

@@ -236,7 +236,10 @@ A task the test body starts and never awaits fails the test when it faults, as u
   clicked, and an empty list clears the input. A file input takes the files
   directly with no click; anything else is clicked with the chooser already
   awaited, and a control that opens no chooser fails with `ACTION_FAILED`
-  (`opened no file chooser`). Only the web engine has it.
+  (`opened no file chooser`). Only the web engine has it. On Chromium the
+  chooser's input is set as a file input is, so a browser on another machine
+  (`Connect` or a provider) gets each file's `lastModified` and a folder's
+  relative paths through a chooser too.
 
 ## Reads details
 
