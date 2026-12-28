@@ -2481,10 +2481,17 @@ internal static class PageScript
         (input) => ({ directory: input.webkitdirectory === true, multiple: input.multiple === true })
         """;
 
-    // Empties a file input and fires what a picker fires (upstream's clearFiles, node-ops.ts).
+    // Empties a file input and fires what a picker fires (upstream's clearFiles and fileInput, node-ops.ts). An input behind a
+    // file chooser need not be in the document: inDocument false takes it detached.
     public const string ClearFiles = """
-        (input) => {
-          if (!input.isConnected) throw new Error("Node is detached: it is no longer in the document");
+        (input, inDocument) => {
+          const fileInput = () => {
+            if (inDocument !== false && !input.isConnected) throw new Error("Node is detached: it is no longer in the document");
+            if (input instanceof HTMLInputElement && input.type === "file") return;
+            const description = input instanceof HTMLInputElement ? `a ${input.type} input` : `a <${input.localName}>`;
+            throw new Error(`the input no longer takes files: it is ${description}`);
+          };
+          fileInput();
           input.files = new DataTransfer().files;
           input.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
           input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -2495,8 +2502,14 @@ internal static class PageScript
     // first (upstream's setFiles, node-ops.ts). With fireEvents false it answers the files' metadata for SET_RELATIVE_PATHS and
     // leaves the pending selection for FireInputEvents.
     public const string SetFiles = """
-        (input, { files, fireEvents = true }) => {
-          if (!input.isConnected) throw new Error("Node is detached: it is no longer in the document");
+        (input, { files, fireEvents = true, inDocument = true }) => {
+          const fileInput = () => {
+            if (inDocument !== false && !input.isConnected) throw new Error("Node is detached: it is no longer in the document");
+            if (input instanceof HTMLInputElement && input.type === "file") return;
+            const description = input instanceof HTMLInputElement ? `a ${input.type} input` : `a <${input.localName}>`;
+            throw new Error(`the input no longer takes files: it is ${description}`);
+          };
+          fileInput();
           if (files.length > 1 && !input.multiple && !input.webkitdirectory) throw new Error("Non-multiple file input can only accept single file");
           const weakMap = (name) => {
             const key = Symbol.for(name);
@@ -2540,11 +2553,11 @@ internal static class PageScript
     // Fires what a picker fires for a selection SetFiles left pending, answering false when the input changed since (upstream's
     // fireInputEvents, node-ops.ts).
     public const string FireInputEvents = """
-        (input) => {
+        (input, inDocument) => {
           const key = Symbol.for("e2e.pendingUploadFiles");
           const pending = globalThis[key];
           try {
-            if (!input.isConnected) throw new Error("Node is detached before action: it is no longer in the document");
+            if (inDocument !== false && !input.isConnected) throw new Error("Node is detached before action: it is no longer in the document");
             const expected = pending?.get(input);
             if (expected === undefined || input.files !== expected.files || expected.files.length !== expected.length) return false;
             input.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
