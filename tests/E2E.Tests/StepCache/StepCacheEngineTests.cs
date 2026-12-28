@@ -39,7 +39,7 @@ public sealed class StepCacheEngineTests
     }
 
     private static async Task<(E2ESession Session, List<string> Taps)> StartEngineSessionAsync(
-        EngineSpec spec,
+        EngineSessionHandle handle,
         CacheEntry entry,
         IStepExecutor executor,
         CacheMode mode = CacheMode.ReadOnly,
@@ -49,7 +49,7 @@ public sealed class StepCacheEngineTests
         var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = EngineManifest.DefineEngine(spec),
+                Definition = TestEngines.Of("fake", () => handle, platform: "custom", appIdentity: (_, _) => "fake"),
                 Cache = new FixedCache(entry),
                 CacheEnabled = true,
                 CacheMode = mode,
@@ -78,13 +78,9 @@ public sealed class StepCacheEngineTests
         var counter = state == "new count" || state == "different operation";
         var taps = new List<string>();
         const string Location = "https://fixture.test/settings";
-        var spec = new EngineSpec
+        var spec = new EngineSessionHandle
         {
-            AppIdentity = (_, _) => "fake",
-            Name = "fake",
-            Version = "1",
-            Platform = "custom",
-            Actions = EngineActionKinds.Locator,
+            Actions = new EngineActions { Kinds = EngineActionKinds.Locator },
             Observe = (_, _) =>
             {
                 if (taps.Count == 2)
@@ -203,13 +199,9 @@ public sealed class StepCacheEngineTests
     {
         const string Location = "https://fixture.test/checkout";
         var contexts = new List<ReplayContext>();
-        var spec = new EngineSpec
+        var spec = new EngineSessionHandle
         {
-            AppIdentity = (_, _) => "fake",
-            Name = "fake",
-            Version = "1",
-            Platform = "custom",
-            Actions = EngineActionKinds.Locator,
+            Actions = new EngineActions { Kinds = EngineActionKinds.Locator },
             Observe = (_, _) => Task.FromResult(Snapshot(Location, screen())),
             Perform = (nodeRef, action, _) =>
             {

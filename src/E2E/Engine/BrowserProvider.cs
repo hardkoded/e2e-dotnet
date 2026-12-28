@@ -84,6 +84,9 @@ public sealed record WebResource(string RunId, string TargetName, int Slot, int 
     /// <summary>.NET-only: names the prepare the leases came from, so two hosts of one target never read each other's.</summary>
     internal string HostId { get; init; } = "";
 
+    /// <summary>.NET-only: the worker is one attempt's own (<see cref="EnginePrepareOptions.LeasesPerAttempt"/>), so no slot was leased for it.</summary>
+    internal bool LeasesPerAttempt { get; init; }
+
     /// <summary>.NET-only: the run environment the worker's browser provider reads, as upstream's <c>process.env</c>.</summary>
     internal IReadOnlyDictionary<string, string?> Env { get; init; } = new Dictionary<string, string?>();
 }

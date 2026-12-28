@@ -336,11 +336,9 @@ internal sealed record Backends
             IosSim = new Unavailable(
                 mac ? "the iOS simulator backend is not ported yet" : "iOS simulators run on a Mac only"
             ),
-            IosXctest = new Unavailable(
-                mac
-                    ? "the iOS device backend is not ported yet"
-                    : "iPhones are driven from a Mac only, since Xcode runs nowhere else"
-            ),
+            IosXctest = mac
+                ? new IosXctest.IosXctestBackend()
+                : new Unavailable("iPhones are driven from a Mac only, since Xcode runs nowhere else"),
             Android = new AndroidBackend(),
             Apksim = new ApksimBackend(),
         };

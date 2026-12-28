@@ -50,49 +50,50 @@ internal sealed class ScreenPolicyRun
                 : ModelResponses.Call("complete_step", new { status = "passed", summary = "tapped Submit" });
         });
         var png = ImageOps.EncodePng(new RgbaImage(1, 1, new byte[4]));
-        var engine = EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                AppIdentity = (_, _) => "fake-app",
-                Name = "fake",
-                Version = "1.0.0",
-                Platform = "web",
-                Observe = (context, options) =>
+        var engine = TestEngines.Of(
+            "fake",
+            () =>
+                new EngineSessionHandle
                 {
-                    if (observeFailure is not null)
+                    Observe = (options, _) =>
                     {
-                        throw observeFailure;
-                    }
+                        if (observeFailure is not null)
+                        {
+                            throw observeFailure;
+                        }
 
-                    var snapshot = new EngineSnapshot(
-                        new SemanticNode(
-                            new NodeRef("root", ""),
-                            Role: "document",
-                            Children: [new SemanticNode(new NodeRef("submit", ""), Role: "button", Name: "Submit")]
-                        ),
-                        new E2E.Reports.ViewportSize { Width = 1, Height = 1 }
-                    );
-                    return Task.FromResult(
-                        options?.Pixels == true || unaskedPixels
-                            ? snapshot with
-                            {
-                                Pixels = new ObservationPixels(png, "image/png", 0, 0, 1),
-                            }
-                            : snapshot
-                    );
+                        var snapshot = new EngineSnapshot(
+                            new SemanticNode(
+                                new NodeRef("root", ""),
+                                Role: "document",
+                                Children: [new SemanticNode(new NodeRef("submit", ""), Role: "button", Name: "Submit")]
+                            ),
+                            new E2E.Reports.ViewportSize { Width = 1, Height = 1 }
+                        );
+                        return Task.FromResult(
+                            options?.Pixels == true || unaskedPixels
+                                ? snapshot with
+                                {
+                                    Pixels = new ObservationPixels(png, "image/png", 0, 0, 1),
+                                }
+                                : snapshot
+                        );
+                    },
+                    Locate = (_, _) =>
+                        Task.FromResult<IReadOnlyList<SemanticNode>>([
+                            new SemanticNode(new NodeRef("submit", ""), Role: "button", Name: "Submit"),
+                        ]),
+                    Perform = (_, _, _) => Task.CompletedTask,
+                    Actions = new EngineActions { Kinds = ["tap"] },
+                    Navigate = (_, _) => Task.CompletedTask,
+                    Artifacts = new EngineArtifacts
+                    {
+                        Screenshot = (_, _) => Task.FromResult(Blob.FromBytes(png, "image/png")),
+                    },
                 },
-                Locate = (expression, context) =>
-                    Task.FromResult<IReadOnlyList<SemanticNode>>([
-                        new SemanticNode(new NodeRef("submit", ""), Role: "button", Name: "Submit"),
-                    ]),
-                Perform = (reference, action, context) => Task.CompletedTask,
-                Actions = ["tap"],
-                Session = new EngineSessionSpec { Open = (url, context) => Task.CompletedTask },
-                Artifacts = new EngineArtifactsSpec
-                {
-                    Screenshot = (_, _) => Task.FromResult(Blob.FromBytes(png, "image/png")),
-                },
-            }
+            platform: "web",
+            version: "1.0.0",
+            appIdentity: (_, _) => "fake-app"
         );
         List<InMemoryTest> tests = [new("a locator reads the screen", async session =>
             {
@@ -115,7 +116,7 @@ internal sealed class ScreenPolicyRun
             new RunProjectOptions
             {
                 Tests = tests,
-                EngineHandle = engine,
+                EngineDefinition = engine,
                 BaseUrl = appUrl,
                 Config = """{ "trace": "on" }""",
                 Agents = new Dictionary<string, AgentOptions> { ["default"] = new() { Model = model } },

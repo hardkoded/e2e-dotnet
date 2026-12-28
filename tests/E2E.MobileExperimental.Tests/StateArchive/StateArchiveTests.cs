@@ -1,0 +1,73 @@
+// Copyright 2026 TesterArmy.
+// Modified by Dario Kondratiuk.
+// SPDX-License-Identifier: Apache-2.0
+
+using System.Diagnostics;
+using System.IO.Compression;
+using System.Text;
+using E2E.Engine;
+using E2E.MobileExperimental.Core;
+using E2E.MobileExperimental.State;
+using Archive = E2E.MobileExperimental.State.StateArchive;
+
+namespace E2E.MobileExperimental.Tests.StateArchive;
+
+/// <summary>.NET-only: what Node and the <c>tar</c> package do on their own upstream, so no upstream <c>it</c> covers it.</summary>
+[System.Runtime.Versioning.UnsupportedOSPlatform("windows")]
+public sealed class StateArchiveTests : StateTestBase
+{
+    [Fact]
+    public async Task Packs_an_empty_file_and_leaves_out_a_fifo()
+    {
+        var source = MakeTempDir("e2e-fifo-");
+        await File.WriteAllTextAsync(Path.Combine(source, "empty"), "");
+        using (var mkfifo = Process.Start("mkfifo", [Path.Combine(source, "pipe")]))
+        {
+            await mkfifo.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(30));
+            Assert.Equal(0, mkfifo.ExitCode);
+        }
+
+        var packed = await Archive.PackDirectoryAsync(source).WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(["empty"], StateFixtures.ListTarPaths(packed));
+    }
+
+    [Fact]
+    public void Keeps_a_long_directory_name_whole()
+    {
+        var name = new string('d', 120);
+
+        var tar = TarItems.Write([new TarItem { Path = name, Type = TarItemType.Directory }]);
+
+        Assert.Equal(name, Assert.Single(StateFixtures.ListTarPaths(tar)));
+    }
+
+    [Fact]
+    public void Reads_the_last_of_two_equal_keys_in_a_manifest()
+    {
+        var manifest = Encoding.UTF8.GetBytes(
+            """{"format":"mobile-app-state","version":1,"platform":"ios","platform":"android","appId":"com.example.app"}"""
+        );
+        var tar = TarItems.Write([
+            new TarItem
+            {
+                Path = "manifest.json",
+                Type = TarItemType.File,
+                Data = manifest,
+            },
+        ]);
+        using var output = new MemoryStream();
+        using (var gzip = new GZipStream(output, CompressionLevel.Optimal, leaveOpen: true))
+        {
+            gzip.Write(tar);
+        }
+
+        var state = MobileState.ParseMobileAppState(
+            new EngineStorageData(output.ToArray()),
+            Platform.Android,
+            "com.example.app"
+        );
+
+        Assert.IsType<AndroidAppStateData>(state);
+    }
+}

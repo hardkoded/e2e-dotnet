@@ -51,7 +51,7 @@ internal sealed class WebHandle
                         BaseUrl = start.App?.Base?.Href,
                         TargetName = start.Worker?.TargetName,
                         HostId = start.Worker?.HostId,
-                        Env = start.Worker?.Env ?? start.Env,
+                        Env = start.Worker is { LeasesPerAttempt: false } prepared ? prepared.Env : start.Env,
                         RunId = runId,
                         AttemptId = attemptId,
                         ArtifactsDir = artifacts,

@@ -311,17 +311,17 @@ Full reference: docs/reference/errors.mdx.
 
 ### The web engine
 
-`WebEngineAdapter` takes `WebEngineOptions`. Override `CreateEngine()` to set them:
+`WebEngine.Create` takes `WebEngineOptions`. Override `CreateEngineDefinition()` to set them:
 
 ```csharp
-protected override IEngine CreateEngine() => new WebEngineAdapter(new WebEngineOptions
+protected override IEngineDefinition? CreateEngineDefinition() => WebEngine.Create(new WebEngineOptions
 {
     Locale = "de-DE",
     TimezoneId = "Europe/Berlin",
 });
 ```
 
-Override `CreateEngineHandle()` instead to supply an `EngineHandle`, served as it is, or `CreateEngineDefinition()` to supply an `Engine<TWorkerData>`, such as `DocumentEngine.Create(world)`.
+`CreateEngineDefinition()` takes any `Engine<TWorkerData>`, such as `DocumentEngine.Create(world)`; override `CreateEngineHandle()` instead to supply an `EngineHandle`, served as it is. A web engine a fixture builds starts and ends with each attempt.
 
 `BrowserName` picks the browser, `Headless` follows `E2E_HEADLESS`, and
 `Touchscreen = true` emulates a touchscreen on Chromium (touch taps and

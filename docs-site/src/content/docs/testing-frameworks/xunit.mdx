@@ -158,7 +158,7 @@ On Microsoft.Testing.Platform, `--filter` does not exist: use `--filter-class` o
 - To run code before or after each test, override `InitializeAsync` or `DisposeAsync` and call the base method. Call it first in `InitializeAsync`. Call it last in `DisposeAsync`, inside a `finally`, so the session is always closed.
 - A check in `DisposeAsync` after a failure verifies nothing, so it never lets a step be recorded.
 - The members are protected properties of the base class: `App`, `Agent`, `Screen`, `Browser`, `Secrets`, and `Context`.
-- Override a virtual member to change one value for a class: `CreateEngine()`, `CreateModel()`, `CreateJudge()`, `CreateAgents()`, `BaseUrl`, `ActionTimeout`, `CacheMode`, and more.
+- Override a virtual member to change one value for a class: `CreateEngineDefinition()`, `CreateModel()`, `CreateJudge()`, `CreateAgents()`, `BaseUrl`, `ActionTimeout`, `CacheMode`, and more.
 
 ### Attributes
 

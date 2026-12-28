@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using SkiaSharp;
 
 namespace E2E.MobileExperimental.Core;
 
@@ -108,6 +109,56 @@ internal sealed class Thumbnail
                 ? Frames.Brightness(bytes[at + 2], bytes[at + 1], bytes[at])
                 : Frames.Brightness(bytes[at], bytes[at + 1], bytes[at + 2]);
         }
+    }
+
+    /// <summary>Reads a JPEG at an eighth of its size, which skips most of the decoding: a block's average is stored on its own.</summary>
+    public static Thumbnail FromJpeg(byte[] data)
+    {
+        using var encoded = new SKMemoryStream(data);
+        using var codec = SKCodec.Create(encoded);
+        if (codec is not { EncodedFormat: SKEncodedImageFormat.Jpeg })
+        {
+            throw Unreadable("it has no header");
+        }
+
+        static int Eighth(int size) => (size + Frames.Cell - 1) / Frames.Cell;
+        var (width, height) = (Eighth(codec.Info.Width), Eighth(codec.Info.Height));
+        var scaled = codec.GetScaledDimensions(1f / Frames.Cell);
+        var gray = codec.Info.ColorType == SKColorType.Gray8;
+        using var bitmap = new SKBitmap(
+            new SKImageInfo(
+                scaled.Width,
+                scaled.Height,
+                gray ? SKColorType.Gray8 : SKColorType.Rgba8888,
+                SKAlphaType.Opaque
+            )
+        );
+        // Anything else is a frame that was cut short or broken.
+        var decoded = codec.GetPixels(bitmap.Info, bitmap.GetPixels());
+        if (decoded != SKCodecResult.Success)
+        {
+            throw Unreadable(decoded.ToString());
+        }
+
+        var pixels = bitmap.GetPixelSpan();
+        var size = gray ? 1 : 4;
+        var cells = new byte[width * height];
+        for (var row = 0; row < height; row++)
+        {
+            for (var column = 0; column < width; column++)
+            {
+                var at =
+                    (Math.Min(row, scaled.Height - 1) * bitmap.RowBytes) + (Math.Min(column, scaled.Width - 1) * size);
+                cells[(row * width) + column] = gray
+                    ? pixels[at]
+                    : (byte)Frames.Brightness(pixels[at], pixels[at + 1], pixels[at + 2]);
+            }
+        }
+
+        return new Thumbnail(width, height, cells);
+
+        static DriverFailureException Unreadable(string why) =>
+            new(DriverFailure.Engine($"a JPEG frame could not be read: {why}"));
     }
 
     /// <summary>Thumbnails of different sizes, as after a rotation, differ everywhere.</summary>

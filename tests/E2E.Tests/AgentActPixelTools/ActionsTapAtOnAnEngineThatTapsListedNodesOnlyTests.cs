@@ -64,7 +64,7 @@ public sealed class ActionsTapAtOnAnEngineThatTapsListedNodesOnlyTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = engine.Handle,
+                Definition = engine.Engine,
                 AgentExecutor = executor,
                 BaseUrl = "https://fixture.test",
                 CacheEnabled = false,

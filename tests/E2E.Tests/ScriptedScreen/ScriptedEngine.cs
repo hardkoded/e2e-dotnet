@@ -15,61 +15,57 @@ internal sealed class ScriptedEngine(ScriptedScene scene)
     /// <summary>The session hooks the app fixture reached, as <c>open &lt;url&gt;</c>, <c>back</c>, <c>restart</c>, and <c>reset</c>.</summary>
     public List<string> SessionCalls { get; } = [];
 
-    private EngineHandle? _handle;
+    private Engine<object>? _engine;
 
-    /// <summary>The handle of this engine.</summary>
-    public EngineHandle Handle =>
-        _handle ??= EngineManifest.DefineEngine(
-            new EngineSpec
+    /// <summary>This engine.</summary>
+    public Engine<object> Engine => _engine ??= TestEngines.Of("scripted", Open, platform: "scripted");
+
+    private EngineSessionHandle Open() =>
+        new()
+        {
+            Observe = (_, _) => Task.FromResult(EngineHandleWrap.SnapshotOf(scene.Observe())),
+            Locate = (expression, _) =>
+                Task.FromResult<IReadOnlyList<SemanticNode>>(
+                    E2E.LocatorResolver.Resolve(scene.Observe(), expression, expression.IncludeHidden)
+                ),
+            Perform = (nodeRef, action, _) =>
             {
-                AppIdentity = (_, _) => "test-app",
-                Name = "scripted",
-                Version = "1",
-                Platform = "scripted",
-                Observe = (context, options) => Task.FromResult(EngineHandleWrap.SnapshotOf(scene.Observe())),
-                Locate = (expression, context) =>
-                    Task.FromResult<IReadOnlyList<SemanticNode>>(
-                        E2E.LocatorResolver.Resolve(scene.Observe(), expression, expression.IncludeHidden)
-                    ),
-                Perform = (nodeRef, action, context) =>
+                scene.Perform(nodeRef.Id, action);
+                return Task.CompletedTask;
+            },
+            Actions = new EngineActions
+            {
+                Kinds = [.. EngineActionKinds.Locator.Where(kind => kind is not "setInputFiles")],
+            },
+            Keyboard = new EngineKeyboard
+            {
+                Type = (options, _) =>
                 {
-                    scene.Perform(nodeRef.Id, action);
+                    scene.Type(options.Text, options.Replace);
                     return Task.CompletedTask;
                 },
-                Actions = [.. EngineActionKinds.Locator.Where(kind => kind is not "setInputFiles")],
-                Keyboard = new EngineKeyboardSpec
-                {
-                    Type = (text, replace, context) =>
-                    {
-                        scene.Type(text, replace);
-                        return Task.CompletedTask;
-                    },
-                    Press = (key, context) => Task.CompletedTask,
-                },
-                Session = new EngineSessionSpec
-                {
-                    Open = (url, context) =>
-                    {
-                        SessionCalls.Add("open " + url);
-                        scene.Open();
-                        return Task.CompletedTask;
-                    },
-                    Back = context =>
-                    {
-                        SessionCalls.Add("back");
-                        return Task.CompletedTask;
-                    },
-                    Restart = context =>
-                    {
-                        SessionCalls.Add("restart");
-                        return Task.CompletedTask;
-                    },
-                    Reset = context =>
-                    {
-                        SessionCalls.Add("reset");
-                        return Task.CompletedTask;
-                    },
-                },
-            }
-        );
+                Press = (_, _) => Task.CompletedTask,
+            },
+            Navigate = (options, _) =>
+            {
+                SessionCalls.Add("open " + options.Url);
+                scene.Open();
+                return Task.CompletedTask;
+            },
+            Back = _ =>
+            {
+                SessionCalls.Add("back");
+                return Task.CompletedTask;
+            },
+            Restart = _ =>
+            {
+                SessionCalls.Add("restart");
+                return Task.CompletedTask;
+            },
+            Reset = _ =>
+            {
+                SessionCalls.Add("reset");
+                return Task.CompletedTask;
+            },
+        };
 }

@@ -21,41 +21,37 @@ internal sealed class ScreenEngine
     public static readonly (byte R, byte G, byte B) Blue = (0, 0, 255);
     public static readonly (byte R, byte G, byte B) Red = (255, 0, 0);
 
-    private EngineHandle? _handle;
+    private Engine<object>? _engine;
 
     // Built on first use: <see cref="FullPage"/> and <see cref="WithSecureField"/> are set by initializers, which run after the constructor.
-    public EngineHandle Handle =>
-        _handle ??= EngineManifest.DefineEngine(
-            new EngineSpec
+    public Engine<object> Engine => _engine ??= TestEngines.Of("fake", Open, version: "0");
+
+    private EngineSessionHandle Open() =>
+        new()
+        {
+            DomClasses = DomClasses,
+            Observe = async (options, call) =>
+                EngineHandleWrap.SnapshotOf(await ObserveCoreAsync(options, call.Signal).ConfigureAwait(false)),
+            Locate = async (expression, call) =>
             {
-                AppIdentity = (_, _) => "test-app",
-                Name = "fake",
-                Version = "0",
-                Platform = "fake",
-                DomClasses = DomClasses,
-                Observe = async (context, options) =>
-                    EngineHandleWrap.SnapshotOf(await ObserveCoreAsync(options, context.Signal).ConfigureAwait(false)),
-                Locate = async (expression, context) =>
-                {
-                    var observation = await ObserveCoreAsync(null, context.Signal).ConfigureAwait(false);
-                    var located = Unwrap(expression);
-                    return E2E.LocatorResolver.Resolve(observation, located, located.IncludeHidden);
-                },
-                Perform = (nodeRef, action, context) => Task.CompletedTask,
-                Actions = [.. EngineActionKinds.Locator.Where(kind => kind is not "setInputFiles")],
-                Session = new EngineSessionSpec { Open = (url, context) => Task.CompletedTask },
-                Artifacts = new EngineArtifactsSpec
-                {
-                    Screenshot = (_, context) =>
-                        Task.FromException<Blob>(
-                            new EngineException(
-                                "UNSUPPORTED_CAPABILITY",
-                                "screenshots is not supported by this engine."
-                            )
-                        ),
-                },
-            }
-        );
+                var observation = await ObserveCoreAsync(null, call.Signal).ConfigureAwait(false);
+                var located = Unwrap(expression);
+                return E2E.LocatorResolver.Resolve(observation, located, located.IncludeHidden);
+            },
+            Perform = (_, _, _) => Task.CompletedTask,
+            Actions = new EngineActions
+            {
+                Kinds = [.. EngineActionKinds.Locator.Where(kind => kind is not "setInputFiles")],
+            },
+            Navigate = (_, _) => Task.CompletedTask,
+            Artifacts = new EngineArtifacts
+            {
+                Screenshot = (_, _) =>
+                    Task.FromException<Blob>(
+                        new EngineException("UNSUPPORTED_CAPABILITY", "screenshots is not supported by this engine.")
+                    ),
+            },
+        };
 
     /// <summary>The screen of the next capture.</summary>
     public Func<EngineScreenshot?> Current { get; set; } = () => Shot(White, Blue);

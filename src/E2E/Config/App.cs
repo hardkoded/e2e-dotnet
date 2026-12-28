@@ -185,7 +185,7 @@ internal static class TargetApps
 
         var app = target.App;
         return app.BundleId
-            ?? WebEngineAdapter.AppIdentityOf(app.Url, app.Service ?? app.ServedBy, projectRoot)
+            ?? WebDefinition.AppIdentityOf(app.Url, app.Service ?? app.ServedBy, projectRoot)
             ?? (app.AppPath is null ? target.Platform : Paths.PortableAppPath(app.AppPath, projectRoot));
     }
 

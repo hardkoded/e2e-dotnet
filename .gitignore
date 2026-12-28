@@ -67,3 +67,6 @@ log.txt
 
 ## e2e runs
 .e2e/
+
+# A test folder named after upstream's `build.rs`, not a build output.
+!tests/E2E.MobileExperimental.Tests/Core/IosXctest/Build/

@@ -2468,6 +2468,8 @@ internal static partial class Runner
 
         internal override bool SetupsRunAheadOfTests => false;
 
+        internal override bool OwnsWebWorker => false;
+
         protected override IReadOnlyDictionary<string, string?> RunEnvironment =>
             options.Env ?? PreparedEngines.ProcessEnvironment();
 
@@ -2484,7 +2486,7 @@ internal static partial class Runner
             options.Env is { } env ? E2EConfig.IsCi(name => env.GetValueOrDefault(name)) : null;
 
         // Never asked for a config target that declares no engine: CreateEngineDefinition serves that one.
-        protected override IEngine CreateEngine() => TargetRuntime?.Engine ?? options.Engine ?? base.CreateEngine();
+        protected override IEngine? CreateEngine() => TargetRuntime?.Engine ?? options.Engine ?? base.CreateEngine();
 
         protected override EngineHandle? CreateEngineHandle() => TargetRuntime?.Handle ?? options.EngineHandle;
 
