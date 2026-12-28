@@ -54,10 +54,11 @@ public abstract class E2ERunFixture
     private HostRun? _run;
 
     /// <summary>
-    /// Creates the run fixtures the test assembly declares and starts each, before the first test is registered: TUnit reads a test's execution
-    /// priority when it plans the run, so the likeliest tests start first only when the filters have scored them by then (see <c>RunSelection.RankRegistered</c>).
+    /// Creates the run fixtures the test assembly declares and starts each, once TUnit has built the tests, so placement reads the instances it
+    /// builds of each class, and before the first test is registered: TUnit reads a test's execution priority when it plans the run, so the
+    /// likeliest tests start first only when the filters have scored them by then (see <c>RunSelection.RankRegistered</c>).
     /// </summary>
-    [Before(HookType.TestDiscovery)]
+    [After(HookType.TestDiscovery)]
     public static async Task SelectTestsAsync(CancellationToken cancellationToken)
     {
         // A listing of the tests (`--list-tests`, an IDE refreshing its tree) runs no test, so it selects nothing and starts nothing.
@@ -72,10 +73,17 @@ public abstract class E2ERunFixture
             _registered = fixtures;
         }
 
+        List<FixtureConstruction> built =
+        [
+            .. (TestDiscoveryContext.Current?.AllTests ?? []).Select(test => new FixtureConstruction(
+                test.Metadata.TestDetails.ClassType,
+                test.Metadata.TestDetails.TestClassArguments
+            )),
+        ];
         foreach (var fixture in fixtures)
         {
             await fixture
-                .InitializeAsync(ReflectionAssembly.GetEntryAssembly()!, cancellationToken)
+                .InitializeAsync(ReflectionAssembly.GetEntryAssembly()!, cancellationToken, built)
                 .ConfigureAwait(false);
         }
     }
@@ -148,7 +156,11 @@ public abstract class E2ERunFixture
     /// Builds the reporters of <see cref="Config"/> and starts the run's events, then finds the tests of <paramref name="testAssembly"/> by reflection and runs the filters over them
     /// once, before the first test. The tests the filters left out skip themselves at their start. A run with no base ref runs every test.
     /// </summary>
-    internal async Task InitializeAsync(ReflectionAssembly testAssembly, CancellationToken token)
+    internal async Task InitializeAsync(
+        ReflectionAssembly testAssembly,
+        CancellationToken token,
+        IReadOnlyList<FixtureConstruction>? built = null
+    )
     {
         _run = HostRun.Begin(() => Config);
 
@@ -177,7 +189,7 @@ public abstract class E2ERunFixture
         {
             await HostRun.StartedAsync(config).ConfigureAwait(false);
             var discovered = await E2EFixture
-                .PlaceAsync(HostRun.Collect(() => RunSelection.Discover(testAssembly)), config)
+                .PlaceAsync(HostRun.Collect(() => RunSelection.Discover(testAssembly, built)), config)
                 .ConfigureAwait(false);
             IReadOnlyDictionary<string, string> excluded = new Dictionary<string, string>(StringComparer.Ordinal);
             HostSelection? selection = null;

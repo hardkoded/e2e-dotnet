@@ -9,6 +9,11 @@ using E2E.Reports;
 
 namespace E2E;
 
+/// <summary>One instance of a test class that the framework builds, as <see cref="E2EFixture.PlaceAsync"/> builds it too (.NET-only).</summary>
+/// <param name="Fixture">The class to build: the closed type of a generic test class.</param>
+/// <param name="Arguments">Its constructor arguments.</param>
+internal sealed record FixtureConstruction(Type Fixture, object?[] Arguments);
+
 /// <summary>
 /// A test a framework adapter found by reflection, as the host-side test filters read it. .NET-only: upstream collects tests by running the
 /// test files (<c>collectModule</c>), and a .NET assembly has no source file to run.
@@ -29,7 +34,7 @@ namespace E2E;
 /// <param name="Session">The saved session the test restores (<see cref="E2ESessionAttribute"/>; upstream's <c>session</c> option); null starts clean.</param>
 /// <param name="Fixture">The test class, from which <see cref="E2EFixture.PlaceAsync"/> reads where the test runs.</param>
 /// <param name="Method">The test method, of <paramref name="Fixture"/>.</param>
-/// <param name="Constructions">The constructor arguments of each instance of <paramref name="Fixture"/> the framework builds (NUnit <c>[TestFixture(...)]</c>, TUnit <c>[Arguments]</c>), which may name different targets; asked only when the test is placed, and answering null when the framework cannot list them all. Empty, or null here, when it passes none.</param>
+/// <param name="Constructions">Each instance of <paramref name="Fixture"/> the framework builds (NUnit <c>[TestFixture(...)]</c>, TUnit <c>[Arguments]</c> and data sources, xUnit fixtures), which may name different targets; asked only when the test is placed, and answering null when the adapter cannot list them all. Empty, or null here, when the framework passes no arguments.</param>
 /// <param name="Target">The target the test's fixture runs on; null until placed, or when the run has no need to tell (one target, no <c>[Platforms]</c> or <c>[Targets]</c>).</param>
 /// <param name="OffTarget">Why the test's <c>[Platforms]</c> or <c>[Targets]</c> keep it off <paramref name="Target"/>; null when it runs on it.</param>
 /// <param name="Source">The line that declares the test (upstream's <c>source</c>); null when the framework and the symbols name none.</param>
@@ -53,7 +58,7 @@ internal sealed record DiscoveredTest(
     int Repeat = 1,
     Type? Fixture = null,
     MethodInfo? Method = null,
-    Func<IEnumerable<object?[]>?>? Constructions = null,
+    Func<IEnumerable<FixtureConstruction>?>? Constructions = null,
     TargetConfig? Target = null,
     SkipInfo? OffTarget = null
 )

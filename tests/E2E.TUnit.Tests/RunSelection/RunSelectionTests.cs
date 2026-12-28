@@ -113,7 +113,7 @@ public sealed class ArgumentTargetFixture(string target) : E2E.TUnit.E2ETest
     public void Runs_on_both() { }
 }
 
-/// <summary>A fixture with a data source beside its arguments, which placement cannot list in full; its test is explicit.</summary>
+/// <summary>A fixture with a data source beside its arguments, which placement lists only from what TUnit built; its test is explicit.</summary>
 [Arguments("web")]
 [MethodDataSource(nameof(More))]
 public sealed class DataSourceTargetFixture(string target) : E2E.TUnit.E2ETest
@@ -126,6 +126,50 @@ public sealed class DataSourceTargetFixture(string target) : E2E.TUnit.E2ETest
 
     [Test, Explicit]
     public void Runs_on_either() { }
+}
+
+/// <summary>A generic fixture, whose type argument names its target; its test is explicit.</summary>
+[Arguments(1)]
+public sealed class GenericTargetFixture<T>(T value) : E2E.TUnit.E2ETest
+{
+    protected override E2EConfig Config => ArgumentTargetFixture.TwoTargets;
+
+    protected override string TargetName => value is int ? "other" : "web";
+
+    [Test, Explicit]
+    public void Runs_generic() { }
+}
+
+/// <summary>An object a class data source gives.</summary>
+public sealed class SharedData
+{
+    public string Target { get; } = "other";
+}
+
+/// <summary>A fixture that takes a class data source; its test is explicit.</summary>
+[ClassDataSource<SharedData>]
+public sealed class ClassDataTargetFixture(SharedData data) : E2E.TUnit.E2ETest
+{
+    private readonly SharedData _data = data;
+
+    protected override E2EConfig Config => ArgumentTargetFixture.TwoTargets;
+
+    protected override string TargetName => "other";
+
+    [Test, Explicit]
+    public void Uses_the_data() => _ = _data;
+}
+
+/// <summary>A fixture that reads its target from a class data source's object; its test is explicit.</summary>
+[ClassDataSource<SharedData>]
+public sealed class TargetFromClassDataFixture(SharedData data) : E2E.TUnit.E2ETest
+{
+    protected override E2EConfig Config => ArgumentTargetFixture.TwoTargets;
+
+    protected override string TargetName => data.Target;
+
+    [Test, Explicit]
+    public void Uses_the_datas_target() { }
 }
 
 /// <summary>
@@ -243,6 +287,61 @@ public sealed class RunSelectionTests
         var placed = await E2EFixture.PlaceAsync(discovered, ArgumentTargetFixture.TwoTargets);
 
         await Assert.That(placed.Single().Target).IsNull();
+    }
+
+    [Test]
+    public async Task Places_a_test_on_every_target_of_the_instances_TUnit_built()
+    {
+        var discovered = E2E.TUnit.RunSelection.Discover(
+            [typeof(DataSourceTargetFixture)],
+            typeof(DataSourceTargetFixture).Assembly,
+            includeExplicit: true,
+            built:
+            [
+                new(typeof(DataSourceTargetFixture), ["web"]),
+                new(typeof(DataSourceTargetFixture), ["other"]),
+                new(typeof(DataSourceTargetFixture), ["other"]),
+                new(typeof(ArgumentTargetFixture), ["web"]),
+            ]
+        );
+
+        var placed = await E2EFixture.PlaceAsync(discovered, ArgumentTargetFixture.TwoTargets);
+
+        await Assert
+            .That(placed.Select(test => test.Target?.Name).ToArray())
+            .IsEquivalentTo((string?[])["web", "other"]);
+    }
+
+    [Test]
+    public async Task Places_a_test_of_a_generic_fixture_by_the_type_TUnit_closed_it_with()
+    {
+        var discovered = E2E.TUnit.RunSelection.Discover(
+            [typeof(GenericTargetFixture<>)],
+            typeof(GenericTargetFixture<>).Assembly,
+            includeExplicit: true,
+            built: [new(typeof(GenericTargetFixture<int>), [1])]
+        );
+
+        var placed = await E2EFixture.PlaceAsync(discovered, ArgumentTargetFixture.TwoTargets);
+
+        await Assert.That(placed.Single().Target?.Name).IsEqualTo("other");
+    }
+
+    [Test]
+    [Arguments(typeof(ClassDataTargetFixture), "other")]
+    [Arguments(typeof(TargetFromClassDataFixture), null)]
+    public async Task Places_a_test_of_a_class_data_source_without_passing_it_the_object(Type fixture, string? target)
+    {
+        var discovered = E2E.TUnit.RunSelection.Discover(
+            [fixture],
+            fixture.Assembly,
+            includeExplicit: true,
+            built: [new(fixture, [new SharedData()]), new(fixture, [new SharedData()])]
+        );
+
+        var placed = await E2EFixture.PlaceAsync(discovered, ArgumentTargetFixture.TwoTargets);
+
+        await Assert.That(placed.Single().Target?.Name).IsEqualTo(target);
     }
 
     // The assertions would take the skip for a failure, so the skip is read by hand.
