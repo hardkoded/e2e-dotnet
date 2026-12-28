@@ -8,8 +8,8 @@ using Microsoft.Playwright;
 namespace E2E.Tests.OffPageLocate;
 
 /// <summary>
-/// .NET-only: on Firefox and WebKit a locate matches in Playwright's utility world and reads through a reader installed once in the
-/// frame's document (issue #4682). Without the browser installed a test returns at once.
+/// .NET-only: on Firefox and WebKit a locate matches in Playwright's utility world and reads its matches there, in the same call
+/// (issues #4682 and #4768). Without the browser installed a test returns at once.
 /// </summary>
 [Collection(BrowserCollection.Name)]
 public sealed class OffPageLocateTests
@@ -51,5 +51,99 @@ public sealed class OffPageLocateTests
         await page.GotoAsync(site.Url + "/form");
         await page.SetContentAsync("<button>Again</button>");
         Assert.Equal(["Again"], await NamesAsync());
+    }
+
+    [Theory]
+    [InlineData(BrowserName.Firefox)]
+    [InlineData(BrowserName.Webkit)]
+    public async Task Reads_past_page_getters_and_replaced_built_ins_and_into_closed_roots_and_frames(
+        BrowserName browser
+    )
+    {
+        using var playwright = await Playwright.CreateAsync();
+        var type = browser == BrowserName.Firefox ? playwright.Firefox : playwright.Webkit;
+        if (!File.Exists(type.ExecutablePath))
+        {
+            return;
+        }
+
+        using var site = await FixtureApp.StartAsync();
+        await using var session = await WebSemanticsTests.OpenAsync(
+            site.Url + "/login",
+            new WebEngineOptions { BrowserName = browser, Headless = true }
+        );
+        var page = WebEngineAdapter.SurfaceOf(session)!.Page();
+        await page.GotoAsync(site.Url + "/form");
+        await page.SetContentAsync(
+            """
+            <button data-testid="save">Save</button>
+            <label for="card">Card</label><input id="card" data-testid="card" value="12">
+            <input type="checkbox" data-testid="agree" checked aria-label="Agree">
+            <div id="host"></div>
+            <iframe srcdoc="<button data-testid='inner'>Inner</button><input data-testid='framed' value='7'>"></iframe>
+            <script>
+              document.getElementById('host').attachShadow({ mode: 'closed' }).innerHTML =
+                '<button data-testid="closed">Closed</button>';
+              Object.defineProperty(document.getElementById('card'), 'value', { get: () => 'liar' });
+              window.Map = null;
+              JSON.stringify = () => '[]';
+            </script>
+            """
+        );
+        await page.FrameLocator("iframe").Locator("button").WaitForAsync();
+
+        async Task<string[]> IdsAsync(LocatorExpression expression) =>
+            [.. (await session.LocateAsync(expression, Timeout, CancellationToken.None)).Select(node => node.TestId!)];
+
+        var button = LocatorExpression.ForRole("button", null, new RoleOptions());
+        // WebKit does not reach the closed root off the page yet (issue #4849).
+        string[] buttons = browser == BrowserName.Firefox ? ["save", "closed"] : ["save"];
+        Assert.Equal(buttons, await IdsAsync(button));
+        Assert.Empty(await IdsAsync(LocatorExpression.ForRole("switch", null, new RoleOptions())));
+        Assert.Equal(
+            ["card"],
+            await IdsAsync(
+                LocatorExpression.For(
+                    "displayValue",
+                    TextMatch.FromString("12"),
+                    new TextMatchOptions(),
+                    "displayValue"
+                )
+            )
+        );
+        Assert.Equal(
+            ["card"],
+            await IdsAsync(
+                LocatorExpression.For(
+                    "label",
+                    TextMatch.FromString("Card"),
+                    new TextMatchOptions { Exact = true },
+                    "label"
+                )
+            )
+        );
+        Assert.Equal(["agree"], await IdsAsync(WebLocators.SelectorNode("role=checkbox[checked]")));
+        Assert.Equal(["save"], await IdsAsync(WebLocators.SelectorNode("*css=button[data-testid=save]")));
+        Assert.Equal(["agree"], await IdsAsync(WebLocators.SelectorNode("*role=checkbox[checked]")));
+        Assert.Empty(await IdsAsync(WebLocators.SelectorNode("iframe >> internal:control=enter-frame >> css=nothing")));
+        Assert.Empty(await IdsAsync(WebLocators.SelectorNode("iframe#none >> internal:control=enter-frame >> button")));
+        Assert.Equal(
+            ["framed"],
+            await IdsAsync(
+                LocatorExpression.For(
+                    "displayValue",
+                    TextMatch.FromString("7"),
+                    new TextMatchOptions(),
+                    "displayValue"
+                ) with
+                {
+                    Parent = WebLocators.SelectorNode("iframe >> internal:control=enter-frame >> body"),
+                }
+            )
+        );
+        Assert.Equal(
+            ["inner"],
+            await IdsAsync(WebLocators.SelectorNode("iframe >> internal:control=enter-frame >> button"))
+        );
     }
 }

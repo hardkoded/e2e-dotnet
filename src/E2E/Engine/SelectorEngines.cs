@@ -24,6 +24,8 @@ internal static class SelectorEngines
         (PageScript.SearchRootsSelectorEngine, PageScript.SearchRootsSelectorEngineSource, true),
         (LabelSelector.ExactLabelSelectorEngine, LabelSelector.ExactLabelSelectorEngineSource, true),
         (ReadSelector.ReadSelectorEngine, ReadSelector.ReadSelectorEngineSource, false),
+        // .NET-only: reads a utility-world query's matches in that world (ReadSelector).
+        (ReadSelector.CollectSelectorEngine, ReadSelector.CollectSelectorEngineSource, true),
         (ShownSelector.ShownSelectorEngine, ShownSelector.ShownSelectorEngineSource, true),
         // .NET-only: native checked and selected states for a role query (ReadSelector).
         (ReadSelector.NativeStateSelectorEngine, ReadSelector.NativeStateSelectorEngineSource, false),

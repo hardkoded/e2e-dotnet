@@ -174,7 +174,7 @@ internal static class ObservedFrame
     /// The selector a locator compiled to: Playwright keeps it in a private field of its locator (upstream reads the same
     /// <c>_selector</c> with <c>Reflect.get</c>). Null when a Playwright version holds it elsewhere.
     /// </summary>
-    private static string? CompiledSelector(ILocator locator) =>
+    internal static string? CompiledSelector(ILocator locator) =>
         locator
             .GetType()
             .GetField("_selector", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public)
