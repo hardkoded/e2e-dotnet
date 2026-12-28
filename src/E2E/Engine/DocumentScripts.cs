@@ -59,11 +59,11 @@ internal static class DocumentScripts
 
     /// <summary>
     /// The symbol <see cref="ClosedShadowRootsBridgeInitScript"/> defines in the page's main world: whether this process's closed-root
-    /// bridge is installed. It names the channel, so a document bridged to another process's channel reads as unbridged. Its value is
-    /// only <c>true</c>. .NET-only.
+    /// bridge is installed. It is this process's own, so a document bridged to another process's channel reads as unbridged, and it
+    /// does not spell the channel: the page can list its global symbols, and one that learned the channel could stop or forge its
+    /// events and keep a closed-root field out of a screenshot mask. Its value is only <c>true</c>. .NET-only.
     /// </summary>
-    public static readonly string ClosedShadowRootsBridgeKey =
-        "e2e.closedRootsBridge:" + ClosedShadowRootsBridgeChannel;
+    public static readonly string ClosedShadowRootsBridgeKey = "e2e.closedRootsBridge:" + Guid.NewGuid();
 
     /// <summary>
     /// Init script that passes each closed shadow root the page attaches to Playwright's utility world (where the selector engines

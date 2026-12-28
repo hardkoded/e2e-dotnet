@@ -67,8 +67,8 @@ public sealed class KeptBuiltinsTests
         <script>
           document.getElementById('host').attachShadow({ mode: 'closed' }).innerHTML =
             '<input type="password" value="x" style="position: absolute; left: 0; top: 100px; width: 200px; height: 50px; border: 0; background: red; color: red">';
-          window.Map = window.Set = window.WeakMap = window.Element = 1;
           document.querySelectorAll = Element.prototype.querySelectorAll = ShadowRoot.prototype.querySelectorAll = () => [];
+          window.Map = window.Set = window.WeakMap = window.Element = 1;
         </script>
         """;
 
@@ -93,6 +93,42 @@ public sealed class KeptBuiltinsTests
             var pixel = image.Data.AsSpan(((y * image.Width) + 100) * 4, 4).ToArray();
             Assert.Equal(new byte[] { 0, 0, 0, 255 }, pixel);
         }
+    }
+
+    // A page that stops every event whose name it can build from its own global symbols, before it attaches a closed root: the
+    // bridge's channel must not be among them.
+    private const string ListeningPage = """
+        <!doctype html><style>body { margin: 0 }</style>
+        <div id="host"></div>
+        <script>
+          for (const symbol of Object.getOwnPropertySymbols(window)) {
+            for (const id of symbol.description?.match(/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}/g) ?? []) {
+              performance.addEventListener(id + ':closed-root', (event) => event.stopImmediatePropagation());
+            }
+          }
+          document.getElementById('host').attachShadow({ mode: 'closed' }).innerHTML =
+            '<input type="password" value="x" style="position: absolute; left: 0; top: 0; width: 200px; height: 50px; border: 0; background: red; color: red">';
+        </script>
+        """;
+
+    [Theory]
+    [InlineData(BrowserName.Firefox)]
+    [InlineData(BrowserName.Webkit)]
+    public async Task Masks_a_closed_root_field_on_a_page_that_listens_for_the_bridge(BrowserName browser)
+    {
+        if (!await InstalledAsync(browser))
+        {
+            return;
+        }
+
+        using var site = await TinySite.StartAsync(context => TinySite.RespondAsync(context, ListeningPage));
+        await using var client = await LaunchAsync(browser, site.Url);
+        await Assert.IsType<WebContext>(client).GotoAsync("/");
+
+        var image = ImageOps.DecodePng(await File.ReadAllBytesAsync(await client.Screen.ScreenshotAsync()));
+
+        var pixel = image.Data.AsSpan(((25 * image.Width) + 100) * 4, 4).ToArray();
+        Assert.Equal(new byte[] { 0, 0, 0, 255 }, pixel);
     }
 
     [Theory]
