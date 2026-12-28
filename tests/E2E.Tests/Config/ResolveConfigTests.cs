@@ -353,7 +353,10 @@ public sealed class ResolveConfigTests
     [InlineData("globalTeardown", "E2EConfig.WithService")]
     [InlineData("testIgnore", "dotnet test --filter")]
     [InlineData("outputDir", "use output (default \".e2e\")")]
-    public void Partial_Rejects_unknown_removed_or_foreign_top_level_keys_with_guidance(string key, string guidance)
+    public void Partial_Requires_explicit_targets_and_rejects_unknown_removed_or_foreign_top_level_keys_with_guidance(
+        string key,
+        string guidance
+    )
     {
         var error = Assert.Throws<ConfigurationException>(() =>
             E2EConfig.Parse($$"""{ "{{key}}": true }""", Root, Env())

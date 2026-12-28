@@ -99,15 +99,14 @@ public sealed class DiscoverConfigTests
 
         Assert.Equal("INVALID_CONFIG", error.Code);
         Assert.Contains("Cannot read " + missing, error.Message, StringComparison.Ordinal);
-    }
 
-    /// <summary>
-    /// Partial: the <c>missingConfigError</c> cases of upstream's <c>discoverConfig</c> block; the port's one config file is
-    /// <c>e2e.config.json</c>, so the lookalike is a script file.
-    /// </summary>
-    [Fact]
-    public void Partial_Suggests_a_nested_config_or_the_replacement_for_a_lookalike()
-    {
+        InTree(["e2e.json"], root =>
+            Assert.Contains(
+                "found e2e.json, but only e2e.config.json is loaded: rename it to e2e.config.json",
+                E2EConfig.MissingConfigError(root).Message,
+                StringComparison.Ordinal
+            )
+        );
         InTree(["e2e.config.ts"], root =>
         {
             var error = E2EConfig.MissingConfigError(root);
