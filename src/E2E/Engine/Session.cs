@@ -391,7 +391,8 @@ public static class EngineSessionFactory
                                         EngineResults.CheckStorage(
                                             await get(Of(operation)).ConfigureAwait(false),
                                             _engineName
-                                        )
+                                        ),
+                                        operation.Signal
                                     )
                                     .ConfigureAwait(false)
                             : null
@@ -430,10 +431,16 @@ public static class EngineSessionFactory
         /// Saved state read into memory: an engine's file may not outlive the handle, and each read is a Blob of its own, which its facts
         /// are kept on. Upstream's <c>inMemory</c>.
         /// </summary>
-        private static async Task<EngineStorageData> InMemoryAsync(EngineStorageData state) =>
+        private static async Task<EngineStorageData> InMemoryAsync(
+            EngineStorageData state,
+            CancellationToken cancellationToken
+        ) =>
             state with
             {
-                Data = Blob.FromBytes(await state.Data.ToArrayAsync().ConfigureAwait(false), state.Data.Type),
+                Data = Blob.FromBytes(
+                    await state.Data.ToArrayAsync(cancellationToken).ConfigureAwait(false),
+                    state.Data.Type
+                ),
             };
 
         /// <summary>

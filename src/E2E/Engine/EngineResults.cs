@@ -25,7 +25,7 @@ public static class EngineResults
     /// <c>checkStorage</c>.
     /// </summary>
     /// <exception cref="EngineException"><c>ENGINE_FAILURE</c>: no storage, no data, or an expiry that is not an ISO-8601 time.</exception>
-    public static EngineStorageData CheckStorage(EngineStorageData? value, string engineName)
+    internal static EngineStorageData CheckStorage(EngineStorageData? value, string engineName)
     {
         EngineException Invalid(string what) =>
             new(EngineErrorCodes.EngineFailure, $"engine {engineName}: storage.get() {what}", retryable: false);

@@ -171,7 +171,8 @@ internal static partial class StateCodec
     /// <summary>Unpacks a saved blob into its manifest and files, bounded. Upstream's <c>unpackMobileStateBlob</c>.</summary>
     public static async Task<(JsonNode? Manifest, Dictionary<string, byte[]> Files)> UnpackMobileStateBlobAsync(
         EngineStorageData state,
-        SnapshotLimits? limits = null
+        SnapshotLimits? limits = null,
+        CancellationToken cancellationToken = default
     )
     {
         var maxUncompressed = limits?.MaxUncompressedBytes ?? MaxStateUncompressedBytes;
@@ -190,7 +191,7 @@ internal static partial class StateCodec
         byte[] tar;
         try
         {
-            var compressed = await state.Data.ToArrayAsync().ConfigureAwait(false);
+            var compressed = await state.Data.ToArrayAsync(cancellationToken).ConfigureAwait(false);
             using var input = new MemoryStream(compressed, writable: false);
             using var gunzip = new GZipStream(input, CompressionMode.Decompress);
             using var output = new MemoryStream();
