@@ -5995,9 +5995,11 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     // The load wait after this reads the client's state, so the new document must have answered first.
                     try
                     {
-                        await budget.WithinAsync(page.EvaluateAsync("() => 0")).ConfigureAwait(false);
+                        await budget
+                            .WithinAsync(PageWorld.PageEvaluateAsync<JsonElement?>(page, "() => 0"))
+                            .ConfigureAwait(false);
                     }
-                    catch (PlaywrightException)
+                    catch (Exception ex) when (WebErrors.IsPlaywright(ex))
                     {
                         // Gone again: the load wait covers the document that replaced it.
                     }
@@ -6925,30 +6927,63 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 {
                     // A handle, not a value: the boundary resolves to a string, which Playwright keeps out of its in-page serializer when it is taken back from a handle.
                     var literal = hasArg ? Evaluation.LoneSurrogateLiteral(arg) : null;
-                    var handle = (
-                        await budget
+                    var boundary = Evaluation.CompileEvaluation(expression, hasArg, literal);
+                    var boundaryArg = literal is null ? arg : null;
+                    var channel = _options.BrowserName is BrowserName.Firefox or BrowserName.Webkit
+                        ? PageWorld.ChannelFor(Page)
+                        : null;
+                    if (channel is not null && channel.IsActive(Page.MainFrame))
+                    {
+                        report = await budget
                             .WithinAsync(
-                                Page.EvaluateHandleAsync(
-                                    Evaluation.CompileEvaluation(expression, hasArg, literal),
-                                    literal is null ? arg : null
+                                channel.FrameTextAsync(
+                                    Page.MainFrame,
+                                    boundary,
+                                    boundaryArg is null ? MainWorldChannel.UndefinedArg.Value : boundaryArg
                                 )
                             )
-                            .ConfigureAwait(false)
-                    )!;
-
-                    try
-                    {
-                        report = await budget.WithinAsync(handle.JsonValueAsync<string>()).ConfigureAwait(false);
+                            .ConfigureAwait(false);
                     }
-                    finally
+                    else
                     {
                         try
                         {
-                            await handle.DisposeAsync().ConfigureAwait(false);
+                            var handle = (
+                                await budget
+                                    .WithinAsync(Page.EvaluateHandleAsync(boundary, boundaryArg))
+                                    .ConfigureAwait(false)
+                            )!;
+
+                            try
+                            {
+                                report = await budget
+                                    .WithinAsync(handle.JsonValueAsync<string>())
+                                    .ConfigureAwait(false);
+                            }
+                            finally
+                            {
+                                try
+                                {
+                                    await handle.DisposeAsync().ConfigureAwait(false);
+                                }
+                                catch (PlaywrightException)
+                                {
+                                    // Best effort: a page that navigated or closed took the handle with it, and the read's own failure is the one to report.
+                                }
+                            }
                         }
-                        catch (PlaywrightException)
+                        catch (PlaywrightException ex) when (channel is not null && WebErrors.IsPageUtilityFailure(ex))
                         {
-                            // Best effort: a page that navigated or closed took the handle with it, and the read's own failure is the one to report.
+                            channel!.Activate(Page.MainFrame);
+                            report = await budget
+                                .WithinAsync(
+                                    channel.FrameTextAsync(
+                                        Page.MainFrame,
+                                        boundary,
+                                        boundaryArg is null ? MainWorldChannel.UndefinedArg.Value : boundaryArg
+                                    )
+                                )
+                                .ConfigureAwait(false);
                         }
                     }
                 }
@@ -8624,6 +8659,14 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 _ => "right",
             };
 
+        // Upstream's notActionable of swipeBox's final failure (actionableTarget).
+        private static EngineException NoBoxToSwipe() =>
+            new(
+                EngineErrorCodes.NotActionable,
+                "the element cannot take the action: it has no box on screen to swipe",
+                retryable: false
+            );
+
         /// <summary>
         /// Upstream's <c>performElementSwipe</c>: a wheel gesture over the node, sized by its own box. A node the pointer
         /// already hovers takes the wheel where it is; one hit at its centre takes it there; otherwise hover waits for it to
@@ -8640,6 +8683,15 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 .ConfigureAwait(false);
             if (aimed.Aim == "blocked")
             {
+                // A display: contents element has no box, so upstream's <c>swipeBox</c> refuses it once it shows, moving no pointer.
+                if (
+                    await WebTouch.IsDisplayContentsAsync(element, budget).ConfigureAwait(false)
+                    && await WebTouch.CheckVisibleAsync(element, budget).ConfigureAwait(false)
+                )
+                {
+                    throw NoBoxToSwipe();
+                }
+
                 await element
                     .HoverAsync(new ElementHandleHoverOptions { Timeout = budget.PlaywrightTimeout })
                     .ConfigureAwait(false);
@@ -8660,11 +8712,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     : aimed.Box;
             if (box is null)
             {
-                throw new EngineException(
-                    EngineErrorCodes.NotActionable,
-                    "element has no visible bounding box",
-                    retryable: false
-                );
+                throw NoBoxToSwipe();
             }
 
             var extent = swipe.Direction is ScrollDirection.Up or ScrollDirection.Down ? box.Height : box.Width;
@@ -10827,6 +10875,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 await context
                     .AddInitScriptAsync(DocumentScripts.ClosedShadowRootsBridgeInitScript)
                     .ConfigureAwait(false);
+                if (PageWorld.ReadsByText(context))
+                {
+                    await MainWorldChannel.ConfigureAsync(context).ConfigureAwait(false);
+                }
             }
             // A fresh context has no document yet, so a clock call only registers the clock's script and its log.
             foreach (var setup in _documentSetup.ToArray())
@@ -13643,7 +13695,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 {
                     try
                     {
-                        await page.EvaluateAsync("() => 0").ConfigureAwait(false);
+                        await PageWorld.PageEvaluateAsync<JsonElement?>(page, "() => 0").ConfigureAwait(false);
                         return false;
                     }
                     catch (Exception probe) when (WebErrors.IsPlaywright(probe))
@@ -15054,9 +15106,13 @@ internal static partial class WebErrors
     [GeneratedRegex(@"^\s*(?:[A-Za-z_][\w.]*: )?(SyntaxError\b)")]
     private static partial Regex SyntaxErrorPattern();
 
-    /// <summary>A stack frame of Playwright's own in-page utility script, which runs in the page's main world and needs its built-ins.</summary>
+    /// <summary>A stack frame or message of Playwright's own in-page utility script, which runs in the page's main world and needs its built-ins.</summary>
     [GeneratedRegex(
         @"\bat (?:parseEvaluationResultValue|serializeAsCallArgument|UtilityScript\.(?:evaluate|jsonValue))\b"
+            + @"|(?:^|[\n\r|])\s*(?:parseEvaluationResultValue|serializeAsCallArgument|UtilityScript\.(?:evaluate|jsonValue))@"
+            + @"|(?:Array\.isArray|Object\.is) is not a function"
+            + @"|(?:Array|Object) is not defined"
+            + @"|Can't find variable: (?:Array|Object)"
     )]
     private static partial Regex PageUtilityFailurePattern();
 }
