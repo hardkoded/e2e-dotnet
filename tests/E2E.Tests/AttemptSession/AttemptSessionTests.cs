@@ -891,6 +891,7 @@ public sealed class AttemptSessionTests
         var original = Remote("current");
         var recovered = Remote("current");
         var page = FakeTarget.Create("page");
+        original.Pages.Add(page.Page);
         recovered.Pages.Add(page.Page);
         _connections.AddRange([original.Browser, recovered.Browser]);
         var clock = new FakeTimeProvider();
@@ -900,12 +901,20 @@ public sealed class AttemptSessionTests
                 return Task.FromResult<CdpTarget>("existing");
             })
             .StartAsync(Start(TimeSpan.FromMilliseconds(200)), None);
-        original.Disconnect();
         await first.OpenAsync(Url, None);
+        original.Disconnect();
+        // A read, as upstream dispatches; a navigation takes its whole budget and would not show the lead.
+        float? dispatched = null;
+        page.PageFake.Members["ScreenshotAsync"] = args =>
+        {
+            dispatched = ((PageScreenshotOptions)args[0]!).Timeout;
+            return Task.FromResult(Array.Empty<byte>());
+        };
+        await first.ScreenshotBlobAsync(null, OperationContext.Test, None);
         Assert.Equal(160, _dialTimeouts[1].TotalMilliseconds);
 
         // 160 ms left, less Playwright's timeout lead: half of a budget this short.
-        Assert.Equal(80, page.Gotos.Single(navigation => navigation.Url == Url).Timeout);
+        Assert.Equal(80, dispatched);
     }
 
     [Fact]
