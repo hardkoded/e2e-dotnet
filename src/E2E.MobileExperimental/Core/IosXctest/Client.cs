@@ -243,6 +243,7 @@ internal sealed class Client : IDisposable
 
     public void Dispose() => Drop();
 
+    [SlopwatchSuppress("SW003", "As upstream: the next turn of the loop says that the call ended")]
     private Reply ExchangeUntilAnswered(Effect effect, JsonObject request, Call call)
     {
         var retried = false;

@@ -243,6 +243,7 @@ internal static class Tool
             }
         }
 
+        [SlopwatchSuppress("SW003", "As upstream: a pipe that breaks keeps what was read")]
         private void Copy()
         {
             var chunk = new byte[8192];

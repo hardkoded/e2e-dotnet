@@ -261,6 +261,7 @@ internal sealed class Session : MobileSession
         return parameters.InteractiveOnly ? screen with { Nodes = Tree.KeepInteractive(screen.Nodes) } : screen;
     }
 
+    [SlopwatchSuppress("SW003", "As upstream: the failure of the capture goes up before that of the restore")]
     public override ScreenshotResult Screenshot(ScreenshotParams parameters, Call call)
     {
         var quality = Math.Clamp((int)(parameters.Quality ?? 70), 1, 100) / 100.0;
@@ -932,6 +933,7 @@ internal sealed class Session : MobileSession
         screen.Keyboard is KeyboardInfo.Visible || InFocus(screen) is not null ? s_found : null;
 
     /// <summary>Waits until the app is in front, or behind nothing but a system alert.</summary>
+    [SlopwatchSuppress("SW003", "As upstream: a screen that does not answer is no alert")]
     private static Front WaitForFront(Client client, string bundleId, Call call)
     {
         var started = Call.Now;
@@ -1129,6 +1131,7 @@ internal sealed class Session : MobileSession
     private Point Aim(Point point, NodeTarget? target, Call call) => target is null ? point : Place(target, call);
 
     /// <summary>The center of an element that holds still and that a tap reaches.</summary>
+    [SlopwatchSuppress("SW003", "As upstream: a picture that cannot be read is no reason not to tap")]
     private Point Place(NodeTarget target, Call call)
     {
         var screen = Look(s_whole, call);

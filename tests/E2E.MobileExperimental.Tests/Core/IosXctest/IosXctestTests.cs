@@ -236,6 +236,7 @@ public sealed class IosXctestTests : IDisposable
 
         public List<string> Ops() => Requests().Select(Op).ToList();
 
+        [SlopwatchSuppress("SW003", "A client that is gone already has nothing left to shut down")]
         public void Dispose()
         {
             lock (_turn)
@@ -1024,6 +1025,7 @@ public sealed class IosXctestTests : IDisposable
     }
 
     [Fact]
+    [SlopwatchSuppress("SW003", "The client hanging up ends what the impostor reads")]
     public void A_program_that_took_the_runners_port_never_sees_the_token()
     {
         using var listener = Listener();
@@ -1188,6 +1190,7 @@ public sealed class IosXctestTests : IDisposable
     }
 
     [Fact]
+    [SlopwatchSuppress("SW003", "As upstream: the runner types nothing, so the fill may fail")]
     public void A_fill_never_types_into_the_field_that_kept_the_focus()
     {
         static FillParams Second() => Fill("new") with { Point = new Point(200, 220) };
@@ -1219,6 +1222,7 @@ public sealed class IosXctestTests : IDisposable
     }
 
     [Fact]
+    [SlopwatchSuppress("SW003", "As upstream: the runner types nothing, so the fill may fail")]
     public void A_secret_never_goes_to_a_field_that_took_the_focus_from_its_own()
     {
         static FillParams Secret() => Fill("1234") with { Point = new Point(200, 220), Sensitive = true };

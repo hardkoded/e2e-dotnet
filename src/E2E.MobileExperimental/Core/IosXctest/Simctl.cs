@@ -185,6 +185,7 @@ internal sealed class Simctl(string udid) : IHost
     ///
     /// Not every simctl knows the camera, and one that refuses it still sets the rest of <c>all</c>.
     /// </summary>
+    [SlopwatchSuppress("SW003", "As upstream: a simctl that does not know the camera still sets the rest")]
     internal static void ChangeEach(IReadOnlyList<string> services, bool all, Action<string> change)
     {
         var changed = false;
@@ -210,6 +211,7 @@ internal sealed class Simctl(string udid) : IHost
     }
 
     /// <summary>Removes an app and puts it back. A removal that was cut short may have happened all the same.</summary>
+    [SlopwatchSuppress("SW003", "As upstream: the failure of the removal goes up before that of the restore")]
     internal static void RemoveAndRestore(Action remove, Action restore)
     {
         DriverFailureException? removal = null;

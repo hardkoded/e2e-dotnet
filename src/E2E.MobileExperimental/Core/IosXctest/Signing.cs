@@ -51,6 +51,7 @@ internal sealed class ThisMac(Call call) : IKeys
     }
 
     /// <summary>The ones Xcode keeps on this machine.</summary>
+    [SlopwatchSuppress("SW003", "As upstream: a folder that cannot be read holds no profile")]
     public IReadOnlyList<Profile> Profiles()
     {
         var home = Environment.GetFolderPath(

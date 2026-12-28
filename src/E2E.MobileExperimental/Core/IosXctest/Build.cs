@@ -57,6 +57,7 @@ internal sealed class Artifact
     internal FileGuard Keep(Call call) => Build.LockAs(Installs(), FileGuard.Shared, call);
 
     /// <summary>Puts new products in the place of the build, once nobody installs that one any more.</summary>
+    [SlopwatchSuppress("SW003", "As upstream: there may be no build to move out of the way")]
     internal void Replace(string products, Call call)
     {
         using var alone = Build.Lock(Installs(), call);
@@ -508,6 +509,7 @@ internal static class Build
         new(DriverFailure.Engine($"{what} {path}: {error.Message}"));
 
     /// <summary>.NET-only: Rust's <c>remove_dir_all</c> whose failure is ignored.</summary>
+    [SlopwatchSuppress("SW003", "As upstream: a removal that fails is ignored")]
     internal static void TryRemove(string directory)
     {
         try

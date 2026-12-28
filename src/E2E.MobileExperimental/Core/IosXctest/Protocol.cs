@@ -83,6 +83,7 @@ internal sealed class Reply(byte[] json, byte[] blob, bool ok)
     public byte[] Blob { get; } = blob;
 
     /// <summary>The refusal the runner answered with, if it did.</summary>
+    [SlopwatchSuppress("SW003", "One that cannot be read says nothing about the input, as upstream takes it")]
     public Refusal? Refusal()
     {
         if (ok)

@@ -246,6 +246,7 @@ internal sealed class Launcher
 
     /// <summary>Launches the runner's app itself: it finds the test daemon on its own, and needs only the path to the XCTest
     /// frameworks, which a simulator loads from this Mac.</summary>
+    [SlopwatchSuppress("SW003", "As upstream: the failure that led to the cleanup goes up")]
     private Running StartOnSimulator(Place place, Artifact artifact, Call call)
     {
         var udid = place.Udid;
@@ -328,6 +329,7 @@ internal sealed class Launcher
     }
 
     /// <summary>Installs the runner unless the simulator has this very build, which a file inside the installed app says.</summary>
+    [SlopwatchSuppress("SW003", "As upstream: without the mark the next start installs the build again")]
     private static void InstallOnSimulator(string udid, Artifact artifact, Call call)
     {
         string? Installed() =>
