@@ -433,4 +433,48 @@ public sealed class StepCacheEngineTests
         Assert.Equal(ReplayHandOffReason.EndMismatch, context.ReplayedPrefix.StopReason);
         Assert.True(stage.Length > 0);
     }
+
+    [Fact]
+    public async Task Replays_when_the_onAction_look_still_saw_the_alert_that_the_last_action_answered()
+    {
+        var alert = new SemanticNode(new NodeRef("declined", ""), Role: "alert", Text: "Card declined");
+        SemanticNode Button(string name) => new(new NodeRef(name, ""), Role: "button", Name: name);
+        var taps = new List<string>();
+        var gone = false;
+        var (result, contexts) = await ReplayOnEngineAsync(
+            [
+                new RecordedAction
+                {
+                    Kind = "tap",
+                    Summary = "tap Review",
+                    Role = "button",
+                    Name = "Review",
+                },
+                new RecordedAction
+                {
+                    Kind = "tap",
+                    Summary = "tap Allow",
+                    Role = "button",
+                    Name = "Allow",
+                    AlertDigest = Checks.AlertDigest([alert]),
+                },
+            ],
+            () =>
+            {
+                if (taps.Count == 0)
+                {
+                    return [Button("Review")];
+                }
+
+                SemanticNode next = taps.Count == 1 ? Button("Allow") : SavedMarker;
+                return gone ? [next] : [alert, next];
+            },
+            (id, _) => taps.Add(id),
+            () => gone = taps.Count == 2
+        );
+
+        Assert.Equal(["Review", "Allow"], taps);
+        Assert.Empty(contexts);
+        Assert.Equal("self-finalized", result.Cache?.Mode);
+    }
 }

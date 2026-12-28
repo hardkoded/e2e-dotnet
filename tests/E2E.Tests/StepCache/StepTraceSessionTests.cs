@@ -1061,9 +1061,11 @@ public sealed class StepTraceSessionTests
         };
         var declined = N("d1", role: "alert", name: "Card declined");
 
+        // A faked clock ends the end-state wait exactly at its deadline. A real timer can fire early, and the extra look, with no
+        // scripted path left, would replace the failed check with "destination unavailable".
         var missing = MakeSession(
             EntryContext(endPath: "/customers", verify: [announcer, SavedCheck]),
-            MakeHost(["/pricing", "/customers"], [], [SavedMarker])
+            MakeHost(new AutoAdvanceClock(), ["/pricing", "/customers"], [], [SavedMarker])
         );
         Assert.Null(await missing.BeginAsync());
         Assert.Equal(ReplayHandOffReason.EndMismatch, missing.ReplayedPrefix?.StopReason);
@@ -1320,6 +1322,32 @@ public sealed class StepTraceSessionTests
             {
                 Assert.Null(verdict);
             }
+        }
+
+        const string Missed = "every recorded action ran, but the recorded end state did not show on /receipt: ";
+        foreach (
+            var (path, last, detail) in new (string, SemanticNode[], string?)[]
+            {
+                ("/receipt", [SavedMarker], null),
+                ("/receipt", [added, SavedMarker], $"{Missed}unexpected-alert"),
+                ("/cart", [SavedMarker], $"{Missed}destination unavailable"),
+            }
+        )
+        {
+            var fadingHost = MakeHost(
+                new AutoAdvanceClock(),
+                ["/cart", "/cart", "/receipt"],
+                [],
+                [added],
+                [added, SavedMarker],
+                last
+            );
+            fadingHost.BeforeObserve = () => fadingHost.PushPathWhenEmpty(path);
+            fadingHost.Remaining = 30_000;
+            var fading = MakeSession(ContextOf(trace), fadingHost);
+            var verdict = await fading.BeginAsync();
+            Assert.Equal(detail is null ? StepVerdictStatus.Passed : (StepVerdictStatus?)null, verdict?.Status);
+            Assert.Equal(detail, fading.CacheInfo?.Detail);
         }
     }
 
