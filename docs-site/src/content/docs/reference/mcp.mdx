@@ -81,7 +81,7 @@ open_session {target: "web", headed: true}
 | `target` | string | no | The target to open. Falls back to `--target`, then the sole target. |
 | `config` | string (path) | no | The config for this session, absolute or relative to the server's working directory (`cwd` in the client's MCP config). Falls back to `--config`. |
 | `headed` | boolean | no | `true` shows this session's browser or simulator, `false` hides it. Without it the session follows `--headed`. |
-| `path` | string | no | Where on the app URL to open instead of its root, such as `/settings/members`. Refused with `test`, with no `app.url`, or with no `navigate`. |
+| `path` | string | no | Where to open instead of the app's root, such as `/settings/members`: on the app URL, or on a device under `app.linkBase`. Refused with `test`, with no `app.url`, or with no `navigate`. |
 | `test` | string | no | One NUnit test to run first. The session stops where the test stopped. See [Running a test](#running-a-test). |
 | `engine` | string or object | no | The session's engine in a directory with no config file. See [Without a config](#without-a-config). |
 | `app` | object | no | The app under test for an `engine` session, written as a target's `app`. |
