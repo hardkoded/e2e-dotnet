@@ -20,6 +20,12 @@ public sealed class HostRunTests
         string @namespace = "App.Tests"
     ) => new($"{@namespace}.{typeName}.{title}", @namespace, typeName, title, [], skip);
 
+    private static readonly E2EConfig Config = E2EConfig.Parse(
+        """{ "targets": [{ "name": "web", "platform": "web", "app": { "url": "https://web.test" } }] }""",
+        AppContext.BaseDirectory,
+        _ => null
+    );
+
     private static List<RunEventFact> Listen(out IDisposable listening)
     {
         var facts = new List<RunEventFact>();
@@ -92,7 +98,7 @@ public sealed class HostRunTests
     }
 
     [Fact]
-    public void Plans_the_tests_the_run_will_start_per_class_without_the_ignored_and_the_left_out()
+    public void Plans_the_tests_that_run_or_skip_and_reports_a_fixme_as_skip_though_its_reason_is_left_out()
     {
         var facts = Listen(out var listening);
         using (listening)
@@ -103,11 +109,20 @@ public sealed class HostRunTests
                     Found("CartTests", "Adds_an_item"),
                     Found("CartTests", "Removes_an_item"),
                     Found("CartTests", "Is_left_out"),
+                    Found("CartTests", "Is_fixme") with
+                    {
+                        SkipReason = "fixme: not yet",
+                        Fixme = true,
+                    },
                     Found("LoginTests", "Is_ignored", skip: "not yet"),
                     Found("LoginTests", "Signs_in"),
                     Found("Outer+Inner", "Nests", @namespace: "App.Tests"),
                 ],
-                new Dictionary<string, string> { ["App.Tests.CartTests.Is_left_out"] = "did not change" },
+                new Dictionary<string, string>
+                {
+                    ["App.Tests.CartTests.Is_left_out"] = "did not change",
+                    ["App.Tests.CartTests.Is_fixme"] = "fixme: not yet",
+                },
                 AppContext.BaseDirectory
             );
         }
@@ -122,21 +137,68 @@ public sealed class HostRunTests
                 Disposition.Run,
                 Disposition.Filtered,
                 Disposition.Skip,
+                Disposition.Skip,
                 Disposition.Run,
                 Disposition.Run,
             ],
             collected.Tests.Select(test => test.Disposition)
         );
+        Assert.Equal(
+            ["did not change", "fixme: not yet", "not yet"],
+            collected.Tests.Where(test => test.Disposition != Disposition.Run).Select(test => test.Reason)
+        );
         Assert.Equal("App.Tests.CartTests::Adds_an_item", collected.Tests[0].TestId);
-        Assert.Equal(4, plan.Total);
+        Assert.Equal((7, 7), (plan.Total, collected.Total));
         Assert.Equal(
             [
-                ("App.Tests.CartTests", "web", 2),
-                ("App.Tests.LoginTests", "web", 1),
+                ("App.Tests.CartTests", "web", 3),
+                ("App.Tests.LoginTests", "web", 2),
                 ("App.Tests.Outer+Inner", "web", 1),
             ],
             plan.Files
         );
+    }
+
+    [Fact]
+    public async Task Reports_a_fixme_test_a_filter_left_out_as_filtered_and_leaves_it_out_of_the_plan()
+    {
+        DiscoveredTest[] discovered =
+        [
+            Found("CartTests", "Only_one") with
+            {
+                OnlyMarkers = ["App.Tests.CartTests.Only_one"],
+            },
+            Found("CartTests", "Is_fixme") with
+            {
+                SkipReason = "fixme: not yet",
+                Fixme = true,
+            },
+            Found("LoginTests", "Is_ignored", skip: "not yet"),
+        ];
+        var selection = await HostTestFilters.ExcludeAsync(
+            Config,
+            [],
+            null,
+            discovered,
+            _ => { },
+            CancellationToken.None
+        );
+        Assert.Equal("not focused by .only", selection.Excluded["App.Tests.CartTests.Is_fixme"]);
+
+        var facts = Listen(out var listening);
+        using (listening)
+        {
+            HostRun.Planned("web", discovered, selection.Excluded, AppContext.BaseDirectory, selection);
+        }
+
+        var plan = Assert.IsType<PlanEvent>(facts[0]);
+        var collected = Assert.IsType<CollectedEvent>(facts[1]);
+        Assert.Equal(
+            [Disposition.Run, Disposition.Filtered, Disposition.Filtered],
+            collected.Tests.Select(test => test.Disposition)
+        );
+        Assert.Equal(3, plan.Total);
+        Assert.Equal([("App.Tests.CartTests", "web", 1)], plan.Files);
     }
 
     [Fact]

@@ -7,6 +7,8 @@ obj/
 # The Electron testbed's tests of app logs (upstream's `logs.e2e.ts`) are source.
 !apps/ElectronTestbed/Logs/
 artifacts/
+# A test directory named after upstream's `artifacts.rs`, which a case-insensitive checkout would ignore.
+!tests/E2E.MobileExperimental.Tests/Core/Artifacts/
 TestResults/
 *.user
 *.suo

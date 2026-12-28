@@ -70,13 +70,14 @@ public sealed class LoadNativeDriverTests
     }
 
     [Theory]
-    [InlineData("linux", "x64")]
-    [InlineData("win32", "arm64")]
-    public void Reports_the_OS_as_unsupported_no_driver_is_built_for_it(string platform, string arch)
+    [InlineData("linux", "x64", "drives macOS apps, and Windows apps on x64")]
+    [InlineData("win32", "arm64", "run under x64 .NET")]
+    public void Reports_the_OS_as_unsupported_no_driver_is_built_for_it(string platform, string arch, string guidance)
     {
         var unsupported = Assert.Throws<EngineException>(() => DesktopDriverCalls.LoadNativeDriver(platform, arch));
         Assert.Equal("UNSUPPORTED_CAPABILITY", unsupported.Code);
         Assert.Contains($"no native driver for {platform} on {arch}", unsupported.Message);
+        Assert.Contains(guidance, unsupported.Message);
     }
 }
 

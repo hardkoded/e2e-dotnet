@@ -12,3 +12,8 @@ Licensed under the Apache License, Version 2.0.
 You may obtain a copy of the License at
 
     http://www.apache.org/licenses/LICENSE-2.0
+
+src/E2E.MobileExperimental/AndroidServer is copied unchanged from
+crates/e2e-mobile-core/android-server of e2e, under the Apache License,
+Version 2.0. This product includes software developed at TesterArmy, Inc.
+(https://e2e.com).

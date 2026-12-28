@@ -1074,6 +1074,9 @@ internal sealed class AttemptGuestSessions
     {
         public bool Video => owner._options.Keep is not null;
 
+        public Task VideoAsync(MadeGuest made, SessionVideo recording) =>
+            owner.HoldAsync(made.Name, made.Key, recording);
+
         public IGuestSeat<IGuestSession, IGuestSteps> Session(MadeGuest made)
         {
             var name = new GuestName(made.Name, made.Key);
