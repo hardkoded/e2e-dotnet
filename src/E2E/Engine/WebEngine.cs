@@ -11980,6 +11980,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             ? chooser.SetFilesAsync(payloads, options)
                             : chooser.SetFilesAsync(resolved, options),
                     () => AttachAsync(element, resolved, directory, carried, budget),
+                    input => AttachAsync(input, resolved, directory, carried, inDocument: false, budget),
                     preferAttach: carried is not null
                 )
                 .ConfigureAwait(false);
@@ -12010,7 +12011,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     budget,
                     options => element.SetInputFilesAsync(payloads, options),
                     (chooser, options) => chooser.SetFilesAsync(payloads, options),
-                    () => AttachAsync(element, null, false, uploaded, budget)
+                    () => AttachAsync(element, null, false, uploaded, budget),
+                    input => AttachAsync(input, null, false, uploaded, inDocument: false, budget)
                 )
                 .ConfigureAwait(false);
         }
@@ -12221,7 +12223,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 return false;
             }
 
-            using var input = new ShownElement(
+            using var control = new ShownElement(
                 await PageWorld.ElementEvaluateHandleAsync(element, PageScript.FileInputOf).ConfigureAwait(false)
                     ?? throw new EngineException(
                         EngineErrorCodes.NodeStale,
@@ -12229,18 +12231,33 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         retryable: true
                     )
             );
+            var input = await PageWorld.FileInputAsync(control.Element).ConfigureAwait(false);
+            await AttachAsync(input, paths, directory, files, inDocument: true, budget).ConfigureAwait(false);
+            return true;
+        }
+
+        // Upstream's <c>attach</c>. A file chooser's input need not be in the document (inDocument false).
+        private static async Task AttachAsync(
+            PageWorld.FileInput input,
+            IReadOnlyList<string>? paths,
+            bool directory,
+            IReadOnlyList<UploadFile>? files,
+            bool inDocument,
+            OperationBudget budget
+        )
+        {
             var count = paths?.Count ?? files!.Count;
             budget.ThrowIfExpired();
             if (count == 0)
             {
                 await budget
-                    .WithinAsync(PageWorld.ElementEvaluateAsync<object?>(input.Element, PageScript.ClearFiles))
+                    .WithinAsync(PageWorld.FileInputEvaluateAsync<object?>(input, PageScript.ClearFiles, inDocument))
                     .ConfigureAwait(false);
-                return true;
+                return;
             }
 
-            var kind = await PageWorld
-                .ElementEvaluateAsync<JsonElement>(input.Element, PageScript.FileInputKind)
+            var kind = await budget
+                .WithinAsync(PageWorld.FileInputEvaluateAsync<JsonElement>(input, PageScript.FileInputKind))
                 .ConfigureAwait(false);
             var takesDirectory = kind.GetProperty("directory").GetBoolean();
             if (count > 1 && !kind.GetProperty("multiple").GetBoolean() && !takesDirectory)
@@ -12270,43 +12287,52 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             if (files is null)
             {
                 await budget
-                    .WithinAsync(PageWorld.SetFileInputFilesAsync(input.Element, paths!, directory))
+                    .WithinAsync(PageWorld.SetFileInputFilesAsync(input, paths!, directory, budget))
                     .ConfigureAwait(false);
-                return true;
+                return;
             }
 
             var scriptFiles = ToScriptFiles(files);
+
+            // A cancelled or timed-out upload sets no files.
+            budget.ThrowIfExpired();
             var inDirectory = files.Any(file => file.RelativePath is not null);
             if (!inDirectory)
             {
                 await budget
                     .WithinAsync(
-                        PageWorld.ElementEvaluateAsync<JsonElement?>(
-                            input.Element,
+                        PageWorld.FileInputEvaluateAsync<JsonElement?>(
+                            input,
                             PageScript.SetFiles,
-                            new { files = scriptFiles, fireEvents = true }
+                            new
+                            {
+                                files = scriptFiles,
+                                fireEvents = true,
+                                inDocument,
+                            }
                         )
                     )
                     .ConfigureAwait(false);
-                return true;
+                return;
             }
 
             var attached = await budget
                 .WithinAsync(
-                    PageWorld.ElementEvaluateAsync<JsonElement?>(
-                        input.Element,
+                    PageWorld.FileInputEvaluateAsync<JsonElement?>(
+                        input,
                         PageScript.SetFiles,
-                        new { files = scriptFiles, fireEvents = false }
+                        new
+                        {
+                            files = scriptFiles,
+                            fireEvents = false,
+                            inDocument,
+                        }
                     )
                 )
                 .ConfigureAwait(false);
             var stamped = await budget
                 .WithinAsync(
-                    PageWorld.ElementEvaluateMainWorldRawAsync<bool>(
-                        input.Element,
-                        PageScript.SetRelativePaths,
-                        attached
-                    )
+                    PageWorld.FileInputEvaluateMainWorldAsync<bool>(input, PageScript.SetRelativePaths, attached)
                 )
                 .ConfigureAwait(false);
             if (!stamped)
@@ -12319,7 +12345,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
 
             var fired = await budget
-                .WithinAsync(PageWorld.ElementEvaluateAsync<bool>(input.Element, PageScript.FireInputEvents))
+                .WithinAsync(PageWorld.FileInputEvaluateAsync<bool>(input, PageScript.FireInputEvents, inDocument))
                 .ConfigureAwait(false);
             if (!fired)
             {
@@ -12329,8 +12355,6 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     retryable: true
                 );
             }
-
-            return true;
         }
 
         private async Task UploadAsync(
@@ -12339,6 +12363,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             Func<ElementHandleSetInputFilesOptions, Task> setOnInput,
             Func<IFileChooser, FileChooserSetFilesOptions, Task> setOnChooser,
             Func<Task<bool>> attach,
+            Func<PageWorld.FileInput, Task> attachToChooser,
             bool preferAttach = false
         )
         {
@@ -12369,6 +12394,21 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
 
             budget.ThrowIfExpired();
+            if (PageWorld.IsTracked(element))
+            {
+                // Upstream's <c>withFileChooser</c>: the chooser's input is read over CDP and set in the engine world.
+                await PageWorld
+                    .WithFileChooserAsync(Page, ClickAsync, attachToChooser, budget, () => NoFileChooser(null))
+                    .ConfigureAwait(false);
+                return;
+
+                // Upstream's <c>primaryTap</c>.
+                Task ClickAsync() =>
+                    _options.Touchscreen == true
+                        ? WebTouch.TapNodeAsync(Page, element, 1, null, budget, () => _dialogs.HasOpenDialog)
+                        : ClickControlAsync(element, "tap", budget, null);
+            }
+
             var opened = Page.WaitForFileChooserAsync(
                 new PageWaitForFileChooserOptions { Timeout = budget.PlaywrightTimeout }
             );
