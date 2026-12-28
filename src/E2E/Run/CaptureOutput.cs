@@ -253,7 +253,18 @@ internal static class OutputCapture
     }
 
     /// <summary>Writes <paramref name="text"/> to the writer under the capture.</summary>
-    public static void Print(TextWriter to, string text) => Pass(to, text, static (writer, said) => writer.Write(said));
+    public static void Print(TextWriter to, string text) => Pass(to, text, static (writer, said) =>
+        {
+            // A writer that buffers may hand a line on only when it is written as a line.
+            if (said.EndsWith(writer.NewLine, StringComparison.Ordinal))
+            {
+                writer.WriteLine(said[..^writer.NewLine.Length]);
+            }
+            else
+            {
+                writer.Write(said);
+            }
+        });
 
     private static void Pass<T>(TextWriter writer, T value, Action<TextWriter, T> pass)
     {

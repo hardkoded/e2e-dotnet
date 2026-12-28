@@ -94,14 +94,20 @@ internal sealed class HostRun : IDisposable
         var interactive = InteractiveOf(reporter);
         return runEvent =>
         {
-            using var passing = _runnerOutput!.PassingAs(
-                interactive ? OutputPassing.Written
-                : runEvent.Fact is OutputEvent ? OutputPassing.Redacted
-                : OutputPassing.Captured
+            using var passing = InContext(
+                _runnerOutput!,
+                interactive,
+                runEvent.Fact is OutputEvent ? OutputPassing.Redacted : OutputPassing.Captured
             );
             reporter.OnEvent(runEvent);
         };
     }
+
+    /// <summary>
+    /// Upstream's <c>inContext</c>: an interactive reporter's prints are written as they are, anyone else's pass as <paramref name="otherwise"/>.
+    /// </summary>
+    internal static IDisposable InContext(RunnerOutput output, bool interactive, OutputPassing otherwise) =>
+        output.PassingAs(interactive ? OutputPassing.Written : otherwise);
 
     private static void PrintUnshownOutput(RunEvent runEvent)
     {

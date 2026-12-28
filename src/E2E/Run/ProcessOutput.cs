@@ -33,7 +33,10 @@ internal enum OutputPassing
 internal sealed class RunnerOutput : IDisposable
 {
     private static readonly AsyncLocal<(RunnerOutput Output, OutputPassing Passing)?> Passings = new();
-    private static RunnerOutput? _process;
+    private static readonly Lock ClaimsGate = new();
+
+    // The claims still open, newest last.
+    private static readonly List<RunnerOutput> Claims = [];
 
     private readonly Lock _gate = new();
     private readonly Func<Redactor> _secrets;
@@ -42,17 +45,27 @@ internal sealed class RunnerOutput : IDisposable
         (LedgeredStream Redacted, TextWriter To, bool Owned)
     > _streams = [];
 
-    private readonly RunnerOutput? _previous;
-
     private RunnerOutput(Func<Redactor> secrets, bool ownsStreams)
     {
         _secrets = secrets;
         OwnsStreams = ownsStreams;
-        _previous = Interlocked.Exchange(ref _process, this);
+        lock (ClaimsGate)
+        {
+            Claims.Add(this);
+        }
     }
 
     /// <summary>The output of the process's run, while one is claimed (upstream's <c>routing().process</c>).</summary>
-    public static RunnerOutput? Process => Volatile.Read(ref _process);
+    public static RunnerOutput? Process
+    {
+        get
+        {
+            lock (ClaimsGate)
+            {
+                return Claims.Count == 0 ? null : Claims[^1];
+            }
+        }
+    }
 
     /// <summary>The scope the calling flow is in, if any (upstream's <c>passings</c>).</summary>
     public static (RunnerOutput Output, OutputPassing Passing)? Current => Passings.Value;
@@ -110,7 +123,10 @@ internal sealed class RunnerOutput : IDisposable
     public void Dispose()
     {
         Release();
-        Interlocked.CompareExchange(ref _process, _previous, this);
+        lock (ClaimsGate)
+        {
+            Claims.Remove(this);
+        }
     }
 
     private static void Emit(OutputPassing passing, OutputStream stream, string text, TextWriter to, bool owned)

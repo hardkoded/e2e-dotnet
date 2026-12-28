@@ -260,13 +260,22 @@ internal static partial class ExploreCommand
             Notice = message => stderr.WriteLine(Notice(message)),
         };
 
+        // What the config's reporters printed is told in full before the rows close the view (upstream's `endProcessOutput`).
+        void Close()
+        {
+            RunnerOutput.Process?.Release();
+            RunEvents.Flush();
+            reporter.EndProcessOutput();
+            reporter.Rows([]);
+        }
+
         // An interrupted exploration that had started still ends with its run errors and summary (upstream's `run-finished`).
         int Interrupted()
         {
             if (started)
             {
                 RunEvents.Emit(new RunFinishedEvent { Status = ReportRunStatus.Interrupted, ExitCode = 130 });
-                reporter.Rows([]);
+                Close();
             }
 
             return 130;
@@ -298,7 +307,7 @@ internal static partial class ExploreCommand
                 }
 
                 RunEvents.Emit(new RunFinishedEvent { Status = ReportRunStatus.Error, ExitCode = exitCode });
-                reporter.Rows([]);
+                Close();
             }
 
             return exitCode;
@@ -310,9 +319,7 @@ internal static partial class ExploreCommand
 
         // The run's end reaches the reporter as `run-finished`, then the rows that close the output.
         await run.FinishAsync().ConfigureAwait(false);
-        RunEvents.Flush();
-        reporter.EndProcessOutput();
-        reporter.Rows([]);
+        Close();
 
         // An interrupt that arrived once the exploration was done, during its teardown, still counts (upstream's `currentExitCode`).
         return cancellationToken.IsCancellationRequested

@@ -22,9 +22,8 @@ public sealed class E2ERunRedactsWhatUserCodePrintsOutsideATestTests
     private const string Token = "run-output-token-42";
 
     /// <summary>
-    /// Partial: the in-memory run loads no config code. An agent tool factory stands for the config's code: it runs before any session opens,
-    /// so only the run's configured secrets can redact what it prints. What a reporter prints is in
-    /// <see cref="Partial_Redacts_what_a_reporter_prints_from_onEvent_onRunFinished_and_a_timer"/>.
+    /// Partial: the in-memory run loads no config code, and what runs after its process is done is not redacted (#4758). An agent tool factory
+    /// stands for the config's code: it runs before any session opens, so only the run's configured secrets can redact what it prints.
     /// </summary>
     [Fact]
     public async Task Partial_Redacts_the_config_a_collected_test_file_and_a_reporter_on_stdout_and_stderr()
@@ -78,6 +77,8 @@ public sealed class E2ERunRedactsWhatUserCodePrintsOutsideATestTests
             Console.SetError(error);
             project.Cleanup();
         }
+
+        await RedactsWhatAReporterPrintsAsync();
     }
 
     /// <summary>Partial: the in-memory run has no <c>--reporter</c> flag; a listener that shows nothing stands for upstream's <c>junit</c>.</summary>
@@ -121,69 +122,6 @@ public sealed class E2ERunRedactsWhatUserCodePrintsOutsideATestTests
             Console.SetOut(standard);
             Console.SetError(error);
             project.Cleanup();
-        }
-    }
-
-    /// <summary>
-    /// The reporter lines of upstream's <c>redacts the config, a collected test file, and a reporter on stdout and stderr</c> (the rest is
-    /// <see cref="Partial_Redacts_the_config_a_collected_test_file_and_a_reporter_on_stdout_and_stderr"/>). Not ported: what runs after the
-    /// run's process is done, since the console is the framework's again then.
-    /// </summary>
-    [Fact]
-    public async Task Partial_Redacts_what_a_reporter_prints_from_onEvent_onRunFinished_and_a_timer()
-    {
-        var timer = new TaskCompletionSource();
-        var chatty = new ActingReporter(
-            "chatty",
-            runEvent =>
-            {
-                if (runEvent.Fact is RunFinishedEvent)
-                {
-                    Console.Write($"reporter unfinished: {Token}");
-                }
-                else if (runEvent.Fact is TestStartedEvent)
-                {
-                    Console.WriteLine($"reporter onEvent: {Token}");
-                }
-            },
-            () =>
-            {
-                Console.Error.WriteLine($"reporter onRunFinished: {Token}");
-                _ = Task.Run(async () =>
-                {
-                    await Task.Delay(50);
-                    Console.Error.WriteLine($"reporter timer: {Token}");
-                    timer.SetResult();
-                });
-            }
-        );
-
-        var (outcome, stdout, stderr) = await ReportedRun.RunAsync(
-            [chatty],
-            Token,
-            _ =>
-            {
-                Console.WriteLine($"test body: {Token}");
-                return Task.CompletedTask;
-            },
-            () => timer.Task
-        );
-
-        Assert.Equal(0, outcome.ExitCode);
-        var output = stdout + "\n" + stderr;
-        Assert.DoesNotContain(Token, output, StringComparison.Ordinal);
-        foreach (
-            var line in new[]
-            {
-                "reporter onEvent: <secret:apiToken>",
-                "reporter onRunFinished: <secret:apiToken>",
-                "reporter unfinished: <secret:apiToken>",
-                "test body: <secret:apiToken>",
-                "reporter timer: <secret:apiToken>",
-            }
-        )
-        {
-            Assert.Contains(line, output, StringComparison.Ordinal);
         }
     }
 
@@ -343,5 +281,63 @@ public sealed class E2ERunRedactsWhatUserCodePrintsOutsideATestTests
         Assert.Contains("test body: <secret:apiToken>\n", stderr, StringComparison.Ordinal);
         Assert.DoesNotContain("test body", stdout, StringComparison.Ordinal);
         Assert.DoesNotContain(Token, stdout + stderr, StringComparison.Ordinal);
+    }
+
+    // The reporter's lines of "redacts the config, a collected test file, and a reporter on stdout and stderr".
+    private static async Task RedactsWhatAReporterPrintsAsync()
+    {
+        var timer = new TaskCompletionSource();
+        var chatty = new ActingReporter(
+            "chatty",
+            runEvent =>
+            {
+                if (runEvent.Fact is RunFinishedEvent)
+                {
+                    Console.Write($"reporter unfinished: {Token}");
+                }
+                else if (runEvent.Fact is TestStartedEvent)
+                {
+                    Console.WriteLine($"reporter onEvent: {Token}");
+                }
+            },
+            () =>
+            {
+                Console.Error.WriteLine($"reporter onRunFinished: {Token}");
+                _ = Task.Run(async () =>
+                {
+                    await Task.Delay(50);
+                    Console.Error.WriteLine($"reporter timer: {Token}");
+                    timer.SetResult();
+                });
+            }
+        );
+
+        var (outcome, stdout, stderr) = await ReportedRun.RunAsync(
+            [chatty],
+            Token,
+            _ =>
+            {
+                Console.WriteLine($"test body: {Token}");
+                return Task.CompletedTask;
+            },
+            () => timer.Task
+        );
+
+        Assert.Equal(0, outcome.ExitCode);
+        var output = stdout + "\n" + stderr;
+        Assert.DoesNotContain(Token, output, StringComparison.Ordinal);
+        foreach (
+            var line in new[]
+            {
+                "reporter onEvent: <secret:apiToken>",
+                "reporter onRunFinished: <secret:apiToken>",
+                "reporter unfinished: <secret:apiToken>",
+                "test body: <secret:apiToken>",
+                "reporter timer: <secret:apiToken>",
+            }
+        )
+        {
+            Assert.Contains(line, output, StringComparison.Ordinal);
+        }
     }
 }

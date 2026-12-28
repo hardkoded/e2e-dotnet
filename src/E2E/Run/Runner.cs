@@ -3030,9 +3030,9 @@ internal static partial class Runner
                 reporters.Select(
                     async Task<IReadOnlyList<ReporterSummaryRow>> (reporter) =>
                     {
-                        using var context = output?.PassingAs(
-                            HostRun.InteractiveOf(reporter) ? OutputPassing.Written : OutputPassing.Printed
-                        );
+                        using var context = output is null
+                            ? null
+                            : HostRun.InContext(output, HostRun.InteractiveOf(reporter), OutputPassing.Printed);
                         using var abandon = new CancellationTokenSource(timeout);
                         await using var onForce = force
                             .Register(() => abandon.CancelAfter(ForcedReportFiles))
@@ -3156,9 +3156,9 @@ internal static partial class Runner
                             return [];
                         }
 
-                        using var context = output?.PassingAs(
-                            HostRun.InteractiveOf(reporter) ? OutputPassing.Written : OutputPassing.Printed
-                        );
+                        using var context = output is null
+                            ? null
+                            : HostRun.InContext(output, HostRun.InteractiveOf(reporter), OutputPassing.Printed);
                         using var abandon = CancellationTokenSource.CreateLinkedTokenSource(force);
                         abandon.CancelAfter(timeout);
                         try
