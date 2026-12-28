@@ -86,6 +86,48 @@ public sealed class OffTargetFixture : E2E.TUnit.E2ETest
     public void Is_off_target() => Console.Out.WriteLine("body-ran");
 }
 
+/// <summary>A fixture TUnit builds once per target, read by placement alone: its test is explicit, so none runs.</summary>
+[Arguments("web")]
+[Arguments("other")]
+public sealed class ArgumentTargetFixture(string target) : E2E.TUnit.E2ETest
+{
+    public static readonly E2EConfig TwoTargets = E2EConfig.Parse(
+        """
+        {
+          "cache": { "mode": "off" },
+          "targets": [
+            { "name": "web", "platform": "web", "app": { "url": "https://web.test" } },
+            { "name": "other", "platform": "web", "app": { "url": "https://other.test" } }
+          ]
+        }
+        """,
+        AppContext.BaseDirectory,
+        _ => null
+    );
+
+    protected override E2EConfig Config => TwoTargets;
+
+    protected override string TargetName => target;
+
+    [Test, Explicit]
+    public void Runs_on_both() { }
+}
+
+/// <summary>A fixture with a data source beside its arguments, which placement cannot list in full; its test is explicit.</summary>
+[Arguments("web")]
+[MethodDataSource(nameof(More))]
+public sealed class DataSourceTargetFixture(string target) : E2E.TUnit.E2ETest
+{
+    public static string More() => "other";
+
+    protected override E2EConfig Config => ArgumentTargetFixture.TwoTargets;
+
+    protected override string TargetName => target;
+
+    [Test, Explicit]
+    public void Runs_on_either() { }
+}
+
 /// <summary>
 /// .NET-only (upstream collects tests by running test files): finding the tests of an assembly by reflection, and the test that skips itself
 /// when the filters left it out. The tests change the process's list of left-out tests, so they run one at a time.
@@ -171,6 +213,36 @@ public sealed class RunSelectionTests
             .Single(test => test.Key == $"{typeof(JudgedFixture).FullName}.{nameof(JudgedFixture.Is_judged)}");
 
         await Assert.That(found.SkipReason).IsNull();
+    }
+
+    [Test]
+    public async Task Places_a_test_on_every_target_its_class_arguments_name()
+    {
+        var discovered = E2E.TUnit.RunSelection.Discover(
+            [typeof(ArgumentTargetFixture)],
+            typeof(ArgumentTargetFixture).Assembly,
+            includeExplicit: true
+        );
+
+        var placed = await E2EFixture.PlaceAsync(discovered, ArgumentTargetFixture.TwoTargets);
+
+        await Assert
+            .That(placed.Select(test => test.Target?.Name).ToArray())
+            .IsEquivalentTo((string?[])["web", "other"]);
+    }
+
+    [Test]
+    public async Task Leaves_a_test_unplaced_when_a_data_source_passes_the_class_arguments()
+    {
+        var discovered = E2E.TUnit.RunSelection.Discover(
+            [typeof(DataSourceTargetFixture)],
+            typeof(DataSourceTargetFixture).Assembly,
+            includeExplicit: true
+        );
+
+        var placed = await E2EFixture.PlaceAsync(discovered, ArgumentTargetFixture.TwoTargets);
+
+        await Assert.That(placed.Single().Target).IsNull();
     }
 
     // The assertions would take the skip for a failure, so the skip is read by hand.

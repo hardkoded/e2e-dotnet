@@ -252,8 +252,8 @@ internal static class Selector
         {
             foreach (var test in collection.Tests)
             {
-                // Upstream's `membership`: a test is outside a target that does not take it. Here the test's fixture names the one it runs on.
-                if (test.FixtureTarget is { } own && own != target.Name)
+                // Upstream's `membership`: a test is outside a target that does not take it. Here the test's fixtures name the ones it runs on.
+                if (test.FixtureTargets is { } own && !own.Contains(target.Name))
                 {
                     continue;
                 }
@@ -816,7 +816,7 @@ internal static class Selector
                 // Upstream says which `tests` glob to add; here the setup test's fixture names another target.
                 throw new ConfigurationException(
                     "COLLECTION_ERROR",
-                    $"test \"{string.Join(" > ", pair.Test.TitlePath)}\" in {pair.Test.File} consumes session \"{session}\" on target \"{pair.Target.Name}\", but its setup test \"{string.Join(" > ", producer.TitlePath)}\" is in {producer.File}, whose fixture runs on target \"{producer.FixtureTarget}\"; run that setup test on target \"{pair.Target.Name}\""
+                    $"test \"{string.Join(" > ", pair.Test.TitlePath)}\" in {pair.Test.File} consumes session \"{session}\" on target \"{pair.Target.Name}\", but its setup test \"{string.Join(" > ", producer.TitlePath)}\" is in {producer.File}, whose fixture runs on target \"{string.Join("\", \"", producer.FixtureTargets ?? [])}\"; run that setup test on target \"{pair.Target.Name}\""
                 );
             }
 

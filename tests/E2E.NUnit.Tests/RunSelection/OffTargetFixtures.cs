@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.Engine;
+
 namespace E2E.NUnit.Tests.RunSelection;
 
 /// <summary>Where each fixture's <c>report.json</c> goes, so a test reads the report of the run it started.</summary>
@@ -93,6 +95,97 @@ public sealed class SecondTargetFixture : E2ETest
     [Test]
     [Targets("web")]
     public void Kept_off() => throw new InvalidOperationException("must never run");
+}
+
+// A fixture NUnit builds once per target. Only the run fixture's placement and OffTargetTests read it; no test of it runs.
+[Explicit("Read by OffTargetTests")]
+[TestFixture("web")]
+[TestFixture("other")]
+[TestFixture("web")]
+[TestFixture("never-asked", Ignore = "runs no test")]
+public sealed class ArgumentTargetFixture(string target) : E2ETest
+{
+    protected override E2EConfig Config => OffTargetResults.Config;
+
+    protected override string TargetName => target;
+
+    [Test]
+    public void Runs_on_both() => Assert.Pass();
+
+    [Test]
+    [Targets("web")]
+    public void Web_only() => Assert.Pass();
+}
+
+[Explicit("Read by OffTargetTests")]
+[TestFixtureSource(nameof(Targets))]
+public sealed class SourcedTargetFixture(string target) : E2ETest
+{
+    private static readonly string[] Targets = ["other"];
+
+    protected override E2EConfig Config => OffTargetResults.Config;
+
+    protected override string TargetName => target;
+
+    [Test]
+    public void Runs_sourced() => Assert.Pass();
+}
+
+[Explicit("Read by OffTargetTests")]
+[TestFixture("web")]
+public class BaseTargetFixture(string target) : E2ETest
+{
+    protected override E2EConfig Config => OffTargetResults.Config;
+
+    protected override string TargetName => target;
+
+    [Test]
+    public void Inherited() => Assert.Pass();
+}
+
+// Its own [TestFixture] replaces the base one, as NUnit has it.
+[Explicit("Read by OffTargetTests")]
+[TestFixture("other")]
+public sealed class DerivedTargetFixture(string target) : BaseTargetFixture(target);
+
+// One of its instances cannot be built to be asked, so the other does not say where the test runs.
+[Explicit("Read by OffTargetTests")]
+[TestFixture("web")]
+[TestFixture("throws")]
+public sealed class HalfReadableTargetFixture : E2ETest
+{
+    private readonly string _target;
+
+    public HalfReadableTargetFixture(string target) =>
+        _target = target == "throws" ? throw new InvalidOperationException(target) : target;
+
+    protected override E2EConfig Config => OffTargetResults.Config;
+
+    protected override string TargetName => _target;
+
+    [Test]
+    public void Unplaced() => Assert.Pass();
+}
+
+// Both instances are on one target; the argument picks the engine, so its platform.
+[Explicit("Read by OffTargetTests")]
+[TestFixture("web")]
+[TestFixture("ios")]
+public sealed class PlatformArgumentFixture(string platform) : E2ETest
+{
+    protected override E2EConfig Config => OffTargetResults.Config;
+
+    protected override string TargetName => "web";
+
+    protected override IEngineDefinition? CreateEngineDefinition() =>
+        DocumentEngine.Create(new DocumentWorld()) with
+        {
+            Platform = platform,
+        };
+
+    [Test]
+    [Platforms("ios")]
+    public void Runs_on_ios() => Assert.Pass();
 }
 
 [Explicit("Run by OffTargetTests")]
