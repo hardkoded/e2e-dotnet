@@ -177,7 +177,8 @@ Write every test so a failing name says what broke.
   `[E2ESetup]` test or a sign-in helper uses `Screen` actions. Pair it with
   verifying checks at the end: a passing `ActAsync` records its own replay
   checks and replays without new model calls (a model-backed judgment such as
-  `Agent.AssertAsync` still calls the model on a rerun). Reserve `Screen`
+  `Agent.AssertAsync` reuses its recorded checks when the observation matches,
+  and calls the model otherwise). Reserve `Screen`
   actions for low-level mechanics that are themselves under test (the
   empty submit in the example above, a keyboard shortcut, a drag offset), a
   sign-in setup test, or a project with no model configured. Use `Expect`

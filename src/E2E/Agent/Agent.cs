@@ -128,13 +128,15 @@ public sealed partial class Agent
             );
         }
 
-        var parameters = JudgmentParams(options?.Params, "agent.assert");
+        var (parameters, claimParams, hasUniqueParams) = AssertionParams(options?.Params);
         var vision = ResolveVision(options?.Vision ?? VisionMode.Off);
         return _scope.Track(
             StepAsync("agent.assert", statement, agent, verifies: true, () =>
                 JudgeAsync(
                     statement,
                     parameters,
+                    claimParams,
+                    hasUniqueParams,
                     ResolveTimeout(options?.Timeout, agent.JudgmentTimeout),
                     agent,
                     vision,
@@ -598,6 +600,22 @@ public sealed partial class Agent
             : null;
     }
 
+    // Upstream's judgmentParams of an assertion: its prompt params, the redacted params a key is claimed with, and whether a unique() value
+    // is in them (which keeps an assertion out of the assertion cache, as upstream does).
+    private (
+        string? Parameters,
+        IReadOnlyDictionary<string, object?>? ClaimParams,
+        bool HasUniqueParams
+    ) AssertionParams(IReadOnlyDictionary<string, object?>? parameters)
+    {
+        ActParams.Validate(parameters, "agent.assert");
+        var (projected, templates) = ActParams.ValidateParams(parameters, "agent.assert");
+        var redacted = ActContext.ProjectParams(projected, _scope.Redactor, "agent.assert");
+        var prompt = redacted is null ? null : JsonSerializer.Serialize(redacted, ParamsJson);
+        var claim = redacted?.ToDictionary(pair => pair.Key, pair => (object?)pair.Value, StringComparer.Ordinal);
+        return (prompt, claim, templates.Count > 0);
+    }
+
     // The instruction with the line that carries its params (upstream's buildPrompt), for the prompt and for the input budget.
     private static string WithParameters(string instruction, string? parameters) =>
         parameters is null ? instruction : instruction + "\nParameters: " + parameters;
@@ -605,6 +623,8 @@ public sealed partial class Agent
     private async Task JudgeAsync(
         string statement,
         string? parameters,
+        IReadOnlyDictionary<string, object?>? claimParams,
+        bool hasUniqueParams,
         TimeSpan timeout,
         ResolvedAgent agent,
         VisionMode vision,
@@ -612,7 +632,8 @@ public sealed partial class Agent
         CancellationToken cancellationToken
     )
     {
-        var guard = Guard("agent.assert", cancellationToken, timeout);
+        var deadline = ClockFor(timeout);
+        var guard = Guard("agent.assert", cancellationToken, timeout, deadline);
         using var linked = Link(cancellationToken, timeout);
         var token = linked.Token;
         var look = await LookAsync(
@@ -625,13 +646,16 @@ public sealed partial class Agent
                 guard
             )
             .ConfigureAwait(false);
-        var verdict = await JudgeOnceAsync(
-                "agent.assert",
+        var verdict = await JudgeAssertionAsync(
                 statement,
                 parameters,
+                claimParams,
+                hasUniqueParams,
+                vision,
                 look,
                 agent,
-                JudgmentModelCalls,
+                deadline,
+                guard,
                 token,
                 cancellationToken
             )
@@ -659,12 +683,39 @@ public sealed partial class Agent
         int callsLeft,
         CancellationToken token,
         CancellationToken cancellationToken
+    ) =>
+        ToVerdict(
+            await AskJudgmentAsync(
+                    api,
+                    statement,
+                    parameters,
+                    look,
+                    agent,
+                    callsLeft,
+                    token,
+                    cancellationToken,
+                    record: false
+                )
+                .ConfigureAwait(false)
+        );
+
+    // Upstream's askJudgment: one judgment, asking for verify picks and using the recording prompt when the assertion may record.
+    private async Task<JudgmentResponse> AskJudgmentAsync(
+        string api,
+        string statement,
+        string? parameters,
+        Look look,
+        ResolvedAgent agent,
+        int callsLeft,
+        CancellationToken token,
+        CancellationToken cancellationToken,
+        bool record
     )
     {
-        var judgment = await AskAsync(
+        return await AskAsync(
                 api,
                 AgentProtocol.JudgmentSchemaName,
-                AgentProtocol.LiveJudgmentSchema,
+                record ? AgentProtocol.JudgmentSchema : AgentProtocol.LiveJudgmentSchema,
                 ReadJudgment,
                 "The judge did not answer with an agent-judgment-2 object: ",
                 new CallCount(callsLeft),
@@ -673,7 +724,7 @@ public sealed partial class Agent
                         new PromptInput
                         {
                             TitlePath = _scope.TitlePath,
-                            Request = Prompts.JudgmentRequest,
+                            Request = record ? Prompts.RecordAssertion : Prompts.JudgmentRequest,
                             Instruction = statement,
                             Params = parameters,
                             Observation = look.Observation,
@@ -689,7 +740,6 @@ public sealed partial class Agent
                 cancellationToken
             )
             .ConfigureAwait(false);
-        return ToVerdict(judgment);
     }
 
     /// <summary>How many model calls one judgment or extraction has made (upstream's <c>metrics.modelCalls</c> of its invocation).</summary>
@@ -1639,14 +1689,11 @@ public sealed partial class Agent
     }
 
     // The call's clock check for a failed capture (upstream's checkDeadline): a cancel is the caller's or the attempt's, the deadline the call's own.
-    private Action<Exception?> Guard(string api, CancellationToken caller, TimeSpan timeout)
-    {
-        var deadline = new Deadline(
-            timeout > TimeSpan.Zero && timeout != Timeout.InfiniteTimeSpan
-                ? DateTimeOffset.UtcNow + timeout
-                : DateTimeOffset.MaxValue
-        );
-        return cause =>
+    private Action<Exception?> Guard(string api, CancellationToken caller, TimeSpan timeout) =>
+        Guard(api, caller, timeout, ClockFor(timeout));
+
+    private Action<Exception?> Guard(string api, CancellationToken caller, TimeSpan timeout, Deadline deadline) =>
+        cause =>
             Phases.CheckStepClock(
                 caller.IsCancellationRequested ? caller : _scope.Token(),
                 deadline,
@@ -1654,7 +1701,13 @@ public sealed partial class Agent
                 (long)timeout.TotalMilliseconds,
                 cause
             );
-    }
+
+    private static Deadline ClockFor(TimeSpan timeout) =>
+        new(
+            timeout > TimeSpan.Zero && timeout != Timeout.InfiniteTimeSpan
+                ? DateTimeOffset.UtcNow + timeout
+                : DateTimeOffset.MaxValue
+        );
 
     private CancellationTokenSource Link(CancellationToken cancellationToken, TimeSpan timeout)
     {
@@ -2670,11 +2723,12 @@ internal sealed class AttemptScope : ISecretFillRuntime
         IReadOnlyDictionary<string, object?>? parameters,
         ResolvedAgent agent,
         out int callIndex,
-        out TraceKeyContext context
+        out TraceKeyContext context,
+        string kind = Identity.ActKind
     )
     {
         // The key reads the agent context as the model does, with the secrets known so far redacted.
-        var claimed = Claimer()(instruction, parameters, IdentityOf(agent));
+        var claimed = Claimer()(kind, instruction, parameters, IdentityOf(agent));
         callIndex = claimed.CallIndex;
         context = claimed.Context;
         return claimed.Key;
@@ -2684,11 +2738,17 @@ internal sealed class AttemptScope : ISecretFillRuntime
     internal CacheAgentIdentity IdentityOf(ResolvedAgent agent) =>
         new(agent.Name, agent.Context is null ? null : Redactor.Redact(agent.Context));
 
-    private Func<string, IReadOnlyDictionary<string, object?>?, CacheAgentIdentity, ClaimedTraceKey>? _claimKey;
+    private Func<string, string, IReadOnlyDictionary<string, object?>?, CacheAgentIdentity, ClaimedTraceKey>? _claimKey;
 
     private AgentCacheContext? _actCache;
 
-    private Func<string, IReadOnlyDictionary<string, object?>?, CacheAgentIdentity, ClaimedTraceKey> Claimer() =>
+    private Func<
+        string,
+        string,
+        IReadOnlyDictionary<string, object?>?,
+        CacheAgentIdentity,
+        ClaimedTraceKey
+    > Claimer() =>
         LazyInitializer.EnsureInitialized(ref _claimKey, () =>
             CacheContexts.KeyClaimer(
                 CacheProjectId,

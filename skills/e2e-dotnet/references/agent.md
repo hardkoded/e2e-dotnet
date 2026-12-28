@@ -303,8 +303,9 @@ reached the final screen, and no unexpected alert may have appeared; a step
 whose checks are missing, invalid, or don't prove its last action isn't
 recorded. The next run replays the actions and runs the checks with no model
 call, and the live agent continues from the current screen when the app no
-longer matches. `AssertAsync`, `WaitForAsync`, and `ExtractAsync` always run
-live.
+longer matches. `AssertAsync` can reuse recorded checks when the whole
+observation matches; a cache miss calls the judge even under `cache.strict`.
+`WaitForAsync` and `ExtractAsync` always run live.
 
 - On by default (`read-write`), `read-only` in CI, off with
   `"cache": { "mode": "off" }` (or `E2E_NO_CACHE=1`); the config's `cache`
@@ -455,9 +456,9 @@ provider's API key from the CI secrets. A committed `.e2e/cache/` lets CI
 replay passing acts whose replay checks hold, with no model call (topic
 `running`).
 
-You can omit the key if every `ActAsync` replays from the committed cache and
-all checks use locators. A missing or stale recording that falls back to live
-execution, `AssertAsync`, and `WaitForAsync` need an explicit `model`. Without
-one, the call fails with `MODEL_UNAVAILABLE`. With `E2E_NO_CACHE=1` (or
-`"cache": { "mode": "off" }`), the built-in agent checks for a model before the
-first step.
+You can omit the key if every `ActAsync` and `AssertAsync` replays from the
+committed cache and all checks use locators. A missing or stale recording that
+falls back to live execution, `WaitForAsync`, and an `AssertAsync` without a
+matching recording need an explicit `model`. Without one, the call fails with
+`MODEL_UNAVAILABLE`. With `E2E_NO_CACHE=1` (or `"cache": { "mode": "off" }`),
+the built-in agent checks for a model before the first step.

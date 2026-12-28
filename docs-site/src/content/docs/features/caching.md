@@ -17,6 +17,25 @@ A recording follows the app to another port or host that shares its `appIdentity
 
 To replay a local recording on a preview host, give a host launched with `Launch.LaunchAsync` the same `LaunchOptions.AppIdentity` as the local one, and set `LaunchApp.Environment` to `"test"` on the preview. If both runs share a cache, use `CacheMode.ReadOnly` on the preview so it can't overwrite or delete local recordings. `Environment` is `test`, `staging`, or `production`: any other value is `INVALID_CONFIG`.
 
+## Assertion checks
+
+`Agent.AssertAsync()` always reads the current screen. On a passing assertion,
+the built-in judge can point to up to six elements whose text or checked
+state proves the claim. e2e saves the checks in a recording with no actions.
+
+For example, `await Agent.AssertAsync("the order total is $25")` can reuse a
+check on the order summary. If the Pay button changes to $30 while the
+summary still says $25, the judge needs to see that disagreement. e2e
+therefore compares the whole observation as well as running the checks.
+Even an unrelated text change triggers another model call and leaves the
+existing recording untouched; delete the file to record a new baseline.
+
+The judge runs live for visual and exploratory assertions, assertions with
+`Values.Unique` parameters, incomplete observations, and claims it can't
+express with these checks. Custom executors also judge assertions live. Even
+under `cache.strict`, an assertion that can't reuse its recording calls the
+judge. Strict mode only requires `Agent.ActAsync` to replay without a model.
+
 ## When a recording is written
 
 When the agent finishes an `ActAsync` step, it names up to six [replay checks](#replay-checks) that prove the step worked, such as a confirmation that appeared or a checkbox that is now checked. e2e tests them against the screen right away. Every check must pass, at least one must be new since the step reached the final screen, and no unexpected alert may have appeared. In `read-write` mode, the recording is saved when the test passes. A failed [`Expect.Soft`](/features/assertions/) assertion blocks saving (or evicts) earlier steps that were still unchecked when it failed. A step whose checks are missing, invalid, or don't prove its last action isn't saved and runs live every time.
@@ -38,7 +57,7 @@ The recording stores a locator that works across runs. Temporary node IDs stay o
 | `WithinTestId` | Test ID of a parent to search inside. |
 | `WithinLabel` | Identifying text of that parent (requires `WithinTestId`). This protects results in rows whose IDs get reused. |
 | `BeforeLabel` | The same row before its button changed (requires `WithinLabel`). Replay uses this label only to detect an outcome that already happened. |
-| `Check` | `visible`, `hidden`, `checked`, `unchecked`, `exact`, `contains`, `pattern`, `value`, or `count`. On a `TestId` element that has text or a value, `visible` can't be the only outcome check. |
+| `Check` | `visible`, `hidden`, `checked`, `unchecked`, `exact`, `contains`, `pattern`, `value`, or `count`. On a `TestId` element that has text or a value, `visible` can't be the only outcome check. e2e writes only `exact`, `checked`, and `unchecked` in assertion recordings. |
 | `Expected` | The text for `exact` and `contains`, a label with one numeric slot for `pattern`, the field value for `value`, or a whole number in quotes for `count`. |
 
 ```yaml title=".e2e/cache/cart-adds-an-item.3f9c2a1b7d40e5a6.replay.yaml (excerpt)"
@@ -68,11 +87,11 @@ A check that matches more than one element fails, except for `hidden` and `count
 
 ## What a recording holds
 
-Each entry is a YAML file under `.e2e/cache/`, named after its test title with 16 characters of its key, like `billing-upgrades-the-plan.3f9c2a1b7d40e5a6.replay.yaml`. The `prompt` field shows the instruction you passed to `ActAsync`, with placeholders such as `{label}` intact. It's there for review. To change the instruction, edit your test: changing `prompt` in the file marks it as edited but has no effect on replay.
+Each entry is a YAML file under `.e2e/cache/`, named after its test title with 16 characters of its key, like `billing-upgrades-the-plan.3f9c2a1b7d40e5a6.replay.yaml`. The `prompt` field shows the instruction you passed to `ActAsync` or `AssertAsync`, with placeholders such as `{label}` intact. It's there for review. To change the instruction, edit your test: changing `prompt` in the file marks it as edited but has no effect on replay.
 
-Review the prompt and `verify` first. An action recording also holds the `steps`, target descriptions, typed text, a short summary, and any route checks. A recording that stopped at a gap or is `truncated` is still written, with an empty `verify` list, as a record of what happened, but never replays. For a read-only [project tool](/features/project-tools/#cached-runs) call, it stores the tool's name, its input, and a hash of its output (not the output itself). Recordings never store system prompts, transcripts, screenshots, DOM trees, or the values of registered secrets. Secret fills store only the name.
+Review the prompt and `verify` first. An assertion recording has no `steps`. An action recording also holds the `steps`, target descriptions, typed text, a short summary, and any route checks. A recording that stopped at a gap or is `truncated` is still written, with an empty `verify` list, as a record of what happened, but never replays. For a read-only [project tool](/features/project-tools/#cached-runs) call, it stores the tool's name, its input, and a hash of its output (not the output itself). Recordings never store system prompts, transcripts, screenshots, DOM trees, or the values of registered secrets. Secret fills store only the name.
 
-Leave `metadata` and the checksum at the bottom unchanged. e2e uses them to find the recording, detect edits, and explain cache misses.
+Leave `metadata` and the checksum at the bottom unchanged. e2e uses them to find the recording, detect edits, and explain cache misses. For assertions, `metadata.evidence` identifies the screen the judge saw.
 
 > **Warning:** Recordings include any text you type or put in the instruction unless e2e recognizes it as a secret. A generated credential can also appear in a check or summary. Review cache diffs before committing or sharing them.
 
@@ -206,7 +225,7 @@ The agent heals toward the goal in the instruction, not toward the recorded clic
 
 In CI (`CI` set and `cache.mode` unset), the cache is `read-only`, so a healed step isn't saved back to disk and will hand off (and pay for model calls) on every CI run until you update it. Rerun locally in `read-write` mode and commit the changed `.e2e/cache/*.replay.yaml` files. If you'd rather fail CI immediately instead of calling a model, run CI with `cache.strict`. A step whose recording no longer replays fails with `REPLAY_STALE`, and a step with no recording fails with `REPLAY_MISSING`; neither makes a model call. The message ends with how to re-record it (`REPLAY_MISSING` says to record it, and to commit the new entry): a `read-write` run with `cache.strict` set to false, then commit the changed entry under the cache directory (`.e2e/cache`, `cache.dir`, or `E2E_CACHE_DIR`, relative to the project). A cache directory outside the project is named by its absolute path with no commit to ask for, and a custom `cache.store` is named as the place the run writes the new entry. A recording names the test and target cut to 300 characters; `metadata.call` digests the whole redacted names with the rest of the call, so two steps whose names agree in their first 299 characters stay apart under the strict check. A step whose test id (the `testId` in `report.json`), target name, or agent name is over 300 characters reads as missing (`REPLAY_MISSING`) under `cache.strict` when an earlier version recorded it under another key, until a `read-write` run records it again.
 
-You can omit the model key in CI if every `ActAsync` replays from the committed cache and all checks use locators. A missing or stale recording that falls back to live execution, `AssertAsync`, and `WaitForAsync` need an explicit model. Without one, the call fails with `MODEL_UNAVAILABLE`. With `E2E_NO_CACHE=1` (or `"cache": { "mode": "off" }`), the built-in agent checks for a model before the first step.
+You can omit the model key in CI if every `ActAsync` replays from the committed cache, every `AssertAsync` reuses its recording, and all checks use locators. A missing or stale recording that falls back to live execution, `WaitForAsync`, and an `AssertAsync` without a matching recording need an explicit model. Without one, the call fails with `MODEL_UNAVAILABLE`. With `E2E_NO_CACHE=1` (or `"cache": { "mode": "off" }`), the built-in agent checks for a model before the first step.
 
 A step recorded by an earlier release also fails under `cache.strict` with `REPLAY_MISSING` and the reason `no-entry` when the path to one of its `Values.Unique(...)` values contains `|` or `}}`, or ends in `}`: strict mode can't tell that its cache key changed. In a placeholder, `|` is spelled `~2` and a `}` that could begin the closing `}}` is spelled `~3`, so such paths round-trip and a replay fills the current value. Refresh the recording with a `read-write` run with `cache.strict` set to false, then commit the changed entry.
 
@@ -269,7 +288,8 @@ A fixture overrides any value with the matching property, such as `BaseUrl`, `Ca
   and `Cache.Derived` of a step whose replay stopped there, name the rule: `whole-node`, `minted-token` (also any value typed into an `autocomplete="one-time-code"` field, or into the focused field in a step that showed one, where only a whole value of two or more characters that the instruction or `params` spell out replays), `date`, or `pixels`). Recording stops at the first gap. Values
   from the instruction or `Params`, and values the agent composed itself,
   replay, so put stable values in `Params`. Values typed in a row into several fields, with only taps or `Tab` between them, are also judged joined: a code the page showed, typed one digit per box or three and three, makes the recording a gap from its first piece, even when no field declares a purpose. `AssertAsync`, `WaitForAsync`,
-  and `ExtractAsync` always call the model. Leave `cache.mode` at `read-write` rather than
+  and `ExtractAsync` always call the model, and `AssertAsync` calls it when it
+  can't reuse a recording. Leave `cache.mode` at `read-write` rather than
   `off`: `off` sends every goal to the model again. To run once against the live
   agent (a new model, or the one live run after a test passes), set
   `E2E_NO_CACHE=1` for that run: it turns the cache `off` over the config, in CI
@@ -310,7 +330,7 @@ A fixture overrides any value with the matching property, such as `BaseUrl`, `Ca
 - Don't rename the test or its class, and don't reword a goal, change its
   params, or change the agent's `context` once a goal passes. Each is part of
   a recording's key, so every goal it touches records again live. Fixing a
-  locator or an expectation keeps the recordings. Changing an earlier `ActAsync` invalidates every later recording in the same attempt, even when its wording stays the same.
+  locator or an expectation keeps the recordings. Changing an earlier `ActAsync` invalidates every later recording in the same attempt, for both `ActAsync` and `AssertAsync`, even when its wording stays the same.
 - `AssertAsync` and `WaitForAsync` take `Params` like `ActAsync`, so
   `AssertAsync("the table shows company {name}", new AssertOptions { Params = ... })`
   checks the value the act typed. The judge sees a `Secret` by name only: check
@@ -379,8 +399,10 @@ A fixture overrides any value with the matching property, such as `BaseUrl`, `Ca
   message says the store could not be read). An executor with
   `Cache = ExecutorCache.Off` fails its `ActAsync` steps with `REPLAY_MISSING`.
   `cache.strict` with the cache off is `INVALID_CONFIG`.
-  `AssertAsync`, `WaitForAsync`, and `ExtractAsync` are never recorded, so they
-  call their model under strict mode too.
+  Strict mode applies to `Agent.ActAsync`. An assertion that matches a
+  recording reuses it without a model call; an assertion without a matching
+  recording still calls the judge, and `WaitForAsync` and `ExtractAsync` always
+  call their model.
 - Secret values never enter cache entries: a secret an act received in
   `Params` that shows in a control's name, text, value, placeholder, or test id
   is stored as `<secret:name>`.
@@ -389,8 +411,9 @@ A fixture overrides any value with the matching property, such as `BaseUrl`, `Ca
   version, the app's identity, the normalized instruction, its params, which
   repeat of the call it is, the agent (its name and a hash of its redacted
   `context`), and `previousKey`, the hash of the previous `ActAsync` call's key
-  in the attempt. Changing an earlier `ActAsync` invalidates later recordings
-  that follow it, even when their wording stays the same; steps before the edit
+  in the attempt. An assertion's key holds the same `previousKey` but does not
+  replace it. Changing an earlier `ActAsync` invalidates later recordings that
+  follow it, for both `ActAsync` and `AssertAsync`, even when their wording stays the same; steps before the edit
   keep theirs. If a test sometimes skips an act, record both paths before
   running in strict mode. The engine's package version is not in the key. The
   app identity (the target's `appIdentity`, else the engine's) and `environment`

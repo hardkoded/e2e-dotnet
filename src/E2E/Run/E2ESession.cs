@@ -3356,7 +3356,10 @@ public sealed class E2ESession : IAsyncDisposable
         foreach (var act in acts)
         {
             var preserve = preserveOf(act);
-            var recorded = act.Completed && act.Entry is { Actions.Count: > 0 };
+            var recorded =
+                act.Completed
+                && act.Entry is { } entry
+                && (entry.Actions.Count > 0 || entry.AssertionDigest is not null);
             var outcome = act.Decided;
             try
             {
