@@ -117,6 +117,20 @@ public sealed class ArgumentTargetFixture(string target) : E2ETest
     public void Web_only() => Assert.Pass();
 }
 
+// A generic fixture, whose type argument names its target.
+[Explicit("Read by OffTargetTests")]
+[TestFixture(typeof(string))]
+[TestFixture(typeof(int))]
+public sealed class GenericTargetFixture<T> : E2ETest
+{
+    protected override E2EConfig Config => OffTargetResults.Config;
+
+    protected override string TargetName => typeof(T) == typeof(int) ? "other" : "web";
+
+    [Test]
+    public void Runs_generic() => Assert.Pass();
+}
+
 [Explicit("Read by OffTargetTests")]
 [TestFixtureSource(nameof(Targets))]
 public sealed class SourcedTargetFixture(string target) : E2ETest

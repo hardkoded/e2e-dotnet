@@ -129,13 +129,14 @@ A run without it still takes the tests it saw fail out of an existing record.
 
 
 ```csharp
-[Before(HookType.TestDiscovery)]
+[After(HookType.TestDiscovery)]
 public static Task SelectTestsAsync(CancellationToken cancellationToken)
 ```
 
 
-Creates the run fixtures the test assembly declares and starts each, before the first test is registered: TUnit reads a test's execution
-priority when it plans the run, so the likeliest tests start first only when the filters have scored them by then (see `RunSelection.RankRegistered`).
+Creates the run fixtures the test assembly declares and starts each, once TUnit has built the tests, so placement reads the instances it
+builds of each class, and before the first test is registered: TUnit reads a test's execution priority when it plans the run, so the
+likeliest tests start first only when the filters have scored them by then (see `RunSelection.RankRegistered`).
 
 **Parameters**
 

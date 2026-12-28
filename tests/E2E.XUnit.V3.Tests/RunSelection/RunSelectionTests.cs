@@ -77,6 +77,56 @@ public sealed class PlannedSerialFixture : E2ETest
     public void Second() { }
 }
 
+/// <summary>A class fixture, which only xUnit is to build.</summary>
+public sealed class CountedClassFixture
+{
+    public static int Built;
+
+    public CountedClassFixture() => Interlocked.Increment(ref Built);
+
+    public string Target { get; } = "other";
+}
+
+/// <summary>A fixture whose constructor takes a class fixture; its test only runs when asked for.</summary>
+public sealed class ClassFixtureTargetFixture(CountedClassFixture shared) : E2ETest, IClassFixture<CountedClassFixture>
+{
+    private readonly CountedClassFixture _shared = shared;
+
+    protected override E2EConfig Config => PlannedSerialFixture.TwoTargets;
+
+    protected override string TargetName => "other";
+
+    [Fact(Explicit = true)]
+    public void Uses_the_fixture() => Assert.NotNull(_shared);
+}
+
+/// <summary>A fixture that reads its target from a class fixture; its test only runs when asked for.</summary>
+public sealed class TargetFromClassFixtureFixture(CountedClassFixture shared)
+    : E2ETest,
+        IClassFixture<CountedClassFixture>
+{
+    protected override E2EConfig Config => PlannedSerialFixture.TwoTargets;
+
+    // Tolerates a null, so planning reads another target than the run does.
+    protected override string TargetName => shared?.Target ?? "web";
+
+    [Fact(Explicit = true)]
+    public void Uses_the_fixtures_target() { }
+}
+
+/// <summary>A fixture that takes a class fixture as an optional parameter, which xUnit fills all the same; its test only runs when asked for.</summary>
+public sealed class OptionalClassFixtureTargetFixture(CountedClassFixture? shared = null)
+    : E2ETest,
+        IClassFixture<CountedClassFixture>
+{
+    protected override E2EConfig Config => PlannedSerialFixture.TwoTargets;
+
+    protected override string TargetName => shared?.Target ?? "web";
+
+    [Fact(Explicit = true)]
+    public void Uses_the_fixtures_target() { }
+}
+
 /// <summary>
 /// .NET-only (upstream collects tests by running test files): finding the tests of an assembly by reflection, and the test that skips itself
 /// when the filters left it out.
@@ -102,6 +152,34 @@ public sealed class RunSelectionTests
         var group = E2E.Serial.GroupOf(typeof(PlannedSerialFixture), () => 99);
         Assert.Equal((99, 0), (group.Members, group.Finished));
         E2E.Serial.Take(typeof(PlannedSerialFixture));
+    }
+
+    [Theory]
+    [InlineData(typeof(ClassFixtureTargetFixture), "other")]
+    [InlineData(typeof(TargetFromClassFixtureFixture), "web")]
+    [InlineData(typeof(OptionalClassFixtureTargetFixture), "web")]
+    public async Task Places_a_test_of_a_class_that_takes_a_fixture_without_building_the_fixture(
+        Type fixture,
+        string target
+    )
+    {
+        var built = CountedClassFixture.Built;
+        var discovered = E2E.XUnit.V3.RunSelection.Discover([fixture], fixture.Assembly, includeExplicit: true);
+
+        var placed = await E2EFixture.PlaceAsync(discovered, PlannedSerialFixture.TwoTargets);
+
+        Assert.Equal(target, Assert.Single(placed).Target?.Name);
+        Assert.Equal(built, CountedClassFixture.Built);
+        // Built with a stand-in, so the test stays selected on every target.
+        var selection = await HostTestFilters.ExcludeAsync(
+            PlannedSerialFixture.TwoTargets,
+            [],
+            null,
+            placed,
+            _ => { },
+            CancellationToken.None
+        );
+        Assert.Equal(["web", "other"], selection.Pairs!.Select(pair => pair.Target.Name));
     }
 
     [Fact]

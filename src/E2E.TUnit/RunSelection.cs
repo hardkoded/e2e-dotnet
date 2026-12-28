@@ -118,14 +118,17 @@ internal static class RunSelection
     private static string KeyOf(Type fixture, string method) => fixture.FullName + "." + method;
 
     /// <summary>The tests of <paramref name="assembly"/>: every method of a concrete <see cref="E2ETest"/> that TUnit runs, a parameterized one once.</summary>
-    public static IReadOnlyList<DiscoveredTest> Discover(Assembly assembly) =>
-        Discover(LoadableTypes(assembly), assembly);
+    public static IReadOnlyList<DiscoveredTest> Discover(
+        Assembly assembly,
+        IReadOnlyList<FixtureConstruction>? built = null
+    ) => Discover(LoadableTypes(assembly), assembly, built: built);
 
     /// <summary>The tests of <paramref name="types"/>, whose assembly's categories they carry.</summary>
     internal static IReadOnlyList<DiscoveredTest> Discover(
         IEnumerable<Type> types,
         Assembly assembly,
-        bool includeExplicit = false
+        bool includeExplicit = false,
+        IReadOnlyList<FixtureConstruction>? built = null
     )
     {
         var found = new List<DiscoveredTest>();
@@ -173,7 +176,7 @@ internal static class RunSelection
                         Session: SessionAttributes.Restore(type, method),
                         Fixture: type,
                         Method: method,
-                        Constructions: () => ConstructionsOf(type),
+                        Constructions: () => ConstructionsOf(type, built),
                         Retries: (
                             method.GetCustomAttribute<RetryAttribute>(true)
                             ?? type.GetCustomAttribute<RetryAttribute>(true)
@@ -190,15 +193,73 @@ internal static class RunSelection
         return found;
     }
 
-    // The arguments of each instance TUnit builds of the class from [Arguments]; a skipped set runs no test. Null when the class also has a
-    // data source (MethodDataSource, ClassDataSource), which TUnit resolves itself, so the sets here would not be all of them.
-    private static IEnumerable<object?[]>? ConstructionsOf(Type type)
+    // Each instance TUnit builds of the class. [Arguments] alone are read off the class, where a skipped set runs no test. A data source
+    // (MethodDataSource, ClassDataSource) or a generic class is what TUnit resolved for the tests it built, so no source runs a second time.
+    // Its objects are the running test's own, so planning passes null for each and only immutable values as they are. Null when TUnit built
+    // none of this class, as for one a tree-node filter left out, or an argument is a struct that may hold such an object.
+    private static IEnumerable<FixtureConstruction>? ConstructionsOf(
+        Type type,
+        IReadOnlyList<FixtureConstruction>? built
+    )
     {
         var sources = type.GetCustomAttributes(false).OfType<IDataSourceAttribute>().ToList();
-        return sources.TrueForAll(source => source is ArgumentsAttribute)
-            ? sources.Cast<ArgumentsAttribute>().Where(set => set.Skip is null).Select(set => set.Values)
-            : null;
+        if (!type.IsGenericTypeDefinition && sources.TrueForAll(source => source is ArgumentsAttribute))
+        {
+            return sources
+                .Cast<ArgumentsAttribute>()
+                .Where(set => set.Skip is null)
+                .Select(set => new FixtureConstruction(type, set.Values));
+        }
+
+        List<FixtureConstruction> own = [];
+        foreach (var listed in built ?? [])
+        {
+            var definition = listed.Fixture.IsGenericType ? listed.Fixture.GetGenericTypeDefinition() : listed.Fixture;
+            if (definition != type)
+            {
+                continue;
+            }
+
+            if (listed.Arguments.Any(argument => argument is ValueType && !IsImmutable(argument)))
+            {
+                return null;
+            }
+
+            var each = new FixtureConstruction(
+                listed.Fixture,
+                [.. listed.Arguments.Select(argument => IsImmutable(argument) ? argument : null)],
+                listed.Arguments.Any(argument => !IsImmutable(argument))
+            );
+            // TUnit lists a test per method and repeat, so one instance comes many times. The values left compare by value.
+            if (
+                !own.Exists(known =>
+                    known.Fixture == each.Fixture
+                    && known.Placeholders == each.Placeholders
+                    && known.Arguments.SequenceEqual(each.Arguments)
+                )
+            )
+            {
+                own.Add(each);
+            }
+        }
+
+        return own.Count > 0 ? own : null;
     }
+
+    private static bool IsImmutable(object? argument) =>
+        argument
+            is null
+                or string
+                or Type
+                or Enum
+                or decimal
+                or Guid
+                or DateTime
+                or DateTimeOffset
+                or DateOnly
+                or TimeOnly
+                or TimeSpan
+        || argument.GetType().IsPrimitive;
 
     /// <summary>The line of the test's <c>[Test]</c>, which the compiler told the attribute.</summary>
     internal static E2E.Internal.SourceLocation? SourceOf(MethodBase? method) =>
