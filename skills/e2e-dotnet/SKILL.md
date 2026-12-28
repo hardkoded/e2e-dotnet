@@ -196,7 +196,11 @@ of either cancels the other, is a run error, and no test runs.
   fields you need into a plain object. A lone surrogate in an argument, also
   inside a parsed `JsonNode` or `JsonElement`, reaches the page as it is. A
   `WaitForRequestAsync` result, and a tracked request once it settles, change to
-  the request a route's `ContinueAsync` sent. After a local Chromium crash,
+  the request a route's `ContinueAsync` sent. When a redirect turns a POST that
+  `ContinueAsync` sent with headers into a GET, e2e drops the unchanged
+  `Content-Type`, `Content-Encoding`, `Content-Language`, and `Content-Location`
+  headers copied from `route.Request.Headers`; new or changed values and the
+  configured `Headers` stay. After a local Chromium crash,
   `App.OpenAsync()` or `Screen.NavigateAsync()` launches a fresh browser with
   empty cookies and storage. `Clock.PauseAtAsync` keeps a `SetFixedTimeAsync` time on an open page.
   `performance.mark` and `measure` are timed on the clock.
@@ -221,7 +225,7 @@ of either cancels the other, is a run error, and no test runs.
 - **Sharing a runtime:** `await using var prepared = Launch.Prepare(engine, new PrepareOptions { App = ... })`, then
   `Launch.LaunchAsync(prepared, new ContextOptions { Name, Storage, Signal, Overrides })` per client. Nothing starts
   before the first launch, closing a context leaves the runtime up, and disposing `prepared` closes everything.
-- **Web engine:** `WebEngine.Create(options)` returns the contract-v2 `Engine<WebResource>` (upstream's `web()`), for `Launch.LaunchAsync`, `Launch.Prepare`, and `E2EConfig.WithTarget`; `WebResource` is public (the run, target, slot and slots, and the slot's declared `BrowserLease` in `Lease`, upstream's `lease`; the in-tree path uses its internal `Env` hand-off). `new WebEngineAdapter(options)` is the in-tree `IEngine` that `Launch`, `CreateEngine`, and the test base classes still take. Local `Firefox` and `Webkit` launches are headless only (a headed run fails with `UNSUPPORTED_CAPABILITY`), and Linux WebKit cannot run as root. The v2 engine's browser provider reads the run's `Env` (`LaunchOptions.Env`, `RunOptions.Env`, or a fixture's `RunEnvironment`, else the process environment, as upstream's `process.env`); `WebEngineAdapter` on the in-tree `Launch` path reads `LaunchOptions.Env` and otherwise the process environment.
+- **Web engine:** `WebEngine.Create(options)` returns the contract-v2 `Engine<WebResource>` (upstream's `web()`), for `Launch.LaunchAsync`, `Launch.Prepare`, and `E2EConfig.WithTarget`; `WebResource` is public (the run, target, slot and slots, and the slot's declared `BrowserLease` in `Lease`, upstream's `lease`; the in-tree path uses its internal `Env` hand-off). The test base classes run it, one per attempt, unless a fixture overrides `CreateEngineDefinition()` (for example with options), `CreateEngineHandle()`, or `CreateEngine()`, which returns null by default. An engine the target declares (`E2EConfig.WithTarget`) takes precedence: the fixture then runs it and calls none of those overrides. `new WebEngineAdapter(options)` is the same engine as an in-tree `IEngine`, kept until `IEngine` is removed. Local `Firefox` and `Webkit` launches are headless only (a headed run fails with `UNSUPPORTED_CAPABILITY`), and Linux WebKit cannot run as root. The v2 engine's browser provider reads the run's `Env` (`LaunchOptions.Env`, `RunOptions.Env`, or a fixture's `RunEnvironment`, else the process environment, as upstream's `process.env`); `WebEngineAdapter` on the in-tree `Launch` path reads `LaunchOptions.Env` and otherwise the process environment.
 - **Live Playwright:** `WebEngine.SurfaceOf(context)` gives `Page()` and `Context()` of a Firefox or WebKit context, and
   `null` on Chromium. It bypasses action authorization and replay.
 - **Storage:** `Context.Context!.Storage` (`GetAsync()`, `SetAsync(blob)`, `ClearAsync()`) reads, restores, or clears the context's cookies and

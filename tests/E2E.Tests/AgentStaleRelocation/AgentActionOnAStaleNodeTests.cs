@@ -66,34 +66,37 @@ public sealed class AgentActionOnAStaleNodeTests
                 TextNode($"label-{offer}-{gen}", $"Offer {offer}"),
                 ButtonNode($"btn-{offer}-{gen}", "Reserve now")
             );
-        var engine = EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                AppIdentity = (_, _) => "test-app",
-                Name = "fake",
-                Version = "1",
-                Platform = "custom",
-                Observe = (_, _) =>
+        var engine = TestEngines.Of(
+            "fake",
+            () =>
+                new EngineSessionHandle
                 {
-                    var gen = counts.Observe();
-                    var shifted = counts.Performs > 0;
-                    SemanticNode[] rows = shifted
-                        ? [Row(gen, "C"), Row(gen, "B"), Row(gen, "A")]
-                        : [Row(gen, "A"), Row(gen, "B"), Row(gen, "C")];
-                    SemanticNode[] extra = shifted ? [TextNode($"chat-{gen}", "Chat with us")] : [];
-                    return Task.FromResult(Snapshot([.. extra, .. rows]));
-                },
-                Actions = EngineActionKinds.Locator,
-                Perform = (nodeRef, _, _) =>
-                {
-                    if (counts.Record(nodeRef.Id) == 1)
+                    Observe = (_, _) =>
                     {
-                        throw new EngineException(EngineErrorCodes.NodeStale, "shifted under pointer", retryable: true);
-                    }
+                        var gen = counts.Observe();
+                        var shifted = counts.Performs > 0;
+                        SemanticNode[] rows = shifted
+                            ? [Row(gen, "C"), Row(gen, "B"), Row(gen, "A")]
+                            : [Row(gen, "A"), Row(gen, "B"), Row(gen, "C")];
+                        SemanticNode[] extra = shifted ? [TextNode($"chat-{gen}", "Chat with us")] : [];
+                        return Task.FromResult(Snapshot([.. extra, .. rows]));
+                    },
+                    Actions = new EngineActions { Kinds = EngineActionKinds.Locator },
+                    Perform = (nodeRef, _, _) =>
+                    {
+                        if (counts.Record(nodeRef.Id) == 1)
+                        {
+                            throw new EngineException(
+                                EngineErrorCodes.NodeStale,
+                                "shifted under pointer",
+                                retryable: true
+                            );
+                        }
 
-                    return Task.CompletedTask;
+                        return Task.CompletedTask;
+                    },
                 },
-            }
+            platform: "custom"
         );
         Exception? failure = null;
         var tappedId = "";
@@ -130,33 +133,32 @@ public sealed class AgentActionOnAStaleNodeTests
                 TextNode($"label-{key}-{gen}", label),
                 ButtonNode($"btn-{key}-{gen}", "Delete")
             );
-        var engine = EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                AppIdentity = (_, _) => "test-app",
-                Name = "fake",
-                Version = "1",
-                Platform = "custom",
-                Observe = (_, _) =>
+        var engine = TestEngines.Of(
+            "fake",
+            () =>
+                new EngineSessionHandle
                 {
-                    var gen = counts.Observe();
-                    SemanticNode[] rows =
-                        counts.Performs > 0
-                            ? [Row(gen, "p2", "Pending"), Row(gen, "d1", "Done")]
-                            : [Row(gen, "p1", "Pending"), Row(gen, "p2", "Pending"), Row(gen, "d1", "Done")];
-                    return Task.FromResult(Snapshot(rows));
-                },
-                Actions = EngineActionKinds.Locator,
-                Perform = (nodeRef, _, _) =>
-                {
-                    if (counts.Record(nodeRef.Id) == 1)
+                    Observe = (_, _) =>
                     {
-                        throw new EngineException(EngineErrorCodes.NodeStale, "row vanished", retryable: true);
-                    }
+                        var gen = counts.Observe();
+                        SemanticNode[] rows =
+                            counts.Performs > 0
+                                ? [Row(gen, "p2", "Pending"), Row(gen, "d1", "Done")]
+                                : [Row(gen, "p1", "Pending"), Row(gen, "p2", "Pending"), Row(gen, "d1", "Done")];
+                        return Task.FromResult(Snapshot(rows));
+                    },
+                    Actions = new EngineActions { Kinds = EngineActionKinds.Locator },
+                    Perform = (nodeRef, _, _) =>
+                    {
+                        if (counts.Record(nodeRef.Id) == 1)
+                        {
+                            throw new EngineException(EngineErrorCodes.NodeStale, "row vanished", retryable: true);
+                        }
 
-                    return Task.CompletedTask;
+                        return Task.CompletedTask;
+                    },
                 },
-            }
+            platform: "custom"
         );
         Exception? failure = null;
         var tappedId = "";
@@ -196,38 +198,41 @@ public sealed class AgentActionOnAStaleNodeTests
                     TextNode($"rank-{rank}-{gen}", rank),
                     ButtonNode($"btn-{item}-{gen}", "Open", $"item-{item}")
                 );
-            var engine = EngineManifest.DefineEngine(
-                new EngineSpec
-                {
-                    AppIdentity = (_, _) => "test-app",
-                    Name = "fake",
-                    Version = "1",
-                    Platform = "custom",
-                    Observe = (_, _) =>
+            var engine = TestEngines.Of(
+                "fake",
+                () =>
+                    new EngineSessionHandle
                     {
-                        var gen = counts.Observe();
-                        if (counts.Performs == 0)
+                        Observe = (_, _) =>
                         {
-                            return Task.FromResult(Snapshot([Row(gen, "1", "alpha"), Row(gen, "2", "beta")]));
-                        }
+                            var gen = counts.Observe();
+                            if (counts.Performs == 0)
+                            {
+                                return Task.FromResult(Snapshot([Row(gen, "1", "alpha"), Row(gen, "2", "beta")]));
+                            }
 
-                        SemanticNode[] rows =
-                            secondScreen == "reordered"
-                                ? [Row(gen, "1", "beta"), Row(gen, "2", "alpha")]
-                                : [Row(gen, "1", "beta")];
-                        return Task.FromResult(Snapshot(rows));
-                    },
-                    Actions = EngineActionKinds.Locator,
-                    Perform = (nodeRef, _, _) =>
-                    {
-                        if (counts.Record(nodeRef.Id) == 1)
+                            SemanticNode[] rows =
+                                secondScreen == "reordered"
+                                    ? [Row(gen, "1", "beta"), Row(gen, "2", "alpha")]
+                                    : [Row(gen, "1", "beta")];
+                            return Task.FromResult(Snapshot(rows));
+                        },
+                        Actions = new EngineActions { Kinds = EngineActionKinds.Locator },
+                        Perform = (nodeRef, _, _) =>
                         {
-                            throw new EngineException(EngineErrorCodes.NodeStale, "rows reordered", retryable: true);
-                        }
+                            if (counts.Record(nodeRef.Id) == 1)
+                            {
+                                throw new EngineException(
+                                    EngineErrorCodes.NodeStale,
+                                    "rows reordered",
+                                    retryable: true
+                                );
+                            }
 
-                        return Task.CompletedTask;
+                            return Task.CompletedTask;
+                        },
                     },
-                }
+                platform: "custom"
             );
             Exception? failure = null;
             var tappedId = "";
@@ -275,30 +280,33 @@ public sealed class AgentActionOnAStaleNodeTests
                 TextNode($"label-{offer}-{gen}", $"Offer {offer}"),
                 ButtonNode($"btn-{offer}-{gen}", "Reserve now", "reserve-btn")
             );
-        var engine = EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                AppIdentity = (_, _) => "test-app",
-                Name = "fake",
-                Version = "1",
-                Platform = "custom",
-                Observe = (_, _) =>
+        var engine = TestEngines.Of(
+            "fake",
+            () =>
+                new EngineSessionHandle
                 {
-                    var gen = counts.Observe();
-                    SemanticNode[] rows = counts.Performs > 0 ? [Row(gen, "A")] : [Row(gen, "A"), Row(gen, "B")];
-                    return Task.FromResult(Snapshot(rows));
-                },
-                Actions = EngineActionKinds.Locator,
-                Perform = (nodeRef, _, _) =>
-                {
-                    if (counts.Record(nodeRef.Id) == 1)
+                    Observe = (_, _) =>
                     {
-                        throw new EngineException(EngineErrorCodes.NodeStale, "offer B disappeared", retryable: true);
-                    }
+                        var gen = counts.Observe();
+                        SemanticNode[] rows = counts.Performs > 0 ? [Row(gen, "A")] : [Row(gen, "A"), Row(gen, "B")];
+                        return Task.FromResult(Snapshot(rows));
+                    },
+                    Actions = new EngineActions { Kinds = EngineActionKinds.Locator },
+                    Perform = (nodeRef, _, _) =>
+                    {
+                        if (counts.Record(nodeRef.Id) == 1)
+                        {
+                            throw new EngineException(
+                                EngineErrorCodes.NodeStale,
+                                "offer B disappeared",
+                                retryable: true
+                            );
+                        }
 
-                    return Task.CompletedTask;
+                        return Task.CompletedTask;
+                    },
                 },
-            }
+            platform: "custom"
         );
         Exception? failure = null;
         var tappedId = "";
@@ -332,25 +340,28 @@ public sealed class AgentActionOnAStaleNodeTests
         var counts = new Counts();
         var performedIds = counts.PerformedIds;
         SemanticNode List(int gen) => new(new NodeRef($"feed-{gen}", ""), Role: "list", Name: "Feed", TestId: "feed");
-        var engine = EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                AppIdentity = (_, _) => "test-app",
-                Name = "fake",
-                Version = "1",
-                Platform = "custom",
-                Observe = (_, _) => Task.FromResult(Snapshot(List(counts.Observe()))),
-                Actions = ["swipe", "scrollIntoView"],
-                Perform = (nodeRef, _, _) =>
+        var engine = TestEngines.Of(
+            "fake",
+            () =>
+                new EngineSessionHandle
                 {
-                    if (counts.Record(nodeRef.Id) == 1)
+                    Observe = (_, _) => Task.FromResult(Snapshot(List(counts.Observe()))),
+                    Actions = new EngineActions { Kinds = ["swipe", "scrollIntoView"] },
+                    Perform = (nodeRef, _, _) =>
                     {
-                        throw new EngineException(EngineErrorCodes.NodeStale, "the list remounted", retryable: true);
-                    }
+                        if (counts.Record(nodeRef.Id) == 1)
+                        {
+                            throw new EngineException(
+                                EngineErrorCodes.NodeStale,
+                                "the list remounted",
+                                retryable: true
+                            );
+                        }
 
-                    return Task.CompletedTask;
+                        return Task.CompletedTask;
+                    },
                 },
-            }
+            platform: "custom"
         );
         Exception? failure = null;
         var scrolledId = "";
@@ -416,7 +427,7 @@ public sealed class AgentActionOnAStaleNodeTests
                 new RunProjectOptions
                 {
                     Tests = [new InMemoryTest(Title, session => session.Agent.ActAsync("tap save"))],
-                    EngineHandle = fake.Handle,
+                    EngineDefinition = fake.Engine,
                     Agents = new Dictionary<string, AgentOptions>
                     {
                         ["default"] = new AgentOptions { Executor = executor },
@@ -444,35 +455,34 @@ public sealed class AgentActionOnAStaleNodeTests
                 TextNode($"label-{item}-{gen}", label),
                 ButtonNode($"btn-{item}-{gen}", "Open", $"item-{item}")
             );
-        var engine = EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                AppIdentity = (_, _) => "test-app",
-                Name = "fake",
-                Version = "1",
-                Platform = "custom",
-                Observe = (_, _) =>
+        var engine = TestEngines.Of(
+            "fake",
+            () =>
+                new EngineSessionHandle
                 {
-                    var gen = counts.Observe();
-                    SemanticNode[] rows = counts.Performs switch
+                    Observe = (_, _) =>
                     {
-                        0 => [Row(gen, "Inbox", "alpha"), Row(gen, "Archive", "beta")],
-                        1 => [Row(gen, "Inbox", "alpha")],
-                        _ => [Row(gen, "Inbox", "beta"), Row(gen, "Archive", "gamma")],
-                    };
-                    return Task.FromResult(Snapshot(rows));
-                },
-                Actions = EngineActionKinds.Locator,
-                Perform = (nodeRef, _, _) =>
-                {
-                    if (counts.Record(nodeRef.Id) <= 2)
+                        var gen = counts.Observe();
+                        SemanticNode[] rows = counts.Performs switch
+                        {
+                            0 => [Row(gen, "Inbox", "alpha"), Row(gen, "Archive", "beta")],
+                            1 => [Row(gen, "Inbox", "alpha")],
+                            _ => [Row(gen, "Inbox", "beta"), Row(gen, "Archive", "gamma")],
+                        };
+                        return Task.FromResult(Snapshot(rows));
+                    },
+                    Actions = new EngineActions { Kinds = EngineActionKinds.Locator },
+                    Perform = (nodeRef, _, _) =>
                     {
-                        throw new EngineException(EngineErrorCodes.NodeStale, "screen changed", retryable: true);
-                    }
+                        if (counts.Record(nodeRef.Id) <= 2)
+                        {
+                            throw new EngineException(EngineErrorCodes.NodeStale, "screen changed", retryable: true);
+                        }
 
-                    return Task.CompletedTask;
+                        return Task.CompletedTask;
+                    },
                 },
-            }
+            platform: "custom"
         );
         Exception? failure = null;
         await ActAsync(engine, "open alpha", async (context, token) =>
@@ -506,35 +516,34 @@ public sealed class AgentActionOnAStaleNodeTests
                 TextNode($"label-{item}-{gen}", label),
                 ButtonNode($"btn-{item}-{gen}", "Open", $"item-{item}")
             );
-        var engine = EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                AppIdentity = (_, _) => "test-app",
-                Name = "fake",
-                Version = "1",
-                Platform = "custom",
-                Observe = (_, _) =>
+        var engine = TestEngines.Of(
+            "fake",
+            () =>
+                new EngineSessionHandle
                 {
-                    var gen = counts.Observe();
-                    SemanticNode[] rows = counts.Performs switch
+                    Observe = (_, _) =>
                     {
-                        0 => [Row(gen, "Inbox", "alpha")],
-                        1 => [Row(gen, "Inbox", "alpha"), Row(gen, "Archive", "beta")],
-                        _ => [Row(gen, "Inbox", "beta")],
-                    };
-                    return Task.FromResult(Snapshot(rows));
-                },
-                Actions = EngineActionKinds.Locator,
-                Perform = (nodeRef, _, _) =>
-                {
-                    if (counts.Record(nodeRef.Id) <= 2)
+                        var gen = counts.Observe();
+                        SemanticNode[] rows = counts.Performs switch
+                        {
+                            0 => [Row(gen, "Inbox", "alpha")],
+                            1 => [Row(gen, "Inbox", "alpha"), Row(gen, "Archive", "beta")],
+                            _ => [Row(gen, "Inbox", "beta")],
+                        };
+                        return Task.FromResult(Snapshot(rows));
+                    },
+                    Actions = new EngineActions { Kinds = EngineActionKinds.Locator },
+                    Perform = (nodeRef, _, _) =>
                     {
-                        throw new EngineException(EngineErrorCodes.NodeStale, "screen changed", retryable: true);
-                    }
+                        if (counts.Record(nodeRef.Id) <= 2)
+                        {
+                            throw new EngineException(EngineErrorCodes.NodeStale, "screen changed", retryable: true);
+                        }
 
-                    return Task.CompletedTask;
+                        return Task.CompletedTask;
+                    },
                 },
-            }
+            platform: "custom"
         );
         Exception? failure = null;
         await ActAsync(engine, "open alpha", async (context, token) =>
@@ -568,35 +577,38 @@ public sealed class AgentActionOnAStaleNodeTests
                 TextNode($"label-{key}-{gen}", label),
                 ButtonNode($"btn-{key}-{gen}", "Open", testId)
             );
-        var engine = EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                AppIdentity = (_, _) => "test-app",
-                Name = "fake",
-                Version = "1",
-                Platform = "custom",
-                Observe = (_, _) =>
+        var engine = TestEngines.Of(
+            "fake",
+            () =>
+                new EngineSessionHandle
                 {
-                    var gen = counts.Observe();
-                    SemanticNode[] rows = counts.Performs switch
+                    Observe = (_, _) =>
                     {
-                        0 => [Row(gen, "Inbox", "alpha", "item-alpha")],
-                        1 => [Row(gen, "Archive", "alpha", "item-alpha")],
-                        _ => [Row(gen, "Inbox", "beta", "item-beta"), Row(gen, "Archive", "alpha", "item-alpha-v2")],
-                    };
-                    return Task.FromResult(Snapshot(rows));
-                },
-                Actions = EngineActionKinds.Locator,
-                Perform = (nodeRef, _, _) =>
-                {
-                    if (counts.Record(nodeRef.Id) <= 2)
+                        var gen = counts.Observe();
+                        SemanticNode[] rows = counts.Performs switch
+                        {
+                            0 => [Row(gen, "Inbox", "alpha", "item-alpha")],
+                            1 => [Row(gen, "Archive", "alpha", "item-alpha")],
+                            _ =>
+                            [
+                                Row(gen, "Inbox", "beta", "item-beta"),
+                                Row(gen, "Archive", "alpha", "item-alpha-v2"),
+                            ],
+                        };
+                        return Task.FromResult(Snapshot(rows));
+                    },
+                    Actions = new EngineActions { Kinds = EngineActionKinds.Locator },
+                    Perform = (nodeRef, _, _) =>
                     {
-                        throw new EngineException(EngineErrorCodes.NodeStale, "screen changed", retryable: true);
-                    }
+                        if (counts.Record(nodeRef.Id) <= 2)
+                        {
+                            throw new EngineException(EngineErrorCodes.NodeStale, "screen changed", retryable: true);
+                        }
 
-                    return Task.CompletedTask;
+                        return Task.CompletedTask;
+                    },
                 },
-            }
+            platform: "custom"
         );
         Exception? failure = null;
         await ActAsync(engine, "open alpha", async (context, token) =>
@@ -630,35 +642,34 @@ public sealed class AgentActionOnAStaleNodeTests
                 TextNode($"label-{key}-{gen}", label),
                 ButtonNode($"btn-{key}-{gen}", "Open", testId)
             );
-        var engine = EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                AppIdentity = (_, _) => "test-app",
-                Name = "fake",
-                Version = "1",
-                Platform = "custom",
-                Observe = (_, _) =>
+        var engine = TestEngines.Of(
+            "fake",
+            () =>
+                new EngineSessionHandle
                 {
-                    var gen = counts.Observe();
-                    SemanticNode[] rows = counts.Performs switch
+                    Observe = (_, _) =>
                     {
-                        0 => [Row(gen, "Inbox", "alpha")],
-                        1 => [Row(gen, "Inbox", "alpha", "item-alpha")],
-                        _ => [Row(gen, "Inbox", "beta", "item-beta"), Row(gen, "Archive", "alpha", "item-alpha")],
-                    };
-                    return Task.FromResult(Snapshot(rows));
-                },
-                Actions = EngineActionKinds.Locator,
-                Perform = (nodeRef, _, _) =>
-                {
-                    if (counts.Record(nodeRef.Id) <= 2)
+                        var gen = counts.Observe();
+                        SemanticNode[] rows = counts.Performs switch
+                        {
+                            0 => [Row(gen, "Inbox", "alpha")],
+                            1 => [Row(gen, "Inbox", "alpha", "item-alpha")],
+                            _ => [Row(gen, "Inbox", "beta", "item-beta"), Row(gen, "Archive", "alpha", "item-alpha")],
+                        };
+                        return Task.FromResult(Snapshot(rows));
+                    },
+                    Actions = new EngineActions { Kinds = EngineActionKinds.Locator },
+                    Perform = (nodeRef, _, _) =>
                     {
-                        throw new EngineException(EngineErrorCodes.NodeStale, "screen changed", retryable: true);
-                    }
+                        if (counts.Record(nodeRef.Id) <= 2)
+                        {
+                            throw new EngineException(EngineErrorCodes.NodeStale, "screen changed", retryable: true);
+                        }
 
-                    return Task.CompletedTask;
+                        return Task.CompletedTask;
+                    },
                 },
-            }
+            platform: "custom"
         );
         Exception? failure = null;
         await ActAsync(engine, "open alpha", async (context, token) =>
@@ -692,35 +703,34 @@ public sealed class AgentActionOnAStaleNodeTests
                 TextNode($"label-{key}-{gen}", label),
                 ButtonNode($"btn-{key}-{gen}", "Open", "open-btn")
             );
-        var engine = EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                AppIdentity = (_, _) => "test-app",
-                Name = "fake",
-                Version = "1",
-                Platform = "custom",
-                Observe = (_, _) =>
+        var engine = TestEngines.Of(
+            "fake",
+            () =>
+                new EngineSessionHandle
                 {
-                    var gen = counts.Observe();
-                    SemanticNode[] rows = counts.Performs switch
+                    Observe = (_, _) =>
                     {
-                        0 => [Row(gen, "Inbox", "alpha"), Row(gen, "Archive", "beta")],
-                        1 => [Row(gen, "Inbox", "alpha")],
-                        _ => [Row(gen, "Archive", "beta")],
-                    };
-                    return Task.FromResult(Snapshot(rows));
-                },
-                Actions = EngineActionKinds.Locator,
-                Perform = (nodeRef, _, _) =>
-                {
-                    if (counts.Record(nodeRef.Id) <= 2)
+                        var gen = counts.Observe();
+                        SemanticNode[] rows = counts.Performs switch
+                        {
+                            0 => [Row(gen, "Inbox", "alpha"), Row(gen, "Archive", "beta")],
+                            1 => [Row(gen, "Inbox", "alpha")],
+                            _ => [Row(gen, "Archive", "beta")],
+                        };
+                        return Task.FromResult(Snapshot(rows));
+                    },
+                    Actions = new EngineActions { Kinds = EngineActionKinds.Locator },
+                    Perform = (nodeRef, _, _) =>
                     {
-                        throw new EngineException(EngineErrorCodes.NodeStale, "screen changed", retryable: true);
-                    }
+                        if (counts.Record(nodeRef.Id) <= 2)
+                        {
+                            throw new EngineException(EngineErrorCodes.NodeStale, "screen changed", retryable: true);
+                        }
 
-                    return Task.CompletedTask;
+                        return Task.CompletedTask;
+                    },
                 },
-            }
+            platform: "custom"
         );
         Exception? failure = null;
         await ActAsync(engine, "open alpha", async (context, token) =>
@@ -754,41 +764,40 @@ public sealed class AgentActionOnAStaleNodeTests
                 TextNode($"label-{key}-{gen}", label),
                 ButtonNode($"btn-{key}-{gen}", "Open", testId)
             );
-        var engine = EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                AppIdentity = (_, _) => "test-app",
-                Name = "fake",
-                Version = "1",
-                Platform = "custom",
-                Observe = (_, _) =>
+        var engine = TestEngines.Of(
+            "fake",
+            () =>
+                new EngineSessionHandle
                 {
-                    var gen = counts.Observe();
-                    SemanticNode[] rows = counts.Performs switch
+                    Observe = (_, _) =>
                     {
-                        0 =>
-                        [
-                            Row(gen, "Inbox", "alpha"),
-                            Row(gen, "Archive", "beta", "open-btn"),
-                            Row(gen, "Spam", "charlie", "open-btn"),
-                            Row(gen, "Drafts", "delta", "other"),
-                        ],
-                        1 => [Row(gen, "Inbox", "alpha", "open-btn"), Row(gen, "Drafts", "delta", "other")],
-                        _ => [Row(gen, "Archive", "beta", "open-btn"), Row(gen, "Drafts", "delta", "other")],
-                    };
-                    return Task.FromResult(Snapshot(rows));
-                },
-                Actions = EngineActionKinds.Locator,
-                Perform = (nodeRef, _, _) =>
-                {
-                    if (counts.Record(nodeRef.Id) <= 2)
+                        var gen = counts.Observe();
+                        SemanticNode[] rows = counts.Performs switch
+                        {
+                            0 =>
+                            [
+                                Row(gen, "Inbox", "alpha"),
+                                Row(gen, "Archive", "beta", "open-btn"),
+                                Row(gen, "Spam", "charlie", "open-btn"),
+                                Row(gen, "Drafts", "delta", "other"),
+                            ],
+                            1 => [Row(gen, "Inbox", "alpha", "open-btn"), Row(gen, "Drafts", "delta", "other")],
+                            _ => [Row(gen, "Archive", "beta", "open-btn"), Row(gen, "Drafts", "delta", "other")],
+                        };
+                        return Task.FromResult(Snapshot(rows));
+                    },
+                    Actions = new EngineActions { Kinds = EngineActionKinds.Locator },
+                    Perform = (nodeRef, _, _) =>
                     {
-                        throw new EngineException(EngineErrorCodes.NodeStale, "screen changed", retryable: true);
-                    }
+                        if (counts.Record(nodeRef.Id) <= 2)
+                        {
+                            throw new EngineException(EngineErrorCodes.NodeStale, "screen changed", retryable: true);
+                        }
 
-                    return Task.CompletedTask;
+                        return Task.CompletedTask;
+                    },
                 },
-            }
+            platform: "custom"
         );
         Exception? failure = null;
         await ActAsync(engine, "open alpha", async (context, token) =>
@@ -815,34 +824,33 @@ public sealed class AgentActionOnAStaleNodeTests
     {
         var counts = new Counts();
         var performedIds = counts.PerformedIds;
-        var engine = EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                AppIdentity = (_, _) => "test-app",
-                Name = "fake",
-                Version = "1",
-                Platform = "custom",
-                Observe = (_, _) =>
+        var engine = TestEngines.Of(
+            "fake",
+            () =>
+                new EngineSessionHandle
                 {
-                    var gen = counts.Observe();
-                    return Task.FromResult(
-                        Snapshot(
-                            ButtonNode($"save-{gen}", "Save", "action"),
-                            ButtonNode($"cancel-{gen}", "Cancel", "action")
-                        )
-                    );
-                },
-                Actions = EngineActionKinds.Locator,
-                Perform = (nodeRef, _, _) =>
-                {
-                    if (counts.Record(nodeRef.Id) == 1)
+                    Observe = (_, _) =>
                     {
-                        throw new EngineException(EngineErrorCodes.NodeStale, "buttons remounted", retryable: true);
-                    }
+                        var gen = counts.Observe();
+                        return Task.FromResult(
+                            Snapshot(
+                                ButtonNode($"save-{gen}", "Save", "action"),
+                                ButtonNode($"cancel-{gen}", "Cancel", "action")
+                            )
+                        );
+                    },
+                    Actions = new EngineActions { Kinds = EngineActionKinds.Locator },
+                    Perform = (nodeRef, _, _) =>
+                    {
+                        if (counts.Record(nodeRef.Id) == 1)
+                        {
+                            throw new EngineException(EngineErrorCodes.NodeStale, "buttons remounted", retryable: true);
+                        }
 
-                    return Task.CompletedTask;
+                        return Task.CompletedTask;
+                    },
                 },
-            }
+            platform: "custom"
         );
         Exception? failure = null;
         var tappedId = "";
@@ -872,38 +880,41 @@ public sealed class AgentActionOnAStaleNodeTests
     {
         var counts = new Counts();
         var performedIds = counts.PerformedIds;
-        var engine = EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                AppIdentity = (_, _) => "test-app",
-                Name = "fake",
-                Version = "1",
-                Platform = "custom",
-                Observe = (_, _) =>
+        var engine = TestEngines.Of(
+            "fake",
+            () =>
+                new EngineSessionHandle
                 {
-                    var gen = counts.Observe();
-                    return Task.FromResult(
-                        Snapshot(
-                            ContainerNode(
-                                $"dialog-{gen}",
-                                "dialog",
-                                TextNode($"title-{gen}", counts.Performs > 0 ? "Results" : "Loading..."),
-                                ButtonNode($"save-{gen}", "Save")
-                            )
-                        )
-                    );
-                },
-                Actions = EngineActionKinds.Locator,
-                Perform = (nodeRef, _, _) =>
-                {
-                    if (counts.Record(nodeRef.Id) == 1)
+                    Observe = (_, _) =>
                     {
-                        throw new EngineException(EngineErrorCodes.NodeStale, "dialog re-rendered", retryable: true);
-                    }
+                        var gen = counts.Observe();
+                        return Task.FromResult(
+                            Snapshot(
+                                ContainerNode(
+                                    $"dialog-{gen}",
+                                    "dialog",
+                                    TextNode($"title-{gen}", counts.Performs > 0 ? "Results" : "Loading..."),
+                                    ButtonNode($"save-{gen}", "Save")
+                                )
+                            )
+                        );
+                    },
+                    Actions = new EngineActions { Kinds = EngineActionKinds.Locator },
+                    Perform = (nodeRef, _, _) =>
+                    {
+                        if (counts.Record(nodeRef.Id) == 1)
+                        {
+                            throw new EngineException(
+                                EngineErrorCodes.NodeStale,
+                                "dialog re-rendered",
+                                retryable: true
+                            );
+                        }
 
-                    return Task.CompletedTask;
+                        return Task.CompletedTask;
+                    },
                 },
-            }
+            platform: "custom"
         );
         Exception? failure = null;
         var tappedId = "";
@@ -940,35 +951,34 @@ public sealed class AgentActionOnAStaleNodeTests
                 TextNode($"label-{key}-{gen}", label),
                 ButtonNode($"btn-{key}-{gen}", "Open")
             );
-        var engine = EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                AppIdentity = (_, _) => "test-app",
-                Name = "fake",
-                Version = "1",
-                Platform = "custom",
-                Observe = (_, _) =>
+        var engine = TestEngines.Of(
+            "fake",
+            () =>
+                new EngineSessionHandle
                 {
-                    var gen = counts.Observe();
-                    SemanticNode[] rows = counts.Performs switch
+                    Observe = (_, _) =>
                     {
-                        0 => [Row(gen, "Inbox", "alpha"), Row(gen, "Archive", "beta")],
-                        1 => [Row(gen, "Inbox", "alpha")],
-                        _ => [Row(gen, "Archive", "beta")],
-                    };
-                    return Task.FromResult(Snapshot(rows));
-                },
-                Actions = EngineActionKinds.Locator,
-                Perform = (nodeRef, _, _) =>
-                {
-                    if (counts.Record(nodeRef.Id) <= 2)
+                        var gen = counts.Observe();
+                        SemanticNode[] rows = counts.Performs switch
+                        {
+                            0 => [Row(gen, "Inbox", "alpha"), Row(gen, "Archive", "beta")],
+                            1 => [Row(gen, "Inbox", "alpha")],
+                            _ => [Row(gen, "Archive", "beta")],
+                        };
+                        return Task.FromResult(Snapshot(rows));
+                    },
+                    Actions = new EngineActions { Kinds = EngineActionKinds.Locator },
+                    Perform = (nodeRef, _, _) =>
                     {
-                        throw new EngineException(EngineErrorCodes.NodeStale, "screen changed", retryable: true);
-                    }
+                        if (counts.Record(nodeRef.Id) <= 2)
+                        {
+                            throw new EngineException(EngineErrorCodes.NodeStale, "screen changed", retryable: true);
+                        }
 
-                    return Task.CompletedTask;
+                        return Task.CompletedTask;
+                    },
                 },
-            }
+            platform: "custom"
         );
         Exception? failure = null;
         await ActAsync(engine, "open alpha", async (context, token) =>
@@ -1002,33 +1012,36 @@ public sealed class AgentActionOnAStaleNodeTests
                 TextNode($"label-{key}-{gen}", label),
                 ButtonNode($"btn-{key}-{gen}", name, "action")
             );
-        var engine = EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                AppIdentity = (_, _) => "test-app",
-                Name = "fake",
-                Version = "1",
-                Platform = "custom",
-                Observe = (_, _) =>
+        var engine = TestEngines.Of(
+            "fake",
+            () =>
+                new EngineSessionHandle
                 {
-                    var gen = counts.Observe();
-                    SemanticNode[] rows =
-                        counts.Performs > 0
-                            ? [Row(gen, "Inbox", "gamma", "Open"), Row(gen, "Archive", "alpha", "Open")]
-                            : [Row(gen, "Inbox", "alpha", "Open"), Row(gen, "Archive", "beta", "Cancel")];
-                    return Task.FromResult(Snapshot(rows));
-                },
-                Actions = EngineActionKinds.Locator,
-                Perform = (nodeRef, _, _) =>
-                {
-                    if (counts.Record(nodeRef.Id) == 1)
+                    Observe = (_, _) =>
                     {
-                        throw new EngineException(EngineErrorCodes.NodeStale, "duplicate appeared", retryable: true);
-                    }
+                        var gen = counts.Observe();
+                        SemanticNode[] rows =
+                            counts.Performs > 0
+                                ? [Row(gen, "Inbox", "gamma", "Open"), Row(gen, "Archive", "alpha", "Open")]
+                                : [Row(gen, "Inbox", "alpha", "Open"), Row(gen, "Archive", "beta", "Cancel")];
+                        return Task.FromResult(Snapshot(rows));
+                    },
+                    Actions = new EngineActions { Kinds = EngineActionKinds.Locator },
+                    Perform = (nodeRef, _, _) =>
+                    {
+                        if (counts.Record(nodeRef.Id) == 1)
+                        {
+                            throw new EngineException(
+                                EngineErrorCodes.NodeStale,
+                                "duplicate appeared",
+                                retryable: true
+                            );
+                        }
 
-                    return Task.CompletedTask;
+                        return Task.CompletedTask;
+                    },
                 },
-            }
+            platform: "custom"
         );
         Exception? failure = null;
         var tappedId = "";
@@ -1082,33 +1095,32 @@ public sealed class AgentActionOnAStaleNodeTests
                     }
                     : row;
             }
-            var engine = EngineManifest.DefineEngine(
-                new EngineSpec
-                {
-                    AppIdentity = (_, _) => "test-app",
-                    Name = "fake",
-                    Version = "1",
-                    Platform = "custom",
-                    Observe = (_, _) =>
+            var engine = TestEngines.Of(
+                "fake",
+                () =>
+                    new EngineSessionHandle
                     {
-                        var gen = counts.Observe();
-                        SemanticNode[] rows =
-                            counts.Performs > 0
-                                ? [Row(gen, first, "beta"), Row(gen, second, "alpha")]
-                                : [Row(gen, first, "alpha"), Row(gen, second, "beta")];
-                        return Task.FromResult(Snapshot(rows));
-                    },
-                    Actions = EngineActionKinds.Locator,
-                    Perform = (nodeRef, _, _) =>
-                    {
-                        if (counts.Record(nodeRef.Id) == 1)
+                        Observe = (_, _) =>
                         {
-                            throw new EngineException(EngineErrorCodes.NodeStale, "rows swapped", retryable: true);
-                        }
+                            var gen = counts.Observe();
+                            SemanticNode[] rows =
+                                counts.Performs > 0
+                                    ? [Row(gen, first, "beta"), Row(gen, second, "alpha")]
+                                    : [Row(gen, first, "alpha"), Row(gen, second, "beta")];
+                            return Task.FromResult(Snapshot(rows));
+                        },
+                        Actions = new EngineActions { Kinds = EngineActionKinds.Locator },
+                        Perform = (nodeRef, _, _) =>
+                        {
+                            if (counts.Record(nodeRef.Id) == 1)
+                            {
+                                throw new EngineException(EngineErrorCodes.NodeStale, "rows swapped", retryable: true);
+                            }
 
-                        return Task.CompletedTask;
+                            return Task.CompletedTask;
+                        },
                     },
-                }
+                platform: "custom"
             );
             Exception? failure = null;
             var tappedId = "";
@@ -1145,38 +1157,37 @@ public sealed class AgentActionOnAStaleNodeTests
                 TextNode($"label-{key}-{gen}", label),
                 ButtonNode($"btn-{key}-{gen}", "Open", testId)
             );
-        var engine = EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                AppIdentity = (_, _) => "test-app",
-                Name = "fake",
-                Version = "1",
-                Platform = "custom",
-                Observe = (_, _) =>
+        var engine = TestEngines.Of(
+            "fake",
+            () =>
+                new EngineSessionHandle
                 {
-                    var gen = counts.Observe();
-                    SemanticNode[] rows =
-                        counts.Performs > 0
-                            ?
-                            [
-                                Row(gen, "other", "Offer A", "item-other"),
-                                Row(gen, "dup1", "Offer B", "item-alpha"),
-                                Row(gen, "dup2", "Offer C", "item-alpha"),
-                            ]
-                            : [Row(gen, "alpha", "Offer A", "item-alpha")];
-                    return Task.FromResult(Snapshot(rows));
-                },
-                Actions = EngineActionKinds.Locator,
-                Perform = (nodeRef, _, _) =>
-                {
-                    if (counts.Record(nodeRef.Id) == 1)
+                    Observe = (_, _) =>
                     {
-                        throw new EngineException(EngineErrorCodes.NodeStale, "duplicated testId", retryable: true);
-                    }
+                        var gen = counts.Observe();
+                        SemanticNode[] rows =
+                            counts.Performs > 0
+                                ?
+                                [
+                                    Row(gen, "other", "Offer A", "item-other"),
+                                    Row(gen, "dup1", "Offer B", "item-alpha"),
+                                    Row(gen, "dup2", "Offer C", "item-alpha"),
+                                ]
+                                : [Row(gen, "alpha", "Offer A", "item-alpha")];
+                        return Task.FromResult(Snapshot(rows));
+                    },
+                    Actions = new EngineActions { Kinds = EngineActionKinds.Locator },
+                    Perform = (nodeRef, _, _) =>
+                    {
+                        if (counts.Record(nodeRef.Id) == 1)
+                        {
+                            throw new EngineException(EngineErrorCodes.NodeStale, "duplicated testId", retryable: true);
+                        }
 
-                    return Task.CompletedTask;
+                        return Task.CompletedTask;
+                    },
                 },
-            }
+            platform: "custom"
         );
         Exception? failure = null;
         var tappedId = "";
@@ -1205,34 +1216,33 @@ public sealed class AgentActionOnAStaleNodeTests
     {
         var counts = new Counts();
         var performedIds = counts.PerformedIds;
-        var engine = EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                AppIdentity = (_, _) => "test-app",
-                Name = "fake",
-                Version = "1",
-                Platform = "custom",
-                Observe = (_, _) =>
+        var engine = TestEngines.Of(
+            "fake",
+            () =>
+                new EngineSessionHandle
                 {
-                    var gen = counts.Observe();
-                    return Task.FromResult(
-                        Snapshot(
-                            ButtonNode($"del-1-{gen}", testId: "delete-a1b2c3d4"),
-                            ButtonNode($"del-2-{gen}", testId: "delete-d4c3b2a1")
-                        )
-                    );
-                },
-                Actions = EngineActionKinds.Locator,
-                Perform = (nodeRef, _, _) =>
-                {
-                    if (counts.Record(nodeRef.Id) == 1)
+                    Observe = (_, _) =>
                     {
-                        throw new EngineException(EngineErrorCodes.NodeStale, "button remounted", retryable: true);
-                    }
+                        var gen = counts.Observe();
+                        return Task.FromResult(
+                            Snapshot(
+                                ButtonNode($"del-1-{gen}", testId: "delete-a1b2c3d4"),
+                                ButtonNode($"del-2-{gen}", testId: "delete-d4c3b2a1")
+                            )
+                        );
+                    },
+                    Actions = new EngineActions { Kinds = EngineActionKinds.Locator },
+                    Perform = (nodeRef, _, _) =>
+                    {
+                        if (counts.Record(nodeRef.Id) == 1)
+                        {
+                            throw new EngineException(EngineErrorCodes.NodeStale, "button remounted", retryable: true);
+                        }
 
-                    return Task.CompletedTask;
+                        return Task.CompletedTask;
+                    },
                 },
-            }
+            platform: "custom"
         );
         Exception? failure = null;
         var tappedId = "";
@@ -1262,33 +1272,36 @@ public sealed class AgentActionOnAStaleNodeTests
     {
         var counts = new Counts();
         var performedIds = counts.PerformedIds;
-        var engine = EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                AppIdentity = (_, _) => "test-app",
-                Name = "fake",
-                Version = "1",
-                Platform = "custom",
-                Observe = (_, _) =>
+        var engine = TestEngines.Of(
+            "fake",
+            () =>
+                new EngineSessionHandle
                 {
-                    var gen = counts.Observe();
-                    var nodes = Enumerable
-                        .Range(0, 3)
-                        .Select(index => ButtonNode($"add-{index}-{gen}", "Add"))
-                        .ToArray();
-                    return Task.FromResult(Snapshot(nodes));
-                },
-                Actions = EngineActionKinds.Locator,
-                Perform = (nodeRef, _, _) =>
-                {
-                    if (counts.Record(nodeRef.Id) == 1)
+                    Observe = (_, _) =>
                     {
-                        throw new EngineException(EngineErrorCodes.NodeStale, "shifted under pointer", retryable: true);
-                    }
+                        var gen = counts.Observe();
+                        var nodes = Enumerable
+                            .Range(0, 3)
+                            .Select(index => ButtonNode($"add-{index}-{gen}", "Add"))
+                            .ToArray();
+                        return Task.FromResult(Snapshot(nodes));
+                    },
+                    Actions = new EngineActions { Kinds = EngineActionKinds.Locator },
+                    Perform = (nodeRef, _, _) =>
+                    {
+                        if (counts.Record(nodeRef.Id) == 1)
+                        {
+                            throw new EngineException(
+                                EngineErrorCodes.NodeStale,
+                                "shifted under pointer",
+                                retryable: true
+                            );
+                        }
 
-                    return Task.CompletedTask;
+                        return Task.CompletedTask;
+                    },
                 },
-            }
+            platform: "custom"
         );
         Exception? failure = null;
         var tappedId = "";
@@ -1314,7 +1327,7 @@ public sealed class AgentActionOnAStaleNodeTests
 
     /// <summary>Runs an agent step through <paramref name="run"/> with a fake engine, as upstream's <c>attemptFixtures</c> does.</summary>
     private static async Task ActAsync(
-        EngineHandle handle,
+        Engine<object> handle,
         string instruction,
         Func<StepExecutorContext, CancellationToken, Task<StepVerdict>> run
     )
@@ -1328,7 +1341,7 @@ public sealed class AgentActionOnAStaleNodeTests
                 new RunProjectOptions
                 {
                     Tests = [new InMemoryTest(Title, session => session.Agent.ActAsync(instruction))],
-                    EngineHandle = handle,
+                    EngineDefinition = handle,
                     Agents = new Dictionary<string, AgentOptions>
                     {
                         ["default"] = new AgentOptions { Executor = executor },
@@ -1398,52 +1411,51 @@ public sealed class AgentActionOnAStaleNodeTests
 
         public StaleOnce(bool retryable)
         {
-            Handle = EngineManifest.DefineEngine(
-                new EngineSpec
-                {
-                    AppIdentity = (_, _) => "test-app",
-                    Name = "fake",
-                    Version = "1",
-                    Platform = "custom",
-                    Observe = (_, _) =>
+            Engine = TestEngines.Of(
+                "fake",
+                () =>
+                    new EngineSessionHandle
                     {
-                        var count = Interlocked.Increment(ref _observes);
-                        return Task.FromResult(
-                            new EngineSnapshot(
-                                new SemanticNode(
-                                    new NodeRef("root", ""),
-                                    Role: "document",
-                                    Children:
-                                    [
-                                        new SemanticNode(
-                                            new NodeRef($"save-{count}", ""),
-                                            Role: "button",
-                                            Name: "Save"
-                                        ),
-                                    ]
-                                ),
-                                new ViewportSize { Width = 1280, Height = 720 }
-                            )
-                        );
-                    },
-                    Actions = EngineActionKinds.Locator,
-                    Perform = (nodeRef, _, _) =>
-                    {
-                        lock (PerformedIds)
+                        Observe = (_, _) =>
                         {
-                            PerformedIds.Add(nodeRef.Id);
-                            ObservesAtPerform.Add(Observes);
-                        }
+                            var count = Interlocked.Increment(ref _observes);
+                            return Task.FromResult(
+                                new EngineSnapshot(
+                                    new SemanticNode(
+                                        new NodeRef("root", ""),
+                                        Role: "document",
+                                        Children:
+                                        [
+                                            new SemanticNode(
+                                                new NodeRef($"save-{count}", ""),
+                                                Role: "button",
+                                                Name: "Save"
+                                            ),
+                                        ]
+                                    ),
+                                    new ViewportSize { Width = 1280, Height = 720 }
+                                )
+                            );
+                        },
+                        Actions = new EngineActions { Kinds = EngineActionKinds.Locator },
+                        Perform = (nodeRef, _, _) =>
+                        {
+                            lock (PerformedIds)
+                            {
+                                PerformedIds.Add(nodeRef.Id);
+                                ObservesAtPerform.Add(Observes);
+                            }
 
-                        return Interlocked.Increment(ref _performs) == 1
-                            ? throw new EngineException(EngineErrorCodes.NodeStale, "the row remounted", retryable)
-                            : Task.CompletedTask;
+                            return Interlocked.Increment(ref _performs) == 1
+                                ? throw new EngineException(EngineErrorCodes.NodeStale, "the row remounted", retryable)
+                                : Task.CompletedTask;
+                        },
                     },
-                }
+                platform: "custom"
             );
         }
 
-        public EngineHandle Handle { get; }
+        public Engine<object> Engine { get; }
 
         public List<string> PerformedIds { get; } = [];
 

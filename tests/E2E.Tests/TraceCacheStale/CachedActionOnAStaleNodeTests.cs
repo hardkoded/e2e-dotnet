@@ -50,7 +50,7 @@ public sealed class CachedActionOnAStaleNodeTests
             };
     }
 
-    private static EngineHandle Engine(
+    private static Engine<object> Engine(
         string[] actions,
         Func<IEnumerable<ScriptedNode>> scene,
         Action<NodeRef, LocatorAction> perform
@@ -64,25 +64,19 @@ public sealed class CachedActionOnAStaleNodeTests
                 Viewport = new TraceViewport(1280, 720),
             };
 
-        return EngineManifest.DefineEngine(
-            new EngineSpec
+        return TestEngines.Of("fake", () => new EngineSessionHandle
             {
-                AppIdentity = (_, _) => "test-app",
-                Name = "fake",
-                Version = "1",
-                Platform = "fake",
-                Observe = (context, options) => Task.FromResult(EngineHandleWrap.SnapshotOf(Observe())),
-                Locate = (expression, context) =>
+                Observe = (_, _) => Task.FromResult(EngineHandleWrap.SnapshotOf(Observe())),
+                Locate = (expression, _) =>
                     Task.FromResult(E2E.LocatorResolver.Resolve(Observe(), expression, expression.IncludeHidden)),
-                Perform = (reference, action, context) =>
+                Perform = (reference, action, _) =>
                 {
                     perform(reference, action);
                     return Task.CompletedTask;
                 },
-                Actions = actions,
-                Session = new EngineSessionSpec { Open = (url, context) => Task.CompletedTask },
-            }
-        );
+                Actions = new EngineActions { Kinds = actions },
+                Navigate = (_, _) => Task.CompletedTask,
+            });
     }
 
     private static string Target(NodeRef reference, LocatorAction action) =>
@@ -92,7 +86,7 @@ public sealed class CachedActionOnAStaleNodeTests
 
     private static async Task<ReportStep> ActAsync(
         FixtureProject project,
-        EngineHandle engine,
+        Engine<object> engine,
         TestExecutor executor,
         bool strictCache
     )
@@ -107,7 +101,7 @@ public sealed class CachedActionOnAStaleNodeTests
                         await session.Agent.ActAsync("move the card");
                         await Expect.That(session.Screen.GetByRole("status")).ToHaveTextAsync("Moved");
                     })],
-                EngineHandle = engine,
+                EngineDefinition = engine,
                 Config = """{ "cache": { "mode": "read-write" } }""",
                 Agents = new Dictionary<string, AgentOptions> { ["default"] = new() { Executor = executor } },
                 StrictCache = strictCache,

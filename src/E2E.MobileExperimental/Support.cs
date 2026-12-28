@@ -12,8 +12,11 @@ using ViewportSize = E2E.MobileExperimental.Core.ViewportSize;
 
 namespace E2E.MobileExperimental;
 
-/// <summary>A scroll container, and whether it has content past its top and bottom edges.</summary>
-internal sealed record ScrollBox(Rect Rect, bool HiddenAbove, bool HiddenBelow);
+/// <summary>
+/// A scroll container, and whether it has content past its top and bottom edges. <c>Hittable</c> is whether a touch reaches
+/// it, which <c>nodes.ts</c> reports beside the box.
+/// </summary>
+internal sealed record ScrollBox(Rect Rect, bool HiddenAbove, bool HiddenBelow, bool Hittable = false);
 
 /// <summary>One drag: where the finger goes down, and how far it moves.</summary>
 internal readonly record struct Drag(double X, double Y, double Dx, double Dy);

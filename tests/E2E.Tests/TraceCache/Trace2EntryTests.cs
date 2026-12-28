@@ -757,6 +757,47 @@ public sealed class Trace2EntryTests
         Assert.Equal(("Row 40", "Row 40 detail"), (action.Text, action.TargetText));
     }
 
+    /// <summary>
+    /// .NET-only: upstream's <c>readActionTrace</c> names the field that breaks an entry, but no upstream <c>it</c> calls its callback
+    /// directly. The port's typed reader reports the same names in the same order.
+    /// </summary>
+    [Fact]
+    public void Names_the_field_that_breaks_a_stored_entry_in_upstream_order()
+    {
+        var entry = Entry(
+            new RecordedAction
+            {
+                Kind = "tap",
+                Role = "button",
+                Name = "Save",
+            }
+        );
+        entry.Summary = new string('x', Trace.MaxTraceSummaryChars + 1);
+        string? field = null;
+
+        Assert.Null(TraceRead.ReadTraceEntry(entry, path => field = path));
+        Assert.Equal("summary", field);
+
+        entry.Summary = "done";
+        entry.Actions[0].AlertDigest = "not-a-digest";
+        entry.Actions[0].OnPath = "";
+        field = null;
+        Assert.Null(TraceRead.ReadTraceEntry(entry, path => field = path));
+        Assert.Equal("steps[0].alertDigest", field);
+
+        entry.Actions[0].AlertDigest = null;
+        field = null;
+        Assert.Null(TraceRead.ReadTraceEntry(entry, path => field = path));
+        Assert.Equal("steps[0].onPath", field);
+
+        entry.Actions[0].OnPath = null;
+        entry.AssertionDigest = new string('d', 64);
+        entry.Truncated = true;
+        field = null;
+        Assert.Null(TraceRead.ReadTraceEntry(entry, path => field = path));
+        Assert.Equal("truncated", field);
+    }
+
     private sealed class FixedCache(CacheEntry entry) : IStepCache
     {
         public bool Writable => true;

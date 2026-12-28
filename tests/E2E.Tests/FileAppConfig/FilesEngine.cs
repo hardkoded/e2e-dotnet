@@ -14,23 +14,19 @@ internal sealed class FilesEngine(
     Func<EngineAppDeclaration, string, string>? appIdentity = null
 )
 {
-    /// <summary>The handle of this engine.</summary>
-    public EngineHandle Handle =>
-        EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                Name = name,
-                AppIdentity = appIdentity ?? ((_, _) => "test-app"),
-                Version = "1.0.0",
-                Platform = "web",
-                Observe = (context, options) =>
-                    Task.FromResult(
-                        new EngineSnapshot(
-                            new SemanticNode(new NodeRef("root", ""), Role: "document"),
-                            new ViewportSize { Width = 0, Height = 0 }
-                        )
-                    ),
-                Validate = validate,
-            }
-        );
+    /// <summary>This engine.</summary>
+    public Engine<object> Engine =>
+        TestEngines.Of(name, Open, platform: "web", version: "1.0.0", appIdentity: appIdentity, validate: validate);
+
+    private static EngineSessionHandle Open() =>
+        new()
+        {
+            Observe = (_, _) =>
+                Task.FromResult(
+                    new EngineSnapshot(
+                        new SemanticNode(new NodeRef("root", ""), Role: "document"),
+                        new ViewportSize { Width = 0, Height = 0 }
+                    )
+                ),
+        };
 }

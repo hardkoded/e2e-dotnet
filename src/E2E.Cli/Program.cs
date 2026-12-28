@@ -213,9 +213,7 @@ public static partial class Program
             return await E2eWebCli
                 .MainAsync(
                     args[1..],
-                    new CliIo(stdout, stderr, forwarded =>
-                        E2E.Engine.WebEngineAdapter.RunInstallCommand(forwarded, stderr)
-                    )
+                    new CliIo(stdout, stderr, forwarded => E2E.Engine.WebEngine.RunInstallCommand(forwarded, stderr))
                 )
                 .ConfigureAwait(false);
         }

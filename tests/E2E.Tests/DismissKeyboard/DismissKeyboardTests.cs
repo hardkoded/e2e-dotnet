@@ -59,7 +59,7 @@ public sealed class DismissKeyboardTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = device.Handle,
+                Definition = device.Engine,
                 Model = model,
                 BaseUrl = "https://device.test",
                 Cache = cache,
@@ -120,7 +120,7 @@ public sealed class DismissKeyboardTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = device.Handle,
+                Definition = device.Engine,
                 Model = model,
                 BaseUrl = "https://device.test",
                 CacheEnabled = false,
@@ -159,41 +159,37 @@ public sealed class DismissKeyboardTests
     {
         public int Dismissed { get; private set; }
 
-        /// <summary>The handle of this engine.</summary>
-        public EngineHandle Handle =>
-            EngineManifest.DefineEngine(
-                new EngineSpec
+        /// <summary>This engine.</summary>
+        public Engine<object> Engine => TestEngines.Of("ios", Open, platform: "ios");
+
+        private EngineSessionHandle Open() =>
+            new()
+            {
+                Observe = (_, _) => Task.FromResult(EngineHandleWrap.SnapshotOf(Observed())),
+                Locate = (expression, _) =>
+                    Task.FromResult(E2E.LocatorResolver.Resolve(Observed(), expression, expression.IncludeHidden)),
+                Perform = (_, _, _) => Task.CompletedTask,
+                Actions = new EngineActions { Kinds = EngineActionKinds.Locator },
+                Keyboard = new EngineKeyboard
                 {
-                    AppIdentity = (_, _) => "test-app",
-                    Name = "ios",
-                    Version = "1",
-                    Platform = "ios",
-                    Observe = (context, options) => Task.FromResult(EngineHandleWrap.SnapshotOf(Observed())),
-                    Locate = (expression, context) =>
-                        Task.FromResult(E2E.LocatorResolver.Resolve(Observed(), expression, expression.IncludeHidden)),
-                    Perform = (nodeRef, action, context) => Task.CompletedTask,
-                    Actions = EngineActionKinds.Locator,
-                    Keyboard = new EngineKeyboardSpec
-                    {
-                        Type = (text, replace, context) =>
-                            Task.FromException(
-                                new EngineException(
-                                    "UNSUPPORTED_CAPABILITY",
-                                    "keyboard input is not supported by this engine."
-                                )
-                            ),
-                        Press = (key, context) => Task.CompletedTask,
-                        Dismiss = canDismiss
-                            ? context =>
-                            {
-                                Dismissed++;
-                                return Task.CompletedTask;
-                            }
-                            : null,
-                    },
-                    Session = new EngineSessionSpec { Open = (url, context) => Task.CompletedTask },
-                }
-            );
+                    Type = (_, _) =>
+                        Task.FromException(
+                            new EngineException(
+                                "UNSUPPORTED_CAPABILITY",
+                                "keyboard input is not supported by this engine."
+                            )
+                        ),
+                    Press = (_, _) => Task.CompletedTask,
+                    Dismiss = canDismiss
+                        ? _ =>
+                        {
+                            Dismissed++;
+                            return Task.CompletedTask;
+                        }
+                        : null,
+                },
+                Navigate = (_, _) => Task.CompletedTask,
+            };
 
         private Observation Observed()
         {

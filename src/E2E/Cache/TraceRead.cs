@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using E2E.Internal;
@@ -72,33 +73,83 @@ internal static class TraceRead
     }
 
     /// <summary>
-    /// Upstream's <c>readTraceEntry</c> over a stored entry: the entry when every field is one this runner writes, else null. Each action is
-    /// checked by its own <c>Has*</c> validator, and the entry by the ones that span its fields. <paramref name="invalidField"/> hears which
-    /// rule <c>verify</c> broke; a recording's other fields are named by <see cref="RecordingYaml.ReadEntry"/>, which holds the document.
+    /// Upstream's <c>readTraceEntry</c> over a stored entry: the entry when every field is one this runner writes, else null. Each rule is
+    /// checked in the order upstream's <c>readActionTrace</c> runs them, and <paramref name="invalidField"/> hears the field that broke it.
     /// </summary>
     internal static CacheEntry? ReadTraceEntry(CacheEntry? entry, Action<string>? invalidField = null)
     {
-        if (
-            entry is null
-            || entry.Schema != FileStepCache.SchemaVersion
-            || entry.Actions is null
-            || HasNull(entry.Actions)
-            || !entry.HasValidCaps()
-            || !entry.HasValidProvenance()
-            || !entry.Actions.All(IsValidAction)
-        )
+        if (entry is null)
         {
-            return null;
+            return Invalid(invalidField, "payload");
+        }
+
+        if (entry.Schema != FileStepCache.SchemaVersion)
+        {
+            return Invalid(invalidField, "format");
+        }
+
+        if (!entry.HasValidProvenance())
+        {
+            return Invalid(invalidField, "provenance (test, target, actor, metadata.call, or metadata.repeat)");
+        }
+
+        if (!entry.HasValidSummary())
+        {
+            return Invalid(invalidField, "summary");
+        }
+
+        if (!entry.HasValidStartPath())
+        {
+            return Invalid(invalidField, "startPath");
+        }
+
+        if (!entry.HasValidEndPath())
+        {
+            return Invalid(invalidField, "endPath");
+        }
+
+        if (!entry.HasValidAssertionDigest())
+        {
+            return Invalid(invalidField, "metadata.evidence");
         }
 
         var assertion = entry.AssertionDigest is not null;
-        if ((entry.Actions.Count == 0) != assertion || (assertion && entry.Truncated is not null))
+        if (assertion && entry.Truncated is not null)
         {
-            return null;
+            return Invalid(invalidField, "truncated");
+        }
+
+        if (
+            entry.Actions is not { } actions
+            || actions.Count > Trace.MaxTraceActions
+            || (actions.Count == 0) != assertion
+        )
+        {
+            return Invalid(invalidField, "steps");
+        }
+
+        for (var index = 0; index < actions.Count; index++)
+        {
+            var action = actions[index];
+            var path = string.Create(CultureInfo.InvariantCulture, $"steps[{index}]");
+            if (action is null || !IsValidAction(action))
+            {
+                return Invalid(invalidField, path);
+            }
+
+            if (!action.HasValidAlertDigest())
+            {
+                return Invalid(invalidField, path + ".alertDigest");
+            }
+
+            if (!action.HasValidOnPath())
+            {
+                return Invalid(invalidField, path + ".onPath");
+            }
         }
 
         // Upstream's readChecks on verify: a truncated recording or one ending at a gap may hold an empty list.
-        var last = entry.Actions.Count > 0 ? entry.Actions[^1] : null;
+        var last = actions.Count > 0 ? actions[^1] : null;
         var prefix = entry.Truncated == true || last?.Kind == "tool";
         var verify =
             prefix && entry.Verify is { Count: 0 }
@@ -112,7 +163,7 @@ internal static class TraceRead
             return null;
         }
 
-        var unproven = assertion || prefix ? null : Checks.UnprovenResult(verify, entry.Actions);
+        var unproven = assertion || prefix ? null : Checks.UnprovenResult(verify, actions);
         if (unproven is not null)
         {
             invalidField?.Invoke("verify: " + unproven);
@@ -132,13 +183,18 @@ internal static class TraceRead
         return read;
     }
 
+    private static CacheEntry? Invalid(Action<string>? invalidField, string path)
+    {
+        invalidField?.Invoke(path);
+        return null;
+    }
+
     // Upstream's readAction: a folded scroll repeats at least twice, and a scrollUntil or navigate holds its text or url, never an empty one.
     internal static bool IsValidAction(RecordedAction action) =>
         KnownKinds.Contains(action.Kind)
         && (action.Times is null or >= 2)
         && (action.Kind != "scrollUntil" || !string.IsNullOrEmpty(action.Text))
         && (action.Kind != "navigate" || !string.IsNullOrEmpty(action.Url))
-        && action.HasValidTraceFields()
         && action.HasValidInputs()
         && action.HasValidSummary()
         && action.HasValidModifiers()
@@ -152,7 +208,4 @@ internal static class TraceRead
         && action.HasValidSize()
         && action.HasValidTab()
         && action.HasValidCallTool();
-
-    private static bool HasNull<T>(List<T> items)
-        where T : class => items.Any(item => item is null);
 }

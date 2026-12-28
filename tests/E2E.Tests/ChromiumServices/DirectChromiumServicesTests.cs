@@ -114,16 +114,15 @@ public sealed class DirectChromiumServicesTests
         Assert.Equal([site.Url + "orders"], routed);
     }
 
-    // Partial: a page form, not a worker, since Playwright keeps the body headers on a worker's redirect (issue #4591), and the browser
-    // strips the body headers a test or the app's configuration adds on the GET, where upstream's mocked protocol keeps them.
     [Fact]
-    public async Task Partial_recognizes_a_worker_redirect_when_only_the_Network_ID_survives_across_origins()
+    public async Task Recognizes_a_worker_redirect_when_only_the_Network_ID_survives_across_origins()
     {
         var received = new TaskCompletionSource<(
             string Method,
             string? Gate,
             string? ContentType,
-            string? ContentLanguage
+            string? ContentLanguage,
+            string? ContentLocation
         )>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var other = await TinySite.StartAsync(context =>
         {
@@ -134,7 +133,8 @@ public sealed class DirectChromiumServicesTests
                         context.Request.HttpMethod,
                         context.Request.Headers["x-gate"],
                         context.Request.Headers["content-type"],
-                        context.Request.Headers["content-language"]
+                        context.Request.Headers["content-language"],
+                        context.Request.Headers["content-location"]
                     )
                 );
             }
@@ -143,7 +143,16 @@ public sealed class DirectChromiumServicesTests
         });
         using var site = await TinySite.StartAsync(context =>
         {
-            if (context.Request.Url!.AbsolutePath == "/cross")
+            if (context.Request.Url!.AbsolutePath == "/worker.js")
+            {
+                return WriteAsync(
+                    context,
+                    "text/javascript",
+                    "onmessage = async () => postMessage(await fetch('/cross', { method: 'POST', body: 'sku=1' }).then(() => 'sent', String));"
+                );
+            }
+
+            if (context.Request.Url.AbsolutePath == "/cross")
             {
                 context.Response.StatusCode = 303;
                 context.Response.RedirectLocation = other.Url + "echo";
@@ -151,14 +160,14 @@ public sealed class DirectChromiumServicesTests
                 return Task.CompletedTask;
             }
 
-            return TinySite.RespondAsync(context, "<form method=post action=/cross><input name=sku value=1></form>");
+            return TinySite.RespondAsync(context, Page);
         });
         await using var context = await Launch.LaunchAsync(
             new WebEngineAdapter(
                 new WebEngineOptions
                 {
                     Headless = true,
-                    Headers = new Dictionary<string, string> { ["X-Gate"] = "open" },
+                    Headers = new Dictionary<string, string> { ["X-Gate"] = "open", ["Content-Location"] = "/orders" },
                 }
             ),
             new LaunchOptions { App = new LaunchApp { Url = site.Url } }
@@ -177,11 +186,15 @@ public sealed class DirectChromiumServicesTests
         });
         await web.GotoAsync("/");
 
-        await web.EvaluateAsync<object>("() => document.forms[0].submit()");
+        await web.EvaluateAsync<string>(
+            "() => new Promise((resolve) => { const worker = new Worker('/worker.js'); worker.onmessage = (event) => resolve(event.data); worker.postMessage(''); })"
+        );
 
         var hop = await received.Task.WaitAsync(TimeSpan.FromSeconds(30));
-        Assert.Equal(("GET", "open", (string?)null, (string?)null), hop);
-        Assert.Equal([(site.Url + "cross", (string?)"application/x-www-form-urlencoded")], routed);
+        Assert.Equal(("GET", "open", (string?)null, (string?)"fr", (string?)"/orders"), hop);
+        Assert.Equal([(site.Url + "cross", (string?)"text/plain;charset=UTF-8")], routed);
+        var browser = WebEngineAdapter.SurfaceOf(web.Browser.Session!)!.Context().Browser!;
+        Assert.Equal(0, E2E.Engine.Network.RedirectHeaders.Count(browser));
     }
 
     [Fact]

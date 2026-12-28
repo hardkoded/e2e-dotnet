@@ -14,7 +14,7 @@ internal sealed class ProjectFixture(E2EConfig config, ScreenEngine engine) : E2
 {
     protected override E2EConfig Config => config;
 
-    protected override EngineHandle? CreateEngineHandle() => engine.Handle;
+    protected override IEngineDefinition? CreateEngineDefinition() => engine.Engine;
 
     protected override string? BaseUrl => "https://screen.test";
 
@@ -96,7 +96,7 @@ internal sealed class ProjectFixture(E2EConfig config, ScreenEngine engine) : E2
                 Cwd = project.Directory,
                 RawConfig = config,
                 Tests = new InMemoryTests(files[0].File, tests),
-                EngineHandle = project.Engine.Handle,
+                EngineDefinition = project.Engine.Engine,
                 Env = new Dictionary<string, string?> { ["CI"] = "" },
             }
         );
