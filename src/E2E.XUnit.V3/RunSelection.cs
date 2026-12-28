@@ -173,21 +173,25 @@ internal static class RunSelection
     }
 
     // xUnit passes a constructor its fixtures (class, collection, assembly) and its own helpers, or a parameter's default. Planning passes
-    // null for a fixture, so no fixture code of the user's runs a second time; a target read from a fixture then fails and stays unknown.
-    private static IEnumerable<FixtureConstruction> ConstructionsOf(Type type) =>
-        type.GetConstructors() is [var constructor]
-            ?
-            [
-                new(
-                    type,
-                    [
-                        .. constructor
-                            .GetParameters()
-                            .Select(parameter => parameter.HasDefaultValue ? parameter.DefaultValue : null),
-                    ]
-                ),
-            ]
-            : [];
+    // null for a fixture, so no fixture code of the user's runs a second time; a target read from a fixture then fails or is only an estimate.
+    private static IEnumerable<FixtureConstruction> ConstructionsOf(Type type)
+    {
+        if (type.GetConstructors() is not [var constructor])
+        {
+            return [];
+        }
+
+        var parameters = constructor.GetParameters();
+        return
+        [
+            new(
+                type,
+                [.. parameters.Select(parameter => parameter.HasDefaultValue ? parameter.DefaultValue : null)],
+                // Its helpers, such as ITestOutputHelper, are interfaces, and choose no target.
+                parameters.Any(parameter => !parameter.HasDefaultValue && !parameter.ParameterType.IsInterface)
+            ),
+        ];
+    }
 
     // A type that fails to load (a missing optional dependency) is not a test the run could start.
     private static IEnumerable<Type> LoadableTypes(Assembly assembly)

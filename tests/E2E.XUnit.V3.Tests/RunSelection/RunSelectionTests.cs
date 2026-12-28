@@ -107,7 +107,8 @@ public sealed class TargetFromClassFixtureFixture(CountedClassFixture shared)
 {
     protected override E2EConfig Config => PlannedSerialFixture.TwoTargets;
 
-    protected override string TargetName => shared.Target;
+    // Tolerates a null, so planning reads another target than the run does.
+    protected override string TargetName => shared?.Target ?? "web";
 
     [Fact(Explicit = true)]
     public void Uses_the_fixtures_target() { }
@@ -142,10 +143,10 @@ public sealed class RunSelectionTests
 
     [Theory]
     [InlineData(typeof(ClassFixtureTargetFixture), "other")]
-    [InlineData(typeof(TargetFromClassFixtureFixture), null)]
+    [InlineData(typeof(TargetFromClassFixtureFixture), "web")]
     public async Task Places_a_test_of_a_class_that_takes_a_fixture_without_building_the_fixture(
         Type fixture,
-        string? target
+        string target
     )
     {
         var built = CountedClassFixture.Built;
@@ -155,6 +156,16 @@ public sealed class RunSelectionTests
 
         Assert.Equal(target, Assert.Single(placed).Target?.Name);
         Assert.Equal(built, CountedClassFixture.Built);
+        // Built with a stand-in, so the test stays selected on every target.
+        var selection = await HostTestFilters.ExcludeAsync(
+            PlannedSerialFixture.TwoTargets,
+            [],
+            null,
+            placed,
+            _ => { },
+            CancellationToken.None
+        );
+        Assert.Equal(["web", "other"], selection.Pairs!.Select(pair => pair.Target.Name));
     }
 
     [Fact]

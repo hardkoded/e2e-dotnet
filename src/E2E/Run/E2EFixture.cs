@@ -441,6 +441,7 @@ public abstract class E2EFixture
             )
             .GroupBy(index => discovered[index].Fixture!);
         var unknown = new HashSet<int>();
+        var estimated = new HashSet<int>();
         foreach (var tests in asked)
         {
             if (ConstructionsOf(discovered[tests.First()]) is not { } constructions)
@@ -448,12 +449,17 @@ public abstract class E2EFixture
                 continue;
             }
 
-            foreach (var (type, arguments) in constructions)
+            foreach (var (type, arguments, placeholders) in constructions)
             {
                 if (Build(type, arguments) is not { } fixture)
                 {
                     unknown.UnionWith(tests);
                     continue;
+                }
+
+                if (placeholders)
+                {
+                    estimated.UnionWith(tests);
                 }
 
                 fixture.BuiltToPlan = true;
@@ -487,8 +493,8 @@ public abstract class E2EFixture
                 }
                 finally
                 {
-                    // A null stands for a fixture object planning does not pass, which a user's disposal may well miss.
-                    await DisposeAsync(fixture, config, quiet: arguments.Contains(null)).ConfigureAwait(false);
+                    // A user's disposal may well miss an object a stand-in replaced.
+                    await DisposeAsync(fixture, config, quiet: placeholders).ConfigureAwait(false);
                 }
             }
         }
@@ -497,7 +503,9 @@ public abstract class E2EFixture
         [
             .. discovered.SelectMany(
                 (test, index) =>
-                    !unknown.Contains(index) && placed.TryGetValue(index, out var answers) ? answers : [test]
+                    unknown.Contains(index) || !placed.TryGetValue(index, out var answers) ? [test]
+                    : estimated.Contains(index) ? answers.Select(answer => answer with { Estimated = true })
+                    : answers
             ),
         ];
     }

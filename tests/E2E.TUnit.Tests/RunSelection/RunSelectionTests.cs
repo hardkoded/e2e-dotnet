@@ -166,7 +166,8 @@ public sealed class TargetFromClassDataFixture(SharedData data) : E2E.TUnit.E2ET
 {
     protected override E2EConfig Config => ArgumentTargetFixture.TwoTargets;
 
-    protected override string TargetName => data.Target;
+    // Tolerates a null, so planning reads another target than the run does.
+    protected override string TargetName => data?.Target ?? "web";
 
     [Test, Explicit]
     public void Uses_the_datas_target() { }
@@ -329,8 +330,8 @@ public sealed class RunSelectionTests
 
     [Test]
     [Arguments(typeof(ClassDataTargetFixture), "other")]
-    [Arguments(typeof(TargetFromClassDataFixture), null)]
-    public async Task Places_a_test_of_a_class_data_source_without_passing_it_the_object(Type fixture, string? target)
+    [Arguments(typeof(TargetFromClassDataFixture), "web")]
+    public async Task Places_a_test_of_a_class_data_source_without_passing_it_the_object(Type fixture, string target)
     {
         var discovered = E2E.TUnit.RunSelection.Discover(
             [fixture],
@@ -342,6 +343,16 @@ public sealed class RunSelectionTests
         var placed = await E2EFixture.PlaceAsync(discovered, ArgumentTargetFixture.TwoTargets);
 
         await Assert.That(placed.Single().Target?.Name).IsEqualTo(target);
+        // Built with a stand-in, so the test stays selected on every target.
+        var selection = await HostTestFilters.ExcludeAsync(
+            ArgumentTargetFixture.TwoTargets,
+            [],
+            null,
+            placed,
+            _ => { },
+            CancellationToken.None
+        );
+        await Assert.That(selection.Pairs!.Select(pair => pair.Target.Name).ToArray()).IsEquivalentTo(["web", "other"]);
     }
 
     // The assertions would take the skip for a failure, so the skip is read by hand.

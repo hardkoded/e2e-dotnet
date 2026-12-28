@@ -2,11 +2,9 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
-using System.Collections;
 using System.Reflection;
 using TUnit.Core;
 using TUnit.Core.Enums;
-using TUnit.Core.Interfaces;
 
 namespace E2E.TUnit;
 
@@ -196,9 +194,9 @@ internal static class RunSelection
     }
 
     // Each instance TUnit builds of the class. [Arguments] alone are read off the class, where a skipped set runs no test. A data source
-    // (MethodDataSource, ClassDataSource) or a generic class is what TUnit resolved for the tests it built, so no source runs a second time;
-    // null when it built none of this class, as for one a tree-node filter left out. A fixture object (from a ClassDataSource, or one that is
-    // initialized or disposed) is the running test's own, so planning passes null for it, as for an xUnit fixture.
+    // (MethodDataSource, ClassDataSource) or a generic class is what TUnit resolved for the tests it built, so no source runs a second time.
+    // Its objects are the running test's own, so planning passes null for each and only immutable values as they are. Null when TUnit built
+    // none of this class, as for one a tree-node filter left out, or an argument is a struct that may hold such an object.
     private static IEnumerable<FixtureConstruction>? ConstructionsOf(
         Type type,
         IReadOnlyList<FixtureConstruction>? built
@@ -213,26 +211,31 @@ internal static class RunSelection
                 .Select(set => new FixtureConstruction(type, set.Values));
         }
 
-        var shared = sources.Exists(source =>
-            source.GetType().Name.StartsWith("ClassDataSourceAttribute", StringComparison.Ordinal)
-        );
         List<FixtureConstruction> own = [];
         foreach (var listed in built ?? [])
         {
-            var each = listed with
+            var definition = listed.Fixture.IsGenericType ? listed.Fixture.GetGenericTypeDefinition() : listed.Fixture;
+            if (definition != type)
             {
-                Arguments =
-                [
-                    .. listed.Arguments.Select(argument => IsFixtureObject(argument, shared) ? null : argument),
-                ],
-            };
-            var definition = each.Fixture.IsGenericType ? each.Fixture.GetGenericTypeDefinition() : each.Fixture;
-            // TUnit lists a test per method and repeat, so one instance comes many times.
+                continue;
+            }
+
+            if (listed.Arguments.Any(argument => argument is ValueType && !IsImmutable(argument)))
+            {
+                return null;
+            }
+
+            var each = new FixtureConstruction(
+                listed.Fixture,
+                [.. listed.Arguments.Select(argument => IsImmutable(argument) ? argument : null)],
+                listed.Arguments.Any(argument => !IsImmutable(argument))
+            );
+            // TUnit lists a test per method and repeat, so one instance comes many times. The values left compare by value.
             if (
-                definition == type
-                && !own.Exists(known =>
+                !own.Exists(known =>
                     known.Fixture == each.Fixture
-                    && StructuralComparisons.StructuralEqualityComparer.Equals(known.Arguments, each.Arguments)
+                    && known.Placeholders == each.Placeholders
+                    && known.Arguments.SequenceEqual(each.Arguments)
                 )
             )
             {
@@ -243,9 +246,20 @@ internal static class RunSelection
         return own.Count > 0 ? own : null;
     }
 
-    private static bool IsFixtureObject(object? argument, bool shared) =>
-        argument is IAsyncInitializer or IAsyncDisposable or IDisposable
-        || (shared && argument is not (null or string or Type or Array or ValueType));
+    private static bool IsImmutable(object? argument) =>
+        argument
+            is null
+                or string
+                or Type
+                or Enum
+                or decimal
+                or Guid
+                or DateTime
+                or DateTimeOffset
+                or DateOnly
+                or TimeOnly
+                or TimeSpan
+        || argument.GetType().IsPrimitive;
 
     /// <summary>The line of the test's <c>[Test]</c>, which the compiler told the attribute.</summary>
     internal static E2E.Internal.SourceLocation? SourceOf(MethodBase? method) =>
