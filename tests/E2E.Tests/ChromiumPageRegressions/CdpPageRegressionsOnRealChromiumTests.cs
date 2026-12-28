@@ -2162,6 +2162,38 @@ public sealed class CdpPageRegressionsOnRealChromiumTests : IAsyncLifetime
         );
     }
 
+    [Fact]
+    public async Task Waits_for_a_display_contents_shadow_host_to_draw_before_it_scrolls()
+    {
+        await using var own = await TabAsync("/plain");
+        await own.SetBodyAsync(
+            """<div id="pane" style="height:150px;overflow-y:auto"><div id="host" style="display:contents"></div><div style="height:700px"></div></div>"""
+        );
+        await own.Page.EvaluateAsync(
+            "() => { const root = document.querySelector('#host').attachShadow({ mode: 'open' }); setTimeout(() => { root.innerHTML = '<div style=\"height:40px\">Late</div>'; }, 500); }"
+        );
+        await own.PerformAsync(await own.OnlyAsync("#host"), new LocatorAction.ScrollTo(ScrollEdge.Bottom), 3_000);
+        Assert.True(await own.Page.EvaluateAsync<double>("() => document.querySelector('#pane').scrollTop") > 500);
+    }
+
+    [Fact]
+    public async Task Does_not_long_press_a_layer_shown_over_a_display_contents_control_as_the_pointer_arrives()
+    {
+        await using var own = await TabAsync("/plain");
+        await own.SetBodyAsync(
+            """<button id="covered" style="display:contents" onclick="window.pressed=true"><span style="display:block;height:40px">Press</span></button><div id="cover" style="display:none;position:fixed;inset:0"></div>"""
+        );
+        await own.Page.EvaluateAsync(
+            "() => document.querySelector('#covered').addEventListener('mouseover', () => { document.querySelector('#cover').style.display = 'block'; })"
+        );
+        var node = await own.OnlyAsync("#covered");
+        var failure = await Assert.ThrowsAsync<EngineException>(() =>
+            own.PerformAsync(node, new LocatorAction.LongPress(), 2_000)
+        );
+        Assert.Equal("NODE_STALE", failure.Code);
+        Assert.False(await own.Page.EvaluateAsync<bool>("() => window.pressed === true"));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

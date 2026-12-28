@@ -9818,10 +9818,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     }
 
                     // Playwright's click cannot scroll a display: contents element's content into view, in any browser.
-                    if (
-                        PageWorld.IsChromium(Page)
-                        || await WebTouch.IsDisplayContentsAsync(element, budget).ConfigureAwait(false)
-                    )
+                    var contents = await WebTouch.IsDisplayContentsAsync(element, budget).ConfigureAwait(false);
+                    if (contents || PageWorld.IsChromium(Page))
                     {
                         // Upstream's <c>longPressNode</c>, not Playwright's click with a delay: that click takes no cancellation
                         // token, so a cancelled call could still press, hold and click.
@@ -9831,7 +9829,20 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             )
                             .ConfigureAwait(false);
                         budget.ThrowIfExpired();
-                        await Page.Mouse.MoveAsync((float)held.Point.X, (float)held.Point.Y).ConfigureAwait(false);
+                        if (contents)
+                        {
+                            // MoveOverNodeAsync above leaves such an element alone, so what took the pointer is checked here.
+                            await WebTouch
+                                .MoveOverNodeAsync(Page, element, held, budget, point =>
+                                    MoveOntoAsync(element, point, budget)
+                                )
+                                .ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            await Page.Mouse.MoveAsync((float)held.Point.X, (float)held.Point.Y).ConfigureAwait(false);
+                        }
+
                         await PressAsync(Page, new(null, Hold: press.Duration ?? DefaultLongPress), budget)
                             .ConfigureAwait(false);
                         break;

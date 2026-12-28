@@ -1742,7 +1742,11 @@ internal static class WebTouch
                 );
             }
 
-            if (await MissedUnderPointerAsync(page, element, target, budget).ConfigureAwait(false) is not { } missed)
+            if (
+                await MissedUnderPointerAsync(page, element, target, budget, enabled: false, followFrame: true)
+                    .ConfigureAwait(false)
+                is not { } missed
+            )
             {
                 return;
             }
@@ -1755,14 +1759,44 @@ internal static class WebTouch
     }
 
     /// <summary>
-    /// Why the element no longer takes the pointer where it was found, or null when it does (upstream's <c>missedUnderPointer</c>, following a
-    /// frame that moved).
+    /// Moves the pointer to where a press is about to go and refuses one the element would no longer take (upstream's <c>moveOverNode</c>).
+    /// </summary>
+    public static async Task MoveOverNodeAsync(
+        IPage page,
+        IElementHandle element,
+        ActionableTarget target,
+        OperationBudget budget,
+        Func<Point, Task> moveOnto
+    )
+    {
+        if (target.Framed)
+        {
+            await moveOnto(target.Point).ConfigureAwait(false);
+        }
+
+        await budget
+            .WithinAsync(page.Mouse.MoveAsync((float)target.Point.X, (float)target.Point.Y))
+            .ConfigureAwait(false);
+        if (
+            await MissedUnderPointerAsync(page, element, target, budget, enabled: true, followFrame: false)
+                .ConfigureAwait(false) is
+            { } missed
+        )
+        {
+            throw new EngineException(EngineErrorCodes.NodeStale, missed, retryable: true);
+        }
+    }
+
+    /// <summary>
+    /// Why the element no longer takes the pointer where it was found, or null when it does (upstream's <c>missedUnderPointer</c>).
     /// </summary>
     private static async Task<string?> MissedUnderPointerAsync(
         IPage page,
         IElementHandle element,
         ActionableTarget found,
-        OperationBudget budget
+        OperationBudget budget,
+        bool enabled,
+        bool followFrame
     )
     {
         const string frameMoved = "the frame the element is in moved or was covered as the pointer reached it";
@@ -1780,6 +1814,11 @@ internal static class WebTouch
             var now = Hundredths(placed.Point);
             if (now != found.Point)
             {
+                if (!followFrame)
+                {
+                    return frameMoved;
+                }
+
                 local = new Point(
                     local.X + (found.Point.X - placed.Point.X),
                     local.Y + (found.Point.Y - placed.Point.Y)
@@ -1798,13 +1837,25 @@ internal static class WebTouch
             }
         }
 
+        // Upstream's checkPressable: the element still takes the action, and is what a press at the point reaches.
         var hit = await OpAsync<TouchProbeDto>(
                 element,
-                "hitTest",
-                new Dictionary<string, object?> { ["x"] = local.X, ["y"] = local.Y },
+                "enabled",
+                new Dictionary<string, object?> { ["enabled"] = enabled },
                 budget
             )
             .ConfigureAwait(false);
+        if (hit.Ok)
+        {
+            hit = await OpAsync<TouchProbeDto>(
+                    element,
+                    "hitTest",
+                    new Dictionary<string, object?> { ["x"] = local.X, ["y"] = local.Y },
+                    budget
+                )
+                .ConfigureAwait(false);
+        }
+
         return hit.Ok
             ? null
             : $"the element moved, was covered, or stopped taking the action as the pointer reached it: {hit.Reason}";

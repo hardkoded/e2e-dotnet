@@ -101,13 +101,12 @@ internal static class WebScrollTo
             fromCenter = target is null,
             detached = Detached,
         };
+        // Playwright calls a display: contents shadow host hidden, whatever its shadow root draws.
+        var drawn = target is not null && await WaitForContentsAsync(target, operation).ConfigureAwait(false);
         var timeout = (float)Math.Max(1, operation.Left.TotalMilliseconds);
         // An action waits for its node as every other one does: a node with no box yet (still arriving, or display: none) is waited on, not taken as at its edge.
-        switch (target)
+        switch (drawn ? null : target)
         {
-            // Playwright calls a display: contents shadow host hidden, whatever its shadow root draws.
-            case not null when await DrawsContentsAsync(target, operation).ConfigureAwait(false):
-                break;
             case LocatorTarget { Locator: var locator }:
                 await locator
                     .WaitForAsync(
@@ -216,10 +215,31 @@ internal static class WebScrollTo
     }
 
     /// <summary>
-    /// Whether the node is a <c>display: contents</c> element that draws something (upstream's <c>checkVisible</c>). False for every other
-    /// node, one not there yet, and one that cannot be read, so Playwright's wait answers for it. .NET-only.
+    /// Waits for a <c>display: contents</c> node to draw something (upstream's <c>checkVisible</c>) and answers true. False at once for every
+    /// other node, one not there yet, and one that cannot be read, so Playwright's wait answers for it. .NET-only.
     /// </summary>
-    private static async Task<bool> DrawsContentsAsync(ActionTarget target, OperationBudget operation)
+    private static async Task<bool> WaitForContentsAsync(ActionTarget target, OperationBudget operation)
+    {
+        while (await DrawsContentsAsync(target, operation).ConfigureAwait(false) is { } drawn)
+        {
+            if (drawn)
+            {
+                return true;
+            }
+
+            if (operation.Left < MinJump)
+            {
+                throw WebTouch.NotActionable("the element cannot take the action: it is not visible");
+            }
+
+            await operation.DelayAsync(MinJump).ConfigureAwait(false);
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether a <c>display: contents</c> node draws something now; null for any other node.</summary>
+    private static async Task<bool?> DrawsContentsAsync(ActionTarget target, OperationBudget operation)
     {
         IElementHandle? resolved = null;
         try
@@ -229,24 +249,29 @@ internal static class WebScrollTo
                 ElementTarget { Element: var node } => node,
                 LocatorTarget { Locator: var locator }
                     when await operation.WithinAsync(locator.CountAsync()).ConfigureAwait(false) == 1 => resolved =
-                    await locator
-                        .ElementHandleAsync(
-                            new LocatorElementHandleOptions
-                            {
-                                Timeout = (float)Math.Max(1, operation.Left.TotalMilliseconds),
-                            }
+                    await operation
+                        .WithinAsync(
+                            locator.ElementHandleAsync(
+                                new LocatorElementHandleOptions
+                                {
+                                    Timeout = (float)Math.Max(1, operation.Left.TotalMilliseconds),
+                                }
+                            )
                         )
                         .ConfigureAwait(false),
                 _ => null,
             };
-            return element is not null
-                && await WebTouch.IsDisplayContentsAsync(element, operation).ConfigureAwait(false)
-                && await WebTouch.CheckVisibleAsync(element, operation).ConfigureAwait(false);
+            if (element is null || !await WebTouch.IsDisplayContentsAsync(element, operation).ConfigureAwait(false))
+            {
+                return null;
+            }
+
+            return await WebTouch.CheckVisibleAsync(element, operation).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is EngineException || WebErrors.IsPlaywright(ex))
+        catch (Exception ex)
+            when (WebErrors.IsPlaywright(ex) || ex is EngineException { Code: EngineErrorCodes.NodeStale })
         {
-            operation.ThrowIfCancellationRequested();
-            return false;
+            return null;
         }
         finally
         {
