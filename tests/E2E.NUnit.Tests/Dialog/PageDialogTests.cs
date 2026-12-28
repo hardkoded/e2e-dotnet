@@ -9,7 +9,7 @@ namespace E2E.NUnit.Tests.Dialog;
 
 /// <summary>
 /// <c>test.describe('page dialog')</c> of upstream's <c>apps/testbed/tests/dialog.e2e.ts</c> (Playwright's
-/// <c>page-dialog.spec.ts</c>). <c>page.on('dialog')</c> is <c>Browser.OnDialogAsync</c>. A dialog no handler answers is dismissed as
+/// <c>page-dialog.spec.ts</c>). <c>page.on('dialog')</c> is <c>WebContext.OnDialogAsync</c>. A dialog no handler answers is dismissed as
 /// in Playwright, and e2e also fails the next step for it. Not ported, as upstream: should fire dialogclosed when dialog is accepted,
 /// should fire dialogclosed when dialog is dismissed, should fire dialogclosed for auto-dismissed dialogs (no dialogclosed event),
 /// should be able to close context with open alert (e2e answers every dialog). The <c>defaultValue()</c> assertions are dropped:

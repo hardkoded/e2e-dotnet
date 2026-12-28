@@ -2271,6 +2271,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             return;
         }
 
+        await Network.RedirectHeaders.AttachAsync(context).ConfigureAwait(false);
         await context
             .RouteAsync(
                 url => ProtectedApp.ConfiguredHeadersFor(url, origins, headers) is not null,
@@ -2282,6 +2283,14 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         merged[name] = value;
                     }
 
+                    Network.RedirectHeaders.Continued(
+                        context.Browser,
+                        route.Request,
+                        route.Request.Url,
+                        route.Request.Method,
+                        merged,
+                        headers
+                    );
                     try
                     {
                         await route.FallbackAsync(new RouteFallbackOptions { Headers = merged }).ConfigureAwait(false);
@@ -7346,6 +7355,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
             try
             {
+                await Network.RedirectHeaders.AttachAsync(context).ConfigureAwait(false);
                 await context.RouteAsync(matches, playwrightHandler).ConfigureAwait(false);
             }
             catch
@@ -10908,6 +10918,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
             foreach (var (matches, playwrightHandler) in replay)
             {
+                await Network.RedirectHeaders.AttachAsync(context).ConfigureAwait(false);
                 await context.RouteAsync(matches, playwrightHandler).ConfigureAwait(false);
 
                 // A route whose `times` were spent while it was being added here is gone already.
@@ -11845,7 +11856,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 _configuredHeaders,
                 _seams.FetchRoute,
                 NoteRouteAbort,
-                NoteRouteContinue
+                NoteRouteContinue,
+                _context?.Browser
             );
             try
             {
@@ -13846,15 +13858,18 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
         private readonly Action<IRequest> _noteAbort;
         private readonly Action<IRequest> _noteContinue;
+        private readonly IBrowser? _browser;
 
         public PlaywrightRoute(
             IRoute route,
             Func<string, IReadOnlyDictionary<string, string>?> configuredHeaders,
             Func<IRoute, RouteFetchOptions, Task<IAPIResponse>> fetch,
             Action<IRequest> noteAbort,
-            Action<IRequest> noteContinue
+            Action<IRequest> noteContinue,
+            IBrowser? browser
         )
         {
+            _browser = browser;
             _route = route;
             _configuredHeaders = configuredHeaders;
             _fetch = fetch;
@@ -13928,6 +13943,18 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
             return DecideAsync("route.continue", () =>
             {
+                if (headers is not null)
+                {
+                    Network.RedirectHeaders.Continued(
+                        _browser,
+                        _route.Request,
+                        overrides.Url ?? Request.Url,
+                        overrides.Method ?? Request.Method,
+                        headers,
+                        site
+                    );
+                }
+
                 var continued = _route.ContinueAsync(
                     new RouteContinueOptions
                     {

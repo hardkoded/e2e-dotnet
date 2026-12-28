@@ -93,7 +93,7 @@ public sealed partial class E2eInitTests : CliInitTestBase
         Assert.Contains("public async Task App_opens()", example, StringComparison.Ordinal);
         Assert.Contains("await Screen.NavigateAsync(\"/\");", example, StringComparison.Ordinal);
         Assert.Contains(
-            "await Expect.That(Browser.Locator(\"body\")).ToBeVisibleAsync();",
+            "await Expect.That(Screen.Members<WebScreenMembers>().Locator(\"body\")).ToBeVisibleAsync();",
             example,
             StringComparison.Ordinal
         );
@@ -1175,6 +1175,16 @@ public sealed partial class E2eInitTests : CliInitTestBase
             desktop,
             Json("e2e.config.json")["targets"]?[0]?["app"]?["bundleId"]?.GetValue<string>() == "com.apple.calculator"
         );
+        // The scaffold uses no deprecated member: windows are the context's screens.
+        Assert.Equal(
+            electron,
+            Read("ExampleTests.cs")
+                .Contains(
+                    "Expect.That((await WindowContext.ScreensAsync()).Count).ToBeGreaterThan(0);",
+                    StringComparison.Ordinal
+                )
+        );
+        Assert.DoesNotContain("Windows", Read("ExampleTests.cs"), StringComparison.Ordinal);
         // A digit key reads the same in every system language, where a named key such as All Clear is translated.
         Assert.Equal(
             desktop,

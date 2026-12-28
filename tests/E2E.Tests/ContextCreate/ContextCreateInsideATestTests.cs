@@ -21,6 +21,7 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
 {
     private static (string Name, string Target, string Own)? _facts;
     private static string? _after;
+    private static string? _duplicate;
     private static Context? _fromHook;
     private static Dictionary<string, string>? _refused;
 
@@ -69,7 +70,7 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
                 await Expect.That(session.Screen.GetByRole("status", "Count")).ToHaveTextAsync("1");
                 await Expect.That(reviewer.Screen.GetByRole("status", "Count")).ToHaveTextAsync("2");
             }) { Session = "author", Sessions = ["reviewer"] },
-            new InMemoryTest("closes a context early and names another like it", async session =>
+            new InMemoryTest("closes a context early and reserves the name", async session =>
             {
                 await session.App.OpenAsync();
                 var guest = await ContextOf(session).CreateAsync(new ContextOptions { Name = "guest" });
@@ -77,8 +78,7 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
                 await guest.CloseAsync();
                 await guest.CloseAsync();
                 var after = await Refusal(() => guest.Screen.NavigateAsync("/after-close"));
-                var again = await ContextOf(session).CreateAsync(new ContextOptions { Name = "guest" });
-                await again.Screen.NavigateAsync("/second");
+                _duplicate = await Refusal(() => ContextOf(session).CreateAsync(new ContextOptions { Name = "GUEST" }));
                 _after = after;
             }),
             new InMemoryTest("makes a sibling from a made context", async session =>
@@ -275,25 +275,21 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
     }
 
     [Fact]
-    public void Closes_a_context_early_once_and_frees_its_name()
+    public void Keeps_a_closed_context_name_reserved_for_the_attempt()
     {
-        var attempt = AttemptOf("closes a context early and names another like it");
+        var attempt = AttemptOf("closes a context early and reserves the name");
 
         Assert.True(attempt.Status == R.AttemptStatus.Passed, Why(attempt));
         Assert.Matches("^CANCELLED: .*context \"guest\" is closed", _after);
+        Assert.Contains("already used", _duplicate, StringComparison.Ordinal);
         Assert.Equal(
-            [
-                ("/first", R.StepStatus.Passed),
-                ("/after-close", R.StepStatus.Cancelled),
-                ("/second", R.StepStatus.Passed),
-            ],
+            [("/first", R.StepStatus.Passed), ("/after-close", R.StepStatus.Cancelled)],
             attempt.Steps.Where(step => step.Actor == "guest").Select(step => (step.Label, step.Status))
         );
         var videos = attempt.Artifacts.Where(artifact =>
             artifact.Kind == R.ArtifactKind.Video && artifact.Actor == "guest"
         );
-        // The second context of the name has a video of its own, which no name can be mistaken for: `~` is in none.
-        Assert.Equal(["guest.webm", "guest~2.webm"], videos.Select(video => Path.GetFileName(video.Path!)));
+        Assert.Equal(["guest.webm"], videos.Select(video => Path.GetFileName(video.Path!)));
     }
 
     [Fact]
@@ -324,18 +320,18 @@ public sealed class ContextCreateInsideATestTests(ContextCreateInsideATestTests.
 
         Assert.Matches("^INVALID_ARGUMENT: .*\"default\": that is the test's own", refused["own"]);
         Assert.Matches("^INVALID_ARGUMENT: .*\"Default\": that is the test's own", refused["ownCase"]);
-        Assert.Matches("^INVALID_ARGUMENT: .*already made a context named \"open\"", refused["twice"]);
+        Assert.Matches("^INVALID_ARGUMENT: .*already used the name \"open\"", refused["twice"]);
 
         // Two names that differ only in case would share a video file and a screenshot name.
         Assert.Matches(
-            "^INVALID_ARGUMENT: .*already made a context named \"OPEN\".*case does not tell two names apart",
+            "^INVALID_ARGUMENT: .*already used the name \"OPEN\".*case does not tell two names apart",
             refused["otherCase"]
         );
         Assert.Matches("^INVALID_ARGUMENT: .*\"Video\": the test's own video is called that", refused["video"]);
 
         // A later part of a video is `<key>~part<n>`, which no name can be.
         Assert.Equal("made", refused["part"]);
-        Assert.Matches("^INVALID_ARGUMENT: .*already made a context named \"open\"", refused["fromMade"]);
+        Assert.Matches("^INVALID_ARGUMENT: .*already used the name \"open\"", refused["fromMade"]);
         foreach (var key in new[] { "both" })
         {
             Assert.Matches("^INVALID_ARGUMENT:", refused[key]);
