@@ -100,6 +100,10 @@ public sealed partial class WebEngineAdapter
         /// <paramref name="budget"/>; a history that does not come back in that time is dropped, so the navigation still recovers
         /// the tab.
         /// </summary>
+        [SlopwatchSuppress(
+            "SW003",
+            "A rewind step onto an entry that cannot load still moves to it, so there is nothing to handle"
+        )]
         private async Task RestoreHistoryAsync(IPage page, TabHistory history, OperationBudget budget)
         {
             static Task StandIn(IRoute route) =>
