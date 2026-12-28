@@ -202,7 +202,7 @@ public static class Launch
             return Task.FromException<Context>(
                 new TestException(
                     "INVALID_ARGUMENT",
-                    "launch takes an engine as its first argument and got null: pass an Engine<TWorkerData>"
+                    "launch takes an engine as its first argument and got null: pass an Engine<TWorkerData> such as WebEngine.Create()"
                 )
             );
         }
@@ -279,7 +279,7 @@ public static class Launch
         {
             throw new TestException(
                 "INVALID_ARGUMENT",
-                "prepare takes an engine as its first argument and got null: pass an engine such as new WebEngineAdapter()"
+                "prepare takes an engine as its first argument and got null: pass an engine such as WebEngine.Create()"
             );
         }
 
@@ -312,7 +312,7 @@ public static class Launch
         {
             throw new TestException(
                 "INVALID_ARGUMENT",
-                "launch takes an engine as its first argument and got null: pass an engine such as new WebEngineAdapter()"
+                "launch takes an engine as its first argument and got null: pass an engine such as WebEngine.Create()"
             );
         }
 

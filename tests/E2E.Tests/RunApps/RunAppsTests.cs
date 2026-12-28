@@ -240,7 +240,7 @@ public sealed class RunAppsTests
     {
         protected override E2EConfig Config => config;
 
-        protected override EngineHandle? CreateEngineHandle() => new ScreenEngine().Handle;
+        protected override IEngineDefinition? CreateEngineDefinition() => new ScreenEngine().Engine;
 
         protected override string? BaseUrl => "https://screen.test";
 

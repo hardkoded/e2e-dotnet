@@ -361,20 +361,29 @@ internal static partial class RecordingYaml
             return (null, "metadata.recordedAt");
         }
 
-        if (document.ContainsKey("keyedByFingerprint") && !IsFingerprint(Text(document["keyedByFingerprint"])))
+        if (InvalidDocumentField(document) is { } invalid)
         {
-            return (null, "metadata.context");
+            return (null, invalid);
         }
 
+        // Upstream's readKeyContext drops a malformed context fingerprint, and the store's equality check then names metadata.context.
+        var validFingerprint =
+            !document.ContainsKey("keyedByFingerprint") || IsFingerprint(Text(document["keyedByFingerprint"]));
         CacheEntry? entry = null;
         string? field = null;
         try
         {
-            entry = TraceRead.ReadTraceEntry(document.Deserialize<CacheEntry>(Strict), path => field = path);
+            var readable = validFingerprint ? document : WithoutFingerprint(document);
+            entry = TraceRead.ReadTraceEntry(readable.Deserialize<CacheEntry>(Strict), path => field = path);
         }
         catch (JsonException)
         {
-            // A field of the wrong type, or one no recording has: named below.
+            // A field of the wrong type, or one no recording has: named by InvalidDocumentField above.
+        }
+
+        if (entry is not null && !validFingerprint)
+        {
+            return (null, "metadata.context");
         }
 
         if (
@@ -389,54 +398,205 @@ internal static partial class RecordingYaml
             return (entry, null);
         }
 
-        return (null, entry is null ? InvalidField(document, field) : "metadata.context");
+        return (null, entry is null ? field ?? "verify" : "metadata.context");
     }
 
-    [SlopwatchSuppress("SW003", "A step that cannot be read is the field this method names")]
-    private static string InvalidField(JsonObject document, string? field)
+    private static JsonObject WithoutFingerprint(JsonObject document)
     {
-        if (document["actions"] is not JsonArray actions || actions.Count > Trace.MaxTraceActions)
+        var copy = document.DeepClone().AsObject();
+        copy.Remove("keyedByFingerprint");
+        return copy;
+    }
+
+    // Upstream's readActionTrace over the recording's entry document, in its order: the first field that keeps it from reading, named as
+    // upstream names it. A wrong type never becomes a typed CacheEntry, so it is named here.
+    [SlopwatchSuppress("SW003", "A field that cannot be read is the field this method names")]
+    private static string? InvalidDocumentField(JsonObject document)
+    {
+        if (
+            !IsOptionalDescriptor(document["test"])
+            || !IsOptionalDescriptor(document["targetId"])
+            || !IsOptionalDescriptor(document["agent"])
+            || !IsOptionalDescriptor(document["actor"])
+            || !IsOptionalDigest(document["paramsDigest"])
+            || !IsOptionalDigest(document["identityDigest"])
+            || !IsOptionalDigest(document["callDigest"])
+            || !IsOptionalCallIndex(document["callIndex"])
+        )
+        {
+            return "provenance (test, target, actor, metadata.call, or metadata.repeat)";
+        }
+
+        if (
+            document.TryGetPropertyValue("summary", out var summary)
+            && !IsTextWithin(summary, Trace.MaxTraceSummaryChars)
+        )
+        {
+            return "summary";
+        }
+
+        if (document.TryGetPropertyValue("route", out var route) && !IsTextWithin(route, Trace.MaxTraceInputChars))
+        {
+            return "startPath";
+        }
+
+        if (
+            document.TryGetPropertyValue("endRoute", out var endRoute)
+            && !IsTextWithin(endRoute, Trace.MaxTraceInputChars)
+        )
+        {
+            return "endPath";
+        }
+
+        if (document.TryGetPropertyValue("truncated", out var truncated) && !IsBoolean(truncated))
+        {
+            return "truncated";
+        }
+
+        var assertion = document.ContainsKey("assertionDigest");
+        if (assertion && !IsDigest(document["assertionDigest"]))
+        {
+            return "metadata.evidence";
+        }
+
+        if (assertion && document.ContainsKey("truncated"))
+        {
+            return "truncated";
+        }
+
+        if (
+            document["actions"] is not JsonArray actions
+            || actions.Count > Trace.MaxTraceActions
+            || (actions.Count == 0) != assertion
+        )
         {
             return "steps";
         }
 
         for (var index = 0; index < actions.Count; index++)
         {
-            try
+            if (InvalidActionField(actions[index], index) is { } actionField)
             {
-                if (
-                    actions[index]?.Deserialize<RecordedAction>(Strict) is { } action
-                    && TraceRead.IsValidAction(action)
-                )
-                {
-                    continue;
-                }
+                return actionField;
             }
-            catch (JsonException)
-            {
-                // Named here.
-            }
-
-            return "steps[" + index.ToString(CultureInfo.InvariantCulture) + "]";
-        }
-
-        if ((actions.Count == 0) != document.ContainsKey("assertionDigest"))
-        {
-            return "steps";
         }
 
         // A check of the wrong shape never becomes a typed entry, so its rule is read from the document, in the document's field order.
         // A recording that stopped at a gap may hold an empty list, so an empty one there is not the fault.
         var prefix =
-            document["truncated"]?.ToString() == "true"
-            || (actions.Count > 0 && actions[^1]?["kind"]?.ToString() == "tool");
+            document["truncated"] is JsonValue isTruncated && isTruncated.GetValueKind() == JsonValueKind.True
+            || (actions.Count > 0 && actions[^1] is JsonObject last && Text(last["kind"]) == "tool");
         string? problem = null;
         if (!(prefix && document["verify"] is JsonArray { Count: 0 }))
         {
             _ = Checks.ReadChecks(document["verify"], new ReadChecksOptions(Invalid: broken => problem = broken));
         }
 
-        return problem is null ? field ?? "verify" : "verify" + problem;
+        return problem is null ? null : "verify" + problem;
+    }
+
+    [SlopwatchSuppress("SW003", "A step that cannot be read is the field this method names")]
+    private static string? InvalidActionField(JsonNode? node, int index)
+    {
+        var field = string.Create(CultureInfo.InvariantCulture, $"steps[{index}]");
+        if (node is not JsonObject actionMap)
+        {
+            return field;
+        }
+
+        var core = new JsonObject();
+        foreach (var (name, value) in actionMap)
+        {
+            if (name is not ("alertDigest" or "onPath"))
+            {
+                core[name] = value?.DeepClone();
+            }
+        }
+
+        RecordedAction? action = null;
+        try
+        {
+            action = core.Deserialize<RecordedAction>(Strict);
+        }
+        catch (JsonException)
+        {
+            // Named as the step below.
+        }
+
+        if (action is null || !TraceRead.IsValidAction(action))
+        {
+            return field;
+        }
+
+        if (!IsValidAlertDigest(actionMap, action))
+        {
+            return field + ".alertDigest";
+        }
+
+        if (!IsValidOnPath(actionMap, action))
+        {
+            return field + ".onPath";
+        }
+
+        return null;
+    }
+
+    private static bool IsValidAlertDigest(JsonObject action, RecordedAction parsed) =>
+        !action.TryGetPropertyValue("alertDigest", out var value)
+        || (
+            value is JsonValue scalar
+            && scalar.GetValueKind() == JsonValueKind.String
+            && CacheEntry.IsOptionalDigest(scalar.GetValue<string>())
+            && parsed.Kind is not ("tool" or "callTool")
+        );
+
+    private static bool IsValidOnPath(JsonObject action, RecordedAction parsed) =>
+        !action.TryGetPropertyValue("onPath", out var value)
+        || (
+            value is JsonValue scalar
+            && scalar.GetValueKind() == JsonValueKind.String
+            && scalar.GetValue<string>() is { Length: > 0 and <= Trace.MaxTraceInputChars }
+            && parsed.Kind is not ("tool" or "callTool")
+        );
+
+    private static bool IsTextWithin(JsonNode? node, int maxChars) =>
+        node is JsonValue value
+        && value.GetValueKind() == JsonValueKind.String
+        && value.GetValue<string>().Length <= maxChars;
+
+    private static bool IsBoolean(JsonNode? node) =>
+        node is JsonValue value && value.GetValueKind() is JsonValueKind.True or JsonValueKind.False;
+
+    private static bool IsOptionalDescriptor(JsonNode? node) =>
+        node is null
+        || (
+            node is JsonValue value
+            && value.GetValueKind() == JsonValueKind.String
+            && CacheEntry.IsDescriptor(value.GetValue<string>())
+        );
+
+    private static bool IsOptionalDigest(JsonNode? node) => node is null || IsDigest(node);
+
+    private static bool IsDigest(JsonNode? node) =>
+        node is JsonValue value
+        && value.GetValueKind() == JsonValueKind.String
+        && CacheEntry.IsOptionalDigest(value.GetValue<string>());
+
+    private static bool IsOptionalCallIndex(JsonNode? node)
+    {
+        if (node is null)
+        {
+            return true;
+        }
+
+        if (node is not JsonValue value || value.GetValueKind() != JsonValueKind.Number)
+        {
+            return false;
+        }
+
+        return value.TryGetValue<int>(out var index)
+            ? index >= 0
+            : value.TryGetValue<long>(out var whole) && whole is >= 0 and <= int.MaxValue;
     }
 
     private static bool IsFingerprint(string? value) =>

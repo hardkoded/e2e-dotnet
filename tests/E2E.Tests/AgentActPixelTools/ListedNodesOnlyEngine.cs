@@ -14,43 +14,37 @@ internal sealed class ListedNodesOnlyEngine(string actionKind, SemanticNode[] ro
 {
     public List<string> Performed { get; } = [];
 
-    /// <summary>The handle of this engine.</summary>
-    public EngineHandle Handle =>
-        EngineManifest.DefineEngine(
-            new EngineSpec
+    /// <summary>This engine.</summary>
+    public Engine<object> Engine => TestEngines.Of("fixture", Open, platform: "fixture");
+
+    private EngineSessionHandle Open() =>
+        new()
+        {
+            Observe = (_, _) =>
+                Task.FromResult(
+                    EngineHandleWrap.SnapshotOf(
+                        new Observation
+                        {
+                            Route = "/",
+                            Roots = [.. roots],
+                            Viewport = new TraceViewport(1280, 720),
+                        }
+                    )
+                ),
+            Locate = (expression, _) =>
+                Task.FromResult(
+                    E2E.LocatorResolver.Resolve(
+                        new Observation { Route = "/", Roots = [.. roots] },
+                        expression,
+                        expression.IncludeHidden
+                    )
+                ),
+            Perform = (nodeRef, action, _) =>
             {
-                AppIdentity = (_, _) => "test-app",
-                Name = "fixture",
-                Version = "1",
-                Platform = "fixture",
-                Observe = (context, options) =>
-                    Task.FromResult(
-                        EngineHandleWrap.SnapshotOf(
-                            new Observation
-                            {
-                                Route = "/",
-                                Roots = [.. roots],
-                                Viewport = new TraceViewport(1280, 720),
-                            }
-                        )
-                    ),
-                Locate = (expression, context) =>
-                    Task.FromResult(
-                        E2E.LocatorResolver.Resolve(
-                            new Observation { Route = "/", Roots = [.. roots] },
-                            expression,
-                            expression.IncludeHidden
-                        )
-                    ),
-                Perform = (nodeRef, action, context) =>
-                {
-                    Performed.Add(
-                        action is LocatorAction.DragTo drag ? $"{nodeRef.Id} onto {drag.Target.Id}" : nodeRef.Id
-                    );
-                    return Task.CompletedTask;
-                },
-                Actions = [actionKind],
-                Session = new EngineSessionSpec { Open = (url, context) => Task.CompletedTask },
-            }
-        );
+                Performed.Add(action is LocatorAction.DragTo drag ? $"{nodeRef.Id} onto {drag.Target.Id}" : nodeRef.Id);
+                return Task.CompletedTask;
+            },
+            Actions = new EngineActions { Kinds = [actionKind] },
+            Navigate = (_, _) => Task.CompletedTask,
+        };
 }

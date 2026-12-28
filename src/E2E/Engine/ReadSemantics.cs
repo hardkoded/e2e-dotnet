@@ -122,6 +122,18 @@ internal static class ReadSemantics
               return answers.get(el);
             };
           };
+          // Upstream's memoizedUp: memoized for an answer that asks the same of a parent. The ancestors with no answer yet are
+          // answered from the top down, so the call for a parent is always a kept one and a deep page cannot overflow the stack.
+          const memoizedUp = (parentOf, read) => {
+            const answers = new Map();
+            return (el) => {
+              if (answers.has(el)) return answers.get(el);
+              const chain = [el];
+              for (let up = parentOf(el); up !== null && !answers.has(up); up = parentOf(up)) chain.push(up);
+              for (let index = chain.length - 1; index >= 0; index -= 1) answers.set(chain[index], read(chain[index]));
+              return answers.get(el);
+            };
+          };
           const closedRoots = globalThis[Symbol.for("e2e.closedShadowRoots")];
           const shadowOf = (el) => openShadowOf(el) ?? closedRoots?.get(el) ?? null;
           const hasOwnName = (el) => ["aria-label", "aria-labelledby", "title"].some((attribute) => (getAttr(el, attribute) || "").trim() !== "");
@@ -213,7 +225,7 @@ internal static class ReadSemantics
             return (localOf(el) === "button" || localOf(el) === "fieldset") && namespaceOf(el) === "http://www.w3.org/1999/xhtml" && style.display !== "contents";
           };
           // True when an ancestor in the flat tree skips its contents (skipsContents), slotted and shadow content included.
-          const isSkippedContent = memoized((el) => {
+          const isSkippedContent = memoizedUp((el) => flatParentOf(el), (el) => {
             const parent = flatParentOf(el);
             if (parent === null) return false;
             return skipsContents(parent, styleOf(parent)) || isSkippedContent(parent);
@@ -273,7 +285,7 @@ internal static class ReadSemantics
           };
           // Cumulative 2x2 linear transform matrix [a, b, c, d] for el through its flat-tree ancestors, memoized per read.
           // Null when a 3D rendering context or a perspective makes the map to the viewport non-affine, so no 2x2 matrix fits.
-          const transformMatrixOf = memoized((el) => {
+          const transformMatrixOf = memoizedUp((el) => (isTopLayer(el) ? null : flatParentOf(el)), (el) => {
             const parent = isTopLayer(el) ? null : flatParentOf(el);
             const isSvg = namespaceOf(el) === "http://www.w3.org/2000/svg";
             // Inside an SVG viewport (everything except an outermost <svg>, whose own CSS border sits outside its viewBox),
@@ -359,7 +371,7 @@ internal static class ReadSemantics
           // Upstream's isInClosedDetails: content a closed details folds away: anything under it in the flat tree, slotted and shadow content
           // included, outside its summary. Every details on the way up is asked. Known by name, not instanceof, so one adopted from another
           // frame still counts.
-          const isInClosedDetails = memoized((el) => {
+          const isInClosedDetails = memoizedUp((el) => flatParentOf(el), (el) => {
             const parent = flatParentOf(el);
             if (parent === null) return false;
             return foldsChild(parent, el) || isInClosedDetails(parent);
@@ -371,7 +383,7 @@ internal static class ReadSemantics
           };
           // Whether an element hides its subtree for the walk: display: none, which no descendant can undo, or content it skips.
           // Port only: the ancestors of one element, read up the flat tree and kept once per element.
-          const hiddenAbove = memoized((el) => {
+          const hiddenAbove = memoizedUp((el) => flatParentOf(el), (el) => {
             const parent = flatParentOf(el);
             if (parent === null) return false;
             const style = styleOf(parent);
@@ -413,13 +425,12 @@ internal static class ReadSemantics
           };
           const ariaHidden = (el) => (getAttr(el, "aria-hidden") || "").toLowerCase() === "true";
           // Upstream's isOutOfAriaTree: a child no slot takes, or an element display: none or aria-hidden takes out, or one above it.
-          const isOutOfAriaTree = memoized((el) => {
+          const isOutOfAriaTree = memoizedUp((el) => parentOrHostOf(el), (el) => {
             const parent = parentElOf(el);
             if (parent !== null && shadowOf(parent) !== null && slotOf(el) === null) return true;
             const style = styleOf(el);
             if (style === undefined || style.display === "none" || ariaHidden(el)) return true;
-            const root = rootNodeOf(el);
-            const above = parent ?? (root instanceof ShadowRoot ? root.host : null);
+            const above = parentOrHostOf(el);
             return above !== null && isOutOfAriaTree(above);
           });
           // Upstream's isHiddenForAria: whether the accessibility tree leaves an element out, as Playwright reads it.
@@ -867,7 +878,7 @@ internal static class ReadSemantics
             return false;
           });
           // True for an element with no box because it, or something above it in the flat tree, is not displayed, or no slot takes it.
-          const isUndisplayed = memoized((el) => {
+          const isUndisplayed = memoizedUp((el) => flatParentOf(el), (el) => {
             const style = styleOf(el);
             if (style === undefined || style.display === "none") return true;
             const parent = parentElOf(el);
@@ -1756,14 +1767,13 @@ internal static class ReadSemantics
             return root instanceof ShadowRoot ? root.host : null;
           };
           // The nearest aria-disabled on the element or above it; "false" cuts the chain.
-          const ariaDisabledInChain = (el) => {
-            for (let current = el; current; current = parentOrHostOf(current)) {
-              const value = (getAttr(current, "aria-disabled") || "").toLowerCase();
-              if (value === "true") return true;
-              if (value === "false") return false;
-            }
-            return false;
-          };
+          const ariaDisabledInChain = memoizedUp((el) => parentOrHostOf(el), (el) => {
+            const value = (getAttr(el, "aria-disabled") || "").toLowerCase();
+            if (value === "true") return true;
+            if (value === "false") return false;
+            const parent = parentOrHostOf(el);
+            return parent !== null && ariaDisabledInChain(parent);
+          });
           // The roles that take aria-readonly, as Playwright's getReadonly lists them.
           const ARIA_READONLY_ROLES = ["checkbox", "combobox", "grid", "gridcell", "listbox", "radiogroup", "slider", "spinbutton", "textbox",
             "columnheader", "rowheader", "searchbox", "switch", "treegrid"];
@@ -2651,7 +2661,7 @@ internal static class ReadSemantics
               };
               const isCheckable = (el) => el instanceof HTMLInputElement && (el.type === "checkbox" || el.type === "radio");
               // What walkAll carries down as `dropped`: this element or one above it drops its whole subtree.
-              const isDropped = memoized((el) => {
+              const isDropped = memoizedUp((el) => parentOrHostOf(el), (el) => {
                 if (hidesSubtree(el, styleOf(el)) || ariaHidden(el)) return true;
                 if (slotPathOf(el).dropped) return true;
                 const parent = parentOrHostOf(el);

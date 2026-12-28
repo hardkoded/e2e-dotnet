@@ -457,7 +457,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
     private const string SkipInstallVariable = "E2E_SKIP_BROWSER_INSTALL";
 
-    private const string SkipBrowserGcVariable = "PLAYWRIGHT_SKIP_BROWSER_GC";
+    internal const string SkipBrowserGcVariable = "PLAYWRIGHT_SKIP_BROWSER_GC";
 
     // Playwright's install is a no-op when the build is already there; one run per mode serves every session in the process.
     // One install per browser and window mode for the process: a download is never charged against a launch timeout or run twice.
@@ -711,30 +711,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
     string IEngine.AppIdentity(EngineAppDeclaration app, string projectRoot)
     {
         ArgumentNullException.ThrowIfNull(app);
-        return AppIdentityOf(app.Url, app.Service, projectRoot) ?? Platform;
-    }
-
-    /// <summary><see cref="IEngine.AppIdentity"/> of a web app's URL or service; null with neither.</summary>
-    internal static string? AppIdentityOf(string? url, string? service, string projectRoot)
-    {
-        if (service is not null)
-        {
-            return "service:" + service;
-        }
-
-        if (url is null)
-        {
-            return null;
-        }
-
-        var baseUrl = Urls.NormalizeBaseUrl(url);
-        if (!Urls.IsFileBase(baseUrl))
-        {
-            return baseUrl.Origin + baseUrl.BasePath;
-        }
-
-        var filePath = Paths.PortableAppPath(new Uri(baseUrl.Href).LocalPath, projectRoot);
-        return Path.IsPathRooted(filePath) ? baseUrl.Href : filePath;
+        return WebDefinition.AppIdentityOf(app.Url, app.Service, projectRoot) ?? Platform;
     }
 
     /// <summary>
@@ -1372,22 +1349,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
     /// <summary>Runs <paramref name="install"/> with the install arguments for <paramref name="name"/>, as <see cref="RunChromiumInstall"/> does for Chromium.</summary>
     internal static int RunBrowserInstall(BrowserName name, bool headed, Func<string[], int> install)
     {
-        return RunPlaywrightCli(["install", .. InstallArgs([name], headed)], install);
-    }
-
-    /// <summary>
-    /// Runs the Playwright CLI with <paramref name="args"/> and returns its exit code (upstream <c>runPlaywrightCli</c>), keeping
-    /// other tools' browsers as <see cref="RunChromiumInstall"/> does. <paramref name="playwright"/> is a test seam.
-    /// Upstream spawns <c>node cli.js</c> and forwards SIGINT and SIGTERM to it; <c>Program.Main</c> runs in this process.
-    /// </summary>
-    internal static int RunPlaywrightCli(string[] args, Func<string[], int>? playwright = null)
-    {
-        // Program.Main starts the driver with this process's environment, so the value is set on the process.
-        Environment.SetEnvironmentVariable(
-            SkipBrowserGcVariable,
-            Environment.GetEnvironmentVariable(SkipBrowserGcVariable) ?? "1"
-        );
-        return (playwright ?? Microsoft.Playwright.Program.Main)(args);
+        return WebEngine.RunPlaywrightCli(["install", .. InstallArgs([name], headed)], install);
     }
 
     internal static Task EnsureChromiumAsync(bool headed, CancellationToken cancellationToken)
@@ -2211,18 +2173,6 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         ];
     }
 
-    /// <summary>
-    /// The credential an <c>Authorization: Basic</c> header carries for <paramref name="username"/> and
-    /// <paramref name="password"/>, base64 of <c>username:password</c> as Playwright encodes it, with and without
-    /// its <c>=</c> padding: an echo may drop or escape the padding.
-    /// </summary>
-    internal static IReadOnlyList<string> BasicCredentials(string username, string password)
-    {
-        var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(username + ":" + password));
-        var unpadded = encoded.TrimEnd('=');
-        return unpadded == encoded ? [encoded] : [encoded, unpadded];
-    }
-
     // A clean context: the viewport the session holds now (setViewport
     // outlives restart and context.storage.clear), or no emulation when there is none.
     private static BrowserNewContextOptions ContextOptions(
@@ -2321,6 +2271,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             return;
         }
 
+        await Network.RedirectHeaders.AttachAsync(context).ConfigureAwait(false);
         await context
             .RouteAsync(
                 url => ProtectedApp.ConfiguredHeadersFor(url, origins, headers) is not null,
@@ -2332,6 +2283,14 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         merged[name] = value;
                     }
 
+                    Network.RedirectHeaders.Continued(
+                        context.Browser,
+                        route.Request,
+                        route.Request.Url,
+                        route.Request.Method,
+                        merged,
+                        headers
+                    );
                     try
                     {
                         await route.FallbackAsync(new RouteFallbackOptions { Headers = merged }).ConfigureAwait(false);
@@ -7361,6 +7320,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
             try
             {
+                await Network.RedirectHeaders.AttachAsync(context).ConfigureAwait(false);
                 await context.RouteAsync(matches, playwrightHandler).ConfigureAwait(false);
             }
             catch
@@ -10919,6 +10879,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
             foreach (var (matches, playwrightHandler) in replay)
             {
+                await Network.RedirectHeaders.AttachAsync(context).ConfigureAwait(false);
                 await context.RouteAsync(matches, playwrightHandler).ConfigureAwait(false);
 
                 // A route whose `times` were spent while it was being added here is gone already.
@@ -11856,7 +11817,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 _configuredHeaders,
                 _seams.FetchRoute,
                 NoteRouteAbort,
-                NoteRouteContinue
+                NoteRouteContinue,
+                _context?.Browser
             );
             try
             {
@@ -13857,15 +13819,18 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
         private readonly Action<IRequest> _noteAbort;
         private readonly Action<IRequest> _noteContinue;
+        private readonly IBrowser? _browser;
 
         public PlaywrightRoute(
             IRoute route,
             Func<string, IReadOnlyDictionary<string, string>?> configuredHeaders,
             Func<IRoute, RouteFetchOptions, Task<IAPIResponse>> fetch,
             Action<IRequest> noteAbort,
-            Action<IRequest> noteContinue
+            Action<IRequest> noteContinue,
+            IBrowser? browser
         )
         {
+            _browser = browser;
             _route = route;
             _configuredHeaders = configuredHeaders;
             _fetch = fetch;
@@ -13939,6 +13904,18 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
             return DecideAsync("route.continue", () =>
             {
+                if (headers is not null)
+                {
+                    Network.RedirectHeaders.Continued(
+                        _browser,
+                        _route.Request,
+                        overrides.Url ?? Request.Url,
+                        overrides.Method ?? Request.Method,
+                        headers,
+                        site
+                    );
+                }
+
                 var continued = _route.ContinueAsync(
                     new RouteContinueOptions
                     {
@@ -15084,10 +15061,10 @@ internal static partial class WebErrors
 
 /// <summary>
 /// The web engine for e2e. <see cref="Create"/> is upstream's <c>web()</c> (<c>web/engine.ts</c>): the contract-v2 engine.
-/// <see cref="WebEngineAdapter"/> holds its implementation, and is what the <see cref="IEngine"/> paths (<c>Launch</c>, a test fixture's
-/// <c>CreateEngine</c>) take until <see cref="IEngine"/> is removed.
+/// <see cref="WebEngineAdapter"/> holds its implementation, and is what the <see cref="IEngine"/> overloads (of <c>Launch</c>, and a test
+/// fixture's <c>CreateEngine</c>) still take until <see cref="IEngine"/> is removed.
 /// </summary>
-public static class WebEngine
+public static partial class WebEngine
 {
     /// <summary>
     /// Creates one web engine on contract v2, as upstream's <c>web()</c> does: its <c>Prepare</c> and <c>Start</c> drive a browser through

@@ -205,7 +205,7 @@ public sealed class ScriptedEngineActionsAndAppHooksTests
             new E2ESessionOptions
             {
                 ResultsDirectory = report.Results,
-                EngineHandle = engine.Handle,
+                Definition = engine.Engine,
                 BaseUrl = BaseUrl,
                 TestTitle = "scripted actions",
                 CacheEnabled = false,

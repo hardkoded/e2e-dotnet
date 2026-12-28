@@ -19,7 +19,7 @@ public sealed class RetrySessionsTests : BrowserTest
 
     protected override IEngine CreateEngine()
     {
-        var spy = new StateSpyEngine(base.CreateEngine());
+        var spy = new StateSpyEngine(new E2E.Engine.WebEngineAdapter());
         lock (Spies)
         {
             Spies.Add(spy);

@@ -90,8 +90,16 @@ public abstract class E2EFixture
     /// <summary>Secrets declared in the config, with <c>E2E_SECRET_{NAME}</c> overrides.</summary>
     protected Secrets Secrets => Config.Secrets;
 
-    /// <summary>Browser engine. Override to supply a custom engine, a <see cref="DocumentEngine"/> through <see cref="CreateEngineDefinition"/>, or an <see cref="EngineHandle"/> through <see cref="CreateEngineHandle"/>.</summary>
-    protected virtual IEngine CreateEngine() => new WebEngineAdapter();
+    /// <summary>
+    /// An in-tree <see cref="IEngine"/> this fixture runs, when the target declares none and neither <see cref="CreateEngineDefinition"/> nor
+    /// <see cref="CreateEngineHandle"/> returns one. Null, the default, runs the web engine of <see cref="WebEngine.Create"/>.
+    /// Prefer <see cref="CreateEngineDefinition"/> for a new engine: this goes with <see cref="IEngine"/>. The base returned a
+    /// <see cref="WebEngineAdapter"/> before, so an override that wraps the engine creates one itself instead of calling the base.
+    /// </summary>
+    protected virtual IEngine? CreateEngine() => null;
+
+    /// <summary>The platform of the engine a fixture that supplies none runs.</summary>
+    private const string DefaultEnginePlatform = "web";
 
     /// <summary>
     /// The engine handle this fixture runs, served as it is, when the target declares none. Override to supply one instead of
@@ -101,7 +109,7 @@ public abstract class E2EFixture
 
     /// <summary>
     /// The v2 engine this fixture runs, served as it is, when the target declares none. Override to supply an <see cref="Engine{TWorkerData}"/> instead of
-    /// <see cref="CreateEngine()"/>. .NET-only: upstream's target holds its engine, and a test base class has no config to put one in.
+    /// <see cref="CreateEngine()"/>. A web engine (<see cref="WebEngine.Create"/>) starts and ends with each attempt. .NET-only: upstream's target holds its engine, and a test base class has no config to put one in.
     /// </summary>
     protected virtual IEngineDefinition? CreateEngineDefinition() => null;
 
@@ -111,6 +119,12 @@ public abstract class E2EFixture
     /// fixtures side by side, and a mobile fixture's device must be free for the next one when its test ends.
     /// </summary>
     internal virtual bool RunsWorkerPerTest => false;
+
+    /// <summary>
+    /// Whether a web engine <see cref="CreateEngineDefinition"/> returns is this attempt's own, whose worker starts and ends with it. The
+    /// in-memory runner's is the target's, shared by its tests. .NET-only, as <see cref="RunsWorkerPerTest"/>.
+    /// </summary>
+    internal virtual bool OwnsWebWorker => true;
 
     /// <summary>
     /// Gives back what preparing this attempt's own engine leased, once the attempt cannot start (.NET-only: the mobile parallel-fixture device
@@ -599,7 +613,10 @@ public abstract class E2EFixture
             var declared = DeclaredTarget;
             return declared.Engine is not null || declared.EngineHandle is not null
                 ? declared.Platform
-                : CreateEngineDefinition()?.Platform ?? CreateEngineHandle()?.Platform ?? CreateEngine().Platform;
+                : CreateEngineDefinition()?.Platform
+                    ?? CreateEngineHandle()?.Platform
+                    ?? CreateEngine()?.Platform
+                    ?? DefaultEnginePlatform;
         });
 
     /// <summary>
@@ -840,16 +857,21 @@ public abstract class E2EFixture
             ? EngineDefinitions.Of(engineDefinition)
             : null;
         var handle = definition is null ? declared.EngineHandle ?? CreateEngineHandle() : null;
+        var built = definition is null && handle is null ? CreateEngine() : null;
+        // A fixture that supplies no engine runs the web engine.
+        if (definition is null && handle is null && built is null)
+        {
+            created = WebEngine.Create();
+            definition = EngineDefinitions.Of(created);
+        }
+
+        // A web engine the fixture built has a worker per attempt. One kept to the run's end would hold a browser for every attempt
+        // that built its own, and would serve a fixture that keeps one engine the first attempt's BaseUrl and Permissions.
+        var ownsWebWorker = created is Engine<WebResource> && OwnsWebWorker;
 
         // An off-target test is judged before anything starts for it. The platform is the one the engine reports, which a fixture that
         // builds its own engine knows and the config may not.
-        IEngine? built = null;
-        if (
-            OffTargetOf(testMethod, () =>
-                definition?.Platform ?? handle?.Platform ?? (built = CreateEngine()).Platform
-            ) is
-            { } offTarget
-        )
+        if (OffTargetOf(testMethod, () => definition?.Platform ?? handle?.Platform ?? built!.Platform) is { } offTarget)
         {
             await ReleaseUnstartedAttemptAsync().ConfigureAwait(false);
             throw offTarget;
@@ -925,7 +947,7 @@ public abstract class E2EFixture
 
         // The replay cache keys on the declared app: its identity keeps a free port at :0, so entries survive the port changing every run.
         // A fixture that points BaseUrl somewhere else is keyed by that URL, in the declared app's identity and environment.
-        var engine = handle is null && definition is null ? built ?? CreateEngine() : null;
+        var engine = built;
         if (definition is null && handle is null)
         {
             TargetApps.CheckAllPermissions(
@@ -1068,6 +1090,7 @@ public abstract class E2EFixture
                     $"e2e: {name}: {E2E.Internal.Redactor.For(Config.AllSecrets).Redact(line)}"
                 ),
             ReserveHost = Reservations.Reserve,
+            LeasesPerAttempt = ownsWebWorker,
         };
         try
         {
@@ -1096,7 +1119,8 @@ public abstract class E2EFixture
             var workerEnv = prepared is null ? null : PreparedEngines.MergeWorkerEnv(runEnvironment, prepared);
             EngineSessions? workerSessions = null;
             // An engine of this attempt's own starts no shared worker: the session starts one and disposes it with the attempt.
-            if (definition is not null && (created is null || !RunsWorkerPerTest))
+            var ownsWorker = ownsWebWorker || (created is not null && RunsWorkerPerTest);
+            if (definition is not null && !ownsWorker)
             {
                 await Prepared
                     .StartWorkerOnceAsync(

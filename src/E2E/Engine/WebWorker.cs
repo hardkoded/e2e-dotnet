@@ -32,7 +32,8 @@ internal sealed class WebWorker
         try
         {
             _ = adapter.ContextSettings(options.Overrides);
-            if (options.Worker is { } resource)
+            // A worker of one attempt leases as that attempt opens its handle, and gives the lease back as the handle closes.
+            if (options.Worker is { LeasesPerAttempt: false } resource)
             {
                 adapter.Init(
                     new EngineInitInfo
@@ -52,7 +53,7 @@ internal sealed class WebWorker
                     resource
                 );
             }
-            else if (adapter.LeasesBrowsers)
+            else if (options.Worker is null && adapter.LeasesBrowsers)
             {
                 throw adapter.PreparedNothingForWorker();
             }

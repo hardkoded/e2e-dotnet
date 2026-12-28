@@ -1116,7 +1116,7 @@ internal sealed class EngineSessions
             Secrecy.RegisterDerivedSecrets(name, [plaintext], ledger);
         }
 
-        Secrecy.RegisterDerivedSecrets(name, WebEngineAdapter.BasicCredentials(declared.Username, plaintext), ledger);
+        Secrecy.RegisterDerivedSecrets(name, WebDefinition.AuthRedactions(declared.Username, plaintext), ledger);
         return start.WithBasicAuth(new EngineBasicAuth(declared.Username, plaintext));
     }
 

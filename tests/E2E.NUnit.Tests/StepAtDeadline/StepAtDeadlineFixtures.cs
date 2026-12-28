@@ -32,7 +32,7 @@ public sealed class WaitsPastItsTimeoutFixture : E2ETest
     protected override TimeSpan TestTimeout => TimeSpan.FromSeconds(5);
 
     protected override IEngine CreateEngine() =>
-        new HungLocateEngine(base.CreateEngine(), (List<TimeSpan>)AppContext.GetData(BudgetsKey)!)
+        new HungLocateEngine(new E2E.Engine.WebEngineAdapter(), (List<TimeSpan>)AppContext.GetData(BudgetsKey)!)
         {
             NeverAnswers = true,
         };
