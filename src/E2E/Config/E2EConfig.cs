@@ -905,9 +905,12 @@ public sealed class E2EConfig
                     + lookalike
                     + ", but only "
                     + FileName
-                    + " is loaded: replace it with "
-                    + FileName
-                    + " holding { \"targets\": [...] }"
+                    + " is loaded: "
+                    + (
+                        lookalike.EndsWith(".json", StringComparison.Ordinal)
+                            ? "rename it to " + FileName
+                            : "replace it with " + FileName + " holding { \"targets\": [...] }"
+                    )
             );
         }
 

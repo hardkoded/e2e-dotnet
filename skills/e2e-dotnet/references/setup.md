@@ -93,6 +93,10 @@ check failed, and `--check-model` calls each model once to prove it answers.
 `e2e install` is upstream's `e2e-web install`; an unknown option or browser
 exits 2.
 
+A failed check says how to fix it. A failed browser install names the cause it can tell (TLS
+inspection, network, disk, permissions, a cut download) and the variable that fixes it; run
+`e2e doctor` again afterwards.
+
 Full reference: docs/coding-agents.mdx, docs/reference/cli.mdx, docs/docs/doctor.mdx.
 
 ## Subscriptions and API keys

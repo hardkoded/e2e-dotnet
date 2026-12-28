@@ -16,6 +16,9 @@ public sealed partial class WebEngineAdapter
     /// <summary>How much of the installer's output is kept to tell why it failed: the cause comes last.</summary>
     private const int InstallOutputLimit = 16 * 1024;
 
+    /// <summary>The bound on one driver run: far past a slow download, so only a hung one is killed.</summary>
+    private static readonly TimeSpan InstallTimeout = TimeSpan.FromHours(1);
+
     private const string DownloadHostVariable = "PLAYWRIGHT_DOWNLOAD_HOST";
 
     /// <summary>The message of a failed install of <paramref name="name"/> (upstream's <c>installFailure</c>).</summary>
@@ -160,6 +163,9 @@ public sealed partial class WebEngineAdapter
         start.Environment["PW_LANG_NAME"] = "csharp";
         start.Environment["PW_LANG_NAME_VERSION"] = Environment.Version.ToString(2);
         using var process = Process.Start(start)!;
+        using var deadline = new CancellationTokenSource(InstallTimeout);
+        // Killing the tree closes the pipes, which ends the reads below.
+        using var expired = deadline.Token.Register(() => process.Kill(entireProcessTree: true));
         try
         {
             var errors = Task.Run(() =>

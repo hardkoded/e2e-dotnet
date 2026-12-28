@@ -13,6 +13,9 @@ terminal; without one (an agent's shell, CI) it fails with `CONFIG_NOT_FOUND`,
 so run `e2e init --yes` first. The command runs from the project directory; the library call
 runs from code.
 
+The error names a config found one level down, or in `apps/` or `packages/`, and how to
+reach it.
+
 ```bash
 e2e explore   # goal: "Explore the app and find bugs"
 e2e explore "Explore checkout like a first-time buyer and report anything off"
