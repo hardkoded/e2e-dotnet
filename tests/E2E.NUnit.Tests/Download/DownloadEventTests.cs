@@ -9,7 +9,7 @@ namespace E2E.NUnit.Tests.Download;
 
 /// <summary>
 /// <c>test.describe('download event')</c> of upstream's <c>apps/testbed/tests/download.e2e.ts</c> (Playwright's
-/// <c>download.spec.ts</c>). <c>page.waitForEvent('download')</c> is <c>Browser.WaitForDownloadAsync(trigger)</c>, which saves the
+/// <c>download.spec.ts</c>). <c>page.waitForEvent('download')</c> is <c>WebContext.WaitForDownloadAsync(trigger)</c>, which saves the
 /// file, and <c>download.path()</c> is the saved file's <c>Path</c>. e2e has no <c>download.url()</c>, so its assertions are
 /// dropped. Not ported, as upstream: should report downloads with acceptDownloads: false, should report proper download url when
 /// download is from download attribute, should save to user-specified path without updating original path, should save to two

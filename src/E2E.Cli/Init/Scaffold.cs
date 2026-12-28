@@ -89,8 +89,9 @@ internal static class Scaffold
     private static string EngineExample(EnginePreset engine, FrameworkPreset framework, string rootNamespace, bool ai)
     {
         var example = engine.Example(framework);
+        var members = example.MembersNamespace is { } name ? $"\nusing {name};" : "";
         return $$"""
-            using E2E;
+            using E2E;{{members}}
             using {{example.Namespace}};
             using {{framework.FrameworkUsing}};
 
