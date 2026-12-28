@@ -63,10 +63,9 @@ public sealed record BrowserRequest
 }
 
 /// <summary>
-/// What <c>Prepare</c> of the web engine hands one worker when a browser provider leases for it: the run, the target, and the worker's slot.
-/// Upstream's <c>WebResource</c> (<c>provider.ts</c>), the worker data of <see cref="Engine{TWorkerData}"/> <c>Engine&lt;WebResource&gt;</c>.
-/// .NET-only: upstream's <c>WebResource</c> has a public <c>lease</c> field; here the provider lease travels in the internal <see cref="Env"/>
-/// hand-off, the way the in-tree <see cref="IEngine"/> path hands it to a worker.
+/// What <c>Prepare</c> of the web engine hands one worker when a browser provider leases for it: the run, the target, the worker's slot,
+/// and the lease the slot attaches to. Upstream's <c>WebResource</c> (<c>provider.ts</c>), the worker data of
+/// <see cref="Engine{TWorkerData}"/> <c>Engine&lt;WebResource&gt;</c>.
 /// </summary>
 /// <param name="RunId">The run the leases belong to.</param>
 /// <param name="TargetName">The target being run.</param>
@@ -74,10 +73,18 @@ public sealed record BrowserRequest
 /// <param name="Slots">Worker slots the run uses for the target, in all.</param>
 public sealed record WebResource(string RunId, string TargetName, int Slot, int Slots)
 {
+    /// <summary>
+    /// The browser the worker attaches to, in <see cref="BrowserProviderScope.Worker"/> scope: the lease's declared fields only
+    /// (<see cref="BrowserLease.Id"/>, <see cref="BrowserLease.CdpEndpoint"/>, <see cref="BrowserLease.ReconnectEndpoint"/>, and the
+    /// .NET-only <see cref="BrowserLease.Protocol"/>). Null in <see cref="BrowserProviderScope.Attempt"/> scope, whose leases are
+    /// acquired for each attempt, and when no provider leases browsers. Upstream's <c>WebResource.lease</c>.
+    /// </summary>
+    public BrowserLease? Lease { get; init; }
+
     /// <summary>.NET-only: names the prepare the leases came from, so two hosts of one target never read each other's.</summary>
     internal string HostId { get; init; } = "";
 
-    /// <summary>.NET-only: the environment the prepare left, which carries the leased browsers to the worker (upstream's <c>lease</c>).</summary>
+    /// <summary>.NET-only: the run environment the worker's browser provider reads, as upstream's <c>process.env</c>.</summary>
     internal IReadOnlyDictionary<string, string?> Env { get; init; } = new Dictionary<string, string?>();
 }
 
@@ -269,6 +276,9 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
     /// <summary>Leases granted so far, per target, filled as each acquire settles.</summary>
     private readonly Dictionary<string, List<BrowserLease>> _held = [];
 
+    /// <summary>The declared lease of each slot prepare leased, per target, in slot order.</summary>
+    private readonly Dictionary<string, IReadOnlyList<BrowserLease>> _declared = [];
+
     /// <summary>Targets whose prepare succeeded, so workers ran and may have left leases open.</summary>
     private readonly HashSet<string> _workersRan = [];
 
@@ -288,7 +298,7 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
     /// <summary>The provider's name, for messages.</summary>
     public string Name { get; } = provider.Name;
 
-    /// <summary>Whether <see cref="Init"/> ran: the worker half has a run to serve.</summary>
+    /// <summary>Whether <see cref="Init(EngineInitInfo)"/> ran: the worker half has a run to serve.</summary>
     public bool IsInitialized => _run is not null;
 
     // --- runner side ---
@@ -298,7 +308,11 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
     /// the leases to the workers through the environment; <see cref="BrowserProviderScope.Attempt"/> scope leases per
     /// attempt instead and hands over the slot count alone. A target nothing runs on leases nothing.
     /// </summary>
-    public async Task<EnginePrepareResult> PrepareAsync(EnginePrepareInfo info, CancellationToken cancellationToken)
+    public async Task<EnginePrepareResult> PrepareAsync(
+        EnginePrepareInfo info,
+        CancellationToken cancellationToken,
+        bool handOff = true
+    )
     {
         if (info.Slots == 0)
         {
@@ -310,6 +324,7 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
         lock (_held)
         {
             _held[info.TargetName] = held;
+            _declared.Remove(info.TargetName);
         }
 
         if (Scope == BrowserProviderScope.Attempt)
@@ -319,10 +334,12 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
                 _workersRan.Add(info.TargetName);
             }
 
-            return new EnginePrepareResult
-            {
-                Env = new Dictionary<string, string> { [variable] = EncodeHandoff(info.Slots, []) },
-            };
+            return handOff
+                ? new EnginePrepareResult
+                {
+                    Env = new Dictionary<string, string> { [variable] = EncodeHandoff(info.Slots, []) },
+                }
+                : new EnginePrepareResult();
         }
 
         info.Log($"leasing {info.Slots} browser(s) from {Name}");
@@ -547,13 +564,32 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
                 .ConfigureAwait(false);
         }
 
-        var env = new Dictionary<string, string> { [variable] = EncodeHandoff(leases.Count, leases) };
+        var prepared = new EnginePrepareResult { Workers = leases.Count };
+        if (handOff)
+        {
+            prepared = prepared with
+            {
+                Env = new Dictionary<string, string> { [variable] = EncodeHandoff(leases.Count, leases) },
+            };
+        }
+
+        var declared = leases.Select(DeclaredLease).ToList();
         lock (_held)
         {
+            _declared[info.TargetName] = declared;
             _workersRan.Add(info.TargetName);
         }
 
-        return new EnginePrepareResult { Workers = leases.Count, Env = env };
+        return prepared;
+    }
+
+    /// <summary>The declared lease of each slot prepare leased for <paramref name="targetName"/>, in slot order; empty in attempt scope or before a prepare.</summary>
+    public IReadOnlyList<BrowserLease> DeclaredLeases(string targetName)
+    {
+        lock (_held)
+        {
+            return _declared.TryGetValue(targetName, out var leases) ? leases : [];
+        }
     }
 
     /// <summary>
@@ -568,6 +604,7 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
         lock (_held)
         {
             _held.Remove(info.TargetName, out leases);
+            _declared.Remove(info.TargetName);
             swept = _workersRan.Remove(info.TargetName);
         }
 
@@ -786,11 +823,12 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
 
     /// <summary>
     /// Records the run this worker serves and, in <see cref="BrowserProviderScope.Worker"/> scope, the lease its slot was
-    /// handed. A missing hand-off is a broken invariant: the runner prepares every target before it starts a worker, and
+    /// handed in the environment. A missing hand-off is a broken invariant: the runner prepares every target before it starts a worker, and
     /// caps the slots at the workers prepare reported.
     /// </summary>
     public void Init(EngineInitInfo info)
     {
+        ArgumentNullException.ThrowIfNull(info);
         _current = null;
         _dropped = false;
         _tenure = new object();
@@ -816,6 +854,48 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
         }
 
         _current = new WorkerLease(handoff.Leases[info.WorkerSlot], Owned: false);
+    }
+
+    /// <summary>
+    /// Records the run this worker serves from the <see cref="WebResource"/> its prepare handed it and, in
+    /// <see cref="BrowserProviderScope.Worker"/> scope, the declared lease that resource carries. Upstream's <c>WorkerLeases</c>
+    /// constructor reading <c>resource.lease</c>.
+    /// </summary>
+    internal void Init(EngineInitInfo info, WebResource resource)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        ArgumentNullException.ThrowIfNull(resource);
+        _current = null;
+        _dropped = false;
+        _tenure = new object();
+        if (
+            string.IsNullOrWhiteSpace(resource.RunId)
+            || resource.TargetName is null
+            || resource.Slot < 0
+            || resource.Slots < 1
+            || resource.Slot >= resource.Slots
+            || (resource.Lease is { } declared && !IsBrowserLease(declared))
+        )
+        {
+            throw PreparedNothingForWorker();
+        }
+
+        _run = new WorkerRun(resource.RunId, resource.TargetName, info.Env, resource.Slot, resource.Slots, info.Log);
+        if (Scope == BrowserProviderScope.Attempt)
+        {
+            return;
+        }
+
+        if (resource.Lease is not { } lease)
+        {
+            throw new EngineException(
+                EngineErrorCodes.EngineFailure,
+                $"worker slot {resource.Slot} has no browser \"{Name}\" leased; the runner must hand each worker the lease prepare made for it",
+                retryable: false
+            );
+        }
+
+        _current = new WorkerLease(lease, Owned: false);
     }
 
     /// <summary>
@@ -1138,6 +1218,14 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
             retryable: false
         );
 
+    /// <summary>The failure for worker data a worker cannot read: upstream's <c>isWebResource</c> refusal.</summary>
+    public EngineException PreparedNothingForWorker() =>
+        new(
+            EngineErrorCodes.EngineFailure,
+            $"browser provider \"{Name}\" prepared nothing for this worker; the runner must prepare the target before a worker starts",
+            retryable: false
+        );
+
     /// <summary>An object with a lease id: something the provider granted and release is owed, whatever the field check makes of it.</summary>
     private static bool IsGrantedLease(BrowserLease? lease) => lease is not null && !string.IsNullOrEmpty(lease.Id);
 
@@ -1264,6 +1352,16 @@ internal sealed partial class LeasedBrowsers(IBrowserProvider provider)
         && (lease.ReconnectEndpoint is null || !string.IsNullOrWhiteSpace(lease.ReconnectEndpoint))
         && Enum.IsDefined(lease.Protocol)
         && (lease.Protocol == BrowserProtocol.Cdp || lease.ReconnectEndpoint is null);
+
+    /// <summary>A lease as a worker reads it: the declared fields only, never a provider's own bookkeeping. Upstream's <c>declaredLease</c>.</summary>
+    private static BrowserLease DeclaredLease(BrowserLease lease) =>
+        new()
+        {
+            Id = lease.Id,
+            CdpEndpoint = lease.CdpEndpoint,
+            ReconnectEndpoint = lease.ReconnectEndpoint,
+            Protocol = lease.Protocol,
+        };
 
     /// <summary>
     /// The environment variable a target's hand-off travels to the workers in: the name made environment-safe for

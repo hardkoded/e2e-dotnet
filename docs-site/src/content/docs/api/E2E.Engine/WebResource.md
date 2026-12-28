@@ -1,6 +1,6 @@
 ---
 title: "WebResource"
-description: "What Prepare of the web engine hands one worker when a browser provider leases for it: the run, the target, and the worker's slot. Upstream's WebResource (pr..."
+description: "What Prepare of the web engine hands one worker when a browser provider leases for it: the run, the target, the worker's slot, and the lease the slot attache..."
 editUrl: false
 prev: false
 next: false
@@ -19,10 +19,9 @@ public sealed record WebResource : IEquatable<WebResource>
 ```
 
 
-What `Prepare` of the web engine hands one worker when a browser provider leases for it: the run, the target, and the worker's slot.
-Upstream's `WebResource` (`provider.ts`), the worker data of `Engine<T>` `Engine<WebResource>`.
-.NET-only: upstream's `WebResource` has a public `lease` field; here the provider lease travels in the internal `Env`
-hand-off, the way the in-tree [IEngine](/api/E2E.Engine/IEngine/) path hands it to a worker.
+What `Prepare` of the web engine hands one worker when a browser provider leases for it: the run, the target, the worker's slot,
+and the lease the slot attaches to. Upstream's `WebResource` (`provider.ts`), the worker data of
+`Engine<T>` `Engine<WebResource>`.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
@@ -43,10 +42,9 @@ public WebResource(string RunId, string TargetName, int Slot, int Slots)
 ```
 
 
-What `Prepare` of the web engine hands one worker when a browser provider leases for it: the run, the target, and the worker's slot.
-Upstream's `WebResource` (`provider.ts`), the worker data of `Engine<T>` `Engine<WebResource>`.
-.NET-only: upstream's `WebResource` has a public `lease` field; here the provider lease travels in the internal `Env`
-hand-off, the way the in-tree [IEngine](/api/E2E.Engine/IEngine/) path hands it to a worker.
+What `Prepare` of the web engine hands one worker when a browser provider leases for it: the run, the target, the worker's slot,
+and the lease the slot attaches to. Upstream's `WebResource` (`provider.ts`), the worker data of
+`Engine<T>` `Engine<WebResource>`.
 
 **Parameters**
 
@@ -58,6 +56,24 @@ hand-off, the way the in-tree [IEngine](/api/E2E.Engine/IEngine/) path hands it 
 | `Slots` | [int](https://learn.microsoft.com/dotnet/api/system.int32) | Worker slots the run uses for the target, in all. |
 
 ## Properties
+
+<a id="E2E_Engine_WebResource_Lease_"></a>
+<a id="E2E_Engine_WebResource_Lease"></a>
+
+### Lease
+
+
+```csharp
+public BrowserLease? Lease { get; init; }
+```
+
+
+The browser the worker attaches to, in [Worker](/api/E2E.Engine/BrowserProviderScope/#E2E_Engine_BrowserProviderScope_Worker) scope: the lease's declared fields only
+([Id](/api/E2E.Engine/BrowserLease/#E2E_Engine_BrowserLease_Id), [CdpEndpoint](/api/E2E.Engine/BrowserLease/#E2E_Engine_BrowserLease_CdpEndpoint), [ReconnectEndpoint](/api/E2E.Engine/BrowserLease/#E2E_Engine_BrowserLease_ReconnectEndpoint), and the
+.NET-only [Protocol](/api/E2E.Engine/BrowserLease/#E2E_Engine_BrowserLease_Protocol)). Null in [Attempt](/api/E2E.Engine/BrowserProviderScope/#E2E_Engine_BrowserProviderScope_Attempt) scope, whose leases are
+acquired for each attempt, and when no provider leases browsers. Upstream's `WebResource.lease`.
+
+**Value:** [BrowserLease](/api/E2E.Engine/BrowserLease/)
 
 <a id="E2E_Engine_WebResource_RunId_"></a>
 <a id="E2E_Engine_WebResource_RunId"></a>
