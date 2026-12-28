@@ -15,7 +15,7 @@ internal static class Probe
     private const string CoreSimulatorInfo =
         "/Library/Developer/PrivateFrameworks/CoreSimulator.framework/Resources/Info.plist";
 
-    public static IReadOnlyList<DoctorCheck> Run(string? deviceId, Call call)
+    public static IReadOnlyList<DoctorCheck> Run(string? deviceId)
     {
         var checks = new List<DoctorCheck> { Xcode() };
         Simulators simulators;
@@ -62,17 +62,20 @@ internal static class Probe
 
         if (deviceId is not null)
         {
+            Device device;
             try
             {
-                DeviceChecks(simulators.Find(deviceId), checks);
+                device = simulators.Find(deviceId);
             }
             catch (DriverFailureException failure)
             {
                 checks.Add(FromFailure("Device", failure.Failure));
+                return checks;
             }
+
+            DeviceChecks(device, checks);
         }
 
-        call.Check();
         return checks;
     }
 

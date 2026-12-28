@@ -438,71 +438,14 @@ internal sealed class Device
     /// </summary>
     public string RunTool(string tool, IReadOnlyList<string> arguments, Call call)
     {
-        var root = RuntimeRoot()
-            ?? throw new DriverFailureException(DriverFailure.Engine("the simulator's runtime has no files"));
-        var path = Path.Combine(root, tool);
-        using var output = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.None);
-        using var complaint = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.None);
-        // Not disposed: the handler may come after this call gave up.
-        var exited = new ManualResetEventSlim();
-        var status = 0;
-        using var onExit = new Block(code =>
+        try
         {
-            status = code;
-            exited.Set();
-        });
-        ObjC.Guard("running a simulator tool", () =>
-        {
-            var options = ObjC.Dict(
-                ("arguments", ObjC.Strings([path, .. arguments])),
-                ("environment", ObjC.Dict()),
-                ("stdout", ObjC.Number(WriteEnd(output))),
-                ("stderr", ObjC.Number(WriteEnd(complaint)))
-            );
-            var pid = Marshal.AllocHGlobal(sizeof(int));
-            try
-            {
-                var (reply, error) = ObjC.SendError(
-                    Object,
-                    "spawnWithPath:options:terminationQueue:terminationHandler:pid:error:",
-                    ObjC.Ns(path),
-                    options,
-                    ObjC.Queue(),
-                    onExit.Handle,
-                    pid
-                );
-                ObjC.OkOr(reply.Bool, tool, error);
-            }
-            finally
-            {
-                Marshal.FreeHGlobal(pid);
-            }
-        });
-        // No tool prints more than a pipe holds, so the output can wait for the end.
-        while (!exited.Wait(Tick))
-        {
-            call.Check();
+            return SpawnTool(tool, arguments, call);
         }
-
-        // This process's copies of the write ends would keep the reads below from ending.
-        output.DisposeLocalCopyOfClientHandle();
-        complaint.DisposeLocalCopyOfClientHandle();
-        if (status != 0)
+        catch (IOException error)
         {
-            using var said = new StreamReader(complaint, Encoding.UTF8);
-            throw new DriverFailureException(
-                DriverFailure.Engine(
-                    string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"{tool} failed with status {status >> 8}: {said.ReadToEnd().Trim()}"
-                    )
-                )
-            );
+            throw new DriverFailureException(DriverFailure.Engine($"{tool}: {error.Message}"));
         }
-
-        using var reader = new StreamReader(output, Encoding.UTF8);
-        return reader.ReadToEnd();
-    }
 
     /// <summary>The process of one of the simulator's services, by its label.</summary>
     public int? ServicePid(string label, Call call) =>
@@ -1255,6 +1198,75 @@ internal sealed class Device
 
             call.Check();
         }
+    }
+
+    private string SpawnTool(string tool, IReadOnlyList<string> arguments, Call call)
+    {
+    }
+        var root = RuntimeRoot()
+            ?? throw new DriverFailureException(DriverFailure.Engine("the simulator's runtime has no files"));
+        var path = Path.Combine(root, tool);
+        using var output = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.None);
+        using var complaint = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.None);
+        // Not disposed: the handler may come after this call gave up.
+        var exited = new ManualResetEventSlim();
+        var status = 0;
+        using var onExit = new Block(code =>
+        {
+            status = code;
+            exited.Set();
+        });
+        ObjC.Guard("running a simulator tool", () =>
+        {
+            var options = ObjC.Dict(
+                ("arguments", ObjC.Strings([path, .. arguments])),
+                ("environment", ObjC.Dict()),
+                ("stdout", ObjC.Number(WriteEnd(output))),
+                ("stderr", ObjC.Number(WriteEnd(complaint)))
+            );
+            var pid = Marshal.AllocHGlobal(sizeof(int));
+            try
+            {
+                var (reply, error) = ObjC.SendError(
+                    Object,
+                    "spawnWithPath:options:terminationQueue:terminationHandler:pid:error:",
+                    ObjC.Ns(path),
+                    options,
+                    ObjC.Queue(),
+                    onExit.Handle,
+                    pid
+                );
+                ObjC.OkOr(reply.Bool, tool, error);
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(pid);
+            }
+        });
+        // No tool prints more than a pipe holds, so the output can wait for the end.
+        while (!exited.Wait(Tick))
+        {
+            call.Check();
+        }
+
+        // This process's copies of the write ends would keep the reads below from ending.
+        output.DisposeLocalCopyOfClientHandle();
+        complaint.DisposeLocalCopyOfClientHandle();
+        if (status != 0)
+        {
+            using var said = new StreamReader(complaint, Encoding.UTF8);
+            throw new DriverFailureException(
+                DriverFailure.Engine(
+                    string.Create(
+                        CultureInfo.InvariantCulture,
+                        $"{tool} failed with status {status >> 8}: {said.ReadToEnd().Trim()}"
+                    )
+                )
+            );
+        }
+
+        using var reader = new StreamReader(output, Encoding.UTF8);
+        return reader.ReadToEnd();
     }
 
     /// <summary>The keyboards iOS has for a language such as <c>de-DE</c> before the user picks any.</summary>

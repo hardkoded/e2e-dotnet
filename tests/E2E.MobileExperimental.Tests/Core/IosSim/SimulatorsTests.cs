@@ -22,7 +22,7 @@ public sealed class SimulatorsTests
         var call = new CoreCall("doctor", TimeSpan.FromMinutes(5), new CancelToken());
         CoreWorker.Apart(call, _ =>
         {
-            var checks = Probe.Run(null, call);
+            var checks = Probe.Run(null);
             Assert.All(checks, check =>
                 Assert.True(check.Status == DoctorStatus.Pass, $"{check.Name}: {check.Detail}")
             );
