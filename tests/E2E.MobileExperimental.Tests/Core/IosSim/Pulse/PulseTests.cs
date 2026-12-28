@@ -23,8 +23,16 @@ public sealed class PulseTests
     private static (Inbox Service, SendRight Port) Mute()
     {
         var service = Inbox.Open();
-        Assert.Equal(0, mach_port_insert_right(CoreHid.TaskSelf(), service.Name, service.Name, MakeSend));
-        return (service, new SendRight(service.Name));
+        try
+        {
+            Assert.Equal(0, mach_port_insert_right(CoreHid.TaskSelf(), service.Name, service.Name, MakeSend));
+            return (service, new SendRight(service.Name));
+        }
+        catch
+        {
+            service.Dispose();
+            throw;
+        }
     }
 
     [FactMac]
@@ -89,11 +97,20 @@ public sealed class PulseTests
     {
         var (service, port) = Mute();
         using var keptPort = port;
-        var failure = Assert.Throws<DriverFailureException>(() => CorePulse.Ask(port.Name, Call(60)));
-        Assert.Equal(DriverErrorCode.Timeout, failure.Failure.Code);
         var name = port.Name;
-        var waiting = Task.Run(() => CorePulse.Ask(name, Call(60_000)));
-        service.Dispose();
+        Task<bool> waiting;
+        // The service goes away while it is asked, so it is disposed before the answer is awaited.
+        try
+        {
+            var failure = Assert.Throws<DriverFailureException>(() => CorePulse.Ask(name, Call(60)));
+            Assert.Equal(DriverErrorCode.Timeout, failure.Failure.Code);
+            waiting = Task.Run(() => CorePulse.Ask(name, Call(60_000)));
+        }
+        finally
+        {
+            service.Dispose();
+        }
+
         await waiting;
         Assert.False(CorePulse.Ask(port.Name, Call(60_000)));
     }
