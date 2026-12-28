@@ -22,6 +22,12 @@ public sealed partial class WebEngineAdapter : IAsyncDisposable, IDisposableEngi
     /// <summary>Whether a browser provider leases this engine's browsers.</summary>
     internal bool LeasesBrowsers => _leases is not null;
 
+    /// <summary>
+    /// The declared lease of each slot <see cref="PrepareAsync"/> leased for <paramref name="targetName"/>, in slot order;
+    /// empty in <see cref="BrowserProviderScope.Attempt"/> scope or when no provider leases.
+    /// </summary>
+    internal IReadOnlyList<BrowserLease> PreparedLeases(string targetName) => _leases?.DeclaredLeases(targetName) ?? [];
+
     /// <summary>This engine's settings with a client's <paramref name="overrides"/>, checked.</summary>
     internal WebEngineOptions ContextSettings(object? overrides) => ContextSettings(_options, overrides);
 
@@ -40,10 +46,26 @@ public sealed partial class WebEngineAdapter : IAsyncDisposable, IDisposableEngi
 
     /// <summary>
     /// Leases one browser per worker slot the run will use from the provider, once per run and target, before any worker
-    /// starts. The result's environment is what the workers read in <see cref="Init"/>. An engine with no provider has
+    /// starts. The result's environment is what the workers read in <see cref="Init(EngineInitInfo)"/>. An engine with no provider has
     /// nothing to prepare.
     /// </summary>
-    public Task<EnginePrepareResult> PrepareAsync(EnginePrepareInfo info, CancellationToken cancellationToken)
+    public Task<EnginePrepareResult> PrepareAsync(EnginePrepareInfo info, CancellationToken cancellationToken) =>
+        PrepareCoreAsync(info, cancellationToken, handOff: true);
+
+    /// <summary>
+    /// Leases one browser per worker slot for the contract-v2 web engine, whose workers read the slot's lease from
+    /// <see cref="WebResource.Lease"/> instead of a hand-off in the environment. An engine with no provider has nothing to prepare.
+    /// </summary>
+    internal Task<EnginePrepareResult> PrepareForDefinitionAsync(
+        EnginePrepareInfo info,
+        CancellationToken cancellationToken
+    ) => PrepareCoreAsync(info, cancellationToken, handOff: false);
+
+    private Task<EnginePrepareResult> PrepareCoreAsync(
+        EnginePrepareInfo info,
+        CancellationToken cancellationToken,
+        bool handOff
+    )
     {
         ArgumentNullException.ThrowIfNull(info);
         try
@@ -57,7 +79,7 @@ public sealed partial class WebEngineAdapter : IAsyncDisposable, IDisposableEngi
 
         return _leases is null
             ? Task.FromResult(new EnginePrepareResult())
-            : _leases.PrepareAsync(info, cancellationToken);
+            : _leases.PrepareAsync(info, cancellationToken, handOff);
     }
 
     /// <summary>
@@ -73,7 +95,7 @@ public sealed partial class WebEngineAdapter : IAsyncDisposable, IDisposableEngi
 
     /// <summary>
     /// Starts the worker of one slot: records the run it serves and, in <see cref="BrowserProviderScope.Worker"/> scope, the
-    /// lease its slot was handed. Every <see cref="StartAsync"/> after it rides that lease, or a replacement once its browser
+    /// lease its slot was handed in the environment. Every <see cref="StartAsync"/> after it rides that lease, or a replacement once its browser
     /// dropped. It can be called again on a disposed engine.
     /// </summary>
     public void Init(EngineInitInfo info)
@@ -81,6 +103,21 @@ public sealed partial class WebEngineAdapter : IAsyncDisposable, IDisposableEngi
         ArgumentNullException.ThrowIfNull(info);
         _leases?.Init(info);
     }
+
+    /// <summary>
+    /// Starts the worker of one slot from the <see cref="WebResource"/> its prepare handed it: the run, target, slot, and in
+    /// <see cref="BrowserProviderScope.Worker"/> scope the declared lease it carries. Upstream's <c>ChromiumWorker.start</c> over
+    /// <c>resource.lease</c>.
+    /// </summary>
+    internal void Init(EngineInitInfo info, WebResource resource)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        ArgumentNullException.ThrowIfNull(resource);
+        _leases?.Init(info, resource);
+    }
+
+    /// <summary>The failure for a worker start with no <see cref="WebResource"/> while a provider leases.</summary>
+    internal EngineException PreparedNothingForWorker() => _leases!.PreparedNothingForWorker();
 
     /// <summary>
     /// Worker shutdown (upstream's <c>dispose</c>): closes the sessions still open, then the browser the engine's connection holds and stops its driver, then releases the
@@ -226,7 +263,7 @@ public sealed partial class WebEngineAdapter : IAsyncDisposable, IDisposableEngi
     }
 
     /// <summary>
-    /// Opens the lease an attempt rides. An engine that <see cref="Init"/> started a worker for uses the worker's; an engine
+    /// Opens the lease an attempt rides. An engine that <see cref="Init(EngineInitInfo)"/> started a worker for uses the worker's; an engine
     /// started on its own prepares one slot of a run of its own first, and gives everything back when the attempt ends.
     /// </summary>
     private async Task<LeaseScope> OpenLeaseAsync(EngineStartOptions options, CancellationToken cancellationToken)

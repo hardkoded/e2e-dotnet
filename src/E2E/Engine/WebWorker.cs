@@ -48,8 +48,13 @@ internal sealed class WebWorker
                         Log = options.OnNotice,
                         GetReservedResources = options.GetReservedResources,
                         Signal = options.Signal,
-                    }
+                    },
+                    resource
                 );
+            }
+            else if (adapter.LeasesBrowsers)
+            {
+                throw adapter.PreparedNothingForWorker();
             }
         }
         catch (Exception refused)

@@ -225,6 +225,11 @@ public sealed class WebDefinitionTests
                 [("run", "web", 0, 2), ("run", "web", 1, 2)],
                 workers.Select(worker => (worker.RunId, worker.TargetName, worker.Slot, worker.Slots))
             );
+            Assert.Equal(["lease-0", "lease-1"], workers.Select(worker => worker.Lease?.Id));
+            Assert.Equal(["wss://0.example", "wss://1.example"], workers.Select(worker => worker.Lease?.CdpEndpoint));
+            Assert.All(workers, worker => Assert.Null(worker.Lease!.ReconnectEndpoint));
+            Assert.All(workers, worker => Assert.Equal(BrowserProtocol.Cdp, worker.Lease!.Protocol));
+            Assert.All(workers, worker => Assert.IsType<BrowserLease>(worker.Lease));
             Assert.Equal(["t", "t"], cloud.Acquired.Select(request => request.Env["BROWSER_TOKEN"]));
         }
         finally
@@ -236,6 +241,158 @@ public sealed class WebDefinitionTests
         }
 
         Assert.Equal(["lease-0", "lease-1"], cloud.ReleasedIds);
+    }
+
+    [Fact]
+    public async Task Prepare_hands_each_worker_its_slots_declared_lease_and_the_worker_attaches_to_it()
+    {
+        var cloud = new ToyCloud(reconnect: true);
+        var dialer = new Dialer();
+        var engine = WebDefinition.DefineWebEngine(
+            new WebEngineOptions { Headless = true, Browser = cloud },
+            dialer.Engine
+        );
+        var prepared = await engine.Prepare!(PrepareOptions());
+        try
+        {
+            var workers = prepared.Workers!;
+            Assert.Equal(["lease-0", "lease-1"], workers.Select(worker => worker.Lease?.Id));
+            Assert.Equal(["wss://0.example", "wss://1.example"], workers.Select(worker => worker.Lease?.CdpEndpoint));
+            Assert.Equal(
+                ["wss://0.example/reconnect", "wss://1.example/reconnect"],
+                workers.Select(worker => worker.Lease?.ReconnectEndpoint)
+            );
+            Assert.All(workers, worker => Assert.Equal(BrowserProtocol.Cdp, worker.Lease!.Protocol));
+
+            // Nothing was attached in the runner: leasing is not connecting.
+            Assert.Empty(dialer.Endpoints);
+
+            var started = await engine.Start!(
+                new EngineStartOptions<WebResource> { Worker = workers[1], OnNotice = _ => { } }
+            );
+            try
+            {
+                var handle = await started.Open(new EngineOpenOptions { AttemptId = "a1" });
+                await handle.Dispose!(new EngineDisposeOptions());
+            }
+            finally
+            {
+                await started.Dispose(new EngineDisposeOptions());
+            }
+
+            Assert.Equal(["wss://1.example"], dialer.Endpoints);
+        }
+        finally
+        {
+            if (prepared.Dispose is { } dispose)
+            {
+                await dispose(new EngineDisposeOptions());
+            }
+        }
+
+        Assert.Equal(["lease-0", "lease-1"], cloud.ReleasedIds.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task Prepare_hands_attempt_scoped_workers_no_lease()
+    {
+        var cloud = new ToyCloud(BrowserProviderScope.Attempt);
+        var prepared = await WebEngine.Create(new WebEngineOptions { Browser = cloud }).Prepare!(PrepareOptions());
+        try
+        {
+            var workers = prepared.Workers!;
+            Assert.Equal(2, workers.Count);
+            Assert.All(workers, worker => Assert.Null(worker.Lease));
+        }
+        finally
+        {
+            if (prepared.Dispose is { } dispose)
+            {
+                await dispose(new EngineDisposeOptions());
+            }
+        }
+
+        Assert.Empty(cloud.Acquired);
+    }
+
+    [Fact]
+    public async Task Start_refuses_a_worker_whose_resource_prepare_did_not_make_or_has_no_lease()
+    {
+        var cloud = new ToyCloud();
+        var engine = WebDefinition.DefineWebEngine(
+            new WebEngineOptions { Headless = true, Browser = cloud },
+            new Dialer().Engine
+        );
+
+        var refused = await Assert.ThrowsAsync<EngineException>(() =>
+            engine.Start!(
+                new EngineStartOptions<WebResource>
+                {
+                    Worker = new WebResource("run", "web", 0, 1),
+                    OnNotice = _ => { },
+                }
+            )
+        );
+
+        Assert.Equal("ENGINE_FAILURE", refused.Code);
+        Assert.Contains("worker slot 0 has no browser \"toy-cloud\" leased", refused.Message, StringComparison.Ordinal);
+
+        var missing = await Assert.ThrowsAsync<EngineException>(() =>
+            engine.Start!(new EngineStartOptions<WebResource> { OnNotice = _ => { } })
+        );
+        Assert.Contains(
+            "browser provider \"toy-cloud\" prepared nothing for this worker",
+            missing.Message,
+            StringComparison.Ordinal
+        );
+
+        foreach (
+            var invalid in new[]
+            {
+                new WebResource("run", "web", 1, 1),
+                new WebResource("run", "web", 0, 1) { Lease = new BrowserLease { Id = "x" } },
+            }
+        )
+        {
+            var unreadable = await Assert.ThrowsAsync<EngineException>(() =>
+                engine.Start!(new EngineStartOptions<WebResource> { Worker = invalid, OnNotice = _ => { } })
+            );
+            Assert.Contains(
+                "browser provider \"toy-cloud\" prepared nothing for this worker",
+                unreadable.Message,
+                StringComparison.Ordinal
+            );
+        }
+    }
+
+    [Fact]
+    public async Task Prepare_hands_a_large_lease_to_the_worker_without_an_environment_hand_off()
+    {
+        var endpoint = "wss://d.example/" + new string('ż', 9_000);
+        var cloud = new ToyCloud
+        {
+            OnAcquire = (request, _) =>
+                Task.FromResult<BrowserLease>(
+                    new BrowserLease { Id = $"lease-{request.Slot}", CdpEndpoint = endpoint }
+                ),
+        };
+        var prepared = await WebEngine
+            .Create(new WebEngineOptions { Browser = cloud })
+            .Prepare!(PrepareOptions() with { MaxWorkers = 1 });
+        try
+        {
+            var worker = Assert.Single(prepared.Workers!);
+            Assert.Equal(endpoint, worker.Lease?.CdpEndpoint);
+        }
+        finally
+        {
+            if (prepared.Dispose is { } dispose)
+            {
+                await dispose(new EngineDisposeOptions());
+            }
+        }
+
+        Assert.Equal(["lease-0"], cloud.ReleasedIds);
     }
 
     [Fact]
