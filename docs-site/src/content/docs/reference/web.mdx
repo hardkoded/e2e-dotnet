@@ -611,6 +611,9 @@ Locators still find inert content, and `ToBeVisibleAsync` still passes, as in Pl
 | [`WebMcp`](#webmcp) | `bool` | `false` |
 
 - `BrowserName` (`Chromium` default, `Firefox`, `Webkit`) picks the browser.
+  A local `Firefox` or `Webkit` launch is headless only: a headed run fails
+  with `UNSUPPORTED_CAPABILITY` when the run prepares and in `e2e doctor`, and
+  so does Linux WebKit as root.
   Two browsers on one app are two targets, each with its own `WebEngineAdapter`.
   Upstream's single `browser` option is a name or a provider; the port splits
   it into `BrowserName` and `Browser`. `Connect` and `Browser` attach over

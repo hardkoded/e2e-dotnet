@@ -6,6 +6,7 @@ using System.Collections.Frozen;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -515,6 +516,12 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
     /// <summary>Installs the browser before a launch (upstream <c>ensureBrowsersInstalled</c>); tests replace it so a launch needs no download.</summary>
     internal Func<BrowserName, bool, CancellationToken, Task> EnsureBrowser { get; init; } = EnsureBrowserAsync;
 
+    /// <summary>.NET-only test seam: the host platform the local-launch support check reads, where upstream's tests patch <c>process.platform</c>. Null reads the real platform.</summary>
+    internal OSPlatform? HostPlatform { get; init; }
+
+    /// <summary>.NET-only test seam: the user id the local-launch support check reads, where upstream's tests patch <c>process.getuid</c>. Null reads the real user id.</summary>
+    internal int? HostUid { get; init; }
+
     /// <summary>Launches the browser locally (upstream <c>launchLocal</c>); tests replace it to see the launch options without a browser.</summary>
     internal Func<IPlaywright, BrowserAcquireOptions, Task<IBrowser>> LaunchLocal { get; init; } =
         BrowserConnection.LaunchLocalAsync;
@@ -1005,8 +1012,13 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
             if (connect is null)
             {
-                await EnsureBrowser(_options.BrowserName, options.Headed || !_headless, cancellationToken)
-                    .ConfigureAwait(false);
+                var launchingHeaded = options.Headed || !_headless;
+                if (LaunchSupportProblem(_options.BrowserName, launchingHeaded, HostPlatform, HostUid) is { } problem)
+                {
+                    throw new ConfigurationException(EngineErrorCodes.UnsupportedCapability, problem);
+                }
+
+                await EnsureBrowser(_options.BrowserName, launchingHeaded, cancellationToken).ConfigureAwait(false);
             }
 
             // Upstream's surface owns one connection for the whole worker. A leased or persistent attempt's browser belongs to its lease, so only those keep a driver of their own.
