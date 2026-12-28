@@ -31,18 +31,18 @@ public sealed class BrowserFixtureTests : E2ETest
     [Test]
     public async Task Navigation_verbs_and_the_URL_and_title_matchers()
     {
-        await Expect.That(WebContext).ToHaveTitleAsync("Browser");
+        await Expect.That(Screen).ToHaveTitleAsync("Browser");
 
         await WebContext.GotoAsync("/about");
-        await Expect.That(WebContext).ToHaveURLAsync("/about");
-        await Expect.That(WebContext).ToHaveTitleAsync("About page");
+        await Expect.That(Screen).ToHaveURLAsync("/about");
+        await Expect.That(Screen).ToHaveTitleAsync("About page");
         Assert.That(await WebContext.UrlAsync(), Does.Match("/about$"));
         Assert.That(await WebContext.TitleAsync(), Is.EqualTo("About page"));
 
         await WebContext.BackAsync();
-        await Expect.That(WebContext).ToHaveURLAsync("/browser");
+        await Expect.That(Screen).ToHaveURLAsync("/browser");
         await WebContext.ForwardAsync();
-        await Expect.That(WebContext).ToHaveURLAsync(new Regex("about$"));
+        await Expect.That(Screen).ToHaveURLAsync(new Regex("about$"));
     }
 
     [Test]
@@ -68,7 +68,7 @@ public sealed class BrowserFixtureTests : E2ETest
         );
         Assert.That(await WebContext.Screen.Logs.SnapshotAsync(), Is.Empty);
         Assert.That(await WebContext.Screen.Errors.SnapshotAsync(), Is.Empty);
-        await Expect.That(WebContext).ToHaveURLAsync("/browser");
+        await Expect.That(Screen).ToHaveURLAsync("/browser");
 
         await second.CloseAsync();
 
@@ -101,8 +101,8 @@ public sealed class BrowserFixtureTests : E2ETest
         await Expect.That(banner).ToBeVisibleAsync();
 
         await Screen.GetByRole("button", "Save").TapAsync();
-        await Expect.That(WebContext).Not.ToHaveTitleAsync("Idle");
-        await Expect.That(WebContext).ToHaveTitleAsync("Idle");
+        await Expect.That(Screen).Not.ToHaveTitleAsync("Idle");
+        await Expect.That(Screen).ToHaveTitleAsync("Idle");
     }
 
     [Test]

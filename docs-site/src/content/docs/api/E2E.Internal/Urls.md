@@ -145,16 +145,17 @@ child frames an observation reads. An unparseable URL is off every site.
 <a id="E2E_Internal_Urls_UrlMatches_"></a>
 <a id="E2E_Internal_Urls_UrlMatches_System_String_System_String_System_String_System_Nullable_System_Boolean__"></a>
 
-### UrlMatches(string, string, string, bool?)
+### UrlMatches(string, string, string?, bool?)
 
 
 ```csharp
-public static bool UrlMatches(string current, string expected, string baseHref, bool? ignoreCase = null)
+public static bool UrlMatches(string current, string expected, string? baseHref, bool? ignoreCase = null)
 ```
 
 
 True when `current` matches `expected` (upstream's `urlMatches`): a string resolves against
-`baseHref` and compares exactly after serialization, folding case when `ignoreCase` is true.
+`baseHref` and compares exactly after WHATWG serialization, folding case when `ignoreCase` is true.
+A relative expected string with no base URL matches nothing.
 
 **Parameters**
 

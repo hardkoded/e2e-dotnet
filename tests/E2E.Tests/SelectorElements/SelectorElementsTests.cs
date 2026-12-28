@@ -61,7 +61,7 @@ public sealed class SelectorElementsTests
         {
             Assert.Equal("card", await session.Web().Locator("section.card").GetAttributeAsync("class"));
             await session.Web().Locator("a").TapAsync();
-            await Expect.That(session.Web()).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("/about$"));
+            await Expect.That(session.Screen).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("/about$"));
         });
     }
 
@@ -71,7 +71,7 @@ public sealed class SelectorElementsTests
         await RunAsync(async session =>
         {
             await session.Web().Locator("#pad").TapAsync();
-            await Expect.That(session.Web()).ToHaveTitleAsync("Pad clicked");
+            await Expect.That(session.Screen).ToHaveTitleAsync("Pad clicked");
         });
     }
 
@@ -132,7 +132,7 @@ public sealed class SelectorElementsTests
         }
         else
         {
-            await Expect.That(session.Web()).ToHaveTitleAsync(ready);
+            await Expect.That(session.Screen).ToHaveTitleAsync(ready);
         }
 
         await body(session);

@@ -111,6 +111,9 @@ Full reference: docs/features/caching.md, docs/reference/environment.mdx.
   listens reaches `OnEvent` as `OutputEvent` (`Stream`, `Text`, and the `Pair`
   that names the test), redacted; the test framework still gets the text as
   written. `TestContext.Out`, `ITestOutputHelper` and loggers are not told.
+- What a reporter or a test filter prints is redacted and told as `OutputEvent`
+  with no `Target`; `e2e explore` shows it under `stdout | runner`. An
+  interactive reporter's own prints are written as they are.
 - A result's `source` is the line that declares the test, as is the `Source`
   (`File`, `Line`, `Column`) of each test a `CollectedEvent` lists. xUnit v3
   and TUnit give the line of the test's attribute (column 1). NUnit records no

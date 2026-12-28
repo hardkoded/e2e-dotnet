@@ -23,7 +23,7 @@ One goal (`ActAsync`) or a check against the current screen.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 
-[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Agent/Agent.cs)
+[View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Agent/AssertionCache.cs)
 
 ## Methods
 

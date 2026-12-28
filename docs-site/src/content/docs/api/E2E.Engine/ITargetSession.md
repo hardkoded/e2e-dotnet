@@ -162,6 +162,22 @@ Whether the engine implements `ViewportIntersectionAsync`, so `ToBeInViewportAsy
 
 **Value:** [bool](https://learn.microsoft.com/dotnet/api/system.boolean)
 
+<a id="E2E_Engine_ITargetSession_Pending_"></a>
+<a id="E2E_Engine_ITargetSession_Pending"></a>
+
+### Pending
+
+
+```csharp
+PendingErrors? Pending { get; }
+```
+
+
+The failures the engine reported as `error` events, which a verifying core step fails with when one is reported while it runs; null
+outside a session. .NET-only: upstream's core steps reach `engine.session.verify` directly.
+
+**Value:** [PendingErrors](/api/E2E.Engine/PendingErrors/)
+
 <a id="E2E_Engine_ITargetSession_PointerActions_"></a>
 <a id="E2E_Engine_ITargetSession_PointerActions"></a>
 

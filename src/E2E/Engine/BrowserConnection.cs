@@ -125,17 +125,44 @@ internal sealed class BrowserConnection(
     public static bool DefaultChromiumSandbox(OSPlatform? platform = null) =>
         (platform ?? CurrentPlatform()) != OSPlatform.Linux;
 
-    private static OSPlatform CurrentPlatform() =>
+    /// <summary>The host platform of this process (upstream's <c>process.platform</c>), as an <see cref="OSPlatform"/>.</summary>
+    internal static OSPlatform CurrentPlatform() =>
         OperatingSystem.IsLinux() ? OSPlatform.Linux
         : OperatingSystem.IsWindows() ? OSPlatform.Windows
         : OSPlatform.OSX;
 
+    /// <summary>The real user id of this process (<c>getuid</c>), or null on Windows or where libc has none (upstream's <c>process.getuid?.()</c>).</summary>
+    internal static int? CurrentUid()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return null;
+        }
+
+        try
+        {
+            return (int)GetUserId();
+        }
+        catch (Exception cause) when (cause is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    [DllImport("libc", EntryPoint = "getuid")]
+    private static extern uint GetUserId();
+
     /// <summary>
-    /// Launches the browser locally (upstream <c>launchLocal</c>). A sandbox that cannot start fails with Playwright's whole launch
-    /// call log; the engine error names the option instead.
+    /// Launches the browser locally (upstream <c>launchLocal</c>). A launch this host cannot run fails with <c>UNSUPPORTED_CAPABILITY</c> before
+    /// Playwright starts a browser. A sandbox that cannot start fails with Playwright's whole launch call log; the engine error names the option instead.
     /// </summary>
     internal static async Task<IBrowser> LaunchLocalAsync(IPlaywright playwright, BrowserAcquireOptions options)
     {
+        if (WebEngineAdapter.LaunchSupportProblem(options.Name, options.Headed) is { } problem)
+        {
+            throw new ConfigurationException(EngineErrorCodes.UnsupportedCapability, problem);
+        }
+
         // Upstream's `RUNNER_OWNS_SIGNALS`: a Ctrl-C must not close the browser under a run that is still tearing down.
         var launch = new BrowserTypeLaunchOptions
         {

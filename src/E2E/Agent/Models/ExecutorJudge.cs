@@ -35,6 +35,12 @@ internal sealed class ExecutorJudge : IAgentModel
     /// <summary>The provider the report shows: the one the executor named in its last answer, else the executor's own name.</summary>
     public string Provider => _provider ?? _executor.Name;
 
+    /// <summary>The <c>endpoint</c> the report shows: the executor answers in process. Part of upstream's <c>provenance</c>.</summary>
+    public string Endpoint => "local";
+
+    /// <summary>The <c>adapterVersion</c> the report shows: <c>executor/</c> and the executor's version, <c>0</c> when it has none. Part of upstream's <c>provenance</c>.</summary>
+    public string AdapterVersion => "executor/" + (_executor.Version ?? "0");
+
     /// <summary>The executor an agent's judgments run on: its own, when it answers questions and the agent holds no judge model. Upstream's <c>answeringExecutor</c>.</summary>
     public static IStepExecutor? AnsweringExecutor(ResolvedAgent agent)
     {

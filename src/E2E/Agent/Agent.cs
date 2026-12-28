@@ -1504,7 +1504,8 @@ public sealed partial class Agent
                 ModelId = model.Name,
                 Reasoning = response.ReasoningText,
             },
-            response.Usage?.Accounting
+            response.Usage?.Accounting,
+            model as ExecutorJudge
         );
         if (response.Usage is { } usage)
         {

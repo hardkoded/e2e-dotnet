@@ -93,6 +93,9 @@ public sealed class TextMatch
         return Pattern is null && ignoreCase == true ? ToString() + " (ignoring case)" : ToString();
     }
 
+    /// <summary>The match as upstream's <c>describePattern</c> prints it: a JSON-quoted string, or a regular expression literal.</summary>
+    internal string DescribePattern() => Pattern is null ? LocatorExpect.Quote(Text!) : ToString();
+
     /// <summary>
     /// <see cref="Matches"/> compiled once for a pattern tested against many strings (upstream's <c>compileTextMatcher</c>, see
     /// <see cref="TextRules.CompileTextMatcher(TextMatch, bool)"/>); a null text matches nothing.

@@ -12,7 +12,11 @@ namespace E2E.MobileExperimental;
 /// <summary>What every driver call carries: when to give up, and the signal that stops it.</summary>
 /// <param name="TimeoutMs">The call answers <c>TIMEOUT</c> after this long.</param>
 /// <param name="Signal">Stops the call: it sends no input from then on, though what it sent stays sent.</param>
-internal sealed record DriverCall(double TimeoutMs, CancellationToken Signal);
+internal record DriverCall(double TimeoutMs, CancellationToken Signal)
+{
+    /// <summary>The time the call has when it is read, so a call that bounds several operations gives each what is left.</summary>
+    public virtual double TimeoutMs { get; init; } = TimeoutMs;
+}
 
 /// <summary>
 /// Every operation on an open device. A call never rejects: it answers <c>{ ok: true, value }</c>, or <c>{ ok: false, error }</c>,

@@ -91,13 +91,6 @@ public sealed record AgentDeviceLeaseOptions
 
     /// <summary>The service's name in errors: <c>BrowserStack</c>.</summary>
     public required string Label { get; init; }
-
-    /// <summary>
-    /// The directory to keep the daemons' state under: each lease's daemon keeps its own in <c>&lt;StateDir&gt;/&lt;runId&gt;/&lt;lease&gt;</c>, where
-    /// <c>&lt;lease&gt;</c> is a unique name, so stopping one lease's daemon leaves the others running. Unset, the state goes in the lease's own
-    /// temporary directory.
-    /// </summary>
-    public string? StateDir { get; init; }
 }
 
 /// <summary>What one <see cref="IAgentDeviceLeases.AcquireAsync"/> allocates.</summary>
@@ -107,10 +100,11 @@ public sealed record AgentDeviceLeaseRequest
     public required IReadOnlyDictionary<string, string> Env { get; init; }
 
     /// <summary>
-    /// Allocated with the lease and put on its <see cref="DeviceLease.Client"/>, so the worker's session matches it. Null when the service
-    /// picks the device itself (upstream's <c>cloudDevices</c>): the lease then allocates only the scope and the platform.
+    /// Allocated with the lease. All but <see cref="LeaseSelectors.Device"/> are also put on its <see cref="DeviceLease.Client"/>, so the
+    /// worker's session matches it; the lease scope already picks the one device the daemon holds, which a plugin may list under its own
+    /// name.
     /// </summary>
-    public LeaseSelectors? Selectors { get; init; }
+    public required LeaseSelectors Selectors { get; init; }
 
     /// <summary>What the progress line names once the lease is granted, after <c>lease &lt;id&gt;: </c>.</summary>
     public required string Summary { get; init; }
@@ -239,19 +233,16 @@ public sealed class AgentDeviceLeases : IAgentDeviceLeases
         cancellationToken.ThrowIfCancellationRequested();
         var directory = Directory.CreateTempSubdirectory($"e2e-{_options.Provider}-").FullName;
         var home = Path.Combine(directory, "home");
-        var stateDirectory = _options.StateDir is { } shared
-            // Expanded here, so a `~` directory is also where a failed start's daemon.json is looked for.
-            ? AgentDeviceDaemon.ResolveStateDirectory(Path.Combine(shared, request.RunId, Path.GetFileName(directory)))
-            : Path.Combine(directory, "state");
-        var resource = new Held(directory, stateDirectory, DaemonEnvironment(request.Env, lease.Env, home));
+        var resource = new Held(
+            directory,
+            Path.Combine(directory, "state"),
+            DaemonEnvironment(request.Env, lease.Env, home)
+        );
         var leaseBackend = request.Platform == MobilePlatform.Ios ? "ios-instance" : "android-instance";
         var allocated = new JsonObject { ["platform"] = request.Platform.WireName(), ["target"] = "mobile" };
-        if (lease.Selectors is { } selectors)
+        foreach (var (key, value) in lease.Selectors.ToJson())
         {
-            foreach (var (key, value) in selectors.ToJson())
-            {
-                allocated[key] = value?.DeepClone();
-            }
+            allocated[key] = value?.DeepClone();
         }
 
         string? id = null;
@@ -317,24 +308,21 @@ public sealed class AgentDeviceLeases : IAgentDeviceLeases
                 .ConfigureAwait(false);
             request.Log($"lease {id}: {lease.Summary}");
 
-            // The worker's client is created with these fields: the scope picks the lease. The selectors join it only when the lease named
-            // them, so the worker's session matches the device it holds.
+            // The worker's client is created with these fields: the scope picks the lease, and the selectors make the worker's session
+            // match the device it holds.
             var client = new JsonObject { ["stateDir"] = resource.StateDirectory };
             foreach (var (key, value) in scope)
             {
                 client[key] = value?.DeepClone();
             }
 
-            if (lease.Selectors is not null)
+            // The lease scope picks the one device the daemon holds, which a plugin may list under its own name, so the
+            // device selector stays out of the client (upstream's `const { device: _device, ...clientSelectors } = allocated`).
+            foreach (var (key, value) in allocated)
             {
-                // The lease scope picks the one device the daemon holds, which a plugin may list under its own name, so the
-                // device selector stays out of the client (upstream's `const { device: _device, ...clientSelectors } = allocated`).
-                foreach (var (key, value) in allocated)
+                if (key != "device")
                 {
-                    if (key != "device")
-                    {
-                        client[key] = value?.DeepClone();
-                    }
+                    client[key] = value?.DeepClone();
                 }
             }
 

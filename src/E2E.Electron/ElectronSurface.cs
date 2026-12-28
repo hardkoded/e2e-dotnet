@@ -956,6 +956,38 @@ internal sealed partial class ElectronSurface
             : ScreenWindow(screen);
     }
 
+    /// <summary>
+    /// One window read for <c>screens.url</c>, <c>screens.title</c>, and <c>screen.url()</c>: a read on a window that is loading or closing makes the
+    /// error retryable, so a wait goes on through it. Upstream's <c>readWindow</c>.
+    /// </summary>
+    public async Task<string> ReadWindowAsync(
+        string? screen,
+        OperationContext operation,
+        Func<AppWindow, OperationContext, Task<string>> read
+    )
+    {
+        ArgumentNullException.ThrowIfNull(read);
+        try
+        {
+            return await read(WaitedScreenWindow(screen), operation).ConfigureAwait(false);
+        }
+        catch (EngineException cause) when (PassingWindowError(cause, screen))
+        {
+            throw ElectronErrors.Stale("the window was loading or closing", cause);
+        }
+    }
+
+    /// <summary><c>screens.url</c>: the current URL of the window <paramref name="screen"/> names, else the shown one. Upstream's <c>readWindow</c> read of <c>url</c>.</summary>
+    public Task<string> ScreenUrlAsync(string? screen, OperationContext operation) =>
+        ReadWindowAsync(screen, operation, (window, _) => Task.FromResult(window.Page.Url()));
+
+    /// <summary><c>screens.title</c>: the current title of the window <paramref name="screen"/> names, else the shown one. Upstream's <c>readWindow</c> read of <c>title</c>.</summary>
+    public Task<string> ScreenTitleAsync(string? screen, OperationContext operation) =>
+        ReadWindowAsync(screen, operation, (window, op) => CurrentTitleAsync(window, op));
+
+    private bool PassingWindowError(EngineException cause, string? screen) =>
+        cause.Retryable || (cause.Code == EngineErrorCodes.InvalidState && AppRunning && !ScreenCrashed(screen));
+
     /// <summary>The shown window: the window a call that names none goes to. Upstream's <c>shownWindow</c>.</summary>
     public AppWindow ShownWindow()
     {
@@ -1071,9 +1103,11 @@ internal sealed partial class ElectronSurface
     {
         ArgumentNullException.ThrowIfNull(window);
         var started = DateTimeOffset.UtcNow;
-        var document = await Budgets
-            .AnswerWithinAsync(window.Page.TitleAsync(), Min(s_title, operation.Timeout ?? Time.Unbounded))
-            .ConfigureAwait(false);
+        var document = _windows.IsCrashed(window)
+            ? null
+            : await Budgets
+                .AnswerWithinAsync(window.Page.TitleAsync(), Min(s_title, operation.Timeout ?? Time.Unbounded))
+                .ConfigureAwait(false);
         if (!string.IsNullOrEmpty(document))
         {
             return document;
@@ -1097,6 +1131,7 @@ internal sealed partial class ElectronSurface
     public async Task<string> CurrentTitleAsync(AppWindow window, OperationContext operation)
     {
         ArgumentNullException.ThrowIfNull(window);
+        RequireInsideApp(window);
         var page = window.Page;
 
         async Task<string> ReadAsync()

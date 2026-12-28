@@ -13,8 +13,7 @@ namespace ElectronTestbed.E2ETests.Fixture;
 [Trait("TestCategory", "Electron")]
 public sealed class ExpectScreenAndTheFixturesWaitsTests : TestbedTest
 {
-    private static ElectronExpectOptions Within(int milliseconds) =>
-        new() { Timeout = TimeSpan.FromMilliseconds(milliseconds) };
+    private static TimeSpan Within(int milliseconds) => TimeSpan.FromMilliseconds(milliseconds);
 
     // The test.beforeEach of the describe.
     public override async ValueTask InitializeAsync()
@@ -29,28 +28,27 @@ public sealed class ExpectScreenAndTheFixturesWaitsTests : TestbedTest
     {
         var here = await Screen.Members<ElectronScreenMembers>().UrlAsync();
         var controls = Regex.Replace(here, @"index\.html\z", "controls.html");
-        await ExpectScreen(Screen).ToHaveUrlAsync(new Regex(@"app/index\.html\z"));
-        await ExpectScreen(Screen).ToHaveUrlAsync(here);
-        await ExpectScreen(Screen).Not.ToHaveUrlAsync(controls);
+        await Expect.That(Screen).ToHaveURLAsync(new Regex(@"app/index\.html\z"));
+        await Expect.That(Screen).ToHaveURLAsync(here);
+        await Expect.That(Screen).Not.ToHaveURLAsync(controls);
         // A string with a scheme and no host is the URL it parses to alone, never a path under the window's own.
-        await ExpectScreen(Screen).Not.ToHaveUrlAsync("file:index.html");
-        await ExpectScreen(Screen)
-            .ToHaveUrlAsync(new Regex(@"APP/INDEX\.HTML\z"), new ElectronUrlExpectOptions { IgnoreCase = true });
-        await ExpectScreen(Screen).Not.ToHaveUrlAsync(new Regex(@"APP/INDEX\.HTML\z"));
-        await ExpectScreen(Screen).ToHaveTitleAsync("Sign In");
+        await Expect.That(Screen).Not.ToHaveURLAsync("file:index.html");
+        await Expect.That(Screen).ToHaveURLAsync(new Regex(@"APP/INDEX\.HTML\z"), ignoreCase: true);
+        await Expect.That(Screen).Not.ToHaveURLAsync(new Regex(@"APP/INDEX\.HTML\z"));
+        await Expect.That(Screen).ToHaveTitleAsync("Sign In");
         // A string is the whole title, not a part of it.
-        await ExpectScreen(Screen).Not.ToHaveTitleAsync("Sign");
-        await ExpectScreen(Screen).Not.ToHaveTitleAsync("Controls");
+        await Expect.That(Screen).Not.ToHaveTitleAsync("Sign");
+        await Expect.That(Screen).Not.ToHaveTitleAsync("Controls");
         // The title stays, so its negation fails at the deadline rather than on a read the deadline cut short.
-        var stays = await RefusedAsync(() => ExpectScreen(Screen).Not.ToHaveTitleAsync("Sign In", Within(300)));
+        var stays = await RefusedAsync(() => Expect.That(Screen).Not.ToHaveTitleAsync("Sign In", Within(300)));
         Assert.Equal("ASSERTION_FAILED", stays.Code);
         Assert.Contains("observed: title \"Sign In\"", stays.Message, StringComparison.Ordinal);
         // The wait goes on through the page load, to the absolute URL it names.
         var opened = ElectronApp.EvaluateAsync("() => globalThis.testbedOpen('controls.html')");
         await Screen.Members<ElectronScreenMembers>().WaitForUrlAsync(controls);
         await opened;
-        await ExpectScreen(Screen).ToHaveTitleAsync(new Regex("^Contr"));
-        var controlsTitle = await RefusedAsync(() => ExpectScreen(Screen).ToHaveTitleAsync("Sign In", Within(300)));
+        await Expect.That(Screen).ToHaveTitleAsync(new Regex("^Contr"));
+        var controlsTitle = await RefusedAsync(() => Expect.That(Screen).ToHaveTitleAsync("Sign In", Within(300)));
         Assert.Equal("ASSERTION_FAILED", controlsTitle.Code);
         Assert.Contains("observed: title \"Controls\"", controlsTitle.Message, StringComparison.Ordinal);
         var never = await RefusedAsync(() =>
@@ -70,7 +68,7 @@ public sealed class ExpectScreenAndTheFixturesWaitsTests : TestbedTest
         // An Electron app has no base URL, and the window's own moves with the wait.
         foreach (var relative in new[] { "index.html", "sub/page.html", "/index.html", "" })
         {
-            var expected = await RefusedAsync(() => ExpectScreen(Screen).ToHaveUrlAsync(relative));
+            var expected = await RefusedAsync(() => Expect.That(Screen).ToHaveURLAsync(relative));
             Assert.Equal("INVALID_ARGUMENT", expected.Code);
             Assert.Contains("absolute URL", expected.Message, StringComparison.Ordinal);
             Assert.Equal(
@@ -93,7 +91,7 @@ public sealed class ExpectScreenAndTheFixturesWaitsTests : TestbedTest
             """
         );
         var inspector = await ScreenContext.WaitForScreenAsync(new ScreenMatcher { Title = "Inspector" });
-        await ExpectScreen(inspector).ToHaveTitleAsync("Inspector");
+        await Expect.That(inspector).ToHaveTitleAsync("Inspector");
     }
 
     [Fact]
@@ -124,7 +122,7 @@ public sealed class ExpectScreenAndTheFixturesWaitsTests : TestbedTest
         var inspector = await ScreenContext.WaitForScreenAsync(new ScreenMatcher { Title = "Inspector" });
         await ElectronApp.EvaluateAsync("() => globalThis.slowTitleOnce()");
         // The main process answers after a second and a half: until then the window has no title to compare, not an empty one.
-        var failure = await RefusedAsync(() => ExpectScreen(inspector).Not.ToHaveTitleAsync("Inspector", Within(3000)));
+        var failure = await RefusedAsync(() => Expect.That(inspector).Not.ToHaveTitleAsync("Inspector", Within(3000)));
         Assert.Equal("ASSERTION_FAILED", failure.Code);
         Assert.Contains("observed: title \"Inspector\"", failure.Message, StringComparison.Ordinal);
     }
@@ -152,10 +150,10 @@ public sealed class ExpectScreenAndTheFixturesWaitsTests : TestbedTest
                 }
                 """
             );
-        var waiting = ExpectScreen(Screen).ToHaveTitleAsync("Late Primary", Within(3000));
+        var waiting = Expect.That(Screen).ToHaveTitleAsync("Late Primary", Within(3000));
         await secondary.ActivateAsync();
         await waiting;
-        await ExpectScreen(secondary).ToHaveTitleAsync("Secondary");
+        await Expect.That(secondary).ToHaveTitleAsync("Secondary");
     }
 
     [Fact]
@@ -181,7 +179,7 @@ public sealed class ExpectScreenAndTheFixturesWaitsTests : TestbedTest
                 }
                 """
             );
-        await ExpectScreen(secondary).ToHaveTitleAsync("Secondary", Within(1500));
+        await Expect.That(secondary).ToHaveTitleAsync("Secondary", Within(1500));
     }
 
     [Fact]
@@ -192,13 +190,13 @@ public sealed class ExpectScreenAndTheFixturesWaitsTests : TestbedTest
             .EvaluateAsync("() => { setTimeout(() => globalThis.confirm('Sure?'), 0); }");
         await Expect
             .Poll(async () =>
-                (await RefusedAsync(() => ExpectScreen(Screen).ToHaveUrlAsync(new Regex(@"index\.html\z")))).ToString()
+                (await RefusedAsync(() => Expect.That(Screen).ToHaveURLAsync(new Regex(@"index\.html\z")))).ToString()
             )
             .ToSatisfyAsync(
                 text => text.Contains("unhandled confirm dialog: Sure?", StringComparison.Ordinal),
                 "containing the unhandled dialog"
             );
-        await ExpectScreen(Screen).ToHaveUrlAsync(new Regex(@"index\.html\z"));
+        await Expect.That(Screen).ToHaveURLAsync(new Regex(@"index\.html\z"));
     }
 
     [Fact]
@@ -226,7 +224,7 @@ public sealed class ExpectScreenAndTheFixturesWaitsTests : TestbedTest
     public async Task Fails_a_wait_on_a_dialog_that_opens_under_it()
     {
         var started = Stopwatch.StartNew();
-        var waiting = RefusedAsync(() => ExpectScreen(Screen).ToHaveTitleAsync("Never", Within(10_000)));
+        var waiting = RefusedAsync(() => Expect.That(Screen).ToHaveTitleAsync("Never", Within(10_000)));
         await Screen
             .Members<ElectronScreenMembers>()
             .EvaluateAsync("() => { setTimeout(() => globalThis.confirm('Later?'), 0); }");
@@ -238,7 +236,7 @@ public sealed class ExpectScreenAndTheFixturesWaitsTests : TestbedTest
     public async Task Says_a_crashed_windows_title_and_classes_cannot_be_read_and_reads_the_title_again_once_the_app_reloads_it()
     {
         var started = Stopwatch.StartNew();
-        var waiting = RefusedAsync(() => ExpectScreen(Screen).Not.ToHaveTitleAsync("Sign In", Within(20_000)));
+        var waiting = RefusedAsync(() => Expect.That(Screen).Not.ToHaveTitleAsync("Sign In", Within(20_000)));
         await ElectronApp.EvaluateAsync(
             "({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.webContents.forcefullyCrashRenderer()"
         );
@@ -246,14 +244,13 @@ public sealed class ExpectScreenAndTheFixturesWaitsTests : TestbedTest
         var ended = await waiting;
         Assert.Equal("APP_NOT_OPEN", ended.Code);
         Assert.Contains("renderer crashed", ended.Message, StringComparison.Ordinal);
-        var later = await RefusedAsync(() => ExpectScreen(Screen).ToHaveTitleAsync("Sign In", Within(20_000)));
+        var later = await RefusedAsync(() => Expect.That(Screen).ToHaveTitleAsync("Sign In", Within(20_000)));
         Assert.Equal("APP_NOT_OPEN", later.Code);
         Assert.Contains("renderer crashed", later.Message, StringComparison.Ordinal);
         Assert.True(started.Elapsed < TimeSpan.FromSeconds(10));
         // A class read goes through the same wait, and ends the same way.
         var classRead = await RefusedAsync(() =>
-            ExpectScreen(Screen)
-                .ToHaveClassAsync(Screen.Members<ElectronScreenMembers>().Locator("body"), "x", Within(20_000))
+            Expect.That(Screen.Members<ElectronScreenMembers>().Locator("body")).ToHaveClassAsync("x", Within(20_000))
         );
         Assert.Equal("APP_NOT_OPEN", classRead.Code);
         Assert.Contains("renderer crashed", classRead.Message, StringComparison.Ordinal);
@@ -261,7 +258,7 @@ public sealed class ExpectScreenAndTheFixturesWaitsTests : TestbedTest
         await ElectronApp.EvaluateAsync(
             "({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.webContents.reload()"
         );
-        await ExpectScreen(Screen).ToHaveTitleAsync("Sign In", Within(5000));
+        await Expect.That(Screen).ToHaveTitleAsync("Sign In", Within(5000));
     }
 
     [Fact]
@@ -291,7 +288,7 @@ public sealed class ExpectScreenAndTheFixturesWaitsTests : TestbedTest
         // The title is the one asked for, and the dialog its read opened is still this step's failure.
         Assert.Contains(
             "unhandled confirm dialog: During title read?",
-            (await RefusedAsync(() => ExpectScreen(Screen).ToHaveTitleAsync("Sign In")))?.ToString(),
+            (await RefusedAsync(() => Expect.That(Screen).ToHaveTitleAsync("Sign In")))?.ToString(),
             StringComparison.Ordinal
         );
     }
@@ -340,13 +337,12 @@ public sealed class ExpectScreenAndTheFixturesWaitsTests : TestbedTest
         await ElectronApp.EvaluateAsync("() => globalThis.testbedOpen('controls.html')");
         await Expect.That(Screen.GetByRole("heading", "Controls")).ToBeVisibleAsync();
         var scan = Screen.GetByTestId("glyph-button");
-        await ExpectScreen(Screen)
-            .ToHaveClassAsync(Screen.Members<ElectronScreenMembers>().Locator("i.glyph"), "glyph");
-        await ExpectScreen(Screen)
-            .ToHaveClassAsync(Screen.Members<ElectronScreenMembers>().Locator("i.glyph"), new Regex("^gly"));
-        await ExpectScreen(Screen).Not.ToHaveClassAsync(scan, "glyph");
+        var glyph = Screen.Members<ElectronScreenMembers>().Locator("i.glyph");
+        await Expect.That(glyph).ToHaveClassAsync("glyph");
+        await Expect.That(glyph).ToHaveClassAsync(new Regex("^gly"));
+        await Expect.That(scan).Not.ToHaveClassAsync("glyph");
         // An element with no class attribute has no class list, which the empty one does not match.
-        var empty = await RefusedAsync(() => ExpectScreen(Screen).ToHaveClassAsync(scan, "", Within(300)));
+        var empty = await RefusedAsync(() => Expect.That(scan).ToHaveClassAsync("", Within(300)));
         Assert.Equal("ASSERTION_FAILED", empty.Code);
         Assert.Contains("observed: no class attribute", empty.Message, StringComparison.Ordinal);
         // It polls: the page sets the class a moment later.
@@ -361,13 +357,12 @@ public sealed class ExpectScreenAndTheFixturesWaitsTests : TestbedTest
                 }
                 """
             );
-        await ExpectScreen(Screen).ToHaveClassAsync(scan, "dimmed busy");
+        await Expect.That(scan).ToHaveClassAsync("dimmed busy");
         // A string is the whole class list, not one of its classes.
-        await ExpectScreen(Screen).Not.ToHaveClassAsync(scan, "dimmed");
+        await Expect.That(scan).Not.ToHaveClassAsync("dimmed");
         // A node that never comes is the assertion's failure; several are the locator's.
         var none = await RefusedAsync(() =>
-            ExpectScreen(Screen)
-                .ToHaveClassAsync(Screen.Members<ElectronScreenMembers>().Locator(".no-such"), "x", Within(300))
+            Expect.That(Screen.Members<ElectronScreenMembers>().Locator(".no-such")).ToHaveClassAsync("x", Within(300))
         );
         Assert.Equal("ASSERTION_FAILED", none.Code);
         Assert.Contains("observed: no node", none.Message, StringComparison.Ordinal);
@@ -375,8 +370,7 @@ public sealed class ExpectScreenAndTheFixturesWaitsTests : TestbedTest
             "LOCATOR_AMBIGUOUS",
             (
                 await RefusedAsync(() =>
-                    ExpectScreen(Screen)
-                        .ToHaveClassAsync(Screen.Members<ElectronScreenMembers>().Locator("button"), "x")
+                    Expect.That(Screen.Members<ElectronScreenMembers>().Locator("button")).ToHaveClassAsync("x")
                 )
             ).Code
         );

@@ -9,9 +9,8 @@ using E2E.Internal;
 namespace E2E.Electron;
 
 /// <summary>
-/// <c>expect(screen)</c> and <c>screen.waitForURL</c> of an Electron target: conditions of the screen's own window polled against a deadline, as
-/// <c>expect(browser)</c> polls a tab's on the web. Each failure reports the last read. Port of upstream's <c>expectation.ts</c>
-/// (<c>WindowConditions</c>) and the <c>waitForURL</c> of <c>page-reads.ts</c>.
+/// <c>screen.waitForURL</c> of an Electron target: conditions of the screen's own window polled against a deadline. Each failure reports the last
+/// read. Port of the <c>waitForURL</c> of upstream's <c>page-reads.ts</c> (<c>WindowConditions</c>).
 /// </summary>
 /// <param name="surface">The surface the conditions read.</param>
 /// <param name="root">The screen the members are of: its clock, timeouts, and phase bound a poll.</param>
@@ -41,88 +40,6 @@ internal sealed partial class WindowConditions(ElectronSurface surface, Screen r
                 })
         );
         return (expected, timeout, cancellationToken) => run(expected, (timeout, cancellationToken));
-    }
-
-    /// <summary>The <c>expect(screen)</c> matchers, or their negations, each recorded as an assertion step. Upstream's <c>expectation</c>.</summary>
-    public IElectronExpectation Expectation(EngineStepFactory step, bool negated = false)
-    {
-        var prefix = $"expect.{(negated ? "not." : "")}";
-        var url = Assertion<ElectronUrlExpectOptions>(
-            step,
-            $"{prefix}toHaveURL",
-            (call, expected, options, operation) =>
-                UrlAsync(call, expected, options?.IgnoreCase, options?.Timeout, _root.AssertionTimeout, operation),
-            negated
-        );
-        var title = Assertion<ElectronExpectOptions>(
-            step,
-            $"{prefix}toHaveTitle",
-            (call, expected, options, operation) => TitleAsync(call, expected, options?.Timeout, operation),
-            negated
-        );
-        var className = ClassAssertion(step, $"{prefix}toHaveClass", negated);
-        return new Matchers(url, title, className, () => Expectation(step, !negated));
-    }
-
-    private static Func<TextMatch, TOptions?, Task> Assertion<TOptions>(
-        EngineStepFactory step,
-        string name,
-        Func<PollCall, TextMatch, TOptions?, OperationContext, Task> poll,
-        bool negated
-    )
-        where TOptions : ElectronExpectOptions
-    {
-        var run = step.Step<TextMatch, TOptions?, bool>(
-            new EngineStepOptions
-            {
-                Name = name,
-                Assertion = true,
-                Label = args => args[0]?.ToString() ?? "",
-                Timeout = _ => EngineStepBudget.None,
-            },
-            (call, expected, options) => ElectronExtension.RunAsync(call, CancellationToken.None, async operation =>
-                {
-                    ArgumentNullException.ThrowIfNull(expected);
-                    await poll(new PollCall(name, negated), expected, options, operation).ConfigureAwait(false);
-                    return true;
-                })
-        );
-        return (expected, options) => run(expected, options);
-    }
-
-    private Func<Locator, TextMatch, ElectronExpectOptions?, Task> ClassAssertion(
-        EngineStepFactory step,
-        string name,
-        bool negated
-    )
-    {
-        var run = step.Step<Locator, (TextMatch Expected, ElectronExpectOptions? Options), bool>(
-            new EngineStepOptions
-            {
-                Name = name,
-                Assertion = true,
-                Label = args =>
-                    (((TextMatch Expected, ElectronExpectOptions? Options))args[1]!).Expected?.ToString() ?? "",
-                Timeout = _ => EngineStepBudget.None,
-            },
-            (call, target, bound) => ElectronExtension.RunAsync(call, CancellationToken.None, async operation =>
-                {
-                    ArgumentNullException.ThrowIfNull(target);
-                    ArgumentNullException.ThrowIfNull(bound.Expected);
-                    // A locator of another screen would read another window, and its match would verify this one.
-                    _root.OwnLocator(target, "expect(screen).toHaveClass");
-                    await ClassAsync(
-                            new PollCall(name, negated),
-                            target,
-                            bound.Expected,
-                            bound.Options?.Timeout,
-                            operation
-                        )
-                        .ConfigureAwait(false);
-                    return true;
-                })
-        );
-        return (target, expected, options) => run(target, (expected, options));
     }
 
     /// <summary>Polls <paramref name="read"/> until it matches, or fails with the last read once the deadline is over. Upstream's <c>poll</c>.</summary>
@@ -234,83 +151,6 @@ internal sealed partial class WindowConditions(ElectronSurface surface, Screen r
         );
     }
 
-    private Task TitleAsync(PollCall call, TextMatch expected, TimeSpan? timeout, OperationContext operation) =>
-        PollAsync(
-            call,
-            $"title {expected}",
-            async deadline =>
-            {
-                var window = _surface.WaitedScreenWindow(operation.Screen);
-                var title = await _surface
-                    .CurrentTitleAsync(window, operation with { Timeout = deadline.Remaining(_root.Clock.GetUtcNow()) })
-                    .ConfigureAwait(false);
-                return new Sample(
-                    TextRules.MatchesText(title, expected),
-                    $"title {System.Text.Json.JsonSerializer.Serialize(title)}"
-                );
-            },
-            DeadlineOf(call, timeout, _root.AssertionTimeout),
-            operation
-        );
-
-    private Task ClassAsync(
-        PollCall call,
-        Locator target,
-        TextMatch expected,
-        TimeSpan? timeout,
-        OperationContext operation
-    ) =>
-        PollAsync(
-            call,
-            $"class {expected}",
-            async deadline =>
-            {
-                (bool Found, string? Value) read;
-                try
-                {
-                    // A locator read takes the action timeout; the poll's deadline is the tighter bound.
-                    var pending = ReadClassAsync(target);
-                    _ = pending.ContinueWith(
-                        static task => _ = task.Exception,
-                        CancellationToken.None,
-                        TaskContinuationOptions.OnlyOnFaulted,
-                        TaskScheduler.Default
-                    );
-                    read = await Time.WithTimeout(pending, deadline.Remaining(_root.Clock.GetUtcNow()), () =>
-                            new EngineException(
-                                EngineErrorCodes.OperationTimeout,
-                                "class read timed out",
-                                retryable: false
-                            )
-                        )
-                        .ConfigureAwait(false);
-                }
-                catch (E2EException cause) when (cause.Code == "LOCATOR_NOT_FOUND")
-                {
-                    return new Sample(null, "no node");
-                }
-
-                if (!read.Found)
-                {
-                    return new Sample(null, "no node");
-                }
-
-                // An absent attribute is no class list at all, which '' does not match, as on the web.
-                var value = read.Value;
-                if (value is null)
-                {
-                    return new Sample(false, "no class attribute");
-                }
-
-                return new Sample(
-                    TextRules.MatchesText(TextRules.Normalize(value), expected),
-                    $"class {System.Text.Json.JsonSerializer.Serialize(value)}"
-                );
-            },
-            DeadlineOf(call, timeout, _root.AssertionTimeout),
-            operation
-        );
-
     [GeneratedRegex(@"^file:(?![/\\])", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, 1000)]
     private static partial Regex SlashlessFile();
 
@@ -323,42 +163,9 @@ internal sealed partial class WindowConditions(ElectronSurface surface, Screen r
             TimeSpan.FromSeconds(1)
         );
 
-    /// <summary>
-    /// The class attribute of one match, null while nothing matches. A read waits for its match until the action timeout, so the poll
-    /// samples absence first: a node that never arrives stays an assertion failure. Upstream's <c>readClass</c>.
-    /// </summary>
-    private static async Task<(bool Found, string? Value)> ReadClassAsync(Locator target)
-    {
-        if (await target.CountAsync().ConfigureAwait(false) == 0)
-        {
-            return (false, null);
-        }
-
-        return (true, await target.GetAttributeAsync("class").ConfigureAwait(false));
-    }
-
     /// <summary>One read of a poll: whether the condition holds (null: nothing to read yet), and what was seen.</summary>
     private sealed record Sample(bool? Matches, string Observed);
 
     /// <summary>What names one poll: the call its failure belongs to.</summary>
     private sealed record PollCall(string Name, bool Negated);
-
-    private sealed class Matchers(
-        Func<TextMatch, ElectronUrlExpectOptions?, Task> url,
-        Func<TextMatch, ElectronExpectOptions?, Task> title,
-        Func<Locator, TextMatch, ElectronExpectOptions?, Task> className,
-        Func<IElectronExpectation> negation
-    ) : IElectronExpectation
-    {
-        public IElectronExpectation Not => negation();
-
-        public Task ToHaveUrlAsync(TextMatch expected, ElectronUrlExpectOptions? options = null) =>
-            url(expected, options);
-
-        public Task ToHaveTitleAsync(TextMatch expected, ElectronExpectOptions? options = null) =>
-            title(expected, options);
-
-        public Task ToHaveClassAsync(Locator target, TextMatch expected, ElectronExpectOptions? options = null) =>
-            className(target, expected, options);
-    }
 }

@@ -914,6 +914,7 @@ public sealed class E2ESession : IAsyncDisposable
                     Swipe = (swipe, operation, token) =>
                         TargetLocatorCalls.SwipeAsync(target, swipe, operation, token, screenId),
                     Windows = target.Windows,
+                    BaseUrl = baseUrl,
                     Session = target,
                     ForScreen = OptionsFor,
                     Cancellation = () => budget.Token,

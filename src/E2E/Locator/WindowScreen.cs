@@ -86,16 +86,19 @@ public class WindowScreen : Screen
 
     private async Task<string> ReadTitleAsync(CancellationToken cancellationToken)
     {
-        var listed = await AppNotOpen
-            .GuardAsync(() => Windows.ListAsync(Operation(cancellationToken)))
-            .ConfigureAwait(false);
-        var found = listed.FirstOrDefault(each => _id == OperationContext.FirstScreen ? each.First : each.Id == _id);
-        return found?.Title
-            ?? throw (
-                listed.Count == 0
-                    ? new TestException("APP_NOT_OPEN", "no app page is open; call app.open() or context.goto() first")
-                    : new TestException("ACTION_FAILED", "the screen has closed; context.screens() lists the open ones")
-            );
+        try
+        {
+            return await Windows.TitleAsync(Operation(cancellationToken)).ConfigureAwait(false);
+        }
+        catch (EngineException ex) when (ex.Retryable)
+        {
+            // Upstream's windowMembers.read: a retryable read is an ACTION_FAILED and says why it was waiting.
+            throw new TestException("ACTION_FAILED", ex.Message, ex);
+        }
+        catch (EngineException ex)
+        {
+            throw ErrorSerializer.TranslateEngineError(ex);
+        }
     }
 
     /// <summary>Whether the screen has closed.</summary>

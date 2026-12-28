@@ -704,11 +704,11 @@ public sealed partial class LiveWindowTests
         var output = new LiveCapture();
         var reporter = Live(output);
         reporter.Handle(RunStarted());
-        reporter.ProcessOutput(OutputStream.Stdout, "from the ");
-        reporter.ProcessOutput(OutputStream.Stdout, "config\n");
-        reporter.ProcessOutput(OutputStream.Stderr, "a warning\n");
+        reporter.Handle(new OutputEvent(null, null, OutputStream.Stdout, "from the "));
+        reporter.Handle(new OutputEvent(null, null, OutputStream.Stdout, "config\n"));
+        reporter.Handle(new OutputEvent(null, null, OutputStream.Stderr, "a warning\n"));
         reporter.Handle(new OutputEvent("chromium", null, OutputStream.Stdout, "from a worker\n"));
-        reporter.ProcessOutput(OutputStream.Stdout, "unfinished");
+        reporter.Handle(new OutputEvent(null, null, OutputStream.Stdout, "unfinished"));
         reporter.Handle(RunFinished(reportPath: "r.json"));
         var at = output.Lines.IndexOf("stdout | runner");
         Assert.Equal(

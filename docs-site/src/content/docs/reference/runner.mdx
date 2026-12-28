@@ -143,7 +143,8 @@ public override void OnEvent(RunEvent runEvent)
 {
     if (runEvent.Fact is OutputEvent output)
     {
-        // output.Pair names the test, output.Stream is Stdout or Stderr.
+        // output.Target and output.Pair name the test's target and test; both are null
+        // for what a reporter or a test filter prints. output.Stream is Stdout or Stderr.
         socket.Send(output.Text);
     }
 }
@@ -154,7 +155,17 @@ public override void OnEvent(RunEvent runEvent)
   until the next write or the end of the attempt.
 - The test framework still gets the text as written, so test results show it as
   before. That copy is not redacted.
-- Only writes made inside a test with an e2e session are told. Writes through
-  `TestContext.Out`, `ITestOutputHelper`, a logger, or
-  `Console.OpenStandardOutput()` are not.
-- What a reporter prints while it handles an event never comes back as one.
+- What is told is what a test with an e2e session writes, and what a reporter or
+  a test filter prints. Class or assembly setup outside a session is not told,
+  and neither are writes through `TestContext.Out`, `ITestOutputHelper`, a
+  logger, or `Console.OpenStandardOutput()`.
+- What a reporter or a test filter prints is redacted before it reaches the test
+  framework too, and has no `Target`. What a reporter prints while it is told of
+  output reaches only the interactive reporters, so it never comes back to it.
+  What an interactive reporter prints is written as it is. What a reporter prints
+  in `OnRunFinishedAsync` or `ReportFilesAsync` is redacted and not told.
+  Something a reporter leaves running after the run is not redacted.
+- Redaction follows a value across writes within one of those cases only: do not
+  write one secret in pieces from the handling of different kinds of event.
+- `e2e explore` owns its console: what a reporter prints there shows under a
+  `stdout | runner` heading in the command's output.

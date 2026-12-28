@@ -105,6 +105,12 @@ public interface ITargetSession
     void ThrowPending();
 
     /// <summary>
+    /// The failures the engine reported as <c>error</c> events, which a verifying core step fails with when one is reported while it runs; null
+    /// outside a session. .NET-only: upstream's core steps reach <c>engine.session.verify</c> directly.
+    /// </summary>
+    PendingErrors? Pending => null;
+
+    /// <summary>
     /// What the engine adds over this session (<see cref="EngineSessionHandle.Extend"/>), held to its shape (<see cref="EngineResults.CheckExtension"/>);
     /// null when the engine declares none. Upstream's <c>extend</c>. A default member: the session fakes of the tests declare none.
     /// </summary>
@@ -173,6 +179,9 @@ public interface ISessionWindows
     /// <summary>Whether the engine opens a blank screen on request (<see cref="EngineScreensSpec.Open"/>).</summary>
     bool Opens { get; }
 
+    /// <summary>Whether the engine declared <c>screens.url</c>, so a screen has a URL (upstream's <c>windows.hasUrl</c>).</summary>
+    bool HasUrl { get; }
+
     /// <summary>The open screens, the first one (<see cref="EngineScreen.First"/>) at the front, the rest in the engine's order.</summary>
     Task<IReadOnlyList<EngineScreen>> ListAsync(OperationContext operation);
 
@@ -184,6 +193,12 @@ public interface ISessionWindows
 
     /// <summary>Opens a blank screen.</summary>
     Task<EngineScreen> OpenAsync(OperationContext operation);
+
+    /// <summary>The URL of the screen <paramref name="operation"/> names, else the active one. Requires <see cref="HasUrl"/>.</summary>
+    Task<string> UrlAsync(OperationContext operation);
+
+    /// <summary>The title of the screen <paramref name="operation"/> names, else the active one: the engine's <c>screens.title</c> read, or the listed title when it declares none.</summary>
+    Task<string> TitleAsync(OperationContext operation);
 }
 
 /// <summary>Upstream's <c>SessionArtifacts</c>: the screenshot, and video started and stopped together when the engine declares them.</summary>
