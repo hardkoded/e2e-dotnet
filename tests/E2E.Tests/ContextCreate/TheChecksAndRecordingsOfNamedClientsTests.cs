@@ -10,12 +10,11 @@ using R = E2E.Reports;
 namespace E2E.Tests.ContextCreate;
 
 /// <summary>
-/// Upstream: packages/e2e/tests/integration/context-create.test.ts, describe('a made context\'s own checks, and a name taken again'): what a made context's
-/// agent recorded is saved when a check of the test's record confirmed it, and a name taken again keys apart from its first.
+/// Upstream: packages/e2e/tests/integration/context-create.test.ts, describe('the checks and recordings of named clients'): what a made context's
+/// agent recorded is saved when a check of the test's record confirmed it, under its name, its video under a name a disk accepts.
 /// </summary>
-public sealed class AMadeContextsOwnChecksAndANameTakenAgainTests(
-    AMadeContextsOwnChecksAndANameTakenAgainTests.TheRun run
-) : IClassFixture<AMadeContextsOwnChecksAndANameTakenAgainTests.TheRun>
+public sealed class TheChecksAndRecordingsOfNamedClientsTests(TheChecksAndRecordingsOfNamedClientsTests.TheRun run)
+    : IClassFixture<TheChecksAndRecordingsOfNamedClientsTests.TheRun>
 {
     private static Context ContextOf(E2ESession session) => session.Context.Context!;
 
@@ -31,17 +30,17 @@ public sealed class AMadeContextsOwnChecksAndANameTakenAgainTests(
                 var reviewer = await ContextOf(session).CreateAsync(new ContextOptions { Name = "reviewer" });
                 await reviewer.App.OpenAsync();
                 await reviewer.Agent.ActAsync("increment the counter");
-            }), new InMemoryTest("makes a context again under a closed one's name", async session =>
+            }), new InMemoryTest("opens two named clients in sequence", async session =>
             {
-                var first = await ContextOf(session).CreateAsync(new ContextOptions { Name = "Guest" });
+                var first = await ContextOf(session).CreateAsync(new ContextOptions { Name = "CON" });
                 await first.App.OpenAsync();
                 await first.Agent.ActAsync("increment the counter");
                 await Expect.That(first.Screen.GetByRole("status", "Count")).ToHaveTextAsync("1");
                 await first.CloseAsync();
-                var again = await ContextOf(session).CreateAsync(new ContextOptions { Name = "guest" });
-                await again.App.OpenAsync();
-                await again.Agent.ActAsync("increment the counter");
-                await Expect.That(again.Screen.GetByRole("status", "Count")).ToHaveTextAsync("1");
+                var visitor = await ContextOf(session).CreateAsync(new ContextOptions { Name = "visitor" });
+                await visitor.App.OpenAsync();
+                await visitor.Agent.ActAsync("increment the counter");
+                await Expect.That(visitor.Screen.GetByRole("status", "Count")).ToHaveTextAsync("1");
             })];
 
     private (string? Actor, R.CacheWrite? Write)[] ActsOf(string title)
@@ -64,24 +63,24 @@ public sealed class AMadeContextsOwnChecksAndANameTakenAgainTests(
     }
 
     [Fact]
-    public void Keys_the_second_context_of_a_name_apart_from_the_first_whatever_the_case_its_recordings_and_its_video()
+    public void Keeps_replay_names_when_escaping_Windows_video_paths()
     {
-        const string title = "makes a context again under a closed one's name";
-        Assert.Equal([("Guest", R.CacheWrite.Saved), ("guest", R.CacheWrite.Saved)], ActsOf(title));
+        const string title = "opens two named clients in sequence";
+        Assert.Equal([("CON", R.CacheWrite.Saved), ("visitor", R.CacheWrite.Saved)], ActsOf(title));
         var recorded = TraceCacheFlows
             .ReadEntries(run.CacheDirectory)
             .Select(item => (item.Entry.Actor, item.Entry.CallIndex))
             .OrderBy(entry => entry.Actor, StringComparer.Ordinal)
             .ThenBy(entry => entry.CallIndex)
             .ToList();
-        Assert.Equal([("Guest", 0), ("guest~2", 0), ("reviewer", 0), ("reviewer", 0)], recorded);
+        Assert.Equal([("CON", 0), ("reviewer", 0), ("reviewer", 0), ("visitor", 0)], recorded);
         var videos = RunProject
             .ResultByTitle(run.Outcome, title)
             .Attempts[0]
             .Artifacts.Where(artifact => artifact.Kind == R.ArtifactKind.Video && artifact.Actor is not null)
             .Select(video => (video.Actor, Path.GetFileName(video.Path)))
             .ToList();
-        Assert.Equal([("Guest", "Guest.webm"), ("guest", "guest~2.webm")], videos);
+        Assert.Equal([("CON", "~CON.webm"), ("visitor", "visitor.webm")], videos);
     }
 
     // .NET-only: upstream shares one SoftFailures between an attempt's contexts, and no upstream `it` checks it.

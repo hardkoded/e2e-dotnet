@@ -10,7 +10,8 @@ namespace E2E.Cli;
 /// <param name="Namespace">The namespace of the engine's base class.</param>
 /// <param name="BaseClass">The base class of the test class.</param>
 /// <param name="Test">The test method, indented as a class member.</param>
-internal sealed record EngineExample(string Namespace, string BaseClass, string Test);
+/// <param name="MembersNamespace">The namespace of the engine members the examples name, which the file imports too (.NET-only).</param>
+internal sealed record EngineExample(string Namespace, string BaseClass, string Test, string? MembersNamespace = null);
 
 /// <summary>One engine `e2e init` can scaffold (upstream's <c>EnginePreset</c>).</summary>
 /// <param name="Id">The <c>--engine</c> value.</param>
@@ -70,9 +71,10 @@ internal static class Engines
                         public async Task App_opens()
                         {
                             await Screen.NavigateAsync("/");
-                            await Expect.That(Browser.Locator("body")).ToBeVisibleAsync();
+                            await Expect.That(Screen.Members<WebScreenMembers>().Locator("body")).ToBeVisibleAsync();
                         }
-                    """
+                    """,
+                    "E2E.Engine"
                 ),
                 framework =>
                     $$"""
@@ -114,7 +116,8 @@ internal static class Engines
                         ios ? "Screen.GetByRole(\"button\", \"General\")" : "Screen.GetByText(\"Network & internet\")"
                     )}}).ToBeVisibleAsync();
                         }
-                    """
+                    """,
+                    "E2E.Mobile"
                 ),
                 framework =>
                     ios
@@ -125,7 +128,7 @@ internal static class Engines
                                 // public async Task The_agent_opens_General()
                                 // {
                                 //     await Agent.ActAsync("open General settings");
-                                //     await Expect.That(Device.Locator("role=NavigationBar id=General")).ToBeVisibleAsync();
+                                //     await Expect.That(Screen.Members<MobileScreenMembers>().Locator("role=NavigationBar id=General")).ToBeVisibleAsync();
                                 // }
                             """
                         : $$"""
@@ -135,7 +138,7 @@ internal static class Engines
                                 // public async Task The_agent_opens_Network_settings()
                                 // {
                                 //     await Agent.ActAsync("open Network & internet settings");
-                                //     await Expect.That(Device.Locator("id=com.android.settings:id/collapsing_toolbar")).ToHaveTextAsync("Network & internet");
+                                //     await Expect.That(Screen.Members<MobileScreenMembers>().Locator("id=com.android.settings:id/collapsing_toolbar")).ToHaveTextAsync("Network & internet");
                                 // }
                             """,
                 false,

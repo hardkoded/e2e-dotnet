@@ -698,7 +698,7 @@ internal sealed class AttemptGuestSessions
             }
 
             var source = (SessionVideoFile)recording;
-            // By key, not by actor: a context made again under a closed one's name has its own video, not a later part of that one's.
+            // By key, not by actor: the files are named after the key, which is not the name for a Windows device name or a trailing dot.
             var earlier = _videos.Count(video => video.Key == key && video.File is not null);
 
             // `~` is in no session's name, so a part's file is no other session's: one named `guest-part2` keeps `guest-part2.webm`.
