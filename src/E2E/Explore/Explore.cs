@@ -71,7 +71,7 @@ public sealed class ExploreOptions
     /// </summary>
     public IReadOnlyDictionary<string, AgentOptions>? Agents { get; init; }
 
-    /// <summary>The engine to drive. Defaults to the engine of the target's platform: a <see cref="WebEngineAdapter"/> for <c>web</c>.</summary>
+    /// <summary>The in-tree engine to drive, in place of the target's. Without one, a target that declares none runs on its platform's: <see cref="WebEngine.Create"/> for <c>web</c>.</summary>
     public IEngine? Engine { get; init; }
 
     /// <summary>
@@ -371,6 +371,16 @@ public static class Explore
                         )
                     : null
             );
+        // A target that declares none runs on the engine of its platform.
+        if (
+            declaredDefinition is null
+            && options is { Engine: null, EngineHandle: null }
+            && target.EngineHandle is null
+        )
+        {
+            declaredDefinition = TargetEngines.Create(target, options.Headed ? false : null);
+        }
+
         var definition = declaredDefinition is null ? null : EngineDefinitions.Of(declaredDefinition);
         var handle = definition is null
             ? options.EngineHandle ?? (options.Engine is null ? target.EngineHandle : null)
@@ -384,10 +394,7 @@ public static class Explore
             TargetApps.CheckTargetApp(target, handle);
         }
 
-        var engine =
-            handle is not null || definition is not null
-                ? null
-                : options.Engine ?? TargetEngines.Create(target, options.Headed ? false : null);
+        var engine = handle is not null || definition is not null ? null : options.Engine;
         var trace = options.Trace is { } traceFlag
             ? new ResolvedRecording(traceFlag, RecordingSource.Run)
             : target.Trace;
@@ -450,6 +457,15 @@ public static class Explore
                 checkAgentTools: false
             )
         );
+        // What a handle or v2 engine is started with: its base URL. A served app's is the service's, so that one waits for the services.
+        EngineAppInfo? HookApp(TargetConfig opened) =>
+            engine is null
+                ? TargetApps.EngineAppInfoOf(
+                    TargetApps.ResolveTargetApp(opened.Name, opened.App, environment: opened.Environment)
+                )
+                : null;
+        var declared = target;
+        var served = engine is null && declared.App.Service is not null;
         var preparing = StartingAsync(() =>
             Standalone.OpenWorkerAsync(
                 new StandaloneHostOptions
@@ -457,6 +473,8 @@ public static class Explore
                     Engine = engine,
                     EngineHandle = handle,
                     Definition = definition,
+                    App = served ? null : HookApp(declared),
+                    StartApp = served ? async () => HookApp((await acquiring.ConfigureAwait(false)).Target) : null,
                     TargetName = targetName,
                     ProjectRoot = Path.GetFullPath(projectRoot),
                     CleanupTimeout = config.CleanupTimeout,
@@ -511,6 +529,7 @@ public static class Explore
                     .Where(pair => !string.Equals(pair.Key, "default", StringComparison.Ordinal))
                     .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
                 BaseUrl = target.App.Url,
+                HookApp = HookApp(target),
                 BasicAuth = target.App.BasicAuth,
                 Permissions = target.App.Permissions,
                 AllPermissions = target.App.AllPermissions,
