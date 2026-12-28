@@ -28,6 +28,7 @@ internal sealed class SessionEvents
     private readonly int _repeat;
     private readonly TestIdentity? _identity;
     private readonly string? _groupAttemptId;
+    private readonly bool _testLifecycle;
 
     private SessionEvents(
         string file,
@@ -39,10 +40,12 @@ internal sealed class SessionEvents
         int attemptIndex,
         int repeat,
         TestIdentity? identity,
-        string? groupAttemptId
+        string? groupAttemptId,
+        bool testLifecycle
     )
     {
         _groupAttemptId = groupAttemptId;
+        _testLifecycle = testLifecycle;
         _identity = identity;
         _attemptIndex = attemptIndex;
         _repeat = repeat;
@@ -77,14 +80,19 @@ internal sealed class SessionEvents
                 options.Attempt - 1,
                 options.Repeat,
                 options.EventIdentity,
-                options.Shared?.AttemptId
+                options.Shared?.AttemptId,
+                options.EmitsTestLifecycle
             )
             : null;
 
-    /// <summary>The attempt began executing (<c>test-started</c>).</summary>
+    /// <summary>The attempt began executing (<c>test-started</c>, and <c>attempt-started</c> when the test is not a serial group's).</summary>
     public void Started()
     {
-        Emit(new TestStartedEvent(_testId, _agent, _repeat, _title, _file, _serialId, _target));
+        if (_testLifecycle)
+        {
+            Emit(new TestStartedEvent(_testId, _agent, _repeat, _title, _file, _serialId, _target));
+        }
+
         // A serial group's members report through the group, not through attempts of their own.
         if (_serialId is null)
         {
@@ -160,7 +168,7 @@ internal sealed class SessionEvents
                 );
             }
 
-            return new TestFinishedEvent(finished);
+            return _testLifecycle ? new TestFinishedEvent(finished) : null;
         });
     }
 
@@ -175,12 +183,15 @@ internal sealed class SessionEvents
         Emit(() => EventWire.Group(group, resultsRoot, redact));
     }
 
-    /// <summary>Emits what <paramref name="build"/> builds. A producer that cannot build its fact must not fail the test it reports: the events are a courtesy, as the report is.</summary>
-    internal static void Emit(Func<RunEventFact> build)
+    /// <summary>Emits what <paramref name="build"/> builds; nothing for a null build. A producer that cannot build its fact must not fail the test it reports: the events are a courtesy, as the report is.</summary>
+    internal static void Emit(Func<RunEventFact?> build)
     {
         try
         {
-            RunEvents.Emit(build());
+            if (build() is { } fact)
+            {
+                RunEvents.Emit(fact);
+            }
         }
 #pragma warning disable CA1031 // Events are a courtesy: whatever fails in building one must not fail a test that passed.
         catch (Exception ex) when (ex is not OperationCanceledException)
