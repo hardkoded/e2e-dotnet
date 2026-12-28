@@ -118,6 +118,8 @@ var config = E2EConfig
 - The service's value must have a string `url`: a `ServerValue`, a dictionary or JSON object with `"url"`, or an object with a `Url` property. It must be an `http` or `https` URL.
 - A target declares exactly one of `app.url` and `app.service`. The service must be in `services`.
 - A run that uses the target starts the service first, even with `AutoStart = false`, and the target sees its value.
+- Set `AutoStart = false` on the server, so it starts only for the targets that name it in `app.service` or `needs`. By default it also starts when you run only other targets, and if it can't start or crashes, their tests stop too.
+- `e2e explore`, `e2e mcp`, and `e2e session` load the config file without your code, so they refuse a file that names a service only the code adds. If you also use them, name the service in a file that only the tests load.
 - The replay cache and saved sessions key on `service:<name>`, not the URL, so a new port every run still replays. Set the target's `appIdentity` to override it. The target's `environment` defaults to `test`.
 - [`context.create()`](/reference/context/#createasync) can open another target that uses `app.service`, when the run started the services that target needs. The context sees that target's services only.
 

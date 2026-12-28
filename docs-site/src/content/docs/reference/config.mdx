@@ -15,11 +15,13 @@ reads the values with `Context.Services.Get<T>(name)`.
 `SERVICE_START_FAILED`, `SERVICE_STOP_FAILED` and
 `INVALID_SERVICE_VALUE` are the failures. A service can list other services in `needs` (`Define.DefineService(Start, needs: ...)`, keyed by their config names, each the same object the config has): they start first, even with `autoStart: false`, stop after it, and `Start` reads their values with `context.Services.Get<T>(name)`; a wrong key, a copy, or a cycle is `INVALID_CONFIG`. Details: docs page `services`.
 
-`Define.Server(new ServerOptions { Executable = "node", ArgsFunction = ... })` is a service that spawns a process, waits for `ReadyPath`, and yields a `ServerValue` (`Url`, `Port`); without `Port` it takes a free one each run. A web target opens it with `"app": { "service": "name" }` in place of `url`: exactly one of the two, and the service's value needs a string `url`. A run starts that service even with `autoStart: false`, and the replay cache and saved sessions key on `service:<name>`. Details: docs page `services`.
+`Define.Server(new ServerOptions { Executable = "node", ArgsFunction = ... })` is a service that spawns a process, waits for `ReadyPath`, and yields a `ServerValue` (`Url`, `Port`); without `Port` it takes a free one each run. A web target opens it with `"app": { "service": "name" }` in place of `url`: exactly one of the two, and the service's value needs a string `url`. Set `AutoStart = false` on the server, and name it in the target's `app.service` or `needs`, so it starts only for the targets that use it: by default it also starts for runs of other targets only, and if it can't start or crashes, their tests stop too. A run starts the `app.service` service even with `autoStart: false`, and the replay cache and saved sessions key on `service:<name>`. Details: docs page `services`.
 
 The config file starts no app: `app.command` and `app.readyUrl` are `INVALID_CONFIG`, and a `url` on port `0` is
 `INVALID_APP_URL`. Start the app yourself and point `app.url` at it, or serve it from a `Define.Server` service set in
-code. A server is ready once its `ReadyPath` answers with a 200 to 499 status within `StartupTimeout` (default 60 s), is
+code with `AutoStart = false`, named in the target's `app.service` or `needs`. `e2e explore`, `e2e mcp` and
+`e2e session` load the file without your code and refuse a name only the code adds, so put it in a file that only
+the tests load if you also use them. A server is ready once its `ReadyPath` answers with a 200 to 499 status within `StartupTimeout` (default 60 s), is
 shared by the tests of a process, and stops when the run fixture stops it (`E2ERunFixture`; it also calls the
 `reporters` of `e2e.config.json`) or the process ends. Never ready is `APP_UNREACHABLE`, with the output of `Log` quoted;
 a URL that already answers is `APP_ALREADY_RUNNING` unless `ReuseExisting` is set (CI ignores it). The process starts
