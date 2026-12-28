@@ -366,10 +366,11 @@ public sealed class ControlsTests
     [Fact]
     public Task Blur_removes_focus_only_from_the_matched_node() =>
         RunAsync(
-            async (_, browser) =>
+            async (screen, _) =>
             {
-                var first = browser.Locator("#first");
-                var second = browser.Locator("#second");
+                var members = screen.Members<WebScreenMembers>();
+                var first = members.Locator("#first");
+                var second = members.Locator("#second");
 
                 await first.FocusAsync();
                 await Expect.That(first).ToBeFocusedAsync();
@@ -384,11 +385,11 @@ public sealed class ControlsTests
     [Fact]
     public Task Blur_works_on_an_input_matched_by_its_current_value() =>
         RunAsync(
-            async (screen, browser) =>
+            async (screen, context) =>
             {
                 var first = screen.GetByLabel("First");
                 await first.FillAsync("Find by value");
-                await browser.EvaluateAsync<object>("() => { document.querySelector('#first').blur = () => {}; }");
+                await context.EvaluateAsync<object>("() => { document.querySelector('#first').blur = () => {}; }");
                 await first.FocusAsync();
                 await Expect.That(first).ToBeFocusedAsync();
 
@@ -400,9 +401,9 @@ public sealed class ControlsTests
     [Fact]
     public Task Blur_removes_focus_from_MathML_matched_by_label() =>
         RunAsync(
-            async (screen, browser) =>
+            async (screen, context) =>
             {
-                await browser.EvaluateAsync<object>(
+                await context.EvaluateAsync<object>(
                     """
                     () => {
                       document.body.insertAdjacentHTML('beforeend', '<math><mi tabindex="0" aria-label="Formula" id="term">x</mi></math>');
@@ -440,7 +441,7 @@ public sealed class ControlsTests
     [Fact]
     public Task A_link_reads_back_its_attributes_accessible_name_classes_and_text() =>
         RunAsync(
-            async (screen, browser) =>
+            async (screen, context) =>
             {
                 var docs = screen.GetByRole("link", "Documentation");
                 await Expect.That(docs).ToHaveAttributeAsync("data-kind", "external");
@@ -449,9 +450,9 @@ public sealed class ControlsTests
                 await Expect.That(docs).Not.ToHaveAttributeAsync("hidden");
                 await Expect.That(docs).ToHaveAccessibleNameAsync("Documentation");
                 await Expect.That(docs).ToHaveTextAsync("Docs");
-                await Expect.That(browser).ToHaveClassAsync(docs, "link primary");
-                await Expect.That(browser).ToHaveClassAsync(docs, new Regex("primary"));
-                await Expect.That(browser).Not.ToHaveClassAsync(docs, new Regex("secondary"));
+                await Expect.That(context).ToHaveClassAsync(docs, "link primary");
+                await Expect.That(context).ToHaveClassAsync(docs, new Regex("primary"));
+                await Expect.That(context).Not.ToHaveClassAsync(docs, new Regex("secondary"));
 
                 Assert.Equal("external", await docs.GetAttributeAsync("data-kind"));
                 Assert.Null(await docs.GetAttributeAsync("data-missing"));
@@ -623,7 +624,7 @@ public sealed class ControlsTests
     // Upstream's beforeEach opens /controls.
     private static Task RunAsync(Func<Screen, Task> test) => RunAsync((screen, _) => test(screen));
 
-    private static async Task RunAsync(Func<Screen, Browser, Task> test)
+    private static async Task RunAsync(Func<Screen, WebContext, Task> test)
     {
         using var site = await TinySite.StartAsync(ControlsPage);
         await using var session = await E2ESession.StartAsync(
@@ -639,7 +640,7 @@ public sealed class ControlsTests
             }
         );
         await session.Screen.NavigateAsync("/controls");
-        await test(session.Screen, session.BrowserCore);
+        await test(session.Screen, (WebContext)session.Context.Context!);
         session.Complete(null);
     }
 }

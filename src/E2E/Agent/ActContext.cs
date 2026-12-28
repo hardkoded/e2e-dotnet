@@ -390,12 +390,19 @@ internal sealed partial class ActContext : StepExecutorContext
             return null;
         }
 
-        var (redacted, _) = ActParams.RedactParams(
-            ActParams.Projected(parameters, api) ?? new JsonObject(),
-            [],
-            redactor.Redact,
-            api
-        );
+        var (projected, _) = ActParams.ValidateParams(parameters, api);
+        return ProjectParams(projected, redactor, api);
+    }
+
+    // As ProjectParams over the params as ValidateParams projected them, so a caller that already validated them does not walk them twice.
+    internal static Dictionary<string, JsonElement>? ProjectParams(JsonObject? projected, Redactor redactor, string api)
+    {
+        if (projected is null)
+        {
+            return null;
+        }
+
+        var (redacted, _) = ActParams.RedactParams(projected, [], redactor.Redact, api);
         return redacted.ToDictionary(
             pair => pair.Key,
             pair => JsonSerializer.SerializeToElement(pair.Value),

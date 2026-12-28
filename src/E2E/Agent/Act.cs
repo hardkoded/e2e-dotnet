@@ -356,12 +356,12 @@ public sealed partial class Agent
             if (spec.Kind == ExecutorStepKind.Act && actCache is { } offCache && executor.Cache == ExecutorCache.Off)
             {
                 // The previous act's key still chains into this one, so changing an earlier prompt invalidates later recordings.
-                offCache.ClaimKey(instruction, spec.Params, _scope.IdentityOf(agent));
+                offCache.ClaimKey(Identity.ActKind, instruction, spec.Params, _scope.IdentityOf(agent));
             }
 
             if (spec.Kind == ExecutorStepKind.Act && executor.Cache != ExecutorCache.Off && actCache is { } cache)
             {
-                var claimed = cache.ClaimKey(instruction, spec.Params, _scope.IdentityOf(agent));
+                var claimed = cache.ClaimKey(Identity.ActKind, instruction, spec.Params, _scope.IdentityOf(agent));
                 session = new StepTraceSession(
                     new ActReplayHost(_scope, feed, budget, dispatcher, ReplayToolAsync, token),
                     new StepCacheOptions

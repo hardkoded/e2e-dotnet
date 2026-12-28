@@ -643,6 +643,8 @@ public sealed class E2ESession : IAsyncDisposable
             throw;
         }
 
+        options.OnSessionOpen?.Invoke();
+
         // A group's members take the session's app log in turn: the session that launched it holds the route.
         var sharedAppLog = options.Shared is not null ? launched.AppLog : null;
         launched.AppLog ??= appLog;
@@ -1421,6 +1423,12 @@ public sealed class E2ESession : IAsyncDisposable
             throw;
         }
     }
+
+    /// <summary>
+    /// Builds the replay cache of this made context's agent steps, once its session is open (upstream's <c>createCache</c> of <c>launchSession</c>).
+    /// Call it before the context is handed out.
+    /// </summary>
+    internal void CreateCache(Func<AgentCacheContext?> createCache) => _scope.AgentCache = createCache();
 
     /// <summary>Whether an exception is the skip of the running test: the one this session recorded, or the host's own (upstream's <c>isRuntimeSkip</c>).</summary>
     internal bool IsSkipOfTest(Exception thrown) => RuntimeSkip is not null || IsRuntimeSkip?.Invoke(thrown) == true;
@@ -3356,7 +3364,10 @@ public sealed class E2ESession : IAsyncDisposable
         foreach (var act in acts)
         {
             var preserve = preserveOf(act);
-            var recorded = act.Completed && act.Entry is { Actions.Count: > 0 };
+            var recorded =
+                act.Completed
+                && act.Entry is { } entry
+                && (entry.Actions.Count > 0 || entry.AssertionDigest is not null);
             var outcome = act.Decided;
             try
             {
@@ -3570,6 +3581,9 @@ internal sealed record E2ESessionOptions
 
     /// <summary>The replay cache of the agent steps of a context a test made, which the test's attempt gives it (upstream's <c>environment.cache</c>). Null for any other session.</summary>
     internal AgentCacheContext? AgentCache { get; init; }
+
+    /// <summary>Called once the engine's session is open, before anything that can fail the attempt after it (upstream's <c>onSessionOpen</c>).</summary>
+    internal Action? OnSessionOpen { get; init; }
 
     /// <summary>For a made context: the test's soft failures, which it keeps its own into and never closes.</summary>
     internal SoftFailures? SoftFailures { get; init; }
