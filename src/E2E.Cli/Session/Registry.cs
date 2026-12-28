@@ -82,7 +82,7 @@ internal sealed class SessionRegistry<TSession>(int limit, SessionGateway gatewa
     public Task<T> AdmitAsync<T>(Func<string, Task<T>> open)
     {
         string id;
-        Entry entry;
+        var settled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (_gate)
         {
             if (_draining)
@@ -98,13 +98,12 @@ internal sealed class SessionRegistry<TSession>(int limit, SessionGateway gatewa
             }
 
             id = Guid.CreateVersion7().ToString();
-            entry = new Entry();
-            _entries[id] = entry;
+            // Set before the open runs, not from the task it returns as upstream does: the open runs synchronously up to its first await, and
+            // here a shutdown on another thread can read the entry meanwhile.
+            _entries[id] = new Entry { Opened = settled.Task };
         }
 
-        var opened = OpenAsync(id, open);
-        entry.Opened = opened;
-        return opened;
+        return OpenAsync(id, open, settled);
     }
 
     /// <summary>Claims the config for an opening session before it loads, or refuses a config other than the one open sessions share.</summary>
@@ -278,7 +277,7 @@ internal sealed class SessionRegistry<TSession>(int limit, SessionGateway gatewa
     private static string Describe(IEnumerable<INamedSession> sessions) =>
         string.Join(", ", sessions.Select(session => session.Id + " on \"" + session.TargetName + "\""));
 
-    private async Task<T> OpenAsync<T>(string id, Func<string, Task<T>> open)
+    private async Task<T> OpenAsync<T>(string id, Func<string, Task<T>> open, TaskCompletionSource settled)
     {
         try
         {
@@ -292,6 +291,10 @@ internal sealed class SessionRegistry<TSession>(int limit, SessionGateway gatewa
             }
 
             throw;
+        }
+        finally
+        {
+            settled.SetResult();
         }
     }
 
