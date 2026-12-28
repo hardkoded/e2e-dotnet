@@ -569,6 +569,7 @@ internal sealed partial class AndroidSession : IScreen
         return refusal == Refusal.NoField ? false : throw new DriverFailureException(refusedFailure);
     }
 
+    [SlopwatchSuppress("SW003", "As upstream: what the field held before stays unknown")]
     private void ReplaceText(FillParams @params, Call call)
     {
         var whole = @params.KeyDelayMs is null ? @params.Text : "";

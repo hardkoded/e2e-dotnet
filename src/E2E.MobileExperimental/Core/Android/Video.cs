@@ -22,6 +22,7 @@ internal sealed class Touches
     }
 
     /// <summary>Puts the setting back, and keeps what it was when that fails, for the next time.</summary>
+    [SlopwatchSuppress("SW003", "As upstream: the setting is kept to be restored the next time")]
     public void Restore(Device device, Call call)
     {
         if (_before is null)
@@ -257,6 +258,7 @@ internal sealed class Recording : IDisposable
     }
 
     /// <summary>Ends the recording and drops what it recorded.</summary>
+    [SlopwatchSuppress("SW003", "As upstream: a discarded recording is waited for and removed all the same")]
     public void Discard(Call call)
     {
         var ending = call.Cleanup(AndroidBackend.Cleanup);
@@ -281,6 +283,7 @@ internal sealed class Recording : IDisposable
         Clean(call);
     }
 
+    [SlopwatchSuppress("SW003", "As upstream: a later recording removes a file that stayed behind")]
     private void Clean(Call call)
     {
         try

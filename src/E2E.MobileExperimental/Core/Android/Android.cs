@@ -43,6 +43,7 @@ internal sealed class AndroidBackend : IMobileBackend
         server.Devices(call).Where(device => !IsDroidsim(device)).ToList();
 
     /// <summary>Refuses a serial behind which droidsim is, which would take a connection and then run nothing.</summary>
+    [SlopwatchSuppress("SW003", "As upstream: a droidsim that does not say its name is refused all the same")]
     private static void RefuseDroidsim(Server server, IReadOnlyList<Listed> listed, string serial, Call call)
     {
         if (!listed.Any(device => device.Serial == serial && IsDroidsim(device)))
@@ -97,6 +98,7 @@ internal sealed class AndroidBackend : IMobileBackend
     }
 
     /// <summary>What a connected device says about itself. One that does not answer keeps the name ADB has for it.</summary>
+    [SlopwatchSuppress("SW003", "As upstream: a device that does not answer keeps the name ADB has")]
     public static DeviceInfo Describe(Server server, Listed listed, Call call)
     {
         const string Properties =
@@ -130,6 +132,7 @@ internal sealed class AndroidBackend : IMobileBackend
         };
     }
 
+    [SlopwatchSuppress("SW003", "As upstream: a device whose description crashed is left out")]
     private static List<DeviceInfo> DescribeAll(Server server, IReadOnlyList<Listed> listed, Call call)
     {
         var answers = new DeviceInfo?[listed.Count];
@@ -386,17 +389,19 @@ internal sealed partial class AndroidSession : MobileSession
         Ignore(() => StopStandingIn(call.Cleanup(AndroidBackend.Cleanup)));
         Ignore(() => GiveBackLocation(call.Cleanup(AndroidBackend.Cleanup)));
         Ignore(() => GiveBackWifi(call.Cleanup(AndroidBackend.Cleanup)));
+    }
 
-        static void Ignore(Action act)
+    // A cleanup of `release`, whose failure upstream drops.
+    [SlopwatchSuppress("SW003", "As upstream: nothing more can be done for a cleanup that fails")]
+    private static void Ignore(Action act)
+    {
+        try
         {
-            try
-            {
-                act();
-            }
-            catch (DriverFailureException)
-            {
-                // Nothing more can be done for it.
-            }
+            act();
+        }
+        catch (DriverFailureException)
+        {
+            // Nothing more can be done for it.
         }
     }
 

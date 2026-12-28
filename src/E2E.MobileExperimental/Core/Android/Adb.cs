@@ -56,6 +56,7 @@ internal static class Adb
             .AsRetryable();
 
     /// <summary>Connects anew while tries are lost. Any other failure is an answer.</summary>
+    [SlopwatchSuppress("SW003", "As upstream: a lost connection is made again with a longer limit")]
     public static T ConnectPersistently<T>(Func<TimeSpan, T> connect)
     {
         for (var at = 0; ; at++)
@@ -733,6 +734,7 @@ internal sealed record Server
     }
 
     /// <summary>Starts the server. Sessions that find it missing at the same time start it once.</summary>
+    [SlopwatchSuppress("SW003", "As upstream: a server that is not up yet is started right after")]
     private Socket Start(Call call)
     {
         while (!Starting.Wait(0))
@@ -968,6 +970,7 @@ internal sealed record Device
     }
 
     /// <summary>Runs a command that reads a file from its input, such as an install that streams its APK.</summary>
+    [SlopwatchSuppress("SW003", "As upstream: a refusal without a readable reason keeps the generic one")]
     public string CmdWithFile(IReadOnlyList<string> arguments, Stream file, long size, Call call)
     {
         using var socket = Open(CmdService(arguments, call), call);

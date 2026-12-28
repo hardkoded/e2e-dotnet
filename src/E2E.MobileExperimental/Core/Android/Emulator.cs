@@ -292,17 +292,19 @@ internal static class Emulator
             output?.Dispose();
             Delete(log);
         }
+    }
 
-        static void Delete(string path)
+    // Removes the boot's log, as far as it can be.
+    [SlopwatchSuppress("SW003", "As upstream: a log that cannot be removed stays behind")]
+    private static void Delete(string path)
+    {
+        try
         {
-            try
-            {
-                File.Delete(path);
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            {
-                // It stays behind.
-            }
+            File.Delete(path);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // It stays behind.
         }
     }
 
@@ -425,6 +427,7 @@ internal static class Emulator
     private static int? Ended(Process child) =>
         child.HasExited && !(OperatingSystem.IsWindows() && child.ExitCode == 0) ? child.ExitCode : null;
 
+    [SlopwatchSuppress("SW003", "As upstream: the child is killed whatever the console says, and may be gone already")]
     public static void End(Process child, string avd, ushort port, Call call)
     {
         // On Windows ending the child leaves the emulator, which its console ends. Once the child is gone, nothing tells
@@ -459,6 +462,7 @@ internal static class Emulator
     }
 
     /// <summary>Waits until Android on the device has started, which is well after ADB first lists it.</summary>
+    [SlopwatchSuppress("SW003", "As upstream: a device that is not listed or not ready yet is asked again")]
     public static DeviceInfo WaitUntilBooted(
         Server server,
         string serial,

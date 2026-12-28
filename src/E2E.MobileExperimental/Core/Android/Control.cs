@@ -273,6 +273,7 @@ internal sealed partial class AndroidSession
         }
     }
 
+    [SlopwatchSuppress("SW003", "As upstream: the app opened, whatever a failed look says is in front")]
     public ForegroundAppInfo LaunchApp(AppOpenParams @params, Call call)
     {
         if (@params.Environment.Count > 0)
@@ -819,6 +820,7 @@ internal sealed partial class AndroidSession
             : throw new DriverFailureException(Adb.Said(call, "Android did not say whether Wi-Fi is on", status));
     }
 
+    [SlopwatchSuppress("SW003", "As upstream: whether Wi-Fi follows airplane mode is checked right after")]
     public void SwitchAirplaneMode(bool enabled, Call call)
     {
         if (Hello.Sdk < 30)
@@ -960,6 +962,7 @@ internal sealed partial class AndroidSession
     }
 
     /// <summary>Stands in for the providers of a phone, which has no console.</summary>
+    [SlopwatchSuppress("SW003", "As upstream: the first failure is rethrown, and what stays is taken back later")]
     public void PlaceByProvider(double latitude, double longitude, Call call)
     {
         if (Hello.Sdk < 31)
@@ -997,6 +1000,10 @@ internal sealed partial class AndroidSession
     /// Turns location on for a place that <paramref name="setUp"/> gives the device. It stays on with the place, and goes off
     /// again when there is none and it was off before. <paramref name="setUp"/> learns whether it only starts now.
     /// </summary>
+    [SlopwatchSuppress(
+        "SW003",
+        "As upstream: the first failure is rethrown, and the location goes off with the session"
+    )]
     private void WithLocation(Call call, Action<AndroidSession, bool> setUp)
     {
         var off = !LocationIsEnabled(call);
@@ -1072,6 +1079,7 @@ internal sealed partial class AndroidSession
     /// <summary>Gives a phone its own location back.</summary>
     public void StopStandingIn(Call call) => StandIn.End(_device, call);
 
+    [SlopwatchSuppress("SW003", "As upstream: an earlier failure is the one that is told")]
     public void ForgetPlace(Call call)
     {
         DriverFailureException? ended = null;
@@ -1396,6 +1404,7 @@ internal sealed partial class AndroidSession
     // The status bar of a screenshot
 
     /// <summary>Shows a fixed time, a full battery, and full signal while <paramref name="capture"/> runs.</summary>
+    [SlopwatchSuppress("SW003", "As upstream: an earlier failure is the one that is told")]
     public T WithDemoStatusBar<T>(Call call, Func<AndroidSession, T> capture)
         where T : class
     {

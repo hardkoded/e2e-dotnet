@@ -95,6 +95,7 @@ internal sealed class FakeAdb : IDisposable
     }
 
     /// <summary>Handles every connection on a thread of its own, until the listener is disposed.</summary>
+    [SlopwatchSuppress("SW003", "As a panic of an upstream server thread: the connection drops and the call fails")]
     public static void Serve(Socket listener, Action<Socket> handle)
     {
         Background(() =>
