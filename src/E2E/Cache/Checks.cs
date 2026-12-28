@@ -152,13 +152,21 @@ internal static partial class Checks
         RegexOptions.CultureInvariant,
         PatternTimeout
     );
-    private static readonly Regex PositiveNumber = new(
-        @"\A(?:[0-9]+(?:[.,][0-9]+)?|[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?)\z",
+
+    // Upstream's GROUPED and LAKHS: thousands separators (one kind per number), and Indian grouping.
+    private const string Grouped = @"[0-9]{1,3}([,.' ])[0-9]{3}(?:\1[0-9]{3})*";
+    private const string Lakhs = @"[0-9]{1,2}(?:,[0-9]{2})+,[0-9]{3}";
+    private static readonly Regex DecimalNumber = new(
+        @"\A(?:[0-9]+(?:[.,][0-9]+)?|" + Grouped + @"(?:(?!\1)[.,][0-9]+)?|" + Lakhs + @"(?:\.[0-9]+)?)\z",
         RegexOptions.CultureInvariant,
         PatternTimeout
     );
     private static readonly Regex NonZeroDigit = new(@"[1-9]", RegexOptions.CultureInvariant, PatternTimeout);
-    private static readonly Regex IntegerNumber = new(@"\A[0-9]+\z", RegexOptions.CultureInvariant, PatternTimeout);
+    private static readonly Regex IntegerNumber = new(
+        @"\A(?:[0-9]+|" + Grouped + "|" + Lakhs + @")\z",
+        RegexOptions.CultureInvariant,
+        PatternTimeout
+    );
     private static readonly Regex ParamMask = new(
         @"\{\{param:.*?\}\}",
         RegexOptions.Singleline | RegexOptions.CultureInvariant,
@@ -271,7 +279,7 @@ internal static partial class Checks
         var end = actual.Length - slot.Suffix.Length;
         var number = end <= start ? "" : actual[start..end];
         return slot.Positive
-            ? PositiveNumber.IsMatch(number) && NonZeroDigit.IsMatch(number)
+            ? DecimalNumber.IsMatch(number) && NonZeroDigit.IsMatch(number)
             : IntegerNumber.IsMatch(number);
     }
 

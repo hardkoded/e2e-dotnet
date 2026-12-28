@@ -327,7 +327,8 @@ live.
   still unchecked; steps that run after it can still be saved. If the engine
   couldn't confirm an action took effect, the step is left uncached.
 - A replay check can use `pattern` for a changing number inside a label
-  (`Order #{integer}`, `Download {positive} Mbps`), `exact` for a result
+  (`Order #{integer}`, `Download {positive} Mbps`; the number may have thousands
+  separators, such as `1,012`), `exact` for a result
   message, `withinTestId` for a count, and pair a disappearance or zero count
   with a positive result. On replay an alert seen during recording can appear
   again before the same action; a new or changed alert stops replay. After the

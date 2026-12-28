@@ -51,7 +51,7 @@ The recording stores a locator that works across runs. Temporary node IDs stay o
 
 A row button can change or disappear after a tap, even if you confirm in a dialog. When `Pay` becomes `Receipt`, replay checks the row title and other buttons before and after the change. If the row already shows `Paid` before the tap, replay stops even if the button still says `Pay`.
 
-Use `pattern` for a changing number inside a label. The whole label must match, with one slot such as `Download {positive} Mbps` for a reading above zero or `Order #{integer}` for a new order number. A new mobile screen title can follow that same integer pattern inside the same app. Use `exact` for a specific order or amount.
+Use `pattern` for a changing number inside a label. The whole label must match, with one slot such as `Download {positive} Mbps` for a reading above zero or `Order #{integer}` for a new order number. Both slots accept thousands separators (`1,012`), and `{positive}` also accepts a decimal part (`1.234,56`). A new mobile screen title can follow that same integer pattern inside the same app. Use `exact` for a specific order or amount.
 
 Use `exact` for a result message. A stable test ID can show either "Paid" or "Declined", and `contains` can match "Not paid". Use `contains` only alongside a positive result. A heading by itself can verify that you opened a named screen, but cannot establish that a payment succeeded.
 

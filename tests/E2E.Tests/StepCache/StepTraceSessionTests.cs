@@ -1274,6 +1274,32 @@ public sealed class StepTraceSessionTests
                 Assert.Null(verdict);
             }
         }
+
+        const string Missed = "every recorded action ran, but the recorded end state did not show on /receipt: ";
+        foreach (
+            var (path, last, detail) in new (string, SemanticNode[], string?)[]
+            {
+                ("/receipt", [SavedMarker], null),
+                ("/receipt", [added, SavedMarker], $"{Missed}unexpected-alert"),
+                ("/cart", [SavedMarker], $"{Missed}destination unavailable"),
+            }
+        )
+        {
+            var fadingHost = MakeHost(
+                new AutoAdvanceClock(),
+                ["/cart", "/cart", "/receipt"],
+                [],
+                [added],
+                [added, SavedMarker],
+                last
+            );
+            fadingHost.BeforeObserve = () => fadingHost.PushPathWhenEmpty(path);
+            fadingHost.Remaining = 30_000;
+            var fading = MakeSession(ContextOf(trace), fadingHost);
+            var verdict = await fading.BeginAsync();
+            Assert.Equal(detail is null ? StepVerdictStatus.Passed : (StepVerdictStatus?)null, verdict?.Status);
+            Assert.Equal(detail, fading.CacheInfo?.Detail);
+        }
     }
 
     [Fact]
