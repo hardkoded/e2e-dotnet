@@ -196,29 +196,22 @@ internal static class ObjC
         }
 
         _ = s_foundation.Value;
-        var invoke = ObjCShim.Invoke;
+        var send = ObjCShim.Send;
         var message = Selector(selector);
-        var signature = MsgSend(receiver, Selector("methodSignatureForSelector:"), message);
-        if (signature == 0)
+        // Two words for each argument, the widest value a message here takes, and two more for what it answers.
+        var values = new long[(arguments.Length * 2) + 2];
+        for (var index = 0; index < arguments.Length; index++)
         {
-            throw new ObjCException($"unrecognized selector {selector}");
+            values[index * 2] = arguments[index].Low;
+            values[(index * 2) + 1] = arguments[index].High;
         }
 
-        var invocation = MsgSend(Class("NSInvocation"), Selector("invocationWithMethodSignature:"), signature);
-        // Room for the widest value a message here takes or answers: two words. `NSInvocation` copies what the type needs.
-        var buffer = Marshal.AllocHGlobal(16);
+        var answer = arguments.Length * 2;
+        var held = GCHandle.Alloc(values, GCHandleType.Pinned);
         try
         {
-            MsgSend(invocation, Selector("setTarget:"), receiver);
-            MsgSend(invocation, Selector("setSelector:"), message);
-            for (var index = 0; index < arguments.Length; index++)
-            {
-                Marshal.WriteInt64(buffer, arguments[index].Low);
-                Marshal.WriteInt64(buffer, 8, arguments[index].High);
-                MsgSendIndexed(invocation, Selector("setArgument:atIndex:"), buffer, index + 2);
-            }
-
-            var reason = invoke(invocation);
+            var start = held.AddrOfPinnedObject();
+            var reason = send(receiver, message, start, arguments.Length, start + (answer * sizeof(long)));
             if (reason != 0)
             {
                 var text = TextOf(reason);
@@ -226,24 +219,16 @@ internal static class ObjC
                 throw new ObjCException(text ?? "nil");
             }
 
-            Marshal.WriteInt64(buffer, 0);
-            Marshal.WriteInt64(buffer, 8, 0);
-            var length = MsgSend(signature, Selector("methodReturnLength"));
-            if (length is > 0 and <= 16)
-            {
-                MsgSend(invocation, Selector("getReturnValue:"), buffer);
-            }
-
             foreach (var argument in arguments)
             {
                 GC.KeepAlive(argument.Keep);
             }
 
-            return new Reply(Marshal.ReadInt64(buffer), Marshal.ReadInt64(buffer, 8));
+            return new Reply(values[answer], values[answer + 1]);
         }
         finally
         {
-            Marshal.FreeHGlobal(buffer);
+            held.Free();
         }
     }
 
@@ -520,14 +505,6 @@ internal static class ObjC
     [DllImport(ObjCPath, EntryPoint = "objc_msgSend")]
     [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
     private static extern nint MsgSend(nint receiver, nint selector);
-
-    [DllImport(ObjCPath, EntryPoint = "objc_msgSend")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
-    private static extern nint MsgSend(nint receiver, nint selector, nint argument);
-
-    [DllImport(ObjCPath, EntryPoint = "objc_msgSend")]
-    [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]
-    private static extern void MsgSendIndexed(nint receiver, nint selector, nint argument, long index);
 
     [DllImport(SystemPath)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.SafeDirectories)]

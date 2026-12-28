@@ -267,7 +267,17 @@ internal sealed class Worker<TState> : IDisposable
 
         try
         {
-            Worker.Spawn(name, Run);
+            try
+            {
+                Worker.Spawn(name, Run);
+            }
+            catch
+            {
+                // No thread will let go of the device.
+                hold?.Dispose();
+                throw;
+            }
+
             if (!Worker.AwaitAnswer(call, built))
             {
                 throw Worker.Stopped(call);

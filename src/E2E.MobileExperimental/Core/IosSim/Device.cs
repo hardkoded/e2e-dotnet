@@ -446,6 +446,7 @@ internal sealed class Device
         {
             throw new DriverFailureException(DriverFailure.Engine($"{tool}: {error.Message}"));
         }
+    }
 
     /// <summary>The process of one of the simulator's services, by its label.</summary>
     public int? ServicePid(string label, Call call) =>
@@ -1202,7 +1203,6 @@ internal sealed class Device
 
     private string SpawnTool(string tool, IReadOnlyList<string> arguments, Call call)
     {
-    }
         var root = RuntimeRoot()
             ?? throw new DriverFailureException(DriverFailure.Engine("the simulator's runtime has no files"));
         var path = Path.Combine(root, tool);

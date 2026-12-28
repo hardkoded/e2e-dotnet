@@ -15,10 +15,27 @@ internal static class ObjCShim
     private const string Source = """
         #import <Foundation/Foundation.h>
 
-        // Invokes, and answers what an exception said, retained, or nil when none was raised.
-        void *e2e_invoke(void *invocation) {
+        // Sends one message, whatever its signature, with each argument in 16 bytes of its own. Answers what an exception
+        // said, retained, or nil when none was raised. A proxy can raise already when asked for its signature.
+        void *e2e_send(void *target, void *selector, void *arguments, long count, void *answer) {
             @try {
-                [(NSInvocation *)invocation invoke];
+                id receiver = (id)target;
+                SEL message = (SEL)selector;
+                NSMethodSignature *signature = [receiver methodSignatureForSelector:message];
+                if (signature == nil) {
+                    return [[NSString stringWithFormat:@"unrecognized selector %@", NSStringFromSelector(message)] retain];
+                }
+                NSInvocation *invocation = [NSInvocation invocationWithMethodSignature:signature];
+                [invocation setTarget:receiver];
+                [invocation setSelector:message];
+                for (long index = 0; index < count; index++) {
+                    [invocation setArgument:(char *)arguments + 16 * index atIndex:index + 2];
+                }
+                [invocation invoke];
+                NSUInteger length = [signature methodReturnLength];
+                if (length > 0 && length <= 16) {
+                    [invocation getReturnValue:answer];
+                }
                 return NULL;
             } @catch (id exception) {
                 return [[exception description] retain];
@@ -27,24 +44,24 @@ internal static class ObjCShim
         """;
 
     private static readonly Lock s_turn = new();
-    private static Invoker? s_invoke;
+    private static Sender? s_send;
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-    public delegate nint Invoker(nint invocation);
+    public delegate nint Sender(nint target, nint selector, nint arguments, long count, nint answer);
 
     /// <summary>Compiled once in each process. A failure is not kept: the next message tries again.</summary>
-    public static Invoker Invoke
+    public static Sender Send
     {
         get
         {
             lock (s_turn)
             {
-                return s_invoke ??= Build();
+                return s_send ??= Build();
             }
         }
     }
 
-    private static Invoker Build()
+    private static Sender Build()
     {
         // Only this user can read or write it, and a loaded library outlives its file.
         var directory = Directory.CreateTempSubdirectory("e2e-objc-").FullName;
@@ -75,8 +92,8 @@ internal static class ObjCShim
                 );
             }
 
-            var export = NativeLibrary.GetExport(NativeLibrary.Load(library), "e2e_invoke");
-            return Marshal.GetDelegateForFunctionPointer<Invoker>(export);
+            var export = NativeLibrary.GetExport(NativeLibrary.Load(library), "e2e_send");
+            return Marshal.GetDelegateForFunctionPointer<Sender>(export);
         }
         finally
         {
