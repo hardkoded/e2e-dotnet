@@ -210,8 +210,8 @@ public sealed class CacheModelProvenanceTests
     }
 
     /// <summary>
-    /// Partial: a step whose executor reports no provider or model is attributed to the executor's name upstream (<c>mixed-model</c>); the
-    /// port's report says <c>unknown</c> for both, so the unconfigured case checks the model calls only.
+    /// Partial: the port has no list reporter, so the lines the replay prints are not checked. A step whose executor reports no
+    /// provider or model is attributed to the executor's name, as upstream's <c>StepAccounting.modelInfo</c> does.
     /// </summary>
     [Theory]
     [InlineData(true)]
@@ -247,13 +247,13 @@ public sealed class CacheModelProvenanceTests
 
         var recordedModel = recordedReport.Step("agent.act")["model"]!;
         Assert.Equal(2, (int)recordedModel["calls"]!);
-        if (configured)
-        {
-            Assert.Equal(
-                ("decision-provider", "decision-model"),
-                ((string)recordedModel["provider"]!, (string)recordedModel["model"]!)
-            );
-        }
+        Assert.Equal(
+            configured ? ("decision-provider", "decision-model") : ("mixed-model", "mixed-model"),
+            ((string)recordedModel["provider"]!, (string)recordedModel["model"]!)
+        );
+        Assert.Equal("provider-default", (string?)recordedModel["endpoint"]);
+        Assert.Equal("executor/mixed-model@1", (string?)recordedModel["adapterVersion"]);
+        Assert.Equal("mixed-model/1", (string?)recordedModel["policyVersion"]);
 
         using var replayedReport = new ReportDirectory();
         StepRecord replayed;

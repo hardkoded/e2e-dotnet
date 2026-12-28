@@ -1456,8 +1456,12 @@ public sealed partial class Agent
             );
         }
 
-        // The caller's schema (`agent.extract`) is read by the model like the prompt, so its descriptions go through the same ledger. A
-        // schema too deep to mask fails before the call is counted.
+        // Upstream's consumeModelCall: the call counts before the model runs, so a call that throws still leaves the adapter's
+        // provenance and its count on the step.
+        _scope.ModelCalls++;
+        _scope.Steps.CountModelCall(ModelInfo(model));
+
+        // The caller's schema (`agent.extract`) is read by the model like the prompt, so its descriptions go through the same ledger.
         schema = schema is { } responseSchema
             ? ToolDefinitions.MaskSchemaDescriptions(responseSchema, _scope.Redactor.Redact, "the response schema")
             : null;
@@ -1489,7 +1493,6 @@ public sealed partial class Agent
             throw new AgentException("STEP_TIMEOUT", "Agent step timed out.");
         }
 
-        _scope.ModelCalls++;
         _scope.Steps.AddModelCall(
             new ExecutorModelCall
             {
@@ -1505,7 +1508,8 @@ public sealed partial class Agent
                 Reasoning = response.ReasoningText,
             },
             response.Usage?.Accounting,
-            model as ExecutorJudge
+            ModelInfo(model),
+            counted: true
         );
         if (response.Usage is { } usage)
         {
@@ -1535,6 +1539,22 @@ public sealed partial class Agent
         }
 
         return response;
+    }
+
+    // Upstream's Invocation.modelInfo: the adapter's provenance with the policy version a judgment reports. An executor judge names
+    // itself local and executor/<version>; any other model is a built-in SDK client or the caller's own, with the port's SDK adapter
+    // version.
+    private static StepModelInfo ModelInfo(IAgentModel model)
+    {
+        var judge = model as ExecutorJudge;
+        return new StepModelInfo
+        {
+            Provider = judge?.Provider,
+            Model = model.Name,
+            Endpoint = judge?.Endpoint ?? "provider-default",
+            AdapterVersion = judge?.AdapterVersion ?? ModelHttp.SdkAdapterVersion(),
+            PolicyVersion = Prompts.PolicyVersion,
+        };
     }
 
     internal static string? Redact(string? text, Redactor redactor)

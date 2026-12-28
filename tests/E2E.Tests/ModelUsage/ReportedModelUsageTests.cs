@@ -2,7 +2,9 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json.Nodes;
 using E2E.Engine;
+using E2E.Internal;
 using E2E.Reports;
 using E2E.Tests.AgentAct;
 using E2E.Tests.Traces;
@@ -109,10 +111,16 @@ public sealed class ReportedModelUsageTests
         Assert.Equal(3, model.PeakTokensPerCall);
         Assert.Equal(TokenAccounting.AdapterUpperBound, model.TokenAccounting);
         Assert.Equal(0.25, model.EstimatedCostUsd);
+        Assert.Equal("provider-default", model.Endpoint);
+        Assert.Equal(ModelHttp.SdkAdapterVersion(), model.AdapterVersion);
+        Assert.Equal("policy-0.3", model.PolicyVersion);
 
         var wire = ReportWire.Step(step)["model"]!;
         Assert.Equal("adapter-upper-bound", (string?)wire["tokenAccounting"]);
         Assert.Equal(3, (long?)wire["peakTokensPerCall"]);
+        Assert.Equal("provider-default", (string?)wire["endpoint"]);
+        Assert.Equal(ModelHttp.SdkAdapterVersion(), (string?)wire["adapterVersion"]);
+        Assert.Equal("policy-0.3", (string?)wire["policyVersion"]);
         Assert.Equal(
             3,
             (long?)
@@ -120,6 +128,84 @@ public sealed class ReportedModelUsageTests
                     "outputTokens"
                 ]
         );
+    }
+
+    [Fact]
+    public async Task Counts_a_call_that_throws_with_the_judgment_provenance()
+    {
+        var model = new ScriptedModel(_ => throw new AgentException("MODEL_PROVIDER_FAILED", "provider down"));
+        await using var session = await E2ESession.StartAsync(
+            new E2ESessionOptions
+            {
+                Definition = E2E.Engine.DocumentEngine.Create(CounterPage.World()),
+                Model = model,
+                BaseUrl = "https://billing.test",
+                TestTitle = "usage > throwing call",
+                AssertionTimeout = TimeSpan.FromSeconds(2),
+                TestTimeout = TimeSpan.FromSeconds(10),
+                StepTimeout = TimeSpan.FromSeconds(5),
+            }
+        );
+        await session.Screen.NavigateAsync("/");
+        var error = await Assert.ThrowsAsync<AgentException>(() => session.Agent.AssertAsync("ready"));
+        session.Complete(error);
+
+        Assert.Equal("MODEL_PROVIDER_FAILED", error.Code);
+        var step = session.StepRecords.Single(item => item.Api == "agent.assert");
+        var recorded = step.Model!;
+        Assert.Equal(1, recorded.Calls);
+        Assert.Equal(0, recorded.InputTokens);
+        Assert.Equal(0, recorded.OutputTokens);
+        Assert.Equal(TokenAccounting.AdapterUpperBound, recorded.TokenAccounting);
+        Assert.Equal("provider-default", recorded.Endpoint);
+        Assert.Equal(ModelHttp.SdkAdapterVersion(), recorded.AdapterVersion);
+        Assert.Equal("policy-0.3", recorded.PolicyVersion);
+
+        var wire = ReportWire.Step(step)["model"]!;
+        Assert.Equal(1, (int?)wire["calls"]);
+        Assert.Equal("adapter-upper-bound", (string?)wire["tokenAccounting"]);
+        Assert.Equal("policy-0.3", (string?)wire["policyVersion"]);
+    }
+
+    [Fact]
+    public async Task A_built_in_sdk_model_reports_the_sdk_adapter_version_and_the_judgment_policy()
+    {
+        var answer = ModelResponses.Judgment("holds", "ready").Content!;
+        var body = new JsonObject
+        {
+            ["choices"] = new JsonArray(new JsonObject { ["message"] = new JsonObject { ["content"] = answer } }),
+        }.ToJsonString();
+        using var http = new HttpClient(new RecordingHandler(body));
+        using var model = new OpenAiCompatibleModel(
+            new OpenAiCompatibleModelOptions
+            {
+                Model = "gpt-test",
+                BaseUrl = "https://models.test/v1",
+                ApiKey = "k",
+            },
+            http
+        );
+        await using var session = await E2ESession.StartAsync(
+            new E2ESessionOptions
+            {
+                Definition = E2E.Engine.DocumentEngine.Create(CounterPage.World()),
+                Model = model,
+                BaseUrl = "https://billing.test",
+                TestTitle = "usage > built-in model",
+                AssertionTimeout = TimeSpan.FromSeconds(2),
+                TestTimeout = TimeSpan.FromSeconds(10),
+                StepTimeout = TimeSpan.FromSeconds(5),
+            }
+        );
+        await session.Screen.NavigateAsync("/");
+        await session.Agent.AssertAsync("ready");
+        session.Complete(null);
+
+        var step = session.StepRecords.Single(item => item.Api == "agent.assert");
+        Assert.Equal("gpt-test", step.Model?.Model);
+        Assert.Equal(ModelHttp.SdkAdapterVersion(), step.Model?.AdapterVersion);
+        Assert.Equal("policy-0.3", step.Model?.PolicyVersion);
+        Assert.Equal("provider-default", step.Model?.Endpoint);
     }
 
     [Fact]

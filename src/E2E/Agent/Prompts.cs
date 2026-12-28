@@ -55,6 +55,9 @@ internal sealed record PromptRepair
 /// <summary>The text the agent's prompts share. Upstream's <c>agent/prompts.ts</c>.</summary>
 internal static class Prompts
 {
+    /// <summary>Upstream's <c>POLICY_VERSION</c> (<c>agent/prompts.ts</c>): the policy a judgment invocation reports.</summary>
+    internal const string PolicyVersion = "policy-0.3";
+
     /// <summary>
     /// Request text for a judgment. The judge sees the instruction and the current observation with its location, and nothing about how
     /// the screen was reached: no prior steps, no acting agent's account of what it did. A judgment is evidence-only, and the third verdict
