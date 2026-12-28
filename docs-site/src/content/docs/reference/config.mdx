@@ -21,7 +21,7 @@ The config file starts no app: `app.command` and `app.readyUrl` are `INVALID_CON
 `INVALID_APP_URL`. Start the app yourself and point `app.url` at it, or serve it from a `Define.Server` service set in
 code with `AutoStart = false`, named in the target's `app.service` or `needs`. `e2e explore`, `e2e mcp` and
 `e2e session` load the file without your code and refuse a name only the code adds, so put it in a file that only
-the tests load if you also use them. A server is ready once its `ReadyPath` answers with a 200 to 499 status within `StartupTimeout` (default 60 s), is
+the tests load if you also use them. Override `Config` of a derived run fixture to return the same config as the tests, or a run that selects tests can refuse the name too. A server is ready once its `ReadyPath` answers with a 200 to 499 status within `StartupTimeout` (default 60 s), is
 shared by the tests of a process, and stops when the run fixture stops it (`E2ERunFixture`; it also calls the
 `reporters` of `e2e.config.json`) or the process ends. Never ready is `APP_UNREACHABLE`, with the output of `Log` quoted;
 a URL that already answers is `APP_ALREADY_RUNNING` unless `ReuseExisting` is set (CI ignores it). The process starts

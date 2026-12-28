@@ -276,6 +276,11 @@ file that only the tests load.
   class with a public parameterless constructor, `public sealed class
   AppServers : E2ERunFixture;` (`E2E.TUnit`), which a test-session hook finds
   by reflection.
+- When the config names a service only the code adds, derive the run fixture
+  (in xUnit, register the derived type) and override its `Config` to return the
+  same config, with `WithService` (make `WebConfig` above `internal`). The
+  default loads the file without it, so a run that selects tests (`[Only]`,
+  `[Fixme]`, last-failed, changed-since) fails with `INVALID_CONFIG`.
 - `Executable` is started directly, never through a shell, and each `Args`
   entry is passed as it is: name the server itself, not a wrapper script, and
   on Windows `pnpm.cmd` is not `pnpm`.
