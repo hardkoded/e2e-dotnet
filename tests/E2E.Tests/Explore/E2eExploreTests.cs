@@ -233,7 +233,7 @@ public sealed class E2eExploreTests
         Assert.Equal("image/png", artifact.MediaType);
         Assert.Equal(E2E.Reports.ArtifactProducerKind.Step, artifact.Producer.Kind);
         Assert.Equal(
-            AttemptReport.ResultSegmentOf(E2E.Explore.ExploreFile, "Explore the home page and find bugs")
+            AttemptReport.ResultSegmentOf(E2E.Explore.ExploreFile, "Explore the home page and find bugs", "web")
                 + "/attempt-1/finding-1.png",
             artifact.Path
         );

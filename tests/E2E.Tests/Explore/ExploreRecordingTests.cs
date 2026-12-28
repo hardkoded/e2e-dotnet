@@ -60,7 +60,7 @@ public sealed class ExploreRecordingTests
             root,
             ".e2e",
             "results",
-            AttemptReport.ResultSegmentOf(E2E.Explore.ExploreFile, "Explore the home page and find bugs")
+            AttemptReport.ResultSegmentOf(E2E.Explore.ExploreFile, "Explore the home page and find bugs", "web")
         );
         Directory.CreateDirectory(earlier);
         await File.WriteAllTextAsync(Path.Combine(earlier, "trace.md"), "stale");

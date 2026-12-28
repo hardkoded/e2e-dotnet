@@ -32,6 +32,24 @@ internal static class NestedRun
             .GetResult();
     }
 
+    /// <summary>Every test result the name filter matches: a class built once per target runs its test once for each.</summary>
+    public static IReadOnlyList<ITestResult> RunAll(string testName)
+    {
+        return Task.Run(() =>
+            {
+                var runner = new NUnitTestAssemblyRunner(new DefaultTestAssemblyBuilder());
+                runner.Load(typeof(NestedRun).Assembly, new Dictionary<string, object>());
+                return Leaves(
+                    runner.Run(TestListener.NULL, TestFilter.FromXml($"<filter><name>{testName}</name></filter>"))
+                );
+            })
+            .GetAwaiter()
+            .GetResult();
+    }
+
+    private static IReadOnlyList<ITestResult> Leaves(ITestResult result) =>
+        result.HasChildren ? [.. result.Children.SelectMany(Leaves)] : [result];
+
     // The test as e2e mcp's open_session {test} runs it: the outcome carries the error the report has, which NUnit's result does not.
     public static async Task<SessionTestOutcome> OpenAsync(Type fixture, string testName)
     {

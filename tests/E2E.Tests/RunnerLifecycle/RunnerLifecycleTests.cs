@@ -56,8 +56,8 @@ public sealed class RunnerLifecycleTests
                 results.Select(result => (result.TitlePath[^1], result.Repeat, result.Status)).ToList()
             );
             Assert.Equal(6, results.Select(result => result.Id).Distinct().Count());
-            Assert.Equal(AttemptReport.ResultId(RunProject.SuiteFile, "steady"), results[0].Id);
-            Assert.Equal(AttemptReport.ResultId(RunProject.SuiteFile, "steady", repeat: 1), results[1].Id);
+            Assert.Equal(AttemptReport.ResultId(RunProject.SuiteFile, "steady", "web"), results[0].Id);
+            Assert.Equal(AttemptReport.ResultId(RunProject.SuiteFile, "steady", "web", repeat: 1), results[1].Id);
             var paths = results[4]
                 .Attempts[0]
                 .Artifacts.Where(artifact => artifact.Path is not null)

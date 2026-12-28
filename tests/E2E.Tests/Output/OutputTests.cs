@@ -44,7 +44,7 @@ public sealed class OutputTests : IDisposable
 
     private static string Results(E2EConfig config) => Path.Combine(config.Output, "results");
 
-    private static string Segment => AttemptReport.ResultSegmentOf(null, Title);
+    private static string Segment => AttemptReport.ResultSegmentOf(null, Title, "fake");
 
     // The report of a run whose failed test left one screenshot at the report path.
     private static void WritePrevious(E2EConfig config, string artifact)

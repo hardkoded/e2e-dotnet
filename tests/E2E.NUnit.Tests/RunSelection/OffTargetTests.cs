@@ -288,6 +288,106 @@ public sealed class OffTargetTests
     }
 
     [Test]
+    public void Keeps_a_result_and_a_trace_for_each_target_a_class_runs_on()
+    {
+        var verdicts = NestedRun.RunAll(nameof(TwoTargetRunFixture.Passes_on_both));
+        Assert.That(verdicts, Has.Count.EqualTo(2));
+        Assert.That(verdicts.Select(verdict => verdict.ResultState.Status), Is.All.EqualTo(TestStatus.Passed));
+
+        var report = JsonNode.Parse(File.ReadAllText(OffTargetResults.ReportOf(typeof(TwoTargetRunFixture))))!;
+        E2E.Tests.ReportSchema.AssertValidReport(report);
+        var title = typeof(TwoTargetRunFixture).FullName + "." + nameof(TwoTargetRunFixture.Passes_on_both);
+        var rows = report["run"]!["results"]!
+            .AsArray()
+            .Select(result =>
+                (
+                    Target: (string?)result!["targetId"],
+                    Id: (string?)result!["id"],
+                    Title: (string)result!["titlePath"]!.AsArray()[0]!
+                )
+            )
+            .ToList();
+        Assert.That(rows.Select(row => row.Target), Is.EquivalentTo(new[] { "web", "other" }));
+        Assert.That(rows.Select(row => row.Title), Is.All.EqualTo(title));
+        Assert.That(rows.Select(row => row.Id).Distinct().Count(), Is.EqualTo(2));
+        // The two instances wrote their trace pages in different artifact directories; neither replaced the other.
+        var traces = Directory.GetFiles(
+            OffTargetResults.Of(typeof(TwoTargetRunFixture)),
+            "trace.md",
+            SearchOption.AllDirectories
+        );
+        Assert.That(traces, Has.Length.EqualTo(2));
+        Assert.That(traces.Select(Path.GetDirectoryName).Distinct().Count(), Is.EqualTo(2));
+        foreach (var row in rows)
+        {
+            Assert.That(
+                row.Id,
+                Is.EqualTo(AttemptReport.ResultId(typeof(TwoTargetRunFixture).FullName!, title, row.Target!))
+            );
+            var trace = Path.Combine(
+                OffTargetResults.Of(typeof(TwoTargetRunFixture)),
+                AttemptReport.ResultSegmentOf(typeof(TwoTargetRunFixture).FullName!, title, row.Target!),
+                "trace.md"
+            );
+            Assert.That(File.Exists(trace), Is.True, trace);
+        }
+    }
+
+    [Test]
+    public async Task Reports_a_test_left_out_on_every_target_once_for_each_target()
+    {
+        var discovered = await Placed(typeof(FixmeTargetFixture));
+        Assert.That(discovered.Select(test => test.Target?.Name), Is.EquivalentTo(new[] { "web", "other" }));
+
+        var selection = await HostTestFilters.ExcludeAsync(
+            OffTargetResults.Config,
+            [],
+            null,
+            discovered,
+            _ => { },
+            CancellationToken.None
+        );
+
+        Assert.That(
+            selection.Results.Select(result => (result.TargetId, result.Skip!.Cause)),
+            Is.EquivalentTo(new[] { ("web", "fixme"), ("other", "fixme") })
+        );
+        Assert.That(
+            selection.Results.Select(result => result.Id),
+            Is.EquivalentTo(
+                new[]
+                {
+                    AttemptReport.ResultId(
+                        typeof(FixmeTargetFixture).FullName!,
+                        nameof(FixmeTargetFixture.Not_ready),
+                        "web"
+                    ),
+                    AttemptReport.ResultId(
+                        typeof(FixmeTargetFixture).FullName!,
+                        nameof(FixmeTargetFixture.Not_ready),
+                        "other"
+                    ),
+                }
+            )
+        );
+
+        await HostTestFilters.WriteReportAsync(
+            OffTargetResults.Config,
+            selection,
+            CancellationToken.None,
+            OffTargetResults.Of(typeof(FixmeTargetFixture))
+        );
+        var report = JsonNode.Parse(File.ReadAllText(OffTargetResults.ReportOf(typeof(FixmeTargetFixture))))!;
+        E2E.Tests.ReportSchema.AssertValidReport(report);
+        var rows = report["run"]!["results"]!
+            .AsArray()
+            .Select(result => ((string?)result!["targetId"], (string?)result!["id"]))
+            .ToList();
+        Assert.That(rows.Select(row => row.Item1), Is.EquivalentTo(new[] { "web", "other" }));
+        Assert.That(rows.Select(row => row.Item2).Distinct().Count(), Is.EqualTo(2));
+    }
+
+    [Test]
     public async Task Places_a_test_as_running_when_any_instance_on_the_target_runs_it()
     {
         var discovered = await Placed(typeof(PlatformArgumentFixture));
