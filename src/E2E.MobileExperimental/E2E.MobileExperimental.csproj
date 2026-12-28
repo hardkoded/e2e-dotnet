@@ -10,4 +10,11 @@
     <ProjectReference Include="../E2E/E2E.csproj" />
     <InternalsVisibleTo Include="E2E.MobileExperimental.Tests" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The server that runs on an Android device, built by AndroidServer/build.ts: upstream's `include_bytes!`. -->
+    <EmbeddedResource
+      Include="AndroidServer/prebuilt/*"
+      LogicalName="E2E.MobileExperimental.AndroidServer.%(Filename)%(Extension)"
+    />
+  </ItemGroup>
 </Project>
