@@ -1179,6 +1179,10 @@ internal sealed class PageWorld
     }
 
     // Upstream's interceptChoosers: every page and out-of-process frame holds its chooser back and says which input opened it.
+    [SlopwatchSuppress(
+        "SW003",
+        "A frame without its own CDP session, or one that went away, opens no chooser of its own"
+    )]
     private static async Task InterceptChoosersAsync(
         IPage page,
         ChooserInterception interception,
