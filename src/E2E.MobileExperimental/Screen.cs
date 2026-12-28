@@ -20,15 +20,6 @@ internal enum FocusRead
     Settled,
 }
 
-/// <summary>Upstream's <c>Capture</c>: a snapshot and when it was taken.</summary>
-internal sealed record Capture(
-    RawSnapshot Raw,
-    double StartedAt,
-    double DurationMs,
-    int Action,
-    FocusRead? FocusRead = null
-);
-
 /// <summary>Upstream's <c>ScreenRead</c>.</summary>
 internal sealed record ScreenRead(
     double StartedAt,
@@ -42,7 +33,7 @@ internal sealed record ScreenRead(
 );
 
 /// <summary>Upstream's <c>Screen</c>.</summary>
-internal sealed record Screen(ProjectedSnapshot Projection, Capture Capture, ScreenRead Read, Rect? Keyboard)
+internal sealed record Screen(ProjectedSnapshot Projection, Screens.Capture Capture, ScreenRead Read, Rect? Keyboard)
     : ProjectedSnapshot(Projection);
 
 /// <summary>Upstream's <c>Stage</c>: what a screen shows its content on.</summary>
@@ -128,6 +119,18 @@ internal static class Screens
     private static readonly HashSet<string> s_dialogs = ["Sheet", "Dialog"];
 
     private static readonly ConditionalWeakTable<IReadOnlyList<ProjectedNode>, LookalikeIndex> s_lookalikes = [];
+
+    /// <summary>
+    /// Upstream's <c>Capture</c>: a snapshot and when it was taken. Nested here, its module, so it does not hide
+    /// <c>Core.IosXctest.Capture</c>.
+    /// </summary>
+    internal sealed record Capture(
+        RawSnapshot Raw,
+        double StartedAt,
+        double DurationMs,
+        int Action,
+        FocusRead? FocusRead = null
+    );
 
     public static Screen ReadScreen(Capture capture, Func<string> mintId)
     {
