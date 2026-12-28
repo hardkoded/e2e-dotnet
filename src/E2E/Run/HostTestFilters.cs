@@ -438,22 +438,28 @@ internal static class HostTestFilters
         // What a filter prints is the runner's own output, redacted with the secrets of the config whose filter it is: another run fixture of
         // the process may hold the newest claim.
         var output = RunnerOutput.Process is { } claimed ? RunnerOutput.For(secrets, claimed.OwnsStreams) : null;
-        FilterCall call;
-        using (output?.PassingAs(OutputPassing.Captured))
+        FilterCall? call = null;
+        try
         {
-            call = await work().ConfigureAwait(false);
+            using (output?.PassingAs(OutputPassing.Captured))
+            {
+                call = await work().ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            // A call that timed out or was cancelled is abandoned and may still write. Its output is never given back: what is held stays held,
+            // and what it writes after the run is over is still redacted, as upstream's process keeps its output claimed.
+            if (call is null or { Outcome: FilterOutcome.TimedOut })
+            {
+                _ = output is null ? null : OutputCapture.Install();
+            }
+            else
+            {
+                output?.Dispose();
+            }
         }
 
-        // A call that timed out, as one that was cancelled, is abandoned and may still write, so what is held stays held.
-        if (call.Outcome != FilterOutcome.TimedOut)
-        {
-            output?.Dispose();
-        }
-        else if (output is not null)
-        {
-            // Never given back: what it writes after the run is over is still redacted, as upstream's process keeps its output claimed.
-            _ = OutputCapture.Install();
-        }
         RunEvents.Emit(
             new SetupEvent(
                 step,
