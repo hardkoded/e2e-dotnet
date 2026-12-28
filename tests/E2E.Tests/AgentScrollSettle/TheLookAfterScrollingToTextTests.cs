@@ -98,55 +98,51 @@ public sealed class TheLookAfterScrollingToTextTests
             };
         }
 
-        var engine = EngineManifest.DefineEngine(
-            new EngineSpec
-            {
-                AppIdentity = (_, _) => "test-app",
-                Name = "fake",
-                Version = "1",
-                Platform = "ios",
-                Observe = (context, options) =>
+        var engine = TestEngines.Of(
+            "fake",
+            () =>
+                new EngineSessionHandle
                 {
-                    observations++;
-                    return Task.FromResult(EngineHandleWrap.SnapshotOf(Scene()));
-                },
-                Locate = (expression, context) =>
-                    Task.FromResult(LocatorResolver.Resolve(Scene(), expression, expression.IncludeHidden)),
-                Perform = (nodeRef, action, context) =>
-                {
-                    if (action is LocatorAction.Swipe swipe)
+                    Observe = (_, _) =>
                     {
-                        swipes++;
-                        observationsAtLastSwipe = observations;
-                        continuations.Add(swipe.Continuation);
-                    }
-
-                    if (action is LocatorAction.Tap)
+                        observations++;
+                        return Task.FromResult(EngineHandleWrap.SnapshotOf(Scene()));
+                    },
+                    Locate = (expression, _) =>
+                        Task.FromResult(LocatorResolver.Resolve(Scene(), expression, expression.IncludeHidden)),
+                    Perform = (_, action, _) =>
                     {
-                        if (observationsAtLastSwipe is { } at)
+                        if (action is LocatorAction.Swipe swipe)
                         {
-                            beforeTap.Add(observations - at);
+                            swipes++;
+                            observationsAtLastSwipe = observations;
+                            continuations.Add(swipe.Continuation);
                         }
 
-                        result = "tapped";
-                    }
+                        if (action is LocatorAction.Tap)
+                        {
+                            if (observationsAtLastSwipe is { } at)
+                            {
+                                beforeTap.Add(observations - at);
+                            }
 
-                    return Task.CompletedTask;
-                },
-                Actions = ["tap", "swipe"],
-                Session = new EngineSessionSpec
-                {
-                    Open = (url, context) =>
+                            result = "tapped";
+                        }
+
+                        return Task.CompletedTask;
+                    },
+                    Actions = new EngineActions { Kinds = ["tap", "swipe"] },
+                    Navigate = (_, _) =>
                     {
                         swipes = 0;
                         result = "waiting";
                         return Task.CompletedTask;
                     },
-                    Back = context => Task.CompletedTask,
-                    Restart = context => Task.CompletedTask,
-                    Reset = context => Task.CompletedTask,
+                    Back = _ => Task.CompletedTask,
+                    Restart = _ => Task.CompletedTask,
+                    Reset = _ => Task.CompletedTask,
                 },
-            }
+            platform: "ios"
         );
         var executor = new TestExecutor("scroll-settle", async (context, cancellationToken) =>
         {

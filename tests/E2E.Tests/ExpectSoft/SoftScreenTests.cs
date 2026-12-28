@@ -35,7 +35,7 @@ public sealed class SoftScreenTests
         E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = project.Engine.Handle,
+                Definition = project.Engine.Engine,
                 TestTitle = "soft screen",
                 ProjectRoot = project.Directory,
                 TargetName = "fake",

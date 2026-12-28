@@ -8,11 +8,11 @@ using E2E.Internal;
 namespace E2E.Tests.AppScreenshot;
 
 /// <summary>
-/// An engine session whose every screenshot is <see cref="Image"/>, recording the options each capture was asked for. Upstream's
+/// The surface of a fake engine whose every screenshot is <see cref="Image"/>, recording the options each capture was asked for. Upstream's
 /// <c>engineWith</c> (<c>app-screenshot.test.ts</c>) over <c>screenOver</c>: the session is wrapped as the runner wraps it, so a full page
 /// is refused by the engine itself, as an engine that cannot take one does, unless <c>fullPage</c> is set.
 /// </summary>
-internal sealed class ScreenshotSession : IEngineSession
+internal sealed class ScreenshotSession
 {
     public const int ViewportWidth = 100;
     public const int ViewportHeight = 50;
@@ -35,8 +35,6 @@ internal sealed class ScreenshotSession : IEngineSession
 
     /// <summary>The options of every capture, in order: null for a plain one.</summary>
     public List<EngineScreenshotOptions?> Asked { get; } = [];
-
-    public string Route => "/";
 
     /// <summary>The viewport at <paramref name="scale"/> image pixels per CSS pixel, white, with <paramref name="box"/> (in CSS pixels) red.</summary>
     public static RgbaImage ScreenImage(int scale, BoundingBox box)
@@ -70,75 +68,42 @@ internal sealed class ScreenshotSession : IEngineSession
         EngineSessionFactory.CreateEngineSession(
             new EngineSessionOptions
             {
-                Engine = EngineHandleBridge.ToSessionHandle(Handle(session)),
+                Engine = Open(session),
                 TargetName = "fake",
                 ArtifactsDir = session._artifactsDir,
             }
         );
 
-    /// <summary>The engine that started <see cref="ScreenshotSession"/>: it declares what a screenshot needs.</summary>
-    private static EngineHandle Handle(ScreenshotSession session) =>
-        EngineManifest.DefineEngine(
-            new EngineSpec
+    /// <summary>The handle over <see cref="ScreenshotSession"/>: it declares what a screenshot needs.</summary>
+    private static EngineSessionHandle Open(ScreenshotSession session) =>
+        new()
+        {
+            Observe = (_, _) =>
+                Task.FromResult(
+                    EngineHandleWrap.SnapshotOf(
+                        new Observation
+                        {
+                            Route = "/",
+                            Roots = [],
+                            Viewport = new TraceViewport(ViewportWidth, ViewportHeight),
+                        }
+                    )
+                ),
+            Locate = (_, _) => Task.FromResult<IReadOnlyList<SemanticNode>>([]),
+            Perform = (_, _, _) => Task.CompletedTask,
+            Actions = new EngineActions
             {
-                AppIdentity = (_, _) => "test-app",
-                Name = "fake",
-                Version = "0",
-                Platform = "fake",
-                Observe = (context, options) =>
-                    Task.FromResult(
-                        EngineHandleWrap.SnapshotOf(
-                            new Observation
-                            {
-                                Route = "/",
-                                Roots = [],
-                                Viewport = new TraceViewport(ViewportWidth, ViewportHeight),
-                            }
-                        )
-                    ),
-                Locate = (expression, context) => Task.FromResult<IReadOnlyList<SemanticNode>>([]),
-                Perform = (nodeRef, action, context) => Task.CompletedTask,
-                Actions =
+                Kinds =
                 [
                     .. EngineActionKinds.Locator.Where(kind =>
                         kind is not ("swipe" or "scrollIntoView" or "setInputFiles")
                     ),
                 ],
-                Session = new EngineSessionSpec { Open = (url, context) => Task.CompletedTask },
-                Artifacts = new EngineArtifactsSpec
-                {
-                    Screenshot = (options, context) => session.CaptureAsync(options),
-                },
-            }
-        );
-
-    public Task OpenAsync(string url, CancellationToken cancellationToken) => Task.CompletedTask;
-
-    public Task<IReadOnlyList<SemanticNode>> LocateAsync(
-        LocatorExpression expression,
-        TimeSpan timeout,
-        CancellationToken cancellationToken
-    ) => Task.FromResult<IReadOnlyList<SemanticNode>>([]);
-
-    public Task<Observation> ObserveAsync(CancellationToken cancellationToken) =>
-        Task.FromResult(
-            new Observation
-            {
-                Route = "/",
-                Roots = [],
-                Viewport = new TraceViewport(ViewportWidth, ViewportHeight),
-            }
-        );
-
-    public Task PerformAsync(SemanticNode node, LocatorAction action, CancellationToken cancellationToken) =>
-        Task.CompletedTask;
-
-    public Task PressAsync(string key, CancellationToken cancellationToken) => Task.CompletedTask;
-
-    public Task<EngineScreenshot> ScreenshotAsync(CancellationToken cancellationToken) =>
-        Task.FromResult(new EngineScreenshot(ImageOps.EncodePng(Image), 1));
-
-    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+            },
+            Navigate = (_, _) => Task.CompletedTask,
+            Artifacts = new EngineArtifacts { Screenshot = (options, _) => session.CaptureAsync(options) },
+            Dispose = _ => Task.CompletedTask,
+        };
 
     private Task<Blob> CaptureAsync(EngineScreenshotOptions? options)
     {
