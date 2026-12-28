@@ -231,7 +231,10 @@ internal sealed record Tree(
     /// </summary>
     private const double SearchBarReach = 30.0;
 
-    /// <summary>The least width and height of a clear part of an element that a tap aims for.</summary>
+    /// <summary>
+    /// The least width and height of a clear part of an element that a tap aims for. Upstream's <c>CLEAR_PART</c>, which
+    /// would share its name with <c>ClearPart</c>.
+    /// </summary>
     private const double ClearPartSize = 8.0;
 
     /// <summary>
@@ -570,7 +573,9 @@ internal sealed record Tree(
                     part.Kind == Kinds.Button && part.Label == prompt.Open && !part.Frame.IsEmpty
                 )
             )
-            .FirstOrDefault(button => button is not null);
+            .Where(button => button is not null)
+            .Select(button => button! with { })
+            .FirstOrDefault();
     }
 
     /// <summary>The button of an alert that accepts or dismisses it. Null when no alert shows.</summary>
@@ -596,18 +601,19 @@ internal sealed record Tree(
 
         if (IosTree.AlertButton([.. buttons.Select(button => button.Label)], action) is { } named)
         {
-            return buttons[named];
+            return buttons[named] with { };
         }
 
         var row = buttons.TrueForAll(button => Math.Abs(button.Frame.Y - buttons[0].Frame.Y) < 1.0);
         // UIKit puts the button that goes on last, on the right, and a stack of them with the one that cancels at the end.
-        return (action, row) switch
+        var byPlace = (action, row) switch
         {
             (AlertAction.Accept, true) => LastMaxBy(buttons, button => button.Frame.X),
             (AlertAction.Dismiss, true) => buttons.MinBy(button => button.Frame.X),
             (AlertAction.Accept, false) => buttons.MinBy(button => button.Frame.Y),
             _ => LastMaxBy(buttons, button => button.Frame.Y),
         };
+        return byPlace is null ? null : byPlace with { };
     }
 
     /// <summary>Whether a user can act on the element, or needs it to place one that they can.</summary>
@@ -1141,6 +1147,7 @@ internal sealed record Tree(
             );
     }
 
+    // .NET-only: Rust's `position`, which `IReadOnlyList` has no method for.
     private static int IndexOf(IReadOnlyList<Element> elements, Func<Element, bool> matches)
     {
         for (var at = 0; at < elements.Count; at++)

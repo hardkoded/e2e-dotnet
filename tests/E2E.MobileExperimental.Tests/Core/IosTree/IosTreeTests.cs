@@ -42,7 +42,7 @@ public sealed class IosTreeTests
     public void A_subtree_ends_at_the_next_node_that_is_no_deeper()
     {
         var nodes = new uint[] { 0, 1, 2, 3, 1, 1, 2 }
-            .Select(depth => new Node(depth))
+            .Select(depth => RawNode.New(0, depth, "Other"))
             .ToArray();
         Assert.Equal([7, 4, 4, 4, 5, 7, 7], CoreTree.SubtreeEnds(nodes));
         Assert.Empty(CoreTree.SubtreeEnds([]));
@@ -99,6 +99,4 @@ public sealed class IosTreeTests
             );
         }
     }
-
-    private sealed record Node(uint Depth) : INested;
 }
