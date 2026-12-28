@@ -2167,6 +2167,7 @@ public sealed class LifecycleTests
         var h = Harness.Create();
         h.Clock.ManualTimers = true;
         var aborted = false;
+        var sent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         h.Fake.RespondAsync(DeviceMethods.CaptureSnapshot, (_, token) =>
         {
             var stalled = new TaskCompletionSource<JsonNode?>();
@@ -2175,10 +2176,14 @@ public sealed class LifecycleTests
                 aborted = true;
                 stalled.TrySetCanceled(token);
             });
+            sent.TrySetResult();
             return stalled.Task;
         });
         var first = await h.Boot();
         var stalledOpen = first.RestartAsync(OpenWithin(TimeSpan.FromMilliseconds(350)), CancellationToken.None);
+
+        // The budget is spent only once the capture is sent, so a loaded runner cannot run it out before there is a request to abort.
+        await sent.Task;
         await h.Clock.SpendUntil(stalledOpen, TimeSpan.FromMilliseconds(20));
         var failure = await Assert.ThrowsAsync<EngineException>(() => stalledOpen);
         Assert.Equal("ENGINE_FAILURE", failure.Code);
