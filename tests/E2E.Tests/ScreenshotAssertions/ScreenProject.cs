@@ -28,7 +28,13 @@ internal sealed class ScreenProject : IDisposable
 
     /// <summary>The results of the last run, for a title.</summary>
     public string ResultsOf(string title, int attempt = 1) =>
-        Path.Combine(Directory, ".e2e", "results", AttemptReport.ResultSegmentOf(null, title), "attempt-" + attempt);
+        Path.Combine(
+            Directory,
+            ".e2e",
+            "results",
+            AttemptReport.ResultSegmentOf(null, title, "fake"),
+            "attempt-" + attempt
+        );
 
     /// <summary>Writes a test file under the project, where a caller file is, and returns its path.</summary>
     public string WriteTestFile(string directory, string name)

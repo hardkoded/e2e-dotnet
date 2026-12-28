@@ -62,14 +62,18 @@ public sealed partial class WebEngineAdapter
                 WebMcpPageCall? call
             ) =>
                 WebMcp.WebMcpAnswer(
-                    await within
-                        .WithinAsync(
-                            page.EvaluateAsync<string>(
-                                WebMcp.AskModelContext,
-                                call is null ? null : WebMcp.CallJson(call)
+                    (
+                        await within
+                            .WithinAsync(
+                                PageWorld.FrameEvaluateMainWorldAsync<System.Text.Json.JsonElement?>(
+                                    page.MainFrame,
+                                    WebMcp.AskModelContext,
+                                    call is null ? "null" : WebMcp.CallJson(call),
+                                    userGesture: true
+                                )
                             )
-                        )
-                        .ConfigureAwait(false),
+                            .ConfigureAwait(false)
+                    )?.GetString() ?? "",
                     label
                 );
         }

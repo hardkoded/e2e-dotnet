@@ -119,7 +119,6 @@ internal static partial class Runner
                     EngineFixtures = runtime?.Fixtures
                         ?? (options.TargetEngines is null ? options.EngineFixtures : null),
                     AllTargets = config.Targets,
-                    TargetScopedResults = true,
                     FailuresBefore = failed,
                     SharedPrepared = prepared,
                     StartupFailed = startupFailed,

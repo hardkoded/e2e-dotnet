@@ -2,6 +2,7 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using System.Text.Json;
 using E2E.Engine;
 using E2E.Internal;
 using Microsoft.Playwright;
@@ -141,13 +142,137 @@ public sealed class KeptBuiltinsTests
             return;
         }
 
-        using var site = await TinySite.StartAsync(context => TinySite.RespondAsync(context, SecurePage));
+        using var site = await TinySite.StartAsync(context => TinySite.RespondAsync(context, CapturePage));
         await using var client = await LaunchAsync(browser, site.Url);
         var web = Assert.IsType<WebContext>(client);
         await web.GotoAsync("/");
 
-        Assert.Equal("one", await web.Locator("*css=li").TextContentAsync());
-        Assert.Equal("one", await web.Locator("css=ul >> *css=li").TextContentAsync());
+        Assert.Equal(3, await web.Locator("*css=li").CountAsync());
+        Assert.Equal("one", await web.Locator("css=ul >> *css=li").Filter(hasText: "one").TextContentAsync());
+        Assert.Equal("two", await web.Locator("css=ul >> *css=li").Filter(hasText: "two").TextContentAsync());
+        Assert.Equal(
+            "other",
+            await web.Locator("css=ul >> *css=li")
+                .Or(web.Locator("css=ol >> *css=li"))
+                .Filter(hasText: "other")
+                .TextContentAsync()
+        );
+    }
+
+    // A page that broke window.Array still locates, acts, reads the tree and evaluates, and its iframe works too.
+    private const string ArrayPage = """
+        <!doctype html><title>Orders</title>
+        <script>
+          window.Array = 1;
+        </script>
+        <h1>Orders</h1>
+        <label>Name <input id="name"></label>
+        <input type="checkbox" aria-label="Agree">
+        <button onclick="greeting.textContent = 'Hello ' + document.getElementById('name').value">Greet</button>
+        <p id="greeting"></p>
+        <iframe srcdoc="<script>window.Array = 1;</script><button>Framed</button>"></iframe>
+        """;
+
+    private const string DeletedArrayPage = """
+        <!doctype html><title>Orders</title>
+        <script>
+          delete window.Array;
+        </script>
+        <h1>Orders</h1>
+        <ul><li>one</li><li>two</li></ul>
+        <button>Greet</button>
+        """;
+
+    private const string CapturePage = """
+        <!doctype html><ul><li>one</li><li>two</li></ul><ol><li>other</li></ol>
+        <script>
+          window.Map = 1;
+        </script>
+        """;
+
+    private const string ArraySecurePage = """
+        <!doctype html><title>Sign in</title>
+        <style>body { margin: 0 } input { position: absolute; left: 0; width: 200px; height: 50px; border: 0; background: red; color: red }</style>
+        <input type="password" style="top: 0" value="x">
+        <script>
+          window.Array = 1;
+        </script>
+        """;
+
+    [Theory]
+    [InlineData(BrowserName.Firefox)]
+    [InlineData(BrowserName.Webkit)]
+    public async Task Locates_acts_and_observes_on_a_page_that_replaced_Array(BrowserName browser)
+    {
+        if (!await InstalledAsync(browser))
+        {
+            return;
+        }
+
+        using var site = await TinySite.StartAsync(context => TinySite.RespondAsync(context, ArrayPage));
+        await using var client = await LaunchAsync(browser, site.Url);
+        var screen = client.Screen;
+        var web = Assert.IsType<WebContext>(client);
+        await web.GotoAsync("/");
+
+        await screen.GetByLabel("Name").FillAsync("Ada");
+        await screen.GetByRole("checkbox", new() { Name = "Agree" }).CheckAsync();
+        await screen.GetByRole("button", new() { Name = "Greet" }).ClickAsync();
+        await Expect.That(screen.GetByText("Hello Ada")).ToBeVisibleAsync();
+        Assert.Equal(1, await web.Locator("iframe >> internal:control=enter-frame >> button").CountAsync());
+        var tree = await screen.TreeAsync();
+        Assert.Contains("button \"Framed\"", tree, StringComparison.Ordinal);
+        Assert.Contains("checkbox \"Agree\"", tree, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(BrowserName.Firefox)]
+    [InlineData(BrowserName.Webkit)]
+    public async Task Evaluates_locates_and_screenshots_a_page_that_deleted_Array(BrowserName browser)
+    {
+        if (!await InstalledAsync(browser))
+        {
+            return;
+        }
+
+        using var site = await TinySite.StartAsync(context => TinySite.RespondAsync(context, DeletedArrayPage));
+        await using var client = await LaunchAsync(browser, site.Url);
+        var screen = client.Screen;
+        var web = Assert.IsType<WebContext>(client);
+        await web.GotoAsync("/");
+
+        var read = await web.EvaluateAsync<JsonElement>(
+            "() => ({ array: typeof window.Array, title: document.title, n: 41 + 1 })"
+        );
+        Assert.Equal("undefined", read.GetProperty("array").GetString());
+        Assert.Equal("Orders", read.GetProperty("title").GetString());
+        Assert.Equal(42, read.GetProperty("n").GetInt32());
+        Assert.Equal(
+            "4|undefined",
+            await web.EvaluateAsync<string>("(v) => `${v.count}|${typeof window.Array}`", new { count = 4 })
+        );
+        Assert.Equal(2, await web.Locator("li").CountAsync());
+        Assert.Contains("button \"Greet\"", await screen.TreeAsync(), StringComparison.Ordinal);
+        Assert.True((await File.ReadAllBytesAsync(await screen.ScreenshotAsync())).Length > 0);
+    }
+
+    [Theory]
+    [InlineData(BrowserName.Firefox)]
+    [InlineData(BrowserName.Webkit)]
+    public async Task Masks_secure_fields_in_a_screenshot_of_a_page_that_replaced_Array(BrowserName browser)
+    {
+        if (!await InstalledAsync(browser))
+        {
+            return;
+        }
+
+        using var site = await TinySite.StartAsync(context => TinySite.RespondAsync(context, ArraySecurePage));
+        await using var client = await LaunchAsync(browser, site.Url);
+        await Assert.IsType<WebContext>(client).GotoAsync("/");
+
+        var image = ImageOps.DecodePng(await File.ReadAllBytesAsync(await client.Screen.ScreenshotAsync()));
+        var pixel = image.Data.AsSpan(((25 * image.Width) + 100) * 4, 4).ToArray();
+        Assert.Equal(new byte[] { 0, 0, 0, 255 }, pixel);
     }
 
     [Theory]
