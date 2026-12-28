@@ -56,7 +56,7 @@ public sealed class CheckLaunchOptionsTests : IDisposable
 
     /// <summary>
     /// Leaves out the unknown keys (<c>headless</c>, <c>args</c>), a <c>launchArguments</c> that is no list, an <c>env</c> value of another type
-    /// than string, and a <c>null</c> bag (no options here): the parameters of <see cref="ElectronOptionsResolver.CheckLaunchOptions"/> are typed.
+    /// than string, and a <c>null</c> bag (no options here): the parameters of <see cref="ElectronOptionsResolver.CheckLaunchOptions(ElectronAppOpenOptions?, string)"/> are typed.
     /// </summary>
     [Fact]
     public void Partial_refuses_what_the_config_refuses_as_the_tests_own_mistake()

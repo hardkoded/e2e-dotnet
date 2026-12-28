@@ -185,7 +185,11 @@ public static partial class ElectronOptionsResolver
     /// What <c>app.open()</c> was given, checked: the arguments, variables, and directory one test adds to its launches. Upstream's
     /// <c>checkLaunchOptions</c>; the wrong-type checks of its untyped bag are the C# type's.
     /// </summary>
-    public static CheckedLaunchOptions CheckLaunchOptions(object? given, string projectRoot)
+    public static CheckedLaunchOptions CheckLaunchOptions(ElectronAppOpenOptions? options, string projectRoot) =>
+        CheckLaunchOptions((object?)options, projectRoot);
+
+    /// <summary>The same check of what the engine contract forwards, whose type is not known yet, as upstream's <c>options: unknown</c>.</summary>
+    internal static CheckedLaunchOptions CheckLaunchOptions(object? given, string projectRoot)
     {
         if (given is null)
         {
