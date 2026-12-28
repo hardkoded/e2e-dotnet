@@ -22,18 +22,18 @@ public sealed class AScreenOfAnAppThatIsNotRunningTests
     public async Task Fails_url_evaluate_and_reload_with_INVALID_STATE_on_screen_and_on_a_window_by_id()
     {
         var surface = new ElectronSurface(ElectronOptionsResolver.Resolve(null));
-        await Fails(() => Members(surface, OperationContext.FirstScreen).UrlAsync(), "the app is not running");
+        await Fails(() => HandleScreens(surface).Url!(Call(OperationContext.FirstScreen)), "the app is not running");
         await Fails(
             () => Members(surface, OperationContext.FirstScreen).EvaluateAsync("() => 1"),
             "the app is not running"
         );
         await Fails(() => Members(surface, OperationContext.FirstScreen).ReloadAsync(), "the app is not running");
-        await Fails(() => Members(surface, "1").UrlAsync(), "the app is not running");
+        await Fails(() => HandleScreens(surface).Url!(Call("1")), "the app is not running");
         await Fails(() => Members(surface, "1").EvaluateAsync("() => 1"), "the app is not running");
     }
 
     [Fact]
-    public async Task Fails_activate_and_close_the_same_way_and_input_with_INVALID_STATE()
+    public async Task Fails_focus_and_close_the_same_way_and_input_with_INVALID_STATE()
     {
         var surface = new ElectronSurface(ElectronOptionsResolver.Resolve(null));
         var notRunning = Assert.ThrowsAny<E2EException>(() => surface.ScreenWindow(OperationContext.FirstScreen));
