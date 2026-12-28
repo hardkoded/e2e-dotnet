@@ -14281,7 +14281,10 @@ internal static partial class WebErrors
     /// every script Playwright runs in its main world. Told apart by asking the frame in both worlds: Playwright's utility world still reads
     /// the document before and after a main-world query that runs no e2e code fails, so the frame lives throughout and e2e's own code is not
     /// the cause. The port probes the top frame (.NET-only: upstream follows the frame selectors of the locator). Playwright for .NET 1.66
-    /// answers a main-world evaluate on such a page with no value instead of raising, so a missing value is the failed probe.
+    /// answers a main-world evaluate on such a page with no value instead of raising, so a missing value is the failed probe. On
+    /// Firefox and WebKit the engine reads by text there (<see cref="PageWorld.ReadsByText"/>), which a replaced <c>Map</c> does not
+    /// break, so a missing value alone proves nothing: the probe asks for text, and a missing value counts only when
+    /// <paramref name="cause"/> is itself a script's type error.
     /// </summary>
     public static Task<TestException?> PageScriptFailureAsync(
         IPage page,
@@ -14291,16 +14294,38 @@ internal static partial class WebErrors
     )
     {
         var root = page.Locator(":root");
+        var readsByText = PageWorld.ReadsByText(page.Context) && !ScriptTypeError().IsMatch(cause.Message);
         return PageScriptFailureAsync(
             () => root.CountAsync(),
             async () =>
             {
-                var value = await root.EvaluateAsync(
-                        "() => 0",
-                        null,
-                        new LocatorEvaluateOptions { Timeout = Math.Max(timeoutMs, 1) }
-                    )
-                    .ConfigureAwait(false);
+                var options = new LocatorEvaluateHandleOptions { Timeout = Math.Max(timeoutMs, 1) };
+                object? value;
+                if (readsByText)
+                {
+                    var handle = await root.EvaluateHandleAsync("() => '0'", null, options).ConfigureAwait(false);
+                    try
+                    {
+                        value = await handle
+                            .JsonValueAsync<string?>()
+                            .WaitAsync(TimeSpan.FromMilliseconds(options.Timeout!.Value))
+                            .ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        WebSupport.DisposeQuietly(handle);
+                    }
+                }
+                else
+                {
+                    value = await root.EvaluateAsync(
+                            "() => 0",
+                            null,
+                            new LocatorEvaluateOptions { Timeout = options.Timeout }
+                        )
+                        .ConfigureAwait(false);
+                }
+
                 if (value is null)
                 {
                     throw new PlaywrightException("the main world evaluate returned no value");
@@ -14709,6 +14734,10 @@ internal static partial class WebErrors
 
     [GeneratedRegex(@"\u001b\[\d+(?:;\d+)*m")]
     private static partial Regex AnsiPattern();
+
+    // What Firefox ("Map is not a constructor") and WebKit ("TypeError: 1 is not a constructor") say when a script lost a built-in.
+    [GeneratedRegex(@"TypeError|is not (?:a constructor|a function|iterable)|can't (?:access property|convert)")]
+    private static partial Regex ScriptTypeError();
 
     [GeneratedRegex("Target page, context or browser has been closed|(?:Target|Page) closed", RegexOptions.IgnoreCase)]
     private static partial Regex TargetClosedPattern();

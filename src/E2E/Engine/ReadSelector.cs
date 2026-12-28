@@ -60,15 +60,22 @@ internal static partial class ReadSelector
 
     /// <summary>
     /// Whether <paramref name="expression"/> can be projected without our main-world engines, so Playwright matches it in its utility world,
-    /// past getters the page or a named form control defines. A <c>*</c> capture is only refused by <c>e2e-read</c>, which the main-world
-    /// path ends in. .NET-only.
+    /// past getters the page or a named form control defines, and past a built-in the page replaced on Firefox and WebKit. A <c>*</c>
+    /// capture that anything follows is only refused by <c>e2e-read</c>, which the main-world path ends in. A capture in the last part of
+    /// the whole expression captures what the query already answers, so it is read off the page too (#4669). .NET-only.
     /// </summary>
     public static bool ReadsOffPage(LocatorExpression expression) =>
+        // The last part's own capture changes nothing; one before it was refused already (WebLocators.RefuseCapture).
+        expression is { Kind: "custom", Type: "selector" }
+            ? Children(expression).All(HasNoCapture)
+            : HasNoCapture(expression);
+
+    private static bool HasNoCapture(LocatorExpression expression) =>
         !(
             expression is { Kind: "custom", Type: "selector" }
             && expression.CustomValue?.AsString() is { } selector
             && WebLocators.SelectorParts(selector).Any(part => part.TrimStart().StartsWith('*'))
-        ) && Children(expression).All(ReadsOffPage);
+        ) && Children(expression).All(HasNoCapture);
 
     private static bool HasStateRoleSelector(LocatorExpression expression) =>
         (
