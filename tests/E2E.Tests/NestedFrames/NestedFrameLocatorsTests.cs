@@ -813,6 +813,44 @@ public sealed class NestedFrameLocatorsTests
         Assert.Equal("Done", await host.Page.FrameLocator("#moving").Locator("#go").InnerTextAsync());
     }
 
+    [Theory]
+    [InlineData("", "left:100px;width:70px")]
+    [InlineData("transform:scale(2);transform-origin:0 0;", "left:250px;width:20px")]
+    [InlineData("zoom:2;", "left:270px;width:20px")]
+    public async Task Does_not_press_a_host_overlay_that_covers_the_click_point_after_x_iframe_moves_away_from_it(
+        string sized,
+        string cover
+    )
+    {
+        var inner = Attribute(
+            "<body style=\"margin:0\"><button id=\"go\" style=\"width:240px;height:45px\" onclick=\"this.textContent = 'Clicked'\">Go</button>"
+                + "<script>document.getElementById(\"go\").addEventListener(\"mousemove\", () => { const cover = parent.document.getElementById(\"cover\"); if (!cover.hidden) return; "
+                + "cover.hidden = false; parent.document.getElementById(\"moving\").style.left = \"80px\"; })</script></body>"
+        );
+        await using var host = await HostAsync(
+            $$"""
+            <body style="margin:0">
+              <iframe id="moving" title="moving" style="position:absolute;left:20px;top:20px;width:320px;height:100px;border:0;{{sized}}" srcdoc="{{inner}}"></iframe>
+              <div id="cover" hidden onclick="this.textContent = 'Covered'" style="position:absolute;top:0;height:260px;background:red;{{cover}}"></div>
+            </body>
+            """
+        );
+        var button = Assert.Single(
+            await host.Session.LocateAsync(
+                WithinFrames(["#moving"], ButtonNamed("Go")),
+                Timeout,
+                CancellationToken.None
+            )
+        );
+        await host.Session.PerformAsync(button, new LocatorAction.Tap(), CancellationToken.None);
+        Assert.Equal(
+            ["", "Clicked"],
+            await host.Page.EvaluateAsync<string[]>(
+                "() => [document.querySelector('#cover').textContent, document.querySelector('#moving').contentDocument.querySelector('#go').textContent]"
+            )
+        );
+    }
+
     [Fact]
     public async Task Taps_the_centre_of_the_part_of_an_element_larger_than_its_iframe_that_the_page_viewport_shows_as_Playwright_does()
     {
@@ -1007,6 +1045,30 @@ public sealed class NestedFrameLocatorsTests
             await host.Session.PerformAsync(button, new LocatorAction.Tap(), CancellationToken.None);
             Assert.Equal("Chat open", await host.Page.FrameLocator(frame).Locator("button").InnerTextAsync());
         }
+    }
+
+    [Fact]
+    public async Task Scrolls_the_panel_that_clips_a_tall_iframe_to_the_target_before_tapping_inside_it()
+    {
+        var inner = Attribute(
+            "<button style=\"margin-top:1350px\" onclick=\"this.textContent = 'Reached'\">Deep</button>"
+        );
+        await using var host = await HostAsync(
+            $$"""
+            <div id="panel" style="overflow:auto;height:230px;width:420px">
+              <iframe id="tall" title="tall" style="height:2100px;width:400px" srcdoc="{{inner}}"></iframe>
+            </div>
+            """
+        );
+        var button = Assert.Single(
+            await host.Session.LocateAsync(
+                WithinFrames(["#tall"], ButtonNamed("Deep")),
+                Timeout,
+                CancellationToken.None
+            )
+        );
+        await host.Session.PerformAsync(button, new LocatorAction.Tap(), CancellationToken.None);
+        Assert.Equal("Reached", await host.Page.FrameLocator("#tall").Locator("button").InnerTextAsync());
     }
 
     private sealed class Host(IEngineSession session, IPage page) : IAsyncDisposable

@@ -749,7 +749,6 @@ internal static class WebTouch
         public FrameBoxDto? Box { get; set; }
         public bool Animated { get; set; }
         public bool Scaled { get; set; }
-        public bool Mapped { get; set; } = true;
     }
 
     private sealed record PlacedPoint(
@@ -758,8 +757,7 @@ internal static class WebTouch
         IReadOnlyList<FrameBoxDto> Boxes,
         bool Animated,
         IReadOnlyList<IFrame> Ancestors,
-        bool Scaled = false,
-        bool Mapped = true
+        bool Scaled = false
     );
 
     /// <summary>Where to press. <c>Guarded</c>: upstream's <c>guardPress</c> already runs on the element. <c>Framed</c>: it is in a child frame.</summary>
@@ -806,14 +804,13 @@ internal static class WebTouch
     {
         if (frame.ParentFrame is null)
         {
-            return new PlacedPoint(local, true, [], false, [], false, true);
+            return new PlacedPoint(local, true, [], false, [], false);
         }
 
         var at = local;
         var hit = true;
         var animated = false;
         var scaled = false;
-        var mapped = true;
         var boxes = new List<FrameBoxDto>();
         var ancestors = new List<IFrame>();
         var current = frame;
@@ -853,7 +850,6 @@ internal static class WebTouch
                 hit &= placed.Hit;
                 animated |= placed.Animated;
                 scaled |= placed.Scaled;
-                mapped &= placed.Mapped;
                 if (placed.Box is not null)
                 {
                     boxes.Add(placed.Box);
@@ -876,9 +872,7 @@ internal static class WebTouch
             current = parent;
         }
 
-        return current.ParentFrame is null
-            ? new PlacedPoint(at, hit, boxes, animated, ancestors, scaled, mapped)
-            : null;
+        return current.ParentFrame is null ? new PlacedPoint(at, hit, boxes, animated, ancestors, scaled) : null;
     }
 
     private static bool FrameMoved(PlacedPoint before, PlacedPoint after)
@@ -970,7 +964,7 @@ internal static class WebTouch
 
         var offset = await ToPageAsync(page, frame, new Point(0, 0), null, budget, closedRootsKey)
             .ConfigureAwait(false);
-        if (offset is null || offset.Scaled || !offset.Mapped)
+        if (offset is null || offset.Scaled)
         {
             return null;
         }
@@ -994,7 +988,7 @@ internal static class WebTouch
 
         var point = new Point(aimed.Point?.X ?? 0, aimed.Point?.Y ?? 0);
         var shown = await ToPageAsync(page, frame, point, null, budget, closedRootsKey).ConfigureAwait(false);
-        return shown is not null && shown.Hit && shown.Mapped ? aimed : null;
+        return shown is not null && shown.Hit ? aimed : null;
     }
 
     /// <summary>
@@ -1038,7 +1032,7 @@ internal static class WebTouch
         }
 
         var shown = await ToPageAsync(page, frame, point, null, budget, closedRootsKey).ConfigureAwait(false);
-        return shown is not null && shown.Hit && shown.Mapped ? (point, shown) : null;
+        return shown is not null && shown.Hit ? (point, shown) : null;
     }
 
     /// <summary>
@@ -1209,13 +1203,7 @@ internal static class WebTouch
                 return null;
             }
 
-            await attempt
-                .WithinAsync(
-                    element.ScrollIntoViewIfNeededAsync(
-                        new ElementHandleScrollIntoViewIfNeededOptions { Timeout = attempt.PlaywrightTimeout }
-                    )
-                )
-                .ConfigureAwait(false);
+            await attempt.WithinAsync(PageWorld.ScrollIntoViewIfNeededAsync(element, attempt)).ConfigureAwait(false);
             var probed = await EvaluateProbeAsync(
                     attempt,
                     element,
@@ -1276,7 +1264,7 @@ internal static class WebTouch
             }
 
             var first = await ToPageAsync(page, frame, chosen, null, attempt, closedRootsKey).ConfigureAwait(false);
-            if (first is null || !first.Mapped)
+            if (first is null)
             {
                 return null;
             }
@@ -1320,19 +1308,6 @@ internal static class WebTouch
         }
     }
 
-    /// <summary>
-    /// Whether a point of the element's frame can be placed on the page. A frame drawn under a transform the port cannot follow (a
-    /// perspective) cannot: upstream maps it through the browser's content quads. .NET-only.
-    /// </summary>
-    internal static async Task<bool> MapsToPageAsync(IPage page, IElementHandle element, OperationBudget budget)
-    {
-        var frame = await ElementFrameAsync(element).ConfigureAwait(false);
-        return frame.ParentFrame is null
-            || await ToPageAsync(page, frame, new Point(0, 0), null, budget, DocumentScripts.ClosedShadowRootsKey)
-                .ConfigureAwait(false)
-                is not { Mapped: false };
-    }
-
     internal static async Task<ActionableTarget> ActionableTargetAsync(
         IPage page,
         IElementHandle element,
@@ -1352,6 +1327,7 @@ internal static class WebTouch
         var frameRetries = 0;
         var frameScrolled = false;
         var frame = await ElementFrameAsync(element).ConfigureAwait(false);
+        var scrollsFrameFirst = scroll && frame.ParentFrame is not null;
         ActionableTarget? found = null;
 
         var deadline = budget.PollWindowLeft;
@@ -1374,6 +1350,28 @@ internal static class WebTouch
                 }
 
                 covered = false;
+                if (scrollsFrameFirst && align is null && frameRetries == 0)
+                {
+                    try
+                    {
+                        await budget
+                            .WithinAsync(PageWorld.ScrollIntoViewIfNeededAsync(element, budget))
+                            .ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex) when (WebErrors.IsPlaywright(ex) || ex is EngineException)
+                    {
+                        // Upstream's scrollIntoFrameView swallows its errors; a deadline that cut it leaves the probe's reason.
+                        if (budget.PollWindowLeft <= TimeSpan.Zero)
+                        {
+                            throw NotActionable($"the element cannot take the action: {reason}");
+                        }
+                    }
+                }
+
                 TouchProbeDto? probed;
                 try
                 {
