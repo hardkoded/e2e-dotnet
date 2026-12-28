@@ -106,7 +106,7 @@ public sealed class IosSimulatorStateCaptureAndRestoreTests : StateTestBase
         var hA = Boot(runner, "UDID-A");
         var captured = await hA.GetAsync();
         // Upstream also checks the blob's `type`; the port's storage data is bytes without one.
-        var parsed = (IosAppStateData)MobileState.ParseMobileAppState(captured, Platform.Ios, AppId);
+        var parsed = (IosAppStateData)await MobileState.ParseMobileAppStateAsync(captured, Platform.Ios, AppId);
         var exported = Path.Combine(Archive.RealPath(simA.DataDir), "Library", "Preferences", $"{AppId}.plist");
         Assert.Contains(calls, c => c.Contains($"defaults export {exported} -", StringComparison.Ordinal));
         Assert.Contains(dbPath, sqliteBackups);
@@ -390,7 +390,7 @@ public sealed class IosSimulatorStateCaptureAndRestoreTests : StateTestBase
         var signal = CancellationToken.None;
 
         var captured = await IosState.CaptureIosStateAsync(context, runner, signal);
-        var data = (IosAppStateData)MobileState.ParseMobileAppState(captured, Platform.Ios, AppId);
+        var data = (IosAppStateData)await MobileState.ParseMobileAppStateAsync(captured, Platform.Ios, AppId);
 
         await RejectsAsync(
             () =>
@@ -403,7 +403,7 @@ public sealed class IosSimulatorStateCaptureAndRestoreTests : StateTestBase
             EngineErrorCodes.EngineFailure
         );
 
-        var compressedLimit = captured.Data.Length - 1;
+        var compressedLimit = (int)captured.Data.Size - 1;
         await RejectsAsync(
             () =>
                 IosState.CaptureIosStateAsync(
@@ -416,8 +416,8 @@ public sealed class IosSimulatorStateCaptureAndRestoreTests : StateTestBase
         );
 
         var callsBefore = calls.Count;
-        var compressed = Assert.Throws<EngineException>(() =>
-            MobileState.ParseMobileAppState(
+        var compressed = await Assert.ThrowsAsync<EngineException>(() =>
+            MobileState.ParseMobileAppStateAsync(
                 captured,
                 Platform.Ios,
                 AppId,
@@ -425,8 +425,8 @@ public sealed class IosSimulatorStateCaptureAndRestoreTests : StateTestBase
             )
         );
         Assert.Equal(EngineErrorCodes.InvalidState, compressed.Code);
-        var uncompressed = Assert.Throws<EngineException>(() =>
-            MobileState.ParseMobileAppState(
+        var uncompressed = await Assert.ThrowsAsync<EngineException>(() =>
+            MobileState.ParseMobileAppStateAsync(
                 captured,
                 Platform.Ios,
                 AppId,
