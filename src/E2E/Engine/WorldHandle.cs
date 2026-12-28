@@ -119,6 +119,7 @@ internal sealed class WorldHandle(MainWorldChannel channel, IFrame frame, string
         }
     }
 
+    [SlopwatchSuppress("SW003", "Best-effort release; the page or its document may already be gone")]
     private async Task ReleaseAsync()
     {
         try

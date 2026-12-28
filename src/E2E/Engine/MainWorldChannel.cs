@@ -677,6 +677,7 @@ internal sealed class MainWorldChannel
         throw new PlaywrightException("Error: unknown page channel reply (" + kind + ")");
     }
 
+    [SlopwatchSuppress("SW003", "Best-effort cleanup; a document that went away has no markers left")]
     private async Task CleanTokenAsync(IFrame frame, string token)
     {
         try
@@ -710,6 +711,7 @@ internal sealed class MainWorldChannel
     }
 
     /// <summary>Removes a handle from the listener's registry without waiting. .NET-only.</summary>
+    [SlopwatchSuppress("SW003", "Best-effort release; the page or its document may already be gone")]
     public async Task ReleaseAsync(WorldHandle handle)
     {
         var frame = handle.Frame;
