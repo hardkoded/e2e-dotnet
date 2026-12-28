@@ -163,7 +163,8 @@ public override void OnEvent(RunEvent runEvent)
   framework too, and has no `Target`. What a reporter prints while it is told of
   output reaches only the interactive reporters, so it never comes back to it.
   What an interactive reporter prints is written as it is. What a reporter prints
-  in `OnRunFinishedAsync` or `ReportFilesAsync` is redacted and not told.
+  in `OnRunFinishedAsync` or `ReportFilesAsync` is redacted and not told. What it
+  prints in `OnSummaryAsync` is too, and stays on the stream it was written to.
   Something a reporter leaves running after the run is not redacted.
 - Redaction follows a value across writes within one of those cases only: do not
   write one secret in pieces from the handling of different kinds of event.
