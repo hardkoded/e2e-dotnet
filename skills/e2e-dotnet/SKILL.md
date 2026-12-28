@@ -364,7 +364,10 @@ of either cancels the other, is a run error, and no test runs.
 - **Server services:** `Define.Server(new ServerOptions { Executable = "node",
   ArgsFunction = (context, _) => ... })` is a service that spawns a process,
   waits for `ReadyPath` (default `/`), and yields a `ServerValue` (`Url`,
-  `Port`). Without `Port` it takes a free one each run. A web target opens it
+  `Port`). Without `Port` it takes a free one each run. Set `AutoStart = false`
+  and name it in the target's `app.service` or `needs`, so it starts only for
+  those targets; by default an app that can't start or crashes also stops the
+  tests of other targets. A web target opens it
   with `"app": { "service": "frontend" }` in place of `url` (exactly one of the
   two): the run starts the
   service even with `autoStart: false`, and the replay cache and sessions key on
