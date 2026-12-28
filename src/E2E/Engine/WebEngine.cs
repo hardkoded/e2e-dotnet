@@ -5681,6 +5681,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             })
                             .ConfigureAwait(false);
                     }
+                    catch (Exception ex) when (WebErrors.IsPlaywright(ex) && Crashed(Page))
+                    {
+                        throw WebErrors.CrashedDuring("back", ex);
+                    }
                     catch (Exception ex) when (WebErrors.IsPlaywright(ex))
                     {
                         throw WebErrors.Translate(ex, "back");
@@ -5727,6 +5731,10 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             }
                         })
                         .ConfigureAwait(false);
+                }
+                catch (Exception ex) when (WebErrors.IsPlaywright(ex) && Crashed(Page))
+                {
+                    throw WebErrors.CrashedDuring("forward", ex);
                 }
                 catch (Exception ex) when (WebErrors.IsPlaywright(ex))
                 {
