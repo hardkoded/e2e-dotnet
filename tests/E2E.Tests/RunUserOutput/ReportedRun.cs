@@ -19,7 +19,8 @@ internal static class ReportedRun
         IReadOnlyList<Reporter> reporters,
         string token,
         Func<E2ESession, Task> body,
-        Func<Task>? after = null
+        Func<Task>? after = null,
+        Func<Task>? afterRun = null
     )
     {
         var project = RunProject.CreateProject();
@@ -64,6 +65,11 @@ internal static class ReportedRun
                 }
 
                 E2E.RunEvents.Flush();
+            }
+
+            if (afterRun is not null)
+            {
+                await afterRun();
             }
 
             return (outcome, stdout.ToString(), stderr.ToString());

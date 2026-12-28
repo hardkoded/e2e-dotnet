@@ -15,6 +15,9 @@ internal sealed record RunEventSubscriber(string Name, Action<RunEvent> OnEvent)
 
     /// <summary>Whether this sink is the runner's own printer (upstream's <c>runner (printing)</c>), which takes viewers' events without showing the run.</summary>
     public bool Printing { get; init; }
+
+    /// <summary>The claim of the run this sink belongs to, which redacts the line saying it threw. .NET-only: one process may hold several runs.</summary>
+    public RunnerOutput? Output { get; init; }
 }
 
 /// <summary>
@@ -187,7 +190,8 @@ internal sealed partial class RunEventEmitter
             {
                 // Several events may fail at one sink; the first names it, the rest find it quarantined.
                 _quarantined.Add(subscriber);
-                E2E.OutputCapture.Error.WriteLine(
+                Write(
+                    subscriber.Output ?? RunnerOutput.Process,
                     $"e2e: reporter \"{subscriber.Name}\" threw on {EventType(fact)}: {cause.Message}; ignoring it for the rest of the run"
                 );
             }
@@ -195,6 +199,21 @@ internal sealed partial class RunEventEmitter
             {
                 Handling.Value = handling;
             }
+        }
+    }
+
+    // Upstream writes the warning through `processOutput.captured`: while a run claims the output it is redacted and told as an `output` event.
+    private static void Write(RunnerOutput? output, string line)
+    {
+        if (output is null)
+        {
+            E2E.OutputCapture.Error.WriteLine(line);
+            return;
+        }
+
+        using (output.PassingAs(OutputPassing.Captured))
+        {
+            Console.Error.WriteLine(line);
         }
     }
 
