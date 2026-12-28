@@ -744,7 +744,8 @@ public sealed class E2ESession : IAsyncDisposable
                 AgentName = options.Agent ?? "default",
                 Cache = options.Cache,
                 CacheEnabled = cacheOn,
-                Actor = options.ContextOwner?.Key,
+                // A made context records under its name, not its file key; an unnamed launched one has only the key.
+                Actor = options.ContextOwner?.Name ?? options.ContextOwner?.Key,
                 AgentCache = options.AgentCache,
                 AppIdentity = options.AppIdentity!,
                 ReplayAppIdentity = options.ReplayAppIdentity!,
@@ -1311,7 +1312,7 @@ public sealed class E2ESession : IAsyncDisposable
                         );
                         session._guests = guests;
 
-                        // The replay cache of each context's agent steps, keyed by the context's key, which settles with this attempt's own recordings.
+                        // The replay cache of each context's agent steps, keyed by the context's name, which settles with this attempt's own recordings.
                         if (cacheOn)
                         {
                             session._contextRecordings = new ContextRecordings(

@@ -19,7 +19,7 @@ internal sealed record AttemptCacheIdentity(
 
 /// <summary>
 /// The agent recordings of the contexts a test made with <see cref="Context.CreateAsync"/>, for one attempt: a replay cache per context, keyed by the
-/// context's key beside what keys the test's own, so two contexts given the same instruction record and replay apart. They settle with the test's own
+/// context's name beside what keys the test's own, so two contexts given the same instruction record and replay apart. They settle with the test's own
 /// recordings, by the test's record, where every context's steps stand in the order they began: a check that passed on any context confirms what another
 /// did before it. Upstream's <c>ContextRecordings</c> (<c>run/context-recordings.ts</c>).
 /// </summary>
@@ -28,11 +28,11 @@ internal sealed class ContextRecordings(AttemptCacheIdentity identity)
     private readonly List<(AgentCacheContext Cache, Func<int, int?> Placed)> _held = [];
 
     /// <summary>
-    /// The replay cache of a context the test just made, whose key is <paramref name="key"/> (<see cref="MadeContexts"/>): its name, told apart from a
-    /// context that had the name before it, which counted its own calls. <paramref name="destination"/> is the target another configured target opened it on,
+    /// The replay cache of a context the test just made, named <paramref name="name"/>, which no other context of the test takes
+    /// (<see cref="MadeContexts"/>). <paramref name="destination"/> is the target another configured target opened it on,
     /// null for the test's own target: as upstream's <c>ContextRecordings.cache</c>, the parent stays in the cache key. Null when caching is off.
     /// </summary>
-    public AgentCacheContext? Cache(string key, Func<int, int?> placed, CacheTargetIdentity? destination = null)
+    public AgentCacheContext? Cache(string name, Func<int, int?> placed, CacheTargetIdentity? destination = null)
     {
         var parent = identity.Target;
         var target = destination is { } resolved
@@ -60,7 +60,7 @@ internal sealed class ContextRecordings(AttemptCacheIdentity identity)
             identity.ProjectId,
             identity.TestId,
             target,
-            key
+            name
         );
         if (cache is not null)
         {

@@ -70,7 +70,8 @@ public sealed class ContextScreensTests : IAsyncLifetime
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = EngineHandleAdapter.ToHandle(new WebEngineAdapter(headless: true)),
+                Definition = EngineDefinitions.Of(WebEngine.Create(new WebEngineOptions { Headless = true })),
+                HookApp = HookApps.At(_origin + "/"),
                 Model = new ScriptedModel(_ => throw new InvalidOperationException("no model call expected")),
                 BaseUrl = _origin + "/",
                 TestTitle = "context screens",

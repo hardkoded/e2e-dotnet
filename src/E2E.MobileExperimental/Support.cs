@@ -52,6 +52,17 @@ internal static partial class Support
     }
 
     /// <summary>
+    /// .NET-only: <paramref name="operation"/> with only what is left of its budget at <paramref name="endsAt"/>.
+    /// <see cref="EngineCall.Timeout"/> is fixed where upstream's bounded call reads what is left each time.
+    /// </summary>
+    public static EngineCall Within(EngineCall operation, DateTimeOffset endsAt, TimeProvider? time = null)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        var left = endsAt - (time ?? TimeProvider.System).GetUtcNow();
+        return operation with { Timeout = left > TimeSpan.FromMilliseconds(1) ? left : TimeSpan.FromMilliseconds(1) };
+    }
+
+    /// <summary>
     /// .NET-only: a timeout as the number of milliseconds upstream passes, with <see cref="Timeout.InfiniteTimeSpan"/> as its
     /// <c>Infinity</c>.
     /// </summary>

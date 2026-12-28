@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Globalization;
+using System.Text.RegularExpressions;
 using E2E.Engine;
 using E2E.Internal;
 
@@ -18,7 +19,7 @@ namespace E2E;
 /// <param name="Worker">The test's engine worker: each context opens its handle there, beside the test's.</param>
 /// <param name="Env">The environment the worker was started with.</param>
 /// <param name="Cache">
-/// The replay cache of the agent steps of the context whose key is <c>key</c>; <c>placed</c> says where a step of the context's own record stands in the
+/// The replay cache of the agent steps of the context named <c>name</c>; <c>placed</c> says where a step of the context's own record stands in the
 /// test's. Null when the attempt's cache is off.
 /// </param>
 /// <param name="Target">Resolves a configured target another than the test's own, for a context <see cref="Context.CreateAsync"/> opens on it; null when the session knows none.</param>
@@ -129,167 +130,24 @@ internal sealed record SessionTargetRuntime(
     }
 }
 
-/// <summary>A name a test's context took for as long as it is open, with the key its files are named after. Upstream's <c>NamedContext</c> (<c>run/made-contexts.ts</c>).</summary>
-internal sealed record NamedContext : MadeGuest
-{
-    private readonly Action _release;
-    private readonly Action _giveBack;
-    private readonly Action _spend;
-
-    public NamedContext(string name, string key, Action release, Action giveBack, Action spend)
-        : base(name, key)
-    {
-        _release = release;
-        _giveBack = giveBack;
-        _spend = spend;
-    }
-
-    /// <summary>Frees the name once the context closed: the next context of that name opens under a key of its own.</summary>
-    public void Release() => _release();
-
-    /// <summary>Frees the name and its key, for a context that never opened: the next of its name takes that key, so a retry keeps its recordings' keys from run to run.</summary>
-    public void GiveBack() => _giveBack();
-
-    /// <summary>
-    /// Keeps the name taken for the rest of the test, for a context whose setup failed after its session opened: what the engine recorded stays under it
-    /// (upstream's <c>launch()</c> leaves such a name in <c>names</c>).
-    /// </summary>
-    public void Spend() => _spend();
-}
-
-/// <summary>The names of the contexts one test made: their files sit beside each other, on a disk that may not tell case apart. Upstream's <c>ContextNames</c> (<c>run/made-contexts.ts</c>).</summary>
-internal sealed class ContextNames
-{
-    private readonly Lock _gate = new();
-
-    /// <summary>The names of the contexts open or opening, in lower case.</summary>
-    private readonly HashSet<string> _open = [];
-
-    /// <summary>The names, in lower case, that stay in <see cref="_open"/> because a context failed after its session opened.</summary>
-    private readonly HashSet<string> _spent = [];
-
-    /// <summary>How many contexts the test made under each name, in lower case.</summary>
-    private readonly Dictionary<string, int> _made = [];
-
-    /// <summary>
-    /// Takes <paramref name="name"/> for a context opening now, with its key: the name, and from the second context of that name on, its count too. The
-    /// agent's recordings, the unnamed screenshots, and the video are all named after the key, so a name taken again after its context closed starts apart
-    /// from the first in each. <c>~</c> is in no name, so no key is another's.
-    /// </summary>
-    public NamedContext Take(string? name = null)
-    {
-        lock (_gate)
-        {
-            return HoldLocked(name ?? NextNameLocked());
-        }
-    }
-
-    // Skips explicit names and contexts previously opened in this test. Upstream's nextName. Caller holds _gate.
-    private string NextNameLocked()
-    {
-        var count = 1;
-        while (
-            _made.TryGetValue(string.Create(CultureInfo.InvariantCulture, $"context-{count}"), out var made) && made > 0
-        )
-        {
-            count++;
-        }
-
-        return string.Create(CultureInfo.InvariantCulture, $"context-{count}");
-    }
-
-    // Caller holds _gate.
-    private NamedContext HoldLocked(string name)
-    {
-        var lower = name.ToLowerInvariant();
-        int count;
-        if (!_open.Add(lower))
-        {
-            if (_spent.Contains(lower))
-            {
-                throw new TestException(
-                    "INVALID_ARGUMENT",
-                    $"context.create() already used the name \"{name}\" in this test, for a context that failed after its session opened: give this one another name"
-                );
-            }
-
-            throw new TestException(
-                "INVALID_ARGUMENT",
-                $"context.create() already made a context named \"{name}\" in this test, and it is still open (case does not tell two names apart): give this one another name, or close that one first"
-            );
-        }
-
-        count = (_made.TryGetValue(lower, out var earlier) ? earlier : 0) + 1;
-        _made[lower] = count;
-
-        var held = true;
-        var counted = true;
-
-        void Release()
-        {
-            lock (_gate)
-            {
-                if (!held)
-                {
-                    return;
-                }
-
-                held = false;
-                _open.Remove(lower);
-            }
-        }
-
-        void GiveBack()
-        {
-            Release();
-            lock (_gate)
-            {
-                if (!counted)
-                {
-                    return;
-                }
-
-                counted = false;
-
-                // A failed opening frees the name before it gives the count back, so a retry may have counted past it meanwhile; its key stays its own.
-                if (_made.TryGetValue(lower, out var current) && current == count)
-                {
-                    _made[lower] = count - 1;
-                }
-            }
-        }
-
-        void Spend()
-        {
-            lock (_gate)
-            {
-                _spent.Add(lower);
-            }
-        }
-
-        return new NamedContext(
-            name,
-            count == 1 ? name : $"{name}~{count.ToString(CultureInfo.InvariantCulture)}",
-            Release,
-            GiveBack,
-            Spend
-        );
-    }
-}
-
 /// <summary>
 /// The contexts a test makes beside its own with <see cref="Context.CreateAsync"/>: each a second host of the test's target, with one session on a handle the
 /// test's own engine worker opens beside the test's. It joins the attempt (<see cref="AttemptGuestSessions"/>): its
 /// steps are in the test's record under its name, its video and screenshots among the test's artifacts, and it closes with the test. It is built
 /// from the attempt's own options, so its agent is the test's. Upstream's <c>MadeContexts</c> (<c>run/made-contexts.ts</c>).
 /// </summary>
-internal sealed class MadeContexts : IContextMaker
+internal sealed partial class MadeContexts : IContextMaker
 {
     private readonly E2ESessionOptions _environment;
     private readonly ContextHosting _hosting;
     private readonly Func<bool> _failOnAppError;
     private readonly Lock _gate = new();
-    private readonly ContextNames _names = new();
+
+    /// <summary>
+    /// The names, in lower case, of the contexts the test made or is making: their files sit beside each other, on a disk that may not tell case apart.
+    /// A name stays taken after its context closed, as in upstream's <c>launch()</c> (<c>run/test-launch.ts</c>). Guarded by <c>_gate</c>.
+    /// </summary>
+    private readonly HashSet<string> _names = [];
 
     /// <summary>
     /// <paramref name="environment"/> is the one the test's own session is built from, without its owner, which holds this.
@@ -305,12 +163,12 @@ internal sealed class MadeContexts : IContextMaker
     public Task<Context> CreateAsync(ContextOptions options)
     {
         CheckedContext checkedOptions;
-        NamedContext made;
+        MadeGuest made;
         try
         {
             // Taken before anything is awaited, so a second create() of the same name is refused however long this one takes.
             checkedOptions = CheckOptions(options);
-            made = _names.Take(checkedOptions.Name);
+            made = Reserve(checkedOptions.Name);
         }
         catch (Exception cause) when (cause is E2EException)
         {
@@ -323,11 +181,50 @@ internal sealed class MadeContexts : IContextMaker
         return guest.Opening(OpenGuardedAsync(made, guest, checkedOptions.Options, checkedOptions.Destination));
     }
 
+    /// <summary>
+    /// Takes <paramref name="name"/> for the rest of the test, with the key its files are named after: the name, told apart from a Windows device name
+    /// (<c>~CON</c>) and from a name without its trailing dot (<c>a.~</c>). <c>~</c> is in no name, so no key is another's. An unnamed context (.NET-only:
+    /// upstream's <c>launch()</c> requires a name) takes the first <c>context-&lt;n&gt;</c> the test has not used.
+    /// </summary>
+    private MadeGuest Reserve(string? name)
+    {
+        lock (_gate)
+        {
+            var taken = name;
+            for (var count = 1; taken is null; count++)
+            {
+                var next = string.Create(CultureInfo.InvariantCulture, $"context-{count}");
+                if (!_names.Contains(next))
+                {
+                    taken = next;
+                }
+            }
+
+            if (!_names.Add(taken.ToLowerInvariant()))
+            {
+                throw new TestException(
+                    "INVALID_ARGUMENT",
+                    $"context.create() already used the name \"{taken}\" in this test (case does not tell two names apart): use a unique name even after CloseAsync()"
+                );
+            }
+
+            var stem = WindowsDeviceStem().IsMatch(taken) ? "~" + taken : taken;
+            return new MadeGuest(taken, stem.EndsWith('.') ? stem + "~" : stem);
+        }
+    }
+
+    [GeneratedRegex(
+        @"^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|\z)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: 2000
+    )]
+    private static partial Regex WindowsDeviceStem();
+
     /// <summary>What <c>create()</c> checked; <c>Options</c> holds the snapshot of the overrides, not the caller's object.</summary>
     private sealed record CheckedContext(string? Name, SessionTargetRuntime? Destination, ContextOptions Options);
 
     private async Task<Context> OpenGuardedAsync(
-        NamedContext made,
+        MadeGuest made,
         OwnedGuest guest,
         ContextOptions options,
         SessionTargetRuntime? destination
@@ -339,15 +236,14 @@ internal sealed class MadeContexts : IContextMaker
         }
         catch (Exception cause)
         {
-            // The engine may have recorded under the key of a context whose session opened, so its name stays taken. Nothing was recorded under any
-            // other's, so the next of its name takes that key: a retry keeps its recordings' keys from run to run.
-            if (guest.SessionOpened)
+            // The engine may have recorded under the name of a context whose session opened, so it stays taken. Nothing was recorded under any other's,
+            // so a retry takes it again (upstream's `if (!sessionOpened) names.delete(lower)`).
+            if (!guest.SessionOpened)
             {
-                made.Spend();
-            }
-            else
-            {
-                made.GiveBack();
+                lock (_gate)
+                {
+                    _names.Remove(made.Name.ToLowerInvariant());
+                }
             }
 
             guest.Failed(cause);
@@ -435,7 +331,7 @@ internal sealed class MadeContexts : IContextMaker
     }
 
     private async Task<Context> OpenAsync(
-        NamedContext made,
+        MadeGuest made,
         OwnedGuest guest,
         ContextOptions options,
         SessionTargetRuntime? destination
@@ -452,14 +348,14 @@ internal sealed class MadeContexts : IContextMaker
 
     /// <summary>Opens the context's one session on a handle of its own, and hands both to the attempt. Closes them itself when it fails.</summary>
     private async Task<Context> OpenSessionAsync(
-        NamedContext made,
+        MadeGuest made,
         HostOutput output,
         ContextOptions options,
         OwnedGuest guest,
         SessionTargetRuntime? destination
     )
     {
-        var (name, key) = (made.Name, made.Key);
+        var name = made.Name;
         var environment = _environment;
         if (destination is not null)
         {
@@ -573,12 +469,6 @@ internal sealed class MadeContexts : IContextMaker
                 finally
                 {
                     linked?.Dispose();
-
-                    // A context that was never handed out keeps or gives back its name by how far its opening got (OpenGuardedAsync).
-                    if (guest.Attached)
-                    {
-                        made.Release();
-                    }
                 }
             }
         }
@@ -664,7 +554,7 @@ internal sealed class MadeContexts : IContextMaker
                 .ConfigureAwait(false);
             var opened = attempt;
             // After the session opened, as upstream's `createCache`: a replay profile that fails leaves the context's name taken and its video kept.
-            opened.Session.CreateCache(() => _hosting.Cache(key, guest.Placed, destination, options.Overrides));
+            opened.Session.CreateCache(() => _hosting.Cache(name, guest.Placed, destination, options.Overrides));
             if (_failOnAppError() && !opened.Session.TargetSession.ReportsErrors)
             {
                 throw AppErrors.ContextReportsNoErrors(name, targetName, environment.EngineName);
