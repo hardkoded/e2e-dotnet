@@ -10,7 +10,7 @@ This repo is a community .NET port of [e2e-inc/e2e](https://github.com/e2e-inc/e
 | `src/E2E.Expo` | Expo Simulators, hosted simulators and emulators for `MobileEngine`, packed as `E2E.Expo` |
 | `src/E2E.GitHub` | The GitHub pull request comment reporter (`GitHubReporter`), packed as `E2E.GitHub` |
 | `src/E2E.Mobile` | Mobile engine: the snapshot model, locators, errors, the agent-device client, the device pool and providers, and the session over agent-device |
-| `src/E2E.MobileExperimental` | The experimental managed port of `@e2e-dev/mobile-experimental`: the driver core so far. Not published |
+| `src/E2E.MobileExperimental` | The experimental managed port of `@e2e-dev/mobile-experimental`: the driver core and the iOS screen reading so far. Not published |
 | `src/E2E.Acp` | The ACP step executor (`AcpExecutor`), packed as `E2E.Acp` |
 | `src/E2E.Decision` | Decision-model support: the decide call, the step-budget accounting, the decision executor, and the OpenAI Decisions API model, packed as `E2E.Decision` |
 | `src/E2E.Kernel` | Kernel hosted browsers for `WebEngineOptions.Browser`, packed as `E2E.Kernel` |

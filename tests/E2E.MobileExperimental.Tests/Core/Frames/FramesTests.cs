@@ -8,7 +8,7 @@ using CoreFrames = E2E.MobileExperimental.Core.Frames;
 
 namespace E2E.MobileExperimental.Tests.Core.Frames;
 
-/// <summary>Upstream's <c>frames/tests.rs</c>, without its JPEG test, which comes with the simulator backend (#4648).</summary>
+/// <summary>Upstream's <c>frames/tests.rs</c>, without its JPEG test, which comes with the simulator backend (#4734).</summary>
 public sealed class FramesTests
 {
     private const int Width = 400;

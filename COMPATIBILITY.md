@@ -420,13 +420,13 @@ Upstream's `--ai-trace` writes every model call of the run to `<output>/ai-trace
 
 `E2E.MobileExperimental` ports upstream's `@e2e-dev/mobile-experimental` (e2e-inc/e2e#4274) in slices (#4571). It is experimental, has no public API, and is not published until a test can use it.
 
-- Ported: the shared part of `crates/e2e-mobile-core` (`types.rs`, `driver.rs`, `call.rs`, `settle.rs`, `typing.rs`, `frames.rs`) and the address of an ADB server (`android/adb.rs` `Server`), as managed C#, and `driver.ts`, `errors.ts`, and the call cancellation of `addon.ts`.
+- Ported: the shared part of `crates/e2e-mobile-core` (`types.rs`, `driver.rs`, `call.rs`, `settle.rs`, `typing.rs`, `frames.rs`) and the address of an ADB server (`android/adb.rs` `Server`), and the screen reading of iOS (`facing.rs`, `ios_tree.rs`, `ios_sim/tree.rs`, with `upright` of `ios_sim/hid.rs` and `LinkPrompt` of `ios_sim/device.rs`), as managed C#, and `driver.ts`, `errors.ts`, and the call cancellation of `addon.ts`.
 - There is no Rust build, NAPI binding, or platform npm package: `crates/e2e-mobile-napi` and `loadNativeDriver` have no counterpart.
 - The claim of a device is the same file and lock that upstream uses (`~/.e2e/devices`), so a port run and an upstream run do not both drive one device.
-- A call that upstream's driver answers on another OS with `UNSUPPORTED_CAPABILITY` does so here too, and so does every backend that is not ported yet: Android (#4647), iOS simulators (#4648), iOS devices (#4649), and apksim (#4650). `Thumbnail::from_jpeg` comes with the simulator backend.
+- A call that upstream's driver answers on another OS with `UNSUPPORTED_CAPABILITY` does so here too, and so does every backend that is not ported yet: Android (#4647), iOS simulators (#4732, #4733, #4734, split from #4648), iOS devices (#4649), and apksim (#4650). `Thumbnail::from_jpeg` comes with the simulator backend (#4734), and the simulator's app state (`state/ios*.ts`) follows in #4735.
 - The engine follows in #4717 (engine, device, pool), #4718 (observation and locating), #4719 (actions, tools, video, doctor) and #4720 (app state).
 - Tests not ported: `wire_ts_is_what_these_types_say` (one definition of each shape, no `wire.ts`), and in `driver.test.ts` the `loadNativeDriver` rows (no native library).
-- Tests that come later: `a_jpeg_reads_at_an_eighth_of_its_size` (#4648); `a_simulator_that_is_not_there_fails_its_checks` (#4648); and, with the engine (#4717), the two `driver.test.ts` tests that send input through it ("cancels input pending in the native driver after %s", "cancels a hardware button press still pending when the input budget runs out") and `errors.test.ts`'s "driver failures through the engine".
+- Tests that come later: `a_jpeg_reads_at_an_eighth_of_its_size` (#4734); `a_simulator_that_is_not_there_fails_its_checks` (#4734); and, with the engine (#4717), the two `driver.test.ts` tests that send input through it ("cancels input pending in the native driver after %s", "cancels a hardware button press still pending when the input budget runs out") and `errors.test.ts`'s "driver failures through the engine".
 
 ## Upstream packages
 
