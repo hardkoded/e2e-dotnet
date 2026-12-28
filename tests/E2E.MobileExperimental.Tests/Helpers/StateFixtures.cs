@@ -105,6 +105,69 @@ public abstract class StateTestBase : IDisposable
 
 internal sealed record SimulatorLayout(string SimDataRoot, string DataDir, string? GroupDir, string KeychainPath);
 
+/// <summary>
+/// Stands for upstream's <c>bootStateHarness</c> and <c>endAttempt</c> until the engine is ported (#4789): the local storage backend under
+/// the state lifecycle, as the engine drives it. A read or a write is <c>handle.storage</c>'s; ending the attempt is <c>handle.dispose</c>.
+/// </summary>
+internal sealed class StateHarness : IStateLifecycleHost
+{
+    private readonly MobileStateLifecycle _lifecycle;
+    private readonly List<Task> _commands = [];
+    private readonly string _appId;
+
+    private StateHarness(IStorageBackend backend, string appId, string deviceId, string receiptDir)
+    {
+        _appId = appId;
+        _lifecycle = new MobileStateLifecycle(this);
+        _lifecycle.Attach(backend, new SlotTaintKey(receiptDir, deviceId));
+    }
+
+    public static StateHarness Boot(
+        string receiptDir,
+        IStateCommandRunner runner,
+        string deviceId = "UDID-1",
+        string appId = "com.example.app"
+    ) =>
+        new(
+            MobileState.CreateLocalStorageBackend(
+                Platform.Ios,
+                deviceId,
+                "simulator",
+                false,
+                _ => { },
+                new Dictionary<string, string?>(StringComparer.Ordinal),
+                runner
+            ),
+            appId,
+            deviceId,
+            receiptDir
+        );
+
+    public Task<EngineStorageData> GetAsync() => _lifecycle.CaptureAsync(StateFixtures.StateCall());
+
+    public Task SetAsync(EngineStorageData state) => _lifecycle.RestoreAsync(state, StateFixtures.StateCall());
+
+    public Task EndAttemptAsync() => _lifecycle.DrainAndScrubAsync(CancellationToken.None);
+
+    Task IStateLifecycleHost.TrackDeviceCommand(Task pending)
+    {
+        _commands.Add(pending);
+        return pending;
+    }
+
+    Task IStateLifecycleHost.SettleDeviceCommandsAsync(CancellationToken cancellationToken) =>
+        Task.WhenAll(_commands)
+            .ContinueWith(_ => { }, cancellationToken, TaskContinuationOptions.None, TaskScheduler.Default);
+
+    Task<T> IStateLifecycleHost.RunAppOperationAsync<T>(
+        CancellationToken cancellationToken,
+        string label,
+        Func<string, Task<T>> run
+    ) => run(_appId);
+
+    void IStateLifecycleHost.OnScreenMutated(string? closedApp) { }
+}
+
 /// <summary>One entry of <see cref="StateFixtures.MakeTar"/>. Upstream's <c>TestTarEntry</c>.</summary>
 internal sealed record TestTarEntry(
     string Name,
