@@ -56,7 +56,17 @@ internal static class WebDefinition
         await adapter.ProvisionAsync(options.ProjectRoot, options.Headed, options.Signal).ConfigureAwait(false);
         if (options.LeasesPerAttempt)
         {
-            return new EnginePrepareResult<WebResource>();
+            return new EnginePrepareResult<WebResource>
+            {
+                Workers =
+                [
+                    new WebResource(options.RunId, options.TargetName, 0, 1)
+                    {
+                        Env = options.Env ?? WebEngineAdapter.ProcessEnvironment(),
+                        LeasesPerAttempt = true,
+                    },
+                ],
+            };
         }
 
         // Two hosts of one target must never read each other's leases.
