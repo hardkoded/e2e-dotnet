@@ -592,23 +592,20 @@ internal sealed class MadeContexts : IContextMaker
                 : null;
             var openingSignal = linked?.Token ?? guest.Signal;
             var state = options.Storage is { } storage
-                ? await StorageBlob
-                    .RestoredStorageAsync(
-                        "context.create()",
-                        storage,
-                        Sessions.StorageIdentity(
-                            new SessionIdentity(
-                                targetName,
-                                environment.EngineName,
-                                environment.EngineVersion,
-                                environment.EnginePlatform,
-                                environment.AppIdentity ?? ""
-                            )
-                        ),
-                        targetName,
-                        openingSignal
-                    )
-                    .ConfigureAwait(false)
+                ? StorageBlob.RestoredStorage(
+                    "context.create()",
+                    storage,
+                    Sessions.StorageIdentity(
+                        new SessionIdentity(
+                            targetName,
+                            environment.EngineName,
+                            environment.EngineVersion,
+                            environment.EnginePlatform,
+                            environment.AppIdentity ?? ""
+                        )
+                    ),
+                    targetName
+                )
                 : null;
             // Made inside the try, so a factory that throws still frees the name and the output directory.
             // Upstream reads the engine's `sibling` for a second isolated host: the legacy handle declares it on its spec, and a v2 engine record on

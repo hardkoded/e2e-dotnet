@@ -64,7 +64,7 @@ public sealed class ArchiveValidationAndExtractionTests : StateTestBase
     }
 
     [Fact]
-    public void Counts_headers_and_padding_against_the_same_outer_tar_budget_on_save_and_restore()
+    public async Task Counts_headers_and_padding_against_the_same_outer_tar_budget_on_save_and_restore()
     {
         var files = Enumerable
             .Range(0, 1100)
@@ -72,29 +72,29 @@ public sealed class ArchiveValidationAndExtractionTests : StateTestBase
             .ToList();
         var limits = new SnapshotLimits { MaxUncompressedBytes = files.Count };
         var small = StateCodec.PackMobileStateBlob(Platform.Ios, "com.example.app", files.Take(3).ToList(), limits);
-        Assert.Equal(3, StateCodec.UnpackMobileStateBlob(small, limits).Files.Count);
+        Assert.Equal(3, (await StateCodec.UnpackMobileStateBlobAsync(small, limits)).Files.Count);
         var tooLarge = Refuses(() => StateCodec.PackMobileStateBlob(Platform.Ios, "com.example.app", files, limits));
         Assert.Equal("ENGINE_FAILURE", tooLarge.Code);
         Assert.Contains("archive exceeds", tooLarge.Message, StringComparison.Ordinal);
         var large = StateCodec.PackMobileStateBlob(Platform.Ios, "com.example.app", files);
-        var refused = Refuses(() => StateCodec.UnpackMobileStateBlob(large, limits));
+        var refused = await RefusesAsync(() => StateCodec.UnpackMobileStateBlobAsync(large, limits));
         Assert.Equal("INVALID_STATE", refused.Code);
         Assert.Contains("exceeds", refused.Message, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Refuses_a_second_compression_layer_before_tar_can_inflate_it()
+    public async Task Refuses_a_second_compression_layer_before_tar_can_inflate_it()
     {
         var state = StateCodec.PackMobileStateBlob(Platform.Android, "com.example.app", []);
-        var compressed = state.Data;
+        var compressed = await state.Data.ToArrayAsync();
         using var output = new MemoryStream();
         using (var gzip = new GZipStream(output, CompressionLevel.Optimal, leaveOpen: true))
         {
             gzip.Write(compressed);
         }
 
-        var nested = new EngineStorageData(output.ToArray());
-        var refused = Refuses(() => StateCodec.UnpackMobileStateBlob(nested));
+        var nested = new EngineStorageData(Blob.FromBytes(output.ToArray()));
+        var refused = await RefusesAsync(() => StateCodec.UnpackMobileStateBlobAsync(nested));
         Assert.Equal("INVALID_STATE", refused.Code);
         Assert.Contains("uncompressed tar", refused.Message, StringComparison.Ordinal);
         // The archive helpers also reject a compressed tar before returning their task.

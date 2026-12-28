@@ -91,19 +91,17 @@ internal static class StorageBlob
     /// Checked again as the engine restores it, upstream's <c>check</c>: a Blob that expires between the opening's check
     /// and the restore is refused there too, by <see cref="RestorableStorage"/> on the same Blob.
     /// </summary>
-    public static async Task<SavedSession> RestoredStorageAsync(
+    public static SavedSession RestoredStorage(
         string api,
         Blob storage,
         string identity,
         string targetName,
-        CancellationToken cancellationToken = default,
         TimeProvider? clock = null
     )
     {
         var secrets = RestorableStorage(api, storage, identity, targetName, clock);
-        var data = await storage.ToArrayAsync(cancellationToken).ConfigureAwait(false);
         var expiresAt = Facts.TryGetValue(storage, out var facts) ? facts.ExpiresAt : null;
-        return new SavedSession(new EngineStorageData(data, expiresAt), secrets)
+        return new SavedSession(new EngineStorageData(storage, expiresAt), secrets)
         {
             Check = () => RestorableStorage(api, storage, identity, targetName, clock),
         };

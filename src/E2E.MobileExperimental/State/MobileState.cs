@@ -73,7 +73,7 @@ internal static class MobileState
     {
         var runner = context.Runner ?? DefaultStateCommandRunner.Instance;
         AssertSafeAppId(context.AppId);
-        var data = ParseMobileAppState(storage, context.Platform, context.AppId);
+        var data = await ParseMobileAppStateAsync(storage, context.Platform, context.AppId).ConfigureAwait(false);
         if (data is IosAppStateData ios)
         {
             await IosState.RestoreIosStateAsync(ios, context, runner, signal).ConfigureAwait(false);
@@ -96,14 +96,14 @@ internal static class MobileState
     }
 
     /// <summary>Reads a saved session for the platform and app, refusing any other. Upstream's <c>parseMobileAppState</c>. The result is an <see cref="IosAppStateData"/> or an <see cref="AndroidAppStateData"/>.</summary>
-    public static object ParseMobileAppState(
+    public static async Task<object> ParseMobileAppStateAsync(
         EngineStorageData storage,
         Platform expectedPlatform,
         string expectedAppId,
         SnapshotLimits? limits = null
     )
     {
-        var (rawManifest, files) = StateCodec.UnpackMobileStateBlob(storage, limits);
+        var (rawManifest, files) = await StateCodec.UnpackMobileStateBlobAsync(storage, limits).ConfigureAwait(false);
         if (rawManifest is not JsonObject manifest)
         {
             throw Support.InvalidState("invalid mobile session state payload");

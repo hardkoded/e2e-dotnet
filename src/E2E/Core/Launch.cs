@@ -1094,16 +1094,13 @@ internal sealed class LaunchFamily
         {
             // Checked again past the engine's preparation, which can take long enough for a Blob to expire.
             var state = request.Storage is { } storage
-                ? await StorageBlob
-                    .RestoredStorageAsync(
-                        request.Api,
-                        storage,
-                        _config.StorageIdentity,
-                        _config.Target,
-                        linked.Token,
-                        _config.Options.Clock
-                    )
-                    .ConfigureAwait(false)
+                ? StorageBlob.RestoredStorage(
+                    request.Api,
+                    storage,
+                    _config.StorageIdentity,
+                    _config.Target,
+                    _config.Options.Clock
+                )
                 : null;
             own.Cache =
                 _config.Cache.Mode == CacheMode.Off

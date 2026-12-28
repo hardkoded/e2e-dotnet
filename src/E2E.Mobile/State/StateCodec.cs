@@ -165,23 +165,23 @@ internal static partial class StateCodec
             throw Failure("mobile session state exceeds the compressed session state limit");
         }
 
-        return new EngineStorageData(output.ToArray());
+        return new EngineStorageData(Blob.FromBytes(output.ToArray(), "application/gzip"));
     }
 
     /// <summary>Unpacks a saved blob into its manifest and files, bounded. Upstream's <c>unpackMobileStateBlob</c>.</summary>
-    public static (JsonNode? Manifest, Dictionary<string, byte[]> Files) UnpackMobileStateBlob(
+    public static async Task<(JsonNode? Manifest, Dictionary<string, byte[]> Files)> UnpackMobileStateBlobAsync(
         EngineStorageData state,
         SnapshotLimits? limits = null
     )
     {
         var maxUncompressed = limits?.MaxUncompressedBytes ?? MaxStateUncompressedBytes;
         var maxCompressed = limits?.MaxCompressedBytes ?? MaxStateCompressedBytes;
-        if (state.Data.Length == 0)
+        if (state.Data.Size == 0)
         {
             throw DeviceSupport.InvalidState("invalid mobile session state payload");
         }
 
-        if (state.Data.Length > maxCompressed)
+        if (state.Data.Size > maxCompressed)
         {
             throw DeviceSupport.InvalidState("mobile session state exceeds the compressed session state limit");
         }
@@ -190,7 +190,8 @@ internal static partial class StateCodec
         byte[] tar;
         try
         {
-            using var input = new MemoryStream(state.Data, writable: false);
+            var compressed = await state.Data.ToArrayAsync().ConfigureAwait(false);
+            using var input = new MemoryStream(compressed, writable: false);
             using var gunzip = new GZipStream(input, CompressionMode.Decompress);
             using var output = new MemoryStream();
             var buffer = new byte[81920];

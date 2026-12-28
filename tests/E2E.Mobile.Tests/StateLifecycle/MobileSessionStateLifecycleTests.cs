@@ -197,11 +197,13 @@ public sealed class MobileSessionStateLifecycleTests : StateTestBase
 
     private static EngineStorageData RawArchive(JsonNode manifest, params (string Name, string Content)[] extra) =>
         new(
-            Gzip(
-                MakeTar([
-                    TestTarEntry.File("manifest.json", manifest.ToJsonString()),
-                    .. extra.Select(e => TestTarEntry.File(e.Name, e.Content)),
-                ])
+            Blob.FromBytes(
+                Gzip(
+                    MakeTar([
+                        TestTarEntry.File("manifest.json", manifest.ToJsonString()),
+                        .. extra.Select(e => TestTarEntry.File(e.Name, e.Content)),
+                    ])
+                )
             )
         );
 
@@ -225,7 +227,7 @@ public sealed class MobileSessionStateLifecycleTests : StateTestBase
             };
         var badStates = new List<EngineStorageData>
         {
-            new("not gzip"u8.ToArray()),
+            new(Blob.FromBytes("not gzip"u8.ToArray())),
             RawArchive(Manifest("SECRET_FORMAT_SENTINEL_999", 1)),
             RawArchive(Manifest("mobile-app-state", 99)),
             RawArchive(Manifest("mobile-app-state", 1), ("container.tar", ""), ("secretKeyName.bin", "x")),

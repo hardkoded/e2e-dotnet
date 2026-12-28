@@ -385,7 +385,16 @@ public static class EngineSessionFactory
                     Call<EngineStorageData>(
                         operation,
                         "state capture",
-                        Live?.Storage?.Get is { } get ? () => get(Of(operation)) : null
+                        Live?.Storage?.Get is { } get
+                            ? async () =>
+                                await InMemoryAsync(
+                                        EngineResults.CheckStorage(
+                                            await get(Of(operation)).ConfigureAwait(false),
+                                            _engineName
+                                        )
+                                    )
+                                    .ConfigureAwait(false)
+                            : null
                     )
                 : null;
             RestoreState = _engine?.Storage is not null
@@ -416,6 +425,16 @@ public static class EngineSessionFactory
         public bool DomClasses => _engine?.DomClasses == true;
 
         public bool MeasuresViewport => _engine?.MeasureViewportIntersection is not null;
+
+        /// <summary>
+        /// Saved state read into memory: an engine's file may not outlive the handle, and each read is a Blob of its own, which its facts
+        /// are kept on. Upstream's <c>inMemory</c>.
+        /// </summary>
+        private static async Task<EngineStorageData> InMemoryAsync(EngineStorageData state) =>
+            state with
+            {
+                Data = Blob.FromBytes(await state.Data.ToArrayAsync().ConfigureAwait(false), state.Data.Type),
+            };
 
         /// <summary>
         /// The call an engine hears for one operation: upstream builds an <c>EngineCall</c> per call (<c>engineCall</c>, <c>engine/timing.ts</c>), with the

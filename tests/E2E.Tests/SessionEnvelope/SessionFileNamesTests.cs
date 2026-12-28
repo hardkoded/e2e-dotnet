@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 using System.Text.Json.Nodes;
+using E2E.Engine;
 
 namespace E2E.Tests.SessionEnvelope;
 
@@ -12,11 +13,14 @@ public sealed class SessionFileNamesTests : SessionEnvelopeKit
     /// <summary>A session whose payload names the pair that produced it.</summary>
     private static SavedSession StateFor(string targetId, string name) =>
         new(
-            new EngineStorageData(Encoded(new JsonObject { ["pair"] = $"{targetId}/{name}" }.ToJsonString())),
+            new EngineStorageData(
+                Blob.FromBytes(Encoded(new JsonObject { ["pair"] = $"{targetId}/{name}" }.ToJsonString()))
+            ),
             NoSecrets
         );
 
-    private static string Pair(SavedSession loaded) => (string)Decoded(loaded.State.Data)!["pair"]!;
+    private static async Task<string> Pair(SavedSession loaded) =>
+        (string)Decoded(await loaded.State.Data.ToArrayAsync())!["pair"]!;
 
     [Fact]
     public async Task Keeps_two_pairs_whose_joined_names_collide_apart()
@@ -28,8 +32,8 @@ public sealed class SessionFileNamesTests : SessionEnvelopeKit
         {
             await store.SaveAsync("c", first, StateFor("a--b", "c"));
             await store.SaveAsync("b--c", second, StateFor("a", "b--c"));
-            Assert.Equal("a--b/c", Pair(await store.LoadAsync("c", first)));
-            Assert.Equal("a/b--c", Pair(await store.LoadAsync("b--c", second)));
+            Assert.Equal("a--b/c", await Pair(await store.LoadAsync("c", first)));
+            Assert.Equal("a/b--c", await Pair(await store.LoadAsync("b--c", second)));
         }
         finally
         {
@@ -47,8 +51,8 @@ public sealed class SessionFileNamesTests : SessionEnvelopeKit
         {
             await store.SaveAsync("c", first, StateFor("a.b", "c"));
             await store.SaveAsync("c", second, StateFor("a-b", "c"));
-            Assert.Equal("a.b/c", Pair(await store.LoadAsync("c", first)));
-            Assert.Equal("a-b/c", Pair(await store.LoadAsync("c", second)));
+            Assert.Equal("a.b/c", await Pair(await store.LoadAsync("c", first)));
+            Assert.Equal("a-b/c", await Pair(await store.LoadAsync("c", second)));
         }
         finally
         {
@@ -75,8 +79,8 @@ public sealed class SessionFileNamesTests : SessionEnvelopeKit
                 Assert.True(System.Text.Encoding.UTF8.GetByteCount(Path.GetFileName(file)) < 200);
             }
 
-            Assert.Equal($"{longTarget}/{longName}", Pair(await store.LoadAsync(longName, wide)));
-            Assert.Equal($"{longTarget}x/{longName}", Pair(await store.LoadAsync(longName, twin)));
+            Assert.Equal($"{longTarget}/{longName}", await Pair(await store.LoadAsync(longName, wide)));
+            Assert.Equal($"{longTarget}x/{longName}", await Pair(await store.LoadAsync(longName, twin)));
         }
         finally
         {
@@ -101,7 +105,7 @@ public sealed class SessionFileNamesTests : SessionEnvelopeKit
             }
 
             Assert.Equal([runId], Directory.GetFileSystemEntries(root).Select(Path.GetFileName));
-            Assert.Equal("../../escape/..", Pair(await store.LoadAsync("..", hostile)));
+            Assert.Equal("../../escape/..", await Pair(await store.LoadAsync("..", hostile)));
         }
         finally
         {

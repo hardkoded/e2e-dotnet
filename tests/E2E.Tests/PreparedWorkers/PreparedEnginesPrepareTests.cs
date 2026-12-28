@@ -32,7 +32,7 @@ public sealed class PreparedEnginesPrepareTests
             TargetName = "web",
             ProjectRoot = "/tmp/project",
             MaxWorkers = maxWorkers,
-            OnNotice = notice ?? (_ => { }),
+            OnEvent = line => notice?.Invoke(line.Message),
         };
 
     [Fact]

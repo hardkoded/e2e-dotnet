@@ -32,7 +32,7 @@ public sealed class AgentDeviceDaemonStartTests
             App = new EngineAppInfo { BundleId = "Settings" },
             Env = new Dictionary<string, string?>(),
             Headed = false,
-            Log = _ => { },
+            OnEvent = _ => { },
         };
 
     [Fact]
@@ -154,7 +154,7 @@ public sealed class AgentDeviceDaemonStartTests
                 {
                     ProjectRoot = Harness.ProjectRoot,
                     Signal = controller.Token,
-                    OnNotice = _ => { },
+                    OnEvent = _ => { },
                 }
             ),
             _ => throw new ArgumentOutOfRangeException(nameof(step)),

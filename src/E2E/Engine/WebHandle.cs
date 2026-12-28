@@ -58,7 +58,9 @@ internal sealed class WebHandle
                         ProjectRoot = start.ProjectRoot,
                         Headed = start.Headed,
                         // Lines of the handle's own start and lease are its `notice` events, as upstream's `leaseLog`.
-                        Log = emit is null ? start.OnNotice : line => emit(new EngineEvent.Notice(line)),
+                        Log = emit is null
+                            ? line => start.OnEvent(new EngineEvent.Notice(line))
+                            : line => emit(new EngineEvent.Notice(line)),
                         Permissions = start.App?.Permissions,
                         AllPermissions = start.App?.AllPermissions ?? false,
                         BasicAuth = open.BasicAuth,

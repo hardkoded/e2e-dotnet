@@ -43,7 +43,7 @@ public sealed class StateArchiveTests : StateTestBase
     }
 
     [Fact]
-    public void Reads_the_last_of_two_equal_keys_in_a_manifest()
+    public async Task Reads_the_last_of_two_equal_keys_in_a_manifest()
     {
         var manifest = Encoding.UTF8.GetBytes(
             """{"format":"mobile-app-state","version":1,"platform":"ios","platform":"android","appId":"com.example.app"}"""
@@ -62,8 +62,8 @@ public sealed class StateArchiveTests : StateTestBase
             gzip.Write(tar);
         }
 
-        var state = MobileState.ParseMobileAppState(
-            new EngineStorageData(output.ToArray()),
+        var state = await MobileState.ParseMobileAppStateAsync(
+            new EngineStorageData(Blob.FromBytes(output.ToArray())),
             Platform.Android,
             "com.example.app"
         );

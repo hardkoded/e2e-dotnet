@@ -380,8 +380,10 @@ public sealed class SurfaceLifecycleTests
 
     private static EngineStorageData StorageData() =>
         new(
-            Encoding.UTF8.GetBytes(
-                """{"format":"playwright-storage-state","version":2,"state":{"cookies":[],"origins":[]}}"""
+            Blob.FromBytes(
+                Encoding.UTF8.GetBytes(
+                    """{"format":"playwright-storage-state","version":2,"state":{"cookies":[],"origins":[]}}"""
+                )
             )
         );
 

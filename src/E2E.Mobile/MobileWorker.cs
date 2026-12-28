@@ -42,7 +42,7 @@ internal static class MobileWorker
                     Env = env,
                     App = options.App,
                     Headed = options.Headed,
-                    Log = options.OnNotice,
+                    Log = line => options.OnEvent(new EngineEvent.Notice(line)),
                     Signal = options.Signal,
                     ReservedResources = options.ReservedResources,
                     Overrides = options.Overrides,
@@ -78,7 +78,7 @@ internal static class MobileWorker
                         HostId = hostId,
                         Env = env,
                         CleanupTimeout = dispose.Timeout ?? E2EDefaults.CleanupTimeout,
-                        Log = options.OnNotice,
+                        Log = line => options.OnEvent(new EngineEvent.Notice(line)),
                         Signal = dispose.Signal,
                     },
                     dispose.Signal
@@ -115,7 +115,7 @@ internal static class MobileWorker
             Headed = options.Headed,
             ProjectRoot = options.ProjectRoot,
             App = options.App,
-            Log = options.OnNotice,
+            Log = line => options.OnEvent(new EngineEvent.Notice(line)),
             GetReservedResources = options.GetReservedResources,
             Signal = options.Signal,
         };

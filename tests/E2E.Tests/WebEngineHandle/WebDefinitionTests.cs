@@ -182,7 +182,7 @@ public sealed class WebDefinitionTests
     public async Task A_worker_opens_isolated_handles_and_refuses_one_once_it_is_disposed()
     {
         var engine = WebDefinition.DefineWebEngine(Headless);
-        var worker = await engine.Start!(new EngineStartOptions<WebResource> { OnNotice = _ => { } });
+        var worker = await engine.Start!(new EngineStartOptions<WebResource> { OnEvent = _ => { } });
         EngineSessionHandle first;
         try
         {
@@ -268,7 +268,7 @@ public sealed class WebDefinitionTests
             Assert.Empty(dialer.Endpoints);
 
             var started = await engine.Start!(
-                new EngineStartOptions<WebResource> { Worker = workers[1], OnNotice = _ => { } }
+                new EngineStartOptions<WebResource> { Worker = workers[1], OnEvent = _ => { } }
             );
             try
             {
@@ -326,11 +326,7 @@ public sealed class WebDefinitionTests
 
         var refused = await Assert.ThrowsAsync<EngineException>(() =>
             engine.Start!(
-                new EngineStartOptions<WebResource>
-                {
-                    Worker = new WebResource("run", "web", 0, 1),
-                    OnNotice = _ => { },
-                }
+                new EngineStartOptions<WebResource> { Worker = new WebResource("run", "web", 0, 1), OnEvent = _ => { } }
             )
         );
 
@@ -338,7 +334,7 @@ public sealed class WebDefinitionTests
         Assert.Contains("worker slot 0 has no browser \"toy-cloud\" leased", refused.Message, StringComparison.Ordinal);
 
         var missing = await Assert.ThrowsAsync<EngineException>(() =>
-            engine.Start!(new EngineStartOptions<WebResource> { OnNotice = _ => { } })
+            engine.Start!(new EngineStartOptions<WebResource> { OnEvent = _ => { } })
         );
         Assert.Contains(
             "browser provider \"toy-cloud\" prepared nothing for this worker",
@@ -355,7 +351,7 @@ public sealed class WebDefinitionTests
         )
         {
             var unreadable = await Assert.ThrowsAsync<EngineException>(() =>
-                engine.Start!(new EngineStartOptions<WebResource> { Worker = invalid, OnNotice = _ => { } })
+                engine.Start!(new EngineStartOptions<WebResource> { Worker = invalid, OnEvent = _ => { } })
             );
             Assert.Contains(
                 "browser provider \"toy-cloud\" prepared nothing for this worker",
@@ -495,6 +491,6 @@ public sealed class WebDefinitionTests
             RunId = "run",
             TargetName = "web",
             MaxWorkers = 2,
-            OnNotice = _ => { },
+            OnEvent = _ => { },
         };
 }

@@ -201,7 +201,9 @@ public sealed class RoundTripFixture : SessionFixtureBase
         await Assert.That(Spy.Captured).Count().IsEqualTo(1);
         await Assert.That(Spy.Restored).Count().IsEqualTo(1);
         await Assert
-            .That((string?)JsonNode.Parse(Encoding.UTF8.GetString(Spy.Restored[0].Data))!["format"])
+            .That(
+                (string?)JsonNode.Parse(Encoding.UTF8.GetString(await Spy.Restored[0].Data.ToArrayAsync()))!["format"]
+            )
             .IsEqualTo("playwright-storage-state");
     }
 }

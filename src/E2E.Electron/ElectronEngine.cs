@@ -52,7 +52,7 @@ public static class ElectronEngine
                         prepare.ProjectRoot ?? Directory.GetCurrentDirectory(),
                         resolved.ExecutablePath,
                         EnvironmentVariables(),
-                        prepare.OnNotice,
+                        line => prepare.OnEvent(new EngineEvent.Notice(line)),
                         prepare.Signal
                     )
                     .ConfigureAwait(false);
@@ -85,7 +85,7 @@ public static class ElectronEngine
                     Headed = start.Headed,
                     ProjectRoot = start.ProjectRoot ?? Directory.GetCurrentDirectory(),
                     App = start.App ?? new EngineAppInfo(),
-                    Log = start.OnNotice,
+                    Log = line => start.OnEvent(new EngineEvent.Notice(line)),
                     Signal = start.Signal,
                 }
             )

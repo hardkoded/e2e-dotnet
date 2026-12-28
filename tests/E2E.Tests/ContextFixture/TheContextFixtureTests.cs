@@ -39,7 +39,7 @@ public sealed class TheContextFixtureTests
             await stream.CopyToAsync(read);
         }
 
-        Assert.Equal([read.ToArray()], windowed.Fake.RestoredStates.Select(state => state.Data));
+        Assert.Equal(read.ToArray(), await Assert.Single(windowed.Fake.RestoredStates).Data.ToArrayAsync());
         await context.Storage.ClearAsync();
 
         Assert.Equal(

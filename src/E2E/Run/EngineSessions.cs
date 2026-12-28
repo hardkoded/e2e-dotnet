@@ -387,7 +387,7 @@ internal sealed class EngineSessions
                                 }
                                 : null,
                             Signal = signal,
-                            OnNotice = line => _options.OnNotice?.Invoke(line),
+                            OnEvent = notice => _options.OnNotice?.Invoke(notice.Message),
                         }
                     )
                     .ConfigureAwait(false);
