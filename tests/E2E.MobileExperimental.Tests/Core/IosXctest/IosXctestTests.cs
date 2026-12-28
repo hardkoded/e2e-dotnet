@@ -153,10 +153,15 @@ public sealed class IosXctestTests : IDisposable
         // What failed on the runner's thread, which would end the test host if it were thrown there.
         private volatile Exception? _failure;
 
+        private readonly Thread _serving;
+        private readonly Lock _turn = new();
+        private Socket? _client;
+        private bool _closed;
+
         /// <summary>Serves one client after another. <paramref name="answer"/> gets each request and how many came before it.</summary>
         public Runner(Func<JsonObject, int, Answer> answer)
         {
-            new Thread(() =>
+            _serving = new Thread(() =>
             {
                 var count = 0;
                 while (true)
@@ -169,6 +174,17 @@ public sealed class IosXctestTests : IDisposable
                     catch (Exception error) when (error is SocketException or InvalidOperationException)
                     {
                         return;
+                    }
+
+                    lock (_turn)
+                    {
+                        if (_closed)
+                        {
+                            client.Dispose();
+                            return;
+                        }
+
+                        _client = client.Client;
                     }
 
                     try
@@ -185,7 +201,8 @@ public sealed class IosXctestTests : IDisposable
             })
             {
                 IsBackground = true,
-            }.Start();
+            };
+            _serving.Start();
         }
 
         public Link Link() => LinkTo(_listener);
@@ -221,7 +238,22 @@ public sealed class IosXctestTests : IDisposable
 
         public void Dispose()
         {
+            lock (_turn)
+            {
+                _closed = true;
+                try
+                {
+                    // Its next read ends, so the thread does too, and has said what failed by then.
+                    _client?.Shutdown(SocketShutdown.Both);
+                }
+                catch (Exception error) when (error is SocketException or ObjectDisposedException)
+                {
+                    // That client is gone already.
+                }
+            }
+
             _listener.Dispose();
+            Assert.True(_serving.Join(TimeSpan.FromSeconds(30)), "the runner did not stop");
             Assert.True(_failure is null, $"the runner failed: {_failure}");
         }
     }
