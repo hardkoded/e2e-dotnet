@@ -116,7 +116,8 @@ public sealed class SelectorElementsTests
         await using var session = await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new WebEngineAdapter(headless: true)),
+                Definition = EngineDefinitions.Of(WebEngine.Create(new WebEngineOptions { Headless = true })),
+                HookApp = HookApps.At(site.Url),
                 Model = new ScriptedModel(_ => ModelResponses.Done("passed", "unused")),
                 BaseUrl = site.Url,
                 TestTitle = "selector elements",

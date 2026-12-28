@@ -11,8 +11,7 @@ namespace E2E.Tests.ReporterStress;
 
 /// <summary>
 /// Upstream's <c>describe('reporters of every kind in one run')</c> (<c>reporter-stress.test.ts</c>), which drives <c>e2e run</c>. Not ported,
-/// since the port has no runner command: "runs hostile reporters beside list without changing the outcome, the report, or what a healthy
-/// reporter sees", "refuses two interactive reporters, and an object with only a hook the contract dropped", and "runs fifty reporters at
+/// since the port has no runner command: "refuses two interactive reporters, and an object with only a hook the contract dropped", and "runs fifty reporters at
 /// once, each seeing the same stream".
 /// </summary>
 [Collection(nameof(ConsoleCollection))]
@@ -22,9 +21,155 @@ public sealed class ReportersOfEveryKindInOneRunTests
 
     private const int Lines = 120;
 
-    /// <summary>Partial: the port's reporters have no <c>onSummary</c> (#4757), so there is no document on stdout.</summary>
+    /// <summary>
+    /// Partial: no <c>list</c> reporter in this project, so none of its summary; no async <c>onEvent</c>, thrown string, result that is not an array,
+    /// or assignment to an event, none of which C# can write; and one test where upstream runs two and skips a third.
+    /// </summary>
     [Fact]
-    public async Task Partial_Lets_reporters_print_from_onEvent_timers_onRunFinished_and_onSummary_without_feeding_themselves_leaking_a_secret_or_touching_stdout_but_for_a_document()
+    public async Task Partial_Runs_hostile_reporters_beside_list_without_changing_the_outcome_the_report_or_what_a_healthy_reporter_sees()
+    {
+        var witnessed = new ConcurrentQueue<RunEvent>();
+        var counts = new ConcurrentDictionary<Type, int>();
+        var written = "";
+        var content = "";
+        var clobbered = "";
+        var counting = new ActingReporter(
+            "counting",
+            runEvent => counts.AddOrUpdate(runEvent.Fact.GetType(), 1, (_, count) => count + 1),
+            reportFiles: run =>
+            {
+                written = Path.Combine(run.ProjectRoot, "counts.json");
+                return
+                [
+                    new ReportFileRequest(
+                        "counts.json",
+                        string.Join(
+                            ' ',
+                            new[]
+                            {
+                                typeof(RunStartedEvent),
+                                typeof(CollectedEvent),
+                                typeof(TestStartedEvent),
+                                typeof(TestFinishedEvent),
+                                typeof(RunFinishedEvent),
+                            }.Select(type => counts.GetValueOrDefault(type))
+                        )
+                            + " "
+                            + run.Status.ToString().ToLowerInvariant(),
+                        "Counts"
+                    ),
+                ];
+            }
+        );
+        Reporter[] hostile =
+        [
+            new ActingReporter("throws-first", _ => throw new InvalidOperationException("first event")),
+            new ActingReporter("throws-on-output", runEvent =>
+            {
+                if (runEvent.Fact is OutputEvent)
+                {
+                    throw new InvalidOperationException("no output please");
+                }
+            }),
+            new ActingReporter("bad-files", reportFiles: _ => throw new InvalidOperationException("no files")),
+            new ActingReporter("junk-files", reportFiles: _ => [new ReportFileRequest("", "junk")]),
+            new ActingReporter("clobbers-report", reportFiles: run =>
+            {
+                clobbered = run.ReportPath;
+                return [new ReportFileRequest(run.ReportPath, "clobbered")];
+            }),
+            new ActingReporter("junk-rows", rows: () =>
+                Task.FromResult<IReadOnlyList<ReporterSummaryRow>?>([
+                    new ReporterSummaryRow("Kept", "yes"),
+                    new ReporterSummaryRow("no text", ""),
+                    null!,
+                ])
+            ),
+            new ActingReporter("rejects-finish", rows: async () =>
+            {
+                await Task.Yield();
+                throw new InvalidOperationException("upload failed");
+            }),
+            new ActingReporter("throws-summary", onSummary: (_, _) =>
+                throw new InvalidOperationException("summary broke")
+            ),
+            new ActingReporter("rejects-summary", onSummary: async (_, _) =>
+            {
+                await Task.Yield();
+                throw new InvalidOperationException("summary rejected");
+            }),
+        ];
+        var witness = new ActingReporter("witness", witnessed.Enqueue);
+
+        var (outcome, stdout, stderr) = await ReportedRun.RunAsync(
+            [counting, .. hostile, witness],
+            Token,
+            async session =>
+            {
+                await PrintLines(session);
+                Console.Write("half a line, ");
+                Console.Write("finished\n");
+            },
+            () =>
+            {
+                content = File.ReadAllText(written);
+                return Task.CompletedTask;
+            },
+            endsAgain: false
+        );
+
+        Assert.Equal(E2E.RunStatus.Passed, outcome.Status);
+        Assert.Equal(E2E.ReportRunStatus.Passed, outcome.Report.Run.Status);
+        var warnings = (stdout + "\n" + stderr)
+            .Split('\n')
+            .Select(line => line.TrimEnd('\r'))
+            .Where(line => line.StartsWith("e2e: reporter ", StringComparison.Ordinal))
+            .ToList();
+        foreach (
+            var expected in (string[])
+                [
+                    "e2e: reporter \"throws-first\" threw on run-started: first event; ignoring it for the rest of the run",
+                    "e2e: reporter \"throws-on-output\" threw on output: no output please; ignoring it for the rest of the run",
+                    "e2e: reporter \"bad-files\" failed: no files",
+                    "e2e: reporter \"junk-files\" returned something other than report files; wrote none",
+                    "e2e: reporter \"junk-rows\" returned 2 row(s) without a label and text; dropped",
+                    "e2e: reporter \"rejects-finish\" failed: upload failed",
+                    "e2e: reporter \"throws-summary\" threw in onSummary: summary broke",
+                    "e2e: reporter \"rejects-summary\" threw in onSummary: summary rejected",
+                ]
+        )
+        {
+            Assert.Single(warnings, line => line == expected);
+        }
+
+        Assert.Contains(warnings, line =>
+            line.StartsWith("e2e: reporter \"clobbers-report\" cannot write", StringComparison.Ordinal)
+        );
+        Assert.NotEmpty(clobbered);
+        Assert.Equal("1 1 1 1 1 passed", content);
+        Assert.Equal(1, outcome.Report.Run.Summary.Passed);
+        Assert.Contains("Counts  counts.json", stdout, StringComparison.Ordinal);
+        Assert.Contains("Kept  yes", stdout, StringComparison.Ordinal);
+
+        var seqs = witnessed.Select(runEvent => runEvent.Seq).ToList();
+        Assert.Equal(seqs.Order(), seqs);
+        Assert.IsType<RunStartedEvent>(witnessed.First().Fact);
+        var printed = string.Concat(
+            witnessed
+                .Select(runEvent => runEvent.Fact)
+                .OfType<OutputEvent>()
+                .Where(said => said.Pair is not null)
+                .Select(said => said.Text)
+        );
+        Assert.Equal(
+            Enumerable.Range(0, Lines).Select(line => $"line {line}"),
+            printed.Split('\n').Where(line => line.StartsWith("line ", StringComparison.Ordinal))
+        );
+        Assert.Contains("half a line, finished\n", printed, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Lets_reporters_print_from_onEvent_timers_onRunFinished_and_onSummary_without_feeding_themselves_leaking_a_secret_or_touching_stdout_but_for_a_document()
     {
         var witnessed = new ConcurrentQueue<OutputEvent>();
         var later = new ConcurrentBag<Task>();
@@ -54,18 +199,26 @@ public sealed class ReportersOfEveryKindInOneRunTests
                 later.Add(Task.Run(() => Console.WriteLine($"later {Token}")));
             }
         });
-        var echoFinish = new ActingReporter("echo-finish", onRunFinished: () =>
-            Console.WriteLine($"finishing {Token}")
+        var echoFinish = new ActingReporter(
+            "echo-finish",
+            onRunFinished: () => Console.WriteLine($"finishing {Token}"),
+            onSummary: (rows, run) =>
+            {
+                Console.Out.Write($"DOCUMENT {run.Status.ToString().ToLowerInvariant()} {rows.Count}\n");
+                return Task.CompletedTask;
+            }
         );
 
         var (outcome, stdout, stderr) = await ReportedRun.RunAsync(
             [witness, echo, echoOutput, echoLater, echoFinish],
             Token,
             PrintLines,
-            () => Task.WhenAll(later)
+            () => Task.WhenAll(later),
+            ownsStreams: true
         );
 
         Assert.Equal(E2E.RunStatus.Passed, outcome.Status);
+        Assert.Matches(@"^DOCUMENT passed \d+\n\z", stdout);
         var output = stdout + "\n" + stderr;
         Assert.DoesNotContain(Token, output, StringComparison.Ordinal);
         Assert.Contains("finishing <secret:apiToken>", output, StringComparison.Ordinal);

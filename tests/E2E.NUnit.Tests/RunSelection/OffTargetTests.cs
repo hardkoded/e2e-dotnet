@@ -264,6 +264,14 @@ public sealed class OffTargetTests
     }
 
     [Test]
+    public async Task Places_a_test_of_a_generic_fixture_on_every_target_its_type_arguments_name()
+    {
+        var discovered = await Placed(typeof(GenericTargetFixture<>));
+
+        Assert.That(discovered.Select(test => test.Target?.Name), Is.EquivalentTo(new[] { "web", "other" }));
+    }
+
+    [Test]
     public async Task Places_a_derived_fixture_by_its_own_arguments_alone()
     {
         var discovered = await Placed(typeof(DerivedTargetFixture));

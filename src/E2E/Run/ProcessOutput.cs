@@ -16,7 +16,10 @@ internal enum OutputPassing
     /// <summary>A reporter handed output (upstream's <c>redacted</c>): redacted, and told to viewers only, so it is never handed back to it.</summary>
     Redacted,
 
-    /// <summary>A reporter's hooks once the run is over: redacted, and printed without an event.</summary>
+    /// <summary>A reporter's <c>reportFiles</c> and <c>onRunFinished</c>, once the run is over: redacted, and printed without an event, on stderr in a run that owns its streams.</summary>
+    Finishing,
+
+    /// <summary>A reporter printing its summary (upstream's <c>printed</c>): redacted, and printed without an event, on the stream it was written to.</summary>
     Printed,
 
     /// <summary>An interactive reporter showing the run, which prints what the runner already redacted.</summary>
@@ -100,6 +103,9 @@ internal sealed class RunnerOutput : IDisposable
         var configured = Redactor.For(secrets);
         return new RunnerOutput(() => configured, ownsStreams, claims: false);
     }
+
+    /// <summary>A line of the runner's own with the claim's secrets out, as upstream's claimed stderr writes it.</summary>
+    public string Redact(string text) => _secrets().Redact(text);
 
     /// <summary>Puts the flow in a scope of <paramref name="passing"/> until the result is disposed (upstream's <c>passingAs</c>).</summary>
     public IDisposable PassingAs(OutputPassing passing)
@@ -193,7 +199,7 @@ internal sealed class RunnerOutput : IDisposable
             return;
         }
 
-        if (!over && passing != OutputPassing.Printed)
+        if (!over && passing is not (OutputPassing.Finishing or OutputPassing.Printed))
         {
             // Delivered outside this scope, so what a sink prints of it is not the runner's in turn.
             var scope = Passings.Value;
@@ -208,22 +214,23 @@ internal sealed class RunnerOutput : IDisposable
             }
         }
 
+        // Upstream's `leaveStdout`: during a run stdout holds only what a reporter prints there, from `onSummary`.
+        var toStderr = owned && passing != OutputPassing.Printed && (over || passing == OutputPassing.Finishing);
         try
         {
-            if (!owned)
+            if (!owned || passing == OutputPassing.Printed)
             {
                 OutputCapture.Print(to, text);
             }
-            else if (over || passing == OutputPassing.Printed)
+            else if (toStderr)
             {
-                // Upstream's `leaveStdout`: during a run stdout holds only what a reporter prints there.
                 OutputCapture.Error.Write(text);
             }
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException)
         {
             // .NET-only: a framework closes a test's writer when the test ends, so text held for it goes to stderr, redacted like the rest.
-            PrintFallback(text, alreadyStderr: owned);
+            PrintFallback(text, alreadyStderr: toStderr);
         }
     }
 

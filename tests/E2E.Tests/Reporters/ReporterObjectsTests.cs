@@ -5,6 +5,7 @@
 using System.Text.Json.Nodes;
 using E2E.Internal;
 using E2E.Reports;
+using E2E.Tests.RunUserOutput;
 using E2E.Tests.ScreenTree;
 
 namespace E2E.Tests.Reporters;
@@ -13,7 +14,7 @@ namespace E2E.Tests.Reporters;
 /// Upstream's <c>describe('reporter objects')</c> (<c>tests/integration/reporters.test.ts</c>). The port has no runner: a run is what the run fixtures drive,
 /// so each test starts a run, runs a passing test as a session over a fake engine, and ends the run (see <see cref="ReporterRunKit"/>). Not ported: the
 /// <c>scalar</c> reporter of the third <c>it</c>, whose <c>onRunFinished</c> answers with something other than rows (untyped JavaScript); a C# reporter
-/// returns a list of <see cref="ReporterSummaryRow"/> or nothing, so the case cannot be written. Not ported: the <c>onSummary</c> one, since the port has no <c>onSummary</c> hook, and the quiet-run one, since the port has no quiet run.
+/// returns a list of <see cref="ReporterSummaryRow"/> or nothing, so the case cannot be written. Not ported: the quiet-run one, since the port has no quiet run.
 /// </summary>
 [Collection(nameof(ConsoleCollection))]
 public sealed class ReporterObjectsTests : IDisposable
@@ -197,6 +198,39 @@ public sealed class ReporterObjectsTests : IDisposable
         Assert.True(stuck.Waited >= TimeSpan.FromMilliseconds(4_500), stuck.Waited.ToString());
         Assert.True(stuck.Waited < TimeSpan.FromSeconds(30), stuck.Waited.ToString());
         Assert.True(stuck.Aborted);
+    }
+
+    /// <summary>The built-in <c>ctrf</c> reporter stands for upstream's <c>junit</c>, which the port does not have.</summary>
+    [Fact]
+    public async Task Hands_every_onSummary_the_rows_of_every_report_file_and_onRunFinished_in_reporters_order()
+    {
+        var seen = new Dictionary<string, IReadOnlyList<ReporterSummaryRow>>();
+        ActingReporter Summary(string name) => new(name, onSummary: (rows, run) =>
+            {
+                // The process holds the report of every run its tests wrote.
+                if (run.ArtifactsRoot == _kit.Results)
+                {
+                    seen[name] = rows;
+                }
+
+                return Task.CompletedTask;
+            });
+        var uploading = new RecordingReporter { Label = "uploading" };
+
+        var (finished, _) = await _kit.RunAsync(
+            [Summary("socket"), new CtrfReporter(), uploading, Summary("overlay")],
+            Runner.ReporterTimeout
+        );
+
+        Assert.Equal(0, finished.ExitCode);
+        ReporterSummaryRow[] rows =
+        [
+            new("CTRF", Path.GetRelativePath(finished.ProjectRoot, Path.Combine(finished.OutputDir, "ctrf.json"))),
+            new("Results", "https://example.test/runs/1"),
+        ];
+        Assert.Equal(["overlay", "socket"], seen.Keys.Order());
+        Assert.Equal(rows, seen["socket"]);
+        Assert.Equal(rows, seen["overlay"]);
     }
 
     [Fact]
