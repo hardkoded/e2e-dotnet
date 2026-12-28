@@ -10,6 +10,7 @@ This repo is a community .NET port of [e2e-inc/e2e](https://github.com/e2e-inc/e
 | `src/E2E.Expo` | Expo Simulators, hosted simulators and emulators for `MobileEngine`, packed as `E2E.Expo` |
 | `src/E2E.GitHub` | The GitHub pull request comment reporter (`GitHubReporter`), packed as `E2E.GitHub` |
 | `src/E2E.Mobile` | Mobile engine: the snapshot model, locators, errors, the agent-device client, the device pool and providers, and the session over agent-device |
+| `src/E2E.MobileExperimental` | The experimental managed port of `@e2e-dev/mobile-experimental`: the driver core so far. Not published |
 | `src/E2E.Acp` | The ACP step executor (`AcpExecutor`), packed as `E2E.Acp` |
 | `src/E2E.Decision` | Decision-model support: the decide call, the step-budget accounting, the decision executor, and the OpenAI Decisions API model, packed as `E2E.Decision` |
 | `src/E2E.Kernel` | Kernel hosted browsers for `WebEngineOptions.Browser`, packed as `E2E.Kernel` |
@@ -43,6 +44,7 @@ This repo is a community .NET port of [e2e-inc/e2e](https://github.com/e2e-inc/e
 | `tests/E2E.TestMu.Tests` | Unit tests of `src/E2E.TestMu`: the endpoint, the capabilities, and the credentials. No API key. One live test attaches to the real grid and is skipped unless `LT_USERNAME` and `LT_ACCESS_KEY` are set. All are .NET-only |
 | `tests/E2E.Desktop.Tests` | Unit tests of `src/E2E.Desktop`, with snapshots captured from a real macOS app and a scripted driver whose launches start real stand-in processes. No Mac, no Windows desktop, no API key. Ported from upstream's `packages/desktop/tests`. The tests that need a Mac are skipped elsewhere |
 | `tests/E2E.Mobile.Tests` | Unit tests of `src/E2E.Mobile`, with snapshots captured from a real iOS simulator and Android emulator, and a scripted agent-device client. No device, no API key |
+| `tests/E2E.MobileExperimental.Tests` | Unit tests of `src/E2E.MobileExperimental`, with fake backends. No device |
 | `tests/E2E.Agent.Tests` | Agent tests against a real model, ported from upstream's `apps/testbed/tests-agent`. They serve upstream's playground pages on a loopback port. All are in the `RealModel` category and need a GitHub Copilot login |
 | `skills/e2e-dotnet` | The agent skill bundled in `E2E.Cli` and printed by `e2e guide` |
 | `samples/AcpSample` | Tests that run the TodoMVC demo on Claude Code or Codex through `E2E.Acp`, the live check for its presets. All are in the `AcpAgent` category, not `RealModel`, and need Node, `npm install` in the folder, and your Claude or Codex login. CI skips them. Run them by hand with `--filter "TestCategory=AcpAgent"`. The project builds in `E2E.slnx` |
