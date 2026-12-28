@@ -256,9 +256,10 @@ internal sealed class Device
     }
 
     /// <summary>Boots the device, or waits out a boot that runs.</summary>
-    [SlopwatchSuppress("SW003", "As upstream: another process may have booted the device in between")]
+    [SlopwatchSuppress("SW003", "As upstream: another process may boot it, and a session claims its input again")]
     public void Boot(Call call)
     {
+        var wasUp = IsBooted();
         // A device that is shutting down boots only once it is down.
         while (State() is not (Shutdown or 2 or Booted))
         {
@@ -282,7 +283,20 @@ internal sealed class Device
             call.Wait(Tick);
         }
 
-        // Upstream claims the input of a device it booted here, before another tool does: `Hid::connect` comes with #4733.
+        // Input has to be claimed before another tool does, and works as soon as the device takes connections, long before the
+        // system finished starting. A device that was up already may be driven by another session.
+        if (!wasUp)
+        {
+            try
+            {
+                Hid.Connect(this, new AtomicBool(), call);
+            }
+            catch (DriverFailureException)
+            {
+                // As upstream: a session claims it again, and says what is wrong.
+            }
+        }
+
         while (!FinishedBoot())
         {
             call.Wait(Tick * 4);
