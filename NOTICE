@@ -17,3 +17,10 @@ src/E2E.MobileExperimental/AndroidServer is copied unchanged from
 crates/e2e-mobile-core/android-server of e2e, under the Apache License,
 Version 2.0. This product includes software developed at TesterArmy, Inc.
 (https://e2e.com).
+
+src/E2E.MobileExperimental/IosRunner is copied unchanged from
+crates/e2e-mobile-core/ios-runner of e2e, and
+tests/E2E.MobileExperimental.Tests/Core/IosXctest/pending_test.m from
+crates/e2e-mobile-core/src/ios_xctest, under the Apache License, Version 2.0.
+This product includes software developed at TesterArmy, Inc.
+(https://e2e.com).

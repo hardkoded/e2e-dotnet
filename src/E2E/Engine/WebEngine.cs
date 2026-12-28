@@ -9991,26 +9991,6 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         break;
                     }
 
-                    // .NET-only: a frame whose points the port cannot place on the page is pressed by Playwright, which can. That click
-                    // cannot be released when the call gives up. Chromium keeps the held press there, and so does a display: contents
-                    // element, which has no box for Playwright to click.
-                    if (
-                        !PageWorld.IsChromium(Page)
-                        && !await WebTouch.IsDisplayContentsAsync(element, budget).ConfigureAwait(false)
-                        && !await WebTouch.MapsToPageAsync(Page, element, budget).ConfigureAwait(false)
-                    )
-                    {
-                        var longClick = new ElementHandleClickOptions
-                        {
-                            Timeout = budget.PlaywrightTimeout,
-                            Delay = (float)(press.Duration ?? DefaultLongPress).TotalMilliseconds,
-                            Position = longAim?.Position,
-                            Force = longAim?.Force,
-                        };
-                        await element.ClickAsync(longClick).ConfigureAwait(false);
-                        break;
-                    }
-
                     // Upstream's <c>longPressNode</c>, not Playwright's click with a delay: that click takes no cancellation token and
                     // sends no release on a timeout, so a given-up call could still press, hold and click.
                     var held = await WebTouch
