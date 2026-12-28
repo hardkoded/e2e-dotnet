@@ -29,6 +29,7 @@ namespace E2E;
 /// <param name="Session">The saved session the test restores (<see cref="E2ESessionAttribute"/>; upstream's <c>session</c> option); null starts clean.</param>
 /// <param name="Fixture">The test class, from which <see cref="E2EFixture.PlaceAsync"/> reads where the test runs.</param>
 /// <param name="Method">The test method, of <paramref name="Fixture"/>.</param>
+/// <param name="Constructions">The constructor arguments of each instance of <paramref name="Fixture"/> the framework builds (NUnit <c>[TestFixture(...)]</c>, TUnit <c>[Arguments]</c>), which may name different targets; asked only when the test is placed, and answering null when the framework cannot list them all. Empty, or null here, when it passes none.</param>
 /// <param name="Target">The target the test's fixture runs on; null until placed, or when the run has no need to tell (one target, no <c>[Platforms]</c> or <c>[Targets]</c>).</param>
 /// <param name="OffTarget">Why the test's <c>[Platforms]</c> or <c>[Targets]</c> keep it off <paramref name="Target"/>; null when it runs on it.</param>
 /// <param name="Source">The line that declares the test (upstream's <c>source</c>); null when the framework and the symbols name none.</param>
@@ -52,6 +53,7 @@ internal sealed record DiscoveredTest(
     int Repeat = 1,
     Type? Fixture = null,
     MethodInfo? Method = null,
+    Func<IEnumerable<object?[]>?>? Constructions = null,
     TargetConfig? Target = null,
     SkipInfo? OffTarget = null
 )
@@ -607,10 +609,12 @@ internal static class HostTestFilters
     {
         keys = new Dictionary<string, string>(StringComparer.Ordinal);
         var tests = new List<CollectedTest>();
-        var focused = FocusedTests(discovered);
-        for (var index = 0; index < discovered.Count; index++)
+        // A test placed on several targets comes once for each (upstream pairs one collected test with each of its targets).
+        var placements = discovered.GroupBy(test => test.Key, StringComparer.Ordinal).ToList();
+        var focused = FocusedTests([.. placements.Select(placement => placement.First())]);
+        for (var index = 0; index < placements.Count; index++)
         {
-            var test = discovered[index];
+            var test = placements[index].First();
             var file = FileOf(test, sourceFiles);
 
             // Each title is checked where it registers, as upstream's registry checks a test() title (the port's registration is discovery).
@@ -653,7 +657,9 @@ internal static class HostTestFilters
                 new CollectedTest
                 {
                     Kind = test.Saves is null ? TestKind.Test : TestKind.Setup,
-                    FixtureTarget = test.Target?.Name,
+                    FixtureTargets = test.Target is null
+                        ? null
+                        : [.. placements[index].Select(placed => placed.Target!.Name)],
                     TargetUnknown = unknownTargets && test.Target is null,
                     Sessions = test.Saves ?? [],
                     Title = test.Title,

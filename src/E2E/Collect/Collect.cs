@@ -71,10 +71,10 @@ internal sealed record CollectedTest
     public required string Id { get; init; }
 
     /// <summary>
-    /// The one target that takes the test, which its framework fixture names; null when every target does. .NET-only: upstream names a file's
-    /// targets with each target's <c>tests</c> globs.
+    /// The targets that take the test, which its framework fixtures name (upstream's <c>targets</c> of a collected file, which each target's
+    /// <c>tests</c> globs name); null when every target does.
     /// </summary>
-    public string? FixtureTarget { get; init; }
+    public IReadOnlyList<string>? FixtureTargets { get; init; }
 
     /// <summary>
     /// Whether a framework run of several targets could not tell which one the test's fixture names, so it has a pair on each and none of them
