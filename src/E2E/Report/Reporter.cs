@@ -67,7 +67,7 @@ public sealed record ReporterSummaryRow(string Label, string Text);
 /// <summary>
 /// A reporter, listed in the <c>reporters</c> of <c>e2e.config.json</c> (upstream's <c>Reporter</c>, <c>types.ts</c>). <see cref="OnRunFinishedAsync"/> runs
 /// once, when the test run is over and <c>report.json</c> is final; the run is awaited for one minute, and the rows it returns print under the run's
-/// output. The token is cancelled when that budget runs out or the run is forced to stop, so a reporter hands it to its requests and leaves nothing
+/// output. <see cref="OnSummaryAsync"/> runs after it, with every reporter's rows. The token is cancelled when that budget runs out or the run is forced to stop, so a reporter hands it to its requests and leaves nothing
 /// running behind. A reporter can never change the run's outcome: a failure or a timeout is one line on stderr. The test run ends when the
 /// run fixture (<c>E2ERunFixture</c> of <c>E2E.NUnit</c> or <c>E2E.XUnit.V3</c>) is torn down, so a run without it calls no reporter. A reporter
 /// has a public constructor with no parameters and no side effects; one that takes options also implements <see cref="IConfigurableReporter"/>. The run fixture
@@ -101,11 +101,25 @@ public abstract class Reporter
         CancellationToken cancellationToken
     ) => Task.FromResult<IReadOnlyList<ReportFileRequest>>([]);
 
-    /// <summary>Runs once the report is written; the returned rows print under the run's output. Null prints nothing.</summary>
+    /// <summary>Runs once the report is written; the returned rows print under the run's output and reach <see cref="OnSummaryAsync"/>. Null prints nothing.</summary>
     public virtual Task<IReadOnlyList<ReporterSummaryRow>?> OnRunFinishedAsync(
         FinishedRun run,
         CancellationToken cancellationToken
     ) => Task.FromResult<IReadOnlyList<ReporterSummaryRow>?>(null);
+
+    /// <summary>
+    /// Runs last, even after a forced stop, with the finished run and every reporter's summary rows: each reporter's
+    /// <see cref="ReportFilesAsync"/> and then <see cref="OnRunFinishedAsync"/> rows, in <c>reporters</c> order (upstream's <c>onSummary</c>). It is
+    /// where a reporter prints: what it writes to the console here is redacted and goes to the stream it was written to, stdout included, so it can
+    /// print a document of its own. Reporters are called one after another, without waiting for the task of the one before; the run then waits for
+    /// the tasks for one minute, or a few seconds once it is forced to stop. The runner prints the rows itself unless an <see cref="Interactive"/>
+    /// reporter overrides this method, which then shows them.
+    /// </summary>
+    public virtual Task OnSummaryAsync(
+        IReadOnlyList<ReporterSummaryRow> rows,
+        FinishedRun run,
+        CancellationToken cancellationToken
+    ) => Task.CompletedTask;
 }
 
 /// <summary>

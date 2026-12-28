@@ -13,7 +13,7 @@ namespace E2E.Tests.RunUserOutput;
 /// <summary>
 /// Upstream's <c>describe('e2e run redacts what user code prints outside a test')</c> (<c>run-user-output.test.ts</c>), which drives
 /// <c>e2e run</c>: here the in-memory run beside the run's reporters (<see cref="ReportedRun"/>). Not ported: the <c>it</c> that need the
-/// <c>--reporter json</c> document, <c>onSummary</c>, an embedded <c>run</c>, writes with a byte encoding, or a config that runs code, and
+/// <c>--reporter json</c> document, an embedded <c>run</c>, writes with a byte encoding, or a config that runs code, and
 /// "keeps attached project tool output out of the run and report", which needs a held test.
 /// </summary>
 [Collection(nameof(ConsoleCollection))]
@@ -79,6 +79,31 @@ public sealed class E2ERunRedactsWhatUserCodePrintsOutsideATestTests
         }
 
         await RedactsWhatAReporterPrintsAsync();
+    }
+
+    /// <summary>The reporters of the in-memory run stand for upstream's <c>--reporter junit</c> beside <c>tap</c>.</summary>
+    [Fact]
+    public async Task Lets_any_reporter_print_a_document_to_stdout_from_onSummary_redacted()
+    {
+        var tap = new ActingReporter("tap", onSummary: (_, _) =>
+        {
+            Console.Out.Write($"TAP version 14\n# {Token}\n");
+            return Task.CompletedTask;
+        });
+
+        var (outcome, stdout, _) = await ReportedRun.RunAsync(
+            [tap],
+            Token,
+            _ =>
+            {
+                Console.Write($"test body: {Token}\n");
+                return Task.CompletedTask;
+            },
+            ownsStreams: true
+        );
+
+        Assert.Equal(0, outcome.ExitCode);
+        Assert.Equal("TAP version 14\n# <secret:apiToken>\n", stdout);
     }
 
     /// <summary>Partial: the in-memory run has no <c>--reporter</c> flag; a listener that shows nothing stands for upstream's <c>junit</c>.</summary>

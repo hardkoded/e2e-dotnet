@@ -3105,7 +3105,7 @@ internal static partial class Runner
                     {
                         using var context = output is null
                             ? null
-                            : HostRun.InContext(output, HostRun.InteractiveOf(reporter), OutputPassing.Printed);
+                            : HostRun.InContext(output, HostRun.InteractiveOf(reporter), OutputPassing.Finishing);
                         using var abandon = new CancellationTokenSource(timeout);
                         await using var onForce = force
                             .Register(() => abandon.CancelAfter(ForcedReportFiles))
@@ -3231,7 +3231,7 @@ internal static partial class Runner
 
                         using var context = output is null
                             ? null
-                            : HostRun.InContext(output, HostRun.InteractiveOf(reporter), OutputPassing.Printed);
+                            : HostRun.InContext(output, HostRun.InteractiveOf(reporter), OutputPassing.Finishing);
                         using var abandon = CancellationTokenSource.CreateLinkedTokenSource(force);
                         abandon.CancelAfter(timeout);
                         try
@@ -3295,6 +3295,121 @@ internal static partial class Runner
         return [.. outcomes.SelectMany(rows => rows)];
     }
 
+    /// <summary>
+    /// The reporters' last hooks, once the report is final (upstream's <c>finishReporters</c>, <c>run/reporter-host.ts</c>): every report file is
+    /// written, then every <c>OnRunFinishedAsync</c> runs, then every <c>OnSummaryAsync</c> gets the rows of both, in <paramref name="reporters"/>
+    /// order. The runner prints the rows first, where upstream's <c>list</c> reporter prints them, unless an interactive reporter overrides
+    /// <c>OnSummaryAsync</c> and so shows them.
+    /// </summary>
+    internal static async Task FinishReportersAsync(
+        IReadOnlyList<Reporter> reporters,
+        FinishedRun finished,
+        TimeSpan timeout,
+        CancellationToken force,
+        RunnerOutput? output = null
+    )
+    {
+        var fileRows = await Task.WhenAll(
+                reporters.Select(reporter => WriteReportFilesAsync([reporter], finished, timeout, force, output))
+            )
+            .ConfigureAwait(false);
+        var finishedRows = await Task.WhenAll(
+                reporters.Select(reporter => RunReportersAsync([reporter], finished, timeout, force, output))
+            )
+            .ConfigureAwait(false);
+        IReadOnlyList<ReporterSummaryRow> rows =
+        [
+            .. fileRows.Zip(finishedRows).SelectMany(pair => pair.First.Concat(pair.Second)),
+        ];
+
+        // What the hooks left unfinished prints ahead of their rows.
+        output?.Release();
+        if (!reporters.Any(ShowsRowsOf))
+        {
+            foreach (var row in rows)
+            {
+                E2E.OutputCapture.Out.WriteLine($"{row.Label}  {row.Text}");
+            }
+        }
+
+        await SummarizeAsync(reporters, rows, finished, timeout, force, output).ConfigureAwait(false);
+        output?.Release();
+    }
+
+    // The last part of upstream's `finishReporters`: each `onSummary` is called in turn, and none is waited for before the next.
+    private static async Task SummarizeAsync(
+        IReadOnlyList<Reporter> reporters,
+        IReadOnlyList<ReporterSummaryRow> rows,
+        FinishedRun finished,
+        TimeSpan timeout,
+        CancellationToken force,
+        RunnerOutput? output
+    )
+    {
+        using var abandon = new CancellationTokenSource(timeout);
+        await using var onForce = force.Register(() => abandon.CancelAfter(ForcedReportFiles)).ConfigureAwait(false);
+        List<(Reporter Reporter, Task Running)> pending = [];
+        foreach (var reporter in reporters)
+        {
+            using var context = output is null
+                ? null
+                : HostRun.InContext(output, HostRun.InteractiveOf(reporter), OutputPassing.Printed);
+            try
+            {
+                if (reporter.OnSummaryAsync(rows, finished, abandon.Token) is { } running)
+                {
+                    pending.Add((reporter, running));
+                }
+            }
+            catch (Exception ex)
+            {
+                Warn(reporter, $"threw in onSummary: {ex.Message}");
+            }
+        }
+
+        // .NET-only: upstream's process stays alive while a promise has work left, but a test process may exit, so the tasks are awaited, bounded.
+        foreach (var (reporter, running) in pending)
+        {
+            try
+            {
+                await running.WaitAsync(abandon.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (abandon.IsCancellationRequested)
+            {
+                _ = running.ContinueWith(static task => _ = task.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                AbandonedWork.LeaveWorkBehind();
+                Warn(
+                    reporter,
+                    force.IsCancellationRequested
+                        ? "abandoned: the run was forced to stop"
+                        : $"did not finish within {Time.BudgetText((long)timeout.TotalMilliseconds)}"
+                );
+            }
+            catch (Exception ex)
+            {
+                Warn(reporter, $"threw in onSummary: {ex.Message}");
+            }
+        }
+    }
+
+    // An interactive reporter with an `onSummary` of its own shows the rows, as upstream's `list` does.
+    private static bool ShowsRowsOf(Reporter reporter)
+    {
+        try
+        {
+            return reporter.Interactive
+                && new Func<IReadOnlyList<ReporterSummaryRow>, FinishedRun, CancellationToken, Task>(
+                    reporter.OnSummaryAsync
+                )
+                    .Method
+                    .DeclaringType != typeof(Reporter);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     private static void Warn(Reporter reporter, string detail)
     {
         // A Name that throws is the reporter's fault; it must not cost the other reporters their rows.
@@ -3308,6 +3423,8 @@ internal static partial class Runner
             name = reporter.GetType().Name;
         }
 
-        E2E.OutputCapture.Error.WriteLine($"e2e: reporter \"{name}\" {detail}");
+        // The detail quotes what the reporter threw, which may hold a secret.
+        var line = $"e2e: reporter \"{name}\" {detail}";
+        E2E.OutputCapture.Error.WriteLine(RunnerOutput.Process?.Redact(line) ?? line);
     }
 }
