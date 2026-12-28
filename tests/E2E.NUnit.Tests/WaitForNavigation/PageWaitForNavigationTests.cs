@@ -9,7 +9,7 @@ namespace E2E.NUnit.Tests.WaitForNavigation;
 
 /// <summary>
 /// <c>test.describe('page wait for navigation')</c> of upstream's <c>apps/testbed/tests/wait-for-navigation.e2e.ts</c> (Playwright's
-/// <c>page-wait-for-navigation.spec.ts</c>), where <c>page.waitForNavigation()</c> is <c>Browser.WaitForURLAsync</c> with the URL the
+/// <c>page-wait-for-navigation.spec.ts</c>), where <c>page.waitForNavigation()</c> is <c>WebContext.WaitForURLAsync</c> with the URL the
 /// navigation lands on. Not ported, as upstream: should work with both domcontentloaded and load, should work with commit
 /// (no <c>waitForNavigation({ waitUntil })</c>), should work with clicking on links which do not commit navigation (no HTTPS server
 /// with a bad certificate), should work when subframe issues window.stop() (no <c>frameattached</c> and <c>framenavigated</c>
