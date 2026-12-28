@@ -421,7 +421,7 @@ internal sealed class PageWorld
 
         if (ReadsByText(frame.Page.Context))
         {
-            return await ByTextAsync<T>(OwnBuiltins.WithKeptBuiltins(AsText(script)), text =>
+            return await FrameTextOrChannelAsync<T>(frame, OwnBuiltins.WithKeptBuiltins(AsText(script)), arg, text =>
                     arg is null ? frame.EvaluateHandleAsync(text) : frame.EvaluateHandleAsync(text, arg)
                 )
                 .ConfigureAwait(false);
@@ -461,7 +461,7 @@ internal sealed class PageWorld
 
         if (ReadsByText(frame.Page.Context))
         {
-            return await ByTextAsync<T>(AsText(script), text =>
+            return await FrameTextOrChannelAsync<T>(frame, AsText(script), arg, text =>
                     arg is null ? frame.EvaluateHandleAsync(text) : frame.EvaluateHandleAsync(text, arg)
                 )
                 .ConfigureAwait(false);
@@ -478,7 +478,12 @@ internal sealed class PageWorld
     /// it runs over CDP so a page whose deleted built-ins break Playwright's utility script still answers; elsewhere Playwright's own
     /// evaluation runs.
     /// </summary>
-    public static async Task<T> FrameEvaluateMainWorldAsync<T>(IFrame frame, string script, object? arg = null)
+    public static async Task<T> FrameEvaluateMainWorldAsync<T>(
+        IFrame frame,
+        string script,
+        object? arg = null,
+        bool userGesture = false
+    )
     {
         if (UsesEngineWorld(frame.Page))
         {
@@ -495,13 +500,18 @@ internal sealed class PageWorld
                 ["returnByValue"] = true,
                 ["awaitPromise"] = true,
             };
+            if (userGesture)
+            {
+                parameters["userGesture"] = true;
+            }
+
             var response = await target.Session.SendAsync("Runtime.callFunctionOn", parameters).ConfigureAwait(false);
             return ConvertResult<T>(response);
         }
 
         if (ReadsByText(frame.Page.Context))
         {
-            return await ByTextAsync<T>(AsText(script), text =>
+            return await FrameTextOrChannelAsync<T>(frame, AsText(script), arg, text =>
                     arg is null ? frame.EvaluateHandleAsync(text) : frame.EvaluateHandleAsync(text, arg)
                 )
                 .ConfigureAwait(false);
@@ -544,7 +554,7 @@ internal sealed class PageWorld
 
         if (ReadsByText(frame.Page.Context))
         {
-            return await ByTextAsync<T>(AsText(script), text =>
+            return await FrameTextOrChannelAsync<T>(frame, AsText(script), arg, text =>
                     arg is null ? frame.EvaluateHandleAsync(text) : frame.EvaluateHandleAsync(text, arg)
                 )
                 .ConfigureAwait(false);
@@ -600,6 +610,11 @@ internal sealed class PageWorld
     /// </summary>
     public static async Task<T> HandleEvaluateAsync<T>(IJSHandle handle, IPage page, string script, object? arg = null)
     {
+        if (handle is WorldHandle world)
+        {
+            return await world.EvaluateAsync<T>(script, arg).ConfigureAwait(false);
+        }
+
         var value = arg is null
             ? await handle.EvaluateAsync<T>(script).ConfigureAwait(false)
             : await handle.EvaluateAsync<T>(script, arg).ConfigureAwait(false);
@@ -625,11 +640,9 @@ internal sealed class PageWorld
             return await elementRef.World.ElementEvaluateCoreAsync<T>(elementRef, script, arg).ConfigureAwait(false);
         }
 
-        if (await ReadsByTextAsync(element).ConfigureAwait(false))
+        if (await ReadsByTextElementAsync(element).ConfigureAwait(false) is { } frame)
         {
-            return await ByTextAsync<T>(OwnBuiltins.WithKeptBuiltins(AsText(script)), text =>
-                    arg is null ? element.EvaluateHandleAsync(text) : element.EvaluateHandleAsync(text, arg)
-                )
+            return await ElementTextOrChannelAsync<T>(frame, element, OwnBuiltins.WithKeptBuiltins(AsText(script)), arg)
                 .ConfigureAwait(false);
         }
 
@@ -670,13 +683,29 @@ internal sealed class PageWorld
         // ElementEvaluateAsync's two forms: by text in a configured context, else as written.
         var byText = ReadsByText(frame.Page.Context);
         var source = byText ? OwnBuiltins.WithKeptBuiltins(AsText(script)) : script;
+        var channel = byText ? MainWorldChannel.For(frame.Page.Context) : null;
+        if (channel is not null && channel.IsActive(frame))
+        {
+            return await InstalledViaChannelAsync<T>(channel, frame, source, arg).ConfigureAwait(false);
+        }
+
         var functions = s_functions.GetValue(frame, _ => new(StringComparer.Ordinal));
         while (true)
         {
             var cached = functions.TryGetValue(source, out var run);
             if (run is null)
             {
-                var made = await frame.EvaluateHandleAsync("() => (" + source + ")").ConfigureAwait(false);
+                IJSHandle made;
+                try
+                {
+                    made = await frame.EvaluateHandleAsync("() => (" + source + ")").ConfigureAwait(false);
+                }
+                catch (PlaywrightException ex) when (channel is not null && WebErrors.IsPageUtilityFailure(ex))
+                {
+                    channel.Activate(frame);
+                    return await InstalledViaChannelAsync<T>(channel, frame, source, arg).ConfigureAwait(false);
+                }
+
                 run = functions.GetOrAdd(source, made);
                 if (!ReferenceEquals(run, made))
                 {
@@ -689,6 +718,68 @@ internal sealed class PageWorld
                 return byText
                     ? await ByTextAsync<T>(Call, call => run.EvaluateHandleAsync(call, arg)).ConfigureAwait(false)
                     : await run.EvaluateAsync<T>(Call, arg).ConfigureAwait(false);
+            }
+            catch (PlaywrightException ex) when (cached)
+            {
+                if (functions.TryRemove(new(source, run)))
+                {
+                    WebSupport.DisposeQuietly(run);
+                }
+
+                if (channel is not null && WebErrors.IsPageUtilityFailure(ex))
+                {
+                    channel.Activate(frame);
+                    return await InstalledViaChannelAsync<T>(channel, frame, source, arg).ConfigureAwait(false);
+                }
+            }
+            catch (PlaywrightException ex) when (channel is not null && WebErrors.IsPageUtilityFailure(ex))
+            {
+                channel.Activate(frame);
+                return await InstalledViaChannelAsync<T>(channel, frame, source, arg).ConfigureAwait(false);
+            }
+        }
+    }
+
+    // Compiles the script once in the frame's main world through the channel, then calls it with the element list as upstream's
+    // installed does. .NET-only.
+    private static async Task<T> InstalledViaChannelAsync<T>(
+        MainWorldChannel channel,
+        IFrame frame,
+        string source,
+        object arg
+    )
+    {
+        const string Call = "(run, arg) => run(arg.elements[0], arg)";
+        var functions = s_functions.GetValue(frame, _ => new(StringComparer.Ordinal));
+        while (true)
+        {
+            var cached = functions.TryGetValue(source, out var run);
+            if (run is not WorldHandle { Channel: var owner } || !ReferenceEquals(owner, channel))
+            {
+                if (run is not null)
+                {
+                    functions.TryRemove(new(source, run));
+                    WebSupport.DisposeQuietly(run);
+                }
+
+                cached = false;
+                run = null;
+            }
+
+            if (run is null)
+            {
+                var made = await channel.FrameHandleAsync(frame, "() => (" + source + ")", null).ConfigureAwait(false);
+                run = functions.GetOrAdd(source, made);
+                if (!ReferenceEquals(run, made))
+                {
+                    WebSupport.DisposeQuietly(made);
+                }
+            }
+
+            try
+            {
+                var text = await channel.InvokeTextAsync(frame, Call, [run, arg]).ConfigureAwait(false);
+                return ParseText<T>(text);
             }
             catch (PlaywrightException) when (cached)
             {
@@ -739,12 +830,9 @@ internal sealed class PageWorld
             }
         }
 
-        if (await ReadsByTextAsync(element).ConfigureAwait(false))
+        if (await ReadsByTextElementAsync(element).ConfigureAwait(false) is { } frame)
         {
-            return await ByTextAsync<T>(AsText(script), text =>
-                    arg is null ? element.EvaluateHandleAsync(text) : element.EvaluateHandleAsync(text, arg)
-                )
-                .ConfigureAwait(false);
+            return await ElementTextOrChannelAsync<T>(frame, element, AsText(script), arg).ConfigureAwait(false);
         }
 
         return arg is null
@@ -958,6 +1046,37 @@ internal sealed class PageWorld
         }
 
         script = OwnBuiltins.WithKeptBuiltins(script);
+        var channel = await MainWorldChannelForElementAsync(element).ConfigureAwait(false);
+        if (channel.channel is not null && channel.channel.IsActive(channel.frame!))
+        {
+            return await channel.channel.ElementHandleAsync(element, script, arg).ConfigureAwait(false);
+        }
+
+        try
+        {
+            return await PlaywrightElementHandleAsync(element, script, arg).ConfigureAwait(false);
+        }
+        catch (PlaywrightException ex) when (channel.channel is not null && WebErrors.IsPageUtilityFailure(ex))
+        {
+            channel.channel.Activate(channel.frame!);
+            return await channel.channel.ElementHandleAsync(element, script, arg).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task<(MainWorldChannel? channel, IFrame? frame)> MainWorldChannelForElementAsync(
+        IElementHandle element
+    )
+    {
+        var frame = await ReadsByTextElementAsync(element).ConfigureAwait(false);
+        return (frame is null ? null : MainWorldChannel.For(frame.Page.Context), frame);
+    }
+
+    private static async Task<IElementHandle?> PlaywrightElementHandleAsync(
+        IElementHandle element,
+        string script,
+        object? arg
+    )
+    {
         var picked = arg is null
             ? await element.EvaluateHandleAsync(script).ConfigureAwait(false)
             : await element.EvaluateHandleAsync(script, arg).ConfigureAwait(false);
@@ -999,9 +1118,23 @@ internal sealed class PageWorld
         }
 
         script = OwnBuiltins.WithKeptBuiltins(script);
-        return arg is null
-            ? await element.EvaluateHandleAsync(script).ConfigureAwait(false)
-            : await element.EvaluateHandleAsync(script, arg).ConfigureAwait(false);
+        var channel = await MainWorldChannelForElementAsync(element).ConfigureAwait(false);
+        if (channel.channel is not null && channel.channel.IsActive(channel.frame!))
+        {
+            return await channel.channel.ElementJsHandleAsync(element, script, arg).ConfigureAwait(false);
+        }
+
+        try
+        {
+            return arg is null
+                ? await element.EvaluateHandleAsync(script).ConfigureAwait(false)
+                : await element.EvaluateHandleAsync(script, arg).ConfigureAwait(false);
+        }
+        catch (PlaywrightException ex) when (channel.channel is not null && WebErrors.IsPageUtilityFailure(ex))
+        {
+            channel.channel.Activate(channel.frame!);
+            return await channel.channel.ElementJsHandleAsync(element, script, arg).ConfigureAwait(false);
+        }
     }
 
     /// <summary>Whether <paramref name="element"/> is a handle the engine world can reach.</summary>
@@ -1412,16 +1545,35 @@ internal sealed class PageWorld
         {
             if (fromDocument)
             {
-                var documentHandle = await element.EvaluateHandleAsync("() => document").ConfigureAwait(false);
+                var frame = await ReadsByTextElementAsync(element).ConfigureAwait(false);
+                var channel = frame is null ? null : MainWorldChannel.For(frame!.Page.Context);
+                if (channel is not null && channel.IsActive(frame!))
+                {
+                    return await element
+                        .QuerySelectorAllAsync(MainWorldChannel.DocumentQuerySelector(selector))
+                        .ConfigureAwait(false);
+                }
+
                 try
                 {
-                    return documentHandle.AsElement() is { } root
-                        ? await root.QuerySelectorAllAsync(selector).ConfigureAwait(false)
-                        : [];
+                    var documentHandle = await element.EvaluateHandleAsync("() => document").ConfigureAwait(false);
+                    try
+                    {
+                        return documentHandle.AsElement() is { } root
+                            ? await root.QuerySelectorAllAsync(selector).ConfigureAwait(false)
+                            : [];
+                    }
+                    finally
+                    {
+                        WebSupport.DisposeQuietly(documentHandle);
+                    }
                 }
-                finally
+                catch (PlaywrightException ex) when (channel is not null && WebErrors.IsPageUtilityFailure(ex))
                 {
-                    WebSupport.DisposeQuietly(documentHandle);
+                    channel.Activate(frame!);
+                    return await element
+                        .QuerySelectorAllAsync(MainWorldChannel.DocumentQuerySelector(selector))
+                        .ConfigureAwait(false);
                 }
             }
 
@@ -1508,7 +1660,7 @@ internal sealed class PageWorld
     {
         if (!UsesEngineWorld(frame.Page))
         {
-            return await frame.EvaluateHandleAsync(OwnBuiltins.WithKeptBuiltins(source)).ConfigureAwait(false);
+            return await EvaluateHandleAsync(frame, source).ConfigureAwait(false);
         }
 
         var world = For(frame.Page);
@@ -1548,12 +1700,8 @@ internal sealed class PageWorld
     /// Evaluates an expression that answers a handle in a page's engine world on Chromium and in Playwright's main world elsewhere
     /// (.NET-only: lets the tests' reader seams hold handles in the world the handle's own evaluation runs in).
     /// </summary>
-    public static Task<IJSHandle> EvaluateHandleAsync(IPage page, string expression, object? arg = null)
-    {
-        return UsesEngineWorld(page) ? EvaluateHandleAsync(page.MainFrame, expression, arg)
-            : arg is null ? page.EvaluateHandleAsync(OwnBuiltins.WithKeptBuiltins(expression))
-            : page.EvaluateHandleAsync(OwnBuiltins.WithKeptBuiltins(expression), arg);
-    }
+    public static Task<IJSHandle> EvaluateHandleAsync(IPage page, string expression, object? arg = null) =>
+        EvaluateHandleAsync(page.MainFrame, expression, arg);
 
     /// <summary><see cref="EvaluateHandleAsync(IPage, string, object?)"/> in one frame.</summary>
     public static async Task<IJSHandle> EvaluateHandleAsync(IFrame frame, string expression, object? arg = null)
@@ -1561,9 +1709,23 @@ internal sealed class PageWorld
         if (!UsesEngineWorld(frame.Page))
         {
             expression = OwnBuiltins.WithKeptBuiltins(expression);
-            return arg is null
-                ? await frame.EvaluateHandleAsync(expression).ConfigureAwait(false)
-                : await frame.EvaluateHandleAsync(expression, arg).ConfigureAwait(false);
+            var channel = ReadsByText(frame.Page.Context) ? MainWorldChannel.For(frame.Page.Context) : null;
+            if (channel is not null && channel.IsActive(frame))
+            {
+                return await channel.FrameHandleAsync(frame, expression, arg).ConfigureAwait(false);
+            }
+
+            try
+            {
+                return arg is null
+                    ? await frame.EvaluateHandleAsync(expression).ConfigureAwait(false)
+                    : await frame.EvaluateHandleAsync(expression, arg).ConfigureAwait(false);
+            }
+            catch (PlaywrightException ex) when (channel is not null && WebErrors.IsPageUtilityFailure(ex))
+            {
+                channel.Activate(frame);
+                return await channel.FrameHandleAsync(frame, expression, arg).ConfigureAwait(false);
+            }
         }
 
         var source = arg is null
@@ -1638,13 +1800,29 @@ internal sealed class PageWorld
     {
         if (!UsesEngineWorld(frame.Page))
         {
-            return await locator
-                .EvaluateHandleAsync(
-                    OwnBuiltins.WithKeptBuiltins(script),
-                    arg,
-                    new LocatorEvaluateHandleOptions { Timeout = timeoutMs }
-                )
-                .ConfigureAwait(false);
+            var channel = ReadsByText(frame.Page.Context) ? MainWorldChannel.For(frame.Page.Context) : null;
+            if (channel is not null && channel.IsActive(frame))
+            {
+                return await LocatorViaChannelAsync(channel, locator, frame, script, arg, timeoutMs)
+                    .ConfigureAwait(false);
+            }
+
+            try
+            {
+                return await locator
+                    .EvaluateHandleAsync(
+                        OwnBuiltins.WithKeptBuiltins(script),
+                        arg,
+                        new LocatorEvaluateHandleOptions { Timeout = timeoutMs }
+                    )
+                    .ConfigureAwait(false);
+            }
+            catch (PlaywrightException ex) when (channel is not null && WebErrors.IsPageUtilityFailure(ex))
+            {
+                channel.Activate(frame);
+                return await LocatorViaChannelAsync(channel, locator, frame, script, arg, timeoutMs)
+                    .ConfigureAwait(false);
+            }
         }
 
         var element = await LocatorElementHandleAsync(locator, frame, timeoutMs).ConfigureAwait(false);
@@ -1652,6 +1830,33 @@ internal sealed class PageWorld
         {
             return (IJSHandle?)await ElementEvaluateHandleAsync(element, script, arg).ConfigureAwait(false)
                 ?? new NullHandle();
+        }
+        finally
+        {
+            WebSupport.DisposeQuietly(element);
+        }
+    }
+
+    // Resolves the locator's first match to an element and runs the script on it through the channel. .NET-only.
+    private static async Task<IJSHandle> LocatorViaChannelAsync(
+        MainWorldChannel channel,
+        ILocator locator,
+        IFrame frame,
+        string script,
+        object? arg,
+        float timeoutMs
+    )
+    {
+        var element = await locator
+            .ElementHandleAsync(new LocatorElementHandleOptions { Timeout = timeoutMs })
+            .ConfigureAwait(false)
+            ?? throw new PlaywrightException("Error: the locator matched no element");
+        try
+        {
+            var picked = await channel
+                .ElementHandleAsync(element, OwnBuiltins.WithKeptBuiltins(script), arg)
+                .ConfigureAwait(false);
+            return (IJSHandle?)picked ?? new NullHandle();
         }
         finally
         {
@@ -3222,6 +3427,9 @@ internal sealed class PageWorld
         };
     }
 
+    /// <summary>The main-world evaluation channel of <paramref name="page"/>'s context, when it has one. .NET-only.</summary>
+    public static MainWorldChannel? ChannelFor(IPage page) => MainWorldChannel.For(page.Context);
+
     // Whether a context's value reads go through a string handle: a configured Firefox or WebKit context. .NET-only.
     public static bool ReadsByText(IBrowserContext context)
     {
@@ -3236,23 +3444,27 @@ internal sealed class PageWorld
         }
     }
 
-    private static async Task<bool> ReadsByTextAsync(IElementHandle element)
+    private static async Task<IFrame?> ReadsByTextElementAsync(IElementHandle element)
     {
         try
         {
-            return await element.OwnerFrameAsync().ConfigureAwait(false) is { } frame
-                && ReadsByText(frame.Page.Context);
+            return await element.OwnerFrameAsync().ConfigureAwait(false) is { } frame && ReadsByText(frame.Page.Context)
+                ? frame
+                : null;
         }
         catch (PlaywrightException)
         {
             // The page or the frame went away: the direct evaluation reports it as it always did.
-            return false;
+            return null;
         }
     }
 
+    private static async Task<bool> ReadsByTextAsync(IElementHandle element) =>
+        await ReadsByTextElementAsync(element).ConfigureAwait(false) is not null;
+
     // A function that answers its result as JSON text. The replacer reads each value from its holder, past a toJSON the page put on a
     // prototype (Prototype.js 1.6 does on Array). .NET-only.
-    private static string AsText(string script) =>
+    internal static string AsText(string script) =>
         "async (...args) => { const source = ("
         + script
         + "); "
@@ -3268,29 +3480,88 @@ internal sealed class PageWorld
         var handle = await evaluate(script).ConfigureAwait(false);
         try
         {
-            var text = await handle.JsonValueAsync<string?>().ConfigureAwait(false);
-            if (text is null)
-            {
-                return default!;
-            }
-
-            using var document = JsonDocument.Parse(
-                text,
-                new JsonDocumentOptions { MaxDepth = JsonDefaults.ObservationDepth }
-            );
-            var value = document.RootElement;
-            if (value.ValueKind == JsonValueKind.Null)
-            {
-                return default!;
-            }
-
-            return typeof(T) == typeof(JsonElement) || typeof(T) == typeof(JsonElement?)
-                ? (T)(object)value.Clone()
-                : value.Deserialize<T>(JsonDefaults.ObservationOptions)!;
+            return ParseText<T>(await handle.JsonValueAsync<string?>().ConfigureAwait(false));
         }
         finally
         {
             WebSupport.DisposeQuietly(handle);
+        }
+    }
+
+    /// <summary>Reads a value the page-side boundary wrote as JSON text. .NET-only.</summary>
+    internal static T ParseText<T>(string? text)
+    {
+        if (text is null)
+        {
+            return default!;
+        }
+
+        using var document = JsonDocument.Parse(
+            text,
+            new JsonDocumentOptions { MaxDepth = JsonDefaults.ObservationDepth }
+        );
+        var value = document.RootElement;
+        if (value.ValueKind == JsonValueKind.Null)
+        {
+            return default!;
+        }
+
+        return typeof(T) == typeof(JsonElement) || typeof(T) == typeof(JsonElement?)
+            ? (T)(object)value.Clone()
+            : value.Deserialize<T>(JsonDefaults.ObservationOptions)!;
+    }
+
+    // Runs a frame's text-returning script through the main-world channel when the page broke Playwright's own evaluation, or
+    // through Playwright first and the channel when that failure is the page's replaced built-ins. .NET-only.
+    private static async Task<T> FrameTextOrChannelAsync<T>(
+        IFrame frame,
+        string expression,
+        object? arg,
+        Func<string, Task<IJSHandle>> evaluate
+    )
+    {
+        var channel = MainWorldChannel.For(frame.Page.Context);
+        if (channel is not null && channel.IsActive(frame))
+        {
+            return ParseText<T>(await channel.FrameTextAsync(frame, expression, arg).ConfigureAwait(false));
+        }
+
+        try
+        {
+            return await ByTextAsync<T>(expression, evaluate).ConfigureAwait(false);
+        }
+        catch (PlaywrightException ex) when (channel is not null && WebErrors.IsPageUtilityFailure(ex))
+        {
+            channel.Activate(frame);
+            return ParseText<T>(await channel.FrameTextAsync(frame, expression, arg).ConfigureAwait(false));
+        }
+    }
+
+    // The element form of FrameTextOrChannelAsync. .NET-only.
+    private static async Task<T> ElementTextOrChannelAsync<T>(
+        IFrame frame,
+        IElementHandle element,
+        string expression,
+        object? arg
+    )
+    {
+        var channel = MainWorldChannel.For(frame.Page.Context);
+        if (channel is not null && channel.IsActive(frame))
+        {
+            return ParseText<T>(await channel.ElementTextAsync(element, expression, arg).ConfigureAwait(false));
+        }
+
+        try
+        {
+            return await ByTextAsync<T>(expression, text =>
+                    arg is null ? element.EvaluateHandleAsync(text) : element.EvaluateHandleAsync(text, arg)
+                )
+                .ConfigureAwait(false);
+        }
+        catch (PlaywrightException ex) when (channel is not null && WebErrors.IsPageUtilityFailure(ex))
+        {
+            channel.Activate(frame);
+            return ParseText<T>(await channel.ElementTextAsync(element, expression, arg).ConfigureAwait(false));
         }
     }
 

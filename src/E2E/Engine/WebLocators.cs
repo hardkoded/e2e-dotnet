@@ -592,6 +592,20 @@ internal static partial class WebLocators
     /// selected element. Two compositions need the predicate inside Playwright's own chain and stay unsupported: a display-value query as the
     /// scope of a child query, and as a <c>has</c> filter.
     /// </remarks>
+    // Whether the Playwright selector chain an expression projects has a top-level `*` capture (a nested union's capture is not one).
+    private static bool HasTopCapture(LocatorExpression expression) =>
+        expression.Kind switch
+        {
+            "custom" when expression.Type == "selector" => (
+                expression.CustomValue?.AsString() is { } selector
+                && WebLocators.SelectorParts(selector).Any(part => part.TrimStart().StartsWith('*'))
+            ) || (expression.Parent is not null && HasTopCapture(expression.Parent)),
+            "custom" => expression.Source is not null && HasTopCapture(expression.Source),
+            "filter" or "index" => expression.Source is not null && HasTopCapture(expression.Source),
+            "union" => false,
+            _ => expression.Parent is not null && HasTopCapture(expression.Parent),
+        };
+
     private static ProjectedLocator Project(PwScope scope, LocatorExpression expression, ProjectionOptions options)
     {
         switch (expression.Kind)
@@ -600,7 +614,12 @@ internal static partial class WebLocators
             {
                 var left = RequireComposable(Project(scope, expression.Left!, options));
                 var right = RequireComposable(Project(scope, expression.Right!, options));
-                return Plain(left.Or(right));
+                // A left branch whose selector chain captures with `*` cannot be the base of Playwright's `internal:or`: Playwright
+                // turns the parts after a capture, the union included, into a `has` filter. Union from an empty base instead, so the
+                // captured branch stays a nested locator (#4749). .NET-only.
+                return Plain(
+                    HasTopCapture(expression.Left!) ? scope.Locator(NothingSelector).Or(left).Or(right) : left.Or(right)
+                );
             }
 
             case "filter":
