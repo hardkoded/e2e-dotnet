@@ -13,14 +13,14 @@ internal static class SelectorEngines
     /// <summary>
     /// The engines, each with the name selectors use, the source Playwright runs, and whether Playwright runs it in its utility world
     /// (a content script) instead of the page's main world. A content-script engine leaves the query it is in on Playwright's isolated
-    /// side, whose DOM reads no getter the page defines; the port's main-world engines (<c>e2e-closed</c>, <c>e2e-read</c> and
+    /// side, whose DOM reads no getter the page defines; the port's main-world engines (<c>e2e-read</c> and
     /// <c>e2e-state</c>) keep the query in the main world. Upstream <c>SELECTOR_ENGINES</c>, with the content-script choice .NET-only
     /// because Playwright picks the world from the engines a selector uses. On Chromium contexts the web engine configures, #4499 runs
     /// every engine in its isolated engine world (Playwright's utility world), so all of them are content scripts there.
     /// </summary>
     public static readonly IReadOnlyList<(string Name, string Source, bool ContentScript)> All =
     [
-        (PageScript.ClosedShadowSelectorEngine, PageScript.ClosedShadowSelectorEngineSource, false),
+        (PageScript.ClosedShadowSelectorEngine, PageScript.ClosedShadowSelectorEngineSource, true),
         (PageScript.SearchRootsSelectorEngine, PageScript.SearchRootsSelectorEngineSource, true),
         (LabelSelector.ExactLabelSelectorEngine, LabelSelector.ExactLabelSelectorEngineSource, true),
         (ReadSelector.ReadSelectorEngine, ReadSelector.ReadSelectorEngineSource, false),

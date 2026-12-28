@@ -134,12 +134,14 @@ internal sealed record NamedContext : MadeGuest
 {
     private readonly Action _release;
     private readonly Action _giveBack;
+    private readonly Action _spend;
 
-    public NamedContext(string name, string key, Action release, Action giveBack)
+    public NamedContext(string name, string key, Action release, Action giveBack, Action spend)
         : base(name, key)
     {
         _release = release;
         _giveBack = giveBack;
+        _spend = spend;
     }
 
     /// <summary>Frees the name once the context closed: the next context of that name opens under a key of its own.</summary>
@@ -147,6 +149,12 @@ internal sealed record NamedContext : MadeGuest
 
     /// <summary>Frees the name and its key, for a context that never opened: the next of its name takes that key, so a retry keeps its recordings' keys from run to run.</summary>
     public void GiveBack() => _giveBack();
+
+    /// <summary>
+    /// Keeps the name taken for the rest of the test, for a context whose setup failed after its session opened: what the engine recorded stays under it
+    /// (upstream's <c>launch()</c> leaves such a name in <c>names</c>).
+    /// </summary>
+    public void Spend() => _spend();
 }
 
 /// <summary>The names of the contexts one test made: their files sit beside each other, on a disk that may not tell case apart. Upstream's <c>ContextNames</c> (<c>run/made-contexts.ts</c>).</summary>
@@ -156,6 +164,9 @@ internal sealed class ContextNames
 
     /// <summary>The names of the contexts open or opening, in lower case.</summary>
     private readonly HashSet<string> _open = [];
+
+    /// <summary>The names, in lower case, that stay in <see cref="_open"/> because a context failed after its session opened.</summary>
+    private readonly HashSet<string> _spent = [];
 
     /// <summary>How many contexts the test made under each name, in lower case.</summary>
     private readonly Dictionary<string, int> _made = [];
@@ -194,6 +205,14 @@ internal sealed class ContextNames
         int count;
         if (!_open.Add(lower))
         {
+            if (_spent.Contains(lower))
+            {
+                throw new TestException(
+                    "INVALID_ARGUMENT",
+                    $"context.create() already used the name \"{name}\" in this test, for a context that failed after its session opened: give this one another name"
+                );
+            }
+
             throw new TestException(
                 "INVALID_ARGUMENT",
                 $"context.create() already made a context named \"{name}\" in this test, and it is still open (case does not tell two names apart): give this one another name, or close that one first"
@@ -240,11 +259,20 @@ internal sealed class ContextNames
             }
         }
 
+        void Spend()
+        {
+            lock (_gate)
+            {
+                _spent.Add(lower);
+            }
+        }
+
         return new NamedContext(
             name,
             count == 1 ? name : $"{name}~{count.ToString(CultureInfo.InvariantCulture)}",
             Release,
-            GiveBack
+            GiveBack,
+            Spend
         );
     }
 }
@@ -311,10 +339,11 @@ internal sealed class MadeContexts : IContextMaker
         }
         catch (Exception cause)
         {
-            // Nothing was recorded under the key of a context never seated, so the next of its name takes that key: a retry keeps its recordings' keys from run to run.
-            if (guest.Attached)
+            // The engine may have recorded under the key of a context whose session opened, so its name stays taken. Nothing was recorded under any
+            // other's, so the next of its name takes that key: a retry keeps its recordings' keys from run to run.
+            if (guest.SessionOpened)
             {
-                made.Release();
+                made.Spend();
             }
             else
             {
@@ -453,7 +482,8 @@ internal sealed class MadeContexts : IContextMaker
                 HookApp = destination.HookApp,
                 AppIdentity = destination.AppIdentity,
                 TargetAppIdentity = destination.TargetAppIdentity,
-                ReplayAppIdentity = destination.ReplayTarget?.Invoke(options.Overrides).AppIdentity,
+                // The context's replay cache reads the engine's replay profile once its session is open (ContextHosting.Cache), not here.
+                ReplayAppIdentity = null,
                 // The destination's own services, never the test's: its agent tools and context.Services read these.
                 Services = destination.Services,
             };
@@ -543,7 +573,12 @@ internal sealed class MadeContexts : IContextMaker
                 finally
                 {
                     linked?.Dispose();
-                    made.Release();
+
+                    // A context that was never handed out keeps or gives back its name by how far its opening got (OpenGuardedAsync).
+                    if (guest.Attached)
+                    {
+                        made.Release();
+                    }
                 }
             }
         }
@@ -624,7 +659,6 @@ internal sealed class MadeContexts : IContextMaker
                         sibling,
                         siblingDefinition,
                         Hold,
-                        destination,
                         options.Overrides
                     ),
                     openingSignal,
@@ -632,6 +666,8 @@ internal sealed class MadeContexts : IContextMaker
                 )
                 .ConfigureAwait(false);
             var opened = attempt;
+            // After the session opened, as upstream's `createCache`: a replay profile that fails leaves the context's name taken and its video kept.
+            opened.Session.CreateCache(() => _hosting.Cache(key, guest.Placed, destination, options.Overrides));
             if (_failOnAppError() && !opened.Session.TargetSession.ReportsErrors)
             {
                 throw AppErrors.ContextReportsNoErrors(name, targetName, environment.EngineName);
@@ -694,7 +730,6 @@ internal sealed class MadeContexts : IContextMaker
         EngineHandle? sibling,
         Engine<object>? siblingDefinition,
         Action<Action> holdSecrets,
-        SessionTargetRuntime? destination,
         object? overrides
     )
     {
@@ -735,11 +770,12 @@ internal sealed class MadeContexts : IContextMaker
             RerunDir = null,
             Trace = new ResolvedRecording(RecordingMode.Off, RecordingSource.Default),
             Video = new ResolvedRecording(RecordingMode.Off, RecordingSource.Default),
-            // The context's agent steps replay and record through the cache the test gives it, keyed by the context's key and settled by the test's record.
+            // The context's agent steps replay and record through the cache the test gives it once the session is open (E2ESession.CreateCache).
             Cache = null,
             CacheEnabled = false,
             CacheMode = CacheMode.Off,
-            AgentCache = _hosting.Cache(key, guest.Placed, destination, overrides),
+            AgentCache = null,
+            OnSessionOpen = guest.OnSessionOpen,
             SoftFailures = _hosting.Soft,
             // No session deadline of its own: the test's ends it, through the seat's signal.
             TestTimeout = Timeout.InfiniteTimeSpan,
@@ -796,16 +832,25 @@ internal sealed class MadeContexts : IContextMaker
         private readonly IAttemptGuests _opener;
         private readonly IGuestSeat<IGuestSession, IGuestSteps> _seat;
         private readonly PendingScreenshots _screenshots = new();
+        private readonly MadeGuest _made;
         private IGuestSteps? _steps;
+        private int _sessionOpened;
 
         public OwnedGuest(IAttemptGuests opener, MadeGuest made)
         {
             _opener = opener;
+            _made = made;
             _seat = opener.Session(made);
         }
 
         /// <summary>Whether the test took the open session (<see cref="Attach"/>).</summary>
         public bool Attached => Volatile.Read(ref _steps) is not null;
+
+        /// <summary>Whether the context's engine session opened (<see cref="OnSessionOpen"/>).</summary>
+        public bool SessionOpened => Volatile.Read(ref _sessionOpened) != 0;
+
+        /// <summary>Upstream's <c>onSessionOpen</c>.</summary>
+        public void OnSessionOpen() => Volatile.Write(ref _sessionOpened, 1);
 
         /// <summary>Whether the context records a video for the test.</summary>
         public bool RecordsVideo => _opener.Video;
@@ -900,10 +945,12 @@ internal sealed class MadeContexts : IContextMaker
         {
             foreach (var recording in recordings)
             {
-                if (Volatile.Read(ref _steps) is { } steps)
-                {
-                    await steps.VideoAsync(recording).ConfigureAwait(false);
-                }
+                // A context that failed after its session opened has no steps: its video goes to the attempt all the same (upstream's `report.output`).
+                await (
+                    Volatile.Read(ref _steps) is { } steps
+                        ? steps.VideoAsync(recording)
+                        : _opener.VideoAsync(_made, recording)
+                ).ConfigureAwait(false);
             }
         }
     }

@@ -44,15 +44,7 @@ internal static class Config
 
         var hints = SessionHints.For(gateway);
         return E2EConfig.Find(cwd)
-            ?? throw new ConfigurationException(
-                "CONFIG_NOT_FOUND",
-                "no "
-                    + E2EConfig.FileName
-                    + " found in "
-                    + Path.GetFullPath(cwd)
-                    + " or its parent directories; run e2e init to create one, or "
-                    + hints.MissingConfigHint
-            );
+            ?? throw E2EConfig.MissingConfigError(cwd, hints.MissingConfigHint, hints.NestedConfigHint);
     }
 
     /// <summary>Throws where <paramref name="cwd"/> has a config file: a session with <c>engine</c> opens only where there is none.</summary>

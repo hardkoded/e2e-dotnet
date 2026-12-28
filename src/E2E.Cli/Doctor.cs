@@ -308,6 +308,7 @@ internal static partial class Doctor
                 : pc.Red(
                     failures.ToString(CultureInfo.InvariantCulture)
                         + (failures == 1 ? " check failed" : " checks failed")
+                        + " - fix the ✗ items above and re-run e2e doctor"
                 );
         return string.Join('\n', lines) + "\n\n" + verdict + "\n";
     }
@@ -424,11 +425,7 @@ internal static partial class Doctor
             }
             else
             {
-                path = E2EConfig.Find(cwd)
-                    ?? throw new ConfigurationException(
-                        "CONFIG_NOT_FOUND",
-                        "no " + E2EConfig.FileName + " found from " + cwd + " upward; create one"
-                    );
+                path = E2EConfig.Find(cwd) ?? throw E2EConfig.MissingConfigError(cwd);
             }
 
             config = E2EConfig.Load(path, name => options.Env.GetValueOrDefault(name));
@@ -756,7 +753,7 @@ internal static partial class Doctor
         string? credential = null;
         if (login is not null)
         {
-            var (ok, message) = await LoginCredentialAsync(login, cancellationToken).ConfigureAwait(false);
+            var (ok, message) = await LoginCredentialAsync(login, env, cancellationToken).ConfigureAwait(false);
             if (!ok)
             {
                 return Result(DoctorStatus.Fail, "MODEL_UNAVAILABLE", message);
@@ -920,18 +917,24 @@ internal static partial class Doctor
     /// <summary>The credential <paramref name="login"/>'s calls read: its API key variable when set, else the stored login, which must be there.</summary>
     private static async Task<(bool Ok, string Message)> LoginCredentialAsync(
         string login,
+        IReadOnlyDictionary<string, string?> env,
         CancellationToken cancellationToken
     )
     {
         var provider = OAuthProviders.Get(login);
-        if (provider.ApiKeyEnv is { } variable && OAuthProviders.ApiKeyFor(provider) is not null)
+        if (provider.ApiKeyEnv is { } variable && OAuthProviders.ApiKeyFor(provider, env.GetValueOrDefault) is not null)
         {
             return (true, variable + " is set");
         }
 
         try
         {
-            return await CredentialStores.Default().GetAsync(login, cancellationToken).ConfigureAwait(false) is not null
+            return
+                await CredentialStores
+                    .Default(env.GetValueOrDefault)
+                    .GetAsync(login, cancellationToken)
+                    .ConfigureAwait(false)
+                    is not null
                 ? (true, $"the stored {login} login is present")
                 : (false, $"no stored {login} login: {OAuthProviders.LoginHint(provider)}");
         }
@@ -939,7 +942,10 @@ internal static partial class Doctor
         catch (Exception ex) when (ex is not OperationCanceledException)
 #pragma warning restore CA1031
         {
-            return (false, $"the {login} login could not be read: {ex.Message}");
+            return (
+                false,
+                $"the {login} login could not be read: {ex.Message}; repair or remove the credentials file, then {OAuthProviders.LoginHint(provider)}"
+            );
         }
     }
 }

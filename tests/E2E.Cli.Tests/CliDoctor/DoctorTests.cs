@@ -62,6 +62,7 @@ public sealed class DoctorTests : IDisposable
             Env = new Dictionary<string, string?>(),
             Notice = (_, _) => { },
             EngineTimeout = timeout,
+            Targets = ["slow"],
             RawConfig = E2EConfig.Default(_dir).WithTarget("slow", slow),
         };
     }
@@ -90,6 +91,43 @@ public sealed class DoctorTests : IDisposable
         Assert.Equal(
             ("engine", DoctorStatus.Fail, "ENGINE_FAILURE", "engine \"slow\" did not finish its checks within 100ms"),
             (check.Id, check.Status, check.Code, check.Message)
+        );
+        Assert.Contains(
+            "1 check failed - fix the ✗ items above and re-run e2e doctor",
+            Doctor.FormatDoctorReport(report),
+            StringComparison.Ordinal
+        );
+    }
+
+    [Fact]
+    public async Task Instructs_the_user_to_repair_or_remove_an_unreadable_stored_OAuth_file_before_signing_in()
+    {
+        var configHome = Path.Combine(_dir, "cfg");
+        Directory.CreateDirectory(Path.Combine(configHome, "e2e"));
+        await File.WriteAllTextAsync(Path.Combine(configHome, "e2e", "oauth.json"), "{not-json");
+        var config = Path.Combine(_dir, E2EConfig.FileName);
+        await File.WriteAllTextAsync(
+            config,
+            """{ "agents": { "oauth": { "provider": "chatgpt", "model": "gpt-6-luna" } } }"""
+        );
+
+        var report = await Doctor.RunAsync(
+            new DoctorOptions
+            {
+                Version = "0.0.0",
+                Cwd = _dir,
+                Env = new Dictionary<string, string?> { ["XDG_CONFIG_HOME"] = configHome },
+                Notice = (_, _) => { },
+                CreateEngine = (_, _) => throw new InvalidOperationException("no engine is checked here"),
+            },
+            CancellationToken.None
+        );
+
+        var check = report.Checks.First(check => check.Agent == "oauth");
+        Assert.Equal((DoctorStatus.Fail, "MODEL_UNAVAILABLE"), (check.Status, check.Code));
+        Assert.Matches(
+            @"oauth\.json is not valid JSON; repair or remove the credentials file, then run `e2e login openai`",
+            check.Message
         );
     }
 }

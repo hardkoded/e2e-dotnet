@@ -55,21 +55,27 @@ public static class CredentialStores
     /// <c>$XDG_CONFIG_HOME/e2e/oauth.json</c>, or <c>~/.config/e2e/oauth.json</c>: the file upstream's
     /// <c>e2e login</c> writes, so a login made with either CLI serves both.
     /// </summary>
-    public static string DefaultPath()
+    public static string DefaultPath() => DefaultPath(Environment.GetEnvironmentVariable);
+
+    /// <summary><see cref="DefaultPath()"/> read from <paramref name="environment"/> (upstream's <c>defaultCredentialsPath(env)</c>).</summary>
+    internal static string DefaultPath(Func<string, string?> environment)
     {
-        var configHome = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME");
+        var configHome = environment("XDG_CONFIG_HOME");
         var root = string.IsNullOrEmpty(configHome)
             ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config")
             : configHome;
         return Path.Combine(root, "e2e", "oauth.json");
     }
 
-    /// <summary><see cref="EnvironmentVariable"/> when set, else the file at <see cref="DefaultPath"/>.</summary>
-    public static ICredentialStore Default()
+    /// <summary><see cref="EnvironmentVariable"/> when set, else the file at <see cref="DefaultPath()"/>.</summary>
+    public static ICredentialStore Default() => Default(Environment.GetEnvironmentVariable);
+
+    /// <summary><see cref="Default()"/> read from <paramref name="environment"/> (upstream's <c>defaultCredentialStore(env)</c>).</summary>
+    internal static ICredentialStore Default(Func<string, string?> environment)
     {
-        var fromEnv = Environment.GetEnvironmentVariable(EnvironmentVariable);
+        var fromEnv = environment(EnvironmentVariable);
         return string.IsNullOrEmpty(fromEnv)
-            ? new FileCredentialStore(DefaultPath())
+            ? new FileCredentialStore(DefaultPath(environment))
             : new EnvironmentCredentialStore(fromEnv);
     }
 
@@ -104,6 +110,7 @@ public static class CredentialStores
 
     internal static Dictionary<string, JsonNode?> ParseFile(string text, string source)
     {
+        var remedy = source == EnvironmentVariable ? "; fix or unset " + EnvironmentVariable : "";
         JsonNode? parsed;
         try
         {
@@ -111,14 +118,14 @@ public static class CredentialStores
         }
         catch (JsonException ex)
         {
-            throw new OAuthException(OAuthException.Misconfigured, source + " is not valid JSON", ex);
+            throw new OAuthException(OAuthException.Misconfigured, source + " is not valid JSON" + remedy, ex);
         }
 
         if (parsed is not JsonObject entries)
         {
             throw new OAuthException(
                 OAuthException.Misconfigured,
-                source + " must hold an object keyed by provider id"
+                source + " must hold an object keyed by provider id" + remedy
             );
         }
 

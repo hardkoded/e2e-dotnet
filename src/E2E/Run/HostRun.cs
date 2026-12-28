@@ -247,74 +247,120 @@ internal sealed class HostRun : IDisposable
 
     /// <summary>
     /// What the run is about to execute (<c>plan</c>), once collection and selection are done. Partial: an estimate from the tests found by reflection, which are the
-    /// test methods of the assembly, one per method however many cases the framework expands it to. A test the framework ignores, or a filter left out,
-    /// is not counted; a test the framework cases expand, or that skips itself while it runs, is counted as the method it is. The file is the
-    /// full name of the test's class, as a session names it (see <see cref="E2ESessionOptions.TestFile"/>). Each test is planned on its
-    /// fixture's target (<see cref="E2EFixture.PlaceAsync"/>), else <paramref name="target"/>; one its <c>[Platforms]</c> or <c>[Targets]</c> keep
-    /// off that target is filtered, as upstream's <c>standing</c> has it.
+    /// test methods of the assembly, one per method however many cases the framework expands it to. As upstream's <c>plannedFiles</c> and <c>collectedTests</c>,
+    /// a test a filter left out, or one its <c>[Platforms]</c> or <c>[Targets]</c> keep off its target, is <c>filtered</c> and leaves the files; a test the
+    /// framework ignores or marks <c>[Fixme]</c> is <c>skip</c> and counts, and a test the framework cases expand, or that skips itself while it runs, is
+    /// counted as the method it is. The file is the full name of the test's class, as a session names it (see <see cref="E2ESessionOptions.TestFile"/>). Each
+    /// test is planned on its fixture's target (<see cref="E2EFixture.PlaceAsync"/>), else <paramref name="target"/>. <c>Total</c> counts every test found,
+    /// each run of a repeated test that runs; <c>Files</c> leaves out the filtered ones. <paramref name="selection"/> gives each test's pair when the run made
+    /// one, so a filter that left out a <c>[Fixme]</c> test reports it filtered as upstream does.
     /// </summary>
     public static void Planned(
         string target,
         IReadOnlyList<DiscoveredTest> discovered,
         IReadOnlyDictionary<string, string> excluded,
-        string projectRoot
+        string projectRoot,
+        HostSelection? selection = null
     )
     {
         ArgumentNullException.ThrowIfNull(discovered);
         ArgumentNullException.ThrowIfNull(excluded);
-        static int RepeatsOf(DiscoveredTest test) =>
-            test.Saves is null && test.SkipReason is null && !test.Fixme ? Math.Max(1, test.Repeat) : 1;
-        var counted = discovered
-            .Where(test =>
-                (test.SkipReason is null || test.Fixme) && test.OffTarget is null && !excluded.ContainsKey(test.Key)
-            )
+        var selected = SelectedOf(selection);
+        var plan = discovered
+            .Select(test =>
+            {
+                var onTarget = test.Target?.Name ?? target;
+                var pairs = selected.GetValueOrDefault(test.Key);
+                var chosen = pairs?.FirstOrDefault(each => each.Target == onTarget) ?? pairs?.FirstOrDefault();
+                var (disposition, reason) = chosen is null
+                    ? StandingOf(test, excluded)
+                    : (chosen.Disposition, chosen.Reason);
+                return (Test: test, Target: onTarget, Disposition: disposition, Reason: reason);
+            })
             .ToList();
-        var files = counted
-            .GroupBy(test => (File: FileOf(test), Target: test.Target?.Name ?? target))
-            .Select(group => (group.Key.File, group.Key.Target, Tests: group.Sum(RepeatsOf)))
+        static int Repeats((DiscoveredTest Test, string Target, Disposition Disposition, string? Reason) entry) =>
+            entry.Disposition == Disposition.Run && entry.Test.Saves is null ? Math.Max(1, entry.Test.Repeat) : 1;
+        var files = plan.Where(entry => entry.Disposition != Disposition.Filtered)
+            .GroupBy(entry => (File: FileOf(entry.Test), entry.Target))
+            .Select(group => (group.Key.File, group.Key.Target, Tests: group.Sum(Repeats)))
             .ToList();
-        var repeatEach = counted
-            .Where(test => test.Saves is null && test.SkipReason is null && !test.Fixme)
-            .Select(RepeatsOf)
+        var repeatEach = plan.Where(entry => entry.Disposition == Disposition.Run && entry.Test.Saves is null)
+            .Select(Repeats)
             .DefaultIfEmpty(1)
             .Max();
-        var total = files.Sum(file => file.Tests);
+        var total = plan.Sum(Repeats);
         RunEvents.Emit(new PlanEvent(total, files));
-        RunEvents.Emit(
-            new CollectedEvent(total, files, repeatEach, CollectedOf(target, discovered, excluded, projectRoot))
-        );
+        RunEvents.Emit(new CollectedEvent(total, files, repeatEach, CollectedOf(plan, projectRoot)));
     }
+
+    // The selection's pairs, by the key the adapter gave each test: upstream's `plannedFiles` and `collectedTests` read each pair's disposition.
+    private static Dictionary<string, List<SelectedStanding>> SelectedOf(HostSelection? selection)
+    {
+        var selected = new Dictionary<string, List<SelectedStanding>>(StringComparer.Ordinal);
+        if (selection?.Pairs is not { } pairs || selection.Keys is not { } keys)
+        {
+            return selected;
+        }
+
+        foreach (var pair in pairs)
+        {
+            if (!keys.TryGetValue(pair.Test.Id, out var key))
+            {
+                continue;
+            }
+
+            if (!selected.TryGetValue(key, out var standing))
+            {
+                standing = [];
+                selected[key] = standing;
+            }
+
+            standing.Add(new SelectedStanding(pair.Target.Name, pair.Disposition, pair.Skip?.Reason));
+        }
+
+        return selected;
+    }
+
+    // Upstream's `standing`, from what reflection found when the run made no selection (an unfiltered framework run): a test its platforms or targets
+    // keep off its target is filtered; a [Fixme] test and one the framework ignores are skipped; a test a filter left out (the caller's exclusions) is
+    // filtered; the rest run.
+    private static (Disposition Disposition, string? Reason) StandingOf(
+        DiscoveredTest test,
+        IReadOnlyDictionary<string, string> excluded
+    ) =>
+        test.OffTarget is { } offTarget ? (Disposition.Filtered, offTarget.Reason)
+        : test.Fixme
+            ? (
+                Disposition.Skip,
+                excluded.GetValueOrDefault(test.Key) ?? test.SkipReason ?? E2E.Internal.Skip.FixmeReason(null)
+            )
+        : excluded.TryGetValue(test.Key, out var leftOut) ? (Disposition.Filtered, leftOut)
+        : test.SkipReason is not null ? (Disposition.Skip, test.SkipReason)
+        : (Disposition.Run, null);
+
+    private sealed record SelectedStanding(string Target, Disposition Disposition, string? Reason);
 
     // Upstream's `collectedTests`, from what reflection found.
     private static List<CollectedTestInfo> CollectedOf(
-        string target,
-        IReadOnlyList<DiscoveredTest> discovered,
-        IReadOnlyDictionary<string, string> excluded,
+        IReadOnlyList<(DiscoveredTest Test, string Target, Disposition Disposition, string? Reason)> plan,
         string projectRoot
     ) =>
         [
-            .. discovered.Select(test =>
+            .. plan.Select(entry => new CollectedTestInfo
             {
-                var filtered = excluded.GetValueOrDefault(test.Key) ?? test.OffTarget?.Reason;
-                return new CollectedTestInfo
-                {
-                    TestId = Ids.TestId(FileOf(test), [test.Title]),
-                    Target = test.Target?.Name ?? target,
-                    File = FileOf(test),
-                    Kind = test.Saves is null ? TestKind.Test : TestKind.Setup,
-                    Title = test.Title,
-                    TitlePath = [test.TypeName, test.Title],
-                    Tags = [.. test.Tags.Distinct(StringComparer.Ordinal)],
-                    Source = StepProgressWire.SourceOf(
-                        BuildReport.ProjectSource(projectRoot, test.Source, FileOf(test))
-                    ),
-                    SerialId = test.Serial ? AttemptReport.SerialIdOf(FileOf(test)) : null,
-                    Disposition =
-                        filtered is not null ? Disposition.Filtered
-                        : test.SkipReason is not null || test.Fixme ? Disposition.Skip
-                        : Disposition.Run,
-                    Reason = filtered ?? test.SkipReason,
-                };
+                TestId = Ids.TestId(FileOf(entry.Test), [entry.Test.Title]),
+                Target = entry.Target,
+                File = FileOf(entry.Test),
+                Kind = entry.Test.Saves is null ? TestKind.Test : TestKind.Setup,
+                Title = entry.Test.Title,
+                TitlePath = [entry.Test.TypeName, entry.Test.Title],
+                Tags = [.. entry.Test.Tags.Distinct(StringComparer.Ordinal)],
+                Source = StepProgressWire.SourceOf(
+                    BuildReport.ProjectSource(projectRoot, entry.Test.Source, FileOf(entry.Test))
+                ),
+                SerialId = entry.Test.Serial ? AttemptReport.SerialIdOf(FileOf(entry.Test)) : null,
+                Disposition = entry.Disposition,
+                Reason = entry.Reason,
             }),
         ];
 

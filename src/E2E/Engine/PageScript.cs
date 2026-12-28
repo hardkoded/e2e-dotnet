@@ -2825,7 +2825,7 @@ internal static class PageScript
           const roots = globalThis[key];
           // A utility world's bridge receiver (IsolatedClosedShadowRootsSource) is no proof that this document recorded its roots; the
           // engine's own isolated reader (hooked) is (e2e-inc/e2e#3954).
-          const tracked = roots !== undefined && (roots.receiver !== true || roots.hooked === true);
+          const tracked = roots !== undefined && (roots.receiver !== true || roots.hooked === true || roots.bridged === true);
           const closedRootsUnder = (root, out) => {
             if (roots === undefined || roots.count === 0) return out;
             const scan = (el) => {
@@ -2873,6 +2873,9 @@ internal static class PageScript
               const { getOwnPropertyDescriptor } = Object;
               const { dispatchEvent, addEventListener } = EventTarget.prototype;
               const relatedTargetOf = getOwnPropertyDescriptor(FocusEvent.prototype, "relatedTarget").get;
+              // The main world's bridge answers :hooked, after it replayed its roots: the proof this record holds them all.
+              Object.defineProperty(roots, "bridged", { value: false, enumerable: false, configurable: false, writable: true });
+              apply(addEventListener, performance, [channel + ":bridged", () => { roots.bridged = true; }]);
               apply(addEventListener, performance, [channel + ":closed-root", (event) => {
                 const root = apply(relatedTargetOf, event, []);
                 if (root instanceof ShadowRoot) {
@@ -2893,12 +2896,13 @@ internal static class PageScript
     // The engine behind e2e-closed=<css>: every element matching the CSS selector inside a closed shadow root
     // the init script recorded, reached from the query root through light DOM and open roots, and through roots
     // of either kind nested below a closed one. Playwright's own selectors stop at a closed root, so this is what
-    // lets a screenshot mask cover a secure field there. It runs in the page's main world
-    // (not as a content script) because that is where the record lives. A document without the
-    // record is refused: a mask that cannot prove its coverage must fail closed.
-    public const string ClosedShadowSelectorEngineSource = $$"""
+    // lets a screenshot mask cover a secure field there. It runs in Playwright's utility world (a content script),
+    // which a built-in the page replaced does not reach, and takes the roots from the closed-root bridge on Firefox
+    // and WebKit (#4669). A document without a record, or a bridge that did not answer, is refused: a mask that
+    // cannot prove its coverage must fail closed.
+    public static readonly string ClosedShadowSelectorEngineSource = $$"""
         () => {
-        {{ClosedShadowHelpersSource}}
+        {{IsolatedClosedShadowHelpersSource}}
           const queryAll = (root, selector) => {
             if (!tracked) throw new Error("closed-shadow root tracking is unavailable for this document");
             const out = [];

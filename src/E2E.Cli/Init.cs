@@ -938,7 +938,7 @@ internal static partial class Init
         var before = new List<string>();
         if (options.Directory is not null)
         {
-            before.Add("cd " + ShellArgument(options.Directory, options.Windows ?? OperatingSystem.IsWindows()));
+            before.Add("cd " + Shell.ShellArgument(options.Directory, options.Windows ?? OperatingSystem.IsWindows()));
         }
 
         if (adapterStep is not null)
@@ -959,7 +959,7 @@ internal static partial class Init
         if (options.ContinueWith is not null)
         {
             var windows = options.Windows ?? OperatingSystem.IsWindows();
-            var command = string.Join(" ", options.ContinueWith.Select(word => ShellArgument(word, windows)));
+            var command = string.Join(" ", options.ContinueWith.Select(word => Shell.ShellArgument(word, windows)));
             // .NET-only: the restore is a step the user can skip, so a declined one stands before the command.
             var steps = new List<string>(before);
             if (!restore.Value)
@@ -1370,22 +1370,6 @@ internal static partial class Init
 
             return RestoreTimedOut;
         }
-    }
-
-    /// <summary>
-    /// A path as the user will paste it into their shell: bare while every character is safe, otherwise quoted for the
-    /// platform (single quotes for POSIX shells, double quotes for cmd and PowerShell), so <c>apps/my web</c> stays one argument.
-    /// </summary>
-    internal static string ShellArgument(string value, bool windows)
-    {
-        if (SafeShellText().IsMatch(value))
-        {
-            return value;
-        }
-
-        return windows
-            ? "\"" + value.Replace("\"", "\"\"", StringComparison.Ordinal) + "\""
-            : "'" + value.Replace("'", "'\\''", StringComparison.Ordinal) + "'";
     }
 
     /// <summary>

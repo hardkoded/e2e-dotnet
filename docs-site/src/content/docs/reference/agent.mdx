@@ -221,6 +221,9 @@ fail under `cache.strict` even after re-recording. `Cache.NotRecorded` reads
 - `AssertAsync` and `WaitForAsync` take `Params` like `ActAsync`, and the
   statement refers to a value as `{name}`. The judge sees a `Secret` by name
   only, so check a secret's value with a locator assertion.
+- The built-in judge can [reuse recorded checks](/features/caching/#assertion-checks)
+  when the observation matches. A cache miss calls the judge even under
+  `cache.strict`.
 
 ## Vision and agreement
 
@@ -322,8 +325,8 @@ to change approach, five leave only `complete_step`; 6 consecutive `observe` or
   incomplete accessibility tree or missing checks. Record with a `read-write`
   run with `cache.strict` set to false, then commit; a step with a `gap` or
   `truncated` recording has to be rewritten instead. `cache.strict` with the
-  cache off is `INVALID_CONFIG`. `AssertAsync`, `WaitForAsync`, and
-  `ExtractAsync` still call their model.
+  cache off is `INVALID_CONFIG`. `WaitForAsync` and `ExtractAsync` still call
+  their model; an assertion without a matching recording does too.
 
 ## ActAsync hooks
 

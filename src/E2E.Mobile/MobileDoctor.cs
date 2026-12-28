@@ -5,6 +5,7 @@
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using E2E.Engine;
+using E2E.Mobile.State;
 
 namespace E2E.Mobile;
 
@@ -95,6 +96,25 @@ internal sealed partial class MobileRuntime
                     .. build,
                 ];
             }
+            catch (Exception cause) when (!cancellationToken.IsCancellationRequested && !IsDaemonIncompatible(cause))
+            {
+                var build = await BuildCheckAsync(
+                        devices,
+                        info,
+                        () => Task.FromResult(IosTargetKind.Unknown),
+                        cancellationToken
+                    )
+                    .ConfigureAwait(false);
+                return
+                [
+                    new EngineDoctorCheck(
+                        "agent-device",
+                        EngineDoctorStatus.Fail,
+                        DaemonFailureMessage(Options.Platform, cause)
+                    ),
+                    .. build,
+                ];
+            }
         }
 
         // The daemon that holds an attached session is the user's: the check reaches it only when it runs, and never starts one.
@@ -181,6 +201,17 @@ internal sealed partial class MobileRuntime
 
                 var hint = Text(reportedCheck?["hint"]);
                 var message = status == EngineDoctorStatus.Pass || hint is null ? summary : $"{summary} {hint}";
+                if (
+                    Options.Platform == MobilePlatform.Ios
+                    && HostPlatform != "darwin"
+                    && id == "toolchain"
+                    && status == EngineDoctorStatus.Fail
+                )
+                {
+                    message +=
+                        "; local iOS simulators require macOS - use a cloud device provider or run \"e2e doctor --target <name>\"";
+                }
+
                 checks.Add(
                     new EngineDoctorCheck(
                         id,
@@ -193,6 +224,25 @@ internal sealed partial class MobileRuntime
 
         return checks;
     }
+
+    /// <summary>The OS as agent-device names it; the state commands' runner is the seam tests answer through.</summary>
+    private string HostPlatform => (StateRunner ?? DefaultStateCommandRunner.Instance).HostPlatform;
+
+    /// <summary>The <c>agent-device</c> check's message for a daemon that did not start. Upstream's <c>daemonFailureMessage</c>.</summary>
+    private string DaemonFailureMessage(MobilePlatform platform, Exception cause)
+    {
+        if (platform == MobilePlatform.Ios && HostPlatform != "darwin")
+        {
+            return $"local iOS simulators require macOS (this machine is {HostPlatform}); run on macOS, use a cloud device provider, or run \"e2e doctor --target <name>\" ({cause.Message})";
+        }
+
+        return $"agent-device daemon failed to start: {cause.Message}; try \"npx agent-device daemon stop\" and re-run \"e2e doctor\"";
+    }
+
+    /// <summary>Whether agent-device refused a daemon of another version or protocol, which stays an error of its own.</summary>
+    private static bool IsDaemonIncompatible(Exception cause) =>
+        (cause as AgentDeviceError ?? cause.InnerException as AgentDeviceError)?.Details?.GetValueOrDefault("reason")
+            is "daemon-incompatible";
 
     /// <summary>A daemon's or client's version, when the error reports one. Upstream's <c>reportedVersion</c>.</summary>
     private static string? ReportedVersion(object? identity)
