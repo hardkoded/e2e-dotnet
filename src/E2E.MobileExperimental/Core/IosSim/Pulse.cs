@@ -81,7 +81,16 @@ internal sealed class Pulse : IDisposable
         }
         catch (DriverFailureException)
         {
-            call.Check();
+            try
+            {
+                call.Check();
+            }
+            catch
+            {
+                pulse.Dispose();
+                throw;
+            }
+
             pulse._answers = false;
         }
 

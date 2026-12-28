@@ -302,7 +302,7 @@ internal abstract class Keyboard
     /// <summary>An app that puts its text back lets the field be empty for a moment.</summary>
     private static readonly TimeSpan s_staysEmpty = TimeSpan.FromMilliseconds(150);
 
-    private static readonly TimeSpan s_redraw = TimeSpan.FromMilliseconds(300);
+    private static readonly TimeSpan s_shows = TimeSpan.FromMilliseconds(300);
 
     /// <summary>Everything the app in front shows.</summary>
     public abstract IReadOnlyList<Element> Shown(Call call);
@@ -394,7 +394,7 @@ internal abstract class Keyboard
     /// </summary>
     public void NeedFocus(Call call)
     {
-        var takesKeys = Until(s_redraw, call, () =>
+        var takesKeys = Until(s_shows, call, () =>
         {
             var elements = Shown(call);
             return Field.Focused(elements) is not null || ShowsKeyboard(elements);
@@ -414,7 +414,7 @@ internal abstract class Keyboard
     public void Confirm(Target target, Call call)
     {
         var holds = false;
-        Until(s_redraw, call, () =>
+        Until(s_shows, call, () =>
         {
             var elements = Shown(call);
             holds = target.HasFocus(elements);
@@ -705,7 +705,7 @@ internal abstract class Keyboard
     {
         var gap = TimeSpan.FromMilliseconds(8);
         var hasFocus = true;
-        var shows = call.Until(s_redraw, gap, () =>
+        var shows = call.Until(s_shows, gap, () =>
         {
             var elements = Shown(call);
             var field = named.Find(elements);

@@ -244,6 +244,11 @@ internal sealed class Hid
     /// <summary>The state of Apple's own input daemon, which takes input over once <c>devicectl</c> or Xcode's device tools started it.</summary>
     private const string DtuhiddActive = "com.apple.coredevice.dtuhidd.active";
 
+    private static readonly Lazy<uint> s_taskSelf = new(
+        () => (uint)Marshal.ReadInt32(NativeLibrary.GetExport(NativeLibrary.Load(SystemPath), "mach_task_self_")),
+        LazyThreadSafetyMode.PublicationOnly
+    );
+
     private readonly Device _device;
     private readonly ViewportSize _size;
 
@@ -669,8 +674,7 @@ internal sealed class Hid
     }
 
     /// <summary>This task's own port, which <c>mach_task_self_</c> names.</summary>
-    public static uint TaskSelf() =>
-        (uint)Marshal.ReadInt32(NativeLibrary.GetExport(NativeLibrary.Load(SystemPath), "mach_task_self_"));
+    public static uint TaskSelf() => s_taskSelf.Value;
 
     public static void Deallocate(uint name) => mach_port_deallocate(TaskSelf(), name);
 
