@@ -82,7 +82,7 @@ public string? FinishReason { get; init; }
 Why the turn ended, as the AI SDK's finish reason: `stop`, `length` (cut off by a token limit), `tool-calls`,
 [ContentFilter](#E2E_ModelResponse_ContentFilter) (the provider refused the request), [ErrorFinish](#E2E_ModelResponse_ErrorFinish), or `other`. The built-in providers
 always set it. A custom [IAgentModel](/api/E2E/IAgentModel/) may leave it null, which the agent reads as `stop`. A structured answer
-([ModelRequest.Schema](/api/E2E/ModelRequest/#E2E_ModelRequest_Schema)) is not read after `tool-calls`, or after any reason but `stop` with no content.
+([Schema](/api/E2E/ModelRequest/#E2E_ModelRequest_Schema)) is not read after `tool-calls`, or after any reason but `stop` with no content.
 
 **Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 

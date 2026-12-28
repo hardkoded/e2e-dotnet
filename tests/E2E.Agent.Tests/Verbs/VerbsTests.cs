@@ -78,6 +78,6 @@ public sealed class VerbsTests : E2ETest
     {
         await WebContext.GotoAsync("/controls");
         await Agent.ActAsync("open the Docs link, then go back to the controls page");
-        await Expect.That(WebContext).ToHaveURLAsync("/controls");
+        await Expect.That(Screen).ToHaveURLAsync("/controls");
     }
 }

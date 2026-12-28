@@ -12,6 +12,9 @@ internal sealed record RunEventSubscriber(string Name, Action<RunEvent> OnEvent)
 {
     /// <summary>Whether this sink shows the run, so the runner prints no run error itself (upstream's <c>viewer</c>).</summary>
     public bool Viewer { get; init; }
+
+    /// <summary>Whether this sink is the runner's own printer (upstream's <c>runner (printing)</c>), which takes viewers' events without showing the run.</summary>
+    public bool Printing { get; init; }
 }
 
 /// <summary>
@@ -28,7 +31,8 @@ internal sealed partial class RunEventEmitter
     private readonly HashSet<RunEventSubscriber> _quarantined = [];
     private readonly System.Collections.Concurrent.ConcurrentQueue<(
         RunEventFact Fact,
-        ExecutionContext? Flow
+        ExecutionContext? Flow,
+        bool Viewers
     )> _posted = new();
     private long _seq;
 
@@ -112,10 +116,10 @@ internal sealed partial class RunEventEmitter
     /// .NET-only: a write to <see cref="Console.Out"/> holds the writer's lock, under which no sink may run, since a sink may wait for a thread
     /// that is printing. The sinks see the poster's flow.
     /// </summary>
-    public void Post(RunEventFact fact)
+    public void Post(RunEventFact fact, bool viewers = false)
     {
         ArgumentNullException.ThrowIfNull(fact);
-        _posted.Enqueue((fact, ExecutionContext.Capture()));
+        _posted.Enqueue((fact, ExecutionContext.Capture(), viewers));
         if (Interlocked.Exchange(ref _scheduled, 1) == 0)
         {
             ThreadPool.UnsafeQueueUserWorkItem(static emitter => emitter.Drain(), this, preferLocal: false);
@@ -131,22 +135,32 @@ internal sealed partial class RunEventEmitter
         }
     }
 
+    /// <summary>Delivers what was posted so far (.NET-only: upstream's emitter is called on the thread that writes).</summary>
+    public void Flush()
+    {
+        lock (_gate)
+        {
+            DeliverPosted();
+        }
+    }
+
     private void DeliverPosted()
     {
         while (_posted.TryDequeue(out var posted))
         {
             if (posted.Flow is null)
             {
-                Deliver(posted.Fact);
+                Deliver(posted.Fact, posted.Viewers);
             }
             else
             {
-                ExecutionContext.Run(posted.Flow, _ => Deliver(posted.Fact), null);
+                ExecutionContext.Run(posted.Flow, _ => Deliver(posted.Fact, posted.Viewers), null);
             }
         }
     }
 
-    private void Deliver(RunEventFact fact)
+    // `viewers` is upstream's `'viewers'` audience.
+    private void Deliver(RunEventFact fact, bool viewers = false)
     {
         if (_subscribers.Count == 0)
         {
@@ -154,9 +168,11 @@ internal sealed partial class RunEventEmitter
         }
 
         var runEvent = new RunEvent(++_seq, DateTimeOffset.UtcNow, fact);
-        foreach (var subscriber in _subscribers.ToArray())
+        // The runner's printers come last, as upstream lists `runner (printing)`: a viewer that throws on this event is quarantined before they
+        // ask whether one shows the run.
+        foreach (var subscriber in _subscribers.OrderBy(each => each.Printing).ToArray())
         {
-            if (_quarantined.Contains(subscriber))
+            if (_quarantined.Contains(subscriber) || (viewers && !subscriber.Viewer && !subscriber.Printing))
             {
                 continue;
             }
@@ -233,7 +249,10 @@ internal static class RunEvents
     public static void Emit(RunEventFact fact) => Bus.Emit(fact);
 
     /// <summary>Writes a fact without waiting for a delivery in flight on another thread (<see cref="RunEventEmitter.Post"/>).</summary>
-    public static void Post(RunEventFact fact) => Bus.Post(fact);
+    public static void Post(RunEventFact fact, bool viewers = false) => Bus.Post(fact, viewers);
+
+    /// <summary>Delivers what was posted so far (<see cref="RunEventEmitter.Flush"/>).</summary>
+    public static void Flush() => Bus.Flush();
 
     /// <summary>Whether this thread is delivering an event of the process's.</summary>
     public static bool Delivering => Bus.Delivering;

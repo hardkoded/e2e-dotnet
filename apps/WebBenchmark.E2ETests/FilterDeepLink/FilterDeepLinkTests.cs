@@ -14,7 +14,7 @@ public sealed class FilterDeepLinkTests : BenchmarkTest
     {
         await Screen.NavigateAsync("/e/filter-deep-link");
         await Screen.GetByPlaceholder("Filter products").FillAsync("mug");
-        await Expect.That(WebContext).ToHaveURLAsync("/e/filter-deep-link?q=mug");
+        await Expect.That(Screen).ToHaveURLAsync("/e/filter-deep-link?q=mug");
         await Expect.That(Screen.GetByTestId("product-list")).ToHaveTextAsync("Titanium Mug");
     }
 

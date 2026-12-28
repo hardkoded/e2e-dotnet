@@ -33,14 +33,21 @@ public sealed partial class WebEngineAdapter : IAsyncDisposable, IDisposableEngi
 
     /// <summary>
     /// The checks and installs upstream's <c>prepareWeb</c> makes before a worker starts: the init scripts are read, so a missing file fails the
-    /// run once, and a browser the engine launches itself is installed.
+    /// run once, a local launch this host cannot run is refused with <c>UNSUPPORTED_CAPABILITY</c>, and a browser the engine launches itself is
+    /// installed.
     /// </summary>
     internal async Task ProvisionAsync(string? projectRoot, bool headed, CancellationToken cancellationToken)
     {
         _ = await ReadInitScriptsAsync(projectRoot, cancellationToken).ConfigureAwait(false);
         if (_leases is null && _options.Connect is null)
         {
-            await EnsureBrowser(_options.BrowserName, headed || !_headless, cancellationToken).ConfigureAwait(false);
+            var launchingHeaded = headed || !_headless;
+            if (LaunchSupportProblem(_options.BrowserName, launchingHeaded, HostPlatform, HostUid) is { } problem)
+            {
+                throw new ConfigurationException(EngineErrorCodes.UnsupportedCapability, problem);
+            }
+
+            await EnsureBrowser(_options.BrowserName, launchingHeaded, cancellationToken).ConfigureAwait(false);
         }
     }
 

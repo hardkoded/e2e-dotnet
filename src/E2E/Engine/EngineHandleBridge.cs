@@ -435,6 +435,8 @@ public static class EngineHandleBridge
             Focus = screens.Activate is { } activate ? (target, call) => activate(target.Id, Operation(call)) : null,
             Close = screens.Close is { } close ? (target, call) => close(target.Id, Operation(call)) : null,
             Open = screens.Open is { } open ? call => open(Operation(call)) : null,
+            Url = screens.Url is { } url ? call => url(Operation(call)) : null,
+            Title = screens.Title is { } title ? call => title(Operation(call)) : null,
         };
 
     private static EngineStorage Storage(EngineStateSpec state, Func<EngineCall, OperationContext> Operation) =>

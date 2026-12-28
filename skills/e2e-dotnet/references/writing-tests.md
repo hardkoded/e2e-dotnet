@@ -346,7 +346,7 @@ Members of `E2ETest` in every framework:
 - `Agent`: `ActAsync`, `AssertAsync`, `WaitForAsync`, `ExtractAsync<T>`
   (topic `agent`).
 - `Screen`: the locators below.
-- `Expect`: `Expect.That(locator, message?)`, `Expect.That(WebContext)`, `Expect.Soft(locator)`, `Expect.Soft(screen)`, `Expect.Poll(read)`, `Expect.That(block).ToPassAsync()`.
+- `Expect`: `Expect.That(locator, message?)`, `Expect.That(screen, message?)`, `Expect.That(WebContext)`, `Expect.Soft(locator)`, `Expect.Soft(screen)`, `Expect.Poll(read)`, `Expect.That(block).ToPassAsync()`.
   A soft locator matcher also keeps `LOCATOR_AMBIGUOUS` as a failure.
 - `WebContext`: URL, title, cookies, viewport, raw keyboard and mouse, offline
   (`SetNetworkAsync`), and responses (below). On `E2ETest` it is the `WebContext` property.
@@ -492,7 +492,9 @@ enabled, visible match. `UncheckAsync` on a checked native radio (on a device, a
 `ACTION_FAILED`. On the web, `FillAsync` or `ClearAsync` on a checkbox, or
 `FillAsync` of nonnumeric text into a number input, fails with `ACTION_FAILED`
 (`NOT_ACTIONABLE` in the cause), and `SetInputFilesAsync` with several files on
-an input without `multiple` fails with `INVALID_ARGUMENT`. `CheckAsync` and
+an input without `multiple` fails with `INVALID_ARGUMENT`. On Chromium, a
+file-chooser button gives a browser on another machine the same file contents,
+times, and folder paths as a file input does. `CheckAsync` and
 `UncheckAsync` read the state again before the click and click nothing when the
 app already set it. When either closes its own popup tab, it succeeds on
 Chromium and WebKit for a native checkbox or radio that ends in the wanted state,
@@ -552,7 +554,7 @@ Full reference: docs/api/E2E/Locator.md, docs/api/E2E/Screen.md, docs/api/E2E/Te
 `ToBeVisibleAsync`, `ToBeHiddenAsync`, `ToBeInViewportAsync`, `ToBeAttachedAsync`,
 `ToBeEnabledAsync`, `ToBeDisabledAsync`, `ToBeEditableAsync`, `ToBeEmptyAsync`, `ToBeCheckedAsync`,
 `ToContainTextAsync`, `ToHaveTextAsync`, `ToHaveValueAsync`,
-`ToHaveCountAsync`, `ToHaveAttributeAsync`, and more. `aria-disabled` counts
+`ToHaveCountAsync`, `ToHaveAttributeAsync`, `ToHaveClassAsync`, and more. `aria-disabled` counts
 only on a role that supports it, such as `button`, `link`, `textbox`, or
 `option`, so a `<div>`, a `<li>`, or an `<a>` without `href` stays enabled. `.Not` inverts a
 matcher. A negated matcher passes on the first read that satisfies the
@@ -568,6 +570,16 @@ the intended list with `AllTextContentsAsync()` and compare sorted copies
 with `ToEqual`. Each string must appear the expected number of times; this
 comparison rejects extra rows and does not match substrings or regular
 expressions.
+
+On a windowed screen, `Expect.That(screen).ToHaveTitleAsync(TextMatch, timeout?)`
+polls the screen's title on browser tabs, Electron windows, and desktop windows.
+`Expect.That(screen).ToHaveURLAsync(string or Regex, ignoreCase?, timeout?)` polls
+the URL on browser tabs and Electron windows (a desktop window is
+`UNSUPPORTED_CAPABILITY`). On a locator, `Expect.That(locator).ToHaveClassAsync(TextMatch, timeout?)`
+polls the match's `class` attribute on an engine that exposes DOM classes (web
+and Electron; desktop locators are `UNSUPPORTED_CAPABILITY`): a string is the
+whole normalized class list, and an element with no `class` attribute matches no
+string, `""` included. `Expect.That(WebContext)` has the older forms of all three.
 
 `AllTextContentsAsync()` does not wait. Wait for the page to confirm that the
 current list finished loading: polling the rows alone can pass before the

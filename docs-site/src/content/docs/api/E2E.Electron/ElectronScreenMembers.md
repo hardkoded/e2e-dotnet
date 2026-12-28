@@ -21,9 +21,9 @@ public sealed class ElectronScreenMembers
 
 What this engine adds to each `screen` of a `context`: the window's own URL and a wait for it, a CSS locator in it, code run in its
 page, its reload, and its mouse. Its keys are [ElectronKeyboard](/api/E2E.Electron/ElectronKeyboard/), its `screen.Keyboard`. The harness makes one per screen, with a
-step builder whose calls name that window. `Expect.Of<IElectronExpectation>(members)` asserts on the window. Upstream's
-`ElectronScreenMembers` (`screen-members.ts`). Upstream's harness copies these onto the core screen; C# objects take no members at run
-time, so a test reads them as `screen.Members<ElectronScreenMembers>()` (`Members<T>`).
+step builder whose calls name that window. Upstream's `ElectronScreenMembers` (`screen-members.ts`). Upstream's harness copies these
+onto the core screen; C# objects take no members at run time, so a test reads them as `screen.Members<ElectronScreenMembers>()`
+(`Members<T>`).
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)
 

@@ -100,6 +100,12 @@ public sealed record EngineScreens
 
     /// <summary>Opens a blank screen, neither focused nor first. Absent where only the app opens screens.</summary>
     public Func<EngineCall, Task<EngineScreen>>? Open { get; init; }
+
+    /// <summary>Current URL of the selected screen. Supplying it adds <c>expect(screen).toHaveURL</c>. Upstream's <c>screens.url</c>.</summary>
+    public Func<EngineCall, Task<string>>? Url { get; init; }
+
+    /// <summary>Read only the selected screen's title. Defaults to its title in <see cref="List"/>. Upstream's <c>screens.title</c>.</summary>
+    public Func<EngineCall, Task<string>>? Title { get; init; }
 }
 
 /// <summary>

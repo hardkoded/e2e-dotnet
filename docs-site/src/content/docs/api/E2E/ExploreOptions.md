@@ -165,7 +165,7 @@ public IEngine? Engine { get; init; }
 ```
 
 
-The in-tree engine to drive, in place of the target's. Without one, a target that declares none runs on its platform's: [WebEngine.Create](/api/E2E.Engine/WebEngine/) for `web`.
+The in-tree engine to drive, in place of the target's. Without one, a target that declares none runs on its platform's: [Create(WebEngineOptions)](/api/E2E.Engine/WebEngine/#E2E_Engine_WebEngine_Create_E2E_Engine_WebEngineOptions_) for `web`.
 
 **Value:** [IEngine](/api/E2E.Engine/IEngine/)
 

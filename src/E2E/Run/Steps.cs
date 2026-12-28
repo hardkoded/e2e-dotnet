@@ -176,8 +176,8 @@ internal sealed record StepMetrics
 }
 
 /// <summary>
-/// Model usage for one model-backed step (upstream's <c>StepModelInfo</c>). The port does not keep the provenance fields upstream also
-/// reports (<c>endpoint</c>, <c>adapterVersion</c>, <c>policyVersion</c>).
+/// Model usage for one model-backed step (upstream's <c>StepModelInfo</c>). Of the provenance fields upstream also reports, the port keeps
+/// <c>endpoint</c> and <c>adapterVersion</c> where a model names them, and not <c>policyVersion</c>.
 /// <see cref="IAgentModel.Name"/> already spells provider and model id together, so a step normally carries it in <see cref="Model"/>
 /// and no <see cref="Provider"/>.
 /// </summary>
@@ -188,6 +188,12 @@ internal sealed record StepModelInfo
 
     /// <summary>Which model answered; absent when the executor reported none.</summary>
     public string? Model { get; init; }
+
+    /// <summary>Where the model answered; absent for a model that does not say, which the report writes as <c>provider-default</c>.</summary>
+    public string? Endpoint { get; init; }
+
+    /// <summary>What called the model; absent for a model that does not say, which the report writes as the package version.</summary>
+    public string? AdapterVersion { get; init; }
 
     public int Calls { get; init; }
 

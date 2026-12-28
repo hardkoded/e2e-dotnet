@@ -35,7 +35,7 @@ public sealed class AuthSetupTests : E2ETest
         await Screen.GetByLabel("Password").FillAsync(admin.Password);
         await Screen.GetByRole("button", "Sign in").TapAsync();
 
-        await Expect.That(WebContext).ToHaveURLAsync("/dashboard");
+        await Expect.That(Screen).ToHaveURLAsync("/dashboard");
         await Expect.That(Screen.GetByRole("status", "Greeting")).ToContainTextAsync("admin");
 
         await SaveSessionAsync("admin");
@@ -56,7 +56,7 @@ public sealed class AuthSetupTests : E2ETest
         ]);
         await Screen.NavigateAsync("/dashboard");
 
-        await Expect.That(WebContext).ToHaveURLAsync("/dashboard");
+        await Expect.That(Screen).ToHaveURLAsync("/dashboard");
         await Expect.That(Screen.GetByRole("status", "Greeting")).ToContainTextAsync("admin");
 
         await SaveSessionAsync("admin-cookie");

@@ -91,6 +91,12 @@ public sealed record EngineScreensSpec
 
     /// <summary>Opens a blank screen, which becomes neither active nor first. Null where only the app opens screens.</summary>
     public Func<OperationContext, Task<EngineScreen>>? Open { get; init; }
+
+    /// <summary>Reads the current URL of the screen the operation names, else the active one. Declaring it gives the screens a URL. Upstream's <c>screens.url</c>.</summary>
+    public Func<OperationContext, Task<string>>? Url { get; init; }
+
+    /// <summary>Reads only the title of the screen the operation names, else the active one. Null reads the title of <see cref="List"/>. Upstream's <c>screens.title</c>.</summary>
+    public Func<OperationContext, Task<string>>? Title { get; init; }
 }
 
 /// <summary>

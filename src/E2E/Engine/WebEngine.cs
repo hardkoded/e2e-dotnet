@@ -6,6 +6,7 @@ using System.Collections.Frozen;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -515,6 +516,12 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
     /// <summary>Installs the browser before a launch (upstream <c>ensureBrowsersInstalled</c>); tests replace it so a launch needs no download.</summary>
     internal Func<BrowserName, bool, CancellationToken, Task> EnsureBrowser { get; init; } = EnsureBrowserAsync;
 
+    /// <summary>.NET-only test seam: the host platform the local-launch support check reads, where upstream's tests patch <c>process.platform</c>. Null reads the real platform.</summary>
+    internal OSPlatform? HostPlatform { get; init; }
+
+    /// <summary>.NET-only test seam: the user id the local-launch support check reads, where upstream's tests patch <c>process.getuid</c>. Null reads the real user id.</summary>
+    internal int? HostUid { get; init; }
+
     /// <summary>Launches the browser locally (upstream <c>launchLocal</c>); tests replace it to see the launch options without a browser.</summary>
     internal Func<IPlaywright, BrowserAcquireOptions, Task<IBrowser>> LaunchLocal { get; init; } =
         BrowserConnection.LaunchLocalAsync;
@@ -1005,8 +1012,13 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
 
             if (connect is null)
             {
-                await EnsureBrowser(_options.BrowserName, options.Headed || !_headless, cancellationToken)
-                    .ConfigureAwait(false);
+                var launchingHeaded = options.Headed || !_headless;
+                if (LaunchSupportProblem(_options.BrowserName, launchingHeaded, HostPlatform, HostUid) is { } problem)
+                {
+                    throw new ConfigurationException(EngineErrorCodes.UnsupportedCapability, problem);
+                }
+
+                await EnsureBrowser(_options.BrowserName, launchingHeaded, cancellationToken).ConfigureAwait(false);
             }
 
             // Upstream's surface owns one connection for the whole worker. A leased or persistent attempt's browser belongs to its lease, so only those keep a driver of their own.
@@ -4779,7 +4791,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
         /// <summary>
         /// Releases a press whose action failed after it, as upstream's <c>holding</c> calls <c>mouse.up({ cancel: true })</c>:
         /// an active HTML5 drag is cancelled (Playwright cancels it on Escape and keeps a page without one from seeing the key), and
-        /// otherwise the button is released off the page so the pressed source is not clicked.
+        /// otherwise the button is released off the page so the pressed source is not clicked. Firefox and WebKit have no CDP release
+        /// there, so the pointer moves off the page before the button comes up.
         /// </summary>
         private static async Task CancelPressAsync(IPage page, IReadOnlyList<IFrame> frames)
         {
@@ -4790,39 +4803,42 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 return;
             }
 
-            if (!PageWorld.IsChromium(page))
+            if (PageWorld.IsChromium(page))
             {
-                await PressInputs.Of(page).SendPressInputAsync(1, () => page.Mouse.UpAsync()).ConfigureAwait(false);
-                return;
+                var session = await page.Context.NewCDPSessionAsync(page).ConfigureAwait(false);
+                try
+                {
+                    await session
+                        .SendAsync(
+                            "Input.dispatchMouseEvent",
+                            new Dictionary<string, object>
+                            {
+                                ["type"] = "mouseReleased",
+                                ["button"] = "left",
+                                ["buttons"] = 0,
+                                ["x"] = -1,
+                                ["y"] = -1,
+                                ["clickCount"] = 1,
+                                ["modifiers"] = 0,
+                            }
+                        )
+                        .ConfigureAwait(false);
+                }
+                finally
+                {
+                    await FrameUpright.DetachQuietlyAsync(session).ConfigureAwait(false);
+                }
             }
 
-            var session = await page.Context.NewCDPSessionAsync(page).ConfigureAwait(false);
+            // Off the page, then up. On Chromium the browser has released there already, and this lifts the button Playwright still holds.
             try
             {
-                await session
-                    .SendAsync(
-                        "Input.dispatchMouseEvent",
-                        new Dictionary<string, object>
-                        {
-                            ["type"] = "mouseReleased",
-                            ["button"] = "left",
-                            ["buttons"] = 0,
-                            ["x"] = -1,
-                            ["y"] = -1,
-                            ["clickCount"] = 1,
-                            ["modifiers"] = 0,
-                        }
-                    )
-                    .ConfigureAwait(false);
+                await page.Mouse.MoveAsync(-1, -1).ConfigureAwait(false);
             }
             finally
             {
-                await FrameUpright.DetachQuietlyAsync(session).ConfigureAwait(false);
+                await PressInputs.Of(page).SendPressInputAsync(1, () => page.Mouse.UpAsync()).ConfigureAwait(false);
             }
-
-            // Playwright still holds the button: move the pointer off the page where the browser released it, then lift it so the next action starts clean.
-            await page.Mouse.MoveAsync(-1, -1).ConfigureAwait(false);
-            await PressInputs.Of(page).SendPressInputAsync(1, () => page.Mouse.UpAsync()).ConfigureAwait(false);
         }
 
         private sealed record DropTarget(
@@ -5268,7 +5284,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         .ConfigureAwait(false);
                     break;
                 case PointerAction.LongPress press:
-                    // Upstream's <c>longPress</c>: the press is held here, so on Chromium one cut short is released without a click.
+                    // Upstream's <c>longPress</c>: the press is held here, so one cut short is released without a click.
                     await mouse.MoveAsync(x, y).ConfigureAwait(false);
                     await PressAsync(Page, new(null, Hold: press.Duration ?? DefaultLongPress), budget)
                         .ConfigureAwait(false);
@@ -6901,6 +6917,13 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 ThrowIfCrashed(Page);
                 return Budget("title", cancellationToken).WithinAsync(Page.TitleAsync());
             });
+
+        /// <summary><see cref="GetTitleAsync(CancellationToken)"/> of the tab <paramref name="context"/> names (<see cref="OperationContext.Screen"/>), else the one shown (upstream's <c>readTab</c> for <c>title</c>).</summary>
+        public Task<string> GetTitleAsync(OperationContext context, CancellationToken cancellationToken) =>
+            OnTabAsync(context, () => GuardAsync("title", cancellationToken, () =>
+                    {
+                        return Budget("title", cancellationToken).WithinAsync(Page.TitleAsync());
+                    }), cancellationToken: cancellationToken, requireOpenTab: true);
 
         public Task<System.Text.Json.JsonElement?> EvaluateAsync(
             string expression,
@@ -9954,21 +9977,11 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         .ConfigureAwait(false);
                     break;
                 case LocatorAction.LongPress press:
-                    var longClick = new ElementHandleClickOptions
-                    {
-                        Timeout = budget.PlaywrightTimeout,
-                        Delay = (float)(press.Duration ?? DefaultLongPress).TotalMilliseconds,
-                    };
-                    if (await SubframePositionAsync(element, budget).ConfigureAwait(false) is { } longPosition)
-                    {
-                        longClick.Position = longPosition.Position;
-                        longClick.Force = longPosition.Force;
-                    }
-
+                    var longAim = await SubframePositionAsync(element, budget).ConfigureAwait(false);
                     if (
                         await MoveOverNodeAsync(
                                 element,
-                                longClick.Position,
+                                longAim?.Position,
                                 new(null, Hold: press.Duration ?? DefaultLongPress),
                                 budget
                             )
@@ -9978,39 +9991,19 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         break;
                     }
 
-                    // Playwright's click cannot scroll a display: contents element's content into view, in any browser.
-                    var contents = await WebTouch.IsDisplayContentsAsync(element, budget).ConfigureAwait(false);
-                    if (contents || PageWorld.IsChromium(Page))
-                    {
-                        // Upstream's <c>longPressNode</c>, not Playwright's click with a delay: that click takes no cancellation
-                        // token, so a cancelled call could still press, hold and click.
-                        var held = await WebTouch
-                            .ActionableTargetAsync(Page, element, budget, enabled: true, scroll: true, () =>
-                                _dialogs.HasOpenDialog
-                            )
-                            .ConfigureAwait(false);
-                        budget.ThrowIfExpired();
-                        if (contents)
-                        {
-                            // MoveOverNodeAsync above leaves such an element alone, so what took the pointer is checked here.
-                            await WebTouch
-                                .MoveOverNodeAsync(Page, element, held, budget, point =>
-                                    MoveOntoAsync(element, point, budget)
-                                )
-                                .ConfigureAwait(false);
-                        }
-                        else
-                        {
-                            await Page.Mouse.MoveAsync((float)held.Point.X, (float)held.Point.Y).ConfigureAwait(false);
-                        }
-
-                        await PressAsync(Page, new(null, Hold: press.Duration ?? DefaultLongPress), budget)
-                            .ConfigureAwait(false);
-                        break;
-                    }
-
-                    longClick.Timeout = budget.PlaywrightTimeout;
-                    await element.ClickAsync(longClick).ConfigureAwait(false);
+                    // Upstream's <c>longPressNode</c>, not Playwright's click with a delay: that click takes no cancellation token and
+                    // sends no release on a timeout, so a given-up call could still press, hold and click.
+                    var held = await WebTouch
+                        .ActionableTargetAsync(Page, element, budget, enabled: true, scroll: true, () =>
+                            _dialogs.HasOpenDialog
+                        )
+                        .ConfigureAwait(false);
+                    budget.ThrowIfExpired();
+                    await WebTouch
+                        .MoveOverNodeAsync(Page, element, held, budget, point => MoveOntoAsync(element, point, budget))
+                        .ConfigureAwait(false);
+                    await PressAsync(Page, new(null, Hold: press.Duration ?? DefaultLongPress), budget)
+                        .ConfigureAwait(false);
                     break;
                 case LocatorAction.Hover:
                     await HoverElementAsync(element, budget).ConfigureAwait(false);
@@ -11967,6 +11960,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                             ? chooser.SetFilesAsync(payloads, options)
                             : chooser.SetFilesAsync(resolved, options),
                     () => AttachAsync(element, resolved, directory, carried, budget),
+                    input => AttachAsync(input, resolved, directory, carried, inDocument: false, budget),
                     preferAttach: carried is not null
                 )
                 .ConfigureAwait(false);
@@ -11997,7 +11991,8 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     budget,
                     options => element.SetInputFilesAsync(payloads, options),
                     (chooser, options) => chooser.SetFilesAsync(payloads, options),
-                    () => AttachAsync(element, null, false, uploaded, budget)
+                    () => AttachAsync(element, null, false, uploaded, budget),
+                    input => AttachAsync(input, null, false, uploaded, inDocument: false, budget)
                 )
                 .ConfigureAwait(false);
         }
@@ -12208,7 +12203,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                 return false;
             }
 
-            using var input = new ShownElement(
+            using var control = new ShownElement(
                 await PageWorld.ElementEvaluateHandleAsync(element, PageScript.FileInputOf).ConfigureAwait(false)
                     ?? throw new EngineException(
                         EngineErrorCodes.NodeStale,
@@ -12216,18 +12211,33 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                         retryable: true
                     )
             );
+            var input = await PageWorld.FileInputAsync(control.Element).ConfigureAwait(false);
+            await AttachAsync(input, paths, directory, files, inDocument: true, budget).ConfigureAwait(false);
+            return true;
+        }
+
+        // Upstream's <c>attach</c>. A file chooser's input need not be in the document (inDocument false).
+        private static async Task AttachAsync(
+            PageWorld.FileInput input,
+            IReadOnlyList<string>? paths,
+            bool directory,
+            IReadOnlyList<UploadFile>? files,
+            bool inDocument,
+            OperationBudget budget
+        )
+        {
             var count = paths?.Count ?? files!.Count;
             budget.ThrowIfExpired();
             if (count == 0)
             {
                 await budget
-                    .WithinAsync(PageWorld.ElementEvaluateAsync<object?>(input.Element, PageScript.ClearFiles))
+                    .WithinAsync(PageWorld.FileInputEvaluateAsync<object?>(input, PageScript.ClearFiles, inDocument))
                     .ConfigureAwait(false);
-                return true;
+                return;
             }
 
-            var kind = await PageWorld
-                .ElementEvaluateAsync<JsonElement>(input.Element, PageScript.FileInputKind)
+            var kind = await budget
+                .WithinAsync(PageWorld.FileInputEvaluateAsync<JsonElement>(input, PageScript.FileInputKind))
                 .ConfigureAwait(false);
             var takesDirectory = kind.GetProperty("directory").GetBoolean();
             if (count > 1 && !kind.GetProperty("multiple").GetBoolean() && !takesDirectory)
@@ -12257,43 +12267,52 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             if (files is null)
             {
                 await budget
-                    .WithinAsync(PageWorld.SetFileInputFilesAsync(input.Element, paths!, directory))
+                    .WithinAsync(PageWorld.SetFileInputFilesAsync(input, paths!, directory, budget))
                     .ConfigureAwait(false);
-                return true;
+                return;
             }
 
             var scriptFiles = ToScriptFiles(files);
+
+            // A cancelled or timed-out upload sets no files.
+            budget.ThrowIfExpired();
             var inDirectory = files.Any(file => file.RelativePath is not null);
             if (!inDirectory)
             {
                 await budget
                     .WithinAsync(
-                        PageWorld.ElementEvaluateAsync<JsonElement?>(
-                            input.Element,
+                        PageWorld.FileInputEvaluateAsync<JsonElement?>(
+                            input,
                             PageScript.SetFiles,
-                            new { files = scriptFiles, fireEvents = true }
+                            new
+                            {
+                                files = scriptFiles,
+                                fireEvents = true,
+                                inDocument,
+                            }
                         )
                     )
                     .ConfigureAwait(false);
-                return true;
+                return;
             }
 
             var attached = await budget
                 .WithinAsync(
-                    PageWorld.ElementEvaluateAsync<JsonElement?>(
-                        input.Element,
+                    PageWorld.FileInputEvaluateAsync<JsonElement?>(
+                        input,
                         PageScript.SetFiles,
-                        new { files = scriptFiles, fireEvents = false }
+                        new
+                        {
+                            files = scriptFiles,
+                            fireEvents = false,
+                            inDocument,
+                        }
                     )
                 )
                 .ConfigureAwait(false);
             var stamped = await budget
                 .WithinAsync(
-                    PageWorld.ElementEvaluateMainWorldRawAsync<bool>(
-                        input.Element,
-                        PageScript.SetRelativePaths,
-                        attached
-                    )
+                    PageWorld.FileInputEvaluateMainWorldAsync<bool>(input, PageScript.SetRelativePaths, attached)
                 )
                 .ConfigureAwait(false);
             if (!stamped)
@@ -12306,7 +12325,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
 
             var fired = await budget
-                .WithinAsync(PageWorld.ElementEvaluateAsync<bool>(input.Element, PageScript.FireInputEvents))
+                .WithinAsync(PageWorld.FileInputEvaluateAsync<bool>(input, PageScript.FireInputEvents, inDocument))
                 .ConfigureAwait(false);
             if (!fired)
             {
@@ -12316,8 +12335,6 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                     retryable: true
                 );
             }
-
-            return true;
         }
 
         private async Task UploadAsync(
@@ -12326,6 +12343,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             Func<ElementHandleSetInputFilesOptions, Task> setOnInput,
             Func<IFileChooser, FileChooserSetFilesOptions, Task> setOnChooser,
             Func<Task<bool>> attach,
+            Func<PageWorld.FileInput, Task> attachToChooser,
             bool preferAttach = false
         )
         {
@@ -12356,6 +12374,21 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
             }
 
             budget.ThrowIfExpired();
+            if (PageWorld.IsTracked(element))
+            {
+                // Upstream's <c>withFileChooser</c>: the chooser's input is read over CDP and set in the engine world.
+                await PageWorld
+                    .WithFileChooserAsync(Page, ClickAsync, attachToChooser, budget, () => NoFileChooser(null))
+                    .ConfigureAwait(false);
+                return;
+
+                // Upstream's <c>primaryTap</c>.
+                Task ClickAsync() =>
+                    _options.Touchscreen == true
+                        ? WebTouch.TapNodeAsync(Page, element, 1, null, budget, () => _dialogs.HasOpenDialog)
+                        : ClickControlAsync(element, "tap", budget, null);
+            }
+
             var opened = Page.WaitForFileChooserAsync(
                 new PageWaitForFileChooserOptions { Timeout = budget.PlaywrightTimeout }
             );

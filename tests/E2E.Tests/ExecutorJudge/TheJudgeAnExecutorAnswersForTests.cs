@@ -92,7 +92,7 @@ public sealed class TheJudgeAnExecutorAnswersForTests
     [Fact]
     public async Task Partial_Sends_the_schema_in_the_prompt_and_every_image_and_returns_the_answer()
     {
-        // Partial: the text is the content, so no validated value, and there is no provenance endpoint or adapterVersion (issue #4715).
+        // Partial: the text is the content, so no validated value.
         var asked = new List<ExecutorQuestion>();
         var judge = Judge(
             (question, _) =>
@@ -132,6 +132,8 @@ public sealed class TheJudgeAnExecutorAnswersForTests
         Assert.Same(Attempt, question.Attempt);
         Assert.Equal("house-1", judge.Name);
         Assert.Equal("house", judge.Provider);
+        Assert.Equal("local", judge.Endpoint);
+        Assert.Equal("executor/2", judge.AdapterVersion);
     }
 
     // .NET-only (issue #3096): the grammar the executor reads is written with the same depth the mask walk reads,

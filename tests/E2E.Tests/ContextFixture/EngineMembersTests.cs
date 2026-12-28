@@ -108,4 +108,94 @@ public sealed class EngineMembersTests
         Assert.Equal("INVALID_CONFIG", refused.Code);
         Assert.Contains("Extend().Keyboard must return a keyboard", refused.Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task Checks_window_titles_without_requiring_a_URL_and_keeps_custom_messages()
+    {
+        await using var windowed = await Windowed.StartAsync();
+        var assertion = Expect.That(windowed.Session.Screen, "checkout");
+        // Upstream checks that the surface has no toHaveURL on a screen without one; the typed API refuses it at run time instead.
+        var refused = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            assertion.ToHaveURLAsync("https://example.test/")
+        );
+        Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
+        await assertion.ToHaveTitleAsync("Main");
+        var failed = await Assert.ThrowsAsync<TestException>(() =>
+            assertion.ToHaveTitleAsync("Settings", TimeSpan.FromMilliseconds(25))
+        );
+        Assert.Equal("ASSERTION_FAILED", failed.Code);
+        Assert.StartsWith("checkout: expect.toHaveTitle failed", failed.Message, StringComparison.Ordinal);
+        var negated = await Assert.ThrowsAsync<TestException>(() =>
+            assertion.Not.ToHaveTitleAsync("Main", TimeSpan.FromMilliseconds(25))
+        );
+        Assert.Equal("ASSERTION_FAILED", negated.Code);
+        Assert.StartsWith("checkout: expect.not.toHaveTitle failed", negated.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Refuses_even_a_negated_class_check_without_DOM_class_support()
+    {
+        await using var windowed = await Windowed.StartAsync();
+        var locator = windowed.Session.Screen.GetByText("Next");
+
+        var refused = await Assert.ThrowsAsync<ConfigurationException>(() =>
+            Expect.That(locator).Not.ToHaveClassAsync("active")
+        );
+
+        Assert.Equal("UNSUPPORTED_CAPABILITY", refused.Code);
+    }
+
+    [Fact]
+    public async Task Does_not_expose_a_secure_field_through_its_class_assertion()
+    {
+        await using var windowed = await Windowed.StartAsync(
+            new FakeEngineBehavior
+            {
+                DomClasses = true,
+                Locate = _ =>
+                    [
+                        new SemanticNode(
+                            new NodeRef("pin", "r1"),
+                            Role: "textbox",
+                            States: new SemanticNodeStates(Secure: true),
+                            Attributes: new Dictionary<string, string> { ["class"] = "valid" }
+                        ),
+                    ],
+            }
+        );
+        var locator = windowed.Session.Screen.GetByLabel("PIN");
+
+        var refused = await Assert.ThrowsAsync<TestException>(() => Expect.That(locator).ToHaveClassAsync("valid"));
+
+        Assert.Equal("POLICY_DENIED", refused.Code);
+    }
+
+    [Fact]
+    public async Task Fails_a_matching_class_assertion_if_a_dialog_interrupted_the_read()
+    {
+        FakeScreensEngine? fake = null;
+        fake = new FakeScreensEngine(
+            new FakeEngineBehavior
+            {
+                Screens = true,
+                DomClasses = true,
+                BeforeLocate = _ =>
+                    fake!.Emit(0, new EngineEvent.Failure(new TestException("ACTION_FAILED", "unhandled dialog"))),
+                Locate = _ =>
+                    [
+                        new SemanticNode(
+                            new NodeRef("badge", "r1"),
+                            Role: "generic",
+                            Attributes: new Dictionary<string, string> { ["class"] = "active" }
+                        ),
+                    ],
+            }
+        );
+        await using var session = await ScreenPinningSession.StartAsync(fake.Handle);
+        var locator = ((WindowContext)session.Context.Context!).Screen.GetByTestId("badge");
+
+        var error = await Assert.ThrowsAnyAsync<E2EException>(() => Expect.That(locator).ToHaveClassAsync("active"));
+
+        Assert.Contains("unhandled dialog", error.Message, StringComparison.Ordinal);
+    }
 }

@@ -73,6 +73,9 @@ internal sealed class PageWorld
 
     private readonly SemaphoreSlim _targetGate = new(1, 1);
 
+    // Upstream's chooserTurn: one upload waits for a file chooser at a time.
+    private readonly SemaphoreSlim _chooserTurn = new(1, 1);
+
     private readonly object _targetsLock = new();
 
     private readonly Dictionary<IFrame, Target> _targetsByRoot = [];
@@ -701,24 +704,10 @@ internal sealed class PageWorld
     /// Runs an element script in the page's main world, for the engine's code upstream keeps there (a custom element's own
     /// <c>focus()</c>, which only its own world sees). On Chromium it runs over CDP so deleted page built-ins do not break it.
     /// </summary>
-    public static Task<T> ElementEvaluateMainWorldAsync<T>(IElementHandle element, string script, object? arg = null) =>
-        ElementEvaluateMainWorldCoreAsync<T>(element, script, arg, ownBuiltins: true);
-
-    /// <summary>
-    /// Runs an element script in the page's main world without binding built-ins to <c>globalThis</c>, so what the page replaced or
-    /// deleted shows to the script itself (upstream's raw <c>Runtime.callFunctionOn</c> for <c>SET_RELATIVE_PATHS</c>).
-    /// </summary>
-    public static Task<T> ElementEvaluateMainWorldRawAsync<T>(
+    public static async Task<T> ElementEvaluateMainWorldAsync<T>(
         IElementHandle element,
         string script,
         object? arg = null
-    ) => ElementEvaluateMainWorldCoreAsync<T>(element, script, arg, ownBuiltins: false);
-
-    private static async Task<T> ElementEvaluateMainWorldCoreAsync<T>(
-        IElementHandle element,
-        string script,
-        object? arg,
-        bool ownBuiltins
     )
     {
         if (s_refs.TryGetValue(element, out var elementRef) && UsesEngineWorld(elementRef.Frame.Page))
@@ -727,12 +716,10 @@ internal sealed class PageWorld
             var target = await world.TargetForAsync(elementRef.Frame).ConfigureAwait(false);
             var engineObjectId = await world.EngineObjectIdAsync(elementRef).ConfigureAwait(false);
             var contextId = await world.MainContextIdAsync(elementRef.Frame, target).ConfigureAwait(false);
-            var stub = await world
-                .TrackedHandleForMainAsync(elementRef, target, engineObjectId, contextId)
-                .ConfigureAwait(false);
+            var stub = await ResolveInContextAsync(target, engineObjectId, contextId).ConfigureAwait(false);
             try
             {
-                var source = ownBuiltins ? OwnBuiltins.WithOwnBuiltins(script) : script;
+                var source = OwnBuiltins.WithOwnBuiltins(script);
                 var parameters = new Dictionary<string, object>
                 {
                     ["objectId"] = stub,
@@ -765,13 +752,8 @@ internal sealed class PageWorld
             : await element.EvaluateAsync<T>(script, arg).ConfigureAwait(false);
     }
 
-    // Resolves an engine-world element into a main-world objectId for one call, through its backend node.
-    private async Task<string> TrackedHandleForMainAsync(
-        ElementRef element,
-        Target target,
-        string engineObjectId,
-        int mainContextId
-    )
+    // Resolves an engine-world object into another context's objectId for one call, through its backend node.
+    private static async Task<string> ResolveInContextAsync(Target target, string engineObjectId, int contextId)
     {
         var described = await target
             .Session.SendAsync("DOM.describeNode", new Dictionary<string, object> { ["objectId"] = engineObjectId })
@@ -783,7 +765,7 @@ internal sealed class PageWorld
         var resolved = await target
             .Session.SendAsync(
                 "DOM.resolveNode",
-                new Dictionary<string, object> { ["backendNodeId"] = backend, ["executionContextId"] = mainContextId }
+                new Dictionary<string, object> { ["backendNodeId"] = backend, ["executionContextId"] = contextId }
             )
             .ConfigureAwait(false);
         return
@@ -1026,17 +1008,60 @@ internal sealed class PageWorld
     public static bool IsTracked(IElementHandle element) =>
         s_refs.TryGetValue(element, out var elementRef) && UsesEngineWorld(elementRef.Frame.Page);
 
+    /// <summary>A file input of the engine world, by its CDP object (the <c>input</c> of upstream's <c>attach</c>, <c>actions.ts</c>).</summary>
+    public sealed record FileInput(IFrame Frame, string ObjectId, int ContextId);
+
+    /// <summary>The tracked <paramref name="element"/> as a <see cref="FileInput"/>, usable while the handle is.</summary>
+    public static async Task<FileInput> FileInputAsync(IElementHandle element)
+    {
+        var elementRef = s_refs.TryGetValue(element, out var found) ? found : throw StaleElement();
+        var objectId = await elementRef.World.EngineObjectIdAsync(elementRef).ConfigureAwait(false);
+        return new FileInput(elementRef.Frame, objectId, elementRef.EngineContextId);
+    }
+
+    /// <summary>Runs an element script on a file input in the engine world.</summary>
+    public static async Task<T> FileInputEvaluateAsync<T>(FileInput input, string script, object? arg = null)
+    {
+        var world = For(input.Frame.Page);
+        var target = await world.TargetForAsync(input.Frame).ConfigureAwait(false);
+        return await world
+            .CallInstalledAsync<T>(target, input.ContextId, input.ObjectId, script, arg)
+            .ConfigureAwait(false);
+    }
+
     /// <summary>
-    /// Sets a tracked file input to local paths with CDP's <c>DOM.setFileInputFiles</c> (upstream's <c>attach</c>, <c>actions.ts</c>).
+    /// Runs an element script on a file input in the page's main world, without binding built-ins to <c>globalThis</c> (upstream's
+    /// <c>callOnMainWorldNode</c> for <c>SET_RELATIVE_PATHS</c>).
+    /// </summary>
+    public static async Task<T> FileInputEvaluateMainWorldAsync<T>(FileInput input, string script, object? arg = null)
+    {
+        var world = For(input.Frame.Page);
+        var target = await world.TargetForAsync(input.Frame).ConfigureAwait(false);
+        var contextId = await world.MainContextIdAsync(input.Frame, target).ConfigureAwait(false);
+        var stub = await ResolveInContextAsync(target, input.ObjectId, contextId).ConfigureAwait(false);
+        try
+        {
+            return await CallOnObjectAsync<T>(target, stub, script, arg).ConfigureAwait(false);
+        }
+        finally
+        {
+            await ReleaseAsync(target.Session, stub).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Sets a file input to local paths with CDP's <c>DOM.setFileInputFiles</c> (upstream's <c>attach</c>, <c>actions.ts</c>).
     /// A directory is listed after the call returns, so the wait is for the event that says it was.
     /// </summary>
     [SlopwatchSuppress("SW003", "Listeners went away with their document, so there is none to remove")]
-    public static async Task SetFileInputFilesAsync(IElementHandle element, IReadOnlyList<string> paths, bool directory)
+    public static async Task SetFileInputFilesAsync(
+        FileInput input,
+        IReadOnlyList<string> paths,
+        bool directory,
+        OperationBudget budget
+    )
     {
-        var elementRef = s_refs.TryGetValue(element, out var found) ? found : throw StaleElement();
-        var world = elementRef.World;
-        var target = await world.TargetForAsync(elementRef.Frame).ConfigureAwait(false);
-        var objectId = await world.EngineObjectIdAsync(elementRef).ConfigureAwait(false);
+        var target = await For(input.Frame.Page).TargetForAsync(input.Frame).ConfigureAwait(false);
 
         // As upstream, the input is given a user gesture first.
         await target
@@ -1044,44 +1069,240 @@ internal sealed class PageWorld
                 "Runtime.callFunctionOn",
                 new Dictionary<string, object>
                 {
-                    ["objectId"] = objectId,
+                    ["objectId"] = input.ObjectId,
                     ["functionDeclaration"] = "function () {}",
                     ["userGesture"] = true,
                 }
             )
             .ConfigureAwait(false);
-        var done = directory
-            ? await ElementEvaluateJsHandleAsync(element, PageScript.WatchFileInput).ConfigureAwait(false)
-            : null;
+        string? watch = null;
+        if (directory)
+        {
+            var response = await target
+                .Session.SendAsync(
+                    "Runtime.callFunctionOn",
+                    new Dictionary<string, object>
+                    {
+                        ["objectId"] = input.ObjectId,
+                        ["functionDeclaration"] = "function() { return (" + PageScript.WatchFileInput + ")(this); }",
+                    }
+                )
+                .ConfigureAwait(false);
+            watch = response?.GetProperty("result").GetProperty("objectId").GetString() ?? throw StaleElement();
+        }
+
         try
         {
+            // A cancelled or timed-out upload sets no files.
+            budget.ThrowIfExpired();
             await target
                 .Session.SendAsync(
                     "DOM.setFileInputFiles",
-                    new Dictionary<string, object> { ["files"] = paths, ["objectId"] = objectId }
+                    new Dictionary<string, object> { ["files"] = paths, ["objectId"] = input.ObjectId }
                 )
                 .ConfigureAwait(false);
-            if (done is not null)
+            if (watch is not null)
             {
-                await done.EvaluateAsync<bool>("(watch) => watch.promise").ConfigureAwait(false);
+                await CallOnObjectAsync<bool>(target, watch, "(watch) => watch.promise", null).ConfigureAwait(false);
             }
         }
         finally
         {
-            if (done is not null)
+            if (watch is not null)
             {
                 try
                 {
-                    await done.EvaluateAsync<object?>("(watch) => watch.stop()").ConfigureAwait(false);
+                    await CallOnObjectAsync<object?>(target, watch, "(watch) => watch.stop()", null)
+                        .ConfigureAwait(false);
                 }
                 catch (PlaywrightException)
                 {
                     // The document that held the listeners went away, and they with it.
                 }
 
-                await done.DisposeAsync().ConfigureAwait(false);
+                await ReleaseAsync(target.Session, watch).ConfigureAwait(false);
             }
         }
+    }
+
+    /// <summary>
+    /// Runs <paramref name="trigger"/> with the page's file choosers held back over CDP, and hands the input of the chooser it opens,
+    /// read from <c>Page.fileChooserOpened</c> and resolved in the engine world, to <paramref name="use"/> (upstream's
+    /// <c>CdpPage.withFileChooser</c>, <c>page.ts</c>). One upload waits for a chooser at a time. The sessions are this call's own:
+    /// detaching them ends the interception, so a later tap on a file input cancels its chooser as before.
+    /// </summary>
+    public static async Task WithFileChooserAsync(
+        IPage page,
+        Func<Task> trigger,
+        Func<FileInput, Task> use,
+        OperationBudget budget,
+        Func<EngineException> noChooser
+    )
+    {
+        var world = For(page);
+        // Remaining throws the timeout once the budget is spent; a wait that ends a timer tick early goes around again.
+        while (!await world._chooserTurn.WaitAsync(budget.Remaining(), budget.CancellationToken).ConfigureAwait(false))
+        { }
+
+        // The sessions this call opened; null once it ended, so a setup it gave up on keeps none.
+        var interception = new ChooserInterception();
+        try
+        {
+            var opened = new TaskCompletionSource<JsonElement?>(TaskCreationOptions.RunContinuationsAsynchronously);
+            await budget.WithinAsync(InterceptChoosersAsync(page, interception, opened)).ConfigureAwait(false);
+            await budget.WithinAsync(trigger()).ConfigureAwait(false);
+            JsonElement? chooser;
+            try
+            {
+                chooser = await budget
+                    .AwaitingAsync(
+                        opened.Task.WaitAsync(
+                            TimeSpan.FromMilliseconds(budget.PlaywrightTimeout),
+                            budget.CancellationToken
+                        ),
+                        noChooser
+                    )
+                    .ConfigureAwait(false);
+            }
+            catch (System.TimeoutException)
+            {
+                throw noChooser();
+            }
+
+            budget.ThrowIfExpired();
+            await world.UseChooserAsync(chooser, use, budget).ConfigureAwait(false);
+        }
+        finally
+        {
+            foreach (var session in interception.Close())
+            {
+                await DetachQuietlyAsync(session).ConfigureAwait(false);
+            }
+
+            world._chooserTurn.Release();
+        }
+    }
+
+    // Upstream's interceptChoosers: every page and out-of-process frame holds its chooser back and says which input opened it.
+    [SlopwatchSuppress(
+        "SW003",
+        "A frame without its own CDP session, or one that went away, opens no chooser of its own"
+    )]
+    private static async Task InterceptChoosersAsync(
+        IPage page,
+        ChooserInterception interception,
+        TaskCompletionSource<JsonElement?> opened
+    )
+    {
+        foreach (var frame in page.Frames.ToArray())
+        {
+            var main = ReferenceEquals(frame, page.MainFrame);
+            try
+            {
+                var session = main
+                    ? await page.Context.NewCDPSessionAsync(page).ConfigureAwait(false)
+                    : await page.Context.NewCDPSessionAsync(frame).ConfigureAwait(false);
+                if (!interception.Add(session))
+                {
+                    await DetachQuietlyAsync(session).ConfigureAwait(false);
+                    return;
+                }
+
+                session.Event("Page.fileChooserOpened").OnEvent += (_, payload) => opened.TrySetResult(payload);
+                await session.SendAsync("Page.enable").ConfigureAwait(false);
+                await session
+                    .SendAsync(
+                        "Page.setInterceptFileChooserDialog",
+                        new Dictionary<string, object> { ["enabled"] = true }
+                    )
+                    .ConfigureAwait(false);
+            }
+            catch (PlaywrightException) when (!main)
+            {
+                // A frame of its parent's process has no session of its own, and a frame can go away meanwhile.
+            }
+        }
+    }
+
+    // The sessions one upload holds choosers back on. Closing hands them out once; a session that arrives after is refused.
+    private sealed class ChooserInterception
+    {
+        private readonly object _gate = new();
+        private List<ICDPSession>? _sessions = [];
+
+        public bool Add(ICDPSession session)
+        {
+            lock (_gate)
+            {
+                _sessions?.Add(session);
+                return _sessions is not null;
+            }
+        }
+
+        public IReadOnlyList<ICDPSession> Close()
+        {
+            lock (_gate)
+            {
+                var sessions = _sessions ?? [];
+                _sessions = null;
+                return sessions;
+            }
+        }
+    }
+
+    private async Task UseChooserAsync(JsonElement? chooser, Func<FileInput, Task> use, OperationBudget budget)
+    {
+        if (
+            chooser is not { } opened
+            || !opened.TryGetProperty("frameId", out var frameId)
+            || !opened.TryGetProperty("backendNodeId", out var backendNodeId)
+        )
+        {
+            throw StaleElement();
+        }
+
+        foreach (var frame in _page.Frames.ToArray())
+        {
+            Target target;
+            try
+            {
+                target = await TargetForAsync(frame).ConfigureAwait(false);
+                if (await FrameIdAsync(target, frame).ConfigureAwait(false) != frameId.GetString())
+                {
+                    continue;
+                }
+            }
+            catch (Exception ex) when (ex is PlaywrightException or EngineException)
+            {
+                // A frame that went away is not the chooser's.
+                continue;
+            }
+
+            var contextId = await EngineContextIdAsync(frame).ConfigureAwait(false);
+            var resolved = await target
+                .Session.SendAsync(
+                    "DOM.resolveNode",
+                    new Dictionary<string, object>
+                    {
+                        ["backendNodeId"] = backendNodeId.GetInt32(),
+                        ["executionContextId"] = contextId,
+                    }
+                )
+                .ConfigureAwait(false);
+            var objectId = resolved?.GetProperty("object").GetProperty("objectId").GetString() ?? throw StaleElement();
+            try
+            {
+                await budget.WithinAsync(use(new FileInput(frame, objectId, contextId))).ConfigureAwait(false);
+            }
+            finally
+            {
+                await ReleaseAsync(target.Session, objectId).ConfigureAwait(false);
+            }
+
+            return;
+        }
+
+        throw StaleElement();
     }
 
     /// <summary>
@@ -2032,8 +2253,20 @@ internal sealed class PageWorld
     {
         var target = await TargetForAsync(element.Frame).ConfigureAwait(false);
         var objectId = await EngineObjectIdAsync(element).ConfigureAwait(false);
-        var installed = await InstalledElementFunctionAsync(target, element.EngineContextId, script)
+        return await CallInstalledAsync<T>(target, element.EngineContextId, objectId, script, arg)
             .ConfigureAwait(false);
+    }
+
+    // Calls an element script, installed once in the object's execution context, with the object as its element.
+    private async Task<T> CallInstalledAsync<T>(
+        Target target,
+        int contextId,
+        string objectId,
+        string script,
+        object? arg
+    )
+    {
+        var installed = await InstalledElementFunctionAsync(target, contextId, script).ConfigureAwait(false);
         var parameters = new Dictionary<string, object>
         {
             ["objectId"] = installed,
@@ -2043,6 +2276,21 @@ internal sealed class PageWorld
                 new Dictionary<string, object> { ["objectId"] = objectId },
                 CdpArgument(arg),
             },
+            ["returnByValue"] = true,
+            ["awaitPromise"] = true,
+        };
+        var response = await target.Session.SendAsync("Runtime.callFunctionOn", parameters).ConfigureAwait(false);
+        return ConvertResult<T>(response);
+    }
+
+    // Calls a script with the object as its element, sending the source with the call.
+    private static async Task<T> CallOnObjectAsync<T>(Target target, string objectId, string script, object? arg)
+    {
+        var parameters = new Dictionary<string, object>
+        {
+            ["objectId"] = objectId,
+            ["functionDeclaration"] = "function(__arg) { return (" + script + ")(this, __arg); }",
+            ["arguments"] = new object[] { CdpArgument(arg) },
             ["returnByValue"] = true,
             ["awaitPromise"] = true,
         };

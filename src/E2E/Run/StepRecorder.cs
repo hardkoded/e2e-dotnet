@@ -2136,7 +2136,11 @@ internal sealed partial class StepRecorder : IStepReport
     /// Adds one model call to the running step's usage (upstream's <c>StepAccounting.usage</c>, which the step's model info reports),
     /// and records it as a <c>model</c> event, as upstream's <c>recordModelCall</c> does. Outside a running step this does nothing.
     /// </summary>
-    public void AddModelCall(ExecutorModelCall? call, E2E.Reports.TokenAccounting? accounting = null)
+    public void AddModelCall(
+        ExecutorModelCall? call,
+        E2E.Reports.TokenAccounting? accounting = null,
+        ExecutorJudge? judge = null
+    )
     {
         StepRecord current;
         long tokens;
@@ -2166,6 +2170,8 @@ internal sealed partial class StepRecorder : IStepReport
                     // A key given as a model id or an agent's model label is redacted like any other text the report holds.
                     Provider = call?.Provider is { } provider ? RedactText(provider) : before?.Provider,
                     Model = call?.ModelId is { } modelId ? RedactText(modelId) : before?.Model,
+                    Endpoint = judge?.Endpoint ?? before?.Endpoint,
+                    AdapterVersion = judge is null ? before?.AdapterVersion : RedactText(judge.AdapterVersion),
                 },
                 (before?.Calls ?? 0) + 1
             );
