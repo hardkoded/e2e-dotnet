@@ -77,6 +77,9 @@ internal sealed partial class ElectronSurface
         "setInputFilePayloads",
     ];
 
+    /// <summary>What <c>app.open()</c> takes. Upstream's <c>LAUNCH_KEYS</c>.</summary>
+    private static readonly string[] s_launchKeys = ["launchArguments", "env", "cwd", "restart"];
+
     private readonly AppProcess _app;
     private string _projectRoot = Directory.GetCurrentDirectory();
     private EngineAppInfo _appInfo = new();
@@ -383,7 +386,7 @@ internal sealed partial class ElectronSurface
     /// </summary>
     public async Task OpenAppAsync(object? options, OperationContext operation)
     {
-        Internal.Options.RejectUnknownOptions("app.open", options, typeof(ElectronAppOpenOptions));
+        Internal.Options.RejectUnknownKeys("app.open() options", options, typeof(ElectronAppOpenOptions), s_launchKeys);
         var (restart, extra) = ElectronOptionsResolver.CheckLaunchOptions(
             options switch
             {
