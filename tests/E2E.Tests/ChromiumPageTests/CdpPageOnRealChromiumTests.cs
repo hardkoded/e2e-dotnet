@@ -10,7 +10,7 @@ namespace E2E.Tests.ChromiumPageTests;
 
 /// <summary>
 /// <c>describe('CdpPage on real Chromium')</c> of upstream's <c>chromium-page.test.ts</c>. The other cases drive upstream's own CDP page,
-/// which the port does not have; this one runs through the public API. The directory is not <c>ChromiumPage</c>, which is a fixture class here.
+/// which the port does not have; these run through the public API. The directory is not <c>ChromiumPage</c>, which is a fixture class here.
 /// </summary>
 [Collection(BrowserCollection.Name)]
 public sealed class CdpPageOnRealChromiumTests
@@ -22,6 +22,50 @@ public sealed class CdpPageOnRealChromiumTests
         <div id="dst" ondragover="event.preventDefault()" ondrop="this.dataset.dropped = 'yes'">Bin</div>
         <div id="list" style="height: 100px; overflow: auto"><div style="height: 600px">Rows</div></div>
         """;
+
+    // Upstream's 'uploads through a file chooser a button opens, and from paths'.
+    [Fact]
+    public async Task Uploads_through_a_file_chooser_a_button_opens_and_from_paths()
+    {
+        var folder = Directory.CreateTempSubdirectory("e2e-upload-");
+        try
+        {
+            var file = Path.Combine(folder.FullName, "c.txt");
+            await File.WriteAllTextAsync(file, "c");
+            await RunWithScreenAsync(
+                """
+                <input id="upload" type="file">
+                <input id="hidden-upload" type="file" style="display:none"><button id="pick" onclick="document.querySelector('#hidden-upload').click()">Pick file</button>
+                """,
+                async session =>
+                {
+                    await session
+                        .Screen.GetByRole("button", "Pick file")
+                        .SetInputFilesAsync(new FilePayload("b.txt", "text/plain", Encoding.UTF8.GetBytes("b")));
+                    Assert.Equal(
+                        "b.txt",
+                        await session
+                            .Web()
+                            .EvaluateAsync<string>("document.querySelector(\"#hidden-upload\").files[0].name")
+                    );
+                    var upload = session.Web().Locator("#upload");
+                    await upload.SetInputFilesAsync(file);
+                    Assert.Equal(
+                        "c.txt",
+                        await session.Web().EvaluateAsync<string>("document.querySelector(\"#upload\").files[0].name")
+                    );
+                    var missing = await Assert.ThrowsAsync<TestException>(() =>
+                        upload.SetInputFilesAsync("/no/such/file")
+                    );
+                    Assert.Equal("INVALID_ARGUMENT", missing.Code);
+                }
+            );
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
+    }
 
     [Fact]
     public async Task Uploads_payloads_drags_with_HTML_drag_events_scrolls_to_an_edge_and_measures_the_viewport()
