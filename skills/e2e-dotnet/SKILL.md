@@ -247,9 +247,9 @@ of either cancels the other, is a run error, and no test runs.
   a service it needs that the run did not start is `UNSUPPORTED_CAPABILITY`,
   and `Session` cannot be restored there). `Name` is 1 to
   64 letters, digits, `_`, `-`, `.`, unique in the test whatever the case, never
-  `default` or `video`. A context that fails to open frees its name, unless its
-  session had already opened: then it stays taken for the rest of the test
-  (`INVALID_ARGUMENT`), since the engine may have recorded under it. It closes with the test, or with
+  `default` or `video`. A name is used once per test: it stays
+  taken after `CloseAsync()` (`INVALID_ARGUMENT`), and only a context that
+  failed before its session opened frees it. It closes with the test, or with
   `CloseAsync()` (the test's own context throws there). Await it: a test that
   returns first fails with `STEP_NOT_AWAITED`, and an opening that rejects
   while the test runs fails it with the opening's own error even when nobody
@@ -261,7 +261,7 @@ of either cancels the other, is a run error, and no test runs.
   `UNHANDLED_REJECTION` between tests.
   Its steps, `Screen.StartRecordingAsync` recordings (and hosted links), and
   downloads are in the test's report under its name, kept whatever `video`
-  says. A name made again after its context closed is keyed `<name>~2`, and an
+  says. An
   unnamed `ToHaveScreenshotAsync` on it is stored as `<title>--<name>-<n>`.
 - **Web context:** on a web target `Context.Context` is a `WebContext` (cast it: `var context = (WebContext)session.Context.Context!`), with
   what the browser does flat on it (`GotoAsync`, `CookiesAsync`, `SetCookiesAsync` — a `url` cookie gets the RFC 6265 default path without its final slash; a malformed cookie, or on Chromium `SameSite = "None"` without an effective `Secure`, is `INVALID_ARGUMENT` and sets nothing —; cookie, init-script, route and unroute calls end at `actionTimeout` with `OPERATION_TIMEOUT` when the browser does not answer, `WaitForDownloadAsync`, `Expect.That(context)`), `Platform` (`"web"`), and
