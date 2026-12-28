@@ -2639,7 +2639,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                                                             WaitUntilState.NetworkIdle,
                                                                         _ => WaitUntilState.DOMContentLoaded,
                                                                     },
-                                                                    Timeout = budget.PlaywrightTimeout,
+                                                                    Timeout = budget.FullPlaywrightTimeout,
                                                                 }
                                                             ),
                                                             resolved,
@@ -6083,7 +6083,7 @@ public sealed partial class WebEngineAdapter : IEngine, IEngine<WebFixtures>
                                                 new PageGotoOptions
                                                 {
                                                     WaitUntil = until,
-                                                    Timeout = budget.PlaywrightTimeout,
+                                                    Timeout = budget.FullPlaywrightTimeout,
                                                 }
                                             ),
                                             url,
