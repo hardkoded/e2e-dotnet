@@ -522,18 +522,20 @@ public sealed class E2eDoctorTests : IDisposable
     public async Task Checks_the_stored_login_of_a_subscription_model_without_calling_it()
     {
         WriteConfig("""{ "default": { "provider": "chatgpt", "model": "gpt-6-luna" } }""");
-        var absent = await JsonAsync([]);
+        // The login is read from the environment doctor is given, as upstream reads options.env.
+        var env = new Dictionary<string, string?>
+        {
+            ["XDG_CONFIG_HOME"] = Environment.GetEnvironmentVariable("XDG_CONFIG_HOME"),
+        };
+        var absent = await JsonAsync([], env: env);
         Assert.Equal(2, absent.Code);
         var last = absent.Checks[^1];
         Assert.Equal(
             ("model", "fail", "openai", "MODEL_UNAVAILABLE"),
             ((string)last["id"]!, (string)last["status"]!, (string)last["login"]!, (string)last["code"]!)
         );
-        Environment.SetEnvironmentVariable(
-            CredentialStores.EnvironmentVariable,
-            """{ "openai": { "access": "a", "refresh": "r", "expires": 0 } }"""
-        );
-        var stored = await JsonAsync([]);
+        env[CredentialStores.EnvironmentVariable] = """{ "openai": { "access": "a", "refresh": "r", "expires": 0 } }""";
+        var stored = await JsonAsync([], env: env);
         Assert.Equal(0, stored.Code);
         last = stored.Checks[^1];
         Assert.Equal(

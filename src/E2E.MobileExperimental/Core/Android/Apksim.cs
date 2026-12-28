@@ -14,4 +14,7 @@ internal static class Apksim
     /// <summary>The instance a device id names, and null for an ADB serial.</summary>
     public static string? InstanceOf(string deviceId) =>
         deviceId.StartsWith(Prefix, StringComparison.Ordinal) ? deviceId[Prefix.Length..] : null;
+
+    /// <summary>The device id of an instance.</summary>
+    public static string IdOf(string instance) => $"{Prefix}{instance}";
 }

@@ -91,6 +91,9 @@ config, so set the project up before writing tests (topic `setup`).
 `open_session {config}` and `--config` take an absolute path or one relative to
 the server's working directory (`cwd` in the client's MCP config).
 
+The error names a config found one level down, or in `apps/` or `packages/`, and how to
+reach it.
+
 Flags: `--config <path>`, `--target <name>`, `--headed`, `--max-sessions <n>`
 (default 4). Stdout carries only the protocol; secret values print as
 `<secret:name>`.

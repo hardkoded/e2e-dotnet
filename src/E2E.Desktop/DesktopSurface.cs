@@ -377,7 +377,7 @@ internal sealed partial class DesktopSurface
                         : new EngineDoctorCheck(
                             "accessibility",
                             EngineDoctorStatus.Fail,
-                            "Allow the app that starts e2e in System Settings > Privacy & Security > Accessibility"
+                            "Allow the app that starts e2e (your terminal or IDE) in System Settings > Privacy & Security > Accessibility, then restart it and re-run e2e doctor"
                         )
                 );
                 checks.Add(
@@ -390,7 +390,7 @@ internal sealed partial class DesktopSurface
                         : new EngineDoctorCheck(
                             "screen-recording",
                             EngineDoctorStatus.Warn,
-                            "Screenshots need Screen Recording: allow the app that starts e2e in System Settings > Privacy & Security > Screen Recording"
+                            "Screenshots need Screen Recording: allow your terminal or IDE in System Settings > Privacy & Security > Screen Recording, then restart it"
                         )
                 );
             }
