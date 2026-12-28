@@ -119,7 +119,7 @@ internal static class Options
         var known = allowed
             .GetProperties(BindingFlags.Public | BindingFlags.Instance)
             .Select(property => property.Name)
-            .ToHashSet();
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
         var extra = options
             .GetType()
             .GetProperties(BindingFlags.Public | BindingFlags.Instance)
