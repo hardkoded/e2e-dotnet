@@ -24,16 +24,65 @@ public sealed class TheFixtureWebEngineTests
         var prepared = new PreparedEngines();
         var kept = keepsOneEngine ? WebEngine.Create() : null;
 
-        foreach (var (site, heading) in new[] { (first, "first app"), (second, "second app") })
+        try
         {
-            var fixture = new Fixture(site.Url, kept, prepared);
-            await fixture.StartAsync();
-            await fixture.ShowsAsync(heading);
-            Assert.False(fixture.HasTargetWorker);
-            await fixture.FinishAsync();
+            foreach (var (site, heading) in new[] { (first, "first app"), (second, "second app") })
+            {
+                var fixture = new Fixture(site.Url, kept, prepared);
+                try
+                {
+                    await fixture.StartAsync();
+                    await fixture.ShowsAsync(heading);
+                    Assert.False(fixture.HasTargetWorker);
+                }
+                finally
+                {
+                    await fixture.FinishAsync();
+                }
+            }
+        }
+        finally
+        {
+            await FinishAsync(prepared);
+        }
+    }
+
+    [Fact]
+    public async Task Leases_from_a_provider_for_each_attempt_with_the_environment_of_its_fixture()
+    {
+        var tokens = new List<string?>();
+        var cloud = new ToyCloud
+        {
+            OnAcquire = (request, _) =>
+            {
+                tokens.Add(request.Env["TOY_TOKEN"]);
+                return Task.FromException<BrowserLease>(new InvalidOperationException("no browser today"));
+            },
+        };
+        var kept = WebEngine.Create(new WebEngineOptions { Browser = cloud });
+        var prepared = new PreparedEngines();
+
+        try
+        {
+            foreach (var token in new[] { "first-fixture", "second-fixture" })
+            {
+                var fixture = new Fixture("https://app.test", kept, prepared) { Token = token };
+
+                var failure = await Record.ExceptionAsync(fixture.StartAsync);
+
+                Assert.Contains("toy-cloud", failure?.Message);
+            }
+        }
+        finally
+        {
+            await FinishAsync(prepared);
         }
 
-        await prepared.FinishAsync(
+        Assert.Equal(["first-fixture", "second-fixture"], tokens);
+    }
+
+    private static Task FinishAsync(PreparedEngines prepared) =>
+        prepared.FinishAsync(
             new FinishScope
             {
                 RunId = AttemptReport.RunId,
@@ -43,34 +92,6 @@ public sealed class TheFixtureWebEngineTests
                 OnFailure = failure => Assert.Fail(failure.Message),
             }
         );
-    }
-
-    [Fact]
-    public async Task Leases_from_a_provider_for_the_attempt_with_the_environment_of_the_fixture()
-    {
-        var requests = new List<BrowserRequest>();
-        var cloud = new ToyCloud
-        {
-            OnAcquire = (request, _) =>
-            {
-                requests.Add(request);
-                return Task.FromException<BrowserLease>(new InvalidOperationException("no browser today"));
-            },
-        };
-        var fixture = new Fixture(
-            "https://app.test",
-            WebEngine.Create(new WebEngineOptions { Browser = cloud }),
-            new PreparedEngines()
-        )
-        {
-            Token = "from-the-fixture",
-        };
-
-        var failure = await Record.ExceptionAsync(fixture.StartAsync);
-        Assert.Contains("toy-cloud", failure?.Message);
-
-        Assert.Equal("from-the-fixture", Assert.Single(requests).Env["TOY_TOKEN"]);
-    }
 
     private sealed class Fixture(string url, IEngineDefinition? kept, PreparedEngines prepared) : E2EFixture
     {
@@ -103,9 +124,11 @@ public sealed class TheFixtureWebEngineTests
 
         public async Task FinishAsync()
         {
-            var session = TakeSession()!;
-            session.Complete();
-            await session.DisposeAsync();
+            if (TakeSession() is { } session)
+            {
+                session.Complete();
+                await session.DisposeAsync();
+            }
         }
     }
 }

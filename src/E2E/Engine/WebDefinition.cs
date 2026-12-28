@@ -60,11 +60,8 @@ internal static class WebDefinition
             {
                 Workers =
                 [
-                    new WebResource(options.RunId, options.TargetName, 0, 1)
-                    {
-                        Env = options.Env ?? WebEngineAdapter.ProcessEnvironment(),
-                        LeasesPerAttempt = true,
-                    },
+                    // It carries no environment: a later attempt on a kept engine is handed this same entry, and leases with its own.
+                    new WebResource(options.RunId, options.TargetName, 0, 1) { LeasesPerAttempt = true },
                 ],
             };
         }
@@ -158,11 +155,11 @@ internal static class WebDefinition
     }
 
     /// <summary>
-    /// The credential an <c>Authorization: Basic</c> header carries for <paramref name="username"/> and
+    /// Upstream's <c>authRedactions</c> (<c>web/src/definition.ts</c>), without the password, which core registers itself. The credential an <c>Authorization: Basic</c> header carries for <paramref name="username"/> and
     /// <paramref name="password"/>, base64 of <c>username:password</c> as Playwright encodes it, with and without
-    /// its <c>=</c> padding: an echo may drop or escape the padding. Part of upstream's <c>authRedactions</c> (<c>web/src/definition.ts</c>).
+    /// its <c>=</c> padding: an echo may drop or escape the padding.
     /// </summary>
-    internal static IReadOnlyList<string> BasicCredentials(string username, string password)
+    internal static IReadOnlyList<string> AuthRedactions(string username, string password)
     {
         var encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(username + ":" + password));
         var unpadded = encoded.TrimEnd('=');

@@ -312,10 +312,8 @@ public sealed partial class WebEngineAdapter : IAsyncDisposable, IDisposableEngi
         const string target = "web";
         var runId = Guid.NewGuid().ToString("n");
         var env = options.Env ?? ProcessEnvironment();
-        void Log(string line)
-        {
-            // A run without a reporter has nowhere to put a progress line.
-        }
+        // A run without a reporter has nowhere to put a progress line.
+        void Log(string line) => options.Log?.Invoke(line);
 
         var finish = new EngineFinishInfo
         {
