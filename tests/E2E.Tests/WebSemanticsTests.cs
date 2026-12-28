@@ -434,8 +434,7 @@ public sealed class WebSemanticsTests
         return await E2ESession.StartAsync(
             new E2ESessionOptions
             {
-                Definition = EngineDefinitions.Of(WebEngine.Create(new WebEngineOptions { Headless = true })),
-                HookApp = HookApps.At(url),
+                EngineHandle = E2E.Engine.EngineHandleAdapter.ToHandle(new WebEngineAdapter(headless: true)),
                 BaseUrl = url,
                 TestTitle = "web > semantics",
                 AssertionTimeout = TimeSpan.FromSeconds(5),
