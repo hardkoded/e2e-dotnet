@@ -228,7 +228,8 @@ browser target; a device target with `app.linkBase` also opens a path.
 
 `e2e.config.json` starts no app: `app.command` and `app.readyUrl` are
 `INVALID_CONFIG`, and port `0` in `app.url` is `INVALID_APP_URL`. Start the app
-yourself, or let the tests start it with a `server()` service set in code:
+yourself, or let the tests start it with a `server()` service set in code, with
+`AutoStart = false`:
 
 ```csharp
 private static readonly E2EConfig WebConfig = E2EConfig
@@ -243,12 +244,26 @@ private static readonly E2EConfig WebConfig = E2EConfig
                 Port = 3000,
                 ReuseExisting = true,
                 Log = ".e2e/logs/app.log",
+                AutoStart = false, // start only for targets that use it
             }
         )
     );
 
 protected override E2EConfig Config => WebConfig;
 ```
+
+Name the service in each target that uses it, or it never starts:
+
+```json
+{ "targets": [{ "name": "web", "platform": "web", "app": { "url": "http://localhost:3000" }, "needs": { "app": true } }] }
+```
+
+`"app": { "service": "app" }` in place of `url` does the same and opens the
+server's own URL. Without `AutoStart = false` the server also starts for runs
+of other targets only, and if it can't start or crashes, their tests stop too.
+`e2e explore`, `e2e mcp` and `e2e session` load the file without your code and
+refuse a name only the code adds: if you also use them, name the service in a
+file that only the tests load.
 
 - The first test that runs starts the server and polls `ReadyPath` (default
   `/`) for a 200 to 499 status within `StartupTimeout` (default 60 s); later
@@ -261,6 +276,11 @@ protected override E2EConfig Config => WebConfig;
   class with a public parameterless constructor, `public sealed class
   AppServers : E2ERunFixture;` (`E2E.TUnit`), which a test-session hook finds
   by reflection.
+- When the config names a service only the code adds, derive the run fixture
+  (in xUnit, register the derived type) and override its `Config` to return the
+  same config, with `WithService` (make `WebConfig` above `internal`). The
+  default loads the file without it, so a run that selects tests (`[Only]`,
+  `[Fixme]`, last-failed, changed-since) fails with `INVALID_CONFIG`.
 - `Executable` is started directly, never through a shell, and each `Args`
   entry is passed as it is: name the server itself, not a wrapper script, and
   on Windows `pnpm.cmd` is not `pnpm`.
