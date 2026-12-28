@@ -505,7 +505,9 @@ internal sealed partial class AndroidSession
         }
 
         using var file = opened;
-        if (!file.CanSeek)
+        // .NET-only check of the length: .NET does not tell a device such as `/dev/null` from a file, and a reinstall must not
+        // remove the app for one. Upstream asks `is_file`.
+        if (!file.CanSeek || file.Length == 0)
         {
             throw NotAFile();
         }

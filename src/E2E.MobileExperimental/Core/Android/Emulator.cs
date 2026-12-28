@@ -310,9 +310,11 @@ internal static class Emulator
     // here does too, so an emulator that outlives this process keeps a stream to write on.
     private static (Process Child, IDisposable? Output) Spawn(string emulator, List<string> arguments, string log)
     {
+        // A bare name is looked up in PATH only: Windows would search the program's and the current directory first.
+        var program = Path.GetFileName(emulator) == emulator ? Adb.OnPath(emulator) : emulator;
         if (OperatingSystem.IsWindows())
         {
-            var command = Adb.Quiet(emulator);
+            var command = Adb.Quiet(program);
             arguments.ForEach(command.ArgumentList.Add);
             var output = new LogOutput(log);
             try
@@ -326,7 +328,6 @@ internal static class Emulator
             }
         }
 
-        var program = Path.GetFileName(emulator) == emulator ? Adb.OnPath(emulator) : emulator;
         // The shell would start all the same, and fail where no one reads why. Rust's spawn fails here.
         if (!File.Exists(program))
         {
