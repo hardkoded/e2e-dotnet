@@ -2,6 +2,8 @@
 // Modified by Dario Kondratiuk.
 // SPDX-License-Identifier: Apache-2.0
 
+using E2E.MobileExperimental.Core.Android.Apksim;
+
 namespace E2E.MobileExperimental.Core.Android;
 
 // Android emulators and phones, driven through the ADB server and a small server on the device. Upstream's `android/mod.rs`.
@@ -34,7 +36,7 @@ internal sealed class AndroidBackend : IMobileBackend
     private const string Droidsim = "droidsim";
 
     /// <summary>Whether a device id is one of apksim's, and no ADB serial.</summary>
-    public static bool IsApksim(string deviceId) => Apksim.InstanceOf(deviceId) is not null;
+    public static bool IsApksim(string deviceId) => ApksimBackend.InstanceOf(deviceId) is not null;
 
     private static bool IsDroidsim(Listed device) => device.Model == Droidsim;
 
@@ -67,7 +69,7 @@ internal sealed class AndroidBackend : IMobileBackend
         throw new DriverFailureException(
             DriverFailure
                 .Unsupported($"{call.Label}: {serial} is droidsim, which does not run what this driver needs over ADB")
-                .WithHint($"name it as {Apksim.IdOf(name)} instead")
+                .WithHint($"name it as {ApksimBackend.IdOf(name)} instead")
         );
     }
 

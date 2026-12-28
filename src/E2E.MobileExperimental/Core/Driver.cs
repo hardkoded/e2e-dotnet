@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using E2E.MobileExperimental.Core.Android;
+using E2E.MobileExperimental.Core.Android.Apksim;
 using Microsoft.Win32.SafeHandles;
 
 namespace E2E.MobileExperimental.Core;
@@ -341,7 +342,7 @@ internal sealed record Backends
                     : "iPhones are driven from a Mac only, since Xcode runs nowhere else"
             ),
             Android = new AndroidBackend(),
-            Apksim = new Unavailable("the apksim backend is not ported yet"),
+            Apksim = new ApksimBackend(),
         };
     }
 
