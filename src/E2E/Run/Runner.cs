@@ -365,9 +365,6 @@ internal sealed record RunOptions
     /// <summary>Every target the config declares, when a multi-target run runs one target at a time (.NET-only: a context another type opens on names a target this run's narrowed config does not declare).</summary>
     internal IReadOnlyList<TargetConfig>? AllTargets { get; init; }
 
-    /// <summary>Whether this target run keeps its result ids and artifact directories per target, as a multi-target run does (upstream's result id always names the target).</summary>
-    internal bool TargetScopedResults { get; init; }
-
     /// <summary>
     /// The engines a multi-target run prepared for every target before the first one ran, shared by each target's run (upstream's one
     /// <c>EngineResources</c> of <c>provisionEngines</c>, <c>run/runner.ts</c>). The multi-target run finishes them, not the target's run.
@@ -672,12 +669,7 @@ internal static partial class Runner
             ? OutputCapture.CaptureOutput(workerTarget.Name, config.AllSecrets)
             : null;
         string ResultIdOf(InMemoryTest test, string title, int repeat = 0) =>
-            AttemptReport.ResultId(
-                test.File ?? options.Tests.File,
-                title,
-                options.TargetScopedResults ? workerTarget.Name : null,
-                repeat
-            );
+            AttemptReport.ResultId(test.File ?? options.Tests.File, title, workerTarget.Name, repeat);
 
         void AddInterrupted(
             InMemoryTest test,
@@ -1881,7 +1873,7 @@ internal static partial class Runner
                 {
                     ReportFile.SetTrace(
                         resultsRoot,
-                        AttemptReport.ResultId(result.File, result.TitlePath[^1], repeat: result.Repeat),
+                        AttemptReport.ResultId(result.File, result.TitlePath[^1], result.TargetId, result.Repeat),
                         page
                     );
                 }
@@ -2474,8 +2466,6 @@ internal static partial class Runner
             options.Env ?? PreparedEngines.ProcessEnvironment();
 
         internal override IReadOnlyDictionary<string, string?>? ServiceEnvironment => options.ServiceEnv;
-
-        protected override bool TargetScopedResults => options.TargetScopedResults;
 
         internal override string? TestFile => file;
 

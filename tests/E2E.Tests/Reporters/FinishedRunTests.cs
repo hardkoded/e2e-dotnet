@@ -47,7 +47,7 @@ public sealed class FinishedRunTests : IDisposable
             Assert.True(File.Exists(Path.Combine(finished.ProjectRoot, page)), page);
         }
 
-        Assert.DoesNotContain(AttemptReport.ResultId(null, "keeps none"), finished.Traces.Keys);
+        Assert.DoesNotContain(AttemptReport.ResultId(null, "keeps none", "document"), finished.Traces.Keys);
     }
 
     [Fact]
@@ -55,7 +55,10 @@ public sealed class FinishedRunTests : IDisposable
     {
         await _kit.PassAsync("keeps then drops");
         var kept = (await _kit.FinishedAsync()).Traces;
-        Assert.Contains(AttemptReport.ResultId("E2E.Tests.Reporters.ReporterRun", "keeps then drops"), kept.Keys);
+        Assert.Contains(
+            AttemptReport.ResultId("E2E.Tests.Reporters.ReporterRun", "keeps then drops", "document"),
+            kept.Keys
+        );
 
         await using (var untraced = await _kit.StartAsync("keeps then drops", trace: RecordingMode.Off))
         {

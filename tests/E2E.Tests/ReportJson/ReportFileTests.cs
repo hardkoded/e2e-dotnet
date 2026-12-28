@@ -115,7 +115,9 @@ public sealed class ReportFileTests : IDisposable
         Assert.Equal("passed", (string)run["status"]!);
         Assert.Equal(1, (int)run["summary"]!["passed"]!);
         Assert.False(
-            File.Exists(Path.Combine(Results, AttemptReport.ResultSegmentOf(null, "quiet > passes"), "trace.md"))
+            File.Exists(
+                Path.Combine(Results, AttemptReport.ResultSegmentOf(null, "quiet > passes", "document"), "trace.md")
+            )
         );
     }
 
