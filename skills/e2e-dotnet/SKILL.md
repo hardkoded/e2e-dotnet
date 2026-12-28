@@ -292,6 +292,8 @@ of either cancels the other, is a run error, and no test runs.
   "the page crashed" (`ACTION_MAY_HAVE_COMMITTED` for an interrupted input)
   until `Screen.NavigateAsync()` or `ReloadAsync()`, which give it a new page:
   history and session storage start empty, and back and forward fail before it.
+  A crashed cross-site iframe counts as a crashed tab: reload the page, not
+  the frame.
   When the tab has no page in that direction, `Screen.BackAsync()` and
   `WebContext.ForwardAsync()` fail and stay on the current URL. A new tab
   keeps `about:blank` in its history, so back from the first loaded page goes
