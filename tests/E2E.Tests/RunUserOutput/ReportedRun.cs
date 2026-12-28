@@ -20,6 +20,7 @@ internal static class ReportedRun
         string token,
         Func<E2ESession, Task> body,
         Func<Task>? after = null,
+        Func<Task>? afterRun = null,
         bool ownsStreams = false,
         bool endsAgain = true
     )
@@ -77,6 +78,11 @@ internal static class ReportedRun
                 }
 
                 E2E.RunEvents.Flush();
+            }
+
+            if (afterRun is not null)
+            {
+                await afterRun();
             }
 
             return (outcome, stdout.ToString(), stderr.ToString());

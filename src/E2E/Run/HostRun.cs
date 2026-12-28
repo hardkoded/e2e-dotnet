@@ -51,7 +51,6 @@ internal sealed class HostRun : IDisposable
 
     private readonly IReadOnlyList<Reporter> _reporters;
     private readonly List<IDisposable> _subscriptions = [];
-    private readonly IDisposable? _output;
     private readonly RunnerOutput? _runnerOutput;
     private (E2EConfig Config, HostSelection Selection)? _selected;
 
@@ -67,7 +66,11 @@ internal sealed class HostRun : IDisposable
         {
             _subscriptions.Add(
                 RunEvents.Subscribe(
-                    new RunEventSubscriber(NameOf(reporter), Handing(reporter)) { Viewer = ShowsRunOf(reporter) }
+                    new RunEventSubscriber(NameOf(reporter), Handing(reporter))
+                    {
+                        Viewer = ShowsRunOf(reporter),
+                        Output = _runnerOutput,
+                    }
                 )
             );
         }
@@ -85,7 +88,8 @@ internal sealed class HostRun : IDisposable
             );
         }
 
-        _output = OutputCapture.Install();
+        // Never given back: a reporter may leave a timer or a task that prints after the run (upstream's process keeps its output claimed).
+        _ = OutputCapture.Install();
     }
 
     // Upstream's `handing` and `inContext` (run/reporter-host.ts): where what a reporter prints while it is told of an event goes.
@@ -632,25 +636,18 @@ internal sealed class HostRun : IDisposable
     {
         try
         {
-            try
+            // What is held goes out while the reporters still listen.
+            _runnerOutput?.Release();
+            foreach (var subscription in _subscriptions)
             {
-                // What is held goes out while the reporters still listen, and the capture stays for what they print as they are told of it.
-                _runnerOutput?.Release();
-                foreach (var subscription in _subscriptions)
-                {
-                    subscription.Dispose();
-                }
+                subscription.Dispose();
+            }
 
-                _subscriptions.Clear();
-            }
-            finally
-            {
-                _runnerOutput?.Dispose();
-            }
+            _subscriptions.Clear();
         }
         finally
         {
-            _output?.Dispose();
+            _runnerOutput?.Dispose();
         }
     }
 
