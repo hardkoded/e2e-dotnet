@@ -449,6 +449,11 @@ internal static class HostTestFilters
         {
             output?.Dispose();
         }
+        else if (output is not null)
+        {
+            // Never given back: what it writes after the run is over is still redacted, as upstream's process keeps its output claimed.
+            _ = OutputCapture.Install();
+        }
         RunEvents.Emit(
             new SetupEvent(
                 step,
