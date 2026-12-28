@@ -95,7 +95,7 @@ internal static class StatusItems
             }
 
             // Nothing clips a status item: it sits in the menu bar, outside every window.
-            var read = walk.Node(item, ItemLevel, false, null);
+            var read = walk.Node(item, ItemLevel, false, null, false);
             if (read is null)
             {
                 // An item that stalled is still there, unread; one that is gone leaves no hole.

@@ -391,6 +391,44 @@ internal sealed unsafe class Element : IEquatable<Element>
     /// </summary>
     public AxResult<AxValue?[]> Attributes(IReadOnlyList<string> names)
     {
+        var read = Batch(names);
+        return read.IsOk ? Slots(read.Value!) : AxResult<AxValue?[]>.Err(read.Error);
+    }
+
+    /// <summary>
+    /// <see cref="Attributes"/>, with the element's children (<c>AXChildren</c>) asked for in the same request. The children are an
+    /// answer of their own: an error in their place, a stall too, is theirs and does not fail the attributes. Upstream's
+    /// <c>attributes_and_children</c>.
+    /// </summary>
+    public AxResult<(AxValue?[] Values, AxResult<List<Element>> Children)> AttributesAndChildren(
+        IReadOnlyList<string> names
+    )
+    {
+        var read = Batch([.. names, "AXChildren"]);
+        if (!read.IsOk)
+        {
+            return AxResult<(AxValue?[], AxResult<List<Element>>)>.Err(read.Error);
+        }
+
+        var decoded = read.Value!;
+        var listed = decoded[^1];
+        var children = listed.IsOk
+            ? AxResult<List<Element>>.Ok(
+                listed.Value is AxValue.ArrayValue array
+                    ? [.. array.Items.OfType<AxValue.ElementValue>().Select(item => item.Value)]
+                    : []
+            )
+            : AxResult<List<Element>>.Err(listed.Error);
+
+        var slots = Slots(decoded[..^1]);
+        return slots.IsOk
+            ? AxResult<(AxValue?[], AxResult<List<Element>>)>.Ok((slots.Value!, children))
+            : AxResult<(AxValue?[], AxResult<List<Element>>)>.Err(slots.Error);
+    }
+
+    /// <summary>One request for several attributes: what each slot decoded to, in order. An error when the whole request failed. Upstream's <c>batch</c>.</summary>
+    public AxResult<AxResult<AxValue>[]> Batch(IReadOnlyList<string> names)
+    {
         var keys = new nint[names.Count];
         for (var index = 0; index < names.Count; index++)
         {
@@ -404,28 +442,28 @@ internal sealed unsafe class Element : IEquatable<Element>
             var error = Native.AXUIElementCopyMultipleAttributeValues(_ref, array, 0, &values);
             if (error != AxError.Success)
             {
-                return AxResult<AxValue?[]>.Err(error);
+                return AxResult<AxResult<AxValue>[]>.Err(error);
             }
 
+            var decoded = new AxResult<AxValue>[names.Count];
             if (values == 0)
             {
-                return AxResult<AxValue?[]>.Ok(new AxValue?[names.Count]);
+                Array.Fill(decoded, AxResult<AxValue>.Err(AxError.NoValue));
+                return AxResult<AxResult<AxValue>[]>.Ok(decoded);
             }
 
             try
             {
                 var count = (int)Native.CFArrayGetCount(values);
-                var decoded = new List<AxResult<AxValue>>(names.Count);
                 for (var index = 0; index < names.Count; index++)
                 {
-                    decoded.Add(
+                    decoded[index] =
                         index < count
                             ? Decode(Native.CFArrayGetValueAtIndex(values, index))
-                            : AxResult<AxValue>.Err(AxError.NoValue)
-                    );
+                            : AxResult<AxValue>.Err(AxError.NoValue);
                 }
 
-                return Slots(decoded);
+                return AxResult<AxResult<AxValue>[]>.Ok(decoded);
             }
             finally
             {
