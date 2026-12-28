@@ -67,7 +67,7 @@ Each entry is a JSON file under `.e2e/cache/`, named by the SHA-256 of its key. 
 
 1. **Check the starting screen** to make sure the app is on the same route.
 2. **Replay each recorded action** using the target saved in the recording. e2e waits for controls to appear and stops if a match is ambiguous.
-3. **Run the replay checks.** If the result already shows before the next action, e2e stops before dispatching it. An alert seen during recording can appear again before the same action. A new or changed alert stops replay. After the final action, every check must pass.
+3. **Run the replay checks.** If the result already shows before the next action, e2e stops before dispatching it. An alert seen during recording can appear again before the same action. A new or changed alert stops replay. An alert the last action answered may take a moment to fade: replay waits for it, and fails if it stays. After the final action, every check must pass.
 4. **Finish with zero model calls**, or hand off to the live agent with a summary of what already ran.
 
 Typed text replays verbatim; secret fills resolve the current secret by name and re-run authorization. Replay finishes as soon as its checks pass, which can happen before content further down the page finishes loading. If the next step checks async content, use `Agent.WaitForAsync` instead of `Agent.AssertAsync`.
@@ -247,7 +247,8 @@ A fixture overrides any value with the matching property, such as `BaseUrl`, `Ca
   mismatch. Use `pattern` for a label with a changing number, such as
   `Download {positive} Mbps` or `Order #{integer}`, and `exact` for a specific
   amount. An alert seen during recording can appear again before the same
-  action; a new or changed alert stops replay. A run summary would count the
+  action; a new or changed alert stops replay. An alert the last action
+  answered may take a moment to fade: replay waits for it. A run summary would count the
   cache by step in a `Cache  4 replayed · 1 handed off · 1 missed · 1 not saved`
   row (not saved: steps of passing and flaky tests whose recording was not
   written, usually because the agent returned no valid replay checks or the

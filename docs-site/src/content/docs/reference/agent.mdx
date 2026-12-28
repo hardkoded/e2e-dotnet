@@ -283,7 +283,8 @@ to change approach, five leave only `complete_step`; 6 consecutive `observe` or
   step's `Cache.Detail`.
 - A recording replays only when its checks hold on the recorded route. An alert
   seen during recording can appear again before the same action; a new or
-  changed alert stops replay. If the result already showed before the next
+  changed alert stops replay. An alert the last action answered may take a
+  moment to fade: replay waits for it, and fails if it stays. If the result already showed before the next
   action, replay stops before dispatching it. After a replayed action where the
   checks do not hold (`end-mismatch`), the executor runs in verify-only mode:
   it only observes and screenshots and judges whether the step took effect,
