@@ -349,7 +349,7 @@ internal static partial class Checks
         return rest;
     }
 
-    private static CheckProblem? ProblemOf(JsonNode? node, ReadChecksOptions options)
+    private static CheckProblem? CheckProblem(JsonNode? node, ReadChecksOptions options)
     {
         if (node is not JsonObject value)
         {
@@ -502,7 +502,7 @@ internal static partial class Checks
     // The check a value reads as, or null with its broken rule reported at its place in the list.
     private static ReplayCheck? ReadCheck(JsonNode? value, int index, ReadChecksOptions options)
     {
-        if (ProblemOf(value, options) is { } problem)
+        if (CheckProblem(value, options) is { } problem)
         {
             options.Invalid?.Invoke(
                 string.Create(CultureInfo.InvariantCulture, $"[{index}]")
@@ -564,6 +564,9 @@ internal static partial class Checks
         var checks = value.ToList();
         if (checks.Count == 0 || checks.Count > MaxVerifyChecks)
         {
+            options?.Invalid?.Invoke(
+                string.Create(CultureInfo.InvariantCulture, $": must be a list of 1 to {MaxVerifyChecks} checks")
+            );
             return null;
         }
 
