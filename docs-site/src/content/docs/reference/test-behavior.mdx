@@ -267,7 +267,8 @@ A task the test body starts and never awaits fails the test when it faults, as u
   redacted) and `Screen.DebugAsync()` prints it to the test's output. Use them
   to write a locator. A locator does not have them. On the web the tree lists
   what `aria-owns` names under its owner, unless that element sits in a hidden,
-  inert, or `aria-hidden` part of the page.
+  inert, or `aria-hidden` part of the page. An observation of a web page nested
+  deeper than 1000 JSON levels fails to read; upstream has no depth limit.
 - `Screen.ScrollUntilVisibleAsync(locator, ...)` scrolls the viewport until
   the locator resolves visibly, else `LOCATOR_NOT_FOUND`; its `Timeout` is its
   own default of 30 seconds. `Screen.ScrollToAsync(ScrollEdge.Bottom)` scrolls

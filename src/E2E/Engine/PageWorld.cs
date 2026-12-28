@@ -2803,11 +2803,6 @@ internal sealed class PageWorld
         }
     }
 
-    // An observation nests an object and an array per level of the tree, past System.Text.Json's default depth of 64.
-    private const int TextDepth = 1000;
-
-    private static readonly JsonSerializerOptions s_textOptions = new(JsonDefaults.Options) { MaxDepth = TextDepth };
-
     // A function that answers its result as JSON text. The replacer reads each value from its holder, past a toJSON the page put on a
     // prototype (Prototype.js 1.6 does on Array). .NET-only.
     private static string AsText(string script) =>
@@ -2832,7 +2827,10 @@ internal sealed class PageWorld
                 return default!;
             }
 
-            using var document = JsonDocument.Parse(text, new JsonDocumentOptions { MaxDepth = TextDepth });
+            using var document = JsonDocument.Parse(
+                text,
+                new JsonDocumentOptions { MaxDepth = JsonDefaults.ObservationDepth }
+            );
             var value = document.RootElement;
             if (value.ValueKind == JsonValueKind.Null)
             {
@@ -2841,7 +2839,7 @@ internal sealed class PageWorld
 
             return typeof(T) == typeof(JsonElement) || typeof(T) == typeof(JsonElement?)
                 ? (T)(object)value.Clone()
-                : value.Deserialize<T>(s_textOptions)!;
+                : value.Deserialize<T>(JsonDefaults.ObservationOptions)!;
         }
         finally
         {
