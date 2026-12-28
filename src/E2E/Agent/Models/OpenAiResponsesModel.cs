@@ -246,6 +246,7 @@ public sealed class OpenAiResponsesModel : IAgentModel, IDisposable
         var calls = new List<ModelToolCall>();
         var reasoning = new List<JsonElement>();
         var reasoningText = new List<string>();
+        var hasRefusal = false;
         foreach (var item in root.GetProperty("output").EnumerateArray())
         {
             var type = item.TryGetProperty("type", out var kind) ? kind.GetString() : null;
@@ -291,13 +292,16 @@ public sealed class OpenAiResponsesModel : IAgentModel, IDisposable
             {
                 foreach (var part in content.EnumerateArray())
                 {
-                    if (
-                        part.TryGetProperty("type", out var partType)
-                        && partType.GetString() == "output_text"
-                        && part.TryGetProperty("text", out var value)
-                    )
+                    var partType = ModelHttp.OptionalString(part, "type");
+                    if (partType == "output_text" && part.TryGetProperty("text", out var value))
                     {
                         text.Add(value.GetString() ?? "");
+                    }
+                    else if (partType == "refusal")
+                    {
+                        // The AI SDK surfaces the refusal as text and remembers it for the finish reason.
+                        hasRefusal = true;
+                        text.Add(part.GetProperty("refusal").GetString() ?? "");
                     }
                 }
             }
@@ -326,17 +330,20 @@ public sealed class OpenAiResponsesModel : IAgentModel, IDisposable
             Usage = usage,
             ReasoningItems = reasoning,
             ReasoningText = ModelHttp.ReasoningText(reasoningText),
-            FinishReason = MapOpenAiResponseFinishReason(incomplete, calls.Count > 0),
+            FinishReason = MapOpenAiResponseFinishReason(incomplete, calls.Count > 0, hasRefusal),
             RawFinishReason = incomplete,
             ResponseId = ModelHttp.OptionalString(root, "id"),
         };
     }
 
     // The AI SDK's mapOpenAIResponseFinishReason.
-    private static string MapOpenAiResponseFinishReason(string? finishReason, bool hasFunctionCall) =>
+    private static string MapOpenAiResponseFinishReason(string? finishReason, bool hasFunctionCall, bool hasRefusal) =>
         finishReason switch
         {
-            null => hasFunctionCall ? "tool-calls" : "stop",
+            // A function call wins over a refusal, so the tools still run.
+            null => hasFunctionCall ? "tool-calls"
+            : hasRefusal ? ModelResponse.ContentFilter
+            : "stop",
             "max_output_tokens" => "length",
             "content_filter" => ModelResponse.ContentFilter,
             _ => hasFunctionCall ? "tool-calls" : "other",

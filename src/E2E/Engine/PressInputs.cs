@@ -24,6 +24,9 @@ internal sealed class PressInputs
     /// <summary>.NET-only test seam, where upstream's tests wrap the CDP session's <c>send</c>: runs around each send.</summary>
     internal Func<Func<Task>, Task>? Send { get; set; }
 
+    /// <summary>.NET-only test seam, where upstream's tests spy on each CDP mouse input: runs around each input.</summary>
+    internal Func<string, Func<Task>, Task>? Input { get; set; }
+
     public static PressInputs Of(IPage page) => Pages.GetValue(page, static _ => new PressInputs());
 
     /// <summary>
@@ -33,11 +36,22 @@ internal sealed class PressInputs
     public Task ClickAsync(IPage page, Point point, MouseButton button = MouseButton.Left, int count = 1) =>
         SendPressInputAsync(2 * count, () =>
         {
-            var sent = new List<Task> { page.Mouse.MoveAsync((float)point.X, (float)point.Y) };
+            Task One(string type, Func<Task> send) => Input is { } around ? around(type, send) : send();
+
+            var sent = new List<Task> { One("mouseMoved", () => page.Mouse.MoveAsync((float)point.X, (float)point.Y)) };
             for (var click = 1; click <= count; click++)
             {
-                sent.Add(page.Mouse.DownAsync(new MouseDownOptions { Button = button, ClickCount = click }));
-                sent.Add(page.Mouse.UpAsync(new MouseUpOptions { Button = button, ClickCount = click }));
+                var at = click;
+                sent.Add(
+                    One("mousePressed", () =>
+                        page.Mouse.DownAsync(new MouseDownOptions { Button = button, ClickCount = at })
+                    )
+                );
+                sent.Add(
+                    One("mouseReleased", () =>
+                        page.Mouse.UpAsync(new MouseUpOptions { Button = button, ClickCount = at })
+                    )
+                );
             }
 
             return Task.WhenAll(sent);

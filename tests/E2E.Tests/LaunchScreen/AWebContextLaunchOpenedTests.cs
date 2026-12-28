@@ -825,15 +825,14 @@ public sealed class AWebContextLaunchOpenedTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Partial_Fails_screen_navigate_and_the_history_steps_at_the_launch_timeout_not_before()
+    public async Task Fails_screen_navigate_and_the_history_steps_at_the_launch_timeout_not_before()
     {
         await using var context = await OpenAsync(LaunchTimeout);
         var started = Stopwatch.StartNew();
         var navigateFailure = await Assert.ThrowsAnyAsync<TestException>(() => context.Screen.NavigateAsync("/hangs"));
         started.Stop();
         Assert.Equal("test", ErrorSerializer.Classify(navigateFailure).Category);
-        // Partial: upstream's lower bound is the launch timeout; the port's navigation gives up a little before it.
-        Assert.InRange(started.Elapsed, TimeSpan.FromSeconds(1), LaunchTimeout + TimeSpan.FromSeconds(2));
+        Assert.InRange(started.Elapsed, AtTimeout, LaunchTimeout + TimeSpan.FromSeconds(2));
         var title = await Assert.ThrowsAnyAsync<TestException>(() => ((WindowScreen)context.Screen).TitleAsync());
         Assert.Equal("APP_NOT_OPEN", title.Code);
         Assert.Empty(await context.ScreensAsync());

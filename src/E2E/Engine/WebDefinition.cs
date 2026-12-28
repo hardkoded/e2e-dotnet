@@ -65,7 +65,7 @@ internal static class WebDefinition
         // as upstream's process.env.
         var environment = options.Env ?? WebEngineAdapter.ProcessEnvironment();
         var prepared = await adapter
-            .PrepareAsync(
+            .PrepareForDefinitionAsync(
                 new EnginePrepareInfo
                 {
                     RunId = options.RunId,
@@ -89,12 +89,8 @@ internal static class WebDefinition
             return new EnginePrepareResult<WebResource>();
         }
 
-        var merged = new Dictionary<string, string?>(environment, StringComparer.Ordinal);
-        foreach (var (name, value) in prepared.Env ?? new Dictionary<string, string>())
-        {
-            merged[name] = value;
-        }
-
+        var workerEnvironment = new Dictionary<string, string?>(environment, StringComparer.Ordinal);
+        var declared = adapter.PreparedLeases(options.TargetName);
         var slots = prepared.Limit is { } limit ? Math.Min(limit, options.MaxWorkers) : options.MaxWorkers;
         return new EnginePrepareResult<WebResource>
         {
@@ -105,7 +101,8 @@ internal static class WebDefinition
                     .Select(slot => new WebResource(options.RunId, options.TargetName, slot, options.MaxWorkers)
                     {
                         HostId = hostId,
-                        Env = merged,
+                        Env = workerEnvironment,
+                        Lease = slot < declared.Count ? declared[slot] : null,
                     }),
             ],
             ReservedResources = prepared.ReservedResources,

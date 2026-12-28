@@ -67,7 +67,7 @@ public sealed class TheFixtureWebEngineTests
         };
 
         var failure = await Record.ExceptionAsync(fixture.StartAsync);
-        Assert.Contains("no browser today", failure?.ToString());
+        Assert.Contains("toy-cloud", failure?.Message);
 
         Assert.Equal("from-the-fixture", Assert.Single(requests).Env["TOY_TOKEN"]);
     }
