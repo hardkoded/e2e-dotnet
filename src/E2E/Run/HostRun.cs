@@ -12,7 +12,7 @@ namespace E2E;
 /// One test process's run, as a run fixture drives it (.NET-only: upstream's runner owns the run's start, plan, and end, and builds the reporters from
 /// its config; a .NET test framework has no such owner, so the run fixtures of <c>E2E.NUnit</c> and <c>E2E.XUnit.V3</c> call this when the first test is about to
 /// start and when the last is done). The reporters are built when the run begins and subscribed to the process's events, so a reporter's
-/// <see cref="Reporter.OnEvent"/> sees the run's start and the same instances run <see cref="Reporter.OnRunFinishedAsync"/> at its end.
+/// <see cref="Reporter.OnEvent"/> sees the run's start and the same instances run <see cref="Reporter.OnRunFinishedAsync"/> and <see cref="Reporter.OnSummaryAsync"/> at its end.
 /// </summary>
 internal sealed class HostRun : IDisposable
 {
@@ -111,7 +111,8 @@ internal sealed class HostRun : IDisposable
 
     private static void PrintUnshownOutput(RunEvent runEvent)
     {
-        if (runEvent.Fact is OutputEvent { Target: null } said && !RunEvents.ShowsRun)
+        // A run of the runner inside this one captures its own output and prints it itself, so it is not printed twice.
+        if (runEvent.Fact is OutputEvent { Target: null } said && !RunEvents.ShowsRun && !OutputCapture.InOwnedRun)
         {
             E2E.OutputCapture.Error.Write(said.Text);
         }
@@ -473,7 +474,7 @@ internal sealed class HostRun : IDisposable
 
     /// <summary>
     /// The run ended: every run this process wrote a report for is told to the reporters (<c>run-finished</c>), then each reporter's
-    /// <see cref="Reporter.OnRunFinishedAsync"/> runs on it and the rows they return print. A reporter can never change the run's outcome, so a failure is one line on stderr.
+    /// <see cref="Reporter.OnRunFinishedAsync"/> runs on it, the rows they return print, and each <see cref="Reporter.OnSummaryAsync"/> gets them. A reporter can never change the run's outcome, so a failure is one line on stderr.
     /// </summary>
     public async Task FinishAsync(TimeSpan? timeout = null, CancellationToken force = default)
     {
@@ -507,32 +508,9 @@ internal sealed class HostRun : IDisposable
                     continue;
                 }
 
-                var fileRows = await Runner
-                    .WriteReportFilesAsync(
-                        _reporters,
-                        finished,
-                        timeout ?? Runner.ReporterTimeout,
-                        force,
-                        _runnerOutput
-                    )
+                await Runner
+                    .FinishReportersAsync(_reporters, finished, timeout ?? Runner.ReporterTimeout, force, _runnerOutput)
                     .ConfigureAwait(false);
-                var rows = fileRows.Concat(
-                    await Runner
-                        .RunReportersAsync(
-                            _reporters,
-                            finished,
-                            timeout ?? Runner.ReporterTimeout,
-                            force,
-                            _runnerOutput
-                        )
-                        .ConfigureAwait(false)
-                );
-                // What the hooks left unfinished prints ahead of their rows.
-                _runnerOutput?.Release();
-                foreach (var row in rows)
-                {
-                    E2E.OutputCapture.Out.WriteLine($"{row.Label}  {row.Text}");
-                }
             }
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

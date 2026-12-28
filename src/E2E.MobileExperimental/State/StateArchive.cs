@@ -408,7 +408,7 @@ internal static class StateArchive
     /// which it takes from <c>lstat</c>; a socket is one it refuses.
     /// </summary>
     [SlopwatchSuppress("SW003", "An entry the writer refuses is not a regular file")]
-    private static bool IsRegularFile(string path)
+    internal static bool IsRegularFile(string path)
     {
         if (OperatingSystem.IsWindows())
         {
