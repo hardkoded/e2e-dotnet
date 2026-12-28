@@ -308,8 +308,8 @@ a goal that passed the wrong way.
 
 Model calls add latency, cost, and occasional mistakes. The
 [replay cache](/features/caching/) can skip model calls for recorded
-`Agent.ActAsync` actions on an unchanged screen, while assertions still run
-live. When the UI changes and a recording or check no longer matches, the
+`Agent.ActAsync` actions and `Agent.AssertAsync` checks on an unchanged
+screen. When the UI changes and a recording or check no longer matches, the
 agent steps in to adapt unless you enable `cache.strict`. See
 [Self-healing tests](/features/caching/#self-healing-tests).
 

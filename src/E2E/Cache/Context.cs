@@ -30,13 +30,15 @@ internal sealed record AgentCacheContext(
     /// <summary>The test id its keys and entries carry: the test's title, or <c>core:&lt;cacheKey&gt;</c> for a program's agent.</summary>
     public string TestId { get; init; } = "";
 
-    /// <summary>Upstream's <c>claimKey</c>: claims one act's key, advancing its occurrence count.</summary>
+    /// <summary>Upstream's <c>claimKey</c>: claims one act's or assertion's key, advancing its occurrence count.</summary>
     public Func<
+        string,
         string,
         IReadOnlyDictionary<string, object?>?,
         CacheAgentIdentity,
         ClaimedTraceKey
-    > ClaimKey { get; init; } = static (_, _, _) => throw new InvalidOperationException("the context claims no keys");
+    > ClaimKey { get; init; } =
+        static (_, _, _, _) => throw new InvalidOperationException("the context claims no keys");
 
     /// <summary>Upstream's <c>staged</c>: the acts this context's agent ran, which settle when the context's session ends. Null when the attempt settles them.</summary>
     public List<PendingAct>? Staged { get; init; }
@@ -152,7 +154,7 @@ internal static class CacheContexts
         {
             TestId = testId,
             ClaimKey = target is null
-                ? static (_, _, _) => throw new InvalidOperationException("the context claims no keys")
+                ? static (_, _, _, _) => throw new InvalidOperationException("the context claims no keys")
                 : KeyClaimer(projectId, testId, target, actor),
             Staged = target is null ? null : [],
         };
@@ -160,22 +162,24 @@ internal static class CacheContexts
 
     /// <summary>
     /// Upstream's <c>claimKey</c> of <c>createAgentCacheContext</c>: one occurrence count per agent (the agent is part of the key, so another
-    /// agent's call of the same instruction must not renumber this one's), and the hash of the trace cache key the call claims.
+    /// agent's call of the same instruction must not renumber this one's), and the hash of the trace cache key the call claims. Only an
+    /// <c>act</c> chains into the next key; an <c>assert</c> includes the previous act's key without becoming it.
     /// </summary>
-    internal static Func<string, IReadOnlyDictionary<string, object?>?, CacheAgentIdentity, ClaimedTraceKey> KeyClaimer(
-        string projectId,
-        string testId,
-        CacheTargetIdentity target,
-        string? actor = null
-    )
+    internal static Func<
+        string,
+        string,
+        IReadOnlyDictionary<string, object?>?,
+        CacheAgentIdentity,
+        ClaimedTraceKey
+    > KeyClaimer(string projectId, string testId, CacheTargetIdentity target, string? actor = null)
     {
         var project = Identity.ProjectIdentity(projectId);
         var indexers = new Dictionary<string, Func<TraceCallSignature, int>>(StringComparer.Ordinal);
         var gate = new Lock();
         string? previousKey = null;
-        return (instruction, parameters, agent) =>
+        return (kind, instruction, parameters, agent) =>
         {
-            var signature = Identity.TraceCallSignature(Identity.ActKind, instruction, CacheKeys.Project(parameters));
+            var signature = Identity.TraceCallSignature(kind, instruction, CacheKeys.Project(parameters));
             lock (gate)
             {
                 // Folded like the key folds it: no context is the empty one.
@@ -200,7 +204,11 @@ internal static class CacheContexts
                     previousKey
                 );
                 var keyHash = Identity.TraceCacheKeyHash(key);
-                previousKey = keyHash;
+                if (kind == Identity.ActKind)
+                {
+                    previousKey = keyHash;
+                }
+
                 return new ClaimedTraceKey(keyHash, callIndex, Identity.KeyContext(key));
             }
         };

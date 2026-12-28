@@ -178,7 +178,7 @@ Future production builds wait for the check before Vercel assigns their producti
 
 [Commit the replay cache](/features/caching/) to replay recorded `ActAsync` steps in CI. The config's fixed `appIdentity` and `test` environment let local and preview runs share recordings across URLs. Production uses its own cache entries because its environment differs.
 
-CI reads recordings by default and calls the model on a cache miss. `AssertAsync`, `WaitForAsync`, and `ExtractAsync` always run live, so recordings do not remove the need for a model key.
+CI reads recordings by default and calls the model on a cache miss. An `AssertAsync` whose recorded checks match the current screen runs without a model call; `WaitForAsync`, `ExtractAsync`, and an assertion without a matching recording still run live, so recordings do not remove the need for a model key.
 
 ## Post results on the pull request
 
