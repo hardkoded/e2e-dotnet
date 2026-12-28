@@ -23,6 +23,11 @@ public static class AcpExecutor
 
     private static readonly string Rules = $"{SessionRules}\n\n{DefaultAgent.BaseRules}\n\n{AgentTools.VerdictRules}";
 
+    /// <summary>What a step that only verifies a cached replay is told. Upstream's <c>VERIFY_ONLY</c>.</summary>
+    private const string VerifyOnly =
+        "Verify only: this step's actions may already have run, and the runner could not confirm their outcome. Do not act: no tap, type, press, scroll, navigation, or tool that changes anything. "
+        + "Judge from the current screen alone whether it shows the outcome the step asks for: call complete_step with passed when it does, and failed when it does not or when you cannot tell.";
+
     private const string ReplayRanAll =
         "Every recorded action ran, but the runner could not confirm the recorded outcome.";
 
@@ -536,20 +541,43 @@ public static class AcpExecutor
             }
 
             var step = context.Step;
-            parts.Add($"{(step.Kind == ExecutorStepKind.Assert ? "Assertion" : "Step")}: {step.Instruction}");
+            var verifyOnly = context.VerifyOnly;
+            var label = verifyOnly ? "Step to verify, without acting" : "Step";
+            parts.Add($"{(step.Kind == ExecutorStepKind.Assert ? "Assertion" : label)}: {step.Instruction}");
+            if (verifyOnly)
+            {
+                parts.Add(VerifyOnly);
+                if (context.ReplayedPrefix is null)
+                {
+                    parts.Add("No action ran in this step. Fail if the goal requires a new action or a fresh result.");
+                }
+            }
+
+            if (StepTools.RecordsChecks(context))
+            {
+                var seen = verifyOnly ? "the current screen" : "a screen you saw after your last action";
+                parts.Add(
+                    $"This step is recorded for replay: with a passed verdict, send verify as complete_step describes it, written from {seen}."
+                );
+            }
+
             if (PlainParams(step.Params) is { } parameters)
             {
                 parts.Add($"Parameters: {JsonSerializer.Serialize(parameters)}");
             }
 
-            if (step.InputParams is { Count: > 0 } inputs && context.Target.Verbs.Contains(ExecutorVerb.Type))
+            if (
+                !verifyOnly
+                && step.InputParams is { Count: > 0 } inputs
+                && context.Target.Verbs.Contains(ExecutorVerb.Type)
+            )
             {
                 parts.Add(
                     $"For listed fields, fill these fresh inputs with type_param using target and the exact JSON Pointer as param: {JsonSerializer.Serialize(inputs)}"
                 );
             }
 
-            if (step.Secrets.Count > 0)
+            if (!verifyOnly && step.Secrets.Count > 0)
             {
                 parts.Add(
                     $"Secrets to fill with type_secret, by name: {string.Join(", ", step.Secrets.Select(secret => secret.Purpose is null ? secret.Name : $"{secret.Name} ({secret.Purpose})"))}"
@@ -574,10 +602,11 @@ public static class AcpExecutor
                     prefix.StopReason == ReplayHandOffReason.EndMismatch
                     && prefix.ReplayedActions.Count == prefix.TotalActions;
                 var stopped = ranAll ? ReplayRanAll : ReplayStopped(prefix.StopReason);
+                var judge = verifyOnly ? "Judge the current screen; do not act." : null;
                 parts.Add(
                     prefix.ReplayedActions.Count == 0
-                        ? $"A cached replay started this step, and no recorded action completed. {stopped} Continue from the current screen."
-                        : $"A cached replay already performed these actions for this step: {string.Join("; ", prefix.ReplayedActions)}. {stopped} Continue from the current screen; do not redo them."
+                        ? $"A cached replay started this step, and no recorded action completed. {stopped} {judge ?? "Continue from the current screen."}"
+                        : $"A cached replay already performed these actions for this step: {string.Join("; ", prefix.ReplayedActions)}. {stopped} {judge ?? "Continue from the current screen; do not redo them."}"
                 );
                 if (prefix.UncertainAction is not null)
                 {

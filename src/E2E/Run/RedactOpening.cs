@@ -25,7 +25,7 @@ internal static class OpeningRedaction
     /// The error as it may leave the host: classified, redacted of every secret the process knows, and stripped of its cause. Upstream's
     /// <c>redactOpeningError</c>.
     /// </summary>
-    internal static E2EException Sanitize(Exception cause) => RedactedCopy(cause, OpenSession.Redact);
+    internal static E2EException Sanitize(Exception cause) => RedactedCopy(cause, Secrecy.Redact);
 
     /// <summary>
     /// Rebuilds <paramref name="cause"/> from sanitized fields, because an engine error can carry secrets in arbitrary properties: classified, its text and

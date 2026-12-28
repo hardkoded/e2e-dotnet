@@ -624,6 +624,7 @@ internal static partial class AgentObservation
                     Attributes = node.Attributes is null or { Count: 0 }
                         ? null
                         : TreeAttributes(node.Attributes, redactor, appOrigin),
+                    TestId = node.TestId is null ? null : RedactText(node.TestId, redactor),
                     Rect = node.Rect,
                     FramePath = node.FramePath?.Select(selector => RedactText(selector, redactor)).ToList(),
                     ChildrenOutOfView = node.ChildrenOutOfView,

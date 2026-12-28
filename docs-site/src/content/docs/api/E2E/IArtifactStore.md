@@ -24,7 +24,7 @@ the report records their paths. A host-supplied store (object storage, an API) r
 run, and returns its own reference, which the report records as the artifact's `ref` beside the local path. The cloud seam for
 evidence, the way [IStepCache](/api/E2E/IStepCache/) is for the replay cache. A failed `PutAsync` never fails the run: the record
 simply carries no `ref`. Like every live value, a store never crosses a process boundary. Set it with
-[ArtifactStore](/api/E2E/E2ESessionOptions/#E2E_E2ESessionOptions_ArtifactStore), or override `E2EFixture.ArtifactStore`.
+[WithArtifactStore(IArtifactStore)](/api/E2E/E2EConfig/#E2E_E2EConfig_WithArtifactStore_E2E_IArtifactStore_), or override `E2EFixture.ArtifactStore`.
 
 [View source](https://github.com/hardkoded/e2e-dotnet/blob/main/src/E2E/Config/E2EConfig.cs)
 

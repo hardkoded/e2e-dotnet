@@ -5,6 +5,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using E2E.Internal;
+using E2E.Reports;
 using E2E.Tests.AgentAct;
 
 namespace E2E.Tests.ExecutorJudge;
@@ -89,8 +90,9 @@ public sealed class TheJudgeAnExecutorAnswersForTests
     }
 
     [Fact]
-    public async Task Sends_the_schema_in_the_prompt_and_every_image_and_returns_the_answer()
+    public async Task Partial_Sends_the_schema_in_the_prompt_and_every_image_and_returns_the_answer()
     {
+        // Partial: the text is the content, so no validated value, and there is no provenance endpoint or adapterVersion (issue #4715).
         var asked = new List<ExecutorQuestion>();
         var judge = Judge(
             (question, _) =>
@@ -119,6 +121,7 @@ public sealed class TheJudgeAnExecutorAnswersForTests
         Assert.Equal("{\"met\":true}", response.Content);
         Assert.Equal(7, response.Usage!.InputTokens);
         Assert.Equal(3, response.Usage.OutputTokens);
+        Assert.Equal(TokenAccounting.Provider, response.Usage.Accounting);
         var question = Assert.Single(asked);
         Assert.Contains(
             "Response schema (JSON Schema):\n{\"type\":\"object\"}",
@@ -128,6 +131,7 @@ public sealed class TheJudgeAnExecutorAnswersForTests
         Assert.Equal(2, question.Images.Count);
         Assert.Same(Attempt, question.Attempt);
         Assert.Equal("house-1", judge.Name);
+        Assert.Equal("house", judge.Provider);
     }
 
     // .NET-only (issue #3096): the grammar the executor reads is written with the same depth the mask walk reads,
@@ -184,7 +188,7 @@ public sealed class TheJudgeAnExecutorAnswersForTests
     public async Task Partial_Reports_any_other_failure_as_the_provider_failing_and_returns_an_invalid_answer_with_its_billed_usage()
     {
         // Partial: the runner, not the judge, validates the answer (the port's reply is the model's text), so there is no ok, issue, or
-        // rawText here: the text is the content. The port's usage has no token accounting label.
+        // rawText here: the text is the content.
         var judge = Judge((_, _) => Task.FromException<ExecutorAnswer>(new InvalidOperationException("overloaded")));
 
         var error = await Assert.ThrowsAsync<AgentException>(() => judge.CompleteAsync(Call(), CancellationToken.None));
@@ -215,6 +219,7 @@ public sealed class TheJudgeAnExecutorAnswersForTests
         Assert.Equal(42, response.Usage!.InputTokens);
         Assert.Equal(9, response.Usage.OutputTokens);
         Assert.Equal(12, response.Usage.CacheReadTokens);
+        Assert.Equal(TokenAccounting.Provider, response.Usage.Accounting);
         Assert.Equal(0.003, response.Usage.EstimatedCostUsd);
     }
 
@@ -255,9 +260,8 @@ public sealed class TheJudgeAnExecutorAnswersForTests
     }
 
     [Fact]
-    public async Task Partial_Counts_by_its_own_upper_bound_when_the_executor_reports_no_usable_usage_and_names_itself_when_it_names_no_model()
+    public async Task Counts_by_its_own_upper_bound_when_the_executor_reports_no_usable_usage_and_names_itself_when_it_names_no_model()
     {
-        // Partial: the port's usage has no token accounting label, so the label upstream checks is not.
         var judge = Judge(
             (_, _) =>
                 Task.FromResult(
@@ -275,7 +279,9 @@ public sealed class TheJudgeAnExecutorAnswersForTests
 
         Assert.Equal(14, response.Usage!.InputTokens);
         Assert.Equal(2, response.Usage.OutputTokens);
+        Assert.Equal(TokenAccounting.AdapterUpperBound, response.Usage.Accounting);
         Assert.Null(response.Usage.EstimatedCostUsd);
         Assert.Equal("brain", judge.Name);
+        Assert.Equal("brain", judge.Provider);
     }
 }

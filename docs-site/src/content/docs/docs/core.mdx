@@ -14,6 +14,7 @@ import { Aside } from '@astrojs/starlight/components';
 | Write tests and run them locally and in CI, with reports | `E2ETest` from `E2E.NUnit` or `E2E.XUnit.V3`. |
 | Give a coding agent a live session on your app | `e2e mcp`. |
 | Drive an app from your own program: a script, a scraper, a bot, test data setup | `Launch.LaunchAsync`. |
+| Drive e2e's engines and agent inside MSTest or another test runner with no adapter | `Launch`. See [Use in another test runner](#use-in-another-test-runner). |
 | Include a second user's steps and video in an `E2ETest` report | [`context.CreateAsync`](/reference/context/#createasync). The test closes the context automatically. |
 
 `Launch.LaunchAsync` runs independently even inside an `E2ETest` test. Its steps and videos stay out of the test report. Close each context with `await using` or `CloseAsync()`.
@@ -170,6 +171,48 @@ Without a `Session` option, each `MobileEngine` launch drives its device under a
 ```bash
 npx agent-device close --session "SESSION"
 ```
+
+## Use in another test runner
+
+NUnit, xUnit v3, and TUnit have adapters (see [Testing frameworks](/testing-frameworks/)). In any other runner, such as MSTest, or in your own harness, keep the runner for collection, retries, assertions, and reports, and drive e2e's engines and agent through `Launch`:
+
+```csharp
+[TestClass]
+public class SettingsTests
+{
+    private static PreparedEngine s_engine = null!;
+    private Context _context = null!;
+
+    [ClassInitialize]
+    public static void Prepare(Microsoft.VisualStudio.TestTools.UnitTesting.TestContext _) =>
+        s_engine = Launch.Prepare(new WebEngineAdapter(), new PrepareOptions
+        {
+            App = new LaunchApp { Url = "http://127.0.0.1:3000" },
+        });
+
+    [ClassCleanup]
+    public static async Task DisposeEngine() => await s_engine.DisposeAsync();
+
+    [TestInitialize]
+    public async Task OpenContext() =>
+        _context = await Launch.LaunchAsync(s_engine, new ContextOptions());
+
+    [TestCleanup]
+    public async Task CloseContext() => await _context.CloseAsync();
+
+    [TestMethod]
+    public async Task Shows_the_settings_page()
+    {
+        await _context.Screen.NavigateAsync("/settings");
+        await Expect.That(_context.Screen.GetByRole("heading", "Settings")).ToBeVisibleAsync();
+    }
+}
+```
+
+- Prepare one engine for each test class (or assembly) and launch one context for each test. Close the context in the test's teardown: closing a context closes only it, and the prepared engine stays up for the next launch.
+- There is no config file, report, or trace: `e2e.config.json` is not read, so the app, the secrets, and the agents come from `PrepareOptions` and `LaunchOptions`, and your runner owns collection, retries, assertions, and reporting.
+- Pass your runner's `CancellationToken` to `LaunchAsync` so a test timeout cancels the operations still running. `LaunchOptions.Timeout` bounds each operation; a context has no deadline of its own.
+- For the replay cache, call `Launch.LaunchAsync(engine, new LaunchOptions { Cache = ..., Agents = ... })`, and follow `context.Agent.ActAsync` with a check such as `Locator.WaitForAsync` so the recording is saved when the context closes.
 
 ## Drive a desktop app
 

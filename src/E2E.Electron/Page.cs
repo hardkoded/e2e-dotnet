@@ -835,7 +835,10 @@ public sealed class PageTarget : IInputTarget
     {
         await before.ConfigureAwait(false);
         using var lapsed = new CancellationTokenSource();
-        var wait = deadline.Remaining(clock.GetUtcNow()) + ReleaseDelay;
+        // Upstream clamps to Node's longest timer: a longer delay is no wait there, and Task.Delay refuses one past its own limit.
+        var wait = TimeSpan.FromMilliseconds(
+            Math.Min((deadline.Remaining(clock.GetUtcNow()) + ReleaseDelay).TotalMilliseconds, MaxTimerMs)
+        );
         var timer = Task.Delay(wait, clock, lapsed.Token);
         var settled = Quietly(run);
         await Task.WhenAny(settled, timer).ConfigureAwait(false);

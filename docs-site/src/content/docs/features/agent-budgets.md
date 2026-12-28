@@ -5,7 +5,7 @@ sidebar:
   label: "Observation limits"
 ---
 
-The agent sends the model a redacted text snapshot of the screen plus your `context`. Three limits keep that request inside the model's window. Set them under `agents.<name>` in `e2e.config.json`; `AgentOptions`, `E2ESessionOptions`, and the fixture take the same values as `MaxObservationBytes`, `MaxInputTokens`, and `MaxContextBytes`.
+The agent sends the model a redacted text snapshot of the screen plus your `context`. Three limits keep that request inside the model's window. Set them under `agents.<name>` in `e2e.config.json`; `AgentOptions` and the fixture take the same values as `MaxObservationBytes`, `MaxInputTokens`, and `MaxContextBytes`.
 
 | Limit | Default | What it caps |
 | --- | ---: | --- |
@@ -27,4 +27,4 @@ A judgment ends with `CONTEXT_OVERFLOW`. `ActAsync` shrinks its history once fir
 
 ## Token accounting
 
-A model reports tokens, cache tokens, and cost in `ModelResponse.Usage` (a `ModelCallUsage`). A call with no `Usage`, or with one side of the token counts missing, marks the step's `tokenAccounting` as `adapter-upper-bound`: the totals are an estimate, not what the provider billed.
+A model reports tokens, cache tokens, and cost in `ModelResponse.Usage` (a `ModelCallUsage`). A call with no `Usage`, or with one side of the token counts missing, marks the step's `tokenAccounting` as `adapter-upper-bound`: the totals are an estimate, not what the provider billed. An executor that answers a `WaitForAsync` or `ExtractAsync` question (`AnswerAsync`) without both token counts gets upper-bound counts, marked the same way.

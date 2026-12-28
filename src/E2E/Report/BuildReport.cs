@@ -61,7 +61,7 @@ internal sealed record BuildReportOptions
     /// <summary>The test filters the run applied, in order; written only when there is one (upstream's <c>filters</c>).</summary>
     public IReadOnlyList<ReportFilter> Filters { get; init; } = [];
 
-    /// <summary>Redacts the text the run's git and CI blocks quote, for a caller that holds no resolved config (a hosted session, a run that began no attempt).</summary>
+    /// <summary>Redacts the text the run's git and CI blocks quote, for a caller that holds no resolved config (a run that began no attempt).</summary>
     public Func<string, string>? Redact { get; init; }
 
     /// <summary>The CI run the tests ran in; null outside CI (upstream's <c>ci</c>).</summary>

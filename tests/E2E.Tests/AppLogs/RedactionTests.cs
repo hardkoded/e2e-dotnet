@@ -142,7 +142,7 @@ public sealed class RedactionTests
     public async Task Redacts_a_provider_key_a_test_sets_after_an_entry_arrived()
     {
         var key = "sk-late-" + new string('k', 24);
-        var attempt = AppLogsAttempt.Open(redact: global::E2E.OpenSession.Redact);
+        var attempt = AppLogsAttempt.Open(redact: Secrecy.Redact);
         attempt.Report(new AppLogEntry(AppLogSource.Console, AppLogLevel.Info, $"using {key}"));
         Environment.SetEnvironmentVariable("ANTHROPIC_API_KEY", key);
         try

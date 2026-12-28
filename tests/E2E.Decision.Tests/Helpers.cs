@@ -365,6 +365,10 @@ internal static class Helpers
 
         public ReplayedPrefix? ReplayedPrefix { get; init; }
 
+        public RecordChecksDelegate? RecordChecks { get; init; }
+
+        public bool VerifyOnly { get; init; }
+
         public IReadOnlySet<ExecutorVerb>? Verbs { get; init; }
 
         public CancellationToken Signal { get; init; }
@@ -626,6 +630,8 @@ internal static class Helpers
             Model = options.Model;
             Ledger = options.Ledger;
             ReplayedPrefix = options.ReplayedPrefix;
+            RecordChecks = options.RecordChecks;
+            VerifyOnly = options.VerifyOnly;
             Actions = fixture.Actions;
             Budgets = new FixtureBudgets(fixture.Usage, options.MaxModelCalls);
         }

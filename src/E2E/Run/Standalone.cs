@@ -319,7 +319,7 @@ internal sealed class StandaloneHost
     /// <summary>
     /// Opens the attempt, one at a time. The slot is taken before any engine work runs. A launch that fails has ended what it opened, and the
     /// host stays usable for the next attempt, unless an attempt's cleanup failed: what it left may be unclean, so the host refuses another.
-    /// A <paramref name="hosted"/> attempt is upstream's hosted kind: its session closes through <see cref="E2ESession.CloseAsync"/> and is disposed by its owner.
+    /// A <paramref name="hosted"/> attempt is upstream's standalone attempt (a launched or made context): its session closes through <see cref="E2ESession.CloseAsync"/> and is disposed by its owner.
     /// </summary>
     public Task<StandaloneAttempt> OpenAttemptAsync(
         E2ESessionOptions session,
@@ -751,7 +751,7 @@ internal sealed class StandaloneHost
                 }
             }
 
-            // Only a hosted session reports its failures as a list, and it also holds test outcomes (a soft failure, a step nobody awaited), which leave the worker clean.
+            // Only a standalone session reports its failures as a list, and it also holds test outcomes (a soft failure, a step nobody awaited), which leave the worker clean.
             if (hosted && session.CleanupFailed)
             {
                 lock (_gate)
@@ -775,7 +775,7 @@ internal sealed class StandaloneHost
 
             return errors;
         });
-        session.Scope.Steps.Owner = "the hosted session";
+        session.Scope.Steps.Owner = "the session";
         attempt = new StandaloneAttempt(session, () => ending.Value);
         if (hosted)
         {
@@ -1008,7 +1008,7 @@ internal sealed class StandaloneHost
     {
         try
         {
-            _options.Notice?.Invoke(OpenSession.Redact(target), OpenSession.Redact(line));
+            _options.Notice?.Invoke(Secrecy.Redact(target), Secrecy.Redact(line));
         }
 #pragma warning disable CA1031 // The callback must not throw; a throwing one is not a failure of the host.
         catch (Exception)

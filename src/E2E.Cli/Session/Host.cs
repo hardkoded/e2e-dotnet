@@ -788,7 +788,7 @@ internal class SessionHost : IDisposable
                             Registry = config.Secrets,
                             Config = HostTestFilters.Resolve(config, [], target: target),
                             BaseUrl = target.App.Url,
-                            // What a handle or v2 engine is started with: its base URL, as the runner's and E2EHost's get it.
+                            // What a handle or v2 engine is started with: its base URL, as the runner's gets it.
                             HookApp = engine is null
                                 ? TargetApps.EngineAppInfoOf(
                                     TargetApps.ResolveTargetApp(

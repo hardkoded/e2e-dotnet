@@ -44,7 +44,7 @@ public sealed class RedactionBeforeAndAfterASessionOpensTests : IDisposable
     public void Redacts_the_static_values_with_no_session_and_every_value_the_session_learned_once_one_is_open()
     {
         // Seeding the process, as a run's config does, is what covers text before a session opens.
-        global::E2E.OpenSession.SeedProcess(_secrets.Where(secret => secret.Provider is null));
+        Secrecy.SeedProcess(_secrets.Where(secret => secret.Provider is null));
         Assert.Equal("title <secret:password>", Secrecy.RedactForSession(null, _secrets, $"title {StaticValue}"));
         // A provider value is not known before it resolves.
         Assert.Equal($"title {ProviderValue}", Secrecy.RedactForSession(null, _secrets, $"title {ProviderValue}"));
@@ -69,8 +69,8 @@ public sealed class RedactionBeforeAndAfterASessionOpensTests : IDisposable
     public void Makes_the_process_ledger_the_default_redactor_once_seeded_so_a_serialized_error_carries_no_secret()
     {
         const string value = "process-wide-ledger-value-3391";
-        global::E2E.OpenSession.RegisterStaticSecrets(_secrets.Where(secret => secret.Provider is null));
-        global::E2E.OpenSession.Learned("token", value);
+        Secrecy.RegisterStaticSecrets(_secrets.Where(secret => secret.Provider is null));
+        Secrecy.Learned("token", value);
         var serialized = ErrorSerializer.Serialize(new TestException("ASSERTION_FAILED", $"the app echoed {value}"));
         Assert.Equal("the app echoed <secret:token>", serialized.Message);
     }

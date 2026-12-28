@@ -242,8 +242,8 @@ public static class Explore
     /// what the run uses; a config that does not resolve, an unknown agent, or an unknown target is an error before anything starts,
     /// as a bad flag is. A step the app or the model fails is not thrown: it ends the run, and the outcome carries the error. A failure of closing the attempt (the engine's finish hook) is not thrown either: it joins the outcome as a cleanup error, and its exit code (3 for an engine failure) outranks a verdict's 1, as a run's run errors do.
     /// A cancelled <paramref name="cancellationToken"/> throws <see cref="OperationCanceledException"/>; the run's own timeout ends it as an outcome whose error is <c>CANCELLED</c>.
-    /// One exploration holds the process at a time: a second one, or one started while an <see cref="E2EHost"/> is open or from a running test
-    /// or suite hook, throws a <see cref="ConfigurationException"/> <c>RUNNER_BUSY</c>, and a host cannot open while one runs.
+    /// One exploration holds the process at a time: a second one, or one started from a running test or suite
+    /// hook, throws a <see cref="ConfigurationException"/> <c>RUNNER_BUSY</c>.
     /// </summary>
     public static async Task<ExploreOutcome> ExploreAsync(
         ExploreOptions options,

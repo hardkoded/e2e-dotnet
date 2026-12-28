@@ -90,7 +90,7 @@ Nothing goes through a shell. On Windows the command must be an executable, not 
 
 `e2e init --gateway claude-code` or `--gateway codex` writes the Claude Code or Codex executor into `e2e.config.json` as `"agents": { "default": { "executor": "claude-code" } }` (or `"codex"`), which needs the `E2E.Acp` package and the npm adapter. The config file names only these two presets, with default options; for any other executor, or for options, set it in code.
 
-Set one executor as `E2ESessionOptions.AgentExecutor`, `AgentOptions.Executor`, or the fixture's `AgentExecutor`. See [custom executors](https://github.com/hardkoded/e2e-dotnet/blob/main/skills/e2e-dotnet/references/agent.md).
+Set one executor as `AgentOptions.Executor` or the fixture's `AgentExecutor`. See [custom executors](https://github.com/hardkoded/e2e-dotnet/blob/main/skills/e2e-dotnet/references/agent.md).
 
 `ClaudeCode` and `Codex` take `AcpAgentOptions`. `Devin` and `Antigravity` take `NativeAcpOptions`, which adds `Args`, CLI arguments placed before the `acp` subcommand. For Devin, `Model` is a CLI model name or alias passed as `--model`; for Antigravity, it is an ACP model ID.
 
@@ -148,6 +148,10 @@ One agent session serves one test attempt. The first agent step that the cache c
 Each message carries the step, its non-secret params, the steps done so far, and the current screen. Action results say what changed on screen, and a `screenshot` reaches the agent as an image.
 
 An assertion cannot change the screen. `observe`, `screenshot`, and scrolling still work; hovering is refused. The agent ends every step with `complete_step`: `passed`, `failed`, or `blocked` with an error code, as the built-in agent does.
+
+When a step is recorded for the [replay cache](/features/caching/), the message asks the agent to send `verify` with a passed verdict: the checks a replay runs to confirm the outcome. A step that is not recorded ignores `verify`.
+
+A step that only verifies a cached replay is told why the replay stopped and judges the current screen. Every action is refused, scrolling included; `observe`, `screenshot`, and tools that change nothing still work.
 
 ## Troubleshoot an ACP run
 

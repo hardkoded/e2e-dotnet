@@ -1,6 +1,6 @@
 ---
 title: "E2EDefaults"
-description: "The upstream defaults, in one place. E2EConfig, E2ESessionOptions, and the NUnit fixture all start from these values."
+description: "The upstream defaults, in one place. E2EConfig, a session, and the NUnit fixture all start from these values."
 editUrl: false
 prev: false
 next: false
@@ -19,7 +19,7 @@ public static class E2EDefaults
 ```
 
 
-The upstream defaults, in one place. [E2EConfig](/api/E2E/E2EConfig/), [E2ESessionOptions](/api/E2E/E2ESessionOptions/),
+The upstream defaults, in one place. [E2EConfig](/api/E2E/E2EConfig/), a session,
 and the NUnit fixture all start from these values.
 
 **Inheritance:** [object](https://learn.microsoft.com/dotnet/api/system.object)

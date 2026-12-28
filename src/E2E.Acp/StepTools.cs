@@ -27,6 +27,10 @@ internal static class StepTools
 
     private const string StepEnded = "The step has ended. Wait for the next instruction.";
 
+    /// <summary>Upstream's <c>VERIFY_WHEN_RECORDED</c>, named apart from <see cref="VerifyWhenRecorded"/>.</summary>
+    private const string VerifyWhenRecordedLead =
+        "Leave out unless the step's message says the step is recorded for replay: any other step ignores it. On a recorded step:";
+
     /// <summary>The session's tools, listed from its first step. Upstream's <c>stepTools</c>.</summary>
     public static IReadOnlyList<ServedTool> Create(
         StepSlot slot,
@@ -37,7 +41,7 @@ internal static class StepTools
         var tools = new List<ServedTool>();
         // The tools an assertion offers change nothing in the app (upstream's `name in readOnlyTools`); the listing is of an act's, the widest.
         var readOnlyTools = AgentTools
-            .CreateGrammarTools(first, new GrammarToolsOptions { Kind = ExecutorStepKind.Assert })
+            .CreateGrammarTools(first, new GrammarToolsOptions { Kind = ExecutorStepKind.Assert, VerifyOnly = false })
             .Select(tool => tool.Definition.Name)
             .ToHashSet(StringComparer.Ordinal);
         var widest = new GrammarToolsOptions
@@ -45,12 +49,14 @@ internal static class StepTools
             Kind = ExecutorStepKind.Act,
             Secrets = [new ExecutorSecret("secret", "password")],
             InputParams = [],
+            VerifyOnly = false,
         };
         var actions = AgentTools.CreateGrammarTools(first, widest);
         foreach (var listed in actions)
         {
             var name = listed.Definition.Name;
             var readOnly = readOnlyTools.Contains(name);
+            var verifies = name is "observe" or "screenshot";
             tools.Add(
                 new ServedTool(
                     name,
@@ -66,6 +72,8 @@ internal static class StepTools
                                     "this step is an assertion: read the screen and conclude, do not change it"
                                 );
                             }
+
+                            RefuseWhenVerifyOnly(active, verifies);
 
                             // One action at a time, in the order they arrived, as the runner's queue runs them: a call batched behind the verdict meets it.
                             await active.Gate.WaitAsync(token).ConfigureAwait(false);
@@ -139,6 +147,7 @@ internal static class StepTools
                                 );
                             }
 
+                            RefuseWhenVerifyOnly(active, readOnly);
                             await active.Gate.WaitAsync(token).ConfigureAwait(false);
                             try
                             {
@@ -167,19 +176,21 @@ internal static class StepTools
             );
         }
 
-        var verdict = AgentTools.CreateVerdictTool().Tool;
+        var verdict = AgentTools.CreateVerdictTool(ExecutorStepKind.Act, new VerdictToolOptions { Checks = true }).Tool;
         tools.Add(
             new ServedTool(
                 verdict.Name,
                 () => Redact(first, verdict.Description),
-                ListedSchema(verdict.Name, verdict.Parameters, first),
+                ListedSchema(verdict.Name, VerifyWhenRecorded(verdict.Parameters), first),
                 true,
                 false,
                 (arguments, token) => GuardedAsync(slot, verdict.Name, active =>
                     {
-                        var answer = active.Conclusion.Execute(
-                            CallOf(verdict.Name, Validated(verdict.Parameters, arguments))
+                        var input = Validated(
+                            verdict.Parameters,
+                            RecordsChecks(active.Context) ? arguments : WithoutVerify(arguments)
                         );
+                        var answer = active.Conclusion.Execute(CallOf(verdict.Name, input));
                         return Task.FromResult(
                             new ToolResult(
                                 active.Conclusion.Concluded
@@ -192,6 +203,60 @@ internal static class StepTools
             )
         );
         return [.. tools.Select(tool => Transcribed(slot, tool))];
+    }
+
+    /// <summary>Whether a passed verdict of the step is saved with replay checks. Upstream's <c>recordsChecks</c>.</summary>
+    public static bool RecordsChecks(StepExecutorContext context) =>
+        context.RecordChecks is not null && context.Step.Kind == ExecutorStepKind.Act;
+
+    /// <summary>Upstream's <c>serve</c> check: a step that only verifies runs no tool that changes anything, scrolling included.</summary>
+    private static void RefuseWhenVerifyOnly(ActiveStep active, bool verifies)
+    {
+        if (!verifies && active.Context.VerifyOnly)
+        {
+            throw new InvalidOperationException(
+                "this step only verifies what already ran: read the screen and conclude, do not change it"
+            );
+        }
+    }
+
+    /// <summary>The listed <c>complete_step</c> schema, saying that only a recorded step reads <c>verify</c>. Upstream's <c>verifyWhenRecorded</c>.</summary>
+    private static JsonElement VerifyWhenRecorded(JsonElement schema)
+    {
+        var listed = JsonObject.Create(schema)!;
+        if (listed["properties"]?["verify"] is not JsonObject verify)
+        {
+            return schema;
+        }
+
+        verify["description"] = $"{VerifyWhenRecordedLead} {verify["description"]?.GetValue<string>()}";
+        return JsonSerializer.SerializeToElement(listed);
+    }
+
+    /// <summary>The arguments without <c>verify</c>, which a step that is not recorded ignores. Upstream's <c>withoutVerify</c>.</summary>
+    private static JsonElement WithoutVerify(JsonElement arguments)
+    {
+        if (arguments.ValueKind != JsonValueKind.Object || !arguments.TryGetProperty("verify", out _))
+        {
+            return arguments;
+        }
+
+        // Written as sent: a repeated name, or a string holding half an emoji, must not fail a call over a field it ignores.
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            writer.WriteStartObject();
+            foreach (var property in arguments.EnumerateObject().Where(property => property.Name != "verify"))
+            {
+                writer.WritePropertyName(property.Name);
+                writer.WriteRawValue(property.Value.GetRawText());
+            }
+
+            writer.WriteEndObject();
+        }
+
+        using var kept = JsonDocument.Parse(stream.ToArray());
+        return kept.RootElement.Clone();
     }
 
     // Upstream's MAX_CALL_CHARS, MAX_REPLY_CHARS, MAX_TRANSCRIPT_CHARS and MAX_NOTE_CHARS.
@@ -625,7 +690,10 @@ internal sealed class ActiveStep
     public ActiveStep(StepExecutorContext context, IReadOnlyDictionary<string, AgentTool> extra)
     {
         Context = context;
-        Conclusion = AgentTools.CreateVerdictTool(context.Step.Kind);
+        Conclusion = AgentTools.CreateVerdictTool(
+            context.Step.Kind,
+            new VerdictToolOptions { RecordChecks = context.RecordChecks }
+        );
         Tools = new Lazy<IReadOnlyDictionary<string, ToolLoopTool>>(
             () => StepTools.BuildTools(this, extra),
             LazyThreadSafetyMode.ExecutionAndPublication

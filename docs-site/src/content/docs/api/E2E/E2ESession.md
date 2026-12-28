@@ -57,36 +57,6 @@ public App App { get; }
 
 **Value:** [App](/api/E2E/App/)
 
-<a id="E2E_E2ESession_ArtifactsDir_"></a>
-<a id="E2E_E2ESession_ArtifactsDir"></a>
-
-### ArtifactsDir
-
-
-```csharp
-public string ArtifactsDir { get; }
-```
-
-
-The absolute directory of the attempt's artifacts. Upstream's `artifactsDir`.
-
-**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
-
-<a id="E2E_E2ESession_AttemptId_"></a>
-<a id="E2E_E2ESession_AttemptId"></a>
-
-### AttemptId
-
-
-```csharp
-public string AttemptId { get; }
-```
-
-
-The unique id of this attempt, the one its report names. Upstream's `attemptId`.
-
-**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
-
 <a id="E2E_E2ESession_Context_"></a>
 <a id="E2E_E2ESession_Context"></a>
 
@@ -97,22 +67,6 @@ The unique id of this attempt, the one its report names. Upstream's `attemptId`.
 public TestContext Context { get; }
 ```
 
-
-**Value:** [TestContext](/api/E2E/TestContext/)
-
-<a id="E2E_E2ESession_Fixtures_"></a>
-<a id="E2E_E2ESession_Fixtures"></a>
-
-### Fixtures
-
-
-```csharp
-public TestContext Fixtures { get; }
-```
-
-
-The session's fixtures, the same [TestContext](/api/E2E/TestContext/) as [Context](#E2E_E2ESession_Context). Upstream's `fixtures`, a `TestFixtures` that
-`test.extend` can add to; the port has no `extend`, so there is no fixtures type argument.
 
 **Value:** [TestContext](/api/E2E/TestContext/)
 
@@ -209,21 +163,6 @@ The `request` fixture of this attempt, the same as `Context.Request` (upstream's
 
 **Value:** [APIRequest](/api/E2E/APIRequest/)
 
-<a id="E2E_E2ESession_RunId_"></a>
-<a id="E2E_E2ESession_RunId"></a>
-
-### RunId
-
-
-```csharp
-public string RunId { get; }
-```
-
-
-The id of the run the session belongs to: the one its report names. Upstream's `runId`.
-
-**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
-
 <a id="E2E_E2ESession_Screen_"></a>
 <a id="E2E_E2ESession_Screen"></a>
 
@@ -236,37 +175,6 @@ public Screen Screen { get; }
 
 
 **Value:** [Screen](/api/E2E/Screen/)
-
-<a id="E2E_E2ESession_Target_"></a>
-<a id="E2E_E2ESession_Target"></a>
-
-### Target
-
-
-```csharp
-public string Target { get; }
-```
-
-
-The name of the target the session runs on. Upstream's `target`.
-
-**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
-
-<a id="E2E_E2ESession_TracePath_"></a>
-<a id="E2E_E2ESession_TracePath"></a>
-
-### TracePath
-
-
-```csharp
-public string TracePath { get; }
-```
-
-
-The absolute path of the session's trace page. It is written when the session closes. A session of a test framework writes it if the
-trace mode keeps the attempt; a hosted one (`OpenSessionAsync`) always does, as upstream's. Upstream's `tracePath`.
-
-**Value:** [string](https://learn.microsoft.com/dotnet/api/system.string)
 
 ## Methods
 
@@ -293,24 +201,6 @@ looked at when the session is released. Only an attempt whose trace page is kept
 | `error` | [Exception](https://learn.microsoft.com/dotnet/api/system.exception) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
-
-<a id="E2E_E2ESession_CloseAsync_"></a>
-<a id="E2E_E2ESession_CloseAsync"></a>
-
-### CloseAsync()
-
-
-```csharp
-public Task<IReadOnlyList<Exception>> CloseAsync()
-```
-
-
-Ends the session, once, and returns what went wrong: the soft assertion failures (as one `ASSERTION_FAILED`), the steps the test
-left running (`STEP_NOT_AWAITED`, whose work is cancelled), and the cleanup failures. A second call returns the same list.
-Disposing a session its owner hosts throws them as an [AggregateException](https://learn.microsoft.com/dotnet/api/system.aggregateexception). Upstream's `close()`, which returns
-`SerializedError[]`: the port keeps the exceptions, and [Code](/api/E2E/E2EException/#E2E_E2EException_Code) carries the code.
-
-**Returns:** [Task&lt;IReadOnlyList&lt;Exception&gt;&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
 
 <a id="E2E_E2ESession_CloseSoftFailures_"></a>
 <a id="E2E_E2ESession_CloseSoftFailures"></a>
@@ -371,23 +261,6 @@ resetting unmanaged resources asynchronously.
 
 **Returns:** [ValueTask](https://learn.microsoft.com/dotnet/api/system.threading.tasks.valuetask) — A task that represents the asynchronous dispose operation.
 
-<a id="E2E_E2ESession_Report_"></a>
-<a id="E2E_E2ESession_Report"></a>
-
-### Report()
-
-
-```csharp
-public Report? Report()
-```
-
-
-The attempt's report-1 document once the session is disposed and its trace page, when the mode keeps one, is written; null before that and
-when the page cannot be written. It tells this attempt alone, as a single-result run: its status is the session's, not the verdict of the
-test around it. Artifact paths are relative to the results directory. Upstream's `session.report()`.
-
-**Returns:** [Report](/api/E2E.Reports/Report/)
-
 <a id="E2E_E2ESession_SettleAttemptAsync_"></a>
 <a id="E2E_E2ESession_SettleAttemptAsync_System_Threading_CancellationToken_"></a>
 
@@ -410,38 +283,3 @@ the verdict. Upstream's `settleAttempt`.
 | `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
 
 **Returns:** [Task](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task)
-
-<a id="E2E_E2ESession_StartAsync_"></a>
-<a id="E2E_E2ESession_StartAsync_E2E_E2ESessionOptions_System_Threading_CancellationToken_"></a>
-
-### StartAsync(E2ESessionOptions, CancellationToken)
-
-
-```csharp
-public static Task<E2ESession> StartAsync(E2ESessionOptions options, CancellationToken cancellationToken = default)
-```
-
-
-**Parameters**
-
-| Name | Type | Description |
-| --- | --- | --- |
-| `options` | [E2ESessionOptions](/api/E2E/E2ESessionOptions/) |  |
-| `cancellationToken` | [CancellationToken](https://learn.microsoft.com/dotnet/api/system.threading.cancellationtoken) |  |
-
-**Returns:** [Task&lt;E2ESession&gt;](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task-1)
-
-<a id="E2E_E2ESession_Steps_"></a>
-<a id="E2E_E2ESession_Steps"></a>
-
-### Steps()
-
-
-```csharp
-public IReadOnlyList<ReportStep> Steps()
-```
-
-
-The attempt's step timeline as the report tells it. Upstream's `steps()`, which returns `StepRecord[]`.
-
-**Returns:** [IReadOnlyList&lt;ReportStep&gt;](https://learn.microsoft.com/dotnet/api/system.collections.generic.ireadonlylist-1)
